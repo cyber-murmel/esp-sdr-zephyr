@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+config LORA_SX128X
+	bool "Semtech SX1280 LoRa driver"
+	default y
+	depends on LORA
+	depends on DT_HAS_SEMTECH_SX1280_ENABLED
+	select SPI
+	select GPIO
+	help
+	  Out-of-tree driver for the Semtech SX1280 2.4 GHz transceiver (LoRa modem only), adapted
+	  from the native SX128x driver of Zephyr pull request #120893. It does not use the LoRa
+	  module backend choice. The extensions are in <esp_sdr/lora_sx128x.h>.
