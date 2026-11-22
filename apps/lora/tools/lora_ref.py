@@ -58,7 +58,10 @@ SNR_LIMIT_DB = {5: -2.5, 6: -5.0, 7: -7.5, 8: -10.0, 9: -12.5, 10: -15.0, 11: -1
 
 @dataclass
 class Quirks:
-    """Assumptions about the air interface that are not confirmed for the SX1280.
+    """Assumptions about the air interface. Confirmed for the SX1280 on 38 recordings (SF5 to 12, BW
+    203 to 1625 kHz, CR 4/5 and 4/8, explicit header, CRC, sync 0x12): whitening, header checksum,
+    CRC, Gray and +1 offset, interleaver, Hamming, sync word, LDRO from SF11, the SF5/6 framing
+    below. Not covered: implicit header, CRC off, other sync words, long interleaving.
 
     Each field says what it assumes and where the assumption comes from. The three callables, if
     set, replace the corresponding default function so a different algorithm can be patched in
@@ -68,26 +71,29 @@ class Quirks:
     # Whitening: LFSR x^8 + x^6 + x^5 + x^4 + 1, seed 0xFF, one byte per step, restarted at the
     # first payload byte (the header is not whitened). Source: gr-lora_sdr tables.h, LoRaPHY.m.
     whiten_seed: int = 0xFF
-    # gr-lora_sdr and LoRaPHY do not whiten the two CRC bytes. Unverified on the SX1280.
+    # gr-lora_sdr and LoRaPHY do not whiten the two CRC bytes. Confirmed on the SX1280 (CRC ok).
     whiten_crc: bool = False
     # Fill nibble for the last, partial interleaver block (gr-lora_sdr: 0; LoRaPHY pads 0xFF
     # bytes). Invisible to a receiver, visible on air only as chirp values.
     pad_nibble: int = 0
     # Sync word byte to the two sync symbols: nibble << 3 each (0x12 -> 8, 16). Source:
-    # gr-lora_sdr modulate_impl.cc, LoRaPHY netid 24/32 for 0x34. SX1280 assumed the same
-    # (RadioLib writes the byte as 0x14 0x24 control nibbles to 0x944/0x945).
+    # gr-lora_sdr modulate_impl.cc, LoRaPHY netid 24/32 for 0x34. SX1280 the same (confirmed for
+    # 0x12; RadioLib writes the byte as 0x14 0x24 control nibbles to 0x944/0x945).
     sync_nibble_shift: int = 3
     # Gray mapping on TX: chirp value = (inverse_gray(word) + symbol_offset) mod 2^SF; header and
     # LDRO symbols carry SF-2 bits: chirp value = inverse_gray(word) * 4 + symbol_offset.
     symbol_offset: int = 1
-    # SF5/6: the explicit header (5 nibbles) does not fit the SF-2 words of the first block. ASSUMED:
-    # the first block then holds SF words (full rate symbols), 8 symbols at 4/8. UNVERIFIED, the
-    # SX126x/SX128x framing for SF5/6 is a point to measure (lora24.md).
+    # SF5/6: the explicit header (5 nibbles) does not fit the SF-2 words of the first block, so the
+    # first block holds SF words (full rate symbols), 8 symbols at 4/8. MEASURED on 12 SX1280
+    # recordings (SF5 and SF6, BW 203 to 1625): full rate first block together with the 2 symbols
+    # below decodes 12 of 12, an SF-2 first block 0 of 12.
     sf56_first_block_full_rate: bool = True
-    # SF5/6 time on air has 2 more preamble-like symbols (RadioLib 6.25 vs 4.25). Where they sit
-    # is unknown; modelled as extra plain upchirps after the programmed preamble, which a receiver
-    # ignores. 0 = off.
-    sf56_extra_preamble: int = 0
+    # SF5/6: two extra symbols sit between the 2.25 symbol SFD and the first payload symbol (the
+    # time on air has 6.25 instead of 4.25 symbols there, RadioLib). MEASURED: payload shift of +2
+    # symbols decodes 12 of 12, any other shift 0 of 12. Their content is UNKNOWN: the modulator
+    # sends plain upchirps of value 0, the demodulator skips them. 0 turns them off (not for the
+    # SX1280).
+    sf56_sfd_gap: int = 2
     # gr-lora_sdr rejects a header with payload length 0; LoRaPHY accepts it. SX1280 errata 16.2
     # ("additional header checks required") hints that the chip checks more than the checksum.
     reject_zero_length: bool = False
@@ -131,6 +137,11 @@ class Params:
         if self.ldro is None:
             return self.sf >= 11
         return bool(self.ldro)
+
+    @property
+    def sfd_gap(self):
+        """Symbols between the SFD and the payload: 2 at SF5/6 (Quirks.sf56_sfd_gap), else 0."""
+        return self.quirks.sf56_sfd_gap if self.sf < 7 else 0
 
     @property
     def sf_payload(self):
@@ -349,6 +360,12 @@ def payload_symbol_count(length, p):
     return 8 + -(-rest // p.sf_payload) * (p.cr + 4)
 
 
+def time_on_air(length, p):
+    """Seconds on air of a frame with `length` payload bytes: preamble, 2 sync symbols, 2.25 SFD
+    symbols, the SF5/6 gap and the header and payload symbols, each N / BW long."""
+    return (p.preamble + 2 + 2.25 + p.sfd_gap + payload_symbol_count(length, p)) * p.N / p.bw
+
+
 def encode_symbols(payload, p):
     """Payload bytes to the chirp values (0..2^SF-1) of the header and payload symbols."""
     payload = bytes(payload)
@@ -463,9 +480,10 @@ def frame_chirps(symbols, p):
     q = p.quirks
     hi, lo = (p.sync_word >> 4) & 15, p.sync_word & 15
     sync = [(hi << q.sync_nibble_shift) % N, (lo << q.sync_nibble_shift) % N]
-    ch = [("up", 0, N)] * (p.preamble + (q.sf56_extra_preamble if p.sf < 7 else 0))
+    ch = [("up", 0, N)] * p.preamble
     ch += [("up", sync[0], N), ("up", sync[1], N), ("down", 0, N), ("down", 0, N),
            ("down", 0, N // 4)]
+    ch += [("up", 0, N)] * p.sfd_gap  # SF5/6 only, content unknown (value 0)
     ch += [("up", int(s) % N, N) for s in symbols]
     return ch
 
@@ -555,11 +573,15 @@ class Demod:
     The loss of the firmware path: the dechirped signal is a tone at s/N cycles per chip before the
     fold and (s/N - 1) after it; integrating over one chip attenuates it by sinc(f). Averaged over
     the symbol this costs up to 3.9 dB (at s = N/2), nothing at s = 0. The noise is not attenuated.
-    CFO range: |CFO| < BW / 4 (the up/down chirp pair fixes it modulo BW / 2).
+    CFO range: |CFO| < BW / 4 (the up/down chirp pair fixes it modulo BW / 2). A known larger
+    offset goes in as cfo_prior_hz (mixed out before detection, the reported cfo_hz stays the true
+    total). Without prior knowledge cfo_search_hz > 0 tries the hypotheses 0, +-BW/4, +-BW/2, ...
+    up to that range one after the other (decode) until a frame decodes: slow, and every
+    hypothesis is one more chance for a false header (see decode).
     """
 
     def __init__(self, p, fs, mode="fw", iq_inverted=None, alpha=0.1, beta=0.004,
-                 detect_runs=4, det_margin=1.0, ideal_halfwidth=8.0, ideal_cutoff=0.5):
+                 detect_runs=4, det_margin=1.0, ideal_halfwidth=8.0, ideal_cutoff=0.5, cfo_prior_hz=0.0, cfo_search_hz=0.0):
         if mode not in ("fw", "ideal"):
             raise ValueError("mode must be fw or ideal")
         self.p, self.fs, self.mode = p, float(fs), mode
@@ -570,6 +592,7 @@ class Demod:
         self.det_margin = det_margin  # peak-to-mean threshold is ln(N) + margin
         self.tol = min(3.0, max(1.5, p.N / 32.0))  # bins a preamble peak may wander in noise
         self.hw, self.cut = ideal_halfwidth, ideal_cutoff
+        self.cfo_prior_hz, self.cfo_search_hz = float(cfo_prior_hz), float(cfo_search_hz)
         if self.spc < 1.0:
             raise ValueError("fs below the bandwidth")
 
@@ -778,7 +801,7 @@ class Demod:
         b2 = self._signed_bin(x, S - ns, True, cfo_hz)[0] % N
         res.sync_word = ((int(round(b1 / (1 << sh))) & 15) << 4) | (int(round(b2 / (1 << sh))) & 15)
         res.sync_ok = abs(_wrap(b1 - exp_hi, N)) <= 2.0 and abs(_wrap(b2 - exp_lo, N)) <= 2.0
-        self._decode_payload(x, S + 2.25 * ns, cfo_hz, res, ns, rho0)
+        self._decode_payload(x, S + (2.25 + p.sfd_gap) * ns, cfo_hz, res, ns, rho0)
         if self.iq_inverted:
             res.cfo_hz = -res.cfo_hz
         return res, (res.end if res.end > 0 else resume)
@@ -832,10 +855,46 @@ class Demod:
         res.payload, res.crc_ok, res.nibble_errors = pay, crc_ok, errs
         res.ok = res.header_ok and crc_ok is not False
 
+    def _hypotheses(self):
+        """Carrier offsets to try, in the order of their distance from the prior."""
+        if self.cfo_search_hz <= 0:
+            return [self.cfo_prior_hz]
+        step = self.p.bw / 4.0
+        n = int(math.ceil(self.cfo_search_hz / step))
+        ks = sorted(range(-n, n + 1), key=lambda k: (abs(k), -k))
+        return [self.cfo_prior_hz + k * step for k in ks]
+
     def decode(self, x, start=0.0):
-        """All frames in x (complex array at fs). If the receiver is configured for IQ inversion
-        the input is conjugated first (and the reported CFO sign flipped back)."""
-        x = np.asarray(x, dtype=np.complex128)
+        """All frames in x (complex array at fs), the carrier offset taken out first (cfo_prior_hz,
+        or with cfo_search_hz each hypothesis in turn until one yields a frame with a good header
+        and a good CRC (Result.ok); then the frames of that hypothesis are returned, else those of
+        the first. A header alone is not enough: a hypothesis off by a few BW/4 can still pass
+        the header checksum and then fail the payload). If the receiver
+        is configured for IQ inversion the input is conjugated (and the reported CFO sign flipped
+        back).
+
+        False alarm risk of the search: a hypothesis that is off by more than BW / 4 sees the
+        offset modulo BW / 2 and mostly fails on the header checksum (5 bits) or the CRC (16 bits),
+        but every extra hypothesis, and every extra IQ sense, is one more draw of the noise
+        detector (a run of consistent preamble peaks) and of those checks. With a CRC the stop
+        criterion is header and CRC (about 2^-21 per detected false frame); a packet without CRC
+        has only the 5 bit header checksum and the search then multiplies that risk by the number
+        of hypotheses (7 at BW 203 kHz, 3 at BW 812 kHz and above). Measured on 40 noise
+        captures of 125 ms each: 0 false headers with and without the search.
+        """
+        x0 = np.asarray(x, dtype=np.complex128)
+        first = None
+        for prior in self._hypotheses():
+            out = self._decode_at(x0, start, prior)
+            if first is None:
+                first = out
+            if any(r.ok for r in out):
+                return out
+        return first
+
+    def _decode_at(self, x, start, prior):
+        if prior:
+            x = x * np.exp(-1j * TAU * prior * np.arange(len(x)) / self.fs)
         if self.iq_inverted:
             x = np.conj(x)
         out = []
@@ -843,6 +902,7 @@ class Demod:
         while pos + self.N * self.spc < len(x):
             res, nxt = self.find_frame(x, pos)
             if res is not None:
+                res.cfo_hz += prior
                 out.append(res)
             if nxt <= pos:
                 break
@@ -850,10 +910,11 @@ class Demod:
         return out
 
 
-def decode_auto_iq(x, p, fs, mode="fw"):
-    """Try the configured then the opposite IQ sense, return (frames, iq_inverted used)."""
+def decode_auto_iq(x, p, fs, mode="fw", **kw):
+    """Try the configured then the opposite IQ sense, return (frames, iq_inverted used). kw goes to
+    Demod (cfo_prior_hz, cfo_search_hz)."""
     for inv in (p.iq_inverted, not p.iq_inverted):
-        fr = Demod(p, fs, mode, iq_inverted=inv).decode(x)
+        fr = Demod(p, fs, mode, iq_inverted=inv, **kw).decode(x)
         if any(f.header_ok for f in fr):
             return fr, inv
     return [], p.iq_inverted

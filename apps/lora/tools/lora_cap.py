@@ -6,7 +6,7 @@
   lora_cap.py level [--tune MHZ] [--gain G]
   lora_cap.py tx  --sx MHZ BW SF CR (--hex HEX | --count N --len L --gap MS)
   lora_cap.py cap --ms N [--sx MHZ BW SF CR --hex HEX] [--out BASE] [--decode]
-  lora_cap.py decode BASE.json
+  lora_cap.py decode BASE.json [--cfo HZ | --cfo-ppm PPM] [--cfo-search HZ]
   lora_cap.py run "slora show" ...        (lines that cannot transmit)
 
 The port is the board's CDC-ACM shell (the USB OTG port; the S3 does not reset when it opens;
@@ -15,6 +15,13 @@ time and every line's echo is checked. Whatever transmits first reads the config
 (`slora show`) and aborts on any difference, or on an output power above --max-power.
 A capture writes BASE.cs16 (int16 I/Q, the lora_ref.py input) and BASE.json (what was set, what
 the board reported, the frame's header); --decode runs lora_ref.py (same directory) on it.
+
+Decoding: the SX1280 setting iq=0 ("standard") sends falling chirps in the S3's baseband, which
+lora_ref.py calls iq_inverted=True; iq=1 ("inverted") sends rising ones. The tool passes
+iq_inverted = not iq and still tries the other sense if the first finds nothing. The S3 sees the
+SX1280 about 52.7 ppm low (-130 kHz at 2475 MHz), beyond the modem's +-BW/4 at BW 203 and 406 kHz:
+--cfo HZ (or --cfo-ppm PPM, default 0: nothing assumed) takes it out before detection, and
+--cfo-search HZ tries offsets spaced BW/4 out to +-HZ until a frame decodes with a good CRC (slow).
 
 Exit status: 0 good, 1 failed or aborted, 2 done but the capture has gaps, or the level clips.
 """
@@ -327,18 +334,32 @@ def sync_byte(word):
     return ((word >> 8) & 0xF0) | ((word >> 4) & 0x0F)
 
 
-def decode_file(cs16, meta, dc=True, ref=None):
-    """Decode the capture with lora_ref.py: a list of result lines, and the frames."""
+def cfo_from_ppm(ppm, f_khz):
+    """Carrier offset in Hz seen in the capture when the SX1280 runs `ppm` low against the S3
+    (measured 52.7 ppm at every frequency from 2405 to 2480 MHz): negative."""
+    return -ppm * 1e-6 * f_khz * 1000.0
+
+
+def decode_file(cs16, meta, dc=True, ref=None, cfo_hz=0.0, cfo_search=0.0):
+    """Decode the capture with lora_ref.py: a list of result lines, and the frames.
+
+    cfo_hz     known carrier offset in Hz (the receiver alone reaches only +-BW/4)
+    cfo_search try CFO hypotheses spaced BW/4 around cfo_hz up to +-cfo_search Hz (slow)
+
+    IQ: the SX1280 setting "standard" (iq=0) sends FALLING chirps in the S3's baseband, which the
+    modem calls iq_inverted=True; its "inverted" (iq=1) sends rising ones. So iq_inverted is the
+    opposite of the register flag. decode_auto_iq still tries the other sense when the first fails.
+    """
     lr = ref or load_ref()
     sx, rate = meta["sx"], meta["frame"]["rate_hz"]
     p = lr.Params(sf=sx["sf"], bw=BW_HZ[sx["bw"]], cr=sx["cr"], explicit=not sx["implicit"],
                   crc=bool(sx["crc"]), sync_word=sync_byte(sx["sync"]),
-                  preamble=meta.get("preamble", 12), iq_inverted=bool(sx["iq"]),
+                  preamble=meta.get("preamble", 12), iq_inverted=not sx["iq"],
                   implicit_len=sx["len"])
     # The channel sits at the SX1280's frequency, the stream's centre is the tune.
     offset = (sx["f_khz"] - meta["frame"]["freq_khz"]) * 1000.0
     x = lr.read_iq(cs16, "cs16", fs=rate, offset_hz=offset, dc_removal=dc)
-    frames, inv = lr.decode_auto_iq(x, p, rate)
+    frames, inv = lr.decode_auto_iq(x, p, rate, cfo_prior_hz=cfo_hz, cfo_search_hz=cfo_search)
     lines = []
     for i, f in enumerate(frames):
         lines.append("frame %d t=%.6f s header=%s crc=%s snr=%.1f dB cfo=%+.0f Hz iq_inverted=%s "
@@ -401,7 +422,8 @@ def cmd_cap(sh, a):
     if a.decode:
         if "sx" not in meta:
             raise ToolError("--decode needs --sx")
-        lines, _ = decode_file(cs16, meta, dc=not a.no_dc)
+        lines, _ = decode_file(cs16, meta, dc=not a.no_dc, cfo_hz=cfo_arg(a, meta),
+                               cfo_search=a.cfo_search)
         print("\n".join(lines))
     return status
 
@@ -430,7 +452,7 @@ def cmd_decode(a):
     with open(a.json) as f:
         meta = json.load(f)
     lines, _ = decode_file(os.path.join(os.path.dirname(a.json), meta["cs16"]), meta,
-                           dc=not a.no_dc)
+                           dc=not a.no_dc, cfo_hz=cfo_arg(a, meta), cfo_search=a.cfo_search)
     print("\n".join(lines))
     return 0
 
@@ -441,6 +463,25 @@ def cmd_run(sh, a):
             raise ToolError("`run` does not send: use `tx` or `cap` (they read the settings back)")
         print("\n".join(sh.command(line)))
     return 0
+
+
+def cfo_arg(a, meta):
+    """Known carrier offset in Hz from the command line: --cfo, else --cfo-ppm at the SX1280's
+    frequency, else 0 (the receiver then reaches only +-BW/4)."""
+    if a.cfo is not None:
+        return a.cfo
+    return cfo_from_ppm(a.cfo_ppm, meta["sx"]["f_khz"])
+
+
+def add_cfo_args(p):
+    p.add_argument("--cfo", type=float, metavar="HZ",
+                   help="known carrier offset of the packet, Hz (default 0)")
+    p.add_argument("--cfo-ppm", type=float, default=0.0, metavar="PPM",
+                   help="SX1280 low against the S3 by this much (measured 52.7 on the T3-S3: the "
+                        "offset is then -130 kHz at 2475 MHz); default 0, and --cfo wins")
+    p.add_argument("--cfo-search", type=float, default=0.0, metavar="HZ",
+                   help="slow: also try offsets spaced BW/4 around the above out to +-HZ "
+                        "(e.g. 150000) until a header decodes; can false-alarm on noise")
 
 
 def build_parser():
@@ -493,9 +534,11 @@ def build_parser():
     p.add_argument("--out", help="output base name (default lora_<date>_<time>)")
     p.add_argument("--decode", action="store_true")
     p.add_argument("--no-dc", action="store_true", help="decode without removing DC")
+    add_cfo_args(p)
     p = sub.add_parser("decode", help="decode a saved capture from its .json")
     p.add_argument("json")
     p.add_argument("--no-dc", action="store_true")
+    add_cfo_args(p)
     return ap
 
 

@@ -7,7 +7,7 @@ lora
 ####
 
 The SX1280 on the LILYGO T3-S3 SX1280 PA as a reference 2.4 GHz LoRa transmitter, recorded by
-the ESP32-S3's own Wi-Fi receiver (the ``esp-sdr`` gapless ring at 4 MS/s). The captures are
+the ESP32-S3's own Wi-Fi receiver (the ``esp-sdr`` gapless ring at 2 or 4 MS/s). The captures are
 the input of the software modem in ``tools/lora_ref.py``.
 
 The S3 never transmits here: ``CONFIG_ESP_SDR_TX`` stays off and nothing calls a transmit
@@ -52,7 +52,7 @@ Shell
        The LO sits 4 MHz below the centre (the ring's fs/4 mix)
    * - ``slora level``
      - 16 bursts of 16380 raw samples at 16 MS/s: mean (DC removed) and peak power in dBFS (0 dBFS
-       is a full scale complex tone), max |I|,|Q| of the 10 bit samples, ``clip=1`` at 511 or more.
+       is a full scale complex tone), max ``|I|``, ``|Q|`` of the 10 bit samples, ``clip=1`` at 511 or more.
        Wideband: the whole front end, not just the channel
    * - ``slora fmt <s16|s8> [4|2]``
      - capture format (int16 or int8 pairs) and rate (4 or 2 MS/s, pairs averaged)
@@ -87,7 +87,7 @@ ring, a lapped reader) is counted and its place noted (``gaps``, ``first_gap``).
      - Rate
      - PSRAM write
      - 1536 KiB hold
-   * - ``s16`` (default)
+   * - ``s16``
      - 4 MS/s
      - 16 MB/s
      - 98 ms
@@ -95,7 +95,7 @@ ring, a lapped reader) is counted and its place noted (``gaps``, ``first_gap``).
      - 4 MS/s
      - 8 MB/s
      - 197 ms
-   * - ``s16``
+   * - ``s16`` (default)
      - 2 MS/s
      - 8 MB/s
      - 197 ms
@@ -104,12 +104,11 @@ ring, a lapped reader) is counted and its place noted (``gaps``, ``first_gap``).
      - 4 MB/s
      - 393 ms
 
-Whether quad PSRAM takes 16 MB/s is **not measured**. The S3's quad PSRAM runs at 80 MHz on 4
-lines: 40 MB/s at best, less with command overhead. If a cache miss on a store reads the line
-before it is written (assumed, not checked), 16 MB/s of data is 32 MB/s of bus traffic, which the
-other CPU's code fetches share: too close to hope for margin. 8 MB/s needs 16 MB/s of traffic,
-which should do. The stage's 4 ms are the slack; the run reports ``lapped``, ``bad`` and ``gaps``
-when the copy falls behind. Try ``slora fmt s8`` or ``slora fmt s16 2`` then.
+Measured on this board (PSRAM at 40 MHz, quad): ``s16`` at 4 MS/s (16 MB/s) loses about half of the
+samples. ``s16`` at 2 MS/s and ``s8`` at 4 MS/s were gapless in the first captures, and
+``lora_cap.py`` defaults to 2 MS/s ``s16``. Whether 80 MHz PSRAM (Kconfig ``SPIRAM_SPEED_80M``)
+would take 16 MB/s is not tried. The stage's 4 ms are the slack; the run reports ``lapped``,
+``bad`` and ``gaps`` when the copy falls behind. Use ``slora fmt s8`` or ``slora fmt s16 2`` then.
 
 Memory
 ******
@@ -167,7 +166,39 @@ on any difference or on a power above ``--max-power``.
 
    tools/lora_cap.py level --tune 2425
    tools/lora_cap.py cap --sx 2425 812 7 1 --hex 0102030405 --ms 60 --out run1 --decode
-   tools/lora_cap.py decode run1.json
+   tools/lora_cap.py decode run1.json --cfo-ppm 52.7
 
 It writes ``run1.cs16`` (int16 I/Q, ``s8`` scaled by 64) and ``run1.json``; ``--decode`` calls
-``lora_ref.py`` (which tries both I/Q senses). Host tests: ``tests/host/test_lora_cap.py``.
+``lora_ref.py``. Host tests: ``tests/host/test_lora_cap.py`` (with five real recordings in
+``tests/host/data/lora``) and ``tests/host/test_lora_ref.py``.
+
+Quirks of the SX1280 air interface
+**********************************
+
+Measured on 38 recordings of this board (T3-S3, -18 dBm, 2475 MHz, 2026-11-24): SF 5 to 12,
+bandwidth 203 to 1625 kHz, coding rate 4/5 and 4/8, 16 byte payload 0x30 to 0x3f, explicit
+header, CRC on, sync word 0x12, preamble 12.
+
+* **IQ sense.** The SX1280 setting ``iq=0`` ("standard", register 0x40) sends *falling* chirps in
+  the S3's baseband, which ``lora_ref.py`` calls ``iq_inverted=True``. ``iq=1`` ("inverted")
+  sends rising ones, which is standard LoRa (``iq_inverted=False``). ``lora_cap.py`` passes
+  ``iq_inverted = not iq`` and keeps the fallback that tries both senses.
+* **SF5 and SF6.** The first interleaver block is at full rate (SF words, not SF-2), and two
+  extra symbols sit between the 2.25 symbol SFD and the payload (12 of 12 recordings decode with
+  exactly that, 0 of 12 with any other combination). Their content is not known: the modulator
+  sends upchirps of value 0, the demodulator skips them, and the time on air counts them
+  (``Quirks.sf56_sfd_gap``, default 2).
+* **Carrier offset.** The S3 sees the SX1280 about 52.7 ppm low at every frequency from 2405 to
+  2480 MHz (about -130 kHz at 2475 MHz; which chip is off is not known). The receiver reaches
+  only +-BW/4. The default path (no option) decodes 21 of 38 recordings; the 17 that fail are
+  BW 203 and 406 kHz (and SF10 at 406). ``--cfo-ppm 52.7`` (or ``--cfo -130400``) gives 38 of 38,
+  and so does ``--cfo-search 150000``, which needs no prior knowledge: it tries offsets spaced
+  BW/4 around 0 until a frame decodes with header and CRC, and is slower. ``--cfo-ppm`` defaults
+  to 0, so nothing is assumed about a link unless asked. False alarms: every hypothesis (7 at
+  BW 203 kHz, 3 from 406 kHz up) and every IQ sense is another draw for a false header. With a
+  CRC the stop test is the 5 bit header checksum plus the 16 bit CRC, and 40 noise captures
+  each for SF7 and SF9 at BW 203 and SF7 at BW 812 gave 0 false headers, with and without the
+  search (a small sample, not a rate). A packet without CRC has only the header checksum.
+* **Not covered** by these recordings: implicit header, CRC off, other sync words, long
+  interleaving, and SF10 to 12 at narrow bandwidth (SF12 only at BW 1625 kHz, with gaps in
+  that recording).

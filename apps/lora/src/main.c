@@ -100,7 +100,7 @@ static struct {
 static bool shell_pinned;
 static enum cap_fmt cap_fmt;
 /* Pairs averaged: 2 MS/s instead of 4. */
-static bool cap_half;
+static bool cap_half = true;
 
 /* The last capture, and what the dump says of it. */
 static struct {

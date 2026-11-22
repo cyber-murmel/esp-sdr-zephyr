@@ -7,10 +7,12 @@ shell is a fake port that echoes like the Zephyr shell.
 """
 
 import json
+import os
 import re
 import struct
 import zlib
 
+import numpy as np
 import pytest
 
 from conftest import load
@@ -342,7 +344,9 @@ def test_decode_a_synthetic_capture(tmp_path):
     payload = bytes(range(10))
     sym = int(round(p.N * fs / p.bw))
     # 200 kHz above the stream's centre, which the tool's offset (SX1280 against tune) undoes.
-    x = lr.transmit(payload, p, fs, cfo_hz=200000.0, rng=rng, lead=2.0, tail=2.0)
+    # iq=0 is the SX1280's "standard" setting, which sends falling chirps here (iq_inverted).
+    x = lr.transmit(payload, p.replace(iq_inverted=True), fs, cfo_hz=200000.0, rng=rng, lead=2.0,
+                    tail=2.0)
     assert len(x) > 4 * sym
     cs16 = str(tmp_path / "c.cs16")
     lr.write_cs16(cs16, x)
@@ -352,3 +356,143 @@ def test_decode_a_synthetic_capture(tmp_path):
             "frame": {"rate_hz": 4000000, "freq_khz": 2425000}}
     lines, frames = lc.decode_file(cs16, meta, dc=False, ref=lr)
     assert frames and frames[0].payload == payload and "crc=ok" in lines[0]
+    assert "iq_inverted=True" in lines[0]  # first try, not the fallback
+
+
+def synthetic_meta(iq, f_khz=2425200):
+    return {"preamble": 12,
+            "sx": {"sf": 7, "bw": 812, "cr": 1, "implicit": 0, "len": 0, "crc": 1, "iq": iq,
+                   "sync": 0x1424, "f_khz": f_khz},
+            "frame": {"rate_hz": 4000000, "freq_khz": 2425000}}
+
+
+@pytest.mark.parametrize("iq", [0, 1])
+def test_sx1280_iq_setting_is_the_opposite_of_the_modem_flag(tmp_path, iq):
+    """SX1280 standard (iq=0) sends falling chirps = modem iq_inverted True; inverted (iq=1) sends
+    rising ones = False. The first sense tried decodes, the fallback is not needed."""
+    lr = lc.load_ref()
+    p = lr.Params(sf=7, bw=812500.0, cr=1, sync_word=0x12, iq_inverted=not iq)
+    x = lr.transmit(bytes(range(10)), p, 4e6, cfo_hz=200000.0, lead=2.0, tail=2.0)
+    cs16 = str(tmp_path / "c.cs16")
+    lr.write_cs16(cs16, x)
+    lines, frames = lc.decode_file(cs16, synthetic_meta(iq), dc=False, ref=lr)
+    assert frames[0].payload == bytes(range(10))
+    assert "iq_inverted=%s" % bool(not iq) in lines[0]
+
+
+def test_fallback_still_finds_the_other_sense(tmp_path):
+    lr = lc.load_ref()
+    p = lr.Params(sf=7, bw=812500.0, cr=1, sync_word=0x12, iq_inverted=False)
+    x = lr.transmit(bytes(range(10)), p, 4e6, cfo_hz=200000.0, lead=2.0, tail=2.0)
+    cs16 = str(tmp_path / "c.cs16")
+    lr.write_cs16(cs16, x)
+    lines, frames = lc.decode_file(cs16, synthetic_meta(0), dc=False, ref=lr)  # iq=0 says True
+    assert frames[0].payload == bytes(range(10)) and "iq_inverted=False" in lines[0]
+
+
+# ------------------------------------------------------------------------------------------------
+# Carrier offset options
+# ------------------------------------------------------------------------------------------------
+
+
+def test_cfo_from_ppm_is_negative_and_proportional():
+    assert lc.cfo_from_ppm(0, 2475000) == 0
+    assert lc.cfo_from_ppm(52.7, 2475000) == pytest.approx(-130432.5)
+    assert lc.cfo_from_ppm(-10, 2000000) == pytest.approx(20000.0)
+
+
+def test_cfo_options_default_off_and_cfo_wins():
+    meta = {"sx": {"f_khz": 2475000}}
+    parse = lc.build_parser().parse_args
+    a = parse(["decode", "x.json"])
+    assert (a.cfo, a.cfo_ppm, a.cfo_search) == (None, 0.0, 0.0) and lc.cfo_arg(a, meta) == 0
+    a = parse(["decode", "x.json", "--cfo-ppm", "52.7"])
+    assert lc.cfo_arg(a, meta) == pytest.approx(-130432.5)
+    a = parse(["decode", "x.json", "--cfo-ppm", "52.7", "--cfo", "-1000", "--cfo-search", "150e3"])
+    assert lc.cfo_arg(a, meta) == -1000.0 and a.cfo_search == 150e3
+    a = parse(["cap", "--ms", "20", "--cfo", "5"])
+    assert a.cfo == 5.0
+
+
+def narrow_capture(tmp_path, cfo):
+    """SF7 at BW 203 kHz with a carrier offset of 130 kHz: beyond the receiver's BW/4."""
+    lr = lc.load_ref()
+    p = lr.Params(sf=7, bw=203125.0, cr=1, sync_word=0x12, iq_inverted=True)
+    x = lr.transmit(bytes(range(0x30, 0x40)), p, 2e6, cfo_hz=cfo, lead=2.0, tail=2.0)
+    cs16 = str(tmp_path / "n.cs16")
+    lr.write_cs16(cs16, x)
+    meta = {"preamble": 12,
+            "sx": {"sf": 7, "bw": 203, "cr": 1, "implicit": 0, "len": 0, "crc": 1, "iq": 0,
+                   "sync": 0x1424, "f_khz": 2475000},
+            "frame": {"rate_hz": 2000000, "freq_khz": 2475000}}
+    return lr, cs16, meta
+
+
+def test_decode_file_with_cfo_prior_and_search(tmp_path):
+    lr, cs16, meta = narrow_capture(tmp_path, -130400.0)
+    want = bytes(range(0x30, 0x40))
+    _, fr = lc.decode_file(cs16, meta, dc=False, ref=lr)
+    assert not [f for f in fr if f.crc_ok]  # 130 kHz is beyond BW/4 = 51 kHz
+    lines, fr = lc.decode_file(cs16, meta, dc=False, ref=lr, cfo_hz=lc.cfo_from_ppm(52.7, 2475000))
+    assert fr[0].payload == want and fr[0].crc_ok and abs(fr[0].cfo_hz + 130400.0) < 300
+    assert "iq_inverted=True" in lines[0]
+    _, fr = lc.decode_file(cs16, meta, dc=False, ref=lr, cfo_search=150e3)
+    assert fr[0].payload == want and fr[0].crc_ok and abs(fr[0].cfo_hz + 130400.0) < 300
+
+
+# ------------------------------------------------------------------------------------------------
+# Real recordings of an SX1280 (T3-S3, -18 dBm, 2475 MHz, 2026-11-24)
+# ------------------------------------------------------------------------------------------------
+
+DATA = os.path.join(os.path.dirname(__file__), "data", "lora")
+PAYLOAD = bytes(range(0x30, 0x40))
+# name, SX1280 BW kHz, SF, ppm prior given (0: none). All CR 4/5, explicit header, CRC on, sync
+# word 0x12, preamble 12, standard IQ, 16 byte payload 0x30..0x3f.
+REAL = [("sf5_bw812_cr1", 812, 5, 0), ("sf6_bw812_cr1", 812, 6, 0), ("sf7_bw812_cr1", 812, 7, 0),
+        ("sf9_bw203_cr1", 203, 9, 52.7), ("sf11_bw812_cr1", 812, 11, 0)]
+
+
+def load_real(name, bw, sf, tmp_path):
+    """The cut recording (int8 pairs in an .npz, cut by hand from the 38 recordings of that day)
+    written back as an int16 capture with the tool's metadata."""
+    z = np.load(os.path.join(DATA, name + ".npz"))
+    cs16 = str(tmp_path / (name + ".cs16"))
+    (z["iq"].astype("<i2") * 256).tofile(cs16)
+    meta = {"preamble": 12,
+            "sx": {"sf": sf, "bw": bw, "cr": 1, "implicit": 0, "len": 0, "crc": 1, "iq": 0,
+                   "sync": 0x1424, "f_khz": 2475000},
+            "frame": {"rate_hz": int(z["rate_hz"]), "freq_khz": float(z["freq_khz"])}}
+    return cs16, meta, str(z["origin"])
+
+
+@pytest.mark.parametrize("name,bw,sf,ppm", REAL)
+def test_real_sx1280_recording_decodes_first_try(tmp_path, name, bw, sf, ppm):
+    cs16, meta, origin = load_real(name, bw, sf, tmp_path)
+    assert origin == "SX1280 (T3-S3, -18 dBm, 2475 MHz, 2026-11-24)"
+    lines, fr = lc.decode_file(cs16, meta, dc=True, cfo_hz=lc.cfo_from_ppm(ppm, 2475000))
+    assert len(fr) == 1, lines
+    f = fr[0]
+    assert f.header_ok and f.crc_ok is True and f.payload == PAYLOAD
+    assert (f.header.length, f.header.cr, f.header.crc) == (16, 1, True)
+    assert "iq_inverted=True" in lines[0]  # the first sense tried, no fallback
+    assert -131500 < f.cfo_hz < -129500  # the S3 sees the SX1280 52.7 ppm low
+
+
+def test_real_sf9_at_bw203_needs_the_prior_or_the_search(tmp_path):
+    cs16, meta, _ = load_real("sf9_bw203_cr1", 203, 9, tmp_path)
+    _, fr = lc.decode_file(cs16, meta, dc=True)
+    assert not [f for f in fr if f.crc_ok]  # 130 kHz against BW/4 = 51 kHz
+    _, fr = lc.decode_file(cs16, meta, dc=True, cfo_search=150e3)
+    assert fr[0].crc_ok is True and fr[0].payload == PAYLOAD
+
+
+def test_real_sf5_sf6_need_the_two_symbols_after_the_sfd(tmp_path):
+    lr = lc.load_ref()
+    for name, sf in (("sf5_bw812_cr1", 5), ("sf6_bw812_cr1", 6)):
+        cs16, meta, _ = load_real(name, 812, sf, tmp_path)
+        x = lr.read_iq(cs16, "cs16", fs=meta["frame"]["rate_hz"], dc_removal=True)
+        for gap, ok in ((2, True), (0, False), (1, False), (3, False)):
+            p = lr.Params(sf=sf, bw=812500.0, cr=1, sync_word=0x12, iq_inverted=True,
+                          quirks=lr.Quirks(sf56_sfd_gap=gap))
+            fr = lr.Demod(p, meta["frame"]["rate_hz"]).decode(x)
+            assert any(f.crc_ok and f.payload == PAYLOAD for f in fr) == ok, (name, gap)

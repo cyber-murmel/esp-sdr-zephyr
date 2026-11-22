@@ -14,8 +14,10 @@ Known answers and where they come from:
               BW 125 kHz, explicit header, 24 symbols (apparently from a real transmitter) that
               decode to the payload 01..09 with CRC 0x2EBA (BA 2E on air, as the comment says);
               the comment's own "CODE: 09 90 40 ..." line is not what the symbols decode to
-No public captured SX1280 frames were found, so nothing here is a known answer for the SX1280
-itself; see Quirks in the tool.
+No public captured SX1280 frames were found; the SX1280 known answers are real recordings of a
+T3-S3 (SX1280, -18 dBm, 2475 MHz, 2026-11-24) in test_lora_cap.py (tests/host/data/lora). The
+SF5/6 framing (full rate first block, 2 symbols between the SFD and the payload) and the IQ sense
+come from them; see Quirks in the tool.
 """
 
 import math
@@ -616,3 +618,125 @@ def test_sweep_per_against_theory_sf7():
     assert per[0.0] <= 0.05
     assert per[-4.0] <= 0.5
     assert per[-8.0] >= per[-4.0] >= per[0.0]
+
+
+# ------------------------------------------------------------------------------------------------
+# SF5/6 gap after the SFD, time on air, carrier offset prior and search, chirp direction
+# ------------------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("sf", [5, 6, 7, 8])
+def test_sfd_gap_symbols_only_at_sf5_and_6(sf):
+    p = lr.Params(sf=sf)
+    ch = lr.frame_chirps([3, 4], p)
+    gap = 2 if sf < 7 else 0
+    assert p.sfd_gap == gap
+    # preamble, 2 sync, 2.25 down, gap (plain upchirps of value 0), 2 payload symbols
+    assert [c[0] for c in ch] == ["up"] * 14 + ["down"] * 3 + ["up"] * (gap + 2)
+    assert [c[1] for c in ch[17:17 + gap]] == [0] * gap
+    assert [c[1] for c in ch[-2:]] == [3, 4]
+    assert lr.Params(sf=sf, quirks=lr.Quirks(sf56_sfd_gap=0)).sfd_gap == 0
+
+
+@pytest.mark.parametrize("sf", [5, 6, 7, 9, 11])
+@pytest.mark.parametrize("n", [0, 16, 100])
+def test_time_on_air_counts_the_gap_and_matches_the_modulator(sf, n):
+    p = lr.Params(sf=sf, bw=812500, cr=2)
+    syms = lr.payload_symbol_count(n, p)
+    gap = 2 if sf < 7 else 0
+    assert lr.time_on_air(n, p) == pytest.approx((12 + 4.25 + gap + syms) * p.N / p.bw)
+    x = lr.transmit(bytes(n), p, 1625000.0, lead=0.0, tail=0.0)
+    assert abs(len(x) / 1625000.0 - lr.time_on_air(n, p)) < 3e-6 * 4
+    off = lr.time_on_air(n, p.replace(quirks=lr.Quirks(sf56_sfd_gap=0)))
+    assert lr.time_on_air(n, p) - off == pytest.approx(gap * p.N / p.bw)
+
+
+@pytest.mark.parametrize("sf", [5, 6])
+def test_sf56_round_trip_needs_both_sides_to_agree_on_the_gap(sf):
+    pay = bytes(range(0x30, 0x40))
+    p = lr.Params(sf=sf, bw=812500, cr=1, iq_inverted=True)
+    x = lr.transmit(pay, p, 2e6, cfo_hz=-130e3)
+    fr = lr.Demod(p, 2e6).decode(x)
+    assert fr[0].crc_ok and fr[0].payload == pay
+    for gap in (0, 1, 3):
+        q = p.replace(quirks=lr.Quirks(sf56_sfd_gap=gap))
+        assert not [f for f in lr.Demod(q, 2e6).decode(x) if f.crc_ok]
+        y = lr.transmit(pay, q, 2e6)
+        assert not [f for f in lr.Demod(p, 2e6).decode(y) if f.crc_ok]
+        assert [f for f in lr.Demod(q, 2e6).decode(y) if f.crc_ok]
+
+
+@pytest.mark.parametrize("inv", [False, True])
+def test_cfo_prior_beyond_the_receiver_range(inv):
+    pay = bytes(range(0x30, 0x40))
+    p = lr.Params(sf=9, bw=203125, cr=1, iq_inverted=inv)
+    for cfo in (-120e3, 120e3):
+        x = lr.transmit(pay, p, 2e6, cfo_hz=cfo, snr_db=0.0, rng=np.random.default_rng(3))
+        assert not [f for f in lr.Demod(p, 2e6).decode(x) if f.crc_ok]  # beyond BW/4 = 51 kHz
+        fr = lr.Demod(p, 2e6, cfo_prior_hz=cfo).decode(x)
+        assert fr[0].crc_ok and fr[0].payload == pay and abs(fr[0].cfo_hz - cfo) < 200
+        # a prior that is a little off is made up by the receiver
+        fr = lr.Demod(p, 2e6, cfo_prior_hz=cfo + 20e3).decode(x)
+        assert fr[0].crc_ok and abs(fr[0].cfo_hz - cfo) < 200
+
+
+def test_cfo_search_hypotheses_cover_the_range():
+    p = lr.Params(sf=7, bw=203125)
+    h = lr.Demod(p, 2e6, cfo_search_hz=150e3)._hypotheses()
+    step = 203125 / 4.0
+    assert h[0] == 0 and sorted(h) == pytest.approx([k * step for k in range(-3, 4)])
+    assert max(h) >= 150e3 - step / 2 and min(h) <= -150e3 + step / 2
+    assert lr.Demod(p, 2e6, cfo_prior_hz=5e3)._hypotheses() == [5e3]  # search off
+    assert lr.Demod(p, 2e6, cfo_prior_hz=5e3, cfo_search_hz=60e3)._hypotheses()[0] == 5e3
+
+
+@pytest.mark.parametrize("cfo", [-130.5e3, -75e3, 0.0, 99e3, 140e3])
+def test_cfo_search_finds_a_packet_without_prior_knowledge(cfo):
+    pay = bytes(range(0x30, 0x40))
+    p = lr.Params(sf=8, bw=203125, cr=1, iq_inverted=True)
+    x = lr.transmit(pay, p, 2e6, cfo_hz=cfo, snr_db=3.0, rng=np.random.default_rng(4))
+    fr = lr.Demod(p, 2e6, cfo_search_hz=150e3).decode(x)
+    assert fr and fr[0].header_ok and fr[0].crc_ok and fr[0].payload == pay
+    assert abs(fr[0].cfo_hz - cfo) < 300
+
+
+def test_cfo_search_on_noise_gives_no_frames():
+    rng = np.random.default_rng(11)
+    p = lr.Params(sf=7, bw=203125)
+    for _ in range(3):
+        x = rng.standard_normal(250000) + 1j * rng.standard_normal(250000)
+        fr, _ = lr.decode_auto_iq(x, p, 2e6, cfo_search_hz=150e3)
+        assert not [f for f in fr if f.header_ok]
+
+
+def dechirp_ratio(x, fs, bw, sf, start, sgn):
+    """Peak to mean power of the FFT of one symbol window, dechirped against a chirp that rises
+    (sgn +1) or falls (sgn -1). The window is aligned to a symbol, so no unwrapping is needed."""
+    n = int(round((1 << sf) / bw * fs))
+    t = np.arange(n) / fs
+    k = bw * bw / (1 << sf)  # chirp rate in Hz/s, instantaneous frequency sgn * k * (t - T/2)
+    ref = np.exp(1j * lr.TAU * sgn * k * (t * t / 2.0 - t * (1 << sf) / bw / 2.0))
+    F = np.abs(np.fft.fft(x[start:start + n] * np.conj(ref), 8 * n)) ** 2
+    return F.max() / F.mean()
+
+
+@pytest.mark.parametrize("sf", [5, 7, 9])
+@pytest.mark.parametrize("inv", [False, True])
+def test_preamble_direction_follows_iq_inverted(sf, inv):
+    """iq_inverted False is standard LoRa (rising chirps), True falls. Decided by dechirping against
+    both directions on symbol aligned windows, not by the slope of an unwrapped phase."""
+    bw, fs = 812500.0, 1625000.0 * 2
+    p = lr.Params(sf=sf, bw=bw, iq_inverted=inv)
+    x = lr.transmit(b"\x30\x31", p, fs, lead=0.0, tail=0.0)
+    n = int(round(p.N / bw * fs))
+    for sym in (1, 4, 8):  # inside the 12 programmed upchirps
+        up = dechirp_ratio(x, fs, bw, sf, sym * n, +1)
+        down = dechirp_ratio(x, fs, bw, sf, sym * n, -1)
+        hi, lo = (down, up) if inv else (up, down)
+        assert hi > 20 and hi > 4 * lo, (sym, up, down)
+    # the SFD runs the other way
+    sfd = (12 + 2) * n
+    up = dechirp_ratio(x, fs, bw, sf, sfd, +1)
+    down = dechirp_ratio(x, fs, bw, sf, sfd, -1)
+    hi, lo = (up, down) if inv else (down, up)
+    assert hi > 20 and hi > 4 * lo, (up, down)
