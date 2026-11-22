@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+mainmenu "lora: SX1280 reference transmitter and S3 recorder"
+
+config APP_SX_POWER_DBM
+	int "SX1280 output power in dBm, fixed"
+	default -18
+	range -18 3
+	help
+	  No shell argument sets it. The board's devicetree clamps every request to 3 dBm, the
+	  rated input of the external power amplifier; the default is the chip's minimum.
+
+config APP_SX_PREAMBLE
+	int "SX1280 preamble length in symbols"
+	default 12
+	range 6 491520
+	help
+	  The driver sends the nearest length it can encode (a mantissa and an exponent).
+
+config APP_SX_FREQ_MHZ
+	int "SX1280 frequency before any `slora sx`, MHz"
+	default 2475
+	range 2400 2483
+
+config APP_RX_FREQ_MHZ
+	int "S3 receiver centre before any `slora tune`, MHz"
+	default 2475
+	range 2410 2495
+	help
+	  The LO sits 4 MHz below it (the ring's fs/4 mix puts the band 4 MHz above the LO at 0 Hz).
+
+config APP_RX_GAIN
+	int "S3 receiver gain index before any `slora tune`"
+	default 8
+	range 0 255
+	help
+	  An index into the PHY's gain table (higher is more gain), clamped to its largest entry. The
+	  default is a low gain for a transmitter next to the board: `slora level` says whether it
+	  clips.
+
+config APP_CAP_KB
+	int "Capture buffer in PSRAM, KiB"
+	default 1536
+	range 64 1900
+	help
+	  The 2 MiB of quad PSRAM less ESP_SPIRAM_HEAP_SIZE (64 KiB in prj.conf) and a margin.
+	  1536 KiB is 98 ms of int16 pairs at 4 MS/s, 197 ms as int8 pairs or at 2 MS/s.
+
+config APP_CAP_TX_DELAY_MS
+	int "`slora cap ... send`: SX1280 send this long after the first ring sample, ms"
+	default 5
+	range 1 100
+
+config APP_RING_SUMS
+	bool "Ring: sums of four pairs instead of every fourth pair"
+	help
+	  The boxcar gains about 6 dB of noise against aliasing but needs about 4 more of the ring
+	  CPU's 15 cycles per pair; wpan keeps it off wherever it ACKs. Untested here with the unit
+	  length the staged ring needs.
+
+# USB shell and DFU (common/), as the other apps.
+rsource "../common/Kconfig"
+source "samples/subsys/usb/common/Kconfig.sample_usbd"
+
+source "Kconfig.zephyr"
