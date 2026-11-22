@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+board:
+  name: t3_s3_sx1280pa
+  full_name: LILYGO T3-S3 SX1280 PA
+  vendor: lilygo
+  socs:
+    - name: esp32s3

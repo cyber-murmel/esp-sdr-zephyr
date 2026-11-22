@@ -1,0 +1,17 @@
+identifier: t3_s3_sx1280pa/esp32s3/procpu
+name: LILYGO T3-S3 SX1280 PA PROCPU
+vendor: lilygo
+type: mcu
+arch: xtensa
+toolchain:
+  - zephyr
+supported:
+  - smp
+  - gpio
+  - uart
+  - i2c
+  - spi
+  - counter
+  - watchdog
+  - entropy
+  - dma

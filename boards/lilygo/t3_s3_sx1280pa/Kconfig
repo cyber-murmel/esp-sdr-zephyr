@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+config HEAP_MEM_POOL_ADD_SIZE_BOARD
+	int
+	default 4096 if BOARD_T3_S3_SX1280PA_ESP32S3_PROCPU
+	default 256 if BOARD_T3_S3_SX1280PA_ESP32S3_APPCPU

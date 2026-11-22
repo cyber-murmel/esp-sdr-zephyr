@@ -1,0 +1,7 @@
+identifier: t3_s3_sx1280pa/esp32s3/appcpu
+name: LILYGO T3-S3 SX1280 PA APPCPU
+vendor: lilygo
+type: mcu
+arch: xtensa
+toolchain:
+  - zephyr

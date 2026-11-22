@@ -1,0 +1,58 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * LILYGO T3-S3 SX1280 PA pin control: the UART0 pads, the OLED's I2C, the SX1280's SPI2 and
+ * the SD card's SPI3. Chip selects are GPIOs (cs-gpios).
+ */
+
+#include <zephyr/dt-bindings/pinctrl/esp32s3-pinctrl.h>
+
+&pinctrl {
+	uart0_default: uart0_default {
+		group1 {
+			pinmux = <UART0_TX_GPIO43>;
+			output-high;
+		};
+
+		group2 {
+			pinmux = <UART0_RX_GPIO44>;
+			bias-pull-up;
+		};
+	};
+
+	i2c0_default: i2c0_default {
+		group1 {
+			pinmux = <I2C0_SDA_GPIO18>,
+				 <I2C0_SCL_GPIO17>;
+			bias-pull-up;
+			drive-open-drain;
+			output-high;
+		};
+	};
+
+	/* SX1280: SCK 5, MISO 3, MOSI 6 */
+	spim2_default: spim2_default {
+		group1 {
+			pinmux = <SPIM2_MISO_GPIO3>,
+				 <SPIM2_SCLK_GPIO5>;
+		};
+
+		group2 {
+			pinmux = <SPIM2_MOSI_GPIO6>;
+			output-low;
+		};
+	};
+
+	/* SD card: SCK 14, MISO 2, MOSI 11 */
+	spim3_default: spim3_default {
+		group1 {
+			pinmux = <SPIM3_MISO_GPIO2>,
+				 <SPIM3_SCLK_GPIO14>;
+		};
+
+		group2 {
+			pinmux = <SPIM3_MOSI_GPIO11>;
+			output-low;
+		};
+	};
+};
