@@ -118,15 +118,18 @@ config ESP_SDR_S31_TXMEM_PSRAM
 	  counter in the section name changes with the configuration).
 
 config ESP_SDR_S31_TXMEM_NETTX_PSRAM
-	bool "Transmit layout: the network stack's transmit buffers in PSRAM (does not work on the board)"
+	bool "Transmit layout: the network stack's transmit buffers in PSRAM"
 	depends on ESP_SDR_S31_TXMEM_PSRAM
 	help
 	  The 4 transmit data buffers (and their net_buf records) of the network stack. The net_pkt slab stays
 	  internal: slab free lists are built before PSRAM is accessible. The
 	  DWC MAC's driver writes them back before it hands them to the DMA (sys_cache_data_flush_range()
-	  in eth_dwc_ether_1000_core.c), but the EMAC's DMA does not reach PSRAM on the S31: shown not to work
-	  on the board 2026-11-26 (every send fails, and receive buffers in PSRAM lose frames of 500
-	  bytes and more). Keep off.
+	  in eth_dwc_ether_1000_core.c). The EMAC's DMA does reach PSRAM. It needs the driver to set mixed
+	  bursts (DMABMR MB, as ESP-IDF does): with fixed bursts and no BLEN bit the AXI master reads
+	  single beats, too slow for PSRAM, and every frame larger than the 256 byte TX FIFO underflows
+	  (TDES0 0x70008002, seen 2026-11-26 and 2026-12-04). With mixed bursts 100 of 100 IPv6 pings of
+	  56 to 1400 bytes were answered at 1000 Mb/s (cb1, 2026-12-04), and under load (apps/vrt_49_2 at
+	  40 MS/s, 650.8 Mb/s, plus 1400 byte echo replies from these buffers) no underflow in 1.5 minutes.
 
 config ESP_SDR
 	bool "ESP-SDR raw I/Q receiver"
