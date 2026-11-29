@@ -1,7 +1,7 @@
 ## Polyphase filterbank on the ESP32-P4
 
 The WHY2025 badge's ESP32-P4 channelizes the gapless stream of its ESP32-C6 radio in
-[osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst). The same bank feeds the survey of
+[osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst). The same bank feeds the survey of
 [Burst gating and detection](../burst-gating.md).
 
 ### Requests and channel blocks
@@ -12,7 +12,7 @@ The WHY2025 badge's ESP32-P4 channelizes the gapless stream of its ESP32-C6 radi
   (`include/esp_sdr/esdr_pfbq.h`).
 - The open channels' samples go out as `ESDR_BLK_CHAN` blocks.
 - The request's fields, the block format and the host command are in
-  [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst).
+  [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst).
 
 ### Fixed point on PIE
 

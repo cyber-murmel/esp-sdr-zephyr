@@ -35,6 +35,7 @@
 #include <esp_sdr/esdr_cal.h>
 #include <esp_sdr/esdr_dev.h>
 #include <esp_sdr/esdr_proto.h>
+#include <esp_sdr/esdr_req.h>
 #include "sdr.h"
 #include "usb_sdr.h"
 
@@ -174,102 +175,177 @@ static void changed(void)
 	want_gen++;
 }
 
-int usb_sdr_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_t len)
+/*
+ * The requests through the core (esdr_req.h). The ops run inside the spinlock of
+ * usb_sdr_control_out(): they record the setting and what changed, nothing blocks.
+ */
+static int op_reset(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	want = want_start;
+	changed();
+	return 0;
+}
+
+static int op_set_mode(void *ctx, uint16_t mode)
+{
+	ARG_UNUSED(ctx);
+	want.mode = mode;
+	changed();
+	return 0;
+}
+
+static int op_set_freq(void *ctx, uint64_t hz)
+{
+	ARG_UNUSED(ctx);
+	want.freq_hz = hz;
+	changed();
+	return 0;
+}
+
+static int op_set_rate(void *ctx, uint32_t hz)
+{
+	ARG_UNUSED(ctx);
+	want.rate_hz = hz;
+	changed();
+	return 0;
+}
+
+static int op_set_rx_gain(void *ctx, uint16_t gain)
+{
+	ARG_UNUSED(ctx);
+	want.rx_gain = gain;
+	changed();
+	return 0;
+}
+
+static int op_set_tx_gain(void *ctx, uint16_t gain)
+{
+	ARG_UNUSED(ctx);
+	want.tx_gain = gain;
+	changed();
+	return 0;
+}
+
+static int op_set_bandwidth(void *ctx, uint32_t hz)
+{
+	ARG_UNUSED(ctx);
+	want.bandwidth_hz = hz;
+	changed();
+	return 0;
+}
+
+static int op_set_format(void *ctx, uint8_t bits)
+{
+	ARG_UNUSED(ctx);
+	want.bits = bits;
+	changed();
+	return 0;
+}
+
+static int op_set_freq_corr(void *ctx, int32_t ppb)
+{
+	ARG_UNUSED(ctx);
+	want.corr_ppb = ppb;
+	changed();
+	return 0;
+}
+
+static int op_set_options(void *ctx, uint32_t opts)
+{
+	ARG_UNUSED(ctx);
+	want.options = opts;
+	changed();
+	return 0;
+}
+
+static int op_set_dgain(void *ctx, uint16_t db)
+{
+	ARG_UNUSED(ctx);
+	want.dgain = db;
+	changed();
+	return 0;
+}
+
+static void op_get_state(void *ctx, struct esdr_state *st)
+{
+	struct sdr_settings s;
+
+	ARG_UNUSED(ctx);
+	snapshot(&s, NULL);
+	*st = (struct esdr_state){
+		.mode = s.mode,
+		.bits = s.bits,
+		.options = s.options,
+		.rx_gain = s.rx_gain,
+		.tx_gain = s.tx_gain,
+		.digital_gain_db = (uint16_t)sdr_dgain_db(&s),
+		.freq_hz = s.freq_hz,
+		.center_hz = cur_center_hz,
+		.sample_rate_hz = s.rate_hz,
+		.bandwidth_hz = s.bandwidth_hz,
+		.freq_corr_ppb = s.corr_ppb,
+		.lo_mhz = cur_lo_mhz,
+		.lo_offset_khz = cur_lo_khz,
+	};
+}
+
+static const struct esdr_stats *op_get_stats(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	return &stats;
+}
+
+/* The ladder's size is the radio library's: not a constant here. */
+static uint16_t op_tx_gain_max(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	return (uint16_t)esp_sdr_tx_gain_max();
+}
+
+BUILD_ASSERT(IN_RANGE(CONFIG_APP_RX_GAIN_MAX, 0, ESDR_GAIN_AUTO - 1), "a gain index below AUTO");
+
+/* Offset tuning only, no calibration (SET_CAL: the worker would have to retune), no drain. */
+static const struct esdr_req_caps req_caps = {
+	.rate_max_hz = RATE_MAX_HZ,
+	.rate_count = RATE_COUNT,
+	.rx_gain_max = CONFIG_APP_RX_GAIN_MAX,
+	.firmware = "esp-sdr osmosdr 0.1",
+	.modes = BIT(ESDR_MODE_OFF) | BIT(ESDR_MODE_RX) | BIT(ESDR_MODE_TX) |
+		 BIT(ESDR_MODE_TEST_IN) | BIT(ESDR_MODE_TEST_OUT),
+	.formats = BIT(4) | BIT(8) | BIT(16),
+	.options_mask = ESDR_OPT_OFFSET_TUNING,
+};
+
+static const struct esdr_req_ops req_ops = {
+	.reset = op_reset,
+	.set_mode = op_set_mode,
+	.set_freq = op_set_freq,
+	.set_rate = op_set_rate,
+	.set_rx_gain = op_set_rx_gain,
+	.set_tx_gain = op_set_tx_gain,
+	.set_bandwidth = op_set_bandwidth,
+	.set_format = op_set_format,
+	.set_freq_corr = op_set_freq_corr,
+	.set_options = op_set_options,
+	.set_dgain = op_set_dgain,
+	.get_state = op_get_state,
+	.get_stats = op_get_stats,
+	.tx_gain_max = op_tx_gain_max,
+};
+
+static const struct esdr_req_ctx req = {
+	.ops = &req_ops,
+	.caps = &req_caps,
+};
+
+int usb_sdr_control_out(uint8_t req_id, uint16_t value, const uint8_t *data, size_t len)
 {
 	k_spinlock_key_t key;
-	int ret = 0;
+	int ret;
 
 	key = k_spin_lock(&lock);
-	switch (req) {
-	case ESDR_REQ_RESET:
-		want = want_start;
-		changed();
-		break;
-	case ESDR_REQ_SET_MODE:
-		if (value != ESDR_MODE_OFF && value != ESDR_MODE_RX && value != ESDR_MODE_TX &&
-		    value != ESDR_MODE_TEST_IN && value != ESDR_MODE_TEST_OUT) {
-			ret = -ENOTSUP;
-			break;
-		}
-		want.mode = value;
-		changed();
-		break;
-	case ESDR_REQ_SET_FREQ:
-		if (len != 8U) {
-			ret = -EINVAL;
-			break;
-		}
-		if (!esdr_freq_ok(sys_get_le64(data))) {
-			ret = -EINVAL;
-			break;
-		}
-		want.freq_hz = sys_get_le64(data);
-		changed();
-		break;
-	case ESDR_REQ_SET_SAMPLE_RATE:
-		if (len != 4U) {
-			ret = -EINVAL;
-			break;
-		}
-		want.rate_hz = esdr_rate_round(RATE_MAX_HZ, RATE_COUNT, sys_get_le32(data));
-		changed();
-		break;
-	case ESDR_REQ_SET_TX_GAIN:
-		if (value > (uint16_t)esp_sdr_tx_gain_max()) {
-			ret = -EINVAL;
-			break;
-		}
-		want.tx_gain = value;
-		changed();
-		break;
-	case ESDR_REQ_SET_RX_GAIN:
-		if (value != ESDR_GAIN_AUTO && value > CONFIG_APP_RX_GAIN_MAX) {
-			ret = -EINVAL;
-			break;
-		}
-		want.rx_gain = value;
-		changed();
-		break;
-	case ESDR_REQ_SET_BANDWIDTH:
-		if (len != 4U) {
-			ret = -EINVAL;
-			break;
-		}
-		want.bandwidth_hz = sys_get_le32(data);
-		changed();
-		break;
-	case ESDR_REQ_SET_FORMAT:
-		if (value != 4U && value != 8U && value != 16U) {
-			ret = -EINVAL;
-			break;
-		}
-		want.bits = value;
-		changed();
-		break;
-	case ESDR_REQ_SET_FREQ_CORR:
-		if (len != 4U) {
-			ret = -EINVAL;
-			break;
-		}
-		want.corr_ppb = (int32_t)sys_get_le32(data);
-		changed();
-		break;
-	case ESDR_REQ_SET_OPTIONS:
-		want.options = value & ESDR_OPT_OFFSET_TUNING;
-		changed();
-		break;
-	case ESDR_REQ_SET_DIGITAL_GAIN:
-		if (!esdr_dgain_ok(value)) {
-			ret = -EINVAL;
-			break;
-		}
-		want.dgain = value;
-		changed();
-		break;
-	default:
-		ret = -ENOTSUP;
-		break;
-	}
+	ret = esdr_req_out(&req, req_id, value, data, (uint16_t)len);
 	k_spin_unlock(&lock, key);
 	if (ret == 0) {
 		/* A running ring holds the radio: end the run so the worker applies the change. */
@@ -280,65 +356,9 @@ int usb_sdr_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_t
 	return ret;
 }
 
-int usb_sdr_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
+int usb_sdr_control_in(uint8_t req_id, uint16_t value, uint8_t *buf, size_t max)
 {
-	ARG_UNUSED(value);
-
-	switch (req) {
-	case ESDR_REQ_GET_INFO: {
-		struct esdr_info info;
-
-		esdr_info_init(&info, RATE_MAX_HZ, RATE_COUNT, CONFIG_APP_RX_GAIN_MAX,
-			       (uint16_t)esp_sdr_tx_gain_max(), "esp-sdr osmosdr 0.1");
-		memcpy(buf, &info, MIN(max, sizeof(info)));
-		return MIN(max, sizeof(info));
-	}
-	case ESDR_REQ_GET_STATE: {
-		struct sdr_settings s;
-		struct esdr_state st;
-
-		snapshot(&s, NULL);
-		st = (struct esdr_state){
-			.mode = s.mode,
-			.bits = s.bits,
-			.options = s.options,
-			.rx_gain = s.rx_gain,
-			.tx_gain = s.tx_gain,
-			.digital_gain_db = (uint16_t)sdr_dgain_db(&s),
-			.freq_hz = s.freq_hz,
-			.center_hz = cur_center_hz,
-			.sample_rate_hz = s.rate_hz,
-			.bandwidth_hz = s.bandwidth_hz,
-			.freq_corr_ppb = s.corr_ppb,
-			.lo_mhz = cur_lo_mhz,
-			.lo_offset_khz = cur_lo_khz,
-		};
-		memcpy(buf, &st, MIN(max, sizeof(st)));
-		return MIN(max, sizeof(st));
-	}
-	case ESDR_REQ_GET_STATS:
-		memcpy(buf, &stats, MIN(max, sizeof(stats)));
-		return MIN(max, sizeof(stats));
-	case ESDR_REQ_GET_TEMP: {
-		int16_t dc;
-		int ret = esp_sdr_get_temp_dc(&dc);
-
-		if (ret != 0) {
-			return ret;
-		}
-		if (max < 2U) {
-			return -EINVAL;
-		}
-		sys_put_le16((uint16_t)dc, buf);
-		return 2;
-	}
-	case ESDR_REQ_GET_CAL:
-		/* The library's correction as esp_sdr_init() applied it; SET_CAL would have to
-		 * wait for the worker (it retunes), so this app takes none. */
-		return esdr_cal_get(buf, max);
-	default:
-		return -ENOTSUP;
-	}
+	return esdr_req_in(&req, req_id, value, buf, (uint16_t)max);
 }
 
 /* ---- block pipeline ---- */

@@ -10,12 +10,12 @@ The {term}`raw` samples are as the engine delivers them.
 
 | Chip | Input rate | Output rate | CPU load or cycles per sample | App |
 |---|---|---|---|---|
-| ESP32 (MCH2022) | 80, 40 or 16 MS/s snapshots (S) [Snapshots](../../samples/snapshots.md#lengths-and-rates) | coverage of the 16 MS/s input, 5.41 MS/s at 2 MS/s decimation (D) [Sample rates per board](../../samples/rates.md#derived-values) | TBD | [osmosdr_serial](../../../apps/osmosdr_serial/README.rst), [capture](../../../samples/capture/README.rst) |
+| ESP32 (MCH2022) | 80, 40 or 16 MS/s snapshots (S) [Snapshots](../../samples/snapshots.md#lengths-and-rates) | coverage of the 16 MS/s input, 5.41 MS/s at 2 MS/s decimation (D) [Sample rates per board](../../samples/rates.md#derived-values) | TBD | [osmosdr serial](../../../apps/osmosdr/doc/serial.rst), [capture](../../../samples/capture/README.rst) |
 | ESP32-S3 | 16 MS/s ring, `CONFIG_ESP_SDR_RING_RAW` (S) [ESP32-S3 ring](../../samples/rings-s3.md) | 16 MS/s to the sink (S) | the unpack's 3 cycles per pair plus about 1 for the history, of 15 (S) [ESP32-S3 ring](../../samples/rings-s3.md) | [chancap](../../../apps/chancap/README.rst) |
-| ESP32-C5 | 40 MS/s of 4+4 bit, diagnostic bus (M) [ESP32-C5 diagnostic-bus ring](../../samples/rings-c5-diag.md) | 40 MS/s, 40 MB/s for 40 s (M) | GDMA collects it; the CPU only decimates (S) [Gapless receive](../../samples/rings.md) | [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) |
+| ESP32-C5 | 40 MS/s of 4+4 bit, diagnostic bus (M) [ESP32-C5 diagnostic-bus ring](../../samples/rings-c5-diag.md) | 40 MS/s, 40 MB/s for 40 s (M) | GDMA collects it; the CPU only decimates (S) [Gapless receive](../../samples/rings.md) | [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) |
 | ESP32-C6 | 80 MS/s ring (M) [ESP32-C6 gapless 80 MS/s](../../samples/rings-c6.md) | raw snapshots of 16380 samples at 80 MS/s; no gapless raw output (S) [details](#cmp-pre-raw-esp32-c6) | 2 cycles a sample available (S) | [capture](../../../samples/capture/README.rst) |
-| ESP32-S31 | diag16 8+8 up to 40 MS/s, `wide4` 4+4 at 80 MS/s; dump ring 10+10 at 20 MS/s (M) [Gapless receive](../../samples/rings.md) | USB high speed 20 MS/s at 40.157 MB/s (M); Gigabit Ethernet 20 and 40 MS/s of 8+8, 80 MS/s of 4+4 (M) [Host transports](../../samples/transports.md) | dump ring: near 4 of the 16 cycles a word at 20 MS/s (M) [details](#cmp-pre-raw-esp32-s31) | [osmosdr_hs](../../../apps/osmosdr_hs/README.rst), [vrt_49_2](../../../apps/vrt_49_2/README.rst) |
-| ESP32-C6 behind P4 (WHY2025) | as the C6: 80 MS/s ring (M) | the C6's raw ring does not cross the SDIO link: it is burst gated or paced (M) [Host transports](../../samples/transports.md#sdio-ceiling) | TBD | [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst) |
+| ESP32-S31 | diag16 8+8 up to 40 MS/s, `wide4` 4+4 at 80 MS/s; dump ring 10+10 at 20 MS/s (M) [Gapless receive](../../samples/rings.md) | USB high speed 20 MS/s at 40.157 MB/s (M); Gigabit Ethernet 20 and 40 MS/s of 8+8, 80 MS/s of 4+4 (M) [Host transports](../../samples/transports.md) | dump ring: near 4 of the 16 cycles a word at 20 MS/s (M) [details](#cmp-pre-raw-esp32-s31) | [osmosdr](../../../apps/osmosdr/doc/s31.rst), [vrt_49_2](../../../apps/vrt_49_2/README.rst) |
+| ESP32-C6 behind P4 (WHY2025) | as the C6: 80 MS/s ring (M) | the C6's raw ring does not cross the SDIO link: it is burst gated or paced (M) [Host transports](../../samples/transports.md#sdio-ceiling) | TBD | [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst) |
 
 **Details**
 
@@ -37,12 +37,12 @@ Decimated samples went through a low-pass filter and every M-th was kept (CIC or
 
 | Chip | Input rate | Output rate | CPU load or cycles per sample | App |
 |---|---|---|---|---|
-| ESP32 (MCH2022) | 16 MS/s snapshots of 16380 samples, CIC (S) [MCH2022 badge](../../apps/mch2022.md) | 676, 419, 238 and 65 kS/s at 2 MS/s, 1 MS/s, 500 kS/s and 125 kS/s (D), not gapless | 3025 to 1905 us a snapshot cycle (D) [details](#cmp-pre-decimated-esp32-mch2022) | [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) |
+| ESP32 (MCH2022) | 16 MS/s snapshots of 16380 samples, CIC (S) [MCH2022 badge](../../apps/mch2022.md) | 676, 419, 238 and 65 kS/s at 2 MS/s, 1 MS/s, 500 kS/s and 125 kS/s (D), not gapless | 3025 to 1905 us a snapshot cycle (D) [details](#cmp-pre-decimated-esp32-mch2022) | [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) |
 | ESP32-S3 | 16 MS/s ring (M) | FIR output 500 to 15.625 kS/s gapless (M); boxcar of 4: 4 MS/s (M); snapshots: 16/m MS/s (S) | FIR at decimation 64: 12.7 to 13.3 cycles of 15 (M) [details](#cmp-pre-decimated-esp32-s3) | [osmosdr](../../../apps/osmosdr/README.rst), [wpan](../../../tests/bench/wpan/README.rst), [ubertooth](../../../apps/ubertooth/README.rst) |
-| ESP32-C5 | 40 MS/s of 4+4 bit (M) | at most 312.5 kS/s after box16 and a CIC (D); 250 kS/s for 60 s without an index jump (M) | 4.1 to 4.4 cycles per byte of 6.0 (M) [details](#cmp-pre-decimated-esp32-c5) | [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) |
-| ESP32-C6 | paced receive: boxcar of 80 MHz inputs (S) | about 4.7 MS/s (S); 2 MS/s over SDIO (M) [details](#cmp-pre-decimated-esp32-c6) | block fill at 2 MS/s: 59 cycles a sample of the 80 there are (M) [Paced streams](../../samples/paced.md#block-fill-at-2-mss) | [osmosdr_serial](../../../apps/osmosdr_serial/README.rst), [pcap](../../../apps/pcap/README.rst) |
+| ESP32-C5 | 40 MS/s of 4+4 bit (M) | at most 312.5 kS/s after box16 and a CIC (D); 250 kS/s for 60 s without an index jump (M) | 4.1 to 4.4 cycles per byte of 6.0 (M) [details](#cmp-pre-decimated-esp32-c5) | [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) |
+| ESP32-C6 | paced receive: boxcar of 80 MHz inputs (S) | about 4.7 MS/s (S); 2 MS/s over SDIO (M) [details](#cmp-pre-decimated-esp32-c6) | block fill at 2 MS/s: 59 cycles a sample of the 80 there are (M) [Paced streams](../../samples/paced.md#block-fill-at-2-mss) | [osmosdr serial](../../../apps/osmosdr/doc/serial.rst), [pcap](../../../apps/pcap/README.rst) |
 | ESP32-S31 | dump ring 20 MS/s, or 10 MS/s for 2 MS/s (M) | up to 250 kS/s gapless; 312.5 kS/s restarts some 1.3 times a second; 2 MS/s from a 10 MS/s ring gapless for 10 s (M) | 12 of the 14.6 cycles a word at 250 kS/s (M) [ESP32-S31 dump-engine ring](../../samples/rings-s31-dump.md#up-to-3125-kss) | [micropython](../../../apps/micropython/README.rst) |
-| ESP32-C6 behind P4 (WHY2025) | C6 paced 2 MS/s (M) | 4.0 MB/s gapless at 2 MS/s through the P4 over high-speed USB (M) [Host transports](../../samples/transports.md#esp32-p4-bridge) | TBD | [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst) |
+| ESP32-C6 behind P4 (WHY2025) | C6 paced 2 MS/s (M) | 4.0 MB/s gapless at 2 MS/s through the P4 over high-speed USB (M) [Host transports](../../samples/transports.md#esp32-p4-bridge) | TBD | [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst) |
 
 **Details**
 
@@ -77,9 +77,9 @@ Decimated samples went through a low-pass filter and every M-th was kept (CIC or
 | ESP32 (MCH2022) | N/A | N/A | N/A | N/A |
 | ESP32-S3 | N/A on its own; only with the channelizer (see Combinations) | N/A | N/A | N/A |
 | ESP32-C5 | N/A | N/A | N/A | N/A |
-| ESP32-C6 | 80 MS/s, 40 with `ESDR_GAPLESS_F_HALF` (M) [ESP32-C6 gapless 80 MS/s](../../samples/rings-c6.md#burst-gating-by-the-iq-estimator) | kept 1.07 to 1.87 MS/s at 80 and 2.10 to 2.31 MS/s at 40 (D); a burst arrives whole up to some 50 us | copying a kept sample 3.6 cycles, estimator windows 18 % of the CPU (M) [details](#cmp-pre-burst-gating-esp32-c6) | [osmosdr_serial](../../../apps/osmosdr_serial/README.rst), [pcap](../../../apps/pcap/README.rst) |
+| ESP32-C6 | 80 MS/s, 40 with `ESDR_GAPLESS_F_HALF` (M) [ESP32-C6 gapless 80 MS/s](../../samples/rings-c6.md#burst-gating-by-the-iq-estimator) | kept 1.07 to 1.87 MS/s at 80 and 2.10 to 2.31 MS/s at 40 (D); a burst arrives whole up to some 50 us | copying a kept sample 3.6 cycles, estimator windows 18 % of the CPU (M) [details](#cmp-pre-burst-gating-esp32-c6) | [osmosdr serial](../../../apps/osmosdr/doc/serial.rst), [pcap](../../../apps/pcap/README.rst) |
 | ESP32-S31 | N/A | N/A | N/A | N/A |
-| ESP32-C6 behind P4 (WHY2025) | 80 MS/s at the radio (M) | 3.9 M pairs/s through the P4 bridge (M) [Sample rates per board](../../samples/rates.md) | 12 to 27 % of the P4's CPU to spare, 3.9 M samples/s kept (M) [details](#cmp-pre-burst-gating-esp32-c6-behind-p4-why2025) | [pcap](../../../apps/pcap/README.rst), [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst) |
+| ESP32-C6 behind P4 (WHY2025) | 80 MS/s at the radio (M) | 3.9 M pairs/s through the P4 bridge (M) [Sample rates per board](../../samples/rates.md) | 12 to 27 % of the P4's CPU to spare, 3.9 M samples/s kept (M) [details](#cmp-pre-burst-gating-esp32-c6-behind-p4-why2025) | [pcap](../../../apps/pcap/README.rst), [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst) |
 
 **Details**
 

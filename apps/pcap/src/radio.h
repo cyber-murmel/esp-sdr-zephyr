@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The ESP32-C6 radio (apps/osmosdr_serial) over SDIO, as the bridge has it: requests out,
+ * The ESP32-C6 radio (apps/osmosdr (serial variant)) over SDIO, as the bridge has it: requests out,
  * replies back, the radio's receive blocks (4096 bytes, esdr_proto.h) handed to a sink. One
  * radio; any thread may request.
  */

@@ -141,12 +141,15 @@ function(multiapp_stage_abi stage)
   set(stage_abi_${stage} 0x${short}U PARENT_SCOPE)
 endfunction()
 
-# multiapp_extension(<name> SOURCES <files> [APP <dir> [APP_CONF <fragment>]] [STACK <bytes>]
+# multiapp_extension(<name> SOURCES <files> [APP <dir> [APP_KCONFIG <file>] [APP_CONF <fragment>]] [STACK <bytes>]
 #                    [USB <MULTIAPP_USB_* mask>] [AREA] [CONSOLE] [BANK2] [REQUIRES <modules>])
 #
 # The extension <name>, include/multiapp/ext.h in front of each source. APP:
 # the app's directory, for its CONFIG_APP_* values (appconfig.py), APP_CONF on
-# top of its own. USB: the classes it needs besides the shell and DFU; the host adds its drive,
+# top of its own. APP_KCONFIG: the Kconfig file that defines them, default <APP>/Kconfig (an
+# app with several variants, apps/osmosdr, keeps each variant's symbols in a Kconfig.<variant>;
+# KCONFIG below is another keyword, the module's fragment). USB: the classes it needs besides the
+# shell and DFU; the host adds its drive,
 # MULTIAPP_USB_MSC (src/profile.h), to every profile but an NCM app's. AREA: it has buffers in
 # the area (ESP_SDR_HIGH_BUF_DEFINE()). CONSOLE: it takes the CDC-ACM port from the shell for
 # the boot, and its main() starts with USB up. BANK2: the boot gets SRAM dump bank 2 as a
@@ -177,7 +180,7 @@ endfunction()
 # is a header right after those values.
 function(multiapp_extension name)
   cmake_parse_arguments(EXT "AREA;MODULE;INTERNAL;HIGH_BSS;DEVICES;FILE_ONLY;CONSOLE;BANK2;KERNEL"
-                        "APP;APP_CONF;STACK;USB;VERSION_SCRIPT;PRELUDE;KCONFIG_AFTER;BLOBS_LD;STAGE;KERNEL_APP"
+                        "APP;APP_KCONFIG;APP_CONF;STACK;USB;VERSION_SCRIPT;PRELUDE;KCONFIG_AFTER;BLOBS_LD;STAGE;KERNEL_APP"
                         "SOURCES;REQUIRES;LIBS;INCLUDES;DEFINES;WRAP;KCONFIG;KCONFIG_OWN;KCONFIG_DROP"
                         ${ARGN})
   if(NOT EXT_STACK)
@@ -332,11 +335,14 @@ function(multiapp_extension name)
   endif()
   if(EXT_APP)
     set(app_config ${ext_dir}/${name}_config.h)
-    set(app_confs ${EXT_APP}/Kconfig ${EXT_APP}/prj.conf)
+    if(NOT EXT_APP_KCONFIG)
+      set(EXT_APP_KCONFIG ${EXT_APP}/Kconfig)
+    endif()
+    set(app_confs ${EXT_APP_KCONFIG} ${EXT_APP}/prj.conf)
     set(conf_args --conf ${EXT_APP}/prj.conf)
     # The app's SoC fragment, then its board fragment (named with or without the SoC), as
-    # Zephyr's own lookup applies them. No APP extension has a socs/ .conf yet; the lookup
-    # is there for one that gets it.
+    # Zephyr's own lookup applies them (apps/osmosdr keeps each variant's settings in its socs/
+    # .conf, its prj.conf has none).
     string(REGEX REPLACE "^/" "" soc_conf "${BOARD_QUALIFIERS}")
     string(REPLACE "/" "_" soc_conf "${soc_conf}")
     if(EXISTS ${EXT_APP}/socs/${soc_conf}.conf)
@@ -357,7 +363,7 @@ function(multiapp_extension name)
     endif()
     execute_process(
       COMMAND ${PYTHON_EXECUTABLE} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/appconfig.py
-              --kconfig ${EXT_APP}/Kconfig --host-config ${DOTCONFIG} ${conf_args}
+              --kconfig ${EXT_APP_KCONFIG} --host-config ${DOTCONFIG} ${conf_args}
               --out ${app_config}
       RESULT_VARIABLE ret
     )
@@ -609,10 +615,12 @@ set_source_files_properties(${stream}/iq_pack.c PROPERTIES COMPILE_OPTIONS -O3)
 # osmosdr: its vendor USB class is in the host (src/osmosdr.c), the rest an
 # extension whose USB blocks and ring and USB thread stacks are in the area.
 set(osmosdr ${apps_dir}/osmosdr/src)
-multiapp_extension(osmosdr APP ${apps_dir}/osmosdr STACK 1536 USB 2 AREA REQUIRES sdr # MULTIAPP_USB_VENDOR
-  SOURCES ${osmosdr}/main.c ${osmosdr}/sdr.c ${osmosdr}/shell.c ${apps_dir}/../lib/esdr/src/esdr_cal.c)
+multiapp_extension(osmosdr APP ${apps_dir}/osmosdr APP_KCONFIG ${apps_dir}/osmosdr/Kconfig.usb_fs STACK 1536 USB 2 AREA REQUIRES sdr # MULTIAPP_USB_VENDOR
+  SOURCES ${osmosdr}/main.c ${osmosdr}/sdr.c ${osmosdr}/shell.c ${apps_dir}/../lib/esdr/src/esdr_cal.c
+          ${apps_dir}/../lib/esdr/src/esdr_req.c)
 set_source_files_properties(${osmosdr}/sdr.c PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
-set_source_files_properties(${apps_dir}/../lib/esdr/src/esdr_cal.c PROPERTIES INCLUDE_DIRECTORIES
+set_source_files_properties(${apps_dir}/../lib/esdr/src/esdr_cal.c
+  ${apps_dir}/../lib/esdr/src/esdr_req.c PROPERTIES INCLUDE_DIRECTORIES
   "${osmosdr};${apps_dir}/../include")
 target_sources(app PRIVATE src/osmosdr.c ${osmosdr}/usb_sdr.c)
 set_source_files_properties(src/osmosdr.c ${osmosdr}/usb_sdr.c PROPERTIES
@@ -672,7 +680,7 @@ multiapp_extension(rfprobe STACK 2048 REQUIRES sdr
   DEFINES MULTIAPP_STAGE_ABI_ring_sink=${stage_abi_ring_sink}
   SOURCES ${bench_dir}/rfprobe/src/main.c)
 
-# osmosdr_hs: its vendor USB class, osmosdr's, is in the host (src/osmosdr.c), and the host's USB
+# osmosdr: its vendor USB class, osmosdr's, is in the host (src/osmosdr.c), and the host's USB
 # device stands in for the one it brings up standalone (ext/usbd_prelude.h). Internal RAM for its
 # USB batches, which the stream copies at 40 MB/s, and its main()'s stack.
 set(osmosdr ${apps_dir}/osmosdr/src)
@@ -692,13 +700,15 @@ if(CONFIG_SSH_SERVER)
   target_sources(app PRIVATE src/sshd.c src/authkeys.c src/console_mux.c src/console_mux_core.c)
 endif()
 set(hs_conf)
-if(CONFIG_MULTIAPP_OSMOSDR_HS_LOAD_LOG)
-  set(hs_conf APP_CONF ${apps_dir}/osmosdr_hs/loadlog.conf)
+if(CONFIG_MULTIAPP_OSMOSDR_LOAD_LOG)
+  set(hs_conf APP_CONF ${apps_dir}/osmosdr/loadlog.conf)
 endif()
-multiapp_extension(osmosdr_hs APP ${apps_dir}/osmosdr_hs ${hs_conf} STACK 4096 USB 2 INTERNAL BANK2 REQUIRES sdr # MULTIAPP_USB_VENDOR
+multiapp_extension(osmosdr APP ${apps_dir}/osmosdr APP_KCONFIG ${apps_dir}/osmosdr/Kconfig.usb_hs ${hs_conf} STACK 4096 USB 2 INTERNAL BANK2 REQUIRES sdr # MULTIAPP_USB_VENDOR
   PRELUDE ${CMAKE_CURRENT_LIST_DIR}/ext/usbd_prelude.h
   INCLUDES ${osmosdr} ${apps_dir}/../lib/app_common/include ${apps_dir}/../include ${ZEPHYR_BASE}/samples/subsys/usb/common
-  SOURCES ${apps_dir}/osmosdr_hs/src/main.c ${apps_dir}/../lib/esdr/src/esdr_cal.c)
+  SOURCES ${apps_dir}/osmosdr/src/hs/main.c ${apps_dir}/osmosdr/src/usb_start.c
+          ${apps_dir}/../lib/esdr/src/esdr_cal.c
+          ${apps_dir}/../lib/esdr/src/esdr_req.c)
 endif()
 
 # Hot-swap kernels (include/multiapp/stage.h, "Hot-swapping a stage" in doc/apps/multiapp-internals.md):

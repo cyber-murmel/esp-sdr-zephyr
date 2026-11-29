@@ -67,7 +67,7 @@ repos:
             lib/esp_sdr/src/esp_sdr_ring_stage\.c$|
             include/esp_sdr/esp_sdr_ring_stage\.h$|
             include/esp_sdr/esdr_proto\.h$|
-            apps/osmosdr_serial/tools/esdr_serial\.py$|
+            apps/osmosdr/tools/esdr_serial\.py$|
             include/esp_sdr/(esdr_link|mch2022_coproc)\.h$|
             apps/ubertooth/tools/le_ref\.py$|
             boards/badgeteam/mch2022_rp2040/support/|

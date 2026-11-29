@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Unit test of the osmosdr protocol helpers: esdr_dev.h's request checks and GET_INFO reply,
- * with the rate tables of the S3 (ring rate over 32 to 1024) and of osmosdr_serial over SDIO
- * (2 MS/s and seven halvings), a rate list (osmosdr_hs's), and esdr_proto.h's block header check.
+ * with the rate tables of the S3 (ring rate over 32 to 1024) and of osmosdr (serial variant) over SDIO
+ * (2 MS/s and seven halvings), a rate list (osmosdr's on the S31), and esdr_proto.h's block
+ * header check.
  */
 #include <string.h>
 
@@ -40,7 +41,7 @@ ZTEST(esdr_dev, test_rate_round)
 
 ZTEST(esdr_dev, test_rate_round_list)
 {
-	/* osmosdr_hs: 160 MHz over even dividers, 20 MS/s to 2. */
+	/* osmosdr on the S31: 160 MHz over even dividers, 20 MS/s to 2. */
 	static const uint32_t r[] = {20000000U, 16000000U, 10000000U, 8000000U, 5000000U,
 				     4000000U, 3200000U, 2500000U, 2000000U};
 	const size_t n = ARRAY_SIZE(r);

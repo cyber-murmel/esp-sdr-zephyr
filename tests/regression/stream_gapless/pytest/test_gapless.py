@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
 Two-board regression test of the gapless streams. One board transmits a tone through
-apps/osmosdr_serial, the other receives it through the coax link, then the roles swap. The
+apps/osmosdr (serial variant), the other receives it through the coax link, then the roles swap. The
 recording must hold no gap: no index jump or overflow flag from the device, and nothing
 tools/gapcheck.py can find in the tone (a lost sample moves its phase, a zero-filled one
 dents its amplitude). The receive side is whatever the image under test does: the CPU-paced
@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "apps" / "osmosdr_serial" / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "apps" / "osmosdr" / "tools"))
 import esdr_serial as es  # noqa: E402
 import gapcheck  # noqa: E402
 

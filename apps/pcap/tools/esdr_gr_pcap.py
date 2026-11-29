@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Wideband packet capture on the PC, as pcapng for Wireshark.
 
-An osmosdr device's stream (osmosdr_hs on an ESP32-S31: 20 MS/s over USB high speed, through the
+An osmosdr device's stream (osmosdr on an ESP32-S31: 20 MS/s over USB high speed, through the
 esdr SoapySDR module) or a recording of one is cut by GNU Radio into the Bluetooth LE and
 IEEE 802.15.4 channels inside it, one frequency translating filter each, down to 4 MS/s. Every
 channel goes through apps/pcap's burst detector and decoders: the Pcap app's capture core
@@ -819,7 +819,8 @@ def file_start_ns(args, rate):
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(
         description="Bluetooth LE and 802.15.4 packets from every channel of an osmosdr "
-        "stream (osmosdr_hs, 20 MS/s) or a recording, as pcapng (apps/pcap's records).",
+        "stream (osmosdr on an ESP32-S31, 20 MS/s) or a "
+        "recording, as pcapng (apps/pcap's records).",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="channels: 'all' (default), 'ble', 'wpan', 'bleN', 'wpanN' or MHz, comma "
         "separated.\ndecoders (--dec, hex): ble 1, wpan 2, generic 4, wideband 8, bad CRC 10, "

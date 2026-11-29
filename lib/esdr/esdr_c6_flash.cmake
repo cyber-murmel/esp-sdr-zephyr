@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The WHY2025 badge's P4 apps (micropython, pcap, osmosdr_bridge): the C6's image built into the
+# The WHY2025 badge's P4 apps (micropython, pcap, osmosdr): the C6's image built into the
 # P4 image (CONFIG_ESDR_C6_IMAGE, lib/esdr/Kconfig.c6) and the code that keeps the C6 on it
 # (esdr_c6_flash.h). Without the option the code is only a restart of the C6.
 

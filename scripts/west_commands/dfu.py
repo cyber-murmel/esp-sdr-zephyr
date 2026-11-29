@@ -23,7 +23,7 @@ from west.commands import WestCommand
 
 # The WHY2025 badge's C6 with its apps in the flash: in the order of lib/boot_select's slots, and the
 # flash sector that asks for one of them until the next power-on.
-C6_APPS = ("osmosdr_serial", "capture", "rfprobe", "wpan", "zstack")
+C6_APPS = ("osmosdr", "capture", "rfprobe", "wpan", "zstack")
 C6_REQUEST_ADDR = 0x1f000
 C6_REQUEST_MAGIC = b"ESDRBOOT"
 
@@ -159,8 +159,8 @@ class Dfu(WestCommand):
                        help="seconds the P4 leaves J8 to the C6 (default 30)")
         p.add_argument("--c6-run", choices=C6_APPS, metavar="APP",
                        help="on the WHY2025 badge's C6 with its apps in the flash (apps/"
-                            "osmosdr_serial/c6apps), start this one until the next power-on, "
-                            "which comes back to the SDR, as osmosdr_serial here does. Its "
+                            "osmosdr/c6apps), start this one until the next power-on, "
+                            "which comes back to the SDR, as osmosdr here does. Its "
                             "console is on J8 for --c6-time seconds. One of "
                             f"{', '.join(C6_APPS)}")
         p.add_argument("--dfu-board", action="store_true",

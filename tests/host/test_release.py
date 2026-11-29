@@ -50,16 +50,16 @@ sample: {name: osmosdr, description: USB SDR}
 tests:
   sample.esp_sdr.osmosdr:
     platform_allow: [xiao_esp32s3/esp32s3/procpu]
-""",
-    "osmosdr_hs": """
-sample: {name: osmosdr_hs, description: High speed}
-tests:
-  esp_sdr.osmosdr_hs:
+  sample.esp_sdr.osmosdr.s31:
     platform_allow: [ues31s043h800v480c_u/esp32s31/hpcore,
                      esp32s31_function_coreboard/esp32s31/hpcore]
-  esp_sdr.osmosdr_hs.loadlog:
+  sample.esp_sdr.osmosdr.s31.loadlog:
     platform_allow: [ues31s043h800v480c_u/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=loadlog.conf
+  sample.esp_sdr.osmosdr.p4:
+    platform_allow: [why2025_badge/esp32p4/hpcore]
+  sample.esp_sdr.osmosdr.serial:
+    platform_allow: [why2025_badge/esp32c6/hpcore]
 """,
     "vrt_49_2": """
 sample: {name: vrt_49_2, description: Half duplex VITA 49.2 over gigabit Ethernet}
@@ -81,18 +81,6 @@ sample: {name: capture, description: Bursts}
 tests:
   sample.esp_sdr.capture:
     platform_allow: [xiao_esp32s3/esp32s3/procpu, ues31s043h800v480c_u/esp32s31/hpcore]
-""",
-    "osmosdr_serial": """
-sample: {name: osmosdr_serial, description: Serial SDR}
-tests:
-  sample.esp_sdr.osmosdr_serial:
-    platform_allow: [why2025_badge/esp32c6/hpcore]
-""",
-    "osmosdr_bridge": """
-sample: {name: osmosdr_bridge, description: Bridge}
-tests:
-  esp_sdr.osmosdr_bridge:
-    platform_allow: [why2025_badge/esp32p4/hpcore]
 """,
     "mch2022_coproc": """
 sample: {name: coproc, description: RP2040}
@@ -186,10 +174,10 @@ def test_mcuboots_that_differ_are_named_after_their_first_image(tmp_path, run_ma
                ("xiao_esp32s3", "osmosdr"): (b"mcuboot B", "0x0"),
                ("xiao_esp32s3", "capture"): (b"mcuboot A", "0x0"),
                # The same bytes at another offset are another bootloader to write.
-               ("why2025_badge", "osmosdr_serial"): (b"mcuboot A", "0x0"),
-               ("why2025_badge", "osmosdr_bridge"): (b"mcuboot A", "0x2000")}
+               ("why2025_badge", "osmosdr-serial"): (b"mcuboot A", "0x0"),
+               ("why2025_badge", "osmosdr"): (b"mcuboot A", "0x2000")}
     apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp", "osmosdr", "capture"],
-                                   "why2025_badge": ["osmosdr_serial", "osmosdr_bridge"]},
+                                   "why2025_badge": ["osmosdr-serial", "osmosdr"]},
                         {}, mcuboot)
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
@@ -205,12 +193,12 @@ def test_mcuboots_that_differ_are_named_after_their_first_image(tmp_path, run_ma
 
     badge = entries(out, "why2025_badge")
     assert {n: (e["bootloader"]["file"], e["bootloader"]["offset"]) for n, e in badge.items()} == {
-        "osmosdr_bridge": ("esp-sdr-mcuboot-osmosdr_bridge-v1.2.3-why2025_badge.bin", "0x2000"),
-        "osmosdr_serial": ("esp-sdr-mcuboot-osmosdr_serial-v1.2.3-why2025_badge.bin", "0x0")}
+        "osmosdr": ("esp-sdr-mcuboot-osmosdr-v1.2.3-why2025_badge.bin", "0x2000"),
+        "osmosdr-serial": ("esp-sdr-mcuboot-osmosdr-serial-v1.2.3-why2025_badge.bin", "0x0")}
 
 
 def test_a_dev_key_image_keeps_its_bootloader_and_flag(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"esp32s31_function_coreboard": ["multiapp", "osmosdr_hs"]},
+    apps, result = tree(tmp_path, {"esp32s31_function_coreboard": ["multiapp", "osmosdr"]},
                         {}, {("esp32s31_function_coreboard", "multiapp"): (b"S31 MCUboot", "0x2000")})
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
@@ -220,7 +208,7 @@ def test_a_dev_key_image_keeps_its_bootloader_and_flag(tmp_path, run_main):
     assert got["multiapp"]["bootloader"]["offset"] == "0x2000"
     assert got["multiapp"]["bootloader"]["file"] == (
         "esp-sdr-mcuboot-v1.2.3-esp32s31_function_coreboard.bin")
-    assert got["osmosdr_hs"]["bootloader"] is None
+    assert got["osmosdr"]["bootloader"] is None
 
 
 def test_a_flash_args_without_mcuboot_stops(tmp_path, run_main):
@@ -234,30 +222,30 @@ def test_a_flash_args_without_mcuboot_stops(tmp_path, run_main):
 
 def test_osmosdr_second_when_multiapp_lacks_it(tmp_path, run_main):
     apps, result = tree(tmp_path, {"ues31s043h800v480c_u": [
-        "multiapp", "osmosdr_hs", "osmosdr_hs-loadlog", "capture"]},
+        "multiapp", "osmosdr", "osmosdr-loadlog", "capture"]},
         {"ues31s043h800v480c_u": ["capture"]})
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
 
     got = entries(out, "ues31s043h800v480c_u")
     assert {n: e["rank"] for n, e in got.items()} == {
-        "multiapp": 0, "osmosdr_hs": 1, "osmosdr_hs-loadlog": 2, "capture": 2}
-    assert not got["osmosdr_hs"]["inMultiapp"]
+        "multiapp": 0, "osmosdr": 1, "osmosdr-loadlog": 2, "capture": 2}
+    assert not got["osmosdr"]["inMultiapp"]
     assert got["capture"]["inMultiapp"]
     listed = json.loads((out / "firmware-ues31s043h800v480c_u.json").read_text())
-    assert [e["name"] for e in listed] == ["multiapp", "osmosdr_hs", "capture",
-                                           "osmosdr_hs-loadlog"]
+    assert [e["name"] for e in listed] == ["multiapp", "osmosdr", "capture",
+                                           "osmosdr-loadlog"]
 
 
 def test_two_chips_rank_apart_and_rp2040_is_uf2(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"why2025_badge": ["osmosdr_serial", "osmosdr_bridge"],
+    apps, result = tree(tmp_path, {"why2025_badge": ["osmosdr-serial", "osmosdr"],
                                    "mch2022_rp2040": ["mch2022_coproc"]}, {})
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
 
     got = entries(out, "why2025_badge")
     assert {n: (e["chip"], e["rank"]) for n, e in got.items()} == {
-        "osmosdr_serial": ("esp32c6", 1), "osmosdr_bridge": ("esp32p4", 1)}
+        "osmosdr-serial": ("esp32c6", 1), "osmosdr": ("esp32p4", 1)}
     rp = entries(out, "mch2022_rp2040")["mch2022_coproc"]
     assert rp["file"] == "esp-sdr-mch2022_coproc-v1.2.3-mch2022_rp2040.uf2"
     assert rp["chip"] == "rp2040"
@@ -275,26 +263,26 @@ def test_an_image_without_a_test_stops(tmp_path, run_main):
 
 def test_dev_key_multiapp_is_bench_only_and_never_recommended(tmp_path, run_main):
     apps, result = tree(tmp_path, {
-        "esp32s31_function_coreboard": ["multiapp", "osmosdr_hs", "vrt_49_2",
+        "esp32s31_function_coreboard": ["multiapp", "osmosdr", "vrt_49_2",
                                         "vrt_49_2-onecore", "vrt_49_2-injector"],
         "xiao_esp32s3": ["multiapp", "osmosdr"]},
-        {"esp32s31_function_coreboard": ["osmosdr_hs"], "xiao_esp32s3": ["osmosdr"]})
+        {"esp32s31_function_coreboard": ["osmosdr"], "xiao_esp32s3": ["osmosdr"]})
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
 
     got = entries(out, "esp32s31_function_coreboard")
     assert {n: e["devKey"] for n, e in got.items()} == {
-        "multiapp": True, "osmosdr_hs": False, "vrt_49_2": False,
+        "multiapp": True, "osmosdr": False, "vrt_49_2": False,
         "vrt_49_2-onecore": False, "vrt_49_2-injector": False}
     # The bench only multiapp is no recommendation, and what it carries stands on its own.
     assert {n: (e["rank"], e["inMultiapp"]) for n, e in got.items()} == {
-        "multiapp": (2, False), "osmosdr_hs": (1, False), "vrt_49_2": (2, False),
+        "multiapp": (2, False), "osmosdr": (1, False), "vrt_49_2": (2, False),
         "vrt_49_2-onecore": (2, False), "vrt_49_2-injector": (2, False)}
     assert got["vrt_49_2"]["description"] == "Half duplex VITA 49.2 over gigabit Ethernet"
     assert got["vrt_49_2-onecore"]["file"] == (
         "esp-sdr-vrt_49_2-onecore-v1.2.3-esp32s31_function_coreboard.bin")
     listed = json.loads((out / "firmware-esp32s31_function_coreboard.json").read_text())
-    assert [e["name"] for e in listed][0] == "osmosdr_hs"
+    assert [e["name"] for e in listed][0] == "osmosdr"
 
     # The same app on a board whose sysbuild does not sign stays the board's first image.
     xiao = entries(out, "xiao_esp32s3")
@@ -399,10 +387,10 @@ S31_BOARDS = {"esp32s31_function_coreboard", "ues31s043h800v480c_u"}
 S31_IMAGES = {
     "esp32s31_function_coreboard": {
         "multiapp", "vrt_49_2", "vrt_49_2-onecore", "vrt_49_2-product", "vrt_49_2-injector",
-        "vrt_49_2-no_rx80", "vrt_49_2-no_verify", "osmosdr_hs", "osmosdr_hs-loadlog",
-        "osmosdr_hs-selftest"},
+        "vrt_49_2-no_rx80", "vrt_49_2-no_verify", "osmosdr", "osmosdr-loadlog",
+        "osmosdr-selftest"},
     "ues31s043h800v480c_u": {
-        "micropython", "osmosdr_hs", "osmosdr_hs-loadlog", "osmosdr_hs-selftest"},
+        "micropython", "osmosdr", "osmosdr-loadlog", "osmosdr-selftest"},
 }
 
 
@@ -414,7 +402,7 @@ def test_every_s31_image_boots_through_mcuboot():
     assert [f"{i['board']}/{i['name']}" for i in listed if not i["sysbuild"]] == []
     assert {f"{i['board']}/{i['name']}" for i in listed if i["devKey"]} == {
         "esp32s31_function_coreboard/multiapp"}
-    # The variants' options carry their image's name under sysbuild (osmosdr_hs_EXTRA_CONF_FILE=...)
+    # The variants' options carry their image's name under sysbuild (osmosdr_EXTRA_CONF_FILE=...)
     for i in listed:
         for arg in i["extraArgs"]:
             assert arg.startswith(i["app"] + "_"), (i["name"], arg)
@@ -476,7 +464,7 @@ def test_s31_apps_have_the_same_mcuboot_signature_and_layout():
     ahead of sysbuild's Kconfig; or the app's own sysbuild.conf, or multiapp's own key), MCUboot's overlay and
     configuration (mcuboot_s31.cmake, or its own), and the application's partitions as MCUboot's overlay has them."""
     apps, pairs = s31_apps()
-    assert apps == ["capture", "micropython", "multiapp", "osmosdr_hs", "ptp_chain", "rfprobe", "rxbench", "vrt_49_2"]
+    assert apps == ["capture", "micropython", "multiapp", "osmosdr", "ptp_chain", "rfprobe", "rxbench", "vrt_49_2"]
     assert [a for a in apps if (BENCH / a).is_dir()] == ["ptp_chain", "rfprobe", "rxbench"]
     assert [a for a in apps if (SAMPLES_DIR / a).is_dir()] == ["capture"]
     for app in apps:

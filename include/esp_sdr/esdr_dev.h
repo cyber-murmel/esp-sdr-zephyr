@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Device side of the osmosdr protocol (esdr_proto.h): the request checks and reply fields
- * every device shares, the osmosdr app on the S3 and osmosdr_serial. Stateless: each device
+ * every device shares, the osmosdr app on the S3 and osmosdr (serial variant). Stateless: each device
  * keeps its own request switch, settings, locking and change tracking. Header-only.
  */
 

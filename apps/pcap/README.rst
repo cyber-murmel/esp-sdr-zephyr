@@ -38,7 +38,7 @@ The WHY2025 badge: its ESP32-P4 runs this app, its ESP32-C6 is the radio.
 The radio
 =========
 
-- The C6 runs `osmosdr_serial <../osmosdr_serial/README.rst>`__ over SDIO, its default build on
+- The C6 runs `osmosdr serial <../osmosdr/doc/serial.rst>`__ over SDIO, its default build on
   the badge (gapless receive in it).
 - Its width sorting (``ESDR_GAPLESS_F_WIDE``, the ``--c6-wide`` option) lets the C6 send a short
   record in place of a wide signal's samples.
@@ -285,7 +285,7 @@ See also
   the badge measurements.
 - `Burst gating and detection <../../doc/modem/burst-gating.md>`__: detectors, classification and decoders.
 - `Gapless receive <../../doc/samples/rings.md>`__: the C6's gapless 80 MS/s receive.
-- `osmosdr_serial <../osmosdr_serial/README.rst>`__, `osmosdr_hs <../osmosdr_hs/README.rst>`__,
+- `osmosdr serial <../osmosdr/doc/serial.rst>`__, `osmosdr on the ESP32-S31 <../osmosdr/doc/s31.rst>`__,
   `micropython <../micropython/README.rst>`__.
 
 .. nav-start

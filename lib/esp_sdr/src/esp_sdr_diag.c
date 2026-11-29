@@ -55,7 +55,7 @@ static const int8_t default_pins[ESP_SDR_DIAG_PINS] = {0, 1, 3, 4, 5, 7, 10, 23}
 
 /*
  * The first 64 KiB of the bank are ours: the ring, then 8 KiB for the descriptors, the level
- * histogram and the output samples. The osmosdr_serial image has no RAM to spare.
+ * histogram and the output samples. The osmosdr (serial variant) image has no RAM to spare.
  */
 extern uint8_t __esp_sdr_bank_org[];
 #define BANK_LOW_BYTES 0x10000U

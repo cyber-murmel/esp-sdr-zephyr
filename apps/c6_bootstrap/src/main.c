@@ -5,7 +5,7 @@
  * EV board's C6 ships: the image (built in, C6_IMAGE) goes to the C6's next OTA partition by
  * the firmware's OTA requests over SDIO. Firmware before v2.6.0 selects the new partition and
  * restarts on its own after the end request, later firmware on the activate request. From then
- * on the C6 runs the image (apps/osmosdr_serial with CONFIG_APP_LINK_SDIO), and updates go
+ * on the C6 runs the image (apps/osmosdr (serial variant) with CONFIG_APP_LINK_SDIO), and updates go
  * over its own SDIO link.
  */
 

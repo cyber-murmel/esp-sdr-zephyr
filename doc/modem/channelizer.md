@@ -18,7 +18,7 @@ Two implementations exist:
   and was built on the ESP32-S3 on 2026-10-16. Its input is the raw mode of the ESP32-S3 ring in
   [Gapless receive](../samples/rings.md).
 - **ESP32-P4:** a fixed-point polyphase filterbank (`esdr_pfbq.h`) over the ESP32-C6's gapless
-  stream, used by [osmosdr_bridge](../../apps/osmosdr_bridge/README.rst) and by
+  stream, used by [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst) and by
   [pcap](../../apps/pcap/README.rst) (see [Polyphase filterbank on the ESP32-P4](#polyphase-filterbank-on-the-esp32-p4)).
 
 Most of the page describes the ESP32-S3 capture: its goal, pipeline, API, the design-time

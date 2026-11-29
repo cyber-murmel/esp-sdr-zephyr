@@ -80,7 +80,7 @@ Built from `micropython.cmake` as on the S3 (`CONFIG_SOC_SERIES_ESP32S31` picks 
   (0.9 KB of internal RAM), and `micropython_placement` (`scripts/tcm_groups.py --mp-ext`) checks after the link that it holds no thread
   stack in PSRAM but the two that never touch the flash (the REPL thread's and the radio worker's), and that the libc arena holds the flash
   worker's stack.
-- A console app on a USB profile of its own (0x4): `multiapp run micropython` is a reboot from every app, osmosdr_hs included (its
+- A console app on a USB profile of its own (0x4): `multiapp run micropython` is a reboot from every app, osmosdr included (its
   `BANK2` flag, TCM group 3, would force one as well: MicroPython's boot keeps the group as the dump engine's bank).
 - The thread (`ext/mp/mp_repl_s31.c`) has priority 13 and its stack in PSRAM (32 KB, the extension's bss; its flash accesses run on a worker with an internal stack, `src/flashguard.c` refuses a flash operation from a PSRAM stack: [Phase 4](../../dev/network-services-repl.md#phase-4-the-micropython-repl-over-ssh)). The port's stack check starts at that stack (`multiapp_mp_cstack_init()`).
 - The port's `uart_core.c` has a hook (`CONFIG_MICROPY_STDIO_HOOK`, `ports/zephyr/stdio_hook.h`, in the fork); `mp_repl_s31.c` registers

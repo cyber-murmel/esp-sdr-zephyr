@@ -8,7 +8,7 @@ This page is one of the rings of [Gapless receive](rings.md); the others are [ES
 
 `ESDR_MODE_GAPLESS` (`include/esp_sdr/esp_sdr_gapless.h`, `CONFIG_ESP_SDR_GAPLESS`, after
 upstream's ring and h0m3us3r's eSpDR) receives the whole 80 MHz gapless. How to build and
-start it is in [osmosdr_serial](../../apps/osmosdr_serial/README.rst).
+start it is in [osmosdr serial](../../apps/osmosdr/doc/serial.rst).
 
 The C6's CPU is a 160 MHz rv32imac (no SIMD, no FPU). At 80 MS/s it has 2 cycles a sample and
 cannot touch every sample, so nothing on it can channelize the stream. The IQ estimator's windows

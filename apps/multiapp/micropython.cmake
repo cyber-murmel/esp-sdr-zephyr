@@ -147,7 +147,7 @@ if(CONFIG_SOC_SERIES_ESP32S3)
 elseif(CONFIG_SOC_SERIES_ESP32S31)
   # Its own thread (the REPL needs more stack than the app's), the console mux's REPL, the local radio
   # (bursts through the sdr module; the C modules' list is cmod/micropython.cmake's) and the crystal
-  # calibration requests it answers (the host has esdr_cal.c only inside osmosdr_hs: this is its own copy).
+  # calibration requests it answers (the host has esdr_cal.c only inside osmosdr: this is its own copy).
   # No esp-dsp FFT: the Scan app's spectra use the portable code (cmod/esdr_scan.c) here.
   list(APPEND mp_chip_sources
     ${mp_ext}/mp_repl_s31.c

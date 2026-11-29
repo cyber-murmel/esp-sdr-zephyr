@@ -4,7 +4,7 @@
 
 /**
  * @file
- * @brief The framed serial link between a host and apps/osmosdr_serial.
+ * @brief The framed serial link between a host and apps/osmosdr (serial variant).
  *
  * What esdr_proto.h's serial transport carries (requests, replies, receive blocks), in frames
  * over a byte stream that may lose bytes and has no flow control wires: a UART, through the MCH2022
@@ -19,7 +19,7 @@
  * that transport.
  *
  * Portable C and C++, no dependencies: the firmware, apps/osmosdr/soapy and the unit tests use it.
- * apps/osmosdr_serial/tools/esdr_serial.py has its twin. Tools read the numbers from this file:
+ * apps/osmosdr/tools/esdr_serial.py has its twin. Tools read the numbers from this file:
  * keep every constant on its own line.
  */
 

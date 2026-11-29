@@ -10,8 +10,8 @@ Built and run on the CoreBoard (cb1, cb2). Shared fragments in `lib/app_common/n
   for a control plane: 6 RX and 4 TX packets, 7 RX and 3 TX buffers of 1536 bytes (64 byte
   aligned for the MAC's DMA), 4 RX and 4 TX descriptors, 4 contexts, 3 connections (phase 2 raises them to 8 contexts and 10 connections, phase 3 to 10 and 12, below). The network
   threads and the TCP worker run preemptible at priority 10 and the MAC's refill thread at 9:
-  below the radio, the app (0) and the USB threads (8) that run osmosdr_hs's stream. The system
-  work queue stays cooperative (-1): it feeds the liveness watchdog and runs osmosdr_hs's link and
+  below the radio, the app (0) and the USB threads (8) that run osmosdr's stream. The system
+  work queue stays cooperative (-1): it feeds the liveness watchdog and runs osmosdr's link and
   suspend work.
 - `apps/multiapp/sysbuild.cmake` adds `net.conf` to the multiapp image's `EXTRA_CONF_FILE` for
   the board `esp32s31_function_coreboard` only (also when the variable is given on the command
@@ -44,19 +44,19 @@ the stacks of main, the shell and the system work queue, the system heap (one
 object: the k_heap struct and its bytes; no atomic_t in it without SMP), the log buffer and the shell
 history. LP RAM is not behind the cache, so these
 threads run through flash operations, and it is accessible from reset. It is slow: the first board run
-with the app's stack, the USB device thread and the UDC thread there lost samples (osmosdr_hs at
+with the app's stack, the USB device thread and the UDC thread there lost samples (osmosdr at
 20 MS/s: ring stopped, 1466 device overflows), so those stay internal. The linker's region check
 bounds the section, and ASSERTs check the main stack and the heap are in it. The "no atomics in LP
 RAM" rule of `esp_sdr_place.h` is an assumption of that header (commit 716790e), not a measurement;
 nothing placed here has an atomic.
-In this first fit the module heap was 117760 B (osmosdr_hs's measured use, 116292 B, plus a 1.4 KB margin) and the image
-ended 512 B below the ring. Phase 2 moved osmosdr_hs out of it: the module heap is 16384 B now ([Memory: the group 3 heap](#memory-the-group-3-heap)).
+In this first fit the module heap was 117760 B (osmosdr's measured use, 116292 B, plus a 1.4 KB margin) and the image
+ended 512 B below the ring. Phase 2 moved osmosdr out of it: the module heap is 16384 B now ([Memory: the group 3 heap](#memory-the-group-3-heap)).
 
 ### Board numbers and what they set (cb2, s31-qol-uart)
 
 - Stack peaks (`kernel thread stacks`): system work queue 1016 of 1024 (DHCP, mDNS and net_config
   run there), so it is 2048 now; net_socket_service 1096 of 1536; shell 1312 of 4096 (now 3072);
-  usbd 256 of 4096 (kept: standalone osmosdr_hs writes the calibration file from that thread, and a
+  usbd 256 of 4096 (kept: standalone osmosdr writes the calibration file from that thread, and a
   settings write through FAT needs more than the idle peak); rx_q 1080 of 4096 (2048); net_mgmt 336
   of 3072 (1536).
 - System heap: 3024 of 3072 bytes in use at the peak with the network. No allocator was found by
@@ -72,13 +72,13 @@ ended 512 B below the ring. Phase 2 moved osmosdr_hs out of it: the module heap 
   cause, fixed by construction: the app's stack, the USB device thread and the UDC thread were in the
   slow LP RAM. They are internal again, and only cold things stay in LP RAM.
 - The drive is not cold while a stream runs (hotswap's MSC-while-running): the host polls it and reads it, and its
-  thread, the flash disk's cache and the FATFS object were in LP RAM in the first rebased image. osmosdr_hs at
+  thread, the flash disk's cache and the FATFS object were in LP RAM in the first rebased image. osmosdr at
   20 MS/s on cb1, 60 s each: those three in LP RAM 567 gaps (only the thread's stack moved out: 567), all three
   internal 0 gaps; 300 s with the network up 0 gaps, 0 overflows, 40,155.7 kB/s, ring 0 errors (the pre-rebase
   image had 4 per 300 s). Nothing the USB drive touches while a stream runs may be in the LP RAM:
   `tcm_groups.py --multiapp` fails if the mass storage thread's stack, `flashdisk0_cache` or `multiapp_fat_fs`
   is there. They cost 5.7 KB of internal RAM (the 4 KB cache, the FATFS object, the thread's 1152 byte stack).
-- Board gate (cb1): osmosdr_hs at 20 MS/s for 300 s with the network up, 0 gaps; a warm reboot in
+- Board gate (cb1): osmosdr at 20 MS/s for 300 s with the network up, 0 gaps; a warm reboot in
   the middle of a stream boots MCUboot fine. Also on the board: DHCPv4 binds, SLAAC, mDNS resolves
   `esdr<mac>.local`, pings 56 to 1400 B over IPv4 and IPv6 without loss. A UART capture on the host
   during a stream shows about 21 gaps/s: a measurement artefact of the capture, not of the image.

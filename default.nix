@@ -302,18 +302,18 @@ let
   # The MCH2022 images that drive the FPGA (its node in their overlay) embed a bitstream.
   fpgaImages = {
     micropython = "top.bin";
-    osmosdr_serial = "link.bin";
+    osmosdr = "link.bin";
   };
   # The WHY2025 badge's P4 images that use its C6 as the radio carry the C6's default image
-  # (osmosdr_serial, the one written at flash offset 0: its merged.bin) and write it to the C6 at
+  # (osmosdr-serial, the one written at flash offset 0: its merged.bin) and write it to the C6 at
   # boot when its MD5 differs (include/esp_sdr/esdr_c6_flash.h). One image of this evaluation embeds
   # another of it.
-  c6Carriers = [ "micropython" "pcap" "osmosdr_bridge" ];
+  c6Carriers = [ "micropython" "pcap" "osmosdr" ];
   imageArgs = img: img.extraArgs
     ++ lib.optional (img.board == "mch2022" && fpgaImages ? ${img.app})
       "CONFIG_ESDR_FPGA_IMAGE=\"${gateware}/${fpgaImages.${img.app}}\""
     ++ lib.optional (img.board == "why2025_badge" && img.chip == "esp32p4" && lib.elem img.name c6Carriers)
-      "CONFIG_ESDR_C6_IMAGE=\"${firmware.why2025_badge.osmosdr_serial}/why2025_badge/osmosdr_serial/merged.bin\"";
+      "CONFIG_ESDR_C6_IMAGE=\"${firmware.why2025_badge."osmosdr-serial"}/why2025_badge/osmosdr-serial/merged.bin\"";
   excludedApps = map (app: lib.fileset.maybeMissing (./apps + "/${app}")) excludeApps;
 
   # The images twister builds, from the sample.yaml files and the Kconfig files that say which
@@ -323,7 +323,7 @@ let
     samples = lib.fileset.toSource {
       root = ./.;
       fileset = lib.fileset.union
-        (lib.fileset.fileFilter (f: lib.elem f.name [ "sample.yaml" "Kconfig.sysbuild" ]) ./apps)
+        (lib.fileset.fileFilter (f: lib.elem f.name [ "sample.yaml" "descriptions.yaml" "Kconfig.sysbuild" ]) ./apps)
         ./lib/app_common/sysbuild/Kconfig.signing;
     };
   } "python3 ${./nix/images.py} $samples/apps ${lib.escapeShellArgs excludeApps} > $out"));
@@ -358,9 +358,9 @@ let
         ./VERSION
         ./west.yml
         ./apps
-        # multiapp and osmosdr_serial's C6 apps compile rfprobe and wpan from here.
+        # multiapp and osmosdr's C6 apps compile rfprobe and wpan from here.
         ./tests/bench
-        # multiapp and osmosdr_serial's C6 apps compile capture from here.
+        # multiapp and osmosdr's C6 apps compile capture from here.
         ./samples
         ./boards
         # The module's own drivers and their bindings (the MCH2022 FPGA).
@@ -637,7 +637,7 @@ let
   #     (host-tools' wrappers would pull GNU Radio's closure into the build), README.txt
   #     (nix/tools-readme.txt)
   #   esp-sdr-gateware-<tag>-mch2022-top.bin: the DSP chain's bitstream (micropython)
-  #   esp-sdr-gateware-<tag>-mch2022-link.bin: the link bitstream (osmosdr_serial)
+  #   esp-sdr-gateware-<tag>-mch2022-link.bin: the link bitstream (osmosdr, serial variant)
   pythonTools = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.intersection

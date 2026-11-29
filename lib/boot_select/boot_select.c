@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * MCUboot's choice among several complete images in the flash, for a chip whose apps cannot be
- * loaded as extensions (apps/osmosdr_serial/c6apps). The first image is the default. The last
+ * loaded as extensions (apps/osmosdr/c6apps). The first image is the default. The last
  * sector of sys_partition can ask for another one. A request lasts until a power-on, which erases
  * it: not for one boot, because a terminal opening a USB-Serial-JTAG port resets the chip, which
  * would leave nobody able to reach the app's console. A request for image 0 also erases it. One for an image

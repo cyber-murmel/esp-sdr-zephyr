@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Per-scenario image descriptions (nix/images.py): the longest dot-component prefix of an image's
+# scenario id wins, else sample.description of sample.yaml.
+sample.esp_sdr.osmosdr.s31: >-
+  An ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless
+  ring through the diagnostic bus, up to 20 MS/s
+sample.esp_sdr.osmosdr.p4: >-
+  An ESP32-P4 (WHY2025 badge, ESP32-P4-Function-EV-Board) as a USB high-speed
+  osmosdr device, its ESP32-C6 radio (the serial variant over SDIO) behind it
+sample.esp_sdr.osmosdr.serial: >-
+  The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous
+  CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend
+  or a P4 host

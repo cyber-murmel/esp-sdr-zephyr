@@ -50,7 +50,7 @@ Twotoz/C5VRX. Every piece below was measured.
 - The ring sits in the lower half of block 1 (57344 bytes at 0x40820000).
 - The hardware writes the received length back into every finished descriptor. The interrupt walks
   the ring from the last one seen and clears the length, so interrupts that merge lose nothing.
-- The last 8 KiB of that half hold the descriptors and the consumer's buffers. The `osmosdr_serial`
+- The last 8 KiB of that half hold the descriptors and the consumer's buffers. The `osmosdr-serial`
   image has 144 bytes of RAM margin without the mode.
 
 ## Level and clipping
@@ -74,8 +74,8 @@ With a tone from the C6 present:
 - 40 MB/s for 40 s, 0 skipped blocks, +0.15 ppm against the system timer. A byte lost per ring
   wrap would show as -17 ppm.
 - box16 (a boxcar of 16, SWAR on four words) and a third-order CIC cost 4.1 to 4.4 CPU cycles per
-  byte at 240 MHz (budget 6.0); with the USB service of `osmosdr_serial`, 5.7.
-- `osmosdr_serial`'s 250 kS/s stream ran 60 s with no index jump.
+  byte at 240 MHz (budget 6.0); with the USB service of `osmosdr-serial`, 5.7.
+- `osmosdr-serial`'s 250 kS/s stream ran 60 s with no index jump.
 - `tests/regression/stream_gapless` runs both receive paths against a C6 transmitter.
 - How the USB-Serial-JTAG FIFO must be served to carry the stream is in
   [Host transports](transports.md#usb-serial-jtag).

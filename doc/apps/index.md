@@ -43,9 +43,9 @@ The Wi-Fi, ESP-NOW and SDR coexistence bench is the multiapp `coex` extension; r
 | --- | --- |
 | [stream](../../apps/stream/README.rst) | VITA 49.2 RX and TX over USB (CDC-NCM) |
 | [osmosdr](../../apps/osmosdr/README.rst) | HackRF-style USB SDR for GNU Radio and gqrx |
-| [osmosdr_serial](../../apps/osmosdr_serial/README.rst) | The same over USB-Serial-JTAG, UART or SDIO; on the WHY2025 badge's C6 gapless 80 MS/s receive |
-| [osmosdr_bridge](../../apps/osmosdr_bridge/README.rst) | The WHY2025 badge's P4 as a USB high-speed osmosdr device, its C6 running `osmosdr_serial` behind it |
-| [osmosdr_hs](../../apps/osmosdr_hs/README.rst) | The ESP32-S31 as a USB high-speed osmosdr device, its own radio up to 20 MS/s |
+| [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | The same over USB-Serial-JTAG, UART or SDIO; on the WHY2025 badge's C6 gapless 80 MS/s receive |
+| [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst) | The WHY2025 badge's P4 as a USB high-speed osmosdr device, its C6 running `osmosdr-serial` behind it |
+| [osmosdr (ESP32-S31)](../../apps/osmosdr/doc/s31.rst) | The ESP32-S31 as a USB high-speed osmosdr device, its own radio up to 20 MS/s |
 | [vrt_49_2](../../apps/vrt_49_2/README.rst) | The ESP32-S31 CoreBoard as one half duplex VITA 49.2 radio on gigabit Ethernet: gapless receive up to 40 MS/s and the DAC streamed from the host (`vrt_tx`, SoapySDR) in one image, one at a time, one subscriber on UDP 4992; a switch takes milliseconds; protocol in [Transmit stream](../dev/txs.md) |
 | [chancap](../../apps/chancap/README.rst) | One capture per packet per channel of a grid, as VITA 49.2 over USB |
 
@@ -86,9 +86,9 @@ is in [Samples in and out](../samples/index.md).
 | ptp_chain | N/A | | | | | yes | | |
 | stream | {term}`radio interface` | yes, m | | | | | | |
 | osmosdr | {term}`radio interface` | yes, m | | | | | | |
-| osmosdr_serial | {term}`radio interface` | | yes, also WHY2025 | yes | MCH2022 | | | |
-| osmosdr_bridge | {term}`radio interface` | | | | | | WHY2025 | |
-| osmosdr_hs | {term}`radio interface` | | | | | yes, m | | |
+| osmosdr serial | {term}`radio interface` | | yes, also WHY2025 | yes | MCH2022 | | | |
+| osmosdr (ESP32-P4) | {term}`radio interface` | | | | | | WHY2025 | |
+| osmosdr (ESP32-S31) | {term}`radio interface` | | | | | yes, m | | |
 | vrt_49_2 | {term}`radio interface` | | | | | yes | | |
 | chancap | {term}`host-assisted` | yes | | | | | | |
 | link | {term}`standalone` | yes, m | | | | | | |
@@ -105,8 +105,8 @@ is in [Samples in and out](../samples/index.md).
 - The app type ({term}`standalone`, {term}`host-assisted` or {term}`radio interface`) is set by what the
   app's main use needs; see [Operating modes](../samples/modes.md). N/A: the app is no radio app.
   `pcap` can also log without a host.
-- The WHY2025 badge's C6 builds `osmosdr_serial` with its gapless 80 MS/s receive by default; on
-  that badge `pcap` and `osmosdr_bridge` use it as their radio.
+- The WHY2025 badge's C6 builds `osmosdr-serial` with its gapless 80 MS/s receive by default; on
+  that badge `pcap` and `osmosdr` on the P4 use it as their radio.
 - The ESP32 of the MCH2022 badge takes snapshots only.
 - On the ESP32-S31, `micropython` runs on the VIEWE board's display.
 
@@ -125,7 +125,7 @@ Each app's page has its build commands. What they have in common:
 - On the ESP32-S31, `west flash` writes MCUboot at 0x2000 and the signed image at 0x20000.
 - The release's ESP32-S31 `merged.bin` holds both and goes to 0x0. `apps/multiapp`'s also holds the FAT volume,
   and is padded with 0xFF over 0x7b0000 and 0x7e0000: it erases the crystal calibration, so calibrate again after it.
-- `osmosdr_hs` and `rfprobe` keep the calibration in `storage_partition` at 0x7b0000 (0xfb0000 until v0.4.0-rc1).
+- `osmosdr` (ESP32-S31) and `rfprobe` keep the calibration in `storage_partition` at 0x7b0000 (0xfb0000 until v0.4.0-rc1).
 - Most ESP32-S31 apps share one MCUboot image and `apps/multiapp`'s flash layout
   (`lib/app_common/sysbuild/mcuboot_s31.cmake`, `Kconfig.s31`, `lib/app_common/dts/partitions_s31.dtsi`).
 - That layout is Espressif's 8 MB table with two 3840 KiB slots. It adds a 16 KiB `calibration` partition at
@@ -221,10 +221,10 @@ rfprobe/index
 stream
 osmosdr
 osmosdr/index
-osmosdr_serial
-osmosdr_serial/index
-osmosdr_bridge
-osmosdr_hs
+osmosdr/serial
+osmosdr/serial/index
+osmosdr/p4
+osmosdr/s31
 vrt_49_2/index
 chancap
 chancap/index

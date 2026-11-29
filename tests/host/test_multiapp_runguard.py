@@ -2,8 +2,8 @@
 """apps/multiapp/src/runguard.c: the delayed "it is running" mark of the crash-loop guard, and how
 src/apps.c uses it.
 
-An app whose main() never returns (osmosdr_hs) would stay at STEP_MAIN in the boot record, and
-after a warm reboot boot_pick() would take its autostart for an app that died before running and
+An app whose main() never returns (osmosdr on the S31) would stay at STEP_MAIN in the boot record,
+and after a warm reboot boot_pick() would take its autostart for an app that died before running and
 skip it once. The guard marks it as running after CONFIG_MULTIAPP_RUNNING_AFTER_MS, unless it was
 cancelled (unload) or armed again (another app started) first. runguard.c is compiled as it is
 against a work queue of threads; the wiring in apps.c is checked in its source. Skipped without a

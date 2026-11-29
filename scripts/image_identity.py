@@ -66,8 +66,8 @@ REPO = Path(__file__).resolve().parent.parent
 # <workspace>/wt/<stream>/esp-sdr-zephyr, or <workspace>/esp-sdr-zephyr.
 WS = REPO.parents[2] if REPO.parent.parent.name == "wt" else REPO.parent
 BUILD_VERSION = "snapshot"
-FPGA_APPS = {"micropython", "fpga_demo", "osmosdr_serial"}  # need a gateware bitstream (default.nix fpgaImages)
-C6_CARRIERS = {"micropython", "pcap", "osmosdr_bridge"}  # default.nix c6Carriers
+FPGA_APPS = {"micropython", "fpga_demo", "osmosdr"}  # need a gateware bitstream (default.nix fpgaImages)
+C6_CARRIERS = {"micropython", "pcap", "osmosdr"}  # default.nix c6Carriers
 
 LEVELS = {"DIFFERENT": 0, "T3": 1, "T2": 2, "T1": 3}
 

@@ -60,7 +60,8 @@ html_favicon = str(LOGO_OUT / "favicon.svg")
 html_extra_path = [str(LOGO_OUT / "root")]
 
 # Pages shown from outside doc/: overview.rst shows README.rst, doc/apps/<app>.rst
-# shows apps/<app>/README.rst (or samples/ or tests/bench/<app>/README.rst). Both are placeholders whose source this hook replaces.
+# shows apps/<app>/README.rst (or samples/ or tests/bench/<app>/README.rst), and a placeholder
+# doc/apps/<app>/<page>.rst shows apps/<app>/doc/<page>.rst. All are placeholders whose source this hook replaces.
 #
 # Every page writes its links as paths relative to its own file in the repository,
 # so they work on GitHub. Here they become page links: README.rst is the overview,
@@ -72,6 +73,7 @@ RST_LINK = re.compile(r"`([^`<]+?)\s*<([^>\s]+)>`__")
 MD_LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
 MD_FENCE = re.compile(r"^(```|~~~).*?^\1[^\n]*$", re.M | re.S)
 APP_README = re.compile(r"(?:apps|samples|tests/bench)/(\w+)/README\.rst")
+APP_DOC = re.compile(r"apps/(\w+)/doc/([\w-]+)\.rst")
 LOGO = re.compile(r"^\.\. image:: doc/logo/logo\.svg\n(?:   :.*\n)*\n", re.M)
 
 
@@ -84,6 +86,9 @@ def shown_from(docname):
             readme = REPO / base / docname[len("apps/"):] / "README.rst"
             if readme.is_file():
                 return readme
+        app, _, page = docname[len("apps/"):].partition("/")
+        if page and (REPO / "apps" / app / "doc" / f"{page}.rst").is_file():
+            return REPO / "apps" / app / "doc" / f"{page}.rst"
     return None
 
 
@@ -94,6 +99,9 @@ def page_of(path):
     app = APP_README.fullmatch(path)
     if app and (DOC / "apps" / f"{app.group(1)}.rst").is_file():
         return f"doc/apps/{app.group(1)}.rst"
+    doc = APP_DOC.fullmatch(path)
+    if doc and (DOC / "apps" / doc.group(1) / f"{doc.group(2)}.rst").is_file():
+        return f"doc/apps/{doc.group(1)}/{doc.group(2)}.rst"
     if path.startswith("doc/") and path.endswith((".md", ".rst")) and (REPO / path).is_file():
         return path
     return None

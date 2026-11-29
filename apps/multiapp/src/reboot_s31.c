@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * ESP32-S31: stop the receive ring's writers before any software reset. osmosdr_hs's ring
+ * ESP32-S31: stop the receive ring's writers before any software reset. osmosdr's ring
  * (esp_sdr_diag16.c: PARLIO into an AXI GDMA channel) is TCM group 2, 0x2F040000 to 0x2F060000, and a
  * CPU reset resets neither: the DMA keeps writing while the ROM loads MCUboot to 0x2F05AB00 (seen on
  * the board: "SHA-256 comparison failed", then an illegal instruction). Every sys_reboot() path

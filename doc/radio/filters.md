@@ -106,7 +106,7 @@ Measured in the WHY2025 badge's survey (`apps/pcap`), plotted under [Attenuation
 
 The run used the 40 MHz mode before: the survey's edges, the advertising channels 37 and 39 among
 them, reached the P4 30 to 50 dB down. The gapless run of
-[osmosdr_serial](../../apps/osmosdr_serial/README.rst) keeps the 20 MHz mode and the widest
+[osmosdr serial](../../apps/osmosdr/doc/serial.rst) keeps the 20 MHz mode and the widest
 low-pass too, unless the host set a bandwidth.
 
 ## Decimation filter at 40 MS/s

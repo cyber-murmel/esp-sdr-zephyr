@@ -5,7 +5,7 @@
  * while the receive mode does (its stack and the staging cells are in TCM group 1, which a transmit run
  * zeroes), started and ended by the mode owner (mode.c). The rest is as there.
  *
- * The radio and the ring consumer, after apps/osmosdr_hs: the diag16 ring at the requested rate,
+ * The radio and the ring consumer, after apps/osmosdr (src/hs/main.c): the diag16 ring at the requested rate,
  * its nodes copied into the staging cells (vrt_cells.h) for the sender. The settings come from
  * the commands (rx_ctl.c); a change replans the stream, which restarts the ring.
  */

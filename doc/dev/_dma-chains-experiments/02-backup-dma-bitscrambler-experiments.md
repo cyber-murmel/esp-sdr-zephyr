@@ -180,8 +180,8 @@ The movers run on their own once started. What has to be on time is the start an
 
 | # | Experiment | Chip, board | Done when | Status |
 | --- | --- | --- | --- | --- |
-| 1 | `esdr_dma_ring` extracted from diag16 and diag, no behaviour change | S31, C5 | `tests/regression/stream_gapless` and osmosdr_hs 300 s at 20 MS/s unchanged | deferred: needs S31 and C5 |
-| 2 | osmosdr_hs with `esdr_dma_ring_swap()` instead of `memcpy()` (slabs of 8 nodes) | S31 | 40.157 MB/s for 300 s with no bad block; CPU time per second down by the copy's share (`esp_sdr_prof`) | deferred: needs the S31 |
+| 1 | `esdr_dma_ring` extracted from diag16 and diag, no behaviour change | S31, C5 | `tests/regression/stream_gapless` and osmosdr 300 s at 20 MS/s unchanged | deferred: needs S31 and C5 |
+| 2 | osmosdr with `esdr_dma_ring_swap()` instead of `memcpy()` (slabs of 8 nodes) | S31 | 40.157 MB/s for 300 s with no bad block; CPU time per second down by the copy's share (`esp_sdr_prof`) | deferred: needs the S31 |
 | 3 | C6 GDMA memory-to-memory: SRAM to SRAM throughput, and reading a block the engine just released while it writes the other | C6 (badge) | MB/s; data matches a CPU copy; markers unchanged | deferred: needs the C6 badge |
 | 4 | C6 gapless with the gather beside the CPU copy | C6 and P4 | longest whole burst over 50 us; an 802.15.4 ACK decoded whole on the P4 | deferred: needs the C6 badge and P4 |
 | 5 | S3 GDMA gather of the 802.15.4 ACK tail into bank 2 | S3 | bit-identical bank to the CPU's; CPU 0 cycles for the tail under 10k; ACK late count not worse | measured 2026-11-24: bit-exact, but 389 us against a 192 us turnaround: the CPU build stays (see [Decision](#decision)) |

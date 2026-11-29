@@ -189,7 +189,7 @@ sections, so:
 | --- | --- | --- |
 | CDC-ACM (shell) | every boot | 2 |
 | CDC-NCM | stream | 2 |
-| vendor bulk (`usb_sdr.c`) | osmosdr, osmosdr_hs | 1 |
+| vendor bulk (`usb_sdr.c`) | osmosdr (S3 and S31) | 1 |
 | MSC (the volume as a drive) | every boot but stream's, and the boots without an app | 1 |
 | DFU | every boot | 0 |
 
@@ -205,13 +205,13 @@ controller is high-speed capable). The endpoints each profile ends up with:
 | S3, 0x6 (osmosdr) | CDC notification | CDC data | vendor stream | MSC |
 | S3, 0xc (micropython) | CDC notification | CDC data | MSC (its own disks) | free |
 | S31, 0x4 (hello, capture, rfprobe) | CDC notification | CDC data | MSC | |
-| S31, 0x6 (osmosdr_hs) | CDC notification | CDC data | vendor stream | MSC |
+| S31, 0x6 (osmosdr) | CDC notification | CDC data | vendor stream | MSC |
 
 - S3 (OTG FS): FIFOs `<32 32 32 24>` words for EP1 to EP4, so every one takes a 64-byte bulk
   packet, and the fourth takes MSC next to osmosdr's three.
 - S31 (OTG HS): `g-tx-fifo-size = <16 128 288 128 16 16 16>`. RX (256) and EP0 (32) and these 608
   words are the 896 the controller has, and no FIFO is deeper than its power-on 512. EP1's 16
-  words make it interrupt-only (CDC's notification); EP3's 288 keep osmosdr_hs's stream above the
+  words make it interrupt-only (CDC's notification); EP3's 288 keep osmosdr's stream above the
   256 words it needs; EP4's 128 are one 512-byte packet, the least a bulk IN endpoint has. The
   table was `<16 128 400 16 16 16 16>`, which left MSC no bulk endpoint next to the stream.
 - `tests/host/test_multiapp_drive.py` does this arithmetic from the devicetree's FIFO tables

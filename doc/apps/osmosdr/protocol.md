@@ -1,7 +1,7 @@
 # Protocol
 
 <!-- nav-start -->
-Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
 <!-- nav-end -->
 
 Part of the reference of [osmosdr](../../../apps/osmosdr/README.rst); the other pages are [Over Ethernet: the ESP32-S31 and the half duplex board](ethernet-receive.md), [Transmit over Ethernet](ethernet-transmit.md).
@@ -30,19 +30,19 @@ table is the reference for every osmosdr app.
 | `GET_TEMP` (0x18, in) | die temperature in 0.1 degC, 2 bytes signed (-ENOTSUP without the sensor) |
 | `GET_CAL` (0x19, in) | the device's own crystal correction (see [Calibration requests](#calibration-requests)) |
 | `SET_CAL` (0x1a) | a crystal calibration for the device to keep (see [Calibration requests](#calibration-requests)) |
-| `GET_RATES` (0x1c, in) | the receive rates in Hz, 4 bytes each, fastest first, the reply's length giving their number; only where `esdr_info.caps` has `ESDR_CAP_RATE_LIST` (osmosdr_hs). The `rx_rate_max_hz >> k` of `GET_INFO` are among them for hosts that know only those |
+| `GET_RATES` (0x1c, in) | the receive rates in Hz, 4 bytes each, fastest first, the reply's length giving their number; only where `esdr_info.caps` has `ESDR_CAP_RATE_LIST` (osmosdr). The `rx_rate_max_hz >> k` of `GET_INFO` are among them for hosts that know only those |
 
 #### The state's status
 
 The state's last field, `status`, came later: `ESDR_STATE_MIN_SIZE` is what every device
 sends.
 
-- So far `apps/osmosdr_serial` sets it: `ESDR_STATUS_LO_CHECKED` where its chip checks the
+- So far `apps/osmosdr (serial variant)` sets it: `ESDR_STATUS_LO_CHECKED` where its chip checks the
   PLL's VCO after a tune (not the C5 nor the ESP32).
 - `ESDR_STATUS_LO_UNLOCKED` where the last tune left it outside its window or the radio
   refused the frequency.
 - The request that tuned does not fail for it: a tune is applied as asked, after the reply.
-- This app and `apps/osmosdr_hs` send 0.
+- This app (both variants) sends 0.
 
 #### Calibration requests
 
@@ -54,5 +54,5 @@ error.
 This app answers `GET_CAL` only; the serial transport and the MicroPython radios take both.
 
 <!-- nav-start -->
-Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
 <!-- nav-end -->

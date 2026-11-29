@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The radio behind a link (esdr_remote.h): the WHY2025 badge's ESP32-C6 running
- * apps/osmosdr_serial, over SDIO where the board names the host slot as chosen esdr,link-sdio
+ * apps/osmosdr (serial variant), over SDIO where the board names the host slot as chosen esdr,link-sdio
  * (function 1, the C6's SLC protocol: up to 2 MS/s), else over the UART it names as chosen
  * esdr,link-uart (the P4's UART1 at 5 Mbaud, CTS on GPIO14: the C6 holds the P4 off while its
  * transmit ring is full; up to 250 kS/s).

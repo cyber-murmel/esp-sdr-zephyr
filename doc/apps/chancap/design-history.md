@@ -16,7 +16,7 @@ with its remarks on the code of that time:
 - On the S3 the chip keeps sending VITA 49.2, the transport `apps/stream` already uses (UDP
   over IPv6 on a USB CDC-NCM link).
 - The C5 and C6 stream the osmosdr protocol over USB-Serial-JTAG instead
-  (`apps/osmosdr_serial`); VRT there would be new.
+  (`apps/osmosdr (serial variant)`); VRT there would be new.
 
 ### Streams
 

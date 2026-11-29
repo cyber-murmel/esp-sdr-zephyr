@@ -32,7 +32,7 @@ never runs the ring, so bank 0 is free in its boots.
 Replacing the running app without a reboot (`CONFIG_MULTIAPP_UNLOAD`, on by default on the
 ESP32-S3 and the ESP32-S31). The code is in `src/apps.c`. The S3's is soaked on the board
 (`tmp/coex/t6soak.py`, see the end of this section); the S31's in-place switches ran on the CoreBoard in the hot-swap round (2026-11-26: 100 cycles rfprobe and hello, `capture`,
-20 restarts of `osmosdr_hs`, no reboot, flat heaps) and were not run again after the network host
+20 restarts of `osmosdr`, no reboot, flat heaps) and were not run again after the network host
 ([The ESP32-S31, in place](#the-esp32-s31-in-place)).
 
 #### When it applies
@@ -157,8 +157,8 @@ The same code, with these differences (run on the CoreBoard in the hot-swap roun
 - **USB profiles.** `hello`, `capture` and `rfprobe` have no class of their own besides the drive
   (profile 0x4) and switch among themselves in place; `capture` ends through its `multiapp_app_stop()` (a flag looked
   at between two survey steps and a semaphore for the pause), as its `main()` never returns.
-  `osmosdr_hs` has the vendor class (profile 0x6): to and from it, a reboot.
-- **`osmosdr_hs`** (`apps/osmosdr_hs/src/main.c`, in the multiapp build only, under
+  `osmosdr` has the vendor class (profile 0x6): to and from it, a reboot.
+- **`osmosdr`** (`apps/osmosdr/src/hs/main.c`, in the multiapp build only, under
   `#if defined(MULTIAPP_NAME)`): `multiapp_app_stop()` sets a quit flag, ends a ring run
   (`stream_replan()`) and wakes `main()`, which leaves its loop. The library's ring interrupt is
   taken and freed per run, so no ISR or thread of the app is left. The flag is read after the

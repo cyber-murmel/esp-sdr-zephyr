@@ -57,7 +57,7 @@ The library and the apps take the DC off in several places:
   every sample. Without it the DC stands some 45 dB over
   the noise floor at the stream's center (`lib/esp_sdr/Kconfig`).
 - **S31 rings:** the DC servo of the rings is in [Gapless receive](../samples/rings.md);
-  [osmosdr_hs](../../apps/osmosdr_hs/README.rst) runs it at each start at a fixed gain (not
+  [osmosdr](../../apps/osmosdr/doc/s31.rst) runs it at each start at a fixed gain (not
   under automatic gain), and
   [rfprobe](../../tests/bench/rfprobe/README.rst) has `probe dc`.
 - **Offset tuning:** the apps that need a clean channel keep the LO off it
@@ -69,7 +69,7 @@ The library and the apps take the DC off in several places:
 
 The LO leakage lands at 0 Hz with the DC ([The radio](index.md#direct-conversion)). The cure is to
 tune the LO off the channel ([Tuning](tuning.md#lo-placement)). Without offset tuning, as in
-[osmosdr_serial](../../apps/osmosdr_serial/README.rst), the leakage stays at the center.
+[osmosdr serial](../../apps/osmosdr/doc/serial.rst), the leakage stays at the center.
 
 ### Transmit per chip
 
@@ -188,7 +188,7 @@ Each line 5 MHz from the center of a 20 MS/s snapshot, the floor 3 MHz from the 
   (with the PSRAM at 250 MHz, 176 at 2500 MHz, 1075 to 1079 at 2337 and 2600 MHz).
 - Elsewhere snapshots run as before.
 - `esdr.panel_quiet(False)` turns it off until the next app.
-- `apps/osmosdr_hs` has no panel running.
+- `apps/osmosdr` on the ESP32-S31 has no panel running.
 
 ## ADC clipping products
 

@@ -115,14 +115,14 @@ bitstream from `ESDR_FPGA_IMAGE`. How it is deployed is in [Testing](../../dev/t
 
 ## Links to the host
 
-[osmosdr_serial](../../../apps/osmosdr_serial/README.rst)'s blocks reach the RP2040's interface 6 in
+[osmosdr serial](../../../apps/osmosdr/doc/serial.rst)'s blocks reach the RP2040's interface 6 in
 two ways: framed on the ESP32's UART, or through the FPGA on the fast line. The port strings and
 options of the host tools are in the app's README; [Host transports](../../samples/transports.md)
 compares the serial links of all boards.
 
 ### The framed link
 
-`apps/osmosdr_serial`'s plain transport on the UART sends blocks of 4096 bytes whatever they hold,
+`apps/osmosdr (serial variant)`'s plain transport on the UART sends blocks of 4096 bytes whatever they hold,
 has no checksum and resynchronises on a magic number. On the badge's UART, without flow control
 wires, `esp_sdr/esdr_link.h` replaces it. A frame says what it is and how many came before it, and
 a lost byte costs that frame, not the stream.
@@ -161,12 +161,12 @@ a lost byte costs that frame, not the stream.
 
 - `FramedLink` in `apps/osmosdr/soapy/SoapyEsdr.cpp` finds the badge by itself and gives its callers
   the padded blocks they expect.
-- `EsdrFramed` in `apps/osmosdr_serial/tools/esdr_serial.py` is the other.
+- `EsdrFramed` in `apps/osmosdr/tools/esdr_serial.py` is the other.
 - Both run over libusb on interface 6.
 
 #### UART or FPGA
 
-- With the FPGA's link bitstream loaded, as osmosdr_serial's badge image has it, blocks go through
+- With the FPGA's link bitstream loaded, as osmosdr serial's badge image has it, blocks go through
   the FPGA ([The fast line](#the-fast-line)); else at up to 5 Mbaud on the UART.
 - On the UART the limit is the ESP32's time. A snapshot takes 2 to 3 ms to capture and decimate, in
   which the UART's FIFO runs dry, and its 4 KiB take 8 ms at 5 Mbaud.
@@ -206,7 +206,7 @@ ESP32 --SPI3 DMA, 40 MHz--> FPGA 32 KiB FIFO --15 Mbaud--> RP2040 PIO --DMA--> 3
 
 #### ESP32 side
 
-- In `apps/osmosdr_serial` (`CONFIG_APP_LINK_FAST`) the host's hello says it wants the line.
+- In `apps/osmosdr (serial variant)` (`CONFIG_APP_LINK_FAST`) the host's hello says it wants the line.
 - The device says yes if the FPGA is loaded and has the capability. Else it stays on the UART, and
   so does a host that does not ask.
 - Blocks and other frames have sequence numbers of their own, for they may overtake each other.

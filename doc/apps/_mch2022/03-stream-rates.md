@@ -1,6 +1,6 @@
 ### Stream rates
 
-[osmosdr_serial](../../../apps/osmosdr_serial/README.rst) by its average rate of samples, in 4 to 14 s
+[osmosdr serial](../../../apps/osmosdr/doc/serial.rst) by its average rate of samples, in 4 to 14 s
 at the desk (all blocks whole):
 
 | Stream | Plain, 2 Mbaud | Framed, 2 Mbaud | Framed, 5 Mbaud | Framed, FPGA |
@@ -23,7 +23,7 @@ at the desk (all blocks whole):
 - A minute through SoapySDR: 443 kS/s, none dropped.
 - A minute with every frame checked: no bad or lost frame, no framing error, the ready line never
   low.
-- Another figure for the fast line: with the link bitstream, about 700 kB/s of osmosdr_serial's
+- Another figure for the fast line: with the link bitstream, about 700 kB/s of osmosdr serial's
   blocks, where the UART takes 300. It disagrees with the 450 kS/s, some 900 kB/s, measured above.
 
 ### Snapshot timing on the ESP32

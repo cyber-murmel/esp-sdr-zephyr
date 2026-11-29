@@ -58,7 +58,7 @@ uart:~$ multiapp stage revert ring_sink                # the app's own sink agai
 
 - The host sees the volume as a USB drive next to the shell in every boot, an app running or not,
   except `stream`'s: its NCM network function takes the S3's last IN endpoint, so copy in a boot
-  of another app. On the S31 `osmosdr_hs`'s stream and the drive share the controller
+  of another app. On the S31 `osmosdr`'s stream and the drive share the controller
   (`g-tx-fifo-size` in the board's overlay).
 - Copy files from `build/multiapp/multiapp/llext/files/` (apps) or the build's kernel files onto
   it, `sync`, then `udisksctl unmount -b /dev/sdX`. Do not `eject`: Zephyr's mass storage then

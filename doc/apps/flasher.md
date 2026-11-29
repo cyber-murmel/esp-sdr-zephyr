@@ -12,10 +12,10 @@ a desktop; elsewhere, download the image and use esptool.
 
 - Every image the release has: every app on every board its `sample.yaml` allows, as
   `default.nix` builds them (`nix/release.py` turns them into release assets).
-- Per board, `multiapp` first, then the board's osmosdr image (`osmosdr`, `osmosdr_serial`,
-  `osmosdr_hs` or `osmosdr_bridge`) unless that board's multiapp carries it already, then the
-  other apps. A multiapp marked bench only (below) is one of the other apps and carries nothing
-  for this purpose.
+- Per board, `multiapp` first, then the board's osmosdr image (`osmosdr` on the ESP32-S3,
+  ESP32-S31 and ESP32-P4 boards, `osmosdr-serial` on the others) unless that board's multiapp
+  carries it already, then the other apps. A multiapp marked bench only (below) is one of the
+  other apps and carries nothing for this purpose.
 - A board with two chips (the WHY2025 badge, the ESP32-P4-Function-EV-Board) lists each chip's
   images apart.
 - An image that the release signs with MCUboot's public development key because the project's own
@@ -26,7 +26,7 @@ a desktop; elsewhere, download the image and use esptool.
   and anybody can sign an image that its MCUboot boots. Such an image is never recommended or
   preselected, and the release apps it carries are listed as images of their own. For a board that needs
   trust, build with your own key.
-- The other ESP32-S31 images (`vrt_49_2` and its variants, `osmosdr_hs` and its variants,
+- The other ESP32-S31 images (`vrt_49_2` and its variants, `osmosdr` and its variants (`osmosdr-loadlog`, `osmosdr-selftest`),
   the VIEWE board's `micropython`) boot through MCUboot too and are signed
   with the same public development key, as the release v0.4.0-rc2 has decided; their sysbuild does
   not use the project's own key, so they are not marked.

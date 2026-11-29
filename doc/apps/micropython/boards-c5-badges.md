@@ -87,7 +87,7 @@ On the WHY2025 badge the app runs on its ESP32-P4 (`why2025_badge/esp32p4/hpcore
 
 - the 720x720 display, the keyboard as on the Communicator, the SD card at `/SD:`, a 16 MiB
   Python heap in PSRAM;
-- its radio is the badge's ESP32-C6 running [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+- its radio is the badge's ESP32-C6 running [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
   over SDIO (`cmod/esdr_remote.c`);
 - the REPL and DFU are on USB-C port J8 (CDC-ACM, OTG high speed); the CH340 shows the boot
   messages only.
@@ -107,7 +107,7 @@ west dfu                                  # from then on, over J8
 
 J8 reaches either the P4's USB or the C6's USB-Serial-JTAG (P4 GPIO2). `esdr.usb_to_c6(s)`
 hands it to the C6 for `s` seconds and then takes it back, which is how the C6 is updated
-without the CH340 (a `build` directory of `apps/osmosdr_serial` for
+without the CH340 (a `build` directory of `apps/osmosdr (serial variant)` for
 `why2025_badge/esp32c6/hpcore`):
 
 ```
@@ -132,7 +132,7 @@ The EV board's P4 stays on one CPU.
 
 ### Gapless stream
 
-With the C6's gapless stream ([osmosdr_serial](../../../apps/osmosdr_serial/README.rst): the badge's C6
+With the C6's gapless stream ([osmosdr serial](../../../apps/osmosdr/doc/serial.rst): the badge's C6
 builds it by default), `esdr.gapless_start()` streams the whole 80 MHz gapless.
 
 - With `half=True`: 40 MHz at 40 MS/s, every other sample, behind an analog filter

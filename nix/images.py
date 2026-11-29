@@ -9,6 +9,12 @@ plus the test id's components after the one that equals the directory, without c
 by "-" (image_name: sample.esp_sdr.osmosdr.s31.loadlog is osmosdr-loadlog); pytest harness tests
 need a desk fixture and are left out.
 
+An image's description (firmware-<board>.json, the web flasher) is the sample.description of its
+sample.yaml, unless the app has a descriptions.yaml next to it: a mapping from scenario id to text,
+and the image takes the entry whose key is the longest dot-component prefix of its scenario id
+(sample.esp_sdr.osmosdr.s31 covers .s31.loadlog too). Twister's schema has no per-scenario
+description, which is why those live in their own file.
+
 devKey marks an image that is for the bench only: its app opts into the project's own signing
 key (lib/app_common/sysbuild/Kconfig.signing, sourced by its Kconfig.sysbuild, which defaults on per
 board), and a release build has no such key (no ESDR_SIGNING_KEY), so MCUboot's public
@@ -91,6 +97,17 @@ def image_name(app, test, sample):
     return "-".join([app] + rest)
 
 
+def pick_description(descriptions, test, default):
+    """The text of the DESCRIPTIONS key that is the longest dot-component prefix of scenario id
+    TEST, else DEFAULT."""
+    parts = test.split(".")
+    for n in range(len(parts), 0, -1):
+        text = descriptions.get(".".join(parts[:n]))
+        if text is not None:
+            return " ".join(str(text).split())
+    return default
+
+
 def list_images(apps, exclude=()):
     """The images of APPS_DIR's sample.yaml files, as dicts (main() prints them)."""
     images = {}
@@ -102,6 +119,8 @@ def list_images(apps, exclude=()):
         doc = yaml.safe_load(sample.read_text())
         common = doc.get("common") or {}
         description = " ".join(((doc.get("sample") or {}).get("description") or "").split())
+        extra = sample.with_name("descriptions.yaml")
+        descriptions = (yaml.safe_load(extra.read_text()) or {}) if extra.exists() else {}
         for test, conf in doc["tests"].items():
             conf = {**common, **(conf or {})}
             if conf.get("harness") == "pytest":
@@ -124,7 +143,7 @@ def list_images(apps, exclude=()):
                     "devKey": sysbuild and bool(signing & {board, "*"})
                     and opts_into_signing(apps, app),
                     "extraArgs": extra_args,
-                    "description": description,
+                    "description": pick_description(descriptions, test, description),
                 }
     return list(images.values())
 

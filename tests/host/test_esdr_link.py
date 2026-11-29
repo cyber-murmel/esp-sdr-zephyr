@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The framed link's Python twin (apps/osmosdr_serial/tools/esdr_serial.py), held to the vectors
+"""The framed link's Python twin (apps/osmosdr/tools/esdr_serial.py), held to the vectors
 tests/unit/esdr_link holds the C codec to, and its host side against a fake device."""
 
 import re
@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from conftest import REPO, load
 
-es = load("apps/osmosdr_serial/tools/esdr_serial.py")
+es = load("apps/osmosdr/tools/esdr_serial.py")
 
 
 def cobs_by_the_rules(d):
@@ -92,7 +92,7 @@ def test_constants_match_the_header():
 
 
 class FakeBadge:
-    """interface 6 and an osmosdr_serial behind it, as far as frames go."""
+    """interface 6 and an osmosdr (serial variant) behind it, as far as frames go."""
 
     def __init__(self, answers_at=2000000, boots_at=None, has_fast=False):
         self.has_fast = has_fast

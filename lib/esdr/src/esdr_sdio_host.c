@@ -30,7 +30,7 @@
 #define SLC_HOST_INT    0x08C
 /* SDIO blocks: larger ones gain nothing and corrupt data on the C6. */
 #define SLC_BLOCK       512U
-/* The radio's receive buffers (apps/osmosdr_serial/src/link_sdio.c RX_BUF_BYTES). */
+/* The radio's receive buffers (apps/osmosdr/src/serial/link_sdio.c RX_BUF_BYTES). */
 #define SLC_RX_BUF      512U
 /* After a bus error, enumeration is tried again at most this often. */
 #define RECOVER_MS      100

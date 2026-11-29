@@ -99,7 +99,7 @@ a stale transfer of an earlier stream, a consumer that stops and a slow one). Th
 counted from the ring's first look while there has been none, the flash is free, so updates and key changes work 5 s after the program
 died (the HIL test allows 10 s). A host that pauses its reads for more than 5 s looks gone and a flash write may then take samples from
 the stream that resumes; a shorter window made an MCUmgr upload (its first chunk erases the slot) run into a resumed stream. The ring
-itself keeps running; whether osmosdr_hs should stop it when the host went away is a question for its owner. A ring in a boot without
+itself keeps running; whether osmosdr should stop it when the host went away is a question for its owner. A ring in a boot without
 that USB class (an app that does not stream to the host) is a stream for as long as it runs.
 
 **SMP.** The SSH loader code (`sshd.c`, `console_mux.c`) is not SMP safe: the PSA exclusion is by thread priority, which holds on one CPU only, and

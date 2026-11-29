@@ -59,3 +59,25 @@ def test_image_name_needs_app_in_id():
 
 if __name__ == "__main__":
     GOLDEN.write_text("\n".join(current_lines()) + "\n")
+
+
+def test_description_longest_prefix_and_fallback():
+    descs = {"a.b": "short", "a.b.c": "  long\n text "}
+    assert images.pick_description(descs, "a.b.c.d", "dflt") == "long text"
+    assert images.pick_description(descs, "a.b.x", "dflt") == "short"
+    assert images.pick_description(descs, "a.z", "dflt") == "dflt"
+    assert images.pick_description({}, "a.b", "dflt") == "dflt"
+
+
+def test_osmosdr_descriptions_in_tree():
+    imgs = images.list_images(REPO / "apps")
+    s31 = [i for i in imgs if i["app"] == "osmosdr" and i["chip"] == "esp32s31"]
+    s3 = [i for i in imgs if i["app"] == "osmosdr" and i["chip"] == "esp32s3"]
+    p4 = [i for i in imgs if i["app"] == "osmosdr" and i["chip"] == "esp32p4"]
+    assert s31 and s3 and p4
+    for i in s31:
+        assert i["description"].startswith("An ESP32-S31 as a USB high-speed osmosdr"), i["name"]
+    for i in s3:
+        assert i["description"].startswith("USB SDR after HackRF"), i["name"]
+    for i in p4:
+        assert i["description"].startswith("An ESP32-P4"), i["name"]

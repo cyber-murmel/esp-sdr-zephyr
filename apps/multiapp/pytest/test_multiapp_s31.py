@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Desk check of the multiapp host on the ESP32-S31-Function-CoreBoard-1
 (doc/apps/multiapp-internals.md): the image and its FAT volume are on the board
-(scripts/twister-flash.py), which boots into osmosdr_hs.
+(scripts/twister-flash.py), which boots into osmosdr.
 
 Run with the board's USB HS port J4 on the PC through a cable with VBUS cut
-(apps/osmosdr_hs/README.rst):
+(apps/osmosdr/doc/s31.rst):
 
     west twister -T apps/multiapp -s sample.esp_sdr.multiapp.s31.hil --device-testing \\
         --hardware-map tests/regression/hardware-map.yaml \\
@@ -29,7 +29,7 @@ def shell(dut: DeviceAdapter) -> Shell:
 def test_files(shell: Shell):
     out = shell.exec_command("multiapp list")
     apps = [line for line in out if re.match(r"\w+\s+(\d+ bytes|-)", line)]
-    # hello, capture, rfprobe, osmosdr_hs, micropython (no built-in copy: too big) and the radio's module.
+    # hello, capture, rfprobe, osmosdr, micropython (no built-in copy: too big) and the radio's module.
     assert len(apps) == 6, out
     assert sum(", module" in line for line in apps) == 1, out
     assert any(re.match(r"micropython\s+-, file \d+ bytes", line) for line in apps), out
@@ -38,11 +38,11 @@ def test_files(shell: Shell):
         assert re.search(r"file \d+ bytes", line) and "differs" not in line, line
 
 
-def test_osmosdr_hs_from_file(shell: Shell):
+def test_osmosdr_from_file(shell: Shell):
     # The board's default app, with the vendor class for its stream.
     out = shell.exec_command("multiapp info")
-    assert any(line.startswith("boot: osmosdr_hs, start 0, USB profile 0x6") for line in out), out
-    assert any(line.startswith("osmosdr_hs (file):") for line in out), out
+    assert any(line.startswith("boot: osmosdr, start 0, USB profile 0x6") for line in out), out
+    assert any(line.startswith("osmosdr (file):") for line in out), out
 
 
 def test_radio_module(shell: Shell):
@@ -314,7 +314,7 @@ def test_ssh_login_with_every_key_type(test_keys, board_ip, key_type):
 @needs_ssh
 def test_ssh_exec_returns_the_output_and_the_status(test_keys, board_ip):
     rc, out, err = _ssh(board_ip, test_keys["ed25519"], remote=["multiapp list"])
-    assert rc == 0 and re.search(r"osmosdr_hs\s+\d+ bytes", out), (rc, out, err)
+    assert rc == 0 and re.search(r"osmosdr\s+\d+ bytes", out), (rc, out, err)
     # a prompt or an echo of the command is not output of the command
     assert "esdr:~$" not in out and "multiapp list" not in out, out
     rc, out, err = _ssh(board_ip, test_keys["ed25519"], remote=["no_such_command"])
@@ -410,7 +410,7 @@ def test_ssh_fast_exec_cycles_all_succeed(shell: Shell, test_keys, board_ip, tmp
     steps = (
         (test_keys["ed25519"], f"ssh key add {line}", "key added"),
         (key, "kernel version", "Zephyr version"),
-        (test_keys["ed25519"], "multiapp list", "osmosdr_hs"),
+        (test_keys["ed25519"], "multiapp list", "osmosdr"),
         (test_keys["ed25519"], "ssh key remove esdr-test-cycle", "1 key removed"),
     )
     for i in range(20):
@@ -479,7 +479,7 @@ def _esdr_usb():
 @needs_ssh
 @pytest.mark.skipif(_esdr_usb() is None, reason="no build-clanker/host/esdr_usb")
 def test_ssh_key_file_changes_are_refused_while_a_stream_runs(test_keys, board_ip):
-    # Reading or writing the key file stops the flash cache: refused while osmosdr_hs streams (ESDR_USB_SERIAL
+    # Reading or writing the key file stops the flash cache: refused while osmosdr streams (ESDR_USB_SERIAL
     # names the board when several are on the PC). Logins and the other commands go on.
     cmd = [str(_esdr_usb())]
     if os.environ.get("ESDR_USB_SERIAL"):
@@ -623,11 +623,11 @@ def micropython(dut: DeviceAdapter, test_keys, board_ip):
     _reconnect(dut)
     yield key
     # Back to the board's own app, whatever the tests did: a reset brings the autostart app too.
-    _ssh(board_ip, key, remote=["multiapp run osmosdr_hs"], timeout=40)
+    _ssh(board_ip, key, remote=["multiapp run osmosdr"], timeout=40)
     _reconnect(dut)
     _wait_ssh(board_ip, key)
     rc, out, err = _ssh(board_ip, key, remote=["multiapp info"], timeout=60)
-    if "boot: osmosdr_hs" not in out:
+    if "boot: osmosdr" not in out:
         _ssh(board_ip, key, remote=["kernel reboot cold"], timeout=30)
         _reconnect(dut)
         _wait_ssh(board_ip, key)
@@ -736,7 +736,7 @@ def test_mp_esdr_shell_plain_and_at_the_recursion_limit(micropython, board_ip, t
         r.send("print('V', 'Zephyr version' in esdr.shell('kernel version'))\r")
         r.expect(r"V True", 30)
         r.expect(MP_PROMPT, 30)
-        r.send("print('L', 'osmosdr_hs' in esdr.shell('multiapp list'))\r")
+        r.send("print('L', 'osmosdr' in esdr.shell('multiapp list'))\r")
         r.expect(r"L True", 30)
         r.expect(MP_PROMPT, 30)
         code = ("exec(\"def e(n): return esdr.shell('multiapp list') if n < 1 else e(n - 1)\\n"
@@ -747,7 +747,7 @@ def test_mp_esdr_shell_plain_and_at_the_recursion_limit(micropython, board_ip, t
                 "  k += 1\\n"
                 " except RuntimeError:\\n"
                 "  break\\n"
-                "print('D', k - 1, 'osmosdr_hs' in e(k - 1))\")")
+                "print('D', k - 1, 'osmosdr' in e(k - 1))\")")
         r.send(code + "\r")
         out = r.expect(r"D \d+ (True|False)", 120)
         assert out.rstrip().endswith("True"), out

@@ -15,7 +15,7 @@
 		zephyr,console = &cdc_acm_uart0;
 		zephyr,shell-uart = &cdc_acm_uart0;
 		/*
-		 * The radio: the C6's osmosdr_serial (cmod/esdr_remote.c) over SDIO (its default on
+		 * The radio: the C6's osmosdr (serial variant) (cmod/esdr_remote.c) over SDIO (its default on
 		 * this board). For the UART link instead (a C6 image built with
 		 * -DEXTRA_CONF_FILE=uart.conf): esdr,link-uart = &uart1.
 		 */

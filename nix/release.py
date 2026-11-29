@@ -39,7 +39,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from images import list_images  # noqa: E402
 
 # The apps that make a board an SDR for a host (osmosdr / GNU Radio / SoapySDR), one per chip.
-OSMOSDR_APPS = ("osmosdr", "osmosdr_serial", "osmosdr_hs", "osmosdr_bridge")
+# The app osmosdr has them as images named osmosdr (and osmosdr-serial).
+OSMOSDR_IMAGES = ("osmosdr", "osmosdr-serial")
 
 
 def multiapp_apps(image_dir):
@@ -53,7 +54,8 @@ def rank(img, carried):
         return 2
     if img["name"] == "multiapp":
         return 0
-    if img["name"] == img["app"] and img["app"] in OSMOSDR_APPS and img["app"] not in carried:
+    sdr = img["app"] == "osmosdr" and img["name"] in OSMOSDR_IMAGES
+    if sdr and img["name"] not in carried:
         return 1
     return 2
 

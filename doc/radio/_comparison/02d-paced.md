@@ -16,7 +16,7 @@ A {term}`paced stream` is one where the CPU moves each sample through registers.
 (cmp-acq-paced-esp32-c5)=
 **ESP32-C5**
 
-- Transmit: `esp_sdr_tx_paced`: library poll up to 1.35 MS/s, tight loop 8 MS/s; DAC 500 kS/s in osmosdr_serial (125 kS/s x 4) (S) / USB OUT delivers about 239 kS/s (M); 250 kS/s keeps up or starves (conflict, see below) (M) [Host transports](../../samples/transports.md#host-fed-transmit), [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+- Transmit: `esp_sdr_tx_paced`: library poll up to 1.35 MS/s, tight loop 8 MS/s; DAC 500 kS/s in osmosdr serial (125 kS/s x 4) (S) / USB OUT delivers about 239 kS/s (M); 250 kS/s keeps up or starves (conflict, see below) (M) [Host transports](../../samples/transports.md#host-fed-transmit), [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
 - Transmit: MicroPython `tx_start()` buffer: paced, see the Paced stream tab
 
 (cmp-acq-paced-esp32-c6)=
@@ -28,7 +28,7 @@ A {term}`paced stream` is one where the CPU moves each sample through registers.
 (cmp-acq-paced-esp32-c6-p4)=
 **ESP32-C6 behind P4 (WHY2025)**
 
-- Transmit: `esp_sdr_tx_paced` of the C6: USB high speed through the P4, forwarded to the C6, 250 kS/s (S); SDIO from the P4 to the C6 250 kS/s (M) [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst)
+- Transmit: `esp_sdr_tx_paced` of the C6: USB high speed through the P4, forwarded to the C6, 250 kS/s (S); SDIO from the P4 to the C6 250 kS/s (M) [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst)
 
 (cmp-acq-paced-esp32-s31)=
 **ESP32-S31**

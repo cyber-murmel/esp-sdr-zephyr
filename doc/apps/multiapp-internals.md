@@ -25,7 +25,7 @@ Status:
   ([Apps as files](multiapp-internals-swapping.md#apps-as-files)).
 - It needs Zephyr changes that are on the fork `west.yml` pins ([Zephyr changes](multiapp-internals-chips-bugs.md#zephyr-changes)).
 - On the ESP32-S31 the extensions are RISC-V relocatable objects and the board boots into
-  `osmosdr_hs` ([ESP32-S31: RISC-V extensions](multiapp-internals-chips-bugs.md#esp32-s31-risc-v-extensions)).
+  `osmosdr` ([ESP32-S31: RISC-V extensions](multiapp-internals-chips-bugs.md#esp32-s31-risc-v-extensions)).
 
 The pages: [constraints and mechanism](multiapp-internals-mechanism.md), [hot-swapping, apps as files and drivers](multiapp-internals-swapping.md), [MicroPython and the memory budget](multiapp-internals-micropython.md), [measurements](multiapp-internals-measurements.md), [other chips, bugs, Zephyr changes and risks](multiapp-internals-chips-bugs.md).
 

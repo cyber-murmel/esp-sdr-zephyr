@@ -40,7 +40,7 @@ LOG_MODULE_REGISTER(bridge, LOG_LEVEL_INF);
 #define LINE_WAIT_MS 10
 /* The stock firmware's, for the ESP32's self test. */
 #define LOOPBACK_BAUD 1000000U
-/* What apps/osmosdr_serial runs at. */
+/* What apps/osmosdr (serial variant) runs at. */
 #define LINK_BAUD     2000000U
 
 enum route {

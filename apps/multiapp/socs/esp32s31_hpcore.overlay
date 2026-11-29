@@ -30,7 +30,7 @@
 	};
 };
 
-/* The die temperature for osmosdr_hs's crystal calibration (lib/app_common/dietemp.overlay). */
+/* The die temperature for osmosdr's crystal calibration (lib/app_common/dietemp.overlay). */
 &coretemp {
 	status = "okay";
 };

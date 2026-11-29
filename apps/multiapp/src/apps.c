@@ -1450,7 +1450,7 @@ static bool switch_ok(const struct multiapp_embedded *app)
 	 * TCM group 3 is the capture bank (the dump engine's) in one boot and the host's bank2_heap in
 	 * another (src/bank2.h): changing hands takes a reboot, which stops the diagnostic bus and its
 	 * DMA (reboot_s31.c) and starts the radio module, heap and engine from scratch. Today only
-	 * osmosdr_hs has BANK2 and it has USB classes the others lack, so the profile test above
+	 * osmosdr has BANK2 and it has USB classes the others lack, so the profile test above
 	 * decides the same; this keeps it so if an app with the same classes gets the flag.
 	 */
 	if ((bank2_app != NULL) != app->bank2) {

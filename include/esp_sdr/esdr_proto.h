@@ -96,13 +96,13 @@ enum esdr_req {
 	 */
 	ESDR_REQ_GET_GAPLESS_STATS = 0x12,
 	/*
-	 * P4 bridge (apps/osmosdr_bridge) over a gapless C6. OUT struct esdr_chan_cfg: the
+	 * P4 bridge (apps/osmosdr, P4 variant) over a gapless C6. OUT struct esdr_chan_cfg: the
 	 * channelizer the bridge runs on the segments; channels 0 forwards the segments as
 	 * they come (ESDR_BLK_SEG). IN: struct esdr_chan_stats.
 	 */
 	ESDR_REQ_SET_CHANNELIZER = 0x13,
 	/*
-	 * WHY2025 badge bridge (apps/osmosdr_bridge), answered by the P4 itself. wValue: seconds
+	 * WHY2025 badge bridge (apps/osmosdr, P4 variant), answered by the P4 itself. wValue: seconds
 	 * (0: 30). After the reply the P4 hands USB-C port J8 to the ESP32-C6 (its
 	 * USB-Serial-JTAG, for esptool) for that long, then takes it back.
 	 */
@@ -284,8 +284,8 @@ struct esdr_state {
  * outside its window (where checked) or the radio refused the frequency: the LO may not be where
  * lo_mhz says, and the frequency is best left (the PLL may still lock about 12 MHz past the
  * window: this errs on the safe side). Without ESDR_STATUS_LO_CHECKED, a clear
- * ESDR_STATUS_LO_UNLOCKED says nothing about the lock. So far apps/osmosdr_serial sets them;
- * apps/osmosdr and apps/osmosdr_hs send 0.
+ * ESDR_STATUS_LO_UNLOCKED says nothing about the lock. So far apps/osmosdr (serial variant) sets them;
+ * apps/osmosdr's USB_FS and USB_HS variants send 0; its P4 variant passes on the C6's.
  */
 #define ESDR_STATUS_LO_CHECKED  (1U << 0)
 #define ESDR_STATUS_LO_UNLOCKED (1U << 1)
@@ -634,7 +634,7 @@ struct esdr_chan_cfg {
 #define ESDR_TRIG_RATE_HZ 80000000U
 
 /*
- * Serial transport (apps/osmosdr_serial, ESP32-C6 over USB-Serial-JTAG: one
+ * Serial transport (apps/osmosdr (serial variant), ESP32-C6 over USB-Serial-JTAG: one
  * byte stream each way). The vendor requests travel as frames: struct
  * esdr_ser_hdr, then len bytes.
  *

@@ -38,7 +38,7 @@ Why a new app, and not ``stream``
 ``apps/stream`` is an S3 app (Wi-Fi capture snapshots, CDC-NCM, the DAC), and the S3 build must stay
 byte for byte as it is. Nothing here changes it. The receive path shares nothing with it at build time: its
 command handling is ``stream``'s (libvrt, the same acknowledges and error words), its radio setup
-is ``osmosdr_hs``'s (frequency with a kHz offset, gain, bandwidth, the ring), written again against
+is ``osmosdr``'s (frequency with a kHz offset, gain, bandwidth, the ring), written again against
 what this app needs.
 
 Build

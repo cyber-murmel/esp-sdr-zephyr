@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # The C6 image a P4 build (WHY2025 badge) carries and keeps the C6 on (esdr_c6_flash.h). Sourced by
-# the P4 apps that use the C6 (micropython, pcap, osmosdr_bridge); lib/esdr/esdr_c6_flash.cmake
+# the P4 apps that use the C6 (micropython, pcap, osmosdr); lib/esdr/esdr_c6_flash.cmake
 # embeds the image.
 
 menu "ESP32-C6 image behind the P4"
@@ -9,7 +9,7 @@ menu "ESP32-C6 image behind the P4"
 config ESDR_C6_IMAGE
 	string "Image the P4 writes to the ESP32-C6"
 	help
-	  Path of the C6's image (apps/osmosdr_serial for why2025_badge/esp32c6/hpcore, its simple
+	  Path of the C6's image (apps/osmosdr (serial variant) for why2025_badge/esp32c6/hpcore, its simple
 	  boot zephyr.bin, written at flash offset 0). Empty: nothing is embedded and the C6 is only
 	  restarted at boot. The image's MD5 and size are computed at build time.
 

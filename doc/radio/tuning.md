@@ -235,7 +235,7 @@ needs, around the kHz offset:
 - `tune()` now retunes once where the kHz offset stays (twice before: 7.7 to 4.1 ms on the S3, 14
   to 10.7 ms on the S31).
 - The P4 sends the C6 exact Hz: a float32 2405e6 was 2404 MHz plus 1000 kHz there, a second retune.
-- The C6 (`apps/osmosdr_serial`) now rounds to the nearest MHz and sets its kHz offset whenever it
+- The C6 (`apps/osmosdr (serial variant)`) now rounds to the nearest MHz and sets its kHz offset whenever it
   differs from the one the library keeps, also back to 0. Before, a whole MHz after a fractional
   one (the Tone app's float32 frequency) kept the old offset: the LO was off by it while the
   reported center said otherwise.
@@ -266,7 +266,7 @@ The common placement puts the LO 4 MHz below the channel:
 | osmosdr, offset tuning (default, `SET_OPTIONS` bit 0) | 4 MHz below the center, the ring mixes the stream down | the LO leakage and the 1/f noise stay out of the band; the center exact to the Hz | [osmosdr](../../apps/osmosdr/README.rst) |
 | ubertooth | 4 MHz below the wanted channel | the channel at DC in the stream | [ubertooth internals](../apps/ubertooth-internals.md) |
 | micropython snapshots on the VIEWE S31 board | 5 MHz below the center | out of the band with the receiver's DC and its noise | [micropython](../../apps/micropython/README.rst) |
-| osmosdr_serial (paced receive) | on the center: no offset tuning | the LO leakage stays at the center | [osmosdr_serial](../../apps/osmosdr_serial/README.rst) |
+| osmosdr serial (paced receive) | on the center: no offset tuning | the LO leakage stays at the center | [osmosdr serial](../../apps/osmosdr/doc/serial.rst) |
 | chancap | between two channels (filter bank) or off the grid's center (decimator bank) | the leakage falls on a channel edge | [Channelizer](../modem/channelizer.md) |
 
 <!-- nav-start -->

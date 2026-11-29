@@ -130,7 +130,7 @@ def test_a_switch_asks_for_the_app_before_it_unloads():
 CMAKE = (MULTIAPP / "CMakeLists.txt").read_text()
 ESP_SDR_C = (REPO / "lib/esp_sdr/src/esp_sdr.c").read_text()
 OSMOSDR_C = (MULTIAPP / "src/osmosdr.c").read_text()
-HS_MAIN = (REPO / "apps/osmosdr_hs/src/main.c").read_text()
+HS_MAIN = (REPO / "apps/osmosdr/src/hs/main.c").read_text()
 
 
 def body(text, signature, contains=None):
@@ -213,14 +213,14 @@ def extensions(block):
 
 def test_s31_apps_that_switch_in_place_share_a_usb_profile():
     # hello, capture and rfprobe declare no USB class of their own (the host adds the drive to
-    # all of them, profile 4): they switch among themselves in place. osmosdr_hs has the vendor
+    # all of them, profile 4): they switch among themselves in place. osmosdr has the vendor
     # class (USB 2, with the drive 6): a change of profile reboots.
     apps = extensions(s31_block())
     for name in ("hello", "capture", "rfprobe"):
         assert not re.search(r"\bUSB\b", apps[name]), name
         assert not re.search(r"\b(CONSOLE|AREA)\b", apps[name]), name
-    assert re.search(r"\bUSB 2\b", apps["osmosdr_hs"])
-    assert "CONSOLE" not in apps["osmosdr_hs"]
+    assert re.search(r"\bUSB 2\b", apps["osmosdr"])
+    assert "CONSOLE" not in apps["osmosdr"]
     # The rule itself: same profile (the one the host makes of the app's mask), no console app,
     # and no app that brought disks of its own for the drive (the PC may hold the drive, which the
     # host's own proxy keeps up through a switch).
@@ -324,7 +324,7 @@ def guarded(text):
     return out
 
 
-def test_osmosdr_hs_stop_hook_exists_only_in_the_multiapp_build():
+def test_osmosdr_stop_hook_exists_only_in_the_multiapp_build():
     lines = HS_MAIN.splitlines()
     marks = guarded(HS_MAIN)
     hits = [i for i, line in enumerate(lines)

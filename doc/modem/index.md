@@ -97,7 +97,7 @@ Recovering from bit errors, or at least detecting them: the codes of
 | Page | Technique | Code | Chips |
 | --- | --- | --- | --- |
 | [Channelizer](channelizer.md) | polyphase filter bank, per-channel decimators, power gates | `esp_sdr_chancap.h` ([chancap](../../apps/chancap/README.rst)) | ESP32-S3 |
-| | fixed-point polyphase filterbank | `esdr_pfbq.h` ([osmosdr_bridge](../../apps/osmosdr_bridge/README.rst), [pcap](../../apps/pcap/README.rst)) | ESP32-P4 |
+| | fixed-point polyphase filterbank | `esdr_pfbq.h` ([osmosdr on the P4](../../apps/osmosdr/doc/p4.rst), [pcap](../../apps/pcap/README.rst)) | ESP32-P4 |
 | [IEEE 802.15.4](ieee802154.md) | O-QPSK received as MSK, half-sine transmit | `lib/ieee802154` ([wpan](../../tests/bench/wpan/README.rst)) | ESP32-S3 |
 | [GFSK and Bluetooth LE](gfsk.md) | GFSK demodulator | `gfsk_demod` ([ubertooth](../../apps/ubertooth/README.rst)) | ESP32-S3 |
 | | LE 1M from channel captures | `tools/ble_pcap.py` ([chancap](../../apps/chancap/README.rst)) | host |

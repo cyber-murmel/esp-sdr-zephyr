@@ -920,9 +920,9 @@ def test_the_s31_fifo_table_is_the_one_the_controller_has():
     assert max(c.fifo) <= S31_POWER_ON_WORDS
 
 
-def test_osmosdr_hs_keeps_its_stream_endpoint_and_the_drive_gets_the_next(harness):
+def test_osmosdr_keeps_its_stream_endpoint_and_the_drive_gets_the_next(harness):
     c = s31()
-    profile = effective(harness, S31_APPS["osmosdr_hs"])
+    profile = effective(harness, S31_APPS["osmosdr"])
     assert profile == VENDOR | MSC
     got = c.assign(profile)
     assert got[("cdc_acm_0", 0)] == (1, 16)      # notification: interrupt only

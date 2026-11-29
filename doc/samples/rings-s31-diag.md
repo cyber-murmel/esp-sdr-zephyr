@@ -19,7 +19,7 @@ This page is one of the rings of [Gapless receive](rings.md); the others are [ES
 - The ring's nodes leave a 16-byte hole for a block header, with snapshot 16.
 - A frame ends mid-ring: its length field holds 65535 bytes, less than the ring, and nothing is
   lost there.
-- In [osmosdr_hs](../../apps/osmosdr_hs/README.rst) the nodes are blocks of the wire format with
+- In [osmosdr](../../apps/osmosdr/doc/s31.rst) the nodes are blocks of the wire format with
   the header left out. The app writes the header into the hole in front of the samples and copies
   eight blocks at a time into the memory USB reads.
 
@@ -64,7 +64,7 @@ Upstream does not handle this.
 ### Results
 
 - Over 15 LOs from 2300 to 2800 MHz the check took 5 of 16 starts. 4 passed; one ended in
-  `stats.phase_bad` (`-EIO` with `cfg.phase_required`) and passed on osmosdr_hs's restart.
+  `stats.phase_bad` (`-EIO` with `cfg.phase_required`) and passed on osmosdr's restart.
 - On its own, as it was at first, the look on air gave up on 3 starts in 24 on a busy channel.
 
 ## diag16 at 80 MS/s, 4+4 bit

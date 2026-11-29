@@ -403,7 +403,7 @@ async function flash() {
   try {
     if (port.getInfo().usbVendorId === ESP_SDR_VID) {
       // Only the S3 apps restart into download mode on the USB-Serial-JTAG ("download", "usj"). The
-      // other chips' app ports (the S31's osmosdr_hs on J4) do not flash: their boards have a UART
+      // other chips' app ports (the S31's osmosdr on J4) do not flash: their boards have a UART
       // bridge or a boot button, which the board's hint says.
       if (img.chip !== "esp32s3") {
         status(`This is an esp-sdr app's USB port, which does not flash the ${CHIPS[img.chip]}. ` +

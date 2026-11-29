@@ -21,8 +21,8 @@ Overview
 
 Vendor control requests set the radio, bulk endpoints carry the samples, one direction at a
 time. The protocol is in ``src/esdr_proto.h``, shared with the host tool ``tools/esdr_usb.c``;
-`osmosdr_serial <../osmosdr_serial/README.rst>`__, `osmosdr_hs <../osmosdr_hs/README.rst>`__
-and `osmosdr_bridge <../osmosdr_bridge/README.rst>`__ speak it too.
+`osmosdr serial <doc/serial.rst>`__, `osmosdr on the ESP32-S31 <../osmosdr/doc/s31.rst>`__
+and `osmosdr on the ESP32-P4 <../osmosdr/doc/p4.rst>`__ speak it too.
 
 Receive
 =======
@@ -116,7 +116,7 @@ gr-osmosdr reaches it through its ``soapy`` backend, which is how GNU Radio and 
    gqrx        # device string: soapy=0,driver=esdr  (add ,serial=<serial> for one board)
 
 ``port=/dev/...`` in the device string selects the serial link instead, for the ESP32-C6's
-`osmosdr_serial <../osmosdr_serial/README.rst>`__ app.
+`osmosdr serial <doc/serial.rst>`__ app.
 
 In GNU Radio: ``osmosdr.source(args="numchan=1 soapy=0,driver=esdr")`` and
 ``osmosdr.sink(...)`` with the same string, at one of the receive rates (500 kS/s down to
@@ -263,8 +263,8 @@ Limitations
 See also
 ********
 
-- `osmosdr_serial <../osmosdr_serial/README.rst>`__, `osmosdr_hs <../osmosdr_hs/README.rst>`__
-  and `osmosdr_bridge <../osmosdr_bridge/README.rst>`__: the same protocol on other chips and
+- `osmosdr serial <doc/serial.rst>`__, `osmosdr on the ESP32-S31 <../osmosdr/doc/s31.rst>`__
+  and `osmosdr on the ESP32-P4 <../osmosdr/doc/p4.rst>`__: the same protocol on other chips and
   links.
 - `Gapless receive <../../doc/samples/rings.md>`__: the receive ring.
 - `Transmit <../../doc/samples/transmit.md>`__: the DAC stream.

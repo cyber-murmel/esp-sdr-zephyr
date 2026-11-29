@@ -58,22 +58,22 @@ Hardware
 ESP32-S31
 =========
 
-- On the ESP32-S31-Function-CoreBoard-1 the loader boots into ``osmosdr_hs``, the SDR on the
+- On the ESP32-S31-Function-CoreBoard-1 the loader boots into ``osmosdr``, the SDR on the
   board's USB 2.0 HS port J4 (``CONFIG_MULTIAPP_AUTOSTART`` in the board's configuration file).
 - ``hello``, ``capture``, ``rfprobe`` and ``micropython`` are the other apps, and the radio is one module, ``sdr``
   (`Modules <../../doc/apps/multiapp/adding-an-app.md>`__). ``multiapp run`` switches among ``hello``, ``capture`` and ``rfprobe`` in place; to and from
-  ``osmosdr_hs``, whose USB profile differs, and to and from ``micropython``, a console app, it reboots. The in-place switches
+  ``osmosdr``, whose USB profile differs, and to and from ``micropython``, a console app, it reboots. The in-place switches
   ran on the CoreBoard in the hot-swap round (100 cycles rfprobe and hello without a reboot, ``capture`` in place, 20 in-place
-  restarts of ``osmosdr_hs``) and were not run again after the network host came; the reboots to and from ``micropython`` run in
+  restarts of ``osmosdr``) and were not run again after the network host came; the reboots to and from ``micropython`` run in
   the HIL suite ``pytest/test_multiapp_s31.py``.
 - J4's VBUS is the board's own: connect it with VBUS cut, as
-  `osmosdr_hs <../osmosdr_hs/README.rst>`__ explains.
+  `osmosdr <../osmosdr/doc/s31.rst>`__ explains.
 - The shell is on a CDC-ACM port of J4; the console and the log stay on the UART port.
 - Flash (16 MB, ``lib/app_common/dts/partitions_s31.dtsi``): MCUboot and two 3840 KiB slots in the lower 8 MB
   (Espressif's table), a 16 KiB ``calibration`` partition at 0x7e0000 for the crystal calibration
   (settings on ZMS), and the FAT volume in the upper 8 MB at 0x800000.
 - The extensions are RISC-V relocatable objects and their code runs where llext writes it, in
-  PSRAM; ``osmosdr_hs`` keeps its USB batches in internal RAM
+  PSRAM; ``osmosdr`` keeps its USB batches in internal RAM
   (`multiapp internals <../../doc/apps/multiapp-internals.md>`__).
 - The CoreBoard is a network host (Ethernet, mDNS) and answers MCUmgr over UDP on port 4996 after
   ``mcumgr arm <minutes>`` on its shell (or an SSH session): ``west mcumgr`` uploads signed images and files. The images are signed
@@ -134,7 +134,7 @@ long" a few minutes into the build. The configure step now stops at once, naming
 The S31 multiapp has no 80 MS/s mode (``cfg.wide4``, ``CONFIG_ESP_SDR_DIAG16_WIDE4``): its start-up test takes snapshots of the
 dump engine into the bank, and in this image the bank is TCM group 2, which is also the diag16 ring and the DAC
 reader's (``ESP_SDR_S31_GROUP2`` without the half duplex layout), so Kconfig keeps the option off (forced on, it warns
-and the image is the same). Its apps that use diag16, ``rfprobe`` and ``osmosdr_hs``, receive 8+8 bit at up to 40 MS/s.
+and the image is the same). Its apps that use diag16, ``rfprobe`` and ``osmosdr``, receive 8+8 bit at up to 40 MS/s.
 The 80 MS/s receive is ``apps/vrt_49_2``'s, in the half duplex layout.
 
 The S31 image is signed with the project's own ED25519 key when ``ESDR_SIGNING_KEY`` in the environment names its
@@ -243,7 +243,7 @@ See also
 - `multiapp internals <../../doc/apps/multiapp-internals.md>`__: how the loader loads apps, its
   memory and its measurements.
 - `Testing <../../doc/dev/testing.md>`__: the desk checks ``sample.esp_sdr.multiapp.*``.
-- `micropython <../micropython/README.rst>`__, `osmosdr_hs <../osmosdr_hs/README.rst>`__.
+- `micropython <../micropython/README.rst>`__, `osmosdr <../osmosdr/doc/s31.rst>`__.
 - `Apps <../../doc/apps/index.md>`__: DFU updates and esptool recovery.
 
 .. nav-start

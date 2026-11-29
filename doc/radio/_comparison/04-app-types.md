@@ -57,8 +57,8 @@ A {term}`host-assisted` app demodulates or decodes on the chip and the host comp
 
 A {term}`radio interface` moves raw sample streams to or from the host, with at most decimation
 or interpolation. The apps are [stream](../../../apps/stream/README.rst),
-[osmosdr](../../../apps/osmosdr/README.rst), [osmosdr_serial](../../../apps/osmosdr_serial/README.rst),
-[osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst), [osmosdr_hs](../../../apps/osmosdr_hs/README.rst)
+[osmosdr](../../../apps/osmosdr/README.rst), [osmosdr serial](../../../apps/osmosdr/doc/serial.rst),
+[osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst), [osmosdr](../../../apps/osmosdr/doc/s31.rst)
 and [vrt_49_2](../../../apps/vrt_49_2/README.rst). Links to the host are in
 [Host transports](../../samples/transports.md).
 
@@ -76,12 +76,12 @@ and [vrt_49_2](../../../apps/vrt_49_2/README.rst). Links to the host are in
 | ESP32-C5 | Wi-Fi | TBD | TBD |
 | ESP32-C5 | USB high speed, USB full speed, USB network, UART, SDIO, Gigabit Ethernet | N/A: no app, no Ethernet | N/A |
 | ESP32-C6 | USB-Serial-JTAG | 250 kS/s of 8-bit I/Q, 125 kS/s of 16 bit (S) [Host transports](../../samples/transports.md#usb-serial-jtag) | 125 kS/s reliable (M); CS8 (S) [details](#cmp-app-radio-interface-esp32-c6-usb-serial-jtag) |
-| ESP32-C6 | UART (WHY2025 badge, to the P4) | the same rates as USB-Serial-JTAG at 5 Mbaud (S) [Host transports](../../samples/transports.md#uart) | the same; CS8 (S) [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) |
-| ESP32-C6 | SDIO (WHY2025 badge, to the P4) | 11.6 MB/s raw (M); 2 MS/s paced; 8-bit items above 250 kS/s [details](#cmp-app-radio-interface-esp32-c6-sdio-why2025-badge-to-the-p4) | 250 kS/s (M) [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst); format TBD |
+| ESP32-C6 | UART (WHY2025 badge, to the P4) | the same rates as USB-Serial-JTAG at 5 Mbaud (S) [Host transports](../../samples/transports.md#uart) | the same; CS8 (S) [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) |
+| ESP32-C6 | SDIO (WHY2025 badge, to the P4) | 11.6 MB/s raw (M); 2 MS/s paced; 8-bit items above 250 kS/s [details](#cmp-app-radio-interface-esp32-c6-sdio-why2025-badge-to-the-p4) | 250 kS/s (M) [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst); format TBD |
 | ESP32-C6 | Wi-Fi | TBD | TBD |
 | ESP32-C6 | USB high speed, USB full speed, USB network, Gigabit Ethernet | N/A: its only USB port is USB-Serial-JTAG; no Ethernet | N/A |
-| ESP32-C6 behind P4 (WHY2025) | USB high speed bulk through the P4 (osmosdr_bridge) | 2 MS/s gapless in 5 s runs at 4.0 MB/s, 8-bit items (M) [details](#cmp-app-radio-interface-esp32-c6-behind-p4-why2025-usb-high-speed-bulk-through-the-p4-osmosdr-bridge) | 250 kS/s forwarded to the C6 (S); SDIO from the P4 to the C6 250 kS/s (M); format TBD |
-| ESP32-S31 | USB high speed bulk (osmosdr_hs) | 20 MS/s for 300 s at 40.157 MB/s, 8+8 (M) [details](#cmp-app-radio-interface-esp32-s31-usb-high-speed-bulk-osmosdr-hs) | N/A: osmosdr_hs is receive only [osmosdr_hs](../../../apps/osmosdr_hs/README.rst) |
+| ESP32-C6 behind P4 (WHY2025) | USB high speed bulk through the P4 (osmosdr on the P4) | 2 MS/s gapless in 5 s runs at 4.0 MB/s, 8-bit items (M) [details](#cmp-app-radio-interface-esp32-c6-behind-p4-why2025-usb-high-speed-bulk-through-the-p4-osmosdr-bridge) | 250 kS/s forwarded to the C6 (S); SDIO from the P4 to the C6 250 kS/s (M); format TBD |
+| ESP32-S31 | USB high speed bulk (osmosdr) | 20 MS/s for 300 s at 40.157 MB/s, 8+8 (M) [details](#cmp-app-radio-interface-esp32-s31-usb-high-speed-bulk-osmosdr-hs) | N/A: osmosdr is receive only [osmosdr](../../../apps/osmosdr/doc/s31.rst) |
 | ESP32-S31 | Gigabit Ethernet (vrt_49_2) | 20 and 40 MS/s of 8+8, 80 MS/s of 4+4 (M) [details](#cmp-app-radio-interface-esp32-s31-gigabit-ethernet-vrt-49-2) | 20 MS/s clean, 40 MS/s marginal (M); iq8 (8+8) [details](#cmp-app-radio-interface-esp32-s31-gigabit-ethernet-vrt-49-2) |
 | ESP32-S31 | Wi-Fi | TBD | TBD |
 | ESP32-S31 | USB full speed, USB network, USB-Serial-JTAG, UART, SDIO | N/A: no app | N/A |
@@ -91,22 +91,22 @@ and [vrt_49_2](../../../apps/vrt_49_2/README.rst). Links to the host are in
 (cmp-app-radio-interface-esp32-mch2022-uart-through-the-rp2040)=
 **ESP32 (MCH2022) (UART through the RP2040)**
 
-- Max receive rate and format: plain 2 Mbaud 89.1 kS/s, framed 5 Mbaud 178.9 kS/s at 2 MS/s (M) [MCH2022 badge](../../apps/mch2022.md); CS8 (S) [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+- Max receive rate and format: plain 2 Mbaud 89.1 kS/s, framed 5 Mbaud 178.9 kS/s at 2 MS/s (M) [MCH2022 badge](../../apps/mch2022.md); CS8 (S) [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
 
 (cmp-app-radio-interface-esp32-mch2022-usb-full-speed-bulk-through-the-fpga-and-the-rp2040)=
 **ESP32 (MCH2022) (USB full speed bulk through the FPGA and the RP2040)**
 
-- Max receive rate and format: 449.6 kS/s at 2 MS/s, some 900 kB/s, USB's limit (M); with the link bitstream about 700 kB/s of osmosdr_serial's blocks, which disagrees with that (M) [MCH2022 badge](../../apps/mch2022.md); CS8 (S) [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+- Max receive rate and format: 449.6 kS/s at 2 MS/s, some 900 kB/s, USB's limit (M); with the link bitstream about 700 kB/s of osmosdr serial's blocks, which disagrees with that (M) [MCH2022 badge](../../apps/mch2022.md); CS8 (S) [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
 
 (cmp-app-radio-interface-esp32-c5-usb-serial-jtag)=
 **ESP32-C5 (USB-Serial-JTAG)**
 
-- Max transmit rate and format: 125 kS/s is reliable (M); 250 kS/s conflicts: keeps up in [osmosdr_serial](../../../apps/osmosdr_serial/README.rst), starves with about 239 kS/s delivered in the C5 bench ([Host transports](../../samples/transports.md#host-fed-transmit)); CS8 (S) [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+- Max transmit rate and format: 125 kS/s is reliable (M); 250 kS/s conflicts: keeps up in [osmosdr serial](../../../apps/osmosdr/doc/serial.rst), starves with about 239 kS/s delivered in the C5 bench ([Host transports](../../samples/transports.md#host-fed-transmit)); CS8 (S) [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
 
 (cmp-app-radio-interface-esp32-c6-usb-serial-jtag)=
 **ESP32-C6 (USB-Serial-JTAG)**
 
-- Max transmit rate and format: 125 kS/s reliable, about 10 % arrives late at 250 kS/s (M) [Host transports](../../samples/transports.md#host-fed-transmit); CS8 (S) [osmosdr_serial](../../../apps/osmosdr_serial/README.rst)
+- Max transmit rate and format: 125 kS/s reliable, about 10 % arrives late at 250 kS/s (M) [Host transports](../../samples/transports.md#host-fed-transmit); CS8 (S) [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
 
 (cmp-app-radio-interface-esp32-c6-sdio-why2025-badge-to-the-p4)=
 **ESP32-C6 (SDIO (WHY2025 badge, to the P4))**
@@ -114,14 +114,14 @@ and [vrt_49_2](../../../apps/vrt_49_2/README.rst). Links to the host are in
 - Max receive rate and format: 11.6 MB/s raw (M), about 13 MB/s within a transfer; 2 MS/s paced, 2.5 MS/s leaves 3 % late; 8-bit items above 250 kS/s [Host transports](../../samples/transports.md#sdio)
 
 (cmp-app-radio-interface-esp32-c6-behind-p4-why2025-usb-high-speed-bulk-through-the-p4-osmosdr-bridge)=
-**ESP32-C6 behind P4 (WHY2025) (USB high speed bulk through the P4 (osmosdr_bridge))**
+**ESP32-C6 behind P4 (WHY2025) (USB high speed bulk through the P4 (osmosdr on the P4))**
 
-- Max receive rate and format: 2 MS/s gapless in 5 s runs at 4.0 MB/s, 8-bit items above 250 kS/s; C6 gapless 3.9 M pairs/s; the P4 channelizer dropped nothing at 8 MB/s kept, 68 to 73 cycles a pair (M) [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst), [pcap internals](../../apps/pcap-internals.md), [Channelizer](../../modem/channelizer.md)
+- Max receive rate and format: 2 MS/s gapless in 5 s runs at 4.0 MB/s, 8-bit items above 250 kS/s; C6 gapless 3.9 M pairs/s; the P4 channelizer dropped nothing at 8 MB/s kept, 68 to 73 cycles a pair (M) [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst), [pcap internals](../../apps/pcap-internals.md), [Channelizer](../../modem/channelizer.md)
 
 (cmp-app-radio-interface-esp32-s31-usb-high-speed-bulk-osmosdr-hs)=
-**ESP32-S31 (USB high speed bulk (osmosdr_hs))**
+**ESP32-S31 (USB high speed bulk (osmosdr))**
 
-- Max receive rate and format: 20 MS/s for 300 s at 40.157 MB/s, 8+8 (D from 40.157 MB/s at 20 MS/s) (M) [osmosdr_hs](../../../apps/osmosdr_hs/README.rst); a 128-word FIFO stops the link at 16.384 MB/s with a NAK on every IN token during a refill, so that setup failed (M) [Host transports](../../samples/transports.md#tx-fifo-sizing)
+- Max receive rate and format: 20 MS/s for 300 s at 40.157 MB/s, 8+8 (D from 40.157 MB/s at 20 MS/s) (M) [osmosdr](../../../apps/osmosdr/doc/s31.rst); a 128-word FIFO stops the link at 16.384 MB/s with a NAK on every IN token during a refill, so that setup failed (M) [Host transports](../../samples/transports.md#tx-fifo-sizing)
 
 (cmp-app-radio-interface-esp32-s31-gigabit-ethernet-vrt-49-2)=
 **ESP32-S31 (Gigabit Ethernet (vrt_49_2))**

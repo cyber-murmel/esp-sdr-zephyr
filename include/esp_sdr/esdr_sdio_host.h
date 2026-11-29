@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The WHY2025 badge's ESP32-C6 radio (apps/osmosdr_serial with CONFIG_APP_LINK_SDIO) seen from
+ * The WHY2025 badge's ESP32-C6 radio (apps/osmosdr (serial variant) with CONFIG_APP_LINK_SDIO) seen from
  * its SDIO host, the ESP32-P4: the C6's SLC protocol on function 1, as esp_hosted_mcu_sdio.c
  * uses it. The radio offers a byte stream (reply frames and receive blocks, esdr_proto.h) and
  * takes frames into its receive buffers, counted by tokens. One radio per host; the calls are

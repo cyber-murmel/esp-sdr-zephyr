@@ -40,7 +40,7 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
 - The S31 multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up snapshots to land in a
   group the ring is not in, and with `ESP_SDR_S31_GROUP2` (this loader: TCM group 2 is the diag16 ring, the DAC reader's
   bank and the snapshot bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
-  `osmosdr_hs`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
+  `osmosdr`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
   ([rings](../../samples/rings-s31-diag.md#diag16-at-80-mss-44-bit)).
 - `ring_sink` of `tests/bench/rfprobe` is the first stage, on the ESP32-S31: the sink runs on the diag16
   thread during a `probe ring` run, and the quiescent points are the shell thread's, around the run
@@ -240,7 +240,7 @@ answers checked against what was sent.
   badly, and the command tries once more after 200 ms. It answers `-EBUSY` when the host's access does
   not end within 2 s (a copy that does not pause): wait, `sync`, unmount on the host and ask again.
 - `module_heap` has to hold an INTERNAL kernel, and two while one replaces the other. On the S31 it
-  has about 6 KB free under `osmosdr_hs`, about 113 KB under `rfprobe`; `multiapp info` shows it.
+  has about 6 KB free under `osmosdr`, about 113 KB under `rfprobe`; `multiapp info` shows it.
 - A function that never returns is not detected as such: the old function is never unloaded under a
   running call, but the stage then never reaches its sync point and the next swap times out.
 

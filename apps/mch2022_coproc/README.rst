@@ -110,7 +110,7 @@ See also
   the links to the host.
 - `MCH2022 badge (RP2040 coprocessor) <../../boards/badgeteam/mch2022_rp2040/doc/index.rst>`__:
   flash layout, the ROM bootloader and the ways back.
-- `osmosdr_serial <../osmosdr_serial/README.rst>`__: the SDR app on the badge's ESP32.
+- `osmosdr serial <../osmosdr/doc/serial.rst>`__: the SDR app on the badge's ESP32.
 - `micropython <../micropython/README.rst>`__: MicroPython on the badge's ESP32.
 
 .. nav-start

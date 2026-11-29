@@ -68,7 +68,7 @@ config MULTIAPP_UNLOAD
 	  (same USB profile, no console app). Otherwise, and when anything refuses to stop, it
 	  reboots into the next app. Exercised on hardware on the ESP32-S3; on the ESP32-S31
 	  the in-place switches ran on the CoreBoard in the hot-swap round (100 cycles rfprobe and
-	  hello, capture, 20 restarts of osmosdr_hs), not again since the network host.
+	  hello, capture, 20 restarts of osmosdr), not again since the network host.
 
 config MULTIAPP_STOP_TIMEOUT_MS
 	int "How long an app's main() may take to end before the switch gives up"
@@ -195,11 +195,11 @@ config MULTIAPP_MICROPYTHON_GUI
 	  devicetree must have the board's peripherals; the host has no driver
 	  for them.
 
-config MULTIAPP_OSMOSDR_HS_LOAD_LOG
-	bool "osmosdr_hs logs the CPU its stream leaves (a bench)"
+config MULTIAPP_OSMOSDR_LOAD_LOG
+	bool "osmosdr logs the CPU its stream leaves (a bench)"
 	depends on SOC_SERIES_ESP32S31
 	help
-	  osmosdr_hs with its loadlog.conf, as its standalone bench build: a low
+	  osmosdr with its loadlog.conf, as its standalone bench build: a low
 	  priority thread counts what it gets, and the log has it every 10 s.
 
 config MULTIAPP_EMBEDDED
@@ -230,12 +230,12 @@ config MULTIAPP_RUNNING_AFTER_MS
 	int "Mark an app as running once its main() has run this long, ms"
 	default 3000
 	help
-	  A boot that dies on the way to its app is skipped once, to end a crash loop: the record of how
-	  far it got (src/apps.c) says "running" when main() returns. An app whose main() never
-	  returns (osmosdr_hs) would stay "in main" for ever, and a warm reboot would skip its autostart
-	  once. This many milliseconds after main() starts, with the app still the one that started,
-	  the record says "running" too; an app that dies earlier stays a crash-loop suspect. 0:
-	  only when main() returns.
+	  A boot that dies on the way to its app is skipped once, to end a crash loop: the record of
+	  how far it got (src/apps.c) says "running" when main() returns. An app whose main() never
+	  returns (osmosdr on the S31) would stay "in main" for ever, and a warm reboot would skip
+	  its autostart once. This many milliseconds after main() starts, with the app still the one
+	  that started, the record says "running" too; an app that dies earlier stays a crash-loop
+	  suspect. 0: only when main() returns.
 
 config MULTIAPP_AUTOSTART
 	string "App to start at boot"

@@ -6,7 +6,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(esp_sdr_c6_bootstrap)
 
 # The ESP32-C6 image to install: zephyr/zephyr.bin of a build for the C6 with
-# CONFIG_ESP_IDF_BOOTLOADER (apps/osmosdr_serial for esp32p4_function_ev_board/esp32c6/hpcore).
+# CONFIG_ESP_IDF_BOOTLOADER (apps/osmosdr (serial variant) for esp32p4_function_ev_board/esp32c6/hpcore).
 # Without one the app only reports the C6's firmware version.
 set(C6_IMAGE "" CACHE FILEPATH "ESP32-C6 application image to install")
 

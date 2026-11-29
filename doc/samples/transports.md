@@ -14,14 +14,14 @@ carries and which chip uses which. It builds on the paths of [Samples in and out
 |---|---|---|---|---|
 | USB full speed, CDC-NCM (VITA 49.2) | ESP32-S3 | [stream](../../apps/stream/README.rst) | about 1 MB/s receive | 8 bit / 400 kS/s transmit, 100 % ([stream](../../apps/stream/README.rst)) |
 | USB full speed, vendor bulk | ESP32-S3 | [osmosdr](../../apps/osmosdr/README.rst) | 1.16 MB/s in, 1.18 MB/s out | 500 kS/s 8 or 4-bit receive, gapless ([osmosdr](../../apps/osmosdr/README.rst)) |
-| USB-Serial-JTAG | ESP32-C6, ESP32-C5 | [osmosdr_serial](../../apps/osmosdr_serial/README.rst) | about 500 kB/s each way | 250 kS/s 8-bit receive |
-| UART | WHY2025 badge, C6 to P4 | [osmosdr_serial](../../apps/osmosdr_serial/README.rst) | 5 Mbaud | the same rates as USB-Serial-JTAG |
-| SDIO | WHY2025 badge, C6 to P4 | [osmosdr_serial](../../apps/osmosdr_serial/README.rst) | about 13 MB/s within a transfer | 11.6 MB/s raw; 2 MS/s paced receive |
-| USB high speed, vendor bulk | ESP32-S31 | [osmosdr_hs](../../apps/osmosdr_hs/README.rst) | 40.157 MB/s with a 256-word TX FIFO | 20 MS/s ([osmosdr_hs](../../apps/osmosdr_hs/README.rst)) |
+| USB-Serial-JTAG | ESP32-C6, ESP32-C5 | [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | about 500 kB/s each way | 250 kS/s 8-bit receive |
+| UART | WHY2025 badge, C6 to P4 | [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | 5 Mbaud | the same rates as USB-Serial-JTAG |
+| SDIO | WHY2025 badge, C6 to P4 | [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | about 13 MB/s within a transfer | 11.6 MB/s raw; 2 MS/s paced receive |
+| USB high speed, vendor bulk | ESP32-S31 | [osmosdr](../../apps/osmosdr/doc/s31.rst) | 40.157 MB/s with a 256-word TX FIFO | 20 MS/s ([osmosdr](../../apps/osmosdr/doc/s31.rst)) |
 | Gigabit Ethernet, VITA 49.2 over UDP | ESP32-S31 CoreBoard | [vrt_49_2](../../apps/vrt_49_2/README.rst) | 1 Gb/s link, 40 MS/s of 8-bit I/Q is 640 Mb/s of samples in 55.6k packets/s | 20 MS/s clean, 40 MS/s IPv4 within 0.01 % loss; see [vrt_49_2](../../apps/vrt_49_2/README.rst) and its [receive path](../../apps/vrt_49_2/doc/receive.rst) |
 | Gigabit Ethernet, VITA 49.2 over UDP, transmit | ESP32-S31 CoreBoard | [vrt_49_2](../../apps/vrt_49_2/README.rst) | as above, from the host to the DAC with credits from the board | 20 MS/s clean, 40 MS/s with rare underruns (see [Transmit stream library](../dev/txs.md)) |
-| USB high speed, bridge | WHY2025 badge, P4 for the C6 | [osmosdr_bridge](../../apps/osmosdr_bridge/README.rst), [pcap](../../apps/pcap/README.rst) | SDIO to the C6 (above) | 2 MS/s receive, gapless in 5 s runs ([osmosdr_bridge](../../apps/osmosdr_bridge/README.rst)) |
-| RP2040 links | MCH2022 badge, ESP32 chip | [osmosdr_serial](../../apps/osmosdr_serial/README.rst), [mch2022_coproc](../../apps/mch2022_coproc/README.rst) | UART up to 5 Mbaud; FPGA fast line 15 Mbaud; USB alone 928 kB/s | 450 kS/s at 2 MS/s through the FPGA, some 900 kB/s ([MCH2022 badge](../apps/mch2022.md)) |
+| USB high speed, bridge | WHY2025 badge, P4 for the C6 | [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst), [pcap](../../apps/pcap/README.rst) | SDIO to the C6 (above) | 2 MS/s receive, gapless in 5 s runs ([osmosdr on the P4](../../apps/osmosdr/doc/p4.rst)) |
+| RP2040 links | MCH2022 badge, ESP32 chip | [osmosdr serial](../../apps/osmosdr/doc/serial.rst), [mch2022_coproc](../../apps/mch2022_coproc/README.rst) | UART up to 5 Mbaud; FPGA fast line 15 Mbaud; USB alone 928 kB/s | 450 kS/s at 2 MS/s through the FPGA, some 900 kB/s ([MCH2022 badge](../apps/mch2022.md)) |
 
 ## USB full speed
 
@@ -69,7 +69,7 @@ The sources disagree about transmit at 250 kS/s from a host over USB-Serial-JTAG
 
 | Source | ESP32-C6 at 250 kS/s | ESP32-C5 at 250 kS/s | Reliable rate |
 |---|---|---|---|
-| [osmosdr_serial](../../apps/osmosdr_serial/README.rst) | about 10 % of the input arrives late and plays as zeros | keeps up | 125 kS/s on the C6 |
+| [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | about 10 % of the input arrives late and plays as zeros | keeps up | 125 kS/s on the C6 |
 | C5 bench: one C5-Zero, a XIAO ESP32-C6 at the other end of a 30 dB coax attenuator | not measured here; "starves on the C5 too" refers to the C6 | starves too: USB OUT delivers about 239 kS/s | 125 kS/s on both chips |
 
 ### UART
@@ -79,12 +79,12 @@ The sources disagree about transmit at 250 kS/s from a host over USB-Serial-JTAG
 - It carries the same rates as USB-Serial-JTAG.
 - It is the badge's fallback link: its image is the one from before the gapless receiver, which
   needs SDIO; the Wi-Fi driver brings the radio up. How to build it is in
-  [osmosdr_serial](../../apps/osmosdr_serial/README.rst).
+  [osmosdr serial](../../apps/osmosdr/doc/serial.rst).
 
 ### SDIO
 
 - `CONFIG_APP_LINK_SDIO`, the WHY2025 badge's default, uses the C6's SDIO slave: function 1,
-  4 bit, as esp-hosted uses it (`src/link_sdio.c`, on the HAL's LL layer).
+  4 bit, as esp-hosted uses it (`apps/osmosdr/src/serial/link_sdio.c`, on the HAL's LL layer).
 - The host's writes land in 16 buffers of 512 bytes counted by tokens.
 - The receive blocks go out by DMA straight from their buffers: 11.6 MB/s measured raw.
 - Replies are zero padded to whole words, which the host skips between frames.
@@ -138,7 +138,7 @@ A stream's bulk IN endpoint needs more than one packet of TX FIFO.
 ### ESP32-S31 port
 
 - The only OTG connector is the USB-A socket J4, with VBUS always driven: read
-  [osmosdr_hs](../../apps/osmosdr_hs/README.rst) before connecting it to a host.
+  [osmosdr](../../apps/osmosdr/doc/s31.rst) before connecting it to a host.
 - Zephyr's DWC2 driver works, buffer DMA from TCM included.
 
 #### A marginal cable
@@ -155,7 +155,7 @@ A marginal cable looks like a dead PHY.
 
 ### ESP32-P4 bridge
 
-[osmosdr_bridge](../../apps/osmosdr_bridge/README.rst) makes the WHY2025 badge's P4 a high-speed
+[osmosdr on the P4](../../apps/osmosdr/doc/p4.rst) makes the WHY2025 badge's P4 a high-speed
 USB device for the C6's radio:
 
 - Vendor requests go to the C6 as request frames, and its replies come back.

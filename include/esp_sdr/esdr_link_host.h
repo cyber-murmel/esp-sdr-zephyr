@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The host side of apps/osmosdr_serial's serial transport (esdr_proto.h), whatever carries the
+ * The host side of apps/osmosdr (serial variant)'s serial transport (esdr_proto.h), whatever carries the
  * bytes (SDIO through esdr_sdio_host.h, or a UART): requests go out as frames and wait for
  * their reply; the radio's byte stream is split into reply frames, handed to the waiting
  * request, and receive blocks, handed to the app. Shared by the WHY2025 badge's P4 apps (the

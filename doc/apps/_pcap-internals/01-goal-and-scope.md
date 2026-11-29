@@ -162,7 +162,7 @@ The first build, then both cores, then a second analysis worker.
 
 ### The first build, 2026-10-26 and 27
 
-Built on the badge (P4 v1.0 at 360 MHz, C6 running osmosdr_serial), measured with the host tool
+Built on the badge (P4 v1.0 at 360 MHz, C6 running osmosdr serial), measured with the host tool
 and tshark, 15 s each.
 
 #### Advertising channel 37

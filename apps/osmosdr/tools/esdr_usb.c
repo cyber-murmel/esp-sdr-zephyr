@@ -33,27 +33,27 @@
  * rx writes interleaved I/Q (cs8 or cs16, little endian; 4-bit items as cs8) with the samples a
  * gap lost replaced by zeros, so the file keeps the real time axis.
  *
- * trig (a radio with ESDR_MODE_TRIGGER: the WHY2025 badge's C6, through apps/osmosdr_bridge)
+ * trig (a radio with ESDR_MODE_TRIGGER: the WHY2025 badge's C6, through apps/osmosdr on the P4)
  * takes triggered snapshots, bursts past ratio times the quiet power with P samples after
  * the trigger: each ESDR_TRIG_SAMPLES of cs8 at 80 MS/s, written one after another, and a
  * line per snapshot in file.txt with its number and the samples before its trigger.
  *
- * gapless (a radio with ESDR_MODE_GAPLESS: the WHY2025 badge's C6, osmosdr_serial) receives
+ * gapless (a radio with ESDR_MODE_GAPLESS: the WHY2025 badge's C6, osmosdr (serial variant)) receives
  * the whole 80 MS/s pruned to the windows past ratio times the quiet power (the threshold's
  * floor: the device raises it to fit the link) and writes the ESDR_BLK_SEG blocks as they
- * come, ESDR_BLOCK_BYTES each (esdr_seg.h parses them; ../../osmosdr_serial/tools/gapless.py
+ * come, ESDR_BLOCK_BYTES each (esdr_seg.h parses them; tools/gapless.py
  * analyses a file of them).
  *
- * chan (apps/osmosdr_bridge over a gapless C6) runs the bridge's channelizer on the gapless
+ * chan (apps/osmosdr on the P4 over a gapless C6) runs the bridge's channelizer on the gapless
  * stream: C channels over the 80 MHz (16, 32, 40, 64 or 80; 40 is the BLE grid), a channel
  * opening O dB over its floor; writes the ESDR_BLK_CHAN blocks as they come and counts the
  * bursts per channel.
  *
- * c6 (apps/osmosdr_bridge) hands USB-C port J8 to the badge's C6 for -t seconds (default 30),
+ * c6 (apps/osmosdr on the P4) hands USB-C port J8 to the badge's C6 for -t seconds (default 30),
  * for esptool.
  *
  * fw (a radio the ESP-IDF bootloader starts: the ESP32-P4-Function-EV-Board's C6, through
- * apps/osmosdr_bridge) writes image (the radio build's zephyr/zephyr.bin) to the radio's other
+ * apps/osmosdr on the P4) writes image (the radio build's zephyr/zephyr.bin) to the radio's other
  * OTA partition; the radio restarts into it.
  */
 
@@ -1109,7 +1109,7 @@ int main(int argc, char **argv)
 		set_freq((uint64_t)freq);
 		ctrl_out(ESDR_REQ_SET_RX_GAIN, gain < 0 ? ESDR_GAIN_AUTO : (uint16_t)gain, NULL, 0);
 		if (ctrl_out(ESDR_REQ_SET_CHANNELIZER, 0, &c, sizeof(c)) < 0) {
-			fprintf(stderr, "the device has no channelizer (apps/osmosdr_bridge)\n");
+			fprintf(stderr, "the device has no channelizer (apps/osmosdr on the P4)\n");
 			ret = 1;
 		} else if (ctrl_out(ESDR_REQ_SET_GAPLESS, 0, &g, sizeof(g)) < 0 ||
 			   ctrl_out(ESDR_REQ_SET_MODE, ESDR_MODE_GAPLESS, NULL, 0) < 0) {

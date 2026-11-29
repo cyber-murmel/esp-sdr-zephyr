@@ -6,12 +6,100 @@ sample:
 common:
   tags: esp-sdr
   sysbuild: true
-  platform_allow:
-    - xiao_esp32s3/esp32s3/procpu
-    - communicator_badge/esp32s3/procpu
-  integration_platforms:
-    - xiao_esp32s3/esp32s3/procpu
 tests:
   # Needs a host and boards: run tools/esdr_usb (see README).
   sample.esp_sdr.osmosdr:
+    build_only: true
+    platform_allow:
+      - xiao_esp32s3/esp32s3/procpu
+      - communicator_badge/esp32s3/procpu
+    integration_platforms:
+      - xiao_esp32s3/esp32s3/procpu
+  # The ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless ring
+  # through the diagnostic bus, up to 20 MS/s (doc/s31.rst). MCUboot and the image, flashed as
+  # merged.bin at 0 (Kconfig.sysbuild, sysbuild.cmake); extra_args name the app's image.
+  sample.esp_sdr.osmosdr.s31:
+    build_only: true
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+      - ues31s043h800v480c_u/esp32s31/hpcore
+    integration_platforms:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+  sample.esp_sdr.osmosdr.s31.loadlog:
+    build_only: true
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+      - ues31s043h800v480c_u/esp32s31/hpcore
+    integration_platforms:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    extra_args: osmosdr_EXTRA_CONF_FILE=loadlog.conf
+  sample.esp_sdr.osmosdr.s31.selftest:
+    build_only: true
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+      - ues31s043h800v480c_u/esp32s31/hpcore
+    integration_platforms:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    extra_args: osmosdr_EXTRA_CONF_FILE=selftest.conf
+  # The ESP32-P4 (WHY2025 badge, ESP32-P4-Function-EV-Board) as a USB high-speed osmosdr device, its
+  # ESP32-C6 radio over SDIO. No sysbuild: one image, the C6's image inside it (lib/esdr/Kconfig.c6).
+  sample.esp_sdr.osmosdr.p4:
+    sysbuild: false
+    build_only: true
+    platform_allow:
+      - why2025_badge/esp32p4/hpcore
+      - esp32p4_function_ev_board/esp32p4/hpcore
+    integration_platforms:
+      - why2025_badge/esp32p4/hpcore
+      - esp32p4_function_ev_board/esp32p4/hpcore
+  # The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced
+  # receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host.
+  # Needs a host: run tools/esdr_serial.py (doc/serial.rst). The WHY2025 badge's C6 builds the
+  # gapless receiver on SDIO (its board configuration). No sysbuild: one image.
+  sample.esp_sdr.osmosdr.serial:
+    sysbuild: false
+    build_only: true
+    platform_allow:
+      - xiao_esp32c6/esp32c6/hpcore
+      - why2025_badge/esp32c6/hpcore
+      - esp32p4_function_ev_board/esp32c6/hpcore
+      - waveshare_esp32c5_zero/esp32c5/hpcore
+      - mch2022/esp32/procpu
+    integration_platforms:
+      - xiao_esp32c6/esp32c6/hpcore
+      - waveshare_esp32c5_zero/esp32c5/hpcore
+  # The WHY2025 badge's fallback link (uart.conf): UART0 to the P4 at 5 Mbaud instead of SDIO,
+  # the image as before the gapless receiver, which needs SDIO.
+  sample.esp_sdr.osmosdr.serial.uart_link:
+    sysbuild: false
+    platform_allow:
+      - why2025_badge/esp32c6/hpcore
+    filter: CONFIG_BOARD_WHY2025_BADGE
+    integration_platforms:
+      - why2025_badge/esp32c6/hpcore
+    extra_args:
+      - EXTRA_CONF_FILE=uart.conf
+    build_only: true
+  # The WHY2025 badge's C6 with its other apps in the flash, this one the default (c6apps/).
+  # The filter: the other boards have no c6apps layout.
+  sample.esp_sdr.osmosdr.serial.c6apps:
+    sysbuild: true
+    platform_allow:
+      - why2025_badge/esp32c6/hpcore
+    filter: CONFIG_BOARD_WHY2025_BADGE
+    integration_platforms:
+      - why2025_badge/esp32c6/hpcore
+    extra_args:
+      - SB_EXTRA_CONF_FILE=c6apps/sysbuild.conf
+    build_only: true
+  # Receive from the C5's diagnostic-bus ring instead of the CPU-paced IQ estimator
+  # (diag.conf); exercised by tests/regression/stream_gapless.
+  sample.esp_sdr.osmosdr.serial.diag:
+    sysbuild: false
+    platform_allow:
+      - waveshare_esp32c5_zero/esp32c5/hpcore
+    integration_platforms:
+      - waveshare_esp32c5_zero/esp32c5/hpcore
+    extra_args:
+      - EXTRA_CONF_FILE=diag.conf
     build_only: true

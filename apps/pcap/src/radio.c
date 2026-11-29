@@ -3,7 +3,7 @@
  *
  * The C6 over SDIO (radio.h): lib/esdr/src/esdr_sdio_host.c and esdr_link_host.c, a reader
  * thread splitting the radio's stream into reply frames and blocks, a pool of block buffers in
- * internal RAM; after ../../osmosdr_bridge/src/main.c.
+ * internal RAM; after ../../osmosdr/src/bridge/main.c.
  */
 
 #include <errno.h>

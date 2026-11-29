@@ -73,10 +73,10 @@ west twister -T apps/multiapp -s sample.esp_sdr.multiapp.hil --device-testing \
 #### s31.hil
 
 `sample.esp_sdr.multiapp.s31.hil` is the ESP32-S31-Function-CoreBoard-1 in its own configuration,
-booting into `osmosdr_hs` (`pytest/test_multiapp_s31.py`). It checks that:
+booting into `osmosdr` (`pytest/test_multiapp_s31.py`). It checks that:
 
 - every file on the volume equals its built-in copy;
-- the boot ran `osmosdr_hs` from its file with the vendor class;
+- the boot ran `osmosdr` from its file with the vendor class;
 - the radio module's IRAM_ATTR code is in internal RAM and the rest in PSRAM;
 - the last reset was clean;
 - the network host works: DHCP gives an address, MCUmgr over UDP refuses while the gate is closed, answers after
@@ -87,7 +87,7 @@ booting into `osmosdr_hs` (`pytest/test_multiapp_s31.py`). It checks that:
   without that tool), and the host key surviving a reboot;
 - MicroPython runs (marker `switches_app`, after all other tests, as the switch reboots the board): the REPL over SSH
   and on the CDC-ACM port, Ctrl-C and Ctrl-D, `esdr.shell()` and the stack rule, flash access from Python refused, a
-  calibration request, piped and pasted input; then the board returns to `osmosdr_hs`.
+  calibration request, piped and pasted input; then the board returns to `osmosdr`.
 
 The whole file is 41 tests, all passing on the CoreBoard (2026-11-27). It needs the board's USB HS port J4 on the host through a cable
 with VBUS cut, the Ethernet port on a LAN with DHCP and the host on that LAN, and its hardware map

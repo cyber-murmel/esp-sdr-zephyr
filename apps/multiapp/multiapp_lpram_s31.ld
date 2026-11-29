@@ -5,7 +5,7 @@
  * use), so that the internal RAM below the receive ring holds the network's DMA buffers. LP RAM is
  * not behind the cache, so a thread whose stack is here runs through flash operations (a stack in
  * PSRAM stalls), and it is accessible from reset. It is slower than the TCM and no DMA reaches it.
- * Only COLD things: nothing the osmosdr_hs stream or its USB path runs on or touches per batch (the
+ * Only COLD things: nothing the osmosdr stream or its USB path runs on or touches per batch (the
  * app's stack, the USB device and UDC threads stay internal: the first board run with them here
  * dropped samples; and nothing the USB drive touches while a stream runs: the mass storage thread's
  * stack, the flash disk's cache and the FATFS object, which cost 567 gaps in 60 s at 20 MS/s on the

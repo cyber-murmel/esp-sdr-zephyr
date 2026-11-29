@@ -11,7 +11,7 @@ Part of the reference of [pcap](../../../apps/pcap/README.rst); the other pages 
 ### The host tool
 
 - `tools/esdr_gr_pcap.py` writes the same records on the host, for every channel of a 20 MS/s
-  stream at once: from [osmosdr_hs](../../../apps/osmosdr_hs/README.rst) (an ESP32-S31, through the esdr
+  stream at once: from [osmosdr](../../../apps/osmosdr/doc/s31.rst) (an ESP32-S31, through the esdr
   SoapySDR module) or a recording of one.
 - GNU Radio cuts each Bluetooth LE and 802.15.4 channel within 8 MHz of the center out of the
   stream: a frequency translating filter each (4 MS/s, flat to 1 MHz, 50 dB down from 1.6 MHz).

@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The radio behind a link (esdr_remote.c): the WHY2025 badge's ESP32-C6 running
- * apps/osmosdr_serial, reached by its ESP32-P4 over the osmosdr serial protocol
+ * apps/osmosdr (serial variant), reached by its ESP32-P4 over the osmosdr serial protocol
  * (include/esp_sdr/esdr_proto.h) on SDIO, or on a UART as a fallback; the interface hides the
  * transport. On the MCH2022 badge's classic ESP32, esdr_local.c puts the chip's own radio
  * behind the same interface.

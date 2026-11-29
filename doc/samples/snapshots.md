@@ -112,15 +112,15 @@ The snapshot durations match these rates to the microsecond.
 ### ESP32
 
 The MCH2022 badge's ESP32 chip streams 16 MS/s snapshots decimated by the library, as
-[osmosdr_serial](../../apps/osmosdr_serial/README.rst) and the [MCH2022 badge](../apps/mch2022.md)
+[osmosdr serial](../../apps/osmosdr/doc/serial.rst) and the [MCH2022 badge](../apps/mch2022.md)
 describe.
 
 ## Triggered snapshots
 
 On the ESP32-C6 (`CONFIG_ESP_SDR_TRIG`, `include/esp_sdr/esp_sdr_trig.h`), `ESDR_MODE_TRIGGER`
 keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/README.rst),
-[osmosdr_serial](../../apps/osmosdr_serial/README.rst) and
-[osmosdr_bridge](../../apps/osmosdr_bridge/README.rst) take the snapshots to a host.
+[osmosdr serial](../../apps/osmosdr/doc/serial.rst) and
+[osmosdr on the P4](../../apps/osmosdr/doc/p4.rst) take the snapshots to a host.
 
 ### Trigger rule
 
@@ -136,7 +136,7 @@ keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/RE
 ### Ring and dead time
 
 - The newest `ESDR_TRIG_SAMPLES` (16320) samples make a snapshot.
-  [osmosdr_serial](../../apps/osmosdr_serial/README.rst) sends it to the host: its blocks, flags
+  [osmosdr serial](../../apps/osmosdr/doc/serial.rst) sends it to the host: its blocks, flags
   and sample index are in that README.
 - The engine never writes the block's upper 64 KiB: the blocks are packed there and sent by DMA
   from it, after which the ring runs again.
@@ -146,7 +146,7 @@ keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/RE
 ### Measured
 
 - The snapshot rate the WHY badge's P4 received in office Wi-Fi is in
-  [osmosdr_serial](../../apps/osmosdr_serial/README.rst).
+  [osmosdr serial](../../apps/osmosdr/doc/serial.rst).
 - A gapless 40 MS/s stream does not fit the SDIO link, hence the snapshots
   ([SDIO ceiling](transports.md#sdio-ceiling)).
 

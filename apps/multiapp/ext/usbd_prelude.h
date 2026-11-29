@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * In front of an app that brings the USB device up itself, as standalone (osmosdr_hs): the host's
+ * In front of an app that brings the USB device up itself, as standalone (osmosdr): the host's
  * device instead (src/apps.c). sample_usbd_init_device() hands out the host's context once its
  * USB is up and takes the app's message callback, which the host calls after its own
  * (CONFIG_APP_USB_MSG_HOOK); usbd_enable() finds the device enabled.

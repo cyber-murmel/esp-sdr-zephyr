@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The esdr module, as modesdr.c is on the S3, for a radio behind esdr_remote.h: on the
- * ESP32-P4 of the WHY2025 badge the badge's ESP32-C6, running apps/osmosdr_serial behind a link
+ * ESP32-P4 of the WHY2025 badge the badge's ESP32-C6, running apps/osmosdr (serial variant) behind a link
  * (esdr_remote.c), CPU-paced: no offset tuning, 8-bit samples; on the classic ESP32 of the
  * MCH2022 badge the chip's own radio (esdr_local.c), which captures bursts only: its stream
  * rates are decimated bursts with gaps between them, its snapshots come from bursts, and it
@@ -1006,7 +1006,7 @@ static const mp_rom_obj_tuple_t esdr_rates_obj = {
 	{ESDR_LOCAL_RATES(RX_RATE_ITEM)},
 };
 #else
-/* The C6's paced rates (apps/osmosdr_serial): its top rate over the link and halvings. */
+/* The C6's paced rates (apps/osmosdr (serial variant)): its top rate over the link and halvings. */
 static const mp_rom_obj_tuple_t esdr_rates_obj = {
 	{&mp_type_tuple},
 	RX_RATE_COUNT,

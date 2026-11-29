@@ -90,7 +90,7 @@ API:
 
 - `esp_sdr_tx_set_gain()` with steps 0 to 17 on the S3.
 - The `power` argument of `esp_sdr_tx_paced_start()` on the C6. On the C5 the
-  [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) README gives the same 2 dB steps, while on
+  [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) README gives the same 2 dB steps, while on
   the C5-Zero bench steps 0 to 15 gave the same level ([Gain](../gain.md#level-per-chip)).
 - The attenuation of `esp_sdr_tx_tone_start()` on the S31.
 

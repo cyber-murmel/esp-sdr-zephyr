@@ -61,7 +61,7 @@ NEVER_EXT_PREFIX = ("kheap_", "_k_mem_slab_buf_", "z_idle_stacks", "z_interrupt_
 
 
 # multiapp host (--multiapp). Stacks of threads that touch the flash (the cache is off during a flash operation, a
-# stack in PSRAM stalls), and the threads the osmosdr_hs stream and its USB path run on (the LP RAM is slow).
+# stack in PSRAM stalls), and the threads the osmosdr stream and its USB path run on (the LP RAM is slow).
 MA_FLASH_STACKS = ("z_main_stack", "shell_uart_stack", "sys_work_q_stack", "usbd_stack", "_k_thread_stack_usbd_msc",
                    "udc_dwc2_stack_0", "app_stack", "cdc_acm_stack", "smp_work_queue_stack",
                    "ssh_sh_stack", "sshd_work_stack")

@@ -190,7 +190,7 @@ The other chips have no gain ladder. What sets the transmit level:
 | Chip | Path | What sets the level | Measured |
 |---|---|---|---|
 | ESP32-C6 | TX DC value, paced | the `power` argument: the vendor CW's backoff, 8 quarter dB a step ([Transceiver](transceiver.md#transmit-gain)) | |
-| ESP32-C5 | TX DC value and dump engine | the samples times the DAC scale (`0x600a0c04` bits 23:8, one byte per branch); the tone stop leaves full scale, the library sets 15 as upstream | on the C5-Zero bench the power step of the vendor tone does nothing on either path: steps 0 to 15 gave the same level; the [osmosdr_serial](../../apps/osmosdr_serial/README.rst) README gives 0 to 15 in 2 dB steps |
+| ESP32-C5 | TX DC value and dump engine | the samples times the DAC scale (`0x600a0c04` bits 23:8, one byte per branch); the tone stop leaves full scale, the library sets 15 as upstream | on the C5-Zero bench the power step of the vendor tone does nothing on either path: steps 0 to 15 gave the same level; the [osmosdr serial](../../apps/osmosdr/doc/serial.rst) README gives 0 to 15 in 2 dB steps |
 | ESP32-S31 | carrier from the tone generator | the attenuation, in quarter dB, from the vendor's least, 24, to the generator's most, 127 | 1.4 dB a step of 6, 21 dB from the strongest to the weakest, carriers from 2420 to 2700 MHz |
 | ESP32-S31 | TX DC value, paced | the samples only: neither `0x20100c04` (the DAC scale bytes) nor the tone's attenuation changes it | sample I 100 is -21.6 dBFS on the XIAO at gain 10, the same on Q and for -100 |
 | ESP32-S31 | dump engine, loop transmit | the samples; the DAC scale bytes (`0x20100c04`) act here, but not as a gain | against `0xff`: `0x40` is +10.7 dB, `0x10` +3.9 dB and `0x80` -30 dB; the library keeps `0xff` unless asked |

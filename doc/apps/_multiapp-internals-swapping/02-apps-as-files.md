@@ -36,7 +36,7 @@
 - A file refused cleanly is not: it is tried again at the next boot, so a correct volume takes
   effect at once.
 - "Died before running" means the boot record (`request.step`) is below "running" at the next boot.
-  It says "running" when `main()` returns, and, for an app whose `main()` never returns (osmosdr_hs,
+  It says "running" when `main()` returns, and, for an app whose `main()` never returns (osmosdr,
   the autostart of the S31), `CONFIG_MULTIAPP_RUNNING_AFTER_MS` (3000) after `main()` started
   (`src/runguard.c`, a delayed work; for a console app, after USB is up). The mark is made only if the
   app is still the one that started: unloading it cancels the work, starting the next re-arms it,
@@ -127,7 +127,7 @@ precedent for the hiding.
 - **Flash and the cache.** A host access is a flash read or write, and the flash driver turns the
   cache off on both chips: 0.7 ms per 4 KiB read on the S3 (the ring's late restarts show it), an
   erase of a 4 KiB page tens of ms. A copy while a stream runs is maintenance, not free: on the
-  S31 CoreBoard a 100 KB copy plus `sync` during a 20 MS/s osmosdr_hs stream cost 4 gaps, 7.6 M
+  S31 CoreBoard a 100 KB copy plus `sync` during a 20 MS/s osmosdr stream cost 4 gaps, 7.6 M
   samples (0.38 s), all within one second. The drive stays visible while streaming on purpose:
   copy between streams. With the drive enumerated and idle, 300 s at 20 MS/s had 0 gaps, and a
   device read of a kernel file while the host had the drive mounted left it mounted and visible.

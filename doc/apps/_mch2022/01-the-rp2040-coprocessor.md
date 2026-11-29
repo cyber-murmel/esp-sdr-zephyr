@@ -2,7 +2,7 @@
 
 Design note, 2026-11-03/04. [mch2022_coproc](../../../apps/mch2022_coproc/README.rst) replaces the
 stock firmware of the badge's RP2040 (`boards/badgeteam/mch2022_rp2040`), so that <!-- term-ok -->
-[osmosdr_serial](../../../apps/osmosdr_serial/README.rst) is no longer limited by the link. The app's
+[osmosdr serial](../../../apps/osmosdr/doc/serial.rst) is no longer limited by the link. The app's
 README says how to build and install it;
 [MCH2022 badge (RP2040 coprocessor)](../../../boards/badgeteam/mch2022_rp2040/doc/index.rst) has the
 ways back to the stock firmware. <!-- term-ok -->
@@ -64,7 +64,7 @@ Zephyr on one core, from the flash behind the badge's bootloader. What it adds t
 firmware (`include/esp_sdr/mch2022_coproc.h`): <!-- term-ok -->
 
 - Both UARTs on DMA, so nothing is lost at the ESP32's 5 Mbaud. The stock firmware polls them, and <!-- term-ok -->
-  [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) stopped at 2 Mbaud
+  [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) stopped at 2 Mbaud
   ([UARTs on DMA](#uarts-on-dma)).
 - Interface 6, a bulk pipe to the ESP32's UART with requests for the chip itself: counters, log,
   resets, the ROM's USB bootloader ([USB bulk engine](#usb-bulk-engine)).

@@ -4,7 +4,7 @@
  * SoapySDR module for the osmosdr app's protocol (esdr_proto.h), so GNU
  * Radio (gr-soapy), gqrx and SoapySDRUtil can use the board directly. Two
  * links: USB (the osmosdr app, found over libusb: vendor requests and bulk
- * blocks as tools/esdr_usb.c) and serial (the osmosdr_serial app, selected
+ * blocks as tools/esdr_usb.c) and serial (the osmosdr (serial variant) app, selected
  * with port=/dev/...: the same requests as frames on a byte stream). Half
  * duplex: activating one direction stops the other.
  *
@@ -237,7 +237,7 @@ private:
 	bool overflowed_ = false;
 };
 
-/* Requests and sample transport: USB (osmosdr) or a serial byte stream (osmosdr_serial). */
+/* Requests and sample transport: USB (osmosdr) or a serial byte stream (osmosdr (serial variant)). */
 class Link {
 public:
 	using RxFn = std::function<void(const uint8_t *, size_t)>;
@@ -5156,7 +5156,7 @@ private:
 				}
 			}
 			throw std::runtime_error(vrt_ ? "esdr: the board does not start the stream (see the log above)"
-						      : "esdr: the radio refuses to receive (osmosdr_hs needs "
+						      : "esdr: the radio refuses to receive (osmosdr on the S31 needs "
 							"a high-speed USB link)");
 		}
 		if (vrt_) {
@@ -5436,7 +5436,7 @@ static SoapySDR::KwargsList findEsdr(const SoapySDR::Kwargs &args)
 		result.push_back(dev);
 	}
 	libusb_exit(ctx);
-	/* The serial link (osmosdr_serial) is not probed: name its port. */
+	/* The serial link (osmosdr (serial variant)) is not probed: name its port. */
 	if (args.count("port")) {
 		SoapySDR::Kwargs dev;
 

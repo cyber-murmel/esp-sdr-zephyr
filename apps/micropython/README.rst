@@ -225,7 +225,7 @@ WHY2025 badge
 =============
 
 This section is on the page `Boards: ESP32-C5 coordinator and badges <../../doc/apps/micropython/boards-c5-badges.md>`__.
-The image carries the C6's ``osmosdr_serial`` image (``CONFIG_ESDR_C6_IMAGE``) and checks the C6's
+The image carries the C6's ``osmosdr-serial`` image (``CONFIG_ESDR_C6_IMAGE``) and checks the C6's
 flash by MD5 at every boot, writing it on a mismatch: `WHY2025 badge <../../doc/apps/why2025.md>`__.
 ``esdr.c6_update(force=False)`` does it again (``force=True`` writes anyway). It needs the radio
 link's UART: ``OSError(EBUSY)`` once the radio was used in this boot, so call it first or reset.
@@ -287,7 +287,7 @@ See also
 - `GFSK and Bluetooth LE <../../doc/modem/gfsk.md>`__: the packet flowgraphs' GFSK receiver.
 - `pcap <../pcap/README.rst>`__ and `pcap internals <../../doc/apps/pcap-internals.md>`__: the
   capture behind the Pcap app.
-- `osmosdr_serial <../osmosdr_serial/README.rst>`__: the WHY2025 badge's radio.
+- `osmosdr serial <../osmosdr/doc/serial.rst>`__: the WHY2025 badge's radio.
 - `multiapp <../multiapp/README.rst>`__: MicroPython as an app among the others.
 - `MCH2022 badge <../../doc/apps/mch2022.md>`__: the badge's RP2040 and FPGA.
 - `Crystal calibration <../../doc/radio/crystal-calibration.md>`__: what ``ltecal`` measures.

@@ -3,7 +3,7 @@
 ### ESP32-C6: complete images
 
 - multiapp does not exist for the C6. What the WHY2025 badge's C6 has instead does the same job
-  differently; its usage is in [osmosdr_serial](../../../apps/osmosdr_serial/README.rst).
+  differently; its usage is in [osmosdr serial](../../../apps/osmosdr/doc/serial.rst).
 - This design cannot move there: no PSRAM for code, about 13 KB left in SRAM block 0 with the SDR's
   image, blocks 1 and 2 the gapless capture's, and loader options and module linking built around
   Xtensa shared objects.
@@ -30,8 +30,8 @@ The SDR had to move from the ROM's simple boot to MCUboot, and its capture was m
 ### ESP32-S31: RISC-V extensions
 
 On the ESP32-S31-Function-CoreBoard-1 the chip has one core, 16 MB of octal PSRAM and the USB 2.0
-HS port J4 for the shell, the drive, DFU and osmosdr_hs's stream, and gigabit Ethernet for MCUmgr, SSH and MicroPython's
-REPL ([Network services](../../dev/network-services.md)). It boots into `osmosdr_hs`, and
+HS port J4 for the shell, the drive, DFU and osmosdr's stream, and gigabit Ethernet for MCUmgr, SSH and MicroPython's
+REPL ([Network services](../../dev/network-services.md)). It boots into `osmosdr`, and
 `hello`, `capture`, `rfprobe` and `micropython` are the other apps. Where it differs from the S3:
 
 #### Relocatable objects
@@ -72,7 +72,7 @@ The libc uses thread-local storage, and llext relocates no TLS access:
 - 9.2 KB of it is internal RAM (IRAM_ATTR code, data, bss), the rest PSRAM.
 - It comes up in about 116 ms.
 
-#### osmosdr_hs
+#### osmosdr
 
 - It is built from its own sources as `INTERNAL BANK2`, so its 104 KB of USB batches, which carry
   40 MB/s, are internal RAM, and in TCM group 3 (the bank, 0x2F060000 up to the ROM boot stack
@@ -92,13 +92,13 @@ The libc uses thread-local storage, and llext relocates no TLS access:
 #### Memory
 
 The module heap is 16 KB (`CONFIG_MULTIAPP_MODULE_HEAP_SIZE`): the radio module's 9.2 KB of internal RAM
-and about 7 KB for an app's fast kernels; osmosdr_hs's 107 KB are in group 3 instead (above). With the
+and about 7 KB for an app's fast kernels; osmosdr's 107 KB are in group 3 instead (above). With the
 network host (Ethernet, MCUmgr over UDP, `lib/app_common/net`), the image ends at 0x2F02EE80 (UART variant
 0x2F02E500), which left 70 KB of the libc arena below the receive ring at 0x2F040000 (SSH, MicroPython's imports and FPU sharing
 took most of it later: 23808 B in the product build and 25984 B in the UART variant); the network threads'
 stacks are in PSRAM, cold stacks and the system heap in LP RAM, nothing the USB drive touches while a stream runs
 (`doc/dev/network-services.md`, "Fit with the LP RAM"). Without the network, with the module heap of 120 KB that held
-osmosdr_hs, `_end` was 0x2f03d180, 11904 bytes below the ring (the stage hot-swap, the drive's proxy and the
+osmosdr, `_end` was 0x2f03d180, 11904 bytes below the ring (the stage hot-swap, the drive's proxy and the
 calibration on ZMS: 2026-11-26).
 
 #### Measurements on the CoreBoard
@@ -107,9 +107,9 @@ Against the standalone builds on the same board (2026-11-13 and 14):
 
 | | multiapp | standalone |
 | --- | --- | --- |
-| osmosdr_hs, 300 s at 20 MS/s | 5,993 M samples, 0 gaps, 0 bad blocks | 5,986 M samples, 0 gaps |
-| osmosdr_hs, free CPU at 20 MS/s (loadlog) | 83 %, idle reads 102 to 107 % | 79 %, idle reads 96 to 101 % |
-| osmosdr_hs, overflows the device counts | 0 while streaming, 3 to 4 at the stop (0 since, below) | 0 while streaming, 4 at the stop |
+| osmosdr, 300 s at 20 MS/s | 5,993 M samples, 0 gaps, 0 bad blocks | 5,986 M samples, 0 gaps |
+| osmosdr, free CPU at 20 MS/s (loadlog) | 83 %, idle reads 102 to 107 % | 79 %, idle reads 96 to 101 % |
+| osmosdr, overflows the device counts | 0 while streaming, 3 to 4 at the stop (0 since, below) | 0 while streaming, 4 at the stop |
 | rfprobe, snapshots at the six rates | duration 1.000 of the rate's | 1.000 |
 | rfprobe, ring at 20 and 40 MS/s, 3 s | 0 gaps | 0 gaps |
 
@@ -118,9 +118,9 @@ Against the standalone builds on the same board (2026-11-13 and 14):
 - It turns the device off first now: three 10 s runs at 20 MS/s each way, alternating, counted 2
   overflows at every stop before and none after (2026-11-15).
 
-#### More osmosdr_hs runs
+#### More osmosdr runs
 
-osmosdr_hs under multiapp also:
+osmosdr under multiapp also:
 
 - ran 30 s at 10 and 5 MS/s with 0 gaps;
 - showed the 2400 MHz crystal harmonic at -3.000 MHz from LO 2403 and +5.000 MHz from LO 2395;

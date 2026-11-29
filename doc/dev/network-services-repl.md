@@ -20,7 +20,7 @@ with the radio module `sdr` and `micropython.llext`, a file only (1.0 MB: no bui
 port as for the S3's MicroPython (`console_take()`), so the REPL is on the port; in the UART build (the scratch variant with the
 shell on UART0) the UART log backend is switched off at the same moment, so that the loader's log lines do not print into the REPL.
 The Zephyr shell stays reachable over SSH only: `ssh <host> shell` (exec "shell") and `ssh <host> '<command>'` are the Zephyr shell, and
-`multiapp run osmosdr_hs` there (or any reset) goes back to the default app. `esdr.shell("...")` in the REPL runs a loader command too.
+`multiapp run osmosdr` there (or any reset) goes back to the default app. `esdr.shell("...")` in the REPL runs a loader command too.
 
 What differs from the S3's build (`micropython.cmake`, `ext/mp/`):
 
@@ -36,7 +36,7 @@ What differs from the S3's build (`micropython.cmake`, `ext/mp/`):
 
 `import esdr` exists: all of it compiles, links into the extension and every symbol it needs is in the loader or the `sdr` module (the
 loader's link would fail otherwise: `exports.py`). What the S31 loses against the S3's `esdr`: the buffered, gapless receive (the S31's
-local path needs `CONFIG_ESP_SDR_DUMPRING` and two CPUs, `esdr_local.c`: this loader has neither; osmosdr_hs has the diagnostic-bus ring
+local path needs `CONFIG_ESP_SDR_DUMPRING` and two CPUs, `esdr_local.c`: this loader has neither; osmosdr has the diagnostic-bus ring
 in the same `sdr` module, but MicroPython's `esdr` does not use it), the Pcap engine (needs the ring stage), the PIE FFT and frame
 passes (the portable code runs instead and is slower; the S31's PIE could do them, `lib/esp_sdr` has no such kernel for them yet), and
 the display apps. What is there: snapshots through the library, snapshot play (`CONFIG_ESP_SDR_REPLAY` is on in the loader), the packet
@@ -106,7 +106,7 @@ ran standalone on the VIEWE board only.
   INTERNAL parts).
 - **Threads**: MicroPython's own at 13, esdr's radio worker and Scan worker at 12 (`mp_prelude.h`: `ESDR_WORKER_PRIO`,
   `ESDR_SCAN_PRIO`; standalone the worker is cooperative 4), below the SSH server (10), the network threads and USB (8), and nothing of
-  it near the stream: osmosdr_hs is never loaded in the same boot. The radio worker's 2 KB stack is in the
+  it near the stream: osmosdr is never loaded in the same boot. The radio worker's 2 KB stack is in the
   extension's bss (PSRAM): neither touches the flash (`MP_EXT_STACKS_OK` in `tcm_groups.py`; a new stack in the extension fails the check).
 
 - **Measuring the stacks.** `esdr.stacks()` after the REPL tests gives the normal peak of the Python thread and of the worker (run
@@ -132,11 +132,11 @@ ran standalone on the VIEWE board only.
   `esp32s31_function_coreboard`, whichever build it is in (a standalone `apps/micropython` build for that board, none exists today, would have no
   volume either). Files are reached through `esdr.shell()` (loader commands) or MCUmgr.
 
-### Switching from and to osmosdr_hs
+### Switching from and to osmosdr
 
-osmosdr_hs has the `BANK2` flag: its code and data are in TCM group 3 (the loader's `bank2_heap`), the bank of the dump
+osmosdr has the `BANK2` flag: its code and data are in TCM group 3 (the loader's `bank2_heap`), the bank of the dump
 engine. MicroPython has not: group 3 is the bank in its boot, which `esdr_local.c` uses for snapshots. A switch that changes the
-flag is a reboot (`switch_ok()`), and so is every switch to or from a console app, so `multiapp run micropython` from osmosdr_hs
+flag is a reboot (`switch_ok()`), and so is every switch to or from a console app, so `multiapp run micropython` from osmosdr
 (over SSH exec or the CDC-ACM shell) stops the ring through the warm reset path (`reboot_s31.c`: the PARLIO/GDMA of the diagnostic bus
 are stopped before the reset), and the new boot starts without bank 2. Going back is the same.
 
@@ -176,7 +176,7 @@ Board (`apps/multiapp/pytest/test_multiapp_s31.py`, marker `switches_app`, which
 app switch reboots the board): `multiapp run micropython` over an SSH exec; `multiapp info` over exec says MicroPython runs;
 `ssh -tt` reaches `>>>` and `print(1+1)` gives 2; Ctrl-C ends `while True: pass` with `KeyboardInterrupt`; Ctrl-D prints `soft reboot`
 and the session goes on with fresh state; `ssh <host> shell` is the Zephyr shell; the CDC-ACM port answers `print(3*11)` when no
-session is open and again after a session ended; then `multiapp run osmosdr_hs` (a reset if that does not bring it back).
+session is open and again after a session ended; then `multiapp run osmosdr` (a reset if that does not bring it back).
 The same marker covers `esdr.shell()` for plain commands and at the recursion limit (with the 90 % rule for the worker's stack),
 flash access from Python being an error and not a hang, a calibration request on the worker, piped input and a long paste.
 
@@ -266,7 +266,7 @@ Not changed in the driver: its single hook slot stays the interface to the multi
     far larger pools: `stream_eth` 64 TX descriptors against the loader's 4, and 12/8 RX/TX buffers against 7/3. Only
     `dwmac_rx_hook_set()` is switchable at run time.
   - Both rely on two cores. `stream_eth` pins its sender on CPU1 and was a factor 20 better with SMP than on one
-    core; `txstream_eth` pins `tx_flip` on CPU1. The loader on SMP cost osmosdr_hs gaps (69 against 4 per 300 s; the 60 s runs of the
+    core; `txstream_eth` pins `tx_flip` on CPU1. The loader on SMP cost osmosdr gaps (69 against 4 per 300 s; the 60 s runs of the
     "SMP experiment" above show the same direction), and a single-core 40 MS/s Ethernet stream was never shown.
   - Memory: `stream_eth`'s 54 KB of cells and headers would have to go to the group 3 heap, leaving the arena at
     6 to 14 KB for SSH and MicroPython. `txstream_eth` with the loader is 40 to 50 KB over groups 0 and 3.

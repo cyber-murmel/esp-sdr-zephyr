@@ -85,7 +85,7 @@ on a chip with the radio:
 | `SET_CAL` (0x1a) | a calibration, its kind chosen by wValue (below) |
 
 - They are separate from `SET_FREQ_CORR`, the host's own correction on top.
-- [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) and the
+- [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) and the
   [micropython](../../../apps/micropython/README.rst) radios take all of them.
 - The S3 [osmosdr](../../../apps/osmosdr/README.rst) app answers `GET_CAL` only, as its README says,
   though its `apps/osmosdr/src/sdr.c` answers `GET_TEMP` too. A `SET_CAL` would have to wait for

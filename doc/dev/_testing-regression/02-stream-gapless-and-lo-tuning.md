@@ -2,13 +2,13 @@
 
 #### Setup
 
-- `tests/regression/stream_gapless` builds `apps/osmosdr_serial` from its own directory, as
+- `tests/regression/stream_gapless` builds `apps/osmosdr (serial variant)` from its own directory, as
   `ieee802154_link` does `tests/bench/wpan`. `diag.conf` of the app selects the ring for the `.c5_diag`
   image.
 - It needs the C6 and a C5 on a coax link with a 30 dB attenuator between their U.FL ports, at
   2437 MHz.
 - The pytest asks twister for the flashed boards, lets go of their consoles (the stream is raw)
-  and drives them with `apps/osmosdr_serial/tools/esdr_serial.py`.
+  and drives them with `apps/osmosdr/tools/esdr_serial.py`.
 - For each direction (C6 to C5, C5 to C6) and for the receive rates 250 and 31.25 kS/s, one board
   transmits a tone at 125 kS/s.
 - After 15 s (the transmitter's tone drifts a few ppm while it warms up) the other records 10 s.
@@ -18,7 +18,7 @@
 - A usable link: the tone at least 30 dB over the median bin and inside the band.
 - The samples the stream owes (98 %), no index jump, no overflow flag, no lost sample counted by
   the board (`rx_overflows`, `rx_ring_lost_pairs`).
-- `apps/osmosdr_serial/tools/gapcheck.py` finds no gap in the tone. It tracks the tone segment by
+- `apps/osmosdr/tools/gapcheck.py` finds no gap in the tone. It tracks the tone segment by
   segment, demodulates, averages blocks of 64 samples and looks for a spike in the block phase (k
   lost samples are k * 360 * f / fs degrees) or a dip of the amplitude (zero-filled samples).
 - Phase noise of the blocks is about 1 degree at the bench levels; the threshold is 30 degrees.

@@ -57,7 +57,7 @@ the PSRAM stalls that break it.
   panel's and the PSRAM's lines).
 - Two framebuffers keep LVGL's frames whole, so a waterfall scrolls without tearing.
 - The diagnostic bus's gapless ring would need the pads and the LCD signals the panel uses;
-  [osmosdr_hs](../../../apps/osmosdr_hs/README.rst) has it, without the display.
+  [osmosdr](../../../apps/osmosdr/doc/s31.rst) has it, without the display.
 
 ### Transmit on the S31
 

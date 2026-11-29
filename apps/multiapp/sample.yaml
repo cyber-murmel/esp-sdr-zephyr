@@ -67,7 +67,7 @@ tests:
       - xiao_esp32s3/esp32s3/procpu
     timeout: 600
   # On the ESP32-S31-Function-CoreBoard-1, its USB HS port on the PC (pytest/test_multiapp_s31.py):
-  # the board's own configuration, booting into osmosdr_hs from its file.
+  # the board's own configuration, booting into osmosdr from its file.
   sample.esp_sdr.multiapp.s31.hil:
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore

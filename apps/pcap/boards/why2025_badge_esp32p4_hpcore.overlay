@@ -3,7 +3,7 @@
  *
  * The WHY2025 badge's ESP32-P4: USB-C port J8 on its OTG HS controller (GPIO2 low, the board's
  * default) with the shell on CDC-ACM, DFU and the pcapng stream; boot messages and logs on the
- * CH340 (UART0); the C6 on sdhc1 (apps/osmosdr_serial, gapless by default on this board).
+ * CH340 (UART0); the C6 on sdhc1 (apps/osmosdr (serial variant), gapless by default on this board).
  */
 
 / {

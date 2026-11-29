@@ -97,6 +97,9 @@ def source(docname):
             readme = REPO / base / docname[len("apps/"):] / "README.rst"
             if readme.is_file():
                 return readme
+        app, _, page = docname[len("apps/"):].partition("/")
+        if page and (REPO / "apps" / app / "doc" / f"{page}.rst").is_file():
+            return REPO / "apps" / app / "doc" / f"{page}.rst"
     for suffix in (".md", ".rst"):
         if (DOC / (docname + suffix)).is_file():
             return DOC / (docname + suffix)
