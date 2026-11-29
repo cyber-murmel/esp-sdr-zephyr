@@ -288,6 +288,34 @@ static void test_core(void)
 	txc_poll(&c, t, o, sizeof(o));
 	txc_poll(&c, t + 5100000000LL, o, sizeof(o));
 	CHECK(c.state == TXC_FAILED && c.fail == TXC_FAIL_NOCONT);
+	/* a TXAK with room for no whole packet (max_words 0, or 1 for iq8, which has two bytes a sample) is refused with a
+	 * clear failure: the sender would divide by it */
+	{
+		static const uint32_t mw[] = {0, 1};
+		static const uint32_t fm[] = {TXP_FMT_IQ8, TXP_FMT_IQ8, TXP_FMT_WORD32};
+
+		for (unsigned i = 0; i < 3; i++) {
+			txc_init(&c, 20, fm[i], 0, 0, 3, 0, 0);
+			c.state = TXC_GO;
+			ak.code = TXP_OK;
+			ak.nonce = 3;
+			ak.max_words = mw[i == 2 ? 0 : i];
+			txp_ak_put(rx, sizeof(rx), &ak);
+			CHECK((txc_rx(&c, t, rx, TXP_AK_BYTES) & TXC_EV_FAIL) && c.state == TXC_FAILED &&
+			      c.fail == TXC_FAIL_BADACK && c.pkt_words != 0U);
+		}
+		/* 2 words is the least iq8 takes, 1 the least word32 */
+		txc_init(&c, 20, TXP_FMT_IQ8, 0, 0, 3, 0, 0);
+		c.state = TXC_GO;
+		ak.max_words = 3;
+		txp_ak_put(rx, sizeof(rx), &ak);
+		CHECK((txc_rx(&c, t, rx, TXP_AK_BYTES) & TXC_EV_ACK) && c.state == TXC_RUN && c.pkt_words == 2);
+		txc_init(&c, 20, TXP_FMT_WORD32, 0, 0, 3, 0, 0);
+		c.state = TXC_GO;
+		ak.max_words = 1;
+		txp_ak_put(rx, sizeof(rx), &ak);
+		CHECK((txc_rx(&c, t, rx, TXP_AK_BYTES) & TXC_EV_ACK) && c.state == TXC_RUN && c.pkt_words == 1);
+	}
 }
 
 /* A run that starts after a wait for the arming (TXGO refused with code 5 a few times, pings going on) starts from

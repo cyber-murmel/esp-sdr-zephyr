@@ -90,3 +90,8 @@ First test without RF, on the board and then from the host (``tools/vrt_tx``)::
 
     tx boot ; tx init ; tx net
     vrt_tx --to <board address> --rate 20 --fmt iq8 --source board --verify --seconds 180
+
+From GNU Radio or any SoapySDR application: the esdr module's ``vrt=<address>`` (``apps/osmosdr/soapy``) transmits to
+this image with the same core as ``vrt_tx`` (device ``driver=esdr,vrt=<board address>``, RF off unless ``tx_rf=1``; the carrier is
+still ``tx init <MHz>`` here, and ``tx arm <minutes>`` is typed when the module says it waits for it). See
+``apps/osmosdr/README.rst``, "Transmit over Ethernet", and ``doc/dev/txs.md``, "Soapy".

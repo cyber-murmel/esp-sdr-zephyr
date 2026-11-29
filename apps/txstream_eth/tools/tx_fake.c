@@ -7,13 +7,26 @@
  * its flips and statuses late by the scheduler's slack, which the real board's CPU1 thread is not. Data packets are parsed with the board's own parser
  * (lib/esp_sdr/src/txs/txs_wire.c) and, with -T, compared with the tone the sender should make.
  *
- *   tx_fake [-p ctl port] [-d data port] [-T kHz:amp] [-L N] [-S at_s:ms] [-R N] [-t seconds] [-q]
+ *   tx_fake [-p ctl port] [-d data port] [-T kHz:amp | -B] [-L N] [-S at_s:ms] [-R N] [-M words] [-H pkts] [-t seconds] [-q]
  *     -T  check the payload against tone:kHz:amp (counts the wrong packets)
+ *     -B  check the payload against the board's own tone (tx_tone_gen.h): word k of the data the host sends
+ *         (the words that are not padding) is entry k mod 351, wherever a resync puts the stream index (the Soapy
+ *         module's test writes it so). That is the words of one packet and their order. A whole packet that is
+ *         lost or repeated does not change them (the tone's phase is the same in every packet), so the summary
+ *         also counts: the nonzero words received (against what the host wrote), gaps and dups of the packets'
+ *         stream index against the words received (a jump, a repeated packet), slips (the tone's phase is not the
+ *         one of the index: after a resync or zeros), padded words (zeros after the tone, the end of a burst),
+ *         zero packets (the host had no data) and the peak |I| or |Q| in iq8 counts
  *     -L  drop every Nth data packet (loss on the network)
  *     -S  stall the board's CPU for ms milliseconds at_s seconds after the run starts
  *     -R  refuse the first N TXGOs with code 5 (RF not armed), then accept the next, RF included (the
  *         board after `tx arm`); without -R an RF run is always refused
+ *     -M  answer every TXGO with max_words = this (a board that allows no whole packet: 0, or 1 for iq8)
+ *     -H  the credit depth of the model board in packets of 702 words (default TX_DEPTH_PKTS: what the real board's
+ *         hold allows). A deeper one gives a sender more room for the jitter of a shared host (the loopback tests at
+ *         40 MS/s, where a window is 0.8 ms and the real depth 0.33 ms); the TXAK says the depth, the sender follows
  *     -D  the start of a run takes ms milliseconds, during which the control thread answers nothing
+ *     -K  keep running when the subscriber leaves (several sessions in a row; ends at -t)
  *     -t  give up after this many seconds (default 60)
  * Exit 0 when every packet was well formed and right, and the board never underran.
  */
@@ -36,6 +49,7 @@
 #include "tx_hold.h"
 #include "tx_proto.h"
 #include "tx_src.h"
+#include "tx_tone_gen.h"
 #include "txs_wire.h"
 
 static int64_t now_ns(void)
@@ -110,11 +124,15 @@ static bool same(const struct sockaddr_storage *a, const struct sockaddr_storage
 
 int main(int argc, char **argv)
 {
-	int cport = 4992, dport = 4994, opt, drop_every = 0, refuse_n = 0, refused = 0;
+	int cport = 4992, dport = 4994, opt, drop_every = 0, refuse_n = 0, refused = 0, ack_words = -1, depth_pkts = TX_DEPTH_PKTS;
 	double start_ms = 0;
 	double tone_khz = 0, secs = 60, stall_at = -1, stall_ms = 0;
 	int tone_amp = 0;
-	bool quiet = false;
+	bool quiet = false, board_tone = false, keep = false;
+	uint32_t bph = 0;
+	bool have_base = false, have_exp = false;
+	uint64_t base_idx = 0, exp_idx = 0, nonzero = 0, padded = 0, zero_pkts = 0, gaps = 0, dups = 0, slips = 0;
+	int peak = 0;
 	int cs[2], ds[2], ncs = 0;
 	struct pollfd pf[4];
 	struct sockaddr_storage sub;
@@ -124,12 +142,13 @@ int main(int argc, char **argv)
 	struct txs_wire_cfg wc = {.port = 0};
 	struct txsrc_tone tone;
 	uint64_t pkts = 0, words = 0, bad_hdr = 0, wrong = 0, dropped = 0, nstat = 0;
-	int64_t t_run = 0, next_status = 0, t_end;
+	int64_t t_run = 0, next_status = 0, t_end, t_iter = 0, max_gap = 0;
+	uint64_t stalls = 0;
 	uint32_t seq_n = 0, rate_msps = 20, fmt = TXP_FMT_IQ8;
 	uint8_t buf[2048];
 	static uint8_t want[2048];
 
-	while ((opt = getopt(argc, argv, "p:d:T:L:S:R:D:t:q")) != -1) {
+	while ((opt = getopt(argc, argv, "p:d:T:L:S:R:M:H:D:t:qBK")) != -1) {
 		switch (opt) {
 		case 'p': cport = atoi(optarg); break;
 		case 'd': dport = atoi(optarg); break;
@@ -150,8 +169,12 @@ int main(int argc, char **argv)
 		}
 		case 'D': start_ms = atof(optarg); break;
 		case 'R': refuse_n = atoi(optarg); break;
+		case 'M': ack_words = atoi(optarg); break;
+		case 'H': depth_pkts = atoi(optarg) > 1 ? atoi(optarg) : 2; break;
 		case 't': secs = atof(optarg); break;
 		case 'q': quiet = true; break;
+		case 'B': board_tone = true; break;
+		case 'K': keep = true; break;
 		default: return 2;
 		}
 	}
@@ -171,11 +194,19 @@ int main(int argc, char **argv)
 	}
 	t_end = now_ns() + (int64_t)(secs * 1e9);
 	fprintf(stderr, "tx_fake: listening on %d (control) and %d (data)\n", cport, dport);
-	tbm_init(&b, rate_msps, 32768, TX_DEPTH_PKTS * 702U, 3510, 2000000);
+	tbm_init(&b, rate_msps, 32768, (uint32_t)depth_pkts * 702U, 3510, 2000000);
 
 	while (now_ns() < t_end) {
 		int64_t now = now_ns(), dl = next_status;
 		int ms = 1;
+
+		/* the fake's own scheduling: a gap between two passes of the loop while a run goes on is a stall of this
+		 * process (the board's flips and statuses are late by it, and so are the packets it places) */
+		if (have_run && subscribed && !ended && t_iter != 0 && now - t_iter > 300000) {
+			stalls++;
+			max_gap = now - t_iter > max_gap ? now - t_iter : max_gap;
+		}
+		t_iter = have_run && subscribed ? now : 0;
 
 		if (have_run && !ended && subscribed && b.run) {
 			int64_t d = tbm_deadline(&b);
@@ -245,11 +276,75 @@ int main(int argc, char **argv)
 							dropped++;
 							continue;
 						}
-						if (tone_amp > 0) {
+						if (board_tone) {
+							/* word k of what the host sends is entry k mod 351, wherever a resync put its stream index (a
+							 * lost or repeated whole packet is not seen here, but in the index checks below). A packet of
+							 * zeros (the host had no data) and zeros after the tone (the padded end of a burst) are counted
+							 * apart, not as wrong. */
+							const uint32_t sb = fmt == TXP_FMT_IQ8 ? 2U : 4U;
+							uint32_t k0 = pk.words;
+							bool rest_zero = true;
+
+							for (uint32_t j = 0; j < pk.words; j++) {
+								const uint32_t at = (bph + j) % TXTG_PERIOD;
+
+								if (fmt == TXP_FMT_IQ8) {
+									want[2U * j] = (uint8_t)txtg_i8[at];
+									want[2U * j + 1U] = (uint8_t)txtg_q8[at];
+								} else {
+									const uint32_t w = txtg_w[at];
+
+									want[4U * j] = (uint8_t)w;
+									want[4U * j + 1U] = (uint8_t)(w >> 8);
+									want[4U * j + 2U] = (uint8_t)(w >> 16);
+									want[4U * j + 3U] = (uint8_t)(w >> 24);
+								}
+							}
+							for (uint32_t j = 0; j < pk.words; j++) {
+								if (k0 == pk.words && memcmp(want + (size_t)j * sb, pk.payload + (size_t)j * sb, sb) != 0) {
+									k0 = j;
+								}
+								if (k0 != pk.words && j >= k0) {
+									for (uint32_t q = 0; q < sb; q++) {
+										rest_zero = rest_zero && pk.payload[(size_t)j * sb + q] == 0;
+									}
+								}
+							}
+							if (k0 == pk.words || (k0 != 0 && rest_zero)) {
+								/* the stream index says where the tone should be: the phase of the first word */
+								if (!have_base) {
+									have_base = true;
+									base_idx = pk.index - bph;
+								}
+								if ((uint32_t)((pk.index - base_idx) % TXTG_PERIOD) != bph) {
+									slips++;
+								}
+								nonzero += k0;
+								padded += pk.words - k0;
+								bph = (bph + k0) % TXTG_PERIOD;
+							} else if (k0 == 0 && rest_zero) {
+								zero_pkts++;
+							} else {
+								wrong++;
+							}
+							/* the stream index of the packets follows the words received: a jump is a gap (a resync
+							 * or a lost packet), a step back a repeated packet */
+							if (have_exp && pk.index != exp_idx) {
+								gaps++;
+								dups += pk.index < exp_idx ? 1U : 0U;
+							}
+							have_exp = true;
+							exp_idx = pk.index + pk.words;
+						} else if (tone_amp > 0) {
 							txsrc_tone_fill(&tone, pk.index, pk.words, want, fmt);
 							if (memcmp(want, pk.payload, pk.bytes) != 0) {
 								wrong++;
 							}
+						}
+						{
+							const int pkpeak = txsrc_peak(pk.payload, pk.words, fmt);
+
+							peak = pkpeak > peak ? pkpeak : peak;
 						}
 						words += pk.words;
 						tbm_advance(&b, now);
@@ -314,7 +409,7 @@ int main(int argc, char **argv)
 								}
 								rate_msps = go.rate_msps;
 								fmt = go.fmt;
-								tbm_init(&b, rate_msps, 32768, TX_DEPTH_PKTS * 702U /* the same in words for w32: the fake tests the transport, a w32 depth of 6669 is thin at 40 MS/s on a loaded host */, 3510, 2000000);
+								tbm_init(&b, rate_msps, 32768, (uint32_t)depth_pkts * 702U /* the same in words for w32: the fake tests the transport, a w32 depth of 6669 is thin at 40 MS/s on a loaded host */, 3510, 2000000);
 								b.session = 0x5d5d1234U ^ go.nonce;
 								wc.stream_id = b.session;
 								wc.port = (uint16_t)dport;
@@ -325,6 +420,8 @@ int main(int argc, char **argv)
 											(int64_t)(tone_khz * 1000.0), tone_amp);
 								}
 								have_run = true;
+								bph = 0;
+								have_base = have_exp = false;
 								ended = false;
 								t_run = now;
 								next_status = now;
@@ -335,7 +432,7 @@ int main(int argc, char **argv)
 							}
 							ak.flags = (go.flags & TXP_GO_RF) != 0U && ak.code == TXP_OK ? TXP_AK_RF : 0;
 							ak.stream_id = b.session;
-							ak.max_words = wc.max_words;
+							ak.max_words = ack_words >= 0 ? (uint32_t)ack_words : wc.max_words;
 							ak.depth = b.depth;
 							ak.group = b.group;
 							{
@@ -399,19 +496,23 @@ int main(int argc, char **argv)
 		} else if (!subscribed || !have_run) {
 			next_status = now + 1000000;
 		}
-		if (!subscribed && have_run == false && ended) {
+		if (!keep && !subscribed && have_run == false && ended) {
 			break;
 		}
-		if (!subscribed && nstat > 0 && !have_run) {
+		if (!keep && !subscribed && nstat > 0 && !have_run) {
 			break;
 		}
 	}
 	if (!quiet) {
 		fprintf(stderr, "tx_fake: %llu packets, %llu words, %llu bad headers, %llu wrong payloads, %llu dropped; "
-			"board: underruns %u, lost %llu, late %llu, far %llu, %llu statuses\n",
+			"%llu nonzero words, %llu gaps, %llu dups, %llu slips, %llu padded words, %llu zero packets, peak %d; "
+			"board: underruns %u, lost %llu, late %llu, far %llu, %llu statuses; own stalls over 300 us: %llu, longest %lld us\n",
 			(unsigned long long)pkts, (unsigned long long)words, (unsigned long long)bad_hdr,
-			(unsigned long long)wrong, (unsigned long long)dropped, b.underruns, (unsigned long long)b.lost,
-			(unsigned long long)b.late, (unsigned long long)b.far, (unsigned long long)nstat);
+			(unsigned long long)wrong, (unsigned long long)dropped, (unsigned long long)nonzero,
+			(unsigned long long)gaps, (unsigned long long)dups, (unsigned long long)slips,
+			(unsigned long long)padded, (unsigned long long)zero_pkts, peak, b.underruns,
+			(unsigned long long)b.lost, (unsigned long long)b.late, (unsigned long long)b.far,
+			(unsigned long long)nstat, (unsigned long long)stalls, (long long)(max_gap / 1000));
 	}
 	return (bad_hdr == 0 && wrong == 0 && b.underruns == 0 && pkts > 0) ? 0 : 1;
 }

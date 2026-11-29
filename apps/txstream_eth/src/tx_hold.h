@@ -19,6 +19,13 @@
 #ifndef TX_HOLD_H_
 #define TX_HOLD_H_
 
+/* the header is also read as C++ by the Soapy module (tools/tx_core.h) */
+#ifdef __cplusplus
+#define TX_STATIC_ASSERT(c, m) static_assert(c, m)
+#else
+#define TX_STATIC_ASSERT(c, m) _Static_assert(c, m)
+#endif
+
 /* buffers the stream holds at most (tx_stream_put() refuses one more) */
 #define TX_HOLD 25U
 /* packets the host sends back to back at most (vrt_tx: TXP_BURST) */
@@ -28,10 +35,10 @@
 /* the credit depth's buffers: depth = (TX_BUFFERS - 2) packets (txs_credit.h) */
 #define TX_BUFFERS (TX_DEPTH_PKTS + 2U)
 
-_Static_assert(TX_DEPTH_PKTS >= 2U, "the hold must leave room for a depth");
-_Static_assert(TX_DEPTH_PKTS + TX_BURST + 2U <= TX_HOLD, "depth, burst and two must fit the hold");
+TX_STATIC_ASSERT(TX_DEPTH_PKTS >= 2U, "the hold must leave room for a depth");
+TX_STATIC_ASSERT(TX_DEPTH_PKTS + TX_BURST + 2U <= TX_HOLD, "depth, burst and two must fit the hold");
 /* the pool: the MAC's 16 descriptors, the hold and two for the stack are the 43 receive buffers of prj.conf
  * (tx_stream.c checks the pool against its config, this one the numbers the host's tools share) */
-_Static_assert(TX_HOLD + 16U + 2U == 43U, "TX_HOLD, the MAC's descriptors and the stack's two are the pool of prj.conf");
+TX_STATIC_ASSERT(TX_HOLD + 16U + 2U == 43U, "TX_HOLD, the MAC's descriptors and the stack's two are the pool of prj.conf");
 
 #endif

@@ -861,6 +861,9 @@ int main(int argc, char **argv)
 	} else if (core.fail == TXC_FAIL_REFUSED) {
 		eprint("vrt_tx: the board refused TXGO (code %u)\n", core.ak.code);
 		exit_code = 4;
+	} else if (core.fail == TXC_FAIL_BADACK) {
+		eprint("vrt_tx: the board's TXAK allows %u words a packet: no whole packet fits\n", core.ak.max_words);
+		exit_code = 4;
 	} else if (core.fail == TXC_FAIL_NOCONT) {
 		eprint("vrt_tx: no answer from the board\n");
 		exit_code = 1;

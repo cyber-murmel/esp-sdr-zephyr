@@ -56,6 +56,7 @@ enum txc_state {
 #define TXC_FAIL_NOCONT  1 /* no answer */
 #define TXC_FAIL_BUSY    3 /* another host (VRTB) or TXAK busy */
 #define TXC_FAIL_REFUSED 4 /* TXGO refused: c->ak.code */
+#define TXC_FAIL_BADACK  6 /* TXAK accepted the run but its max_words leaves no whole packet (0, or 1 for iq8): c->ak */
 #define TXC_FAIL_ENDED   5 /* the board ended the run (ENDED, or not running for TXC_NOTRUN_NS), or went silent */
 /* in the run: not RUNNING in the statuses for this long after it was, or no status at all */
 #define TXC_NOTRUN_NS    200000000LL
@@ -276,6 +277,12 @@ static inline unsigned txc_rx(struct txc *c, int64_t now, const uint8_t *d, size
 				c->ak = a;
 				c->state = TXC_FAILED;
 				c->fail = a.code == TXP_BUSY ? TXC_FAIL_BUSY : TXC_FAIL_REFUSED;
+				ev |= TXC_EV_FAIL;
+			} else if ((c->fmt == TXP_FMT_IQ8 ? (a.max_words & ~1U) : a.max_words) == 0U) {
+				/* a packet of no words: the sender would plan nothing (or divide by it) */
+				c->ak = a;
+				c->state = TXC_FAILED;
+				c->fail = TXC_FAIL_BADACK;
 				ev |= TXC_EV_FAIL;
 			} else {
 				c->ak = a;
