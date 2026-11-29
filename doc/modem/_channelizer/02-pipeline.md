@@ -16,7 +16,7 @@ and a per-channel detector decides which samples become a capture.
    rate.
 4. **Per-channel detection.** Each channel has its own noise floor, threshold and hang time. A
    packet's capture runs from a bit before its trigger to the end of its hang time, taken from
-   that channel's ring buffer.
+   that channel's ring.
 5. **Callback.** One capture per packet goes to the consumer, which sends it to the host or
    processes it on the chip.
 
@@ -30,6 +30,6 @@ detectors cut the packets out. Captures live in a PSRAM slab.
 - Gating lowers the average load, not the peak: while the gate is open, the channelizer must
   keep up with the full input rate.
 - At 2.4 GHz, Wi-Fi will hold the gate open much of the time.
-- Either gate can be switched off at runtime, which turns the pipeline into a continuous
-  channelizer, a continuous per-packet sniffer or anything between (next section).
+- Either gate can be switched off at runtime, which turns the pipeline into a gapless
+  channelizer, an always-on per-packet sniffer or anything between (next section).
 

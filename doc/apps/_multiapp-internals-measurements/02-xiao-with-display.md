@@ -17,7 +17,7 @@ checked by eye.
 
 #### Python speed
 
-Slower as on the devkit, because the interpreter runs from PSRAM and position independent. Strings
+Slower as on the board, because the interpreter runs from PSRAM and position independent. Strings
 are faster here. Three rounds of the same script, in milliseconds:
 
 | | Loop | Calls | Float | List | String | Dict | Bytes | Allocate |
@@ -54,9 +54,9 @@ measurable here: 12.99 to 13.02 cycles per pair, against 13.00 to 13.02, so it s
 
 #### The USB drive
 
-- The volume's drive in a MicroPython boot: 256 KiB from the PC at 87 kB/s (59 kB/s with `spectrum`
-  running), read back at 670 kB/s after a remount, identical on the PC and on the board.
-- 1 MiB from the board, identical on the PC.
+- The volume's drive in a MicroPython boot: 256 KiB from the host at 87 kB/s (59 kB/s with `spectrum`
+  running), read back at 670 kB/s after a remount, identical on the host and on the board.
+- 1 MiB from the board, identical on the host.
 - A drive boot shows the volume and a second drive with no medium.
 
 #### The other apps
@@ -66,17 +66,17 @@ measurable here: 12.99 to 13.02 cycles per pair, against 13.00 to 13.02, so it s
   on transmit.
 - 28 app switches, and both desk checks pass.
 - This USB port gives standalone `osmosdr` 893 kB/s as well, so the 1154 kB/s of
-  [Radio in the host, older design](#radio-in-the-host-older-design) was another port. 250 kS/s
+  [Radio in the loader, older design](#radio-in-the-loader-older-design) was another port. 250 kS/s
   16 bit overflows here for that reason.
 - `wpan` boots, but has not met the C6 on this image, which was not on the desk.
-- Open from the devkit, not repeated here: file reads restarting the ring more often than
+- Open from the board, not repeated here: file reads restarting the ring more often than
   standalone.
 
 #### Later changes
 
 - After these runs the drivers' list in `micropython.cmake` changed for the Communicator, and the
   layout gained `fit()`.
-- The XIAO's host stayed byte for byte the same through the first, and its eggs have the same plots
+- The XIAO's loader stayed byte for byte the same through the first, and its eggs have the same plots
   as before through the second.
 - That final build runs `waterfall` and `spectrum` with 0 gaps.
 
@@ -100,10 +100,10 @@ hub.
 
 - 95 ms for `phy` and `sdr`, 947 ms for the app, in a 1267392-byte file.
 - The REPL answers 2.35 s after the reset, against 1.64 s standalone.
-- The host's image ends 11888 bytes below bank 0.
+- The loader's image ends 11888 bytes below bank 0.
 - It boots to the launcher by itself (`CONFIG_MULTIAPP_AUTOSTART`): from a power-on, after
   `machine.reset()`, after another app and a reset, after `west dfu` and `--storage`.
-- The runs here were before that, with a host otherwise the same; both desk checks' autostarts
+- The runs here were before that, with a loader otherwise the same; both desk checks' autostarts
   override it.
 
 #### Python speed
@@ -133,9 +133,9 @@ A fresh interpreter against standalone, in milliseconds:
 
 #### The USB drive
 
-- 256 KiB from the PC at 101 kB/s (96 kB/s with `spectrum` running), read back at 760 kB/s after a
-  remount, identical on the PC and on the board.
-- 1 MiB from the board, identical on the PC.
+- 256 KiB from the host at 101 kB/s (96 kB/s with `spectrum` running), read back at 760 kB/s after a
+  remount, identical on the host and on the board.
+- 1 MiB from the board, identical on the host.
 - Writing with the ring on restarts the ring, as on the XIAO.
 
 #### Radio
@@ -171,9 +171,9 @@ At their peak over all of that, keys pressed included, in bytes:
 | `IRQ 01` | 512 of 768 |
 | kernel heap | 2392 of 3072 |
 
-### Radio in the host, older design
+### Radio in the loader, older design
 
-On the XIAO, with the radio in the host.
+On the XIAO, with the radio in the loader.
 
 #### wpan
 
@@ -218,5 +218,5 @@ Against the C6 (`interop.py`, 100 frames of 100 bytes), on channels 11, 15, 20 a
 - Copying through the drive runs at about 63 kB/s (every 4 KiB page erased and rewritten). Files
   read back identical after a remount and run after ejecting.
 - `west dfu --esptool --storage` writes MCUboot, image and volume in 27 s.
-- A host built with one Kconfig value changed refuses the old files.
+- A loader built with one Kconfig value changed refuses the old files.
 - The desk check `sample.esp_sdr.multiapp.hil` passes ([Testing](../../dev/testing.md)).

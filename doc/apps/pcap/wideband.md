@@ -13,7 +13,7 @@ Part of the reference of [pcap](../../../apps/pcap/README.rst); the other pages 
 - `tools/esdr_gr_pcap.py` writes the same records on the host, for every channel of a 20 MS/s
   stream at once: from [osmosdr_hs](../../../apps/osmosdr_hs/README.rst) (an ESP32-S31, through the esdr
   SoapySDR module) or a recording of one.
-- GNU Radio cuts each Bluetooth LE and 802.15.4 channel within 8 MHz of the centre out of the
+- GNU Radio cuts each Bluetooth LE and 802.15.4 channel within 8 MHz of the center out of the
   stream: a frequency translating filter each (4 MS/s, flat to 1 MHz, 50 dB down from 1.6 MHz).
 - Each channel goes through this app's detector and decoders: the Pcap egg's capture core
   (`apps/micropython/cmod/esdr_pcap_core.c`), built with the host compiler on the first run and
@@ -27,7 +27,7 @@ What the channels see of each other is sorted out before the write:
 - a burst record of a packet another channel decoded goes: the two grids' channels are 1 MHz
   apart where they meet, and an 802.15.4 frame reaches into channels 3 MHz away;
 - of two channels' records of one signal (at one frequency, or between them from the same moment)
-  the one nearest its channel's centre stays, the stronger where neither was analysed;
+  the one nearest its channel's center stays, the stronger where neither was analyzed;
 - a wide signal (Wi-Fi) becomes one wideband record over its span and time. A weak one lifts the
   channels it covers over their floors unevenly and in pieces of some 30 us: records that three
   channels, or two far apart, start at once open it, and the pieces within its span join it until
@@ -44,7 +44,7 @@ esdr_usb rx -f 2409000000 -r 20000000 -t 10 -o rec.cs8
 python3 esp-sdr-zephyr/apps/pcap/tools/esdr_gr_pcap.py --file rec.cs8 -f 2409M -w rec.pcapng
 ```
 
-- The default centre, 2409 MHz, holds advertising channel 37, data channels 0 to 6 and 802.15.4
+- The default center, 2409 MHz, holds advertising channel 37, data channels 0 to 6 and 802.15.4
   channels 11 to 13, none of them at DC.
 - `python3` of the dev shell (`default.nix`) has GNU Radio and the SoapySDR module.
 - The generic analysis runs up to `--analyses` times a second (1000); the other bursts go out as
@@ -52,7 +52,7 @@ python3 esp-sdr-zephyr/apps/pcap/tools/esdr_gr_pcap.py --file rec.cs8 -f 2409M -
 
 ### Measured, 2026-11-10
 
-On the VIEWE board and a laptop (Intel i7-12700H), at the desk:
+On the VIEWE board and a host (Intel i7-12700H), at the desk:
 
 - Ten channels kept up with the stream, no gap and nothing dropped in 30 s.
 - At 2427 MHz, 30 s gave 3868 Bluetooth LE packets on advertising channel 38, every CRC good, and

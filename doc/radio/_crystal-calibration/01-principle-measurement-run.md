@@ -27,8 +27,8 @@ it from the samples to the crystal error.
 
 - The three primary synchronization sequences (Zadoff-Chu roots 25, 29, 34 on 62 subcarriers
   either side of DC) are correlated with the capture at carrier offsets in 15 kHz steps.
-- The correlation is normalised by the energy of each symbol-long window: the downlink's power
-  comes in bursts 12 dB over its floor, and an unnormalised peak locks onto them.
+- The correlation is normalized by the energy of each symbol-long window: the downlink's power
+  comes in bursts 12 dB over its floor, and an unnormalized peak locks onto them.
 - The templates are evaluated at the capture's own sample rate, so no 1.92 MS/s resampler is
   needed.
 - The search looks at windows of the transform length less a symbol, back to back over the first
@@ -99,8 +99,8 @@ Two details cost a day each:
 - Below 2210 MHz the LO is the PLL through a 5/6 divider, which reaches down to about 1865 MHz on
   the S3 and 1775 on the C6. Steps beyond that are left out; `unreachable` counts them.
   [Tuning](../tuning.md#the-56-divider) sets this reach beside the bench's measured limits.
-- A carrier is 5 to 20 MHz wide and its synchronization signals sit at its centre. So the run takes
-  the runs of steps 6 dB over the median power, strongest first, each from its centre outwards, and
+- A carrier is 5 to 20 MHz wide and its synchronization signals sit at its center. So the run takes
+  the runs of steps 6 dB over the median power, strongest first, each from its center outwards, and
   captures there until a cell decodes (`candidates`, `tries`).
 - Then it collects `estimates` from that cell.
 - Only FDD cells decode (the SSS one symbol before the PSS): bands 1, 3, 7, not the TDD bands 38 to
@@ -109,7 +109,7 @@ Two details cost a day each:
 ### Estimates and the LO residual
 
 - Each estimate is relative to where the LO is. The correction in force, held for the whole run,
-  reaches the PLL in whole kHz (the classic ESP32's ROM in 1/1024 MHz after that).
+  reaches the PLL in whole kHz (the ESP32's ROM in 1/1024 MHz after that).
 - So even a right correction leaves the LO up to 500 Hz at the PLL (417 Hz at the RF below
   2210 MHz, through the 5/6 divider) from the frequency asked for.
 - `esp_sdr_get_lo_residual_hz()` tells that rest, and the run measures against the LO it asked for
@@ -126,7 +126,7 @@ Two details cost a day each:
 |---|---|---|---|
 | ESP32-S3 | 16 MS/s, CIC by 8 | 0.95 ms: about 18 % of captures | `ESP_SDR_LTE_CAL_FFT` points, 2048: about 80 KiB heap |
 | ESP32-C5 | 4 MS/s, CIC by 2 | as the S3 at 2048 points, longer at 4096 | as the S3; the C5-Zero's SRAM has no room, rfprobe leaves it out there |
-| ESP32-C6 | 80 MS/s, CIC by 40 | 0.2 ms: about 1.3 % of captures | 1024 points static, above the capture bank |
+| ESP32-C6 | 80 MS/s, CIC by 40 | 0.2 ms: about 1.3 % of captures | 1024 points static, above the bank |
 
 The C6 captures 80 MS/s bursts only, so it needs many more captures. On the WHY2025 badge its
 stream (2 MS/s through the P4) is the source, and the P4 does the measuring

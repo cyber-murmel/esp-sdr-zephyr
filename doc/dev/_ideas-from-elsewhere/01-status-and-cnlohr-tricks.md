@@ -4,7 +4,7 @@
 | --- | --- | --- | --- |
 | cnlohr_tricks | 1: renormalize the sweep oscillator | S3 (all chips with the sweep) | done (S3), unit-tested; over the air capture pending |
 | cnlohr_tricks | 2: UBSan on the unit tests | native_sim | done |
-| cnlohr_tricks | 3: burst centre from three bins | pcap survey | deferred: low value, no consumer yet |
+| cnlohr_tricks | 3: burst center from three bins | pcap survey | deferred: low value, no consumer yet |
 | cnlohr_tricks | 4: Goertzel | any | deferred: no feature needs it |
 | fix32_fft | in-repo Q31 FFT for LTE calibration | C6, C5 | deferred: needs the C6 |
 | esp32s2-cookbook | 1: I2S bit clock divider of 1, inverted pin pair | S3 first | done: 80 Mb/s, complementary pair |
@@ -21,7 +21,7 @@ Source: https://github.com/cnlohr/cnlohr_tricks (README and `archive/CORDIC.md`)
 **Verdict.** Most of the page is already in the repo, often in a stronger form. Two items are worth
 doing.
 
-Already in the repo, so skipped: binary angles (`apps/pcap/src/refine.c`, `NCO_SCALE`,
+Already in the repo, so skipped: binary angles (`apps/pcap/src/refine.c`, `NCO_SCALE`, <!-- term-ok -->
 `esdr_fsk_angle()`), wrap-safe timestamps (`(int32_t)(now - target)`), shift-only IIRs
 (`dc_track()`, `esp_sdr_paced.c:88`), squares instead of sqrt (`peak_within()`), Q14 and Q15 fixed
 point, LFSR whitening and the profile-then-assembly ladder (`esp_sdr_prof`, per-function O3, PIE).
@@ -102,13 +102,13 @@ suites (`gapless_sort`, `pcap_generic`, `ieee154_dsp`, `chancap_dsp`, `esdr_pfbq
 
 **Status:** done. Not a per-suite variant: `UBSAN=1 scripts/run-unit-tests.sh` (and a CI step)
 reruns all unit suites with `CONFIG_UBSAN=y` and `-fno-sanitize-recover=undefined`, so a finding
-fails the test ([testing](../testing.md#ubsan)). It found only two cases, both in tests, not in the
+fails the test ([testing](../testing-unit.md#ubsan)). It found only two cases, both in tests, not in the
 fixed-point code: `memcpy(dst, NULL, 0)` in `tests/unit/zigbee_znp` and `zigbee_stack` helpers
 (fixed with a length guard). All 37 suites were clean on 2026-11-24.
 
-### 3 and 4. Burst centre, Goertzel
+### 3 and 4. Burst center, Goertzel
 
-- **Burst centre between channels.** The survey reports a burst at its channel centre
+- **Burst center between channels.** The survey reports a burst at its channel center
   (`apps/pcap/src/survey.c`) and `refine.c` finds the exact frequency later. The two neighbour
   channels' powers give the offset almost free, with the Gaussian vertex
   `d = 0.5 ln(u/l) / (2 ln c - ln u - ln l)` or a table from the channelizer's response (not

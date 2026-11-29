@@ -1,6 +1,6 @@
 ## The stock Wi-Fi driver as a module
 
-The module is built by `wifi.cmake`. The host is built without the driver, so neither fork
+The module is built by `wifi.cmake`. The loader is built without the driver, so neither fork
 changes.
 
 ### What it builds
@@ -40,7 +40,7 @@ changes.
   makes both copies with `ar d` (`NAME`, `DROP`): `wifi` without `espnow.o`, `espnow` without
   `manatick.o`. `manatick.o` needs nothing from `espnow.o`.
 - `espnow.o` imports 9 functions, 2 objects (`g_wifi_menuconfig`, `g_wifi_nvs`) and the 20 `mt_`
-  functions from `wifi`, and `g_osi_funcs_p` and `memcpy` from the host. `wifi.ver` exports them,
+  functions from `wifi`, and `g_osi_funcs_p` and `memcpy` from the loader. `wifi.ver` exports them,
   and `esp_wifi_get_mode()`, `esp_wifi_set_mode()`, `esp_wifi_get_mac()` and
   `esp_wifi_connectionless_module_set_wake_interval()` for the module's own code
   (`tests/host/test_exports.py`).
@@ -72,10 +72,10 @@ changes.
 
 ### Its Kconfig
 
-- A second Kconfig pass runs on the host's fragments with `ext/wifi.conf` on top.
+- A second Kconfig pass runs on the loader's fragments with `ext/wifi.conf` on top.
 - `extconfig.py` writes the difference as a header each source includes after `autoconf.h`.
 - It fails the build if a symbol that is not the module's own differs, because that could change
-  what host and module agree on, such as a kernel struct.
+  what loader and module agree on, such as a kernel struct.
 
 ### Placement
 
@@ -90,27 +90,27 @@ changes.
 - The driver's `k_malloc()` and thread stacks come from a private heap in the area, through
   `--wrap` (`ext/wifi_glue.c`), since no other module uses the area in such a boot.
 - The blobs' own buffers are in PSRAM (`CONFIG_ESP_WIFI_HEAP_SPIRAM`).
-- The host's kernel heap stays small.
+- The loader's kernel heap stays small.
 
 ### Its interface
 
-- A `net_if` must be in a host section, so the host defines one (`src/wifi_netif.c`), down, on a
+- A `net_if` must be in a loader section, so the loader defines one (`src/wifi_netif.c`), down, on a
   device that does nothing.
 - As the module loads, its private device takes over `iface->if_dev->dev`, and the stack reaches
   the driver through that pointer on every call.
-- The driver's own name for its interface is pointed at the host's (`ext/wifi_prelude.h`), and a
+- The driver's own name for its interface is pointed at the loader's (`ext/wifi_prelude.h`), and a
   `NET_IF_DECLARE()` left in it fails the build.
-- `wifi_mgmt.c` stays in the host, along with IPv4 and DHCPv4.
+- `wifi_mgmt.c` stays in the loader, along with IPv4 and DHCPv4.
 
 ### Its core
 
-The blob wants its task and interrupt on one core, and core 1 is the SDR's in a `coex` boot (its
+The blob wants its task and interrupt on one core, and CPU 1 is the SDR's in a `coex` boot (its
 worker and the ring): a Wi-Fi task pinned there starved with a blob lock held, and `coex sdr`
-hung. So the module pins its task to core 0 (`ext/wifi.conf`) as a standalone image does, with USB.
-A host without the driver reserves the WMAC interrupt on core 1 (`esp_cpu_intr.c` tests
-`CONFIG_ESP32_WIFI_TASK_PINNED_TO_CORE_0`), so the host defines that name for the build
+hung. So the module pins its task to CPU 0 (`ext/wifi.conf`) as a standalone image does, with USB.
+A loader without the driver reserves the WMAC interrupt on CPU 1 (`esp_cpu_intr.c` tests
+`CONFIG_ESP32_WIFI_TASK_PINNED_TO_CORE_0`), so the loader defines that name for the build
 (`zephyr_compile_definitions()` in `CMakeLists.txt`; nothing else in the tree reads it but the
-driver) and interrupt 0 is reserved on core 0 in every boot, not on core 1. The S31 does not use
+driver) and interrupt 0 is reserved on CPU 0 in every boot, not on CPU 1. The S31 does not use
 this.
 
 ### No built-in copy

@@ -9,7 +9,7 @@ Part of the reference of [multiapp](../../../apps/multiapp/README.rst); the othe
 ## MicroPython
 
 MicroPython is the app `micropython`, built by `micropython.cmake`, with no built-in copy. It
-takes the CDC-ACM port from the shell for the boot, so the port is its REPL, and the host's
+takes the CDC-ACM port from the shell for the boot, so the port is its REPL, and the loader's
 commands go through `esdr.shell()`:
 
 ```console
@@ -29,22 +29,22 @@ uart:~$ multiapp run micropython
 ### MicroPython on the S31
 
 - On the ESP32-S31-Function-CoreBoard-1 the same sources build as a RISC-V extension (no display, no USB disks of its
-  own, no Xtensa assembly), with the host's drive and the radio module `sdr`. Its thread has a 32 KB stack in PSRAM (its flash accesses run on a worker), the Python heap is about 14 MB of PSRAM the boot leaves free.
-  The host owns the FAT volume, so MicroPython mounts no `/FLASH:` there; `esdr.shell()` runs the host's shell commands.
+  own, no Xtensa assembly), with the loader's drive and the radio module `sdr`. Its thread has a 32 KB stack in PSRAM (its flash accesses run on a worker), the Python heap is about 14 MB of PSRAM the boot leaves free.
+  The loader owns the FAT volume, so MicroPython mounts no `/FLASH:` there; `esdr.shell()` runs the loader's shell commands.
 - `multiapp run micropython` gives the REPL to the CDC-ACM port. With an SSH key added (`ssh key add`), a plain
   `ssh <host>` is the REPL (Ctrl-C and Ctrl-D work), `ssh <host> shell` is the Zephyr shell, and when the session ends the REPL is
   on the port again.
 - `import esdr` is built (bursts through the radio module; no ring stream, no Pcap engine, no PIE FFT). The REPL, `esdr.shell()` and
-  the calibration requests run on a board (HIL suite); the radio bursts of `esdr` have not run on this host.
+  the calibration requests run on a board (HIL suite); the radio bursts of `esdr` have not run on this loader.
 
 ### Boards
 
 - It reads the same board fragment as the standalone app (`apps/micropython/boards`).
 - On the XIAO it has the display, LVGL, the knob and the SD card, all of them in its file: the
   launcher comes up on the panel as in the standalone app.
-- `/SD:` is the card, and the PC sees two drives, the volume and the card, of which a boot
+- `/SD:` is the card, and the host sees two drives, the volume and the card, of which a boot
   without an app offers only the volume. MicroPython registers the proxies of both
-  (`usb_disks.c`) and the host's own proxy for the volume stays out of that boot.
+  (`usb_disks.c`) and the loader's own proxy for the volume stays out of that boot.
 - A restart comes up without an app, with the panel dark: `multiapp run micropython` starts it,
   or `CONFIG_MULTIAPP_AUTOSTART` at every boot, which the XIAO and the Communicator set.
 - On the Communicator it has the display and the keyboard, and no SD card.
@@ -77,7 +77,7 @@ uart:~$ net ping <address>
 
 `coex` is `wifitest`'s commands plus the SDR in the windows of Wi-Fi's sleep
 ([Coexistence](../../radio/coexistence.md)). It needs `wifi` and `sdr`, which together
-want about 43 KB of internal RAM: `sdr` loads into dump bank 2 (`BANK2`), so the ring runs on
+want about 43 KB of internal RAM: `sdr` loads into bank 2 (`BANK2`), so the ring runs on
 banks 0 and 1 and there are no burst captures ([multiapp internals](../multiapp-internals.md)). `wifi` has no
 built-in copy, so `wifi.llext` must be on the volume.
 

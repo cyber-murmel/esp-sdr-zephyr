@@ -23,13 +23,13 @@ baseband samples this part delivers.
 
 ## Pages in this part
 
-The pages run from the engine's paths (bursts, rings, playback and replay) to the CPU-paced paths
+The pages run from the engine's paths (bursts, rings and loop transmit) to the CPU-paced paths
 and then to the links that carry samples to a host.
 
 - [Burst capture](bursts.md): one-shot captures, their lengths, rates and modes, and the C6's
   triggered snapshots.
-- [Gapless receive](rings.md): the rings that stream without a gap on each chip.
-- [Transmit](transmit.md): playback, gapless streaming, replay, the carrier and the turnaround.
+- [Gapless receive](rings.md): the rings that stream gapless on each chip.
+- [Transmit](transmit.md): loop transmit, gapless streaming, the carrier and the turnaround.
 - [Paced streams](paced.md): receive and transmit paced by the CPU through two registers.
 - [Sample rates per board](rates.md): the rates of every board side by side, and every path's figures per chip.
 - [Host transports](transports.md): the links to a host and what each carries.

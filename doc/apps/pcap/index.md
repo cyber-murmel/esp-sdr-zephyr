@@ -1,7 +1,7 @@
 # pcap reference
 
 <!-- nav-start -->
-Previous: [pcap](../../../apps/pcap/README.rst) · Up: [Applications](../index.md) · Next: [Wireshark](wireshark.md)
+Previous: [pcap](../../../apps/pcap/README.rst) · Up: [Apps](../index.md) · Next: [Wireshark](wireshark.md)
 <!-- nav-end -->
 
 The reference sections of the [pcap](../../../apps/pcap/README.rst) README, one page per topic.
@@ -15,5 +15,5 @@ wideband
 ```
 
 <!-- nav-start -->
-Previous: [pcap](../../../apps/pcap/README.rst) · Up: [Applications](../index.md) · Next: [Wireshark](wireshark.md)
+Previous: [pcap](../../../apps/pcap/README.rst) · Up: [Apps](../index.md) · Next: [Wireshark](wireshark.md)
 <!-- nav-end -->

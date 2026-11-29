@@ -63,8 +63,7 @@ jobs:
           python3 doc/radio/filters.py --check
           python3 doc/nav.py --check
 
-      # Size limits and vocabulary (doc/glossary.md) of the sources; the terms only report
-      # unless DOC_TERMS_STRICT=1.
+      # Size limits and vocabulary (doc/glossary.md) of the sources; both fail the job.
       - name: Documentation limits and terms
         run: pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py
 

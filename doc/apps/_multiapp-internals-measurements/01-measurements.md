@@ -2,15 +2,15 @@
 
 ### Radio in modules
 
-On an ESP32-S3 devkit (N16R8) behind a USB hub, which limits bulk transfers to about 890 kB/s, on
+On an ESP32-S3 board (N16R8) behind a USB hub, which limits bulk transfers to about 890 kB/s, on
 the production image. The right column is the same app built standalone with the Wi-Fi driver, on
-the same bench. The XIAO has built this host, not run it (its runs:
+the same bench. The XIAO has built this loader, not run it (its runs:
 [XIAO with display](#xiao-with-display),
-[Radio in the host, older design](#radio-in-the-host-older-design)).
+[Radio in the loader, older design](#radio-in-the-loader-older-design)).
 
 | Test | Modules | Standalone with driver |
 | --- | --- | --- |
-| `stream` over NCM (bytes on the PC's interface) | 780, 796, 788 kB/s | 788 kB/s |
+| `stream` over NCM (bytes on the host's interface) | 780, 796, 788 kB/s | 788 kB/s |
 | `wpan` C6 to S3, 800 frames on channels 11, 15, 20, 25 | 799, 798, 799 | 799 |
 | `wpan` S3 to C6, 800 frames | 794, 799, 800 | 799 |
 | `wpan` S3 sends, ACK requested, 200 frames | 197, 196, 197 | 196 |
@@ -37,7 +37,7 @@ the same bench. The XIAO has built this host, not run it (its runs:
 
 - `capture`'s survey: 0 failed.
 - `rfprobe`: tune, gain, tone and receive work.
-- `probe temp` returns -ENOTSUP, because the host has no temperature sensor driver.
+- `probe temp` returns -ENOTSUP, because the loader has no temperature sensor driver.
 
 #### wifitest
 
@@ -45,7 +45,7 @@ The Wi-Fi module on its own PHY, on a WPA2 access point on channel 6 at -44 dBm:
 
 - It joins and gets IPv4 by DHCP and IPv6 by router advertisement.
 - The board's pings to the gateway: 100 of 100, the replies sampled taking 4 to 11 ms.
-- A PC's pings to the board: 160 of 160, at 56 and 1000 bytes, up to about 240 ms round trip (not
+- A host's pings to the board: 160 of 160, at 56 and 1000 bytes, up to about 240 ms round trip (not
   looked into; Wi-Fi power save is a likely cause).
 - Leaving and rejoining works, and so does a reboot with the link up (reset reason 12).
 - 10 scans in a row found 13 to 16 access points.
@@ -69,32 +69,32 @@ After an abrupt reset the access point still has the board associated:
 - From the kernel's start to the app's `main()`, with its modules loaded and the PHY calibrated:
   177 ms (`capture`) to 238 ms (`link`), 386 ms for `wifitest`.
 - `link bench`'s float loop and power sum are 1.4 and 1.9 times slower than standalone. This is the
-  shell on CPU 0 ([Radio in the host, older design](#radio-in-the-host-older-design)).
+  shell on CPU 0 ([Radio in the loader, older design](#radio-in-the-loader-older-design)).
 
 ### MicroPython on the S31
 
 Built from `micropython.cmake` as on the S3 (`CONFIG_SOC_SERIES_ESP32S31` picks the parts); the console mux and the SSH REPL are in
 [Phase 4](../../dev/network-services-repl.md#phase-4-the-micropython-repl-over-ssh). The summary:
 
-- `micropython.llext`, a RISC-V relocatable object of 1.0 MB, file only, in the extension heap in PSRAM; the host exports what it imports
+- `micropython.llext`, a RISC-V relocatable object of 1.0 MB, file only, in the extension heap in PSRAM; the loader exports what it imports
   (0.9 KB of internal RAM), and `micropython_placement` (`scripts/tcm_groups.py --mp-ext`) checks after the link that it holds no thread
   stack in PSRAM but the two that never touch the flash (the REPL thread's and the radio worker's), and that the libc arena holds the flash
   worker's stack.
 - A console app on a USB profile of its own (0x4): `multiapp run micropython` is a reboot from every app, osmosdr_hs included (its
-  `BANK2` flag, TCM group 3, would force one as well: MicroPython's boot keeps the group as the dump engine's capture bank).
+  `BANK2` flag, TCM group 3, would force one as well: MicroPython's boot keeps the group as the dump engine's bank).
 - The thread (`ext/mp/mp_repl_s31.c`) has priority 13 and its stack in PSRAM (32 KB, the extension's bss; its flash accesses run on a worker with an internal stack, `src/flashguard.c` refuses a flash operation from a PSRAM stack: [Phase 4](../../dev/network-services-repl.md#phase-4-the-micropython-repl-over-ssh)). The port's stack check starts at that stack (`multiapp_mp_cstack_init()`).
 - The port's `uart_core.c` has a hook (`CONFIG_MICROPY_STDIO_HOOK`, `ports/zephyr/stdio_hook.h`, in the fork); `mp_repl_s31.c` registers
   the REPL with `multiapp_console_register()` and sets the hook while an SSH session is the REPL's.
-- The host shell's log backend on UART0 is switched off when MicroPython takes a console that is on that UART (the UART variant).
-- The host owns the FAT volume, so MicroPython mounts no `/FLASH:` there; `esdr.shell()` runs the host's commands on the flash worker.
+- The loader shell's log backend on UART0 is switched off when MicroPython takes a console that is on that UART (the UART variant).
+- The loader owns the FAT volume, so MicroPython mounts no `/FLASH:` there; `esdr.shell()` runs the loader's commands on the flash worker.
   The REPL, `esdr.shell()`, the stack sizes (32 KB Python stack, 2144 B worker) and the flash guard are measured on the CoreBoard and
   covered by the HIL suite (`pytest/test_multiapp_s31.py`).
 
-### MicroPython on the devkit
+### MicroPython on the board
 
-On the same devkit, with `manifest_headless.py`, against a standalone `apps/micropython` built
+On the same board, with `manifest_headless.py`, against a standalone `apps/micropython` built
 headless for this board. The XIAO is in [XIAO with display](#xiao-with-display). The
-Communicator builds this host and has not run it; its runs are in
+Communicator builds this loader and has not run it; its runs are in
 [Communicator with display](#communicator-with-display).
 
 #### Start and resets
@@ -109,7 +109,7 @@ Communicator builds this host and has not run it; its runs are in
 - Leaving: three times to `wpan` and back with `esdr.shell("multiapp run wpan")`, and
   `machine.reset()`, all with reset reason 12 and no crash recorded.
 
-#### Firmware updates from the REPL
+#### Image updates from the REPL
 
 - `west dfu`, `west dfu --storage`, `west dfu --no-confirm` and `west dfu --esptool` all work from
   the REPL.
@@ -159,7 +159,7 @@ the standalone image (a negative time, left out):
   S3 hears the badge's at -50 to -52 dB, on this image and standalone alike.
 - A flowgraph on the frozen GNU Radio shim (`soapy.source`, `head`, `null_sink`): 500000 samples,
   0 gaps.
-- Resets, leaving for another app and firmware updates with the ring or the transmitter on: all
+- Resets, leaving for another app and image updates with the ring or the transmitter on: all
   clean. A soft reset leaves the next capture at 0 gaps.
 
 #### File reads with the ring on

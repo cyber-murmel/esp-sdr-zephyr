@@ -8,16 +8,16 @@ The app is [coexbench](../../../apps/coexbench/README.rst) (2026-11-23).
 
 The adapter's `esp_phy_enable()` and `esp_phy_disable()` are linker-wrapped and time-stamped.
 
-| Power save | Period | On time min / mean / max | Off window min / mean / max |
+| Power save | Period | On time min / mean / max | Off time min / mean / max |
 |---|---|---|---|
 | `MIN` modem, DTIM 1 | 102.4 ms | 4.0 / 9.4 / 76.5 ms | 25.9 / 92.9 / 98.5 ms |
 | `MAX` modem, listen interval 3 | 307.2 ms | 4.0 / 6.8 / 17.4 ms | 287 / 300 / 303 ms |
 
 - Every call comes from the `wifi` thread on CPU 0, in task context, never in an ISR.
 - No channel call (`phy_change_channel`, `chip_v7_set_chan`, `set_chanfreq`) happens on wake. The
-  arbiter has to restore the channel itself after an SDR window.
+  arbiter has to restore the channel itself after an SDR time slot.
 - The long on-time outliers (76.5 ms in `MIN`) are the rare cases where the station stays awake.
-  The arbiter must not count on every window being long.
+  The arbiter must not count on every time slot being long.
 
 ### What the RF does while the PHY is off
 
@@ -28,12 +28,12 @@ Passive captures at a random phase in `MIN` modem sleep:
 | Wi-Fi asleep (PHY off) | 207 of 300 |
 | Awake (no power save) | 0 of 300 above -3 dBFS (max -3.5) |
 
-So `esp_phy_disable()` really powers the RF down. An SDR window needs its own PHY enable, which
+So `esp_phy_disable()` really powers the RF down. An SDR time slot needs its own PHY enable, which
 the arbiter provides.
 
 ### What captures cost a Wi-Fi link (T1, T2)
 
-No power save. The PC pings the DUT at 5 Hz for 60 s (300 pings). The DUT takes 250 captures of
+No power save. The host pings the DUT at 5 Hz for 60 s (300 pings). The DUT takes 250 captures of
 4096 samples at 40 MS/s, one every 200 ms.
 
 | Case | Lost | RTT avg / max | Capture power (median, p90, max) |
@@ -44,11 +44,11 @@ No power save. The PC pings the DUT at 5 Hz for 60 s (300 pings). The DUT takes 
 
 - Passive captures are live: they see the Wi-Fi traffic.
 - At this duty, forcing did not break Wi-Fi. That does not show that it is safe at a higher duty
-  or with TX in the window.
+  or with TX in the time slot.
 - The `AGC_FORCE_REG` index field is not a live AGC readout: it read 54 in every passive capture
   and 40 in every forced one.
 
-### ESP-NOW with a wake window (T4)
+### ESP-NOW with a wake time slot (T4)
 
 The XIAO sends 500 unicast frames of 100 bytes, one every 20 ms, to the DUT.
 
@@ -57,15 +57,15 @@ The XIAO sends 500 unicast frames of 100 bytes, one every 20 ms, to the DUT.
 | Awake | 500 / 500 | 500 | all |
 | `MIN` modem, `esp_now_set_wake_window(10)`, wake interval 100 ms | 397 / 500 | 412 | 16.6 ms mean on, 89.8 ms mean off |
 
-- Wake windows work while the DUT is associated to the access point.
+- Wake time slots work while the DUT is associated to the access point.
 - Delivery is far above the roughly 15 % awake fraction. Hypothesis, not measured: the sender's
   MAC retries span the sleep gap.
-- The window's on time ranged from 10.4 to 130 ms and the off window from 74.7 to 92.2 ms.
+- The time slot's on time ranged from 10.4 to 130 ms and the off time from 74.7 to 92.2 ms.
 
 ### Consequence for the arbiter
 
 A running S3 ring masks the MAC interrupt, and the wake is periodic and in task context. So the
-arbiter does not wait for a wake to preempt. It schedules SDR windows that end a margin before the
+arbiter does not wait for a wake to preempt. It schedules SDR time slots that end a margin before the
 predicted wake (mode B above). The `_phy_enable` call is the backstop: it preempts the SDR if the
 prediction was wrong.
 
@@ -97,7 +97,7 @@ phy      libphy + librftest + HAL glue + ARBITER (esp_sdr_arb.c); exports = SDR 
       `-- espnow    espnow.o + API (include/esp_sdr/espnow.h) + shell, PSRAM only    REQUIRES wifi
 ```
 
-- The phy, wifi and espnow split must stay portable to the RISC-V `ld -r` recipe, not S3-only.
+- The phy, wifi and espnow split must stay portable to the RISC-V `ld -r` recipe, not S3-only. <!-- term-ok -->
 - Splitting `wifi_core` from the supplicant is optional but cheap to try. No blob imports a
   supplicant symbol at link time: it registers through `esp_wifi_register_wpa_cb_internal()`. An
   ESP-NOW-only boot then skips most of the 540 KB.
@@ -132,9 +132,9 @@ the private PHY (7 KB of IRAM code, data and bss) and `phy` grew by the arbiter 
 set, so a boot with `wifi` and `phy` needs about 33.4 KB. With `sdr` as well (the `coex` app) the sum
 of internal code, data and bss (everything but `sdr`'s high-region bss) is about 43.0 KB: `wifi` 22.7,
 `phy` 10.7, `sdr` 9.6, against the 35.8 KB `module_heap` has now. The gap below bank 0 does not
-allow more (the XIAO's was about 1.2 KB at 38.4 KB of heap). `coex` therefore takes SRAM dump bank 2
+allow more (the XIAO's was about 1.2 KB at 38.4 KB of heap). `coex` therefore takes SRAM bank 2
 as a second module heap (`BANK2`): `sdr` does not fit `module_heap` and loads into the bank, and the
-SDR's rings in that boot run on banks 0 and 1 only (`spare_bank_app`, unit 2048 pairs), with no
+SDR's rings in that boot run on banks 0 and 1 only (`spare_bank_app`, unit 2048 samples), with no
 bursts. See [multiapp internals](../../apps/multiapp-internals.md), "Bank 2 as a module heap".
 `osmosdr` and Wi-Fi both want the "area" (24064 of 24128 bytes taken by `osmosdr` and
 `micropython`), so the two together need the driver's heap in PSRAM or a bigger area.

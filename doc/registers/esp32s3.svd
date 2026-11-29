@@ -12,7 +12,7 @@
     <peripheral>
       <name>DUMP</name>
       <description>
-        Dump and DAC engine
+        Dump engine
         The Wi-Fi MAC's debug dump engine moves raw baseband words between the radio
         and one 64 KiB SRAM bank (see "SRAM bank ownership"). Its page, 0x60033000,
         has no name in the HAL. Layout from upstream esp-sdr; the DAC side from
@@ -97,7 +97,7 @@
             <field>
               <name>CIRCULAR</name>
               <description>
-                With DUMP_RUN and no trigger, the engine writes continuously round a
+                With DUMP_RUN and no trigger, the engine writes repeatedly round a
                 16384-pair ring (0x00024000 = this bit plus count 16384). In `adctrig()`
                 the same bit skips the final count check.
                 Evidence: *working* `lib/esp_sdr/src/esp_sdr_priv.h:290-294`,
@@ -149,7 +149,7 @@
           <name>WRITE_INDEX</name>
           <description>
             Words written by a capture; the live write index in circular mode
-            No read pointer is known for the DAC side; loop playback runs open loop on
+            No read pointer is known for the DAC side; loop transmit runs open loop on
             CCOUNT.
             Evidence: *measured* `lib/esp_sdr/src/esp_sdr_priv.h:237-245` (no DAC read pointer)
           </description>
@@ -173,7 +173,7 @@
         <register>
           <name>DAC_TRIG</name>
           <description>
-            Transmit side: run, trigger and count of a playback
+            Transmit side: run, trigger and count of a loop transmit
             8 bytes above DUMP_CTRL_REG.
 
             - Writing 0 stops the engine at once (`esp_sdr_dac_halt()`).
@@ -217,7 +217,7 @@
             <field>
               <name>DAC_TRIGGER</name>
               <description>
-                Pulsed: one pass. Held: the engine replays the first DUMP_DAC_COUNT words
+                Pulsed: one pass. Held: the engine loops the first DUMP_DAC_COUNT words
                 back to back, gapless, until the register is cleared. A retrigger leaves a
                 hole of about 1.35 us.
                 Evidence: *measured* `lib/esp_sdr/src/esp_sdr_tx.c:163-166, 253-263`,
@@ -351,8 +351,8 @@
             | Bit | Bank | Use in esp_sdr |
             |---|---|---|
             | 0 | 0x3fcb0000, 64 KiB | ring (`CONFIG_ESP_SDR_RING`) |
-            | 1 | 0x3fcc0000 | second DAC and capture bank (`CONFIG_ESP_SDR_BANK1`), ring |
-            | 2 | 0x3fcd0000 | capture bank; the one `adctrig()` and `dactrig()` use |
+            | 1 | 0x3fcc0000 | second bank, for DAC and capture (`CONFIG_ESP_SDR_BANK1`), ring |
+            | 2 | 0x3fcd0000 | bank for capture; the one `adctrig()` and `dactrig()` use |
             | 3 | 0x3fce0000 | never: it holds ROM data |
 
             The library saves the register and restores it after each use. Undocumented
@@ -362,9 +362,9 @@
               may live there; the linker snippets reserve the banks and lower
               `_heap_sentry`.
             - CPU stores reach the DAC only if made while the CPU owns the bank; otherwise
-              the DAC replays the old content.
+              the DAC loops the old content.
             - The engine follows a change of the field while it runs, in both directions:
-              the ring splits one continuous capture into gapless units, the DAC switches
+              the ring splits one long capture into gapless units, the DAC switches
               banks mid-pass.
             - Bank 3 holds ROM data (0x3fceffxx); handing it to the engine wedges the
               board, USB and shell die.
@@ -382,7 +382,7 @@
             <field>
               <name>INTERNAL_SRAM_MAC_DUMP_USAGE</name>
               <description>
-                One-hot: bit n hands bank n to the engine, for capture and playback alike;
+                One-hot: bit n hands bank n to the engine, for capture and loop transmit alike;
                 0 gives every bank back to the CPUs. The HAL defines the field without a
                 description.
                 Evidence: `modules/hal/espressif/components/soc/esp32s3/register/soc/sensitive_reg.h:101-107`
@@ -718,7 +718,7 @@
             USB PHY select; documented, descriptions empty
             Other bits: documented 18:0
             The OTG driver sets both fields and they survive a software reset; the
-            consequence is in [Applications](../apps/index.md#test-boot-and-revert).
+            consequence is in [Apps](../apps/index.md#test-boot-and-revert).
             Evidence: `modules/hal/espressif/components/soc/esp32s3/register/soc/rtc_cntl_reg.h:3071-3083`;
             mapping in `modules/hal/espressif/components/esp_hal_usb/esp32s3/include/hal/usb_wrap_ll.h:55-66`
             Evidence: *measured*, bench 2026-10-09 (survive a software reset)

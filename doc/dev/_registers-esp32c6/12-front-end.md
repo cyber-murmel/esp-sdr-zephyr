@@ -17,11 +17,11 @@ How the vendor functions drive the front end:
   calibrated DC offset, the TX clock), and starts tone 0 at frequency 0, attenuated by
   the calibrated value + backoff + 12 in quarter dB. It never calls `force_txon()`.
   Stopping runs ROM `txcal_work_mode()` (0x400047d6): tone off, TX clock off, pbus back
-  to receive and to normal mode. On the bench the carrier arrives at the channel centre
+  to receive and to normal mode. On the bench the carrier arrives at the channel center
   (*measured* bench 2026-10-11).
 - `ram_stop_tx_tone()` stops the tones and selects the data path, leaving the pbus
   forcing and the TX clock on: the C6 counterpart of the C5's `phy_stop_tx_tone(1)`.
-  The DAC engine played with the source left at 0 (see "Dump and DAC engine"); with 3
+  The dump engine played with the source left at 0 (see "Dump engine"); with 3
   it is untested.
 - `force_txon(on)` clears `0x600a70dc` bit 16 and sets FE_RX_FORCE to 2, then
   FE_TX_FORCE to 3; off goes in reverse.
@@ -70,7 +70,7 @@ DAC source select
 |---|---|---|
 | Field | (unknown) | FE_DAC_SRC |
 
-**FE_DAC_SRC** DAC source select as the vendor uses it: `ram_start_tx_tone_step()` writes 0 with a tone and 3 without, `ram_stop_tx_tone()` writes 3; the ROM tone functions leave it alone. The DAC engine plays with 0 (see "Dump and DAC engine"); with 3 it is untested. (R/W)
+**FE_DAC_SRC** DAC source select as the vendor uses it: `ram_start_tx_tone_step()` writes 0 with a tone and 3 without, `ram_stop_tx_tone()` writes 3; the ROM tone functions leave it alone. The dump engine plays with 0 (see "Dump engine"); with 3 it is untested. (R/W)
 
 Evidence:
 
@@ -181,8 +181,8 @@ Unknown; init sets bits 27 and 25 and clears bit 22
 **FE_B22** Cleared at init. (R/W)
 
 ROM `fe_reg_init()` and libphy `reg_set_new()` set bits 27 and 25 and clear bit 22
-at init, at the step where the C61's `phy_fe_reg_init()` sets bits 25 (IQ swap) and
-26 (inject) of its TX DC register 0x600a0c08. That 25 and 27 are the C6's IQ swap
+at init, at the step where the C61's `phy_fe_reg_init()` sets bits 25 (I/Q swap) and
+26 (inject) of its TX DC register 0x600a0c08. That 25 and 27 are the C6's I/Q swap
 and inject bits is a guess.
 
 Evidence:

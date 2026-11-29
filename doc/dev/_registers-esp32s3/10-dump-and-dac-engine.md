@@ -1,6 +1,6 @@
-<!-- svd:registers:Dump and DAC engine -->
+<!-- svd:registers:Dump engine -->
 
-### Dump and DAC engine
+### Dump engine
 
 The Wi-Fi MAC's debug dump engine moves raw baseband words between the radio
 and one 64 KiB SRAM bank (see "SRAM bank ownership"). Its page, 0x60033000,
@@ -31,7 +31,7 @@ Receive side: run, trigger and count of a capture
 
 **DUMP_DONE** Reads 1 once DUMP_COUNT words are written; the library gives up after 20 ms. (RO)
 
-**DUMP_CIRCULAR** With DUMP_RUN and no trigger, the engine writes continuously round a 16384-pair ring (0x00024000 = this bit plus count 16384). In `adctrig()` the same bit skips the final count check. (R/W)
+**DUMP_CIRCULAR** With DUMP_RUN and no trigger, the engine writes repeatedly round a 16384-pair ring (0x00024000 = this bit plus count 16384). In `adctrig()` the same bit skips the final count check. (R/W)
 
 **DUMP_RATE_16M** Separate 16 MS/s path: 4096 samples in 256 us. `adctrig()` sets it unless bit 0 of its fourth argument is set. (R/W)
 
@@ -69,7 +69,7 @@ Words written by a capture; the live write index in circular mode
 
 **DUMP_WRITE_INDEX** Words written, a 15-bit value: after DUMP_DONE, `adctrig()` compares it with count + 1. In circular mode bits 13:0 are the live write index, mod 16384, advancing whichever bank is selected; the ring times its bank switches on it. (RO)
 
-No read pointer is known for the DAC side; loop playback runs open loop on
+No read pointer is known for the DAC side; loop transmit runs open loop on
 CCOUNT.
 
 Evidence:
@@ -80,7 +80,7 @@ Evidence:
 
 #### Register DUMP_DAC_TRIG_REG (0x60033d64)
 
-Transmit side: run, trigger and count of a playback
+Transmit side: run, trigger and count of a loop transmit
 
 | Bits | 31 | 30:28 | 27:20 | 19 | 18 | 17 | 16 | 15 | 14 | 13:0 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -90,7 +90,7 @@ Transmit side: run, trigger and count of a playback
 
 **DUMP_B27_20** `dactrig()` writes count & 0xff here; no effect on the rate. (R/W)
 
-**DUMP_DAC_TRIGGER** Pulsed: one pass. Held: the engine replays the first DUMP_DAC_COUNT words back to back, gapless, until the register is cleared. A retrigger leaves a hole of about 1.35 us. (R/W)
+**DUMP_DAC_TRIGGER** Pulsed: one pass. Held: the engine loops the first DUMP_DAC_COUNT words back to back, gapless, until the register is cleared. A retrigger leaves a hole of about 1.35 us. (R/W)
 
 **DUMP_DAC_DONE** Done flag; `dactrig()` polls it. (RO)
 
@@ -176,15 +176,15 @@ Hands SRAM banks to the dump engine
 |---|---|---|
 | Field | (unknown) | SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE |
 
-**SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE** One-hot: bit n hands bank n to the engine, for capture and playback alike; 0 gives every bank back to the CPUs. The HAL defines the field without a description. (R/W)
+**SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE** One-hot: bit n hands bank n to the engine, for capture and loop transmit alike; 0 gives every bank back to the CPUs. The HAL defines the field without a description. (R/W)
 
 The banks by field bit:
 
 | Bit | Bank | Use in esp_sdr |
 |---|---|---|
 | 0 | 0x3fcb0000, 64 KiB | ring (`CONFIG_ESP_SDR_RING`) |
-| 1 | 0x3fcc0000 | second DAC and capture bank (`CONFIG_ESP_SDR_BANK1`), ring |
-| 2 | 0x3fcd0000 | capture bank; the one `adctrig()` and `dactrig()` use |
+| 1 | 0x3fcc0000 | second bank, for DAC and capture (`CONFIG_ESP_SDR_BANK1`), ring |
+| 2 | 0x3fcd0000 | bank for capture; the one `adctrig()` and `dactrig()` use |
 | 3 | 0x3fce0000 | never: it holds ROM data |
 
 The library saves the register and restores it after each use. Undocumented
@@ -194,9 +194,9 @@ behaviour:
   may live there; the linker snippets reserve the banks and lower
   `_heap_sentry`.
 - CPU stores reach the DAC only if made while the CPU owns the bank; otherwise
-  the DAC replays the old content.
+  the DAC loops the old content.
 - The engine follows a change of the field while it runs, in both directions:
-  the ring splits one continuous capture into gapless units, the DAC switches
+  the ring splits one long capture into gapless units, the DAC switches
   banks mid-pass.
 - Bank 3 holds ROM data (0x3fceffxx); handing it to the engine wedges the
   board, USB and shell die.

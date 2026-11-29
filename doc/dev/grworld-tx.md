@@ -5,7 +5,7 @@ Previous: [Network services: MicroPython over SSH and what was left out](network
 <!-- nav-end -->
 
 This page plans a browser transmit path for the ESP32-S31: a flowgraph in
-[GNU Radio World](https://gnuradioworld.com) sends I/Q over a WebSocket to a GRWire daemon on a PC,
+[GNU Radio World](https://gnuradioworld.com) sends I/Q over a WebSocket to a GRWire daemon on a host,
 the daemon passes it through the esdr SoapySDR module, and the module feeds the board's network
 transmit stream over Ethernet. The site is served from GitHub Pages.
 
@@ -14,7 +14,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 
 ## Answer
 
-- **Path.** Browser (GNU Radio World fork) → WebSocket `grwire.v1` → GRWire daemon (fork) on a PC →
+- **Path.** Browser (GNU Radio World fork) → WebSocket `grwire.v1` → GRWire daemon (fork) on a host →
   SoapySDR module `esdr` → UDP to [vrt_49_2](../../apps/vrt_49_2/README.rst) on the S31.
 - **Forks.** `cyber-murmel/gnuradio-world`, which holds both the browser app and the daemon
   (`grwire/`). The site is served at `cyber-murmel.github.io/gnuradio-world/`.
@@ -33,15 +33,15 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
   data channel needs DTLS, and the S31's AES engine has GCM disabled on v0.0 silicon
   (`soc_caps.h`, IDF-14633), so the encryption would run in software at about the same rate
   (estimate).
-- The daemon on the PC removes both limits: the browser sends at whatever rate its flowgraph
+- The daemon on the host removes both limits: the browser sends at whatever rate its flowgraph
   runs, the daemon interpolates to the board's rate and sends UDP over gigabit Ethernet.
 
 ## State today
 
-- **Firmware.** `apps/vrt_49_2` is on main (protocol in [Transmit stream](txs.md),
+- **Image.** `apps/vrt_49_2` is on main (protocol in [Transmit stream](txs.md),
   structs in `apps/vrt_49_2/src/tx_proto.h`): control on UDP 4992, data on UDP 4994, iq8 or
   w32 samples, 20 or 40 MS/s only, credit flow control, counters for underruns and late or lost
-  packets. Measured: 20 MS/s iq8 from a PC on air for 40 s with nothing lost or late (bring-up
+  packets. Measured: 20 MS/s iq8 from a host on air for 40 s with nothing lost or late (bring-up
   notes, not yet on a page of these docs). RF needs `tx init [MHz]` (default 2437) and
   `tx arm <minutes>` on the board's UART; the band is 2400 to 2483.5 MHz. The arming ends on a
   takeover, a new subscriber, VRTX or 5 s of silence, not at the end of a burst
@@ -51,7 +51,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
   `readStreamStatus` and loopback cases) exists uncommitted in the `s31-soapytx` worktree, with
   review fixes half done. This plan takes that work over.
 - **GRWire.** `Session::open` refuses any direction but `rx`, the `Radio` trait has only `read`,
-  and the binary frame header already reserves `kind = 2` for `tx_iq`. `seify` has a
+  and the binary frame header already reserves `kind = 2` for `tx_iq`. `seify` has a <!-- term-ok -->
   `TxStreamer` for the Soapy backend (Complex32 only); the device string is
   `driver=soapy,soapy_driver=esdr,vrt=<address>`.
 - **Browser.** Transmit exists only for WebUSB HackRF and Pluto sinks (`blocks/src/hackrf_sink.cpp`,
@@ -78,8 +78,8 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
   board nonce). `TXAK` stays the answer to TXGO and TXEN, unchanged. Retuning is a new arm with
   another frequency.
 - The first nonce: a `TXAR` with an empty HMAC is refused, and its `TXAA` carries a fresh board
-  nonce; the PC then sends the real request. Every `TXAA` carries the next nonce, so a recorded
-  request cannot be replayed.
+  nonce; the host then sends the real request. Every `TXAA` carries the next nonce, so a recorded
+  request cannot be sent again.
 - On the board: off by default. `tx netarm on|off` and `tx key set <hex>` on the UART shell, the
   key kept in settings. The HMAC covers the session cookie, the board nonce, the frequency and the
   minutes; the SHA engine computes it.
@@ -89,12 +89,12 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 - Soapy: device argument `tx_keyfile=<path>`; `activateStream` arms, `setFrequency` re-arms;
   refusal codes map to Soapy errors.
 - Tests: unit tests in `tests/unit/txs`, and cases in `tx_fake` and the loopback script: bad HMAC,
-  replay and an out-of-band frequency are refused.
+  a repeated request and an out-of-band frequency are refused.
 
 ## Step 3: transmit in GRWire
 
 - Protocol `grwire.v1` (`grwire/src/proto.rs`, `grwire/proto/wire.json`, `docs/grwire.md`):
-  `open` with `direction: "tx"`; binary frames from the client with `kind = 2`; new daemon events
+  `open` with `direction: "tx"`; binary frames from the client with `kind = 2`; new daemon events <!-- term-ok -->
   `credit` (the reverse of the client's `flow`), `tx_state` (armed, frequency) and transmit
   counters in `stats`.
 - `grwire/src/radio/`: a `TxRadio` trait with `write`; the `seify` backend converts ci8 or ci16
@@ -128,14 +128,14 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 
 ## Verification
 
-- Soapy and firmware: `make -C apps/vrt_49_2/tools test`, the loopback transmit cases,
+- Soapy and image: `make -C apps/vrt_49_2/tools test`, the loopback transmit cases,
   `tests/unit/txs` on native_sim, the pre-commit hooks.
 - GRWire: `cargo test` with new tests (transmit refused without `--allow-tx`, credit flow,
   interpolator against a reference, the fake transmit sink).
 - End to end without a board: a browser flowgraph from a local build → GRWire sink → daemon →
   esdr Soapy → `tx_fake`; sample counts match and no underruns.
 - On a board: arm from the browser, a 2.44 GHz tone received by a second board running
-  `vrt_49_2` (receive) or seen on the bench scope; the refusals checked (no key, wrong key, replay, out of
+  `vrt_49_2` (receive) or seen on the bench scope; the refusals checked (no key, wrong key, repeated request, out of
   band).
 - Pages: the site loads at `cyber-murmel.github.io/gnuradio-world/`, `crossOriginIsolated` is true
   after the first reload, and GRWire connects to a daemon on the local machine in Chrome and

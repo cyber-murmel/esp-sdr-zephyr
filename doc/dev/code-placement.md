@@ -5,7 +5,7 @@ Previous: [Chip notes](chips.md) · Up: [Reference](index.md) · Next: [Testing]
 <!-- nav-end -->
 
 Where a function runs from and where a buffer lives decides, on these chips, whether a paced loop
-keeps up. The firmware therefore says how its code and data are used, and rules per SoC, board and
+keeps up. The image therefore says how its code and data are used, and rules per chip, board and
 app say where that goes. Code moves by a change of the rules, one at a time, each measured.
 
 This page follows [Chip notes](chips.md), which lists the CPU costs that placement works around.

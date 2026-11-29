@@ -34,7 +34,7 @@ overlap figures are only meaningful where the edges are well inside the PCNT lim
 `probe dma` (`src/dmabench.c`, `CONFIG_ESP_SDR_DMA`, on in the S3 build) measures the S3's two
 DMAs as the radio's register writers and chain starters (`esp_sdr_dma.h`, design and numbers in
 [DMA chains](../../dev/dma-chains.md)). Nothing may capture, loop or ring while it runs: the
-SRAM rows use the capture bank. The register rows use RMT RAM (idle, clock on only during the row,
+SRAM rows use the bank. The register rows use RMT RAM (idle, clock on only during the row,
 saved and restored); only `regs mac` touches the radio (radio initialised once, dump engine
 idle, value restored).
 
@@ -53,7 +53,7 @@ How the measurement works is in [Crystal calibration](../../radio/crystal-calibr
 
 | Command | Effect |
 | --- | --- |
-| `probe cal lte [start MHz] [stop MHz] [gain\|-1]` | measure the crystal's error against an LTE cell (default band 1 downlink, 2110 to 2170 MHz), apply and store it with the die temperature; minutes. Where carriers fill the band nothing stands out of it: start = stop at a known carrier's centre searches only there |
+| `probe cal lte [start MHz] [stop MHz] [gain\|-1]` | measure the crystal's error against an LTE cell (default band 1 downlink, 2110 to 2170 MHz), apply and store it with the die temperature; minutes. Where carriers fill the band nothing stands out of it: start = stop at a known carrier's center searches only there |
 | `probe cal show` | correction in force, where it leaves the LO (whole kHz at the PLL), temperature, the stored record, its temperature points and what the model gives now |
 | `probe cal set <ppb>` | apply and store a constant correction (drops the points) |
 | `probe cal clear` | correction 0, nothing stored |

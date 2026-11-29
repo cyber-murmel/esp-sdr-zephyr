@@ -4,7 +4,7 @@
 Previous: [S31 PHY-less Ethernet links](s31-link.md) · Up: [Reference](index.md) · Next: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md)
 <!-- nav-end -->
 
-This page plans a bridge between an ESP32-S31 and a host PC through a Colorlight 5A-75B (Lattice
+This page plans a bridge between an ESP32-S31 and a host host through a Colorlight 5A-75B (Lattice
 ECP5, two gigabit Ethernet ports) on the chubby-hat. The goal is 80 MS/s receive, which the S31
 cannot capture itself, and a transmit path as fast as the S31 can take.
 
@@ -13,7 +13,7 @@ the upstream projects or earlier measurements on this tree, as marked.
 
 ## Decisions (2026-11-26)
 
-- Receive: **80 MS/s as 6+6 bits** (the top 6 of the 8-bit I and Q), **one gigabit port, jumbo
+- Receive: **80 MS/s as 6+6 bits** (the top 6 of the 8-bit I/Q), **one gigabit port, jumbo
   frames**. The host has one gigabit port, so 8+8 at 80 MS/s (1.28 Gbit/s) is out.
 - Transmit: investigate **compression** to get past the S31's 640 Mbit/s input limit.
 - Board revisions: support **both** the V7.0 (Broadcom B50612D PHYs) and the V8.x (Realtek
@@ -86,17 +86,17 @@ pads, which a cable will need raised.
 ## Transmit: compression
 
 Host to S31 ends in PARLIO RX: 16 lanes x 40 MHz = 640 Mbit/s, so 40 MS/s at 8+8 bits. The S31's
-DAC replay engine plays 80 MS/s, but from RAM. Options to investigate:
+dump engine plays 80 MS/s, but from RAM. Options to investigate:
 
 1. **No compression, 40 MS/s 8+8**: works with the PARLIO limit; the CoreBoard's own gigabit port
    (`apps/vrt_49_2`, UDP: 20 MS/s clean, 40 MS/s with rare underruns, 10 in 20 s, 0.04 % of the windows) already streams at that rate, so the FPGA adds little here.
 2. **Compressed over PARLIO, decompressed on the S31**: 80 MS/s 8+8 (1.28 Gbit/s) in 640 Mbit/s
    needs 2:1. The link has no slack and the DAC does not wait, so the scheme must be fixed-rate,
-   which makes it lossy: lossless delta coding is variable-rate and does not reach 2:1 on
+   which makes it lossy: lossless delta coding is variable-rate and does not reach 2:1 on <!-- term-ok -->
    noise-like wideband I/Q. Fixed 2:1 is 8 bits per complex sample including any exponent, the
    same budget as option 3; block-floating-point (a shared exponent per block, PIE SIMD to expand)
    beats plain 4+4 only when the level varies between blocks. The decompressor runs on the S31 at
-   80 MS/s into the replay buffer, a few cycles per sample on two cores. Cost to measure first.
+   80 MS/s into the loop transmit buffer, a few cycles per sample on two cores. Cost to measure first.
 3. **Fewer bits on the wire**: 80 MS/s at 4+4 fits PARLIO exactly (640 Mbit/s); expand to the
    DAC's format on the S31. 24 dB less range than 8+8.
 4. **Compression on Ethernet only** (host to FPGA): saves nothing, the PARLIO link is the limit.

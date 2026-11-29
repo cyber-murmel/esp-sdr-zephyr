@@ -44,7 +44,7 @@ floor. The [capture](../../apps/capture/README.rst) app's sample output shows th
 ### ESP32-S31
 
 - `esp_sdr_rx_dc_calibrate()` and the ring's `dc_correct` move the two baseband DC DACs, whose
-  effect on I and Q is measured each time, down to about half an 8-bit step.
+  effect on I/Q is measured each time, down to about half an 8-bit step.
 - Any gain change, retune or ring start undoes it: the ring's phase check passes through gain 0.
 
 ### Servos
@@ -55,7 +55,7 @@ The library and the apps take the DC off in several places:
   `esp_sdr_rx_paced_start()` measure the receive chain's DC with the IQ estimator
   ([Paced streams](../samples/paced.md)) (32768 inputs, 2.5 ms with the settling) and take it off
   every sample. Without it the DC stands some 45 dB over
-  the noise floor at the stream's centre (`lib/esp_sdr/Kconfig`).
+  the noise floor at the stream's center (`lib/esp_sdr/Kconfig`).
 - **S31 rings:** the DC servo of the rings is in [Gapless receive](../samples/rings.md);
   [osmosdr_hs](../../apps/osmosdr_hs/README.rst) runs it at each start at a fixed gain (not
   under automatic gain), and
@@ -69,7 +69,7 @@ The library and the apps take the DC off in several places:
 
 The LO leakage lands at 0 Hz with the DC ([The radio](index.md#direct-conversion)). The cure is to
 tune the LO off the channel ([Tuning](tuning.md#lo-placement)). Without offset tuning, as in
-[osmosdr_serial](../../apps/osmosdr_serial/README.rst), the leakage stays at the centre.
+[osmosdr_serial](../../apps/osmosdr_serial/README.rst), the leakage stays at the center.
 
 ### Transmit per chip
 
@@ -78,15 +78,15 @@ A transmitter shows its LO leakage at the LO and an I/Q image at -f for a tone a
 | Chip | Path | I/Q image | LO leakage | Third order |
 |---|---|---|---|---|
 | ESP32-S31 | TX DC value, paced; a 31.25 kHz tone at 8000 of 32767 | -25 dBc at every rate, factor and level | -43 to -54 dBc | -46 to -57 dBc |
-| ESP32-S31 | DAC engine, replay | -25 dBc, as on the paced path | -40 dBc | |
+| ESP32-S31 | dump engine, loop transmit | -25 dBc, as on the paced path | -40 dBc | |
 | ESP32-C5 | tone | [Gain](gain.md#transmitter-compression) | | [Gain](gain.md#transmitter-compression) |
 | ESP32-S3 | `apps/osmosdr` transmit | see [osmosdr](../../apps/osmosdr/README.rst) ("Measured") | see [osmosdr](../../apps/osmosdr/README.rst) ("Measured") | |
-| ESP32-C6 | DAC engine (not used by the library) | DUMP_DAC_TRIG_REG on [ESP32-C6 registers](../dev/registers-esp32c6.md#register-dump_dac_trig_reg-0x600a900c) | | |
+| ESP32-C6 | dump engine (not used by the library) | DUMP_DAC_TRIG_REG on [ESP32-C6 registers](../dev/registers-esp32c6.md#register-dump_dac_trig_reg-0x600a900c) | | |
 
-- On the S31's paced path no TX IQ correction acts, so the image is the largest spur from x2
+- On the S31's paced path no TX I/Q correction acts, so the image is the largest spur from x2
   interpolation on. The images of the interpolation itself are in
   [Paced streams](../samples/paced.md).
-- The S31's replay spectrum is the same at 80, 40 and 20 MS/s, and a tone at -1 MHz lands at
+- The S31's loop transmit spectrum is the same at 80, 40 and 20 MS/s, and a tone at -1 MHz lands at
   -1 MHz. Amplitude 100 is -19 dBFS on the XIAO at gain 10, and about 5.5 dB more at 200.
 - The S31 figures were heard on a XIAO ESP32-S3 a few cm from the VIEWE board.
 
@@ -174,7 +174,7 @@ With the PSRAM at 200 MHz:
 
 #### Blanking with the PSRAM at 250 MHz
 
-Each line 5 MHz from the centre of a 20 MS/s burst, the floor 3 MHz from the line in brackets:
+Each line 5 MHz from the center of a 20 MS/s burst, the floor 3 MHz from the line in brackets:
 
 | dBFS, gain 48 | Bursts anywhere | In the blanking |
 |---|---|---|
@@ -192,7 +192,7 @@ Each line 5 MHz from the centre of a 20 MS/s burst, the floor 3 MHz from the lin
 
 ## ADC clipping products
 
-A signal past the ADC's full scale clips I and Q apart, each limited on its own. The clipped
+A signal past the ADC's full scale clips I/Q apart, each limited on its own. The clipped
 signal then carries products of its phase: the phase times -3, 5, -7 and so on. At a quarter of
 the ADC's rate these products land on the channel itself.
 
@@ -207,7 +207,7 @@ The Ubertooth demodulator shows what that costs, in its simulator (2026-11-12, n
   squelch).
 - 8, 10 and 12 dB past it, the channel at DC loses 5, 19 and 27 % of them (right behind a weak
   packet 1, 52 and 92 %), +1 MHz none.
-- On the board the PC's Bluetooth adapter reads 18 to 22 dB below full scale at gain 40, so near
+- On the board the host's Bluetooth adapter reads 18 to 22 dB below full scale at gain 40, so near
   full scale at 60, 21 steps of about 1 dB up (the RSSI reads -65 to -68).
 
 The clip guard steps the gain down for such sources ([Gain](gain.md#clip-guard)).
@@ -231,8 +231,8 @@ board's crystal and corrects it.
 
 ## Phase noise
 
-Phase noise over one loop period makes the copies of a looped frame differ in phase.
-[QAM and OFDM](../modem/qam-ofdm.md) ("Looped frames") shows how its receivers decode such frames.
+Phase noise over one loop transmit period makes the copies of a loop-transmitted frame differ in phase.
+[QAM and OFDM](../modem/qam-ofdm.md) ("Loop-transmitted frames") shows how its receivers decode such frames.
 
 <!-- nav-start -->
 Previous: [Filters](filters.md) · Up: [The radio](index.md) · Next: [Crystal calibration](crystal-calibration.md)

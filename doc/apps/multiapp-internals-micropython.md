@@ -11,7 +11,7 @@ This is a part of [multiapp internals](multiapp-internals.md); the other pages a
 (On the ESP32-S31 the same sources build as a RISC-V extension with the REPL on an SSH session too:
 [MicroPython on the S31](multiapp-internals-measurements.md#micropython-on-the-s31).)
 
-The app is built by `micropython.cmake` and `ext/mp/`. The host stays `CONFIG_MICROPYTHON=n`, so the
+The app is built by `micropython.cmake` and `ext/mp/`. The loader stays `CONFIG_MICROPYTHON=n`, so the
 module's own build does not run.
 
 ### What it builds
@@ -33,20 +33,20 @@ module's own build does not run.
 
 ### The console
 
-- `CONSOLE`: before its constructors run, the boot's host stops the serial shell (`shell_uninit()`,
+- `CONSOLE`: before its constructors run, the boot's loader stops the serial shell (`shell_uninit()`,
   `k_thread_join()`), which also ends its log backend, so nothing prints into the REPL.
 - `multiapp_usb_up()` starts its `main()` once USB is up, as the standalone app's order is.
-- The host's console driver has no input path, so `ext/mp/mp_glue.c` provides the two functions the
+- The loader's console driver has no input path, so `ext/mp/mp_glue.c` provides the two functions the
   port's `zephyr_getchar.c` calls, on the CDC-ACM port's callback.
 - `multiapp run` always reboots into such an app, since it runs on the shell that has to go.
 
 ### esdr.shell()
 
 - On the S3, Zephyr's `shell_dummy.c` is built into the extension, its stack and buffers in PSRAM, so every
-  other boot pays nothing. (The S31's extension has none: `esdr.shell()` calls the host's `multiapp_shell_exec()`,
+  other boot pays nothing. (The S31's extension has none: `esdr.shell()` calls the loader's `multiapp_shell_exec()`,
   [MicroPython on the S31](multiapp-internals-measurements.md#micropython-on-the-s31).)
-- `west dfu` drives the host's commands through it, as standalone.
-- It must not become a log backend (`CONFIG_SHELL_DUMMY_INIT_LOG_LEVEL_NONE`), since the host's list
+- `west dfu` drives the loader's commands through it, as standalone.
+- It must not become a log backend (`CONFIG_SHELL_DUMMY_INIT_LOG_LEVEL_NONE`), since the loader's list
   of those cannot take one.
 
 ### The heap
@@ -65,10 +65,10 @@ The stack stays in internal RAM, in the area, because Python writes the flash: `
 
 ### The file system
 
-- `/FLASH:` is the host's FatFs with MicroPython's settings (8 files, 4 directories, long names up
+- `/FLASH:` is the loader's FatFs with MicroPython's settings (8 files, 4 directories, long names up
   to 64) and an fstab entry, with its own FATFS object in internal RAM.
 - The flash disk's cache moved out of bank 0, because the ring may run while Python reads a file.
-- The host's read-only mount for the app files is gone by then.
+- The loader's read-only mount for the app files is gone by then.
 
 ### The display and the board's peripherals
 
@@ -78,8 +78,8 @@ The stack stays in internal RAM, in the area, because Python writes the flash: `
 - On the Communicator: SPI, MIPI-DBI, NV3007, I2C and the TCA8418 keyboard.
 - `micropython.cmake` picks them from what the extension's Kconfig pass enabled, and a device
   without its driver fails the link.
-- The host's `.config` has none of them. The XIAO's devicetree would otherwise switch the SD stack
-  on in the host, which the second Kconfig pass caught (`CONFIG_DISK_DRIVER_SDMMC=n` there).
+- The loader's `.config` has none of them. The XIAO's devicetree would otherwise switch the SD stack
+  on in the loader, which the second Kconfig pass caught (`CONFIG_DISK_DRIVER_SDMMC=n` there).
 - The peripherals come from `apps/micropython/boards/<board>_periph.dtsi`, shared with the
   standalone app, and the extension reads the same board fragment the standalone app does.
 - A display board without a fragment fails at configure time: without it the panel's colours come
@@ -87,8 +87,8 @@ The stack stays in internal RAM, in the area, because Python writes the flash: `
 
 ### Two USB drives
 
-- The host defines two LUNs, because their list is a host section (`src/drive.c`).
-- In a boot with the host's drive the first is the volume (through the proxy `HFLASH`, above), and the
+- The loader defines two LUNs, because their list is a loader section (`src/drive.c`).
+- In a boot with the loader's drive the first is the volume (through the proxy `HFLASH`, above), and the
   second, on a board with `sd_fs`, has no medium.
 - A MicroPython boot points the first at `UFLASH` and the second at `USD`, the proxies
   `src/usb_disks.c` registers from the extension, unchanged from the standalone app.
@@ -99,45 +99,45 @@ The stack stays in internal RAM, in the area, because Python writes the flash: `
 - **No new partition table.** The volume takes the upper 4 MB the board's 4 MB table leaves unused,
   so MCUboot, the slots and DFU stay compatible with the standalone apps.
 - **No `fs_loader`.** It reads the symbol table and every relocation entry by entry (about four
-  times the file size in flash reads) and would overflow main's stack. The host reads the file
+  times the file size in flash reads) and would overflow main's stack. The loader reads the file
   whole into PSRAM and keeps the buffer loader.
-- **The module builds its own list of the driver's sources** (`wifi.cmake`), not the hal's. A host
+- **The module builds its own list of the driver's sources** (`wifi.cmake`), not the hal's. A loader
   with `CONFIG_WIFI_ESP32` and those sources taken off its targets would leave the hal's global
-  Wi-Fi definitions on everything the host compiles, and the radio's PHY-only path depends on the
+  Wi-Fi definitions on everything the loader compiles, and the radio's PHY-only path depends on the
   driver being off.
 - **A build id, not an ABI hash with a manual bump.** llext binds by name only, so a file is
-  accepted only from a host built from the same inputs.
+  accepted only from a loader built from the same inputs.
 - **Built-in copies stay on** (`CONFIG_MULTIAPP_EMBEDDED`) until the volume has proven itself on
   more boards; off, the image shrinks by 340 KB. `wifi` has none: at 540 KB it would be most of the
   image.
 
 ### Memory budget
 
-## The host
+## The loader
 
 ### Internal RAM
 
-- The host's image (`_end`) ends 5248 bytes below bank 0 (0x3fcb0000) on the devkit. With the
+- The loader's image (`_end`) ends 5248 bytes below bank 0 (0x3fcb0000) on the board. With the
   stage hot-swap it was 4360 bytes (2026-11-26), and 3672 with the FATFS object (564 bytes) out of bank 0
   and the drive's proxy (96 bytes and a disk record).
-- On the XIAO it ends 3800 bytes below: its host also carries a second LUN, exFAT and a larger
+- On the XIAO it ends 3800 bytes below: its loader also carries a second LUN, exFAT and a larger
   drive thread.
 - Before the shared `phy` (`module_heap` 31744) the gaps were 12120 and 10096 bytes (2026-10);
   the build of 2026-11-08 had 10144 on the XIAO.
 - The image holds `module_heap` (35840 bytes), the volume, the drive (2.2 KB) and what
-  MicroPython's `/FLASH:` needs from the host (5.5 KB: the flash disk's cache, a FATFS object and
+  MicroPython's `/FLASH:` needs from the loader (5.5 KB: the flash disk's cache, a FATFS object and
   the extra file slots).
-- The signed image is 880 KB, against 1096 KB with the radio in the host.
+- The signed image is 880 KB, against 1096 KB with the radio in the loader.
 - Serving Wi-Fi costs every boot about 4 KB of internal RAM and 80 KB of flash (IPv4, DHCPv4,
   `net_mgmt` and its thread, the interface).
 
 What got the image there:
 
-- no radio and no Wi-Fi driver in the host;
+- no radio and no Wi-Fi driver in the loader;
 - a kernel heap of 3072 bytes (peak 2144 in any boot, 236 in a drive boot, against 12216 with the
   driver);
 - `CONFIG_ESP32_WIFI_NET_ALLOC_SPIRAM`;
-- the export group ([Generated host glue](multiapp-internals-mechanism.md#generated-host-glue));
+- the export group ([Generated loader glue](multiapp-internals-mechanism.md#generated-loader-glue));
 - `CONFIG_NUM_MBOX_ASYNC_MSGS=0`;
 - the app's `main()` stack in PSRAM.
 
@@ -177,7 +177,7 @@ The `micropython` app, in PSRAM:
 | With display and LVGL (the XIAO) | 586195 bytes | 236 KB | 122 KB | 164 KB | 1275216 bytes | 26.4 k | 220 |
 
 `esdr`'s FFT and monitor buffers are 128 KB of the headless bss. The symbols are imported from the
-host and the modules.
+loader and the modules.
 
 ### module_heap and the high region
 
@@ -187,8 +187,8 @@ host and the modules.
   `multiapp info` (29528 against 29532 for the old `wifi`). From the 2026-11-24 build: `phy` 10.7
   KB, `sdr` 9.6 KB, `wifi` 22.7 KB, so a Wi-Fi boot (`wifi`, `phy`) needs 33.4 KB and `coex`
   (`wifi`, `phy`, `sdr`) 43.0 KB. That is 7.2 KB more than `module_heap` (35840) has, and the gap
-  below bank 0 does not leave it (at 38400 bytes the XIAO's was 1240 bytes and the devkit's 2688).
-- So an app can take dump bank 2 as a second heap (`BANK2` in `multiapp_extension()`, set for
+  below bank 0 does not leave it (at 38400 bytes the XIAO's was 1240 bytes and the board's 2688).
+- So an app can take bank 2 as a second heap (`BANK2` in `multiapp_extension()`, set for
   `coex`; [Bank 2 as a module heap](#bank-2-as-a-module-heap)).
 - The high region is full: the area (24128 bytes, of which osmosdr takes 24064) and
   `module_high_mem` (14528, of which `sdr` takes 14372).
@@ -197,8 +197,8 @@ host and the modules.
 
 ### Bank 2 as a module heap
 
-- `BANK2` (an app flag next to `AREA` and `CONSOLE`, in the app table) gives the boot dump bank 2,
-  64 KiB at 0x3fcd0000 (`__esp_sdr_bank_start`, the capture bank; the ring's banks 0 and 1 are
+- `BANK2` (an app flag next to `AREA` and `CONSOLE`, in the app table) gives the boot bank 2,
+  64 KiB at 0x3fcd0000 (`__esp_sdr_bank_start`, the bank; the ring's banks 0 and 1 are
   below it). `heaps_init()` makes it a `k_heap` only in such a boot; other boots are as before.
 - Loading a module, llext first takes its regions from `module_heap`. On `-ENOMEM` (llext frees
   what it took) the module loads again, as a whole, with the bank-2 heap in `module_heap`'s place
@@ -206,14 +206,14 @@ host and the modules.
   was). Whole modules, not regions, so a module's code and data stay together. In `coex`
   `phy` and `wifi` (33.4 KB) fill `module_heap` and `sdr` (9.6 KB) goes to bank 2, which has room
   for all three (65536 bytes).
-- The SDR then stays off the bank. `ext/sdr_up.c` calls `esp_sdr_bank2_reserve()` when the host
+- The SDR then stays off the bank. `ext/sdr_up.c` calls `esp_sdr_bank2_reserve()` when the loader
   says so (`multiapp_bank2_reserved()`), and the library:
   - runs every ring on banks 0 and 1 (`spare_bank_app`, unit 0 becomes 2048 pairs; a longer unit
     is `-EINVAL`), whatever the caller's configuration;
   - gives no burst buffer (`esp_sdr_ring_burst_buf()`), and `burst_arm()` refuses already;
   - makes `esp_sdr_bank_usage()` fail with `-EBUSY`, which every user of the bank checks first:
     `esp_sdr_rx_capture()`, `_capture_with()` and the other captures into it, transmit
-    (`esp_sdr_tx.c`, DAC), the trigger snapshot and replay (not built here). `esp_sdr_init()`
+    (`esp_sdr_tx.c`, DAC), the trigger snapshot and loop transmit (not built here). `esp_sdr_init()`
     does not need the check.
   - Not touched: the bank-1 capture (`esp_sdr_rx_capture_bank()`), which runs outside a ring.
   - The ring stage and chancap, which use bank 2 with `spare_bank_app`, are not built into
@@ -239,7 +239,7 @@ download in `multiapp crash`. In bytes:
 | the driver's event thread | 1152 of 1536 | |
 | network receive thread | 1680 of 2560 | in PSRAM |
 | USB thread | 1008 of 1280 | |
-| drive thread | 880 of 1152 | while the PC copies 2 MB |
+| drive thread | 880 of 1152 | while the host copies 2 MB |
 | drive thread, with the display | 1264 of 1728 on the XIAO (73 %) | the SD stack runs on it |
 | `logging` | 77 % | the highest of the others |
 | kernel heap | 2364 of 3072 | |
@@ -254,7 +254,7 @@ download in `multiapp crash`. In bytes:
 ## The standalone apps, 2026-10-09
 
 Each app's S3 build, read from `zephyr.elf`. The gap is from the end of the DRAM image to the first
-dump bank the app reserves.
+bank the app reserves.
 
 | App | IRAM | DRAM | Gap to first bank | High region | Flash code | Flash rodata | PSRAM |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -267,7 +267,7 @@ dump bank the app reserves.
 
 - The part every app has (kernel, drivers, Wi-Fi and PHY blobs) is 60 to 75 KB of IRAM and 60 to
   90 KB of DRAM; the apps' own DRAM is mostly buffers.
-- Imports per app from the host: capture 17, rfprobe 56, wpan 60, osmosdr 68, stream 108, link 92;
+- Imports per app from the loader: capture 17, rfprobe 56, wpan 60, osmosdr 68, stream 108, link 92;
   197 symbols in the union.
 
 <!-- nav-start -->

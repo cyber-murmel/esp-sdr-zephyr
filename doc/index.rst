@@ -5,7 +5,7 @@ esp-sdr-zephyr
 ##############
 
 A Zephyr module that turns the Wi-Fi radio of five ESP32 chips into a software defined radio (raw
-I/Q receive, and transmit on all but the classic ESP32), an IEEE 802.15.4 software radio built on
+I/Q receive, and transmit on all but the ESP32), an IEEE 802.15.4 software radio built on
 it, a Zigbee coordinator, and the apps that use them.
 
 About these docs
@@ -24,12 +24,12 @@ the library at a glance. Five parts follow, each building on the one before:
 #. `Modulation and coding <modem/index.md>`__ turns those samples into packets and back: the
    channelizer, IEEE 802.15.4, GFSK and Bluetooth LE, burst detection, QAM and OFDM, error
    correction.
-#. `Applications <apps/index.md>`__ puts the first three parts to work: the apps, their internals
+#. `Apps <apps/index.md>`__ puts the first three parts to work: the apps, their internals
    and the MCH2022 badge.
 #. `Reference <dev/index.md>`__ holds what the parts look up: chip notes, code placement, testing,
    the ZigBit reference, three roadmap pages (DMA chains, hot loops, ideas from elsewhere), design
    pages for PHY-less Ethernet links and an FPGA bridge between S31 boards, the transmit stream
-   library, the network services of the S31 multiapp host and the register pages.
+   library, the network services of the S31 loader and the register pages.
 
 A guide page opens with what it covers and where it sits, then gives the concepts, the
 implementation, the differences between chips, the measurements and the limits. The API reference

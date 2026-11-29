@@ -4,7 +4,7 @@
 
 - Bursts in the 2.4 GHz band as the badge receives them.
 - Best-effort demodulation and decoding on the P4.
-- pcapng written by the firmware.
+- pcapng written by the image.
 - A Wireshark extcap that only copies the stream and sets the badge up.
 - A Lua dissector for the burst record.
 
@@ -118,7 +118,7 @@ make a sighting, and how often noise makes one, is in [Burst detection](../../mo
 #### Requirements
 
 - It needs the 802.15.4 decoder and 40 channels: `PCAP_REQ_START` fails otherwise.
-- It tunes by the survey it runs: +-40 MHz around the centre, the whole of 802.15.4 with the
+- It tunes by the survey it runs: +-40 MHz around the center, the whole of 802.15.4 with the
   default 2440 MHz, or +-20 MHz at 40 MS/s.
 
 ### Measurements, 2026-11-04
@@ -128,7 +128,7 @@ On the badge, in the office, at 80 MS/s unless noted, the channel mode's rate 2 
 | Run | Result |
 | --- | --- |
 | No sender of ours, 30 s | 150 frames from the three networks in range (channels 11, 15, 25), where the plain survey decodes none; every stay brought frames |
-| The S3 devkit sending 40 frames a second at -20 dBm, 300 on each of channels 15, 20, 12 and 22 in turn, default times, 45 s | 565 frames, 295 of them the S3's; channels 12 and 22 reached after 6 and 5 s, channel 20 missed altogether, while the networks in range had their turns |
+| The S3 board sending 40 frames a second at -20 dBm, 300 on each of channels 15, 20, 12 and 22 in turn, default times, 45 s | 565 frames, 295 of them the S3's; channels 12 and 22 reached after 6 and 5 s, channel 20 missed altogether, while the networks in range had their turns |
 | A stay that outlasted the S3 (the limit at 8 s then) | 291 of its 300 frames decoded |
 | A sender right beside the badge, at 0 dBm | one frame in 50 made a whole sighting, three in 50 a half one |
 | 180 s of quick switches (100 ms each) | 313 stays, no radio block dropped, no burst lost, the S3 on channel 20 decoded 3958 times |
@@ -171,7 +171,7 @@ Channel mode, 2402 MHz, automatic gain:
 
 - 2346 Bluetooth LE packets, every CRC good.
 - 0 of 4568 bursts lost.
-- 1015 bursts analysed, 1229 filling the channel.
+- 1015 bursts analyzed, 1229 filling the channel.
 - Before the paced receive's fix: 313 and 334 packets from some 25 advertisers.
 
 #### 802.15.4 channel 25
@@ -185,7 +185,7 @@ Channel mode, 2475 MHz, an S3 on the desk sending 400 test frames 20 ms apart:
 #### Survey at 2440 MHz
 
 - 18 552 bursts, 220 lost (1.2 %).
-- 6785 wideband, 8852 analysed, 3635 recorded unanalysed.
+- 6785 wideband, 8852 analyzed, 3635 recorded unanalyzed.
 - 83 to 91 cycles a pair in the filterbank.
 - No Bluetooth LE packet whole.
 
@@ -203,7 +203,7 @@ Channel mode, 2475 MHz, an S3 on the desk sending 400 test frames 20 ms apart:
 Zephyr SMP; an S3 sending 802.15.4 frames on channel 25, 30 s per run, two runs of each image
 alternated, the same sources and runtime statistics in each:
 
-| survey | image | bursts | lost | BLE, CRC good | analysed | radio blocks dropped |
+| survey | image | bursts | lost | BLE, CRC good | analyzed | radio blocks dropped |
 |---|---|---|---|---|---|---|
 | 40 MS/s | one core | 32 560, 34 947 | 6325, 8008 | 314, 295 | 1303, 890 | 0 |
 | 40 MS/s | decoders on CPU 1 | 46 891, 46 846 | 1085, 68 | 215, 205 | 17 216, 16 766 | 1880, 1796 |

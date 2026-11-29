@@ -8,7 +8,7 @@ The apps' shells follow one pattern:
 - verbs for actions.
 
 The S3 apps' shell is on a USB CDC-ACM port
-([SoC and board configuration](#soc-and-board-configuration)), and `usj` from `apps/common` hands
+([Chip and board configuration](#chip-and-board-configuration)), and `usj` from `apps/common` hands
 the USB port to the USB-Serial-JTAG ([Recovery with esptool](#recovery-with-esptool)).
 [wpan](../../../apps/wpan/README.rst) shows the pattern in full.
 
@@ -17,12 +17,12 @@ the USB port to the USB-Serial-JTAG ([Recovery with esptool](#recovery-with-espt
 ### JTAG on an image that owns OTG
 
 - On a running app, `usj` takes the USB device off the bus and selects the USB-Serial-JTAG.
-- The PC sees the app go and the USB-Serial-JTAG come, and OpenOCD and esptool work until the
+- The host sees the app go and the USB-Serial-JTAG come, and OpenOCD and esptool work until the
   next boot of the app.
 - On a hung one, a shutdown handler (or a `PRE_KERNEL_1` hook in a diagnostic build) that clears
   the two PHY select bits ([Test boot and revert](#test-boot-and-revert)) hands the PHY over at
   the next restart.
-- The PC sees no disconnect then; a `USBDEVFS_RESET` ioctl on the port's `/dev/bus/usb` node
+- The host sees no disconnect then; a `USBDEVFS_RESET` ioctl on the port's `/dev/bus/usb` node
   makes it enumerate.
 
 ### Resets without a crash record

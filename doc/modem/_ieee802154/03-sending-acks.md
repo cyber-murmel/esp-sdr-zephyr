@@ -45,10 +45,10 @@ driver's verdict counters, `wpan set unit` and `wpan bench ack` (see
 
 #### Verdict latency
 
-From the frame's last sample to the PHY's frame callback, read from the ring's live pair index,
+From the frame's last sample to the PHY's frame callback, read from the ring's live sample index,
 200 frames of 16 bytes:
 
-| Unit (pairs) | min | avg | max (us) |
+| Unit (samples) | min | avg | max (us) |
 | --- | --- | --- | --- |
 | 12288 | 751 | 917 | 1067 |
 | 4096 | 272 | 522 | 865 |
@@ -60,9 +60,9 @@ With 100-byte frames on channels 11 to 25 at 1024: average about 118 us, maxima 
 
 #### Unit size
 
-The ring keeps up at 1024-pair units after a faster subsampling path
-([Unit size and cost](../../samples/rings-s3.md#unit-size-and-cost)). The driver now runs 1024-pair
-units always: with the faster path, 12288-pair units arrive as one burst larger than the PHY's
+The ring keeps up at 1024-sample units after a faster downsampling path
+([Unit size and cost](../../samples/rings-s3.md#unit-size-and-cost)). The driver now runs 1024-sample
+units always: with the faster path, 12288-sample units arrive as one burst larger than the PHY's
 "fell behind" margin, and 73 of 200 frames were lost that way.
 
 #### ACK waveform

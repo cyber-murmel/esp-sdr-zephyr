@@ -8,7 +8,7 @@ osmosdr_serial
 
 .. nav-start
 
-Previous: `Protocol <../../doc/apps/osmosdr/protocol.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_serial reference <../../doc/apps/osmosdr_serial/index.md>`__
+Previous: `Protocol <../../doc/apps/osmosdr/protocol.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr_serial reference <../../doc/apps/osmosdr_serial/index.md>`__
 
 .. nav-end
 
@@ -33,7 +33,7 @@ badge's C6, and UART0 through the RP2040 on the MCH2022 badge.
      - What the host gets
    * - Receive
      - C6, C5
-     - continuous I/Q at 250, 125, 62.5, 31.25 or 15.625 kS/s, 8 or 16 bit, from the modem's
+     - gapless I/Q at 250, 125, 62.5, 31.25 or 15.625 kS/s, 8 or 16 bit, from the modem's
        IQ estimator sums (`Paced streams <../../doc/samples/paced.md>`__); over SDIO also 2, 1
        and 0.5 MS/s
    * - Transmit
@@ -46,7 +46,7 @@ badge's C6, and UART0 through the RP2040 on the MCH2022 badge.
      - 80 MS/s snapshots around bursts (`Triggered snapshots <../../doc/apps/osmosdr_serial/receive-modes.md>`__)
    * - Gapless receive
      - C6 on SDIO
-     - the whole 80 MHz without a gap, pruned to what the link carries (`Gapless 80 MS/s <../../doc/apps/osmosdr_serial/receive-modes.md>`__)
+     - the whole 80 MHz gapless, pruned to what the link carries (`Gapless 80 MS/s <../../doc/apps/osmosdr_serial/receive-modes.md>`__)
    * - Bursts at the native rates
      - all
      - ``ESDR_REQ_CAPTURE_BURST``
@@ -99,7 +99,7 @@ Building and flashing
 The WHY2025 badge's C6 reaches its USB port only while the P4 hands it over: ``west dfu --c6``
 with `micropython <../micropython/README.rst>`__ on the P4, or as
 `osmosdr_bridge <../osmosdr_bridge/README.rst>`__ describes.
-`Applications <../../doc/apps/index.md>`__ has the steps all apps share.
+`Apps <../../doc/apps/index.md>`__ has the steps all apps share.
 
 Links
 =====
@@ -189,7 +189,7 @@ This section is on the page `Receive modes <../../doc/apps/osmosdr_serial/receiv
 MCH2022 badge
 =============
 
-The badge's classic ESP32 (``mch2022/esp32/procpu``) has no paced receiver:
+The badge's ESP32 (``mch2022/esp32/procpu``) has no paced receiver:
 
 - It streams 16 MS/s bursts decimated by the library (``esp_sdr_rx_capture_decimated()``) at
   2 MS/s to 125 kS/s, each about 1 ms contiguous.
@@ -199,7 +199,7 @@ The badge's classic ESP32 (``mch2022/esp32/procpu``) has no paced receiver:
 - No transmit. No console.
 
 The link is UART0, which the badge's RP2040 bridges to USB without flow control wires, in one of
-two ways. The firmware understands both and follows the host: hello goes to frames, the zeros a
+two ways. The image understands both and follows the host: hello goes to frames, the zeros a
 plain host opens with go back.
 
 Framed link
@@ -228,8 +228,8 @@ loaded, as this image's is, else up to 5 Mbaud on the UART.
 Plain transport
 ---------------
 
-With any firmware on the RP2040: the plain transport on its first USB serial port at 2 Mbaud
-(the stock firmware did not answer at 3 and 4): ``driver=esdr,port=<port>,baud=2000000``,
+With any image on the RP2040: the plain transport on its first USB serial port at 2 Mbaud
+(the stock image did not answer at 3 and 4): ``driver=esdr,port=<port>,baud=2000000``,
 ``--baud 2000000 <port>``.
 
 Rates and reset
@@ -239,9 +239,9 @@ At 2 MS/s the framed link through the FPGA averages 449.6 kS/s;
 `MCH2022 badge <../../doc/apps/mch2022.md>`__ has the rates of every link and baud rate and
 describes the framed link.
 
-The stock RP2040 firmware resets the ESP32 into its download mode for esptool and keeps IO0 low
-until a reset into the application, which the RTS/DTR sequences do not always give. Its WebUSB
-request 0x23 does (``wValue`` 0: application), e.g. with pyusb
+The stock RP2040 image resets the ESP32 into its download mode for esptool and keeps IO0 low
+until a reset into the app, which the RTS/DTR sequences do not always give. Its WebUSB
+request 0x23 does (``wValue`` 0: app), e.g. with pyusb
 ``usb.core.find(idVendor=0x16D0, idProduct=0x0F9A).ctrl_transfer(0x21, 0x23, 0, 4, None)``.
 
 Output format
@@ -267,7 +267,7 @@ Limitations
   measured rates of each chip.
 - Transmit on the C5 at 250 kS/s: the sources disagree whether it keeps up;
   `Host transports <../../doc/samples/transports.md>`__ has both.
-- No offset tuning on the paced receiver: the LO leakage stays at the centre.
+- No offset tuning on the paced receiver: the LO leakage stays at the center.
 
 See also
 ********
@@ -284,6 +284,6 @@ See also
 
 .. nav-start
 
-Previous: `Protocol <../../doc/apps/osmosdr/protocol.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_serial reference <../../doc/apps/osmosdr_serial/index.md>`__
+Previous: `Protocol <../../doc/apps/osmosdr/protocol.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr_serial reference <../../doc/apps/osmosdr_serial/index.md>`__
 
 .. nav-end

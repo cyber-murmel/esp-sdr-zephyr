@@ -35,7 +35,7 @@ Built and run on the CoreBoard (cb1, cb2). Shared fragments in `apps/common/net/
   during flash operations and such a thread stalls (the board hung after the banner: main scans the
   FAT volume). In PSRAM: the network threads, the log thread, esp_timer. See
   [Code placement](../code-placement.md).
-- Internal RAM is therefore short: the host's stacks and plain buffers go to the LP RAM, below.
+- Internal RAM is therefore short: the loader's stacks and plain buffers go to the LP RAM, below.
 
 ### Fit with the LP RAM (TX and RX buffers internal)
 
@@ -71,7 +71,7 @@ ended 512 B below the ring. Phase 2 moved osmosdr_hs out of it: the module heap 
 - The first product image dropped samples (20 MS/s: ring stopped, 1466 device overflows). Suspected
   cause, fixed by construction: the app's stack, the USB device thread and the UDC thread were in the
   slow LP RAM. They are internal again, and only cold things stay in LP RAM.
-- The drive is not cold while a stream runs (hotswap's MSC-while-running): the PC polls it and reads it, and its
+- The drive is not cold while a stream runs (hotswap's MSC-while-running): the host polls it and reads it, and its
   thread, the flash disk's cache and the FATFS object were in LP RAM in the first rebased image. osmosdr_hs at
   20 MS/s on cb1, 60 s each: those three in LP RAM 567 gaps (only the thread's stack moved out: 567), all three
   internal 0 gaps; 300 s with the network up 0 gaps, 0 overflows, 40,155.7 kB/s, ring 0 errors (the pre-rebase
@@ -80,7 +80,7 @@ ended 512 B below the ring. Phase 2 moved osmosdr_hs out of it: the module heap 
   is there. They cost 5.7 KB of internal RAM (the 4 KB cache, the FATFS object, the thread's 1152 byte stack).
 - Board gate (cb1): osmosdr_hs at 20 MS/s for 300 s with the network up, 0 gaps; a warm reboot in
   the middle of a stream boots MCUboot fine. Also on the board: DHCPv4 binds, SLAAC, mDNS resolves
-  `esdr<mac>.local`, pings 56 to 1400 B over IPv4 and IPv6 without loss. A UART capture on the PC
+  `esdr<mac>.local`, pings 56 to 1400 B over IPv4 and IPv6 without loss. A UART capture on the host
   during a stream shows about 21 gaps/s: a measurement artefact of the capture, not of the image.
 - Priorities: the stream runs on the app thread (0) and the USB device and UDC threads (8). The
   network threads and the TCP worker are at 10, the MAC's refill thread at 9; the system work queue is

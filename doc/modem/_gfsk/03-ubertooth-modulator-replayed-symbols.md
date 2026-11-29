@@ -1,4 +1,4 @@
-## Ubertooth modulator: replayed symbols
+## Ubertooth modulator: reused symbols
 
 The transmit modes (`apps/ubertooth/src/gfsk_mod.c`) compute every DAC sample at 40 MS/s (40
 samples a symbol): an accumulator plus a phase step row, a sine table lookup, a store, 6.7
@@ -27,11 +27,11 @@ then copies a row per symbol and the next start phase follows from the bit. Othe
 |---|---|---|
 | Computed (static count) | 6.7 | 267 MHz |
 | Computed, measured (XIAO S3, best of 32 blocks) | 7.9 | 316 MHz |
-| Replay, scalar copy | 3.1 | 124 MHz |
-| Replay, 128-bit copy (interrupts off) | 1.5 | 60 MHz |
+| Loop transmit, scalar copy | 3.1 | 124 MHz |
+| Loop transmit, 128-bit copy (interrupts off) | 1.5 | 60 MHz |
 
 Over the air (2026-11-24): the XIAO's BTLE_SLAVE advertising (an ADV_IND every 100 ms on
-2402 MHz) is seen by a PC's Bluetooth adapter (`bluetoothctl scan on`) with the replay path and
-with the computed path (`CONFIG_APP_UBERTOOTH_GFSK_REPLAY=n`). One 20 s replay scan missed it and
+2402 MHz) is seen by a host's Bluetooth adapter (`bluetoothctl scan on`) with the loop transmit path and
+with the computed path (`CONFIG_APP_UBERTOOTH_GFSK_REPLAY=n`). One 20 s loop transmit scan missed it and
 a 30 s one found it, so treat that as reception, not as a delivery rate.
 

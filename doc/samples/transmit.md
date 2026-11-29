@@ -4,8 +4,8 @@
 Previous: [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md) · Up: [Samples in and out](index.md) · Next: [Paced streams](paced.md)
 <!-- nav-end -->
 
-This page covers the engine paths into the radio: playback and gapless streaming on the ESP32-S3,
-replay through the DAC engine on the C5 and S31, and the carrier. It ends with the turnaround
+This page covers the engine paths into the radio: loop transmit and gapless streaming on the ESP32-S3,
+loop transmit through the dump engine on the C5 and S31, and the carrier. It ends with the turnaround
 between receive and transmit. CPU-paced transmit follows in [Paced streams](paced.md); the word
 format is in [Samples in and out](index.md#sample-word-formats).
 
@@ -17,7 +17,7 @@ Before samples reach the antenna, the transmit chain must be on.
   are in [Transceiver](../radio/transceiver.md), [ESP32-S3 registers](../dev/registers-esp32s3.md)
   and [ESP32-C6 registers](../dev/registers-esp32c6.md).
 - **Switch cost.** What these calls cost is under [Front-end switch cost](#front-end-switch-cost).
-- **ESP32-C5.** Both transmit paths, paced and replay, work after the vendor CW turned the chain on
+- **ESP32-C5.** Both transmit paths, paced and loop transmit, work after the vendor CW turned the chain on
   and its tone stopped.
 - **ESP32-S31.** See below.
 
@@ -42,36 +42,36 @@ On the ESP32-S31, `esp_sdr_tx_tone_start()` runs the vendor's carrier test (libr
 - `phy_txcal_work_mode()` ends it, and the next capture receives as before (the floor within
   1.5 dB).
 - librftest's `fedump_wr_txmem()`, `fedump_rd_txmem()` and `fedump_rd_rxmem()` are empty here (a
-  lone `ret`): replay drives the engine itself
-  ([Replay through the DAC engine](#replay-through-the-dac-engine)).
+  lone `ret`): loop transmit drives the engine itself
+  ([Loop transmit on the C5 and S31](#loop-transmit-on-the-c5-and-s31)).
 - The attenuation and the levels it gives are in [Gain](../radio/gain.md#level-per-chip), the
   carriers' frequency error in [Impairments](../radio/impairments.md#clock-offset-between-boards).
 
-## Playback
+## One-shot play and loop transmit on the ESP32-S3
 
 The ESP32-S3 plays words out of its banks ([SRAM bank ownership](index.md#sram-bank-ownership)).
 
 ### One-shot and loop
 
-- One-shot calls (`esp_sdr_tx_play()`, `esp_sdr_tx_sweep()`) play prepared words from the dump bank.
+- One-shot calls (`esp_sdr_tx_play()`, `esp_sdr_tx_sweep()`) play prepared words from the bank.
 - `esp_sdr_tx_sweep()` synthesizes each segment of up to 16380 samples while the DAC is idle, so
-  it pauses between segments; the chirp's phase follows absolute time and stays continuous across
+  it pauses between segments; the chirp's phase follows absolute time and stays unbroken across
   them. Within a segment the amplitude is flat to 1e-5 and the phase within 4.3e-4 rad of the
   exact chirp for any sweep the call accepts (unit test `tests/unit/tx_sweep`, host float32).
-- Loop playback (`esp_sdr_tx_loop_*()`) holds the trigger bit and wraps only while it is held;
+- Loop transmit (`esp_sdr_tx_loop_*()`) holds the trigger bit and wraps only while it is held;
   pulsing the bit plays one pass.
 - Retriggered bursts (`esp_sdr_tx_play_for()`) leave a hole of about 1.35 us each.
 
 ### Rates
 
-- Playback runs at 80 or 40 MS/s.
+- Loop transmit runs at 80 or 40 MS/s.
 - How much modulation error ratio (MER) the DAC loses at 40 MS/s is in
   [QAM and OFDM](../modem/qam-ofdm.md).
 - The 18 power steps are in [Gain](../radio/gain.md#tx-gain-ladder).
 
 ## Gapless streaming
 
-`CONFIG_ESP_SDR_TX` (which needs `librftest.a` and PSRAM) streams samples to the DAC without a gap,
+`CONFIG_ESP_SDR_TX` (which needs `librftest.a` and PSRAM) streams samples to the DAC gapless,
 at 40 MS/s / n. [stream](../../apps/stream/README.rst) and [osmosdr](../../apps/osmosdr/README.rst)
 feed it from a host; their READMEs have the measured rates.
 
@@ -79,7 +79,7 @@ feed it from a host; their READMEs have the measured rates.
 
 - The network thread writes samples into a ring in PSRAM (`esp_sdr_tx_dac.c`) of 256k samples.
 - The leader's filler stages each block's input in internal RAM and interpolates it into the idle
-  one of two 64 KiB dump banks.
+  one of two 64 KiB banks.
 - It flips the bank select at the block's sample time, on a precomputed cycle of the leader's CPU.
 - The DAC loops over the selected bank (`DAC_TRIG` bit 19 held; `LOOP_LEAD`, `LOOP_STEP`,
   `LOOP_TAIL`), so the output is gapless and locked to real time.
@@ -100,16 +100,16 @@ feed it from a host; their READMEs have the measured rates.
 `esp_sdr_tx_dac_play_gen()` is a generator mode of the DAC stream. The 802.15.4 driver transmits
 its frames with it ([IEEE 802.15.4](../modem/ieee802154.md)).
 
-## Replay through the DAC engine
+## Loop transmit on the C5 and S31
 
-`esp_sdr_replay_*()` (`esp_sdr_replay.h`, `CONFIG_ESP_SDR_REPLAY`) has the DAC engine play words
-out of memory once, a number of times or endlessly, while the CPU runs on. The C6 has no replay in
+`esp_sdr_replay_*()` (`esp_sdr_replay.h`, `CONFIG_ESP_SDR_REPLAY`) has the dump engine play words
+out of memory once, a number of times or endlessly, while the CPU runs on. The C6 has no loop transmit in
 the library. The engine owns its memory while it plays
 ([SRAM bank ownership](index.md#sram-bank-ownership)).
 
 ### ESP32-C5
 
-- The DAC engine (`0x600a900c`) plays up to 16383 words (I 9:0, Q 19:10) out of the dump bank, at
+- The dump engine (`0x600a900c`) plays up to 16383 words (I 9:0, Q 19:10) out of the bank, at
   80 MS/s, or at 40 MS/s with bit 17 (upstream's layout; the C6 uses bit 15 instead).
 - Bits 14 to 16 are no rate field on the C5: with them the pass time is not proportional to the
   count, and some codes never set DONE.
@@ -166,11 +166,11 @@ The rate is the capture's field, `0x20109008` bits 24:21:
 
 - It plays the group that `HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG` hands the engine, from its first word:
   `0x00ff0000` is the group at `0x2F040000`. Written during play, `0x0000ff00` moves it to the group at
-  `0x2F020000`, from the same index (heard on air, [S31 findings](../dev/txs-board-findings.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
+  `0x2F020000`, from the same index (heard on air, [S31 findings](../dev/txs-board-findings.md#measured-2026-11-25-the-dump-engine-and-its-groups)).
 - With nothing owned it plays nothing: a receiver's spectrum of 2026-11-08 shows the tone with group 2 owned
   and none with nothing owned. The DONE flag does not tell the two apart (it rises in both).
 - Whether it plays the upper group (`0xff000000`) was not measured on air: a log of 2026-11-08 has only
-  the DONE flag for it, and that proves nothing ([S31 findings](../dev/txs-board-findings.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
+  the DONE flag for it, and that proves nothing ([S31 findings](../dev/txs-board-findings.md#measured-2026-11-25-the-dump-engine-and-its-groups)).
 - The index wraps at the group's 32768 words.
 - It writes nothing: the group, the vector table and the IRAM code read the same afterwards.
 - The CPU runs on while it plays: sleeps, a 1 ms timer and a busy wait keep time, and the IRAM code
@@ -190,7 +190,7 @@ The rate is the capture's field, `0x20109008` bits 24:21:
 MicroPython's `esdr.tx_start(..., repeat=True)` loops a buffer through this engine
 ([micropython](../../apps/micropython/README.rst)):
 
-- It plays out of the TCM group below the capture bank while the CPU runs on, until `tx_stop()` or
+- It plays out of the TCM group below the bank while the CPU runs on, until `tx_stop()` or
   `count` samples.
 - The buffer is interpolated around the loop by a windowed sinc, to the highest of 80, 40 and
   20 MS/s that is a whole multiple of the rate and holds it in 32768 words: at most 409 pairs at

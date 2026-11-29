@@ -49,7 +49,7 @@ Rules the tests pin down:
   no better knowledge than its own clock: where the engine's group switch lands within a word
   is not visible to the CPU.
 - **Missed flips.** A flip missed by whole groups (a hung thread) plays groups * 32768 stale words:
-  the old window's group is replayed, and so is the group of the window playing at `play`, which
+  the old window's group is transmitted again, and so is the group of the window playing at `play`, which
   was never refilled. The window moves on by `groups`. The ownership to write is `f.dac_group`, the
   group of the window playing at `play`: not the group of the old `next` (they differ whenever
   `groups` is even). During DRAIN a missed flip ends in OFF (`TXS_STOP_MISSED`): the zero window
@@ -83,7 +83,7 @@ Rules the tests pin down:
   MS/s: no loss, late word or underrun with 12 buffers except 600 us at 40 MS/s, which needs the
   depth `rate x (RTT + 120 us)` (45 buffers, not available).
 - An 8+8 packet carries an even number of samples (the payload is whole 32 bit words).
-- The payload of a frame sits at 2 mod 4 (Ethernet 14, IPv4 20 or IPv6 40, UDP 8, VITA 16); the
+- The payload of a frame sits at 2 mod 4 (Ethernet 14, IPv4 20 or IPv6 40, UDP 8, VITA 49.2 header 16); the
   kernels take 0 and 2 mod 4 and read nothing past the payload (tested under the address
   sanitizer, `unit.esp_sdr.txs.asan`).
 - Words played after a late OFF (an engine switched off after the end of the DRAIN window) are not
@@ -124,7 +124,7 @@ longer multiplies or shifts 64 bit values:
 - `txs_flip_may_write()`: offsets from the window's start in 32 bit (products of at most 32768 words
   and 32767 cycles); the old 64 bit version stays as the path for a fill index outside the window
   or costs above 32767.
-- `txs_flip_fit()`: one `may_write` test for the whole range, the binary search only when it does not
+- `txs_flip_fit()`: one `may_write` test for the whole range, the binary search only when it does not <!-- term-ok -->
   fit (the usual case is one test instead of 7 to 10).
 - `txs_flip_poll()`: a plain load of the request word, the atomic exchange only when set.
 

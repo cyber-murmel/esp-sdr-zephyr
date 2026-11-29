@@ -1,7 +1,7 @@
 # multiapp reference
 
 <!-- nav-start -->
-Previous: [multiapp](../../../apps/multiapp/README.rst) · Up: [Applications](../index.md) · Next: [Hot-swapping a stage and apps as files](hot-swap-and-files.md)
+Previous: [multiapp](../../../apps/multiapp/README.rst) · Up: [Apps](../index.md) · Next: [Hot-swapping a stage and apps as files](hot-swap-and-files.md)
 <!-- nav-end -->
 
 The reference sections of the [multiapp](../../../apps/multiapp/README.rst) README, one page per topic.
@@ -16,5 +16,5 @@ adding-an-app
 ```
 
 <!-- nav-start -->
-Previous: [multiapp](../../../apps/multiapp/README.rst) · Up: [Applications](../index.md) · Next: [Hot-swapping a stage and apps as files](hot-swap-and-files.md)
+Previous: [multiapp](../../../apps/multiapp/README.rst) · Up: [Apps](../index.md) · Next: [Hot-swapping a stage and apps as files](hot-swap-and-files.md)
 <!-- nav-end -->

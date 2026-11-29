@@ -8,7 +8,7 @@ This page is one of the rings of [Gapless receive](rings.md); the others are [ES
 
 ## Circular capture
 
-- With `DUMP_CTRL` 0x24000 the engine writes a 16384-pair ring continuously and exposes its write
+- With `DUMP_CTRL` 0x24000 the engine writes a 16384-pair ring repeatedly and exposes its write
   index at 0x60033d60.
 - Switching the bank select while it runs splits the stream into gapless units.
 - `lib/esp_sdr/src/esp_sdr_ring.c` (from upstream) rotates through banks 0 to 2 and proves
@@ -100,7 +100,7 @@ was made in Ubertooth on 2026-11-12.
 | Units of 3072 pairs (192 us, the default) | | none abandoned in a minute, at 11.7 cycles a pair |
 
 - The boxcar had first been ruled out as too slow.
-- Its passband is centred 4 MHz above the LO, so on 2026-11-12 Ubertooth's LO first moved from
+- Its passband is centered 4 MHz above the LO, so on 2026-11-12 Ubertooth's LO first moved from
   3 MHz above the channel to 5 MHz below it, the channel at +1 MHz; it now sits 4 MHz below, the
   channel at DC (above). Taking every 4th pair, the channel lands at +1 MHz from either side.
 - The boxcar gained some 3 dB at the edge of sensitivity. The measurements are in
@@ -114,9 +114,9 @@ was made in Ubertooth on 2026-11-12.
 
 Measured on 2026-10-12 on the XIAO S3 against the C6, for the 802.15.4 ACK:
 
-- At 1024-pair units the ring keeps up: 8.5 cycles per pair, subsampling sink included (budget 15).
+- At 1024-pair units the ring keeps up: 8.5 cycles per pair, downsampling sink included (budget 15).
 - The worst switch came 60 to 137 pairs late (limit 896); no unit was abandoned over minutes.
-- This needed a faster subsampling path. With an empty sink it took 9.3 cycles per pair before
+- This needed a faster downsampling path. With an empty sink it took 9.3 cycles per pair before
   (every store reloaded the run state, the build does not assume strict aliasing) and 3.05 after.
 - Why the 802.15.4 driver keeps to 1024-pair units is in
   [IEEE 802.15.4](../modem/ieee802154.md#sending-acks).

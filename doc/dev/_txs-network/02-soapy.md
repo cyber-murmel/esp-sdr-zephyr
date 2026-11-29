@@ -5,9 +5,9 @@ A transmit-only board (the older transmit image) is a SoapySDR device with one T
 User documentation (device arguments, formats, the GNU Radio example, `SoapySDRUtil --probe`) is in
 `apps/osmosdr/README.rst`, "Transmit over Ethernet"; this section is how it uses the core.
 
-- **Detection.** Three images answer on port 4992 (the receive-only and the transmit-only image of older firmware, and the half duplex image `apps/vrt_49_2`), told
+- **Detection.** Three images answer on port 4992 (the receive-only and the transmit-only image of older images, and the half duplex image `apps/vrt_49_2`), told
   apart by two answers, each a positive one (silence proves nothing: a board under its rate limit, or a lost datagram, is silent
-  too): the VITA state query of the `VrtLink`'s opening (the transmit image takes no VITA command: three unanswered queries, 1.5 s), and the
+  too): the VITA 49.2 state query of the `VrtLink`'s opening (the transmit image takes no VITA 49.2 command: three unanswered queries, 1.5 s), and the
   transmit side, `probeTx()`. That is a TXAK to a TXGO sent with the socket's cookie *before* subscribing: such a host is not the
   subscriber, so nothing starts and the board answers "not the subscriber" (code 6), idle or in another host's use (up to 0.4 s of
   tries, the cost a receive-only board has now). The probe's TXGO has `rate_msps = 0`: both boards check the subscriber first (`!sub`
@@ -61,10 +61,10 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   - RX activated while TX is active: `armStreaming()` (the run holds the subscription and the board takes no settings): `streaming_`
     and the renewals are the receive stream's now, nothing is sent, the gate is closed and opens as above. `armedPending_` stays
     true until the first data or context packet; a VRTB while it is (the transmit activation failed busy, the board is another
-    application's) sets `rxFail_ = -EBUSY` and `readStream()` returns `SOAPY_SDR_STREAM_ERROR` with the log line, instead of a timeout forever.
-  - **Another application** (another socket: its VRTS gets VRTB, its TXGO TXAK code 6) is busy, in both directions, and pauses
+    app's) sets `rxFail_ = -EBUSY` and `readStream()` returns `SOAPY_SDR_STREAM_ERROR` with the log line, instead of a timeout forever.
+  - **Another app** (another socket: its VRTS gets VRTB, its TXGO TXAK code 6) is busy, in both directions, and pauses
     nothing: `activateStream()` returns `-EBUSY` (`EsdrBusy` in the module; not a SoapySDR code) and the log says "busy: another
-    application has the board". TXAK code 8 ("this image does not transmit": a one core or injector build) is its own message.
+    application has the board". TXAK code 8 ("this image does not transmit": a one core or injector build) is its own message. <!-- term-ok -->
 - **Core.** `tx_core.h` is included as it is (the only change for C++ was `TX_STATIC_ASSERT` in `tx_hold.h`, which
   is `static_assert` in C++ and `_Static_assert` in C). While a stream is active the `VrtLink`'s receive thread passes every
   datagram of the control socket to `VrtTx::onDatagram()` (`txc_rx()`), which wakes the sender on each status. The
@@ -103,7 +103,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   under `lifeM_` unless a stop has begun, `stop()` clears it, and the device's `txRunning()` reads it (`txUsbRunning_` is the USB and
   serial links' flag). The sensors read the core under the lock; the session numbers come from a generator of the device, not a shared one. A TXAK that allows no whole
   packet (`max_words` 0, or 1 for iq8) is refused by `tx_core.h` (`TXC_FAIL_BADACK`): the pacing divides by the packet size.
-- **Measured on the board** (2026-11-29, s31-cb1, the transmit-only image of this tree (now `apps/vrt_49_2`), RF off, the PC on a USB Ethernet adapter (r8152), ping RTT
+- **Measured on the board** (2026-11-29, s31-cb1, the transmit-only image of this tree (now `apps/vrt_49_2`), RF off, the host on a USB network adapter (r8152), ping RTT
   about 0.3 ms; logs in `build-clanker/host/s31c/board1/`). 20 MS/s: `vrt_tx` 30 s and Soapy CS8 20 s clean (0 underruns, lost, late).
   40 MS/s: `vrt_tx` 30 s: 30 underruns, 7 resyncs, 0 lost, 249,683 late words; Soapy CS8 20 s: UNDERFLOW 5, 2 resyncs, 39,474 late words;
   Soapy CF32 20 s: 9 underruns, 3 resyncs, 41,563 late words. So 40 MS/s is marginal on a desktop host for the module and for `vrt_tx` alike
@@ -119,8 +119,8 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   deactivated (the first samples `END_BURST`, the setting made during the pause, 2442 MHz, then applied: one more gap, 22 ms, zero filled),
   RX 10 s again (200,004,160 samples, 0 timeouts); then the other order, TX first and RX activated while it is active
   (returned 0, nothing delivered meanwhile), the receive stream starting at the transmit stream's deactivation: 200,004,870 samples,
-  0 gaps, 0 lost, 0 dropped by the board. Two applications: `soapy_capture` receiving 15 s (20.001 MS/s, 0 timeouts, 0 END_BURST,
-  0 lost) while `soapy_tx` asked: `activateStream` -16 after 0.00 s, "busy: another application has the board"; `soapy_tx` transmitting
+  0 gaps, 0 lost, 0 dropped by the board. Two apps: `soapy_capture` receiving 15 s (20.001 MS/s, 0 timeouts, 0 END_BURST,
+  0 lost) while `soapy_tx` asked: `activateStream` -16 after 0.00 s, "busy: another application has the board"; `soapy_tx` transmitting <!-- term-ok -->
   12 s (239,999,760 samples, UNDERFLOW 0, TIME_ERROR 0, one END_BURST) while `soapy_capture` asked: -16, the same message.
 - **Measured on the board, half duplex, review fixes** (2026-11-29, s31-cb1, `apps/vrt_49_2`, RF off, `build-clanker/host/vrt492/board3/`).
   Probe and detection as above (the rate 0 TXGO is answered code 6: `Channels: 1 Rx, 1 Tx`). `soapy_hdx -s 10 -t 10 -Q`: as before, TX
@@ -130,7 +130,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   activation) or 0.05 s (first). `soapy_hdx -G 4` (the sink activated throughout, four 1 MS bursts, 0.9 s pauses): 4 resumes, all flagged
   END_BURST, about 17.96 M receive samples in each pause, ack 1 per burst, 0 bad. `-O 1` and `-O 2` (both streams, each order of the
   deactivations, then `soapy_capture` of another process 4 s later: 2 s at 20.001 MS/s, no VRTB). `soapy_capture` 10 s: 200,005,580
-  samples, 20.000 MS/s, 0 timeouts. The two-application cases as above: `soapy_tx` while `soapy_capture` receives: -16 after 0.00 s;
+  samples, 20.000 MS/s, 0 timeouts. The two-app cases as above: `soapy_tx` while `soapy_capture` receives: -16 after 0.00 s;
   `soapy_capture` while `soapy_tx` transmits (239,999,760 samples, UNDERFLOW 0): -16. In the fake, `soapy_hdx -X 60`: 60 rounds, 0 bad.
 - **Not done:** timestamps (`HAS_TIME` is ignored), a network retune (the carrier is `tx init <MHz>` on the UART; `setFrequency(TX)`
   only stores the value and logs once), a network gain (`setGain(TX)` is a logged no-op: the amplitude is the sample scale),
@@ -151,23 +151,23 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   mode; `-O` answers TXAK 8) has its own cases: detection (`hdx-detect`, `hdx-held`, the three images' hardware keys), receive
   (`hdx-rx`), one device with both streams in both orders (`hdx-roundtrip` with `soapy_hdx`: pause with no samples, resume with
   END_BURST, a setting made in the pause arriving afterwards, the queued receive stream, 40 MS/s as `hdx-roundtrip-40`), a
-  transmit stream longer than the 5 s silence rule (`hdx-long`), a second application busy in both directions (`hdx-busy-rx`,
+  transmit stream longer than the 5 s silence rule (`hdx-long`), a second app busy in both directions (`hdx-busy-rx`,
   `hdx-busy-tx`: -16, the first one not disturbed), TXAK 8 (`hdx-onecore`), a simultaneous activation of both streams from two threads
   (`hdx-conc`: 12 rounds, both orders, no run killed, none busy), a burst flowgraph (`hdx-bursts`: the sink stays activated, four END_BURST
   bursts, the receive stream delivers in the gaps and is told END_BURST on each resume), the subscription let go of at the end in either
   order of the deactivations (`hdx-owed-1`, `hdx-owed-2`: a second client subscribes at once and is not told VRTB), both activated while the board is another
-  application's (`hdx-conc-held`: every round ends -EBUSY, or the armed receive stream gets `STREAM_ERROR`), a slow mode switch (`hdx-slowgo`: `vrt_sim -W 1500`
+  app's (`hdx-conc-held`: every round ends -EBUSY, or the armed receive stream gets `STREAM_ERROR`), a slow mode switch (`hdx-slowgo`: `vrt_sim -W 1500`
   delays the TXAK by 1.5 s, as the board's switch can take, and the TXGO retries meanwhile are ignored) and a lost state query (`hdx-lostquery`: `vrt_sim -q 4`, the half
   duplex image is still the half duplex image). `vrt_sim -H` answers state queries as the board does, 2 a second from a source and 10
   in all (`-Q` turns the limit off, as for the receive-only cases). There are no retries: every run is one try. `MS40=info` in the environment
   makes the 40 MS/s cases (the receive case `clean40` and `tx-CS8-40`, `tx-CF32-40`; in `tools/loopback_test.sh`
   `iq8-40` and `w32-40`) report their failed checks as "info" and never fail the suite: CI sets it (a shared runner
-  stalls a thread for milliseconds now and then, and a case fails about one run in 30 even on a quiet laptop),
+  stalls a thread for milliseconds now and then, and a case fails about one run in 30 even on a quiet host),
   a local run does not.
   **40 MS/s on a loopback.** A window is 0.82 ms there and the real board's credit depth 0.33 ms (`TX_DEPTH_PKTS` packets), so a
   thread of the host that is stalled for a few hundred us is an underrun of the model board (measured: the board's statuses reach the
   receive thread up to 1 ms apart, wakes from `clock_nanosleep` come 100 to 200 us late, a `sendmmsg` of 4 packets to the loopback takes
-  up to 200 us). `vrt_tx` itself, against `tx_fake` with the real depth, underruns in more than half of its 3 s runs on a laptop (8 of
+  up to 200 us). `vrt_tx` itself, against `tx_fake` with the real depth, underruns in more than half of its 3 s runs on a host (8 of
   15 and 11 of 15 runs); the module with the same settings did in a quarter to a half of them before its control thread sent outside the
   lock and the sender's timer slack was set to 1 ns (then 0 of 20 with CS8 and 2 of 20 with CF32). The 40 MS/s runs of the test
   therefore give the model board a depth of 100 packets (`tx_fake -H 100`: 1.75 ms, the TXAK tells the sender) and the loopback no wire

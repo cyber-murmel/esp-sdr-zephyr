@@ -8,7 +8,7 @@ rfprobe
 
 .. nav-start
 
-Previous: `capture <../capture/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `rfprobe reference <../../doc/apps/rfprobe/index.md>`__
+Previous: `capture <../capture/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `rfprobe reference <../../doc/apps/rfprobe/index.md>`__
 
 .. nav-end
 
@@ -17,7 +17,7 @@ A radio bench probe for the ESP32-S3, the ESP32-C6, the ESP32-C5 and the ESP32-S
 Overview
 ********
 
-A bench tool for the radio itself. The firmware only moves data; ``tools/rfprobe.py`` does the
+A bench tool for the radio itself. The image only moves data; ``tools/rfprobe.py`` does the
 analysis on the host.
 
 .. list-table::
@@ -53,7 +53,7 @@ Hardware
    * - ESP32-C5
      - Waveshare ESP32-C5-Zero
    * - ESP32-S3
-     - XIAO ESP32S3, or a generic ESP32-S3 devkit
+     - XIAO ESP32S3, or a generic ESP32-S3 board
    * - ESP32-S31
      - ESP32-S31-Function-CoreBoard-1 (also inside `multiapp <../multiapp/README.rst>`__ there),
        the VIEWE display board
@@ -91,13 +91,11 @@ The image boots through MCUboot (sysbuild: ``Kconfig.sysbuild``, ``sysbuild.cmak
 has ``sysbuild: true``, the S3 image's MCUboot is its own): ``west flash`` writes MCUboot at 0x2000 and the signed
 image into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write at 0x0). The flash layout and
 MCUboot's trimmed configuration are ``apps/multiapp``'s (``socs/esp32s31_hpcore.overlay`` includes the layout too):
-Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
-development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another.
-In that layout the storage partition (the crystal calibration of ``probe cal``) is at 0x7b0000. On v0.4.0-rc1 it was at
-0xfb0000: a calibration made then is not found, run ``probe cal`` again (there is no migration).
+Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. Signed with MCUboot's public development key unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another. The
+storage partition (the calibration of ``probe cal``) is at 0x7b0000; on v0.4.0-rc1 it was at 0xfb0000: run ``probe cal`` again.
 
 - The image has no software reset: no ``CONFIG_REBOOT``, so the kernel shell has no ``kernel reboot``, and a fatal
-  error halts. The ring's and the DAC engine's DMA, which a CPU reset does not stop, would meet MCUboot's second stage in
+  error halts. The ring's and the DAC reader's DMA, which a CPU reset does not stop, would meet MCUboot's second stage in
   TCM groups 1 to 3 after a reset. ``CMakeLists.txt`` includes ``apps/common/reboot_s31.cmake``, which wraps
   ``sys_arch_reboot()`` to stop them (``apps/common/src/reboot_s31.c``) as soon as ``CONFIG_REBOOT`` is on.
 
@@ -105,13 +103,13 @@ ESP32-S3
 ========
 
 - The S3 build runs on one core without PSRAM; its USB product string is ``ESP-SDR probe``.
-- A generic ESP32-S3 devkit takes the same build with ``-b esp32s3_devkitc/esp32s3/procpu``.
-- The devkit's first install goes through esptool on the USB-Serial-JTAG port
-  (`Applications <../../doc/apps/index.md>`__, "Recovery with esptool").
+- A generic ESP32-S3 board takes the same build with ``-b esp32s3_devkitc/esp32s3/procpu``.
+- The board's first install goes through esptool on the USB-Serial-JTAG port
+  (`Apps <../../doc/apps/index.md>`__, "Recovery with esptool").
 - ``west dfu`` works from a clean boot. After a shell session the probe's USB device stops
   answering string descriptor reads: dfu-util then cannot match the serial and the update fails
   with "no DFU mode".
-- So reset the board first (a devkit's UART bridge does it through RTS).
+- So reset the board first (a board's UART bridge does it through RTS).
 
 Usage
 *****
@@ -229,11 +227,11 @@ Transmit (ESP32-C5, ESP32-S31)
    * - Command
      - Effect
    * - ``probe tx replay <Hz> [amp] [rate 0|1|2] [passes] [n] [power] [extra] [scale]``
-     - a whole-cycle tone played by the DAC engine (80 or 40 MS/s, on the S31 also 20); passes 0
+     - a whole-cycle tone played by the DAC reader (80 or 40 MS/s, on the S31 also 20); passes 0
        loops until ``probe tx stop``, otherwise prints the cycles the passes took and holds the
        radio for ``probe tx rearm``
    * - ``probe tx rearm <ms>``
-     - restart the finite replay back to back for ms (restart hole)
+     - restart the finite loop transmit back to back for ms (restart hole)
    * - ``probe tx dc <rate> <Hz> [ms] [amp] [interp] [power]``
      - the paced TX DC path fed from a tone table on the chip: rate kept, lateness (the table
        takes about a second to build before the tone starts)
@@ -249,7 +247,7 @@ Transmit (ESP32-C5, ESP32-S31)
        transmit chain on (chain 1), from IRAM (iram 1) or flash: where a paced loop's stalls come
        from
    * - ``probe tx stop``
-     - stop a replay, carrier or painting
+     - stop a loop transmit, carrier or painting
 
 Waterfall painting
 ------------------
@@ -293,10 +291,10 @@ See also
 - `Testing <../../doc/dev/testing.md>`__: the ``lo_tuning`` regression test.
 - `ESP32-S3 registers <../../doc/dev/registers-esp32s3.md>`__,
   `ESP32-C6 registers <../../doc/dev/registers-esp32c6.md>`__.
-- `Applications <../../doc/apps/index.md>`__: DFU updates and recovery.
+- `Apps <../../doc/apps/index.md>`__: DFU updates and recovery.
 
 .. nav-start
 
-Previous: `capture <../capture/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `rfprobe reference <../../doc/apps/rfprobe/index.md>`__
+Previous: `capture <../capture/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `rfprobe reference <../../doc/apps/rfprobe/index.md>`__
 
 .. nav-end

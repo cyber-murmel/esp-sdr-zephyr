@@ -11,7 +11,7 @@ ends.
 
 ## How a burst is captured
 
-- The capture engine writes raw I/Q words directly into the selected DRAM bank.
+- The dump engine writes raw I/Q words directly into the selected DRAM bank.
 - The CPU does not touch samples until `esp_sdr_rx_capture_iq()` reads that bank after the burst
   completes.
 
@@ -60,7 +60,7 @@ The library captures C6 bursts at 80 MS/s only. The gapless ring uses the engine
 
 ### ESP32-C5
 
-The capture engine is the C6's with a rate field. Measured on one ESP32-C5-Zero
+The dump engine is the C6's with a rate field. Measured on one ESP32-C5-Zero
 ([The radio](../radio/index.md) lists the bench).
 
 | Field | Register and bits |
@@ -111,7 +111,7 @@ The burst durations match these rates to the microsecond.
 
 ### ESP32
 
-The MCH2022 badge's classic ESP32 streams 16 MS/s bursts decimated by the library, as
+The MCH2022 badge's ESP32 chip streams 16 MS/s bursts decimated by the library, as
 [osmosdr_serial](../../apps/osmosdr_serial/README.rst) and the [MCH2022 badge](../apps/mch2022.md)
 describe.
 
@@ -125,7 +125,7 @@ keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/RE
 ### Trigger rule
 
 - The dump engine writes a circular ring of 16384 samples (205 us) into SRAM block 2.
-- Meanwhile the CPU differences the IQ estimator's sums of I^2 + Q^2, I and Q over the same 80 MHz
+- Meanwhile the CPU differences the IQ estimator's sums of I^2 + Q^2, I/Q over the same 80 MHz
   input every 10 us: each window's power about its mean, so the receiver's DC does not count.
 - Three windows in a row whose power passes the threshold after a quiet one let the engine run on
   for the samples asked for after the first of them, then stop it.
@@ -147,7 +147,7 @@ keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/RE
 
 - The snapshot rate the WHY badge's P4 received in office Wi-Fi is in
   [osmosdr_serial](../../apps/osmosdr_serial/README.rst).
-- A continuous 40 MS/s stream does not fit the SDIO link, hence the snapshots
+- A gapless 40 MS/s stream does not fit the SDIO link, hence the snapshots
   ([SDIO ceiling](transports.md#sdio-ceiling)).
 
 <!-- nav-start -->

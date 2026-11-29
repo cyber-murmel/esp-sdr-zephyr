@@ -8,21 +8,27 @@ mch2022_coproc
 
 .. nav-start
 
-Previous: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
+Previous: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
 
 .. nav-end
+
+.. term-ok
 
 Firmware for the RP2040 of the MCH2022 badge, in place of the stock
 `mch2022-firmware-rp2040 <https://github.com/badgeteam/mch2022-firmware-rp2040>`_.
 
 Overview
-********
+
+
+.. term-ok
 
 It does all the stock firmware does and keeps its interfaces (`Kept interfaces`_), so the stock
 launcher, ``west flash`` on the ESP32, Zephyr's ``mch2022`` board drivers and the
 ``/dev/serial/by-id`` names go on as they were.
 
 What it adds (``include/esp_sdr/mch2022_coproc.h``):
+
+.. term-ok
 
 - both UARTs on DMA;
 - interface 6, a bulk pipe to the ESP32's UART with requests for the chip itself;
@@ -59,6 +65,8 @@ The first four rows are on USB ``16d0:0f9a``:
      - buttons, backlight, FPGA reset and CDONE, VUSB, VBAT, temperature, charger, SAO port,
        IR LED, WS2812, reset lock
 
+.. term-ok
+
 What goes beyond this list (descriptors, WebUSB, reset timings, the stock firmware's bugs) is in
 `MCH2022 badge <../../doc/apps/mch2022.md>`__.
 
@@ -70,9 +78,13 @@ Building and flashing
    west build -b mch2022_rp2040 apps/mch2022_coproc
    west rp2040 flash
 
-- The image goes behind the badge's own bootloader, which stays in flash.
+.. term-ok
+
+- The firmware goes behind the badge's own bootloader, which stays in flash.
 - From the stock firmware, the first time takes SELECT at power-up; ``west rp2040`` says how.
 - Afterwards a request gets it into the ROM's bootloader.
+
+.. term-ok
 
 Back to the stock firmware
 ==========================
@@ -92,6 +104,8 @@ Usage
 See also
 ********
 
+.. term-ok
+
 - `MCH2022 badge <../../doc/apps/mch2022.md>`__: the firmware's design, the FPGA accelerator and
   the links to the host.
 - `MCH2022 badge (RP2040 coprocessor) <../../boards/badgeteam/mch2022_rp2040/doc/index.rst>`__:
@@ -101,6 +115,6 @@ See also
 
 .. nav-start
 
-Previous: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
+Previous: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
 
 .. nav-end

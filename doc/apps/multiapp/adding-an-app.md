@@ -18,11 +18,11 @@ multiapp_extension(rfprobe STACK 2048 SOURCES ${apps_dir}/rfprobe/src/main.c)
 
 - The build puts `include/multiapp/ext.h` in front of every source: shell commands,
   `SYS_INIT`, log modules, memory slabs and net_buf pools become things an extension can do.
-- It exports from the host exactly what the extensions import (`exports.py`).
+- It exports from the loader exactly what the extensions import (`exports.py`).
 - `APP <dir>` gives the extension its app's own `CONFIG_APP_*` values (`appconfig.py`).
 - `USB` names the classes it needs.
 - `AREA` puts its internal RAM buffers (`ESP_SDR_HIGH_BUF_DEFINE()`) in the area.
-- The host needs the app's other Kconfig options; a missing function fails the host's link.
+- The loader needs the app's other Kconfig options; a missing function fails the loader's link.
 
 ### Kernels
 
@@ -50,11 +50,11 @@ multiapp_extension(hello REQUIRES hellolib SOURCES ${CMAKE_CURRENT_LIST_DIR}/ext
 | --- | --- |
 | `INTERNAL` | places it as a standalone image would: its `IRAM_ATTR` code, data and bss in internal RAM (`CONFIG_MULTIAPP_MODULE_HEAP_SIZE`), the rest of its code and its read-only data in PSRAM |
 | `HIGH_BSS` | puts its bss in the high region (`CONFIG_MULTIAPP_MODULE_HIGH_HEAP_SIZE`) |
-| `DEVICES` | says it defines Zephyr devices, which the host initializes as it loads the module and an app finds with `device_get_binding()` |
-| `KCONFIG` | gives a module Kconfig values the host lacks: a second Kconfig pass with that fragment on top of the host's, whose differences it compiles with (`extconfig.py`) |
+| `DEVICES` | says it defines Zephyr devices, which the loader initializes as it loads the module and an app finds with `device_get_binding()` |
+| `KCONFIG` | gives a module Kconfig values the loader lacks: a second Kconfig pass with that fragment on top of the loader's, whose differences it compiles with (`extconfig.py`) |
 
 - A symbol that differs and is not listed in `KCONFIG_OWN` or `KCONFIG_DROP` fails the build,
-  so module and host cannot disagree unnoticed.
+  so module and loader cannot disagree unnoticed.
 - `multiapp info` shows each module's place and addresses and how much of those heaps is used.
 - A module that does not load keeps the app from starting: the boot comes up as a boot without an
   app, with the drive.

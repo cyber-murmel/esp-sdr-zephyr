@@ -8,12 +8,12 @@ pcap
 
 .. nav-start
 
-Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
+Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
 
 .. nav-end
 
 On the WHY2025 badge, the ESP32-P4 demodulates and decodes what its ESP32-C6 radio receives and
-sends it to the computer over USB as a pcapng stream for Wireshark.
+sends it to the host over USB as a pcapng stream for Wireshark.
 
 Overview
 ********
@@ -22,7 +22,7 @@ Overview
   signal's metadata in a comment (`Output format`_).
 - Every other burst arrives as a record of its own, with its modulation and parameters, best
   effort.
-- The modes survey the band, stream one channel without a gap, or follow 802.15.4 (`Modes`_).
+- The modes survey the band, stream one channel gapless, or follow 802.15.4 (`Modes`_).
 - USB: the pcapng stream on a vendor bulk IN endpoint (high speed), the shell on CDC-ACM, DFU
   into MCUboot's secondary slot (``west dfu``); VID 0x2fe3, PID 0x0005, product "ESP-SDR pcap".
 
@@ -55,7 +55,7 @@ P4: the two apps update each other over DFU and keep its FAT volume.
    west dfu -d build --serial <badge serial>
 
 - From MicroPython or this app, ``west dfu`` downloads into the secondary slot and confirms the
-  new image through the shell (`Applications <../../doc/apps/index.md>`__, "DFU updates").
+  new image through the shell (`Apps <../../doc/apps/index.md>`__, "DFU updates").
 - The PIE kernels of the filterbank need Espressif's assembler (``riscv32-esp-elf-as``, in the dev
   shell of ``default.nix``).
 
@@ -111,7 +111,7 @@ At 40 MS/s (``--survey-rate 40``, ``pcap rate 40``, ``PCAP_MODE_F_HALF``):
      - 80 MS/s
      - 40 MS/s
    * - Span
-     - +-40 MHz around the centre
+     - +-40 MHz around the center
      - +-20 MHz
    * - Channels
      - 40 (M = 40)
@@ -129,7 +129,7 @@ At 40 MS/s (``--survey-rate 40``, ``pcap rate 40``, ``PCAP_MODE_F_HALF``):
 Channel
 -------
 
-- One channel streamed without a gap by the C6's paced receive at 2 MS/s (``ESDR_MODE_RX``, 8-bit
+- One channel streamed gapless by the C6's paced receive at 2 MS/s (``ESDR_MODE_RX``, 8-bit
   items, the LO on the channel, the DC taken out on the C6), and a burst detector over it.
 - It gets complete Bluetooth LE 1M packets of an advertising channel (2402, 2426 or 2480 MHz).
 - Or 802.15.4 frames of a channel 2405 + 5 (n - 11) MHz, read at 4 MS/s through an interpolator.
@@ -233,7 +233,7 @@ Burst records
 - Wireshark shows it through the dissector (`Capturing <../../doc/apps/pcap/wireshark.md>`__).
 - Signals wider than several channels (Wi-Fi) come as a record each, without bits.
 - The analysis runs in the time the decoders leave: a burst filling its channel comes as wideband
-  unanalysed, one it has no time for with the detector's metadata only (flag "Not analysed").
+  unanalyzed, one it has no time for with the detector's metadata only (flag ``Not analysed``).
 
 Transfers and timestamps
 ========================
@@ -269,7 +269,7 @@ On the bench, 2026-10-27, an office:
 - On the WHY2025 badge the P4 runs both cores: the channelizer has CPU 1, the reader, USB and the
   decoders CPU 0.
 - The channelizer used half of CPU 1, and a second generic analysis worker there takes the rest
-  (twice the bursts analysed).
+  (twice the bursts analyzed).
 
 The comparisons and the later runs are in `pcap internals <../../doc/apps/pcap-internals.md>`__.
 
@@ -285,6 +285,6 @@ See also
 
 .. nav-start
 
-Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
+Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
 
 .. nav-end

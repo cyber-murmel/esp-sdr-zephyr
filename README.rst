@@ -8,8 +8,10 @@ ESP-SDR on Zephyr
    :align: center
 
 A software defined radio on the Wi-Fi radio of the ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and
-the classic ESP32, for Zephyr: I/Q capture from the receiver, and I/Q playback through the
-transmit DAC on all but the classic ESP32, which only receives.
+the ESP32, for Zephyr: I/Q capture from the receiver, and I/Q loop transmit through the
+transmit DAC on all but the ESP32, which only receives.
+
+.. term-ok
 
 Ported from `ESPARGOS esp-sdr <https://github.com/ESPARGOS/esp-sdr>`__ and extended. The
 repository is a west manifest repository and a Zephyr module, laid out like
@@ -44,9 +46,9 @@ Be a good neighbor in the spectrum:
 Tainted devices
 ===============
 
-The firmware may **permanently** alter the radios' analog characteristics:
+The image may **permanently** alter the radios' analog characteristics:
 
-- Devices that ran any firmware from this project should be regarded as tainted.
+- Devices that ran any image from this project should be regarded as tainted.
 - This **disqualifies the device from any future use in certified products**.
 - It is recommended to mark any used devices in a visible way.
 
@@ -68,9 +70,9 @@ This puts multiapp on a XIAO ESP32S3. On its USB shell ``multiapp list`` shows t
 ``multiapp run <name>`` starts one, for example ``multiapp run osmosdr``
 (`multiapp <apps/multiapp/README.rst>`__).
 
-Each app also builds on its own. `Applications <doc/apps/index.md>`__ has the steps all apps share
-and how an app's configuration splits into SoC and board files. Releases carry every app for every
-board it runs on, the SoapySDR module for gqrx and GNU Radio, the host tools for a Linux PC and the
+Each app also builds on its own. `Apps <doc/apps/index.md>`__ has the steps all apps share
+and how an app's configuration splits into chip and board files. Releases carry every app for every
+board it runs on, the SoapySDR module for gqrx and GNU Radio, the host tools for a Linux host and the
 MCH2022 badge's FPGA bitstreams; the `web flasher <https://software.defined.rodeo/flasher/>`__
 writes the images from the browser (`Web flasher <doc/apps/flasher.md>`__). The ESP32-S31
 CoreBoard's multiapp is signed with MCUboot's public development key there: bench only.
@@ -115,10 +117,10 @@ Capabilities
   `Gain <doc/radio/gain.md>`__
 - **Capture:** bursts of 256 to 16380 samples through the analog low-pass filter, with optional
   CIC decimation. `Burst capture <doc/samples/bursts.md>`__
-- **Gapless receive:** rings without a gap; on the S3 ring, a grid of channels with one capture
+- **Gapless receive:** gapless rings; on the S3 ring, a grid of channels with one capture
   per packet (``esp_sdr_chancap.h``, ``CONFIG_ESP_SDR_CHANCAP``).
   `Gapless receive <doc/samples/rings.md>`__, `Channelizer <doc/modem/channelizer.md>`__
-- **Transmit:** playback, waveform loops and gapless streaming at 40 MS/s / n
+- **Transmit:** one-shot play, loop transmit and gapless streaming at 40 MS/s / n
   (``CONFIG_ESP_SDR_TX``, needs ``librftest.a`` and PSRAM), 18 power steps.
   `Transmit <doc/samples/transmit.md>`__
 - **Paced transmit:** CPU-paced transmit on the C6, C5 and S31.
@@ -153,7 +155,7 @@ building on the one before:
   capture, gapless receive, transmit, paced streams and host transports.
 - `Modulation and coding <doc/modem/index.md>`__: the channelizer, IEEE 802.15.4, GFSK and
   Bluetooth LE, burst detection, QAM and OFDM, error correction.
-- `Applications <doc/apps/index.md>`__: the apps, their internals and the MCH2022 badge.
+- `Apps <doc/apps/index.md>`__: the apps, their internals and the MCH2022 badge.
 - `Reference <doc/dev/index.md>`__: chip notes, code placement, testing, the ZigBit reference and
   the register pages.
 
@@ -228,7 +230,7 @@ Apps
 ====
 
 Each app is a Zephyr application in ``apps/<name>``; ``apps/common`` holds what they share.
-`Applications <doc/apps/index.md>`__ lists them by group with the chips each runs on.
+`Apps <doc/apps/index.md>`__ lists them by group with the chips each runs on.
 
 Tests
 =====

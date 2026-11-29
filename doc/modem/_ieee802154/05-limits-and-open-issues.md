@@ -35,7 +35,7 @@ A reference radio is planned in [ZigBit reference](../../dev/zigbit.md).
 #### ACKs, receiving and sending
 
 - **Receiving.** The S3 receives 49 of 50 ACKs to its own frames per channel since the ring runs
-  1024-pair units (50 of 50 before). With 1024 units, interop is 197 to 200 of 200 per direction
+  1024-sample units (50 of 50 before). With 1024 units, interop is 197 to 200 of 200 per direction
   and 48 to 49 of 50 ACKs received (measured before the ACK build, 2026-10-12).
 - **Skips.** A sample the PHY skips at a frame's end loses the ACK it would send: the PHY skips a
   burst at each ring restart.
@@ -64,7 +64,7 @@ A reference radio is planned in [ZigBit reference](../../dev/zigbit.md).
 #### RAM and CPU
 
 - Without the Wi-Fi driver (since 2026-11-15) the S3 wpan image has some 23 KB of internal RAM
-  left below the dump banks, the PHY's per-sample code in IRAM included.
+  left below the banks, the PHY's per-sample code in IRAM included.
 - With the driver it was nearly used up: the ISR stacks went from 1280 to 1024 bytes for the ACK
   path.
 - The PHY's share of CPU 0 plus the ring's CPU 1 leave little for a Zigbee or Thread stack on the

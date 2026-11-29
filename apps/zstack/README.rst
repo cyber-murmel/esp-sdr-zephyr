@@ -8,7 +8,7 @@ zstack
 
 .. nav-start
 
-Previous: `wpan <../wpan/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
+Previous: `wpan <../wpan/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
 
 .. nav-end
 
@@ -18,11 +18,13 @@ ESP32-C6.
 Overview
 ********
 
+.. term-ok
+
 - It speaks the MT (monitor and test) serial protocol of TI's Z-Stack 3.x network processor, so
   hosts written for a CC2652 stick (zigbee2mqtt with ``adapter: zstack``, zigpy-znp) can drive it.
-- The firmware is our own: no TI code, the Zigbee layers are written for this repository
+- The image is our own: no TI code, the Zigbee layers are written for this repository
   (``lib/zigbee``, ``include/zigbee``).
-- ``Z-Stack`` on this page always means the protocol, not TI's firmware.
+- ``Z-Stack`` on this page always means the protocol, not TI's image.
 
 Hardware
 ********
@@ -122,7 +124,7 @@ Done on the bench, one check open:
 - formation, restore and the NIB in Z-Stack 3.30's aligned layout;
 - the ``APP_CNF``, ``ZDO``, ``AF`` and ``DEBUG`` commands.
 
-With hosts: zigpy-znp's complete application startup and zigbee-herdsman (Zigbee2MQTT) start,
+With hosts: zigpy-znp's complete app startup and zigbee-herdsman (Zigbee2MQTT) start,
 restore after a reboot, scan real networks and register their endpoints, and a lamp joins.
 
 Phase 3
@@ -157,6 +159,6 @@ See also
 
 .. nav-start
 
-Previous: `wpan <../wpan/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
+Previous: `wpan <../wpan/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
 
 .. nav-end

@@ -43,7 +43,7 @@ again.
 - One, sold as 64 GB, presents 1.9 GB and sets the high capacity bit, yet is byte addressed. So LBA
   n reads sector n/512, and `/SD:` reports "FS is invalid".
 - One, 4 GB, went read-only without saying so: every write is acknowledged, with no error at any
-  level, and the old data reads back, in a PC's card reader too.
+  level, and the old data reads back, in a host's card reader too.
 - On it, 4 MiB "written" in 0.6 s were gone after a remount, and Linux said "not properly
   unmounted" at every mount, since the flag never clears.
 - Both behave so on the standalone image as well. Before suspecting the driver, read whole sectors
@@ -55,7 +55,7 @@ again.
 
 - The standalone app no longer fit the Communicator, by 32 bytes: "DRAM image overlaps the ring
   banks", with code that had come in since (`corr_model` and friends in `lib/esp_sdr`).
-- The board's fragment gives up 64 bytes of the kernel heap's 15872, which the host's
+- The board's fragment gives up 64 bytes of the kernel heap's 15872, which the loader's
   `extconfig.py` pass is told to ignore.
 - That heap's peak cannot be read on the image (no runtime statistics). It boots and runs the whole
   set of tests above, and 13312 once failed to bring USB up, so there is not much more to take from
@@ -93,7 +93,7 @@ names are the second one and it fails with ENOENT. The standalone app does the s
 
 Long prints lose their middle. `uart_poll_out()` on CDC-ACM discards what does not fit its TX
 buffer unless flow control is on, and the REPL's output goes that way. The standalone app does the
-same. Not fixed: with flow control, a print with no PC attached could block for good.
+same. Not fixed: with flow control, a print with no host attached could block for good.
 
 ### Memory rules
 
@@ -113,7 +113,7 @@ Atomics in PSRAM are not atomic (`hello atomic`). Local Zephyr fix.
 
 #### Flash access from a PSRAM stack
 
-No flash access from a PSRAM stack: the app's `main()` raced the host's `app_usb_init()` and ran
+No flash access from a PSRAM stack: the app's `main()` raced the loader's `app_usb_init()` and ran
 MCUboot's image check on its PSRAM stack. Double fault; the board hung after some app switches.
 
 ## Zephyr changes
@@ -153,7 +153,7 @@ candidates for upstream Zephyr:
 - `arch/xtensa/core/elf.c` takes a pointer one past the end of a section
   ([A pointer past a section](#a-pointer-past-a-section)).
 - LVGL's source lists move to `modules/lvgl/sources.cmake`, in the same order, so that an
-  application can build LVGL its own way.
+  app can build LVGL its own way.
 
 ### On the MicroPython fork
 
@@ -171,27 +171,27 @@ Two more, both in the pinned `zsdr` with the S31's support itself:
 ## Risks
 
 - Extension code cannot run while flash is written (cache off): interrupt handlers and code that
-  runs then stay in the host.
+  runs then stay in the loader.
 - Unloading passed the 100-cycle soak ([The soak](../multiapp-internals-mechanism.md#the-soak)), but: a thread of an app that no
-  hook ended is aborted, which can leave a host lock held; a module whose down hook refuses
+  hook ended is aborted, which can leave a loader lock held; a module whose down hook refuses
   reboots; the blobs' PSRAM buffers are not in a private arena, so a leak there shows only as the
   shared heap shrinking.
 - The local Zephyr commits above, until upstream.
 - link throughput between two boards is untested.
 - A hal update can change what the Wi-Fi driver needs. A renamed source fails the build and a
-  missing symbol fails the host's link, but `wifi.cmake`'s list and definitions are ours to keep in
+  missing symbol fails the loader's link, but `wifi.cmake`'s list and definitions are ours to keep in
   step.
-- The PC's write cache: files copied onto the drive reach the flash only when the PC writes them
+- The host's write cache: files copied onto the drive reach the flash only when the host writes them
   out, which ejecting guarantees. `multiapp run` reminds of it in a drive boot.
 
 ### USB that stops answering
 
-- USB has stopped answering twice on the devkit, and this has not been explained.
+- USB has stopped answering twice on the board, and this has not been explained.
 - The first time was a `wpan` boot idle after a shell session: no shell output and failed control
   requests for at least 6 minutes, with no reset from the liveness watchdog.
 - The second was a drive boot with no app or radio, after 12 idle hours. A standalone `rfprobe` has
   shown the same symptom.
 - The second time, the chip answered normally over its UART, but its USB failed to enumerate even
-  in ROM mode, with none of this firmware running, until a later replug.
-- So the USB path or the chip's USB pins are involved, not only the firmware. A reset through the
-  devkit's UART bridge recovered it after that.
+  in ROM mode, with none of this image running, until a later replug.
+- So the USB path or the chip's USB pins are involved, not only the image. A reset through the
+  board's UART bridge recovered it after that.

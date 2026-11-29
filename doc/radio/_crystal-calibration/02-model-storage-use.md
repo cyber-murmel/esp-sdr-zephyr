@@ -3,7 +3,7 @@
 ### The sensor
 
 `apps/common/dietemp.overlay` enables the chip's temperature sensor (`coretemp`, alias
-`die-temp0`). The S3, C6, C5 and P4 have one, the classic ESP32 not. `esp_sdr_get_temp_dc()` reads
+`die-temp0`). The S3, C6, C5 and P4 have one, the ESP32 not. `esp_sdr_get_temp_dc()` reads
 it, and keeps the reading for a second.
 
 ### Points and fit
@@ -44,7 +44,7 @@ The die temperature leads the crystal's (self heating), so the model is per boar
   `/FLASH:/settings`, the FAT volume name the MicroPython platforms use.
 - `apps/common/calstore.overlay` puts that volume on the storage partition for apps that have none
   (automounted, formatted on first mount).
-- The S31 multiapp host keeps it in a partition of its own, `calibration` (16 KiB), on ZMS settings
+- The S31 loader keeps it in a partition of its own, `calibration` (16 KiB), on ZMS settings
   (`apps/multiapp/boards/partitions_s31.dtsi`), not on the FAT volume.
 - `esp_sdr_init()` applies the stored record before it first tunes.
   `esp_sdr_get_freq_corr_model()` is the record in force.
@@ -65,13 +65,13 @@ complete it. Its "Shell" section lists the arguments.
 
 ### Survey tips
 
-The survey searches runs of steps 6 dB over the band's median, each from its centre. Where the
+The survey searches runs of steps 6 dB over the band's median, each from its center. Where the
 downlinks fill the band none stands out (band 1 at the desk, 2026-11-03: every step 3 to 9 dB over
 the floor above it, in bursts). It then takes the strongest steps instead, which need not be a
-carrier's centre.
+carrier's center.
 
-A span of one step at a known centre (`probe cal lte 2135 2135 50`) searches only there. The S3
-devkit decoded cell 150 that way at gain 50, not at 60.
+A span of one step at a known center (`probe cal lte 2135 2135 50`) searches only there. The S3
+board decoded cell 150 that way at gain 50, not at 60.
 
 ### Protocol requests
 
@@ -97,7 +97,7 @@ on a chip with the radio:
 
 `GET_CAL` returns `struct esdr_cal`:
 
-- the device's own crystal correction in force (the library's, under `SET_FREQ_CORR`);
+- the board's own crystal correction in force (the library's, under `SET_FREQ_CORR`);
 - the LO residual: where it leaves the LO, whole kHz at the PLL;
 - the die temperature;
 - the record behind it, with its temperature points;
@@ -112,7 +112,7 @@ on a chip with the radio:
 | 2 | none |
 | 3 | a whole record (`struct esdr_cal_rec`, as `GET_CAL` gave it) |
 
-The calibration applies from the next tuning and is stored where the device has a store
+The calibration applies from the next tuning and is stored where the board has a store
 (`last_store` tells).
 
 ### Host tools

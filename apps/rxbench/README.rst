@@ -12,7 +12,7 @@ duplicates and out-of-order packets, and gives the buffer back. Everything else 
 discovery, ICMP, DHCP, other ports) takes the stack's usual path: the board keeps its normal
 IPv4/IPv6 stack beside the hook.
 
-The purpose is feeding I/Q samples from a PC to the S31 for transmission (8+8 bit at 20 MS/s is
+The purpose is feeding I/Q samples from a host to the S31 for transmission (8+8 bit at 20 MS/s is
 320 Mb/s, at 40 MS/s 640 Mb/s). The zperf receive through the whole stack peaks at 244 Mb/s. The transmit
 stream built on this hook is ``apps/vrt_49_2``.
 
@@ -73,11 +73,11 @@ Shell on the board
 Run it
 ======
 
-1. Connect the PC and the board on the gigabit LAN, flash, open the console. The log says
-   ``rxbench ...``; ``net iface`` shows the addresses. Ping the board from the PC first (this also
+1. Connect the host and the board on the gigabit LAN, flash, open the console. The log says
+   ``rxbench ...``; ``net iface`` shows the addresses. Ping the board from the host first (this also
    teaches the switch the board's MAC, see Safety).
 2. ``rxb start`` on the board prints its addresses. IPv6 is the preferred way, a link-local
-   address needs the interface on the PC::
+   address needs the interface on the host::
 
        ./udp_tx -r 300 -t 10 fe80::...%enp0s20f0u1u3       # 300 Mb/s of payload, 10 s
        ./udp_tx -4 -r 300 -t 10 192.168.178.151             # IPv4, 1440 byte payload
@@ -95,7 +95,7 @@ Run it
 Measured on the board
 =====================
 
-IPv6 link-local, 8 s per step, 1420 byte payloads, ``udp_tx`` from the PC, SMP on (the receive
+IPv6 link-local, 8 s per step, 1420 byte payloads, ``udp_tx`` from the host, SMP on (the receive
 interrupt and the consumer on separate cores, ``CONFIG_DWMAC_NB_RX_DESCS=64``, 128 buffers, ring
 32):
 
@@ -169,7 +169,7 @@ Safety on the LAN
   it. What is not protected: the MAC's DMA ring is one FIFO, so when the interrupt cannot keep up
   and the descriptors run out, the MAC drops whatever arrives, ARP included. Stay below the rate
   where ``MAC missed frames`` rises.
-* A stream at 600 Mb/s only goes from this PC to this board: unicast to the board's MAC, so a
+* A stream at 600 Mb/s only goes from this host to this board: unicast to the board's MAC, so a
   switch forwards it to the board's port only, once it knows the MAC (the board has sent something:
   ping it first; an unknown unicast address is flooded to all ports of a switch until learned).
   Do not point it at a router, a Wi-Fi bridge or a link shared with others, and do not run it

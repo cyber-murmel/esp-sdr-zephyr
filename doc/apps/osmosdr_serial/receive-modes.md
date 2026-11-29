@@ -26,7 +26,7 @@ the detection and the dead time.
 ### Gapless 80 MS/s
 
 `ESDR_MODE_GAPLESS` (`include/esp_sdr/esp_sdr_gapless.h`, after upstream's ring and
-h0m3us3r's eSpDR) receives the whole 80 MHz without a gap and keeps what stands out, as
+h0m3us3r's eSpDR) receives the whole 80 MHz gapless and keeps what stands out, as
 `ESDR_BLK_SEG` blocks of segments (`esdr_seg.h`).
 
 - The WHY2025 badge's C6 (SDIO) is built for it by default: its board configuration holds what

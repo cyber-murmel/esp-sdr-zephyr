@@ -1,7 +1,7 @@
 # ubertooth internals
 
 <!-- nav-start -->
-Previous: [ubertooth](../../apps/ubertooth/README.rst) · Up: [Applications](index.md) · Next: [ubertooth internals: design](ubertooth-internals-design.md)
+Previous: [ubertooth](../../apps/ubertooth/README.rst) · Up: [Apps](index.md) · Next: [ubertooth internals: design](ubertooth-internals-design.md)
 <!-- nav-end -->
 
 The design and measurement log of [ubertooth](../../apps/ubertooth/README.rst), which runs the
@@ -9,7 +9,7 @@ device side of an [Ubertooth One](https://github.com/greatscottgadgets/ubertooth
 software radio, so the unmodified upstream host tools work.
 
 The README is the user's view, with the modes' status and the hardware limits that shape the app.
-This page follows it in [Applications](index.md).
+This page follows it in [Apps](index.md).
 
 The signal processing is told in the guides:
 
@@ -31,5 +31,5 @@ ubertooth-internals-results
 ```
 
 <!-- nav-start -->
-Previous: [ubertooth](../../apps/ubertooth/README.rst) · Up: [Applications](index.md) · Next: [ubertooth internals: design](ubertooth-internals-design.md)
+Previous: [ubertooth](../../apps/ubertooth/README.rst) · Up: [Apps](index.md) · Next: [ubertooth internals: design](ubertooth-internals-design.md)
 <!-- nav-end -->

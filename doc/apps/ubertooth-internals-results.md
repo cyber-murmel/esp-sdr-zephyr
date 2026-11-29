@@ -8,13 +8,13 @@ This is a part of [ubertooth internals](ubertooth-internals.md); the other pages
 
 ## Measurements
 
-### Spectrum analyser and advertiser, 2026-10-14
+### Spectrum analyzer and advertiser, 2026-10-14
 
 On a XIAO ESP32-S3 (A4CB8FD1C700). The retune times, ring start, noise floor and DC spur measured
 on the same board and day are in [Tuning](../radio/tuning.md) and
 [Impairments](../radio/impairments.md).
 
-#### Spectrum analyser
+#### Spectrum analyzer
 
 - `ubertooth-specan -l 2402 -u 2480` against the board: the serial version (retune, capture, 32
   frames, FFT per placement), two placements, 2428 and 2455 MHz.
@@ -29,7 +29,7 @@ on the same board and day are in [Tuning](../radio/tuning.md) and
 
 - `ubertooth-btle -s22:44:66:88:aa:cc -A38`: ADV_IND, flags 05, every 100 ms on 2426 MHz, LO at
   2422 MHz, TX gain step 6.
-- The PC's Bluetooth adapter (`bluetoothctl scan on`) lists "Device 22:44:66:88:AA:CC (public)"
+- The host's Bluetooth adapter (`bluetoothctl scan on`) lists "Device 22:44:66:88:AA:CC (public)"
   with AdvertisingFlags 05.
 - So the whitening, CRC-24, GFSK modulator, DAC and RF all work as a BLE advertiser.
 - TX_TEST (PRBS9 loop on 2441 MHz) starts and stops; its output was not observed.
@@ -46,7 +46,7 @@ demodulator's cycles per sample.
 | `ubertooth-btle -n -A38` | 15 s, twice | 1662 and 1845 packets (3 and 9 % bad CRC), 7 and 17 % of the stream lost |
 | `ubertooth-btle -p` | 60 s on 2440 MHz | access address af9aa4d7 of a connection on the air, its CRCInit 3a6859; the interval stage did not settle (the channel was visited 890 to 1020 ms apart: not all 37 channels with selection #1) |
 | `ubertooth-btle -f -A37` | 90 s | listened; no connection came along (two Apple advertisements with a damaged type field read as CONNECT_REQ by the host, rightly not followed: bad CRC) |
-| `ubertooth-rx -z` | 22 s, sweep, the PC's adapter in inquiry | the GIAC LAP 9e8b33 hundreds of times on the inquiry channels, err 0 to 2, and a piconet in the office (LAP 015f99, UAP 68 recovered); 547 hops (25 Hz) |
+| `ubertooth-rx -z` | 22 s, sweep, the host's adapter in inquiry | the GIAC LAP 9e8b33 hundreds of times on the inquiry channels, err 0 to 2, and a piconet in the office (LAP 015f99, UAP 68 recovered); 547 hops (25 Hz) |
 | `ubertooth-afh -l 015f99 -u 68` | 25 s | the channel map built up and followed by the host |
 | `ubertooth-specan -l 2402 -u 2480` | 6 s | 505 sweeps, 2402 to 2480 MHz ascending (the first packet stale) |
 | `ubertooth-util -q80` | | the three Wi-Fi channels read every sweep; with the placeholder calibration nothing reaches -80 dBm ([Levels](#levels)) |
@@ -79,7 +79,7 @@ On the same board, 2026-11-11:
   numbers of the board without a panel.
 - The noise floor the modes set their squelch from follows the channel: pwr 100 to 136 on busy
   advertising channels.
-- The spectrum analyser's placeholder full scale puts the noise at -120 dBm and nearby Wi-Fi at
+- The spectrum analyzer's placeholder full scale puts the noise at -120 dBm and nearby Wi-Fi at
   -94 dBm, some 30 dB below the stream's placeholder (`UBT_RSSI_K_DEFAULT`).
 - Neither is checked against a known source.
 
@@ -89,10 +89,10 @@ In the afternoon, in a busier office. The bench:
 
 - a XIAO ESP32-C6 as a connectable peripheral that advertises on channel 39 only, at -15 dBm
   (scratch app, Zephyr's controller, no pairing);
-- the PC's adapter (Intel, Linux) connecting to it again and again with `bluetoothctl`;
+- the host's adapter (Intel, Linux) connecting to it again and again with `bluetoothctl`;
 - the S3 running `ubertooth-btle -f -A39`, or `-n` to compare.
 
-The C6 pins every second connection to the 1M PHY; left alone, the PC moves each to 2M.
+The C6 pins every second connection to the 1M PHY; left alone, the host moves each to 2M.
 
 | What | Result |
 | --- | --- |

@@ -1,14 +1,14 @@
 # Network services: MicroPython over SSH and what was left out
 
 <!-- nav-start -->
-Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 multiapp host](network-services.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
+Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 loader](network-services.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
 <!-- nav-end -->
 
-This page belongs to [Network services on the S31 multiapp host](network-services.md); the other pages are [Network services: network host and MCUmgr](network-services-host.md) and [Network services: the SSH server](network-services-ssh.md).
+This page belongs to [Network services on the S31 loader](network-services.md); the other pages are [Network services: network host and MCUmgr](network-services-host.md) and [Network services: the SSH server](network-services-ssh.md).
 
 ## Phase 4: the MicroPython REPL over SSH
 
-MicroPython is an app of the S31 multiapp host (`apps/multiapp/micropython.cmake`, the same sources as the S3's), and a plain
+MicroPython is an app of the S31 loader (`apps/multiapp/micropython.cmake`, the same sources as the S3's), and a plain
 `ssh <host>` reaches its REPL while it runs. State: it builds (product and UART variant) and runs on the CoreBoard; the REPL, `esdr.shell()`,
 the flash worker and the stack sizes below are measured there and covered by the HIL suite (marker `switches_app`). What is not
 checked is listed in [Not checked on a board](#not-checked-on-a-board-phase-4).
@@ -16,38 +16,38 @@ checked is listed in [Not checked on a board](#not-checked-on-a-board-phase-4).
 ### What runs
 
 `multiapp run micropython` reboots (a console app, always: the USB profile and the bank 2 flag are the smaller reasons) into a boot
-with the radio module `sdr` and `micropython.llext`, a file only (1.0 MB: no built-in copy). The host's shell gives up the CDC-ACM
+with the radio module `sdr` and `micropython.llext`, a file only (1.0 MB: no built-in copy). The loader's shell gives up the CDC-ACM
 port as for the S3's MicroPython (`console_take()`), so the REPL is on the port; in the UART build (the scratch variant with the
-shell on UART0) the UART log backend is switched off at the same moment, so that the host's log lines do not print into the REPL.
+shell on UART0) the UART log backend is switched off at the same moment, so that the loader's log lines do not print into the REPL.
 The Zephyr shell stays reachable over SSH only: `ssh <host> shell` (exec "shell") and `ssh <host> '<command>'` are the Zephyr shell, and
-`multiapp run osmosdr_hs` there (or any reset) goes back to the default app. `esdr.shell("...")` in the REPL runs a host command too.
+`multiapp run osmosdr_hs` there (or any reset) goes back to the default app. `esdr.shell("...")` in the REPL runs a loader command too.
 
 What differs from the S3's build (`micropython.cmake`, `ext/mp/`):
 
 | part | S3 | S31 |
 |---|---|---|
 | thread | `src/boot.c`: a thread with a stack in the high region, USB started there | `ext/mp/mp_repl_s31.c`: a thread of priority 13 whose stack is 32 KB in PSRAM (`CONFIG_MULTIAPP_MICROPYTHON_STACK`, the extension's bss), its flash accesses on a worker with an internal stack |
-| USB | the app's own disks (`usb_disks.c`, profile 0xc) | the host's drive (profile 0x4); no disks of the app |
+| USB | the app's own disks (`usb_disks.c`, profile 0xc) | the loader's drive (profile 0x4); no disks of the app |
 | setjmp | wrapped by `src/setjmp.S` (windowed ABI) | the C library's |
 | esp-dsp FFT, `esdr_scan_vec.S`, `esdr_scan_pie.c` | Xtensa assembly (PIE vector unit) | not built: `esdr_scan.c`, `esdr_gui.c` and `esdr_wf.c` use their portable code |
 | `esdr` module | `modesdr.c` with the ring, TX DAC, Pcap engine | the chip's list in `cmod/micropython.cmake`: `esdr_radio.c` and `esdr_local.c` (bursts from the radio on the chip), `esdr_board.c`, `esdr_chan.c`, `esdr_fsk.c`, `esdr_link.c`, `esdr_lte.c`, `esdr_gui.c`, `esdr_scan.c`, `esdr_wf.c`, `esdr_pcap.c` and its decoders (no engine: the ring stage is not in the host), `esdr_cal.c` for the crystal requests |
 | exported symbols | `micropython.ver` | none (a RISC-V relocatable object: `-r`, the partial link of the other S31 extensions) |
 | display, LVGL, SD | on the XIAO and the Communicator | none: the headless manifest (`manifest_headless.py`, eggs: `datalink`) |
 
-`import esdr` exists: all of it compiles, links into the extension and every symbol it needs is in the host or the `sdr` module (the
-host's link would fail otherwise: `exports.py`). What the S31 loses against the S3's `esdr`: the buffered, gapless receive (the S31's
-local path needs `CONFIG_ESP_SDR_DUMPRING` and two CPUs, `esdr_local.c`: this host has neither; osmosdr_hs has the diagnostic-bus ring
+`import esdr` exists: all of it compiles, links into the extension and every symbol it needs is in the loader or the `sdr` module (the
+loader's link would fail otherwise: `exports.py`). What the S31 loses against the S3's `esdr`: the buffered, gapless receive (the S31's
+local path needs `CONFIG_ESP_SDR_DUMPRING` and two CPUs, `esdr_local.c`: this loader has neither; osmosdr_hs has the diagnostic-bus ring
 in the same `sdr` module, but MicroPython's `esdr` does not use it), the Pcap engine (needs the ring stage), the PIE FFT and frame
 passes (the portable code runs instead and is slower; the S31's PIE could do them, `lib/esp_sdr` has no such kernel for them yet), and
-the display apps. What is there: bursts through the library, transmit bursts (`CONFIG_ESP_SDR_REPLAY` is on in the host), the packet
-modem, `esdr.shell()`. Of the radio parts only the crystal calibration requests run in the HIL suite on this host; `esdr_local.c`'s bursts
+the display apps. What is there: bursts through the library, transmit bursts (`CONFIG_ESP_SDR_REPLAY` is on in the loader), the packet
+modem, `esdr.shell()`. Of the radio parts only the crystal calibration requests run in the HIL suite on this loader; `esdr_local.c`'s bursts
 ran standalone on the VIEWE board only.
 
 ### Memory
 
 - **GC heap in PSRAM**: `multiapp_psram_spare()`, the PSRAM above what the linker placed and the file buffer, as on the S3 (`mp_glue.c`
   adds it with `gc_add()`; the 16 KiB token heap of `esdr_radio.c` is the extension's bss). 13.99 MB read with `gc.mem_free()` on the board (the first
-  build-time computation, 13,207,488 B, was 16 MiB less the image's 3,569,728 B: the host's llext heaps, the network stacks and its own bss). No `k_heap` or `k_mem_slab` is
+  build-time computation, 13,207,488 B, was 16 MiB less the image's 3,569,728 B: the loader's llext heaps, the network stacks and its own bss). No `k_heap` or `k_mem_slab` is
   in PSRAM (`tcm_groups.py --multiapp`, unchanged); the PSRAM is `gc_add()` memory only.
 - **The thread's stack is in PSRAM** (32 KB, `CONFIG_MULTIAPP_MICROPYTHON_STACK`, the extension's bss). An 8 KB internal stack from the arena
   gave a Python recursion depth of 11 on the board (`micropython.mem_info()`: "stack: 1044 out of 7168"), and the arena (23808 B in the product
@@ -57,27 +57,27 @@ ran standalone on the VIEWE board only.
     like MicroPython, an internal stack from the libc arena allocated at the first call, `CONFIG_MULTIAPP_MICROPYTHON_WORKER_STACK`, 2144 B);
     MicroPython waits for it. Today that is `esdr.shell()`, which also answers `EBUSY` while a stream runs (the SSH rule,
     `multiapp_shell_exec()` below) and `machine.reset()` (`sys_reboot()` is wrapped in the extension's link and runs on the worker). The
-    VFS is not mounted on this host (`_boot.py`). `zephyr.FlashArea` and `zephyr.DiskAccess` of the port (`flash_area_read/write/erase`,
-    `disk_access_read/write`) are wrapped too and raise `OSError: the host owns the flash and the volume (use esdr.shell())`: the PC, SSH and
+    VFS is not mounted on this loader (`_boot.py`). `zephyr.FlashArea` and `zephyr.DiskAccess` of the port (`flash_area_read/write/erase`,
+    `disk_access_read/write`) are wrapped too and raise `OSError: the host owns the flash and the volume (use esdr.shell())`: the loader, SSH and
     MCUmgr share the volume by claims, so Python gets no direct access (`test_mp_flash_access_from_python_is_an_error_not_a_hang`). The crystal
     calibration requests of `esdr.request()` (`GET_CAL`, `SET_CAL` with `CAL_*`: `esdr_cal.c`, which loads and saves the settings on the flash) run
     on the worker too (`ESDR_FLASH_CALL`, `esdr_local.c`; `test_mp_calibration_request_runs_on_the_worker`), so `ltecal.py` works;
-  - **esdr.shell() through the host.** The first version ran the commands on a Zephyr dummy shell compiled into the extension and crashed the
+  - **esdr.shell() through the loader.** The first version ran the commands on a Zephyr dummy shell compiled into the extension and crashed the
     board (`multiapp crash`: a load fault at 0x8 in `z_heap_alloc_helper` on thread `mp_flash`): the dummy shell's history is a `k_heap`, which the
-    kernel initializes at boot for the host's own objects only (`init_static_heaps()` walks the host's iterable sections), so in an extension it
-    is an uninitialized heap. Now `esdr.shell()` calls the host's `multiapp_shell_exec(cmd, out, ctx)` (`include/multiapp/multiapp.h`,
+    kernel initializes at boot for the loader's own objects only (`init_static_heaps()` walks the loader's iterable sections), so in an extension it
+    is an uninitialized heap. Now `esdr.shell()` calls the loader's `multiapp_shell_exec(cmd, out, ctx)` (`include/multiapp/multiapp.h`,
     `src/console_mux.c`), which runs the command on the SSH exec path's shell instance (`ssh_sh`, no echo, no colours) on the worker and passes its
     output to a callback; an SSH session that has the shell makes it wait (up to 5 s, then `EBUSY`). The extension has no `shell_dummy.c` any more;
-  - **a build check** (`exports.py`, next to the NOBITS check) fails when the extension's own objects hold kernel objects that need the host's
+  - **a build check** (`exports.py`, next to the NOBITS check) fails when the extension's own objects hold kernel objects that need the loader's
     boot-time initialization: `._k_heap`, `._k_mem_slab`, `._net_buf_pool` and `._static_thread_data` (a `K_THREAD_DEFINE` thread never starts) sections,
     naming the object and section. Semaphores, mutexes, queues and work items are initialized at compile time and are fine;
-  - the host refuses a flash operation from any thread whose stack is in PSRAM: `src/flashguard.c` wraps `esp_flash_read`, `_write`,
+  - the loader refuses a flash operation from any thread whose stack is in PSRAM: `src/flashguard.c` wraps `esp_flash_read`, `_write`,
     `_erase_region` and the encrypted variants (`--wrap`; the wrappers are what the flash driver calls, checked in the image), returns
     `ESP_ERR_NOT_SUPPORTED` and logs `flash read from thread micropython, whose stack is in PSRAM: refused`. A slip is an error and a log
     line, not a hang;
   - `tcm_groups.py --mp-ext` allows `mp_stack_mem` (and the radio worker's stack) among the extension's stacks and
     fails on any other.
-  The arena is back to the rest of the host: the check is the worker's stack plus the measured use of everything else.
+  The arena is back to the rest of the loader: the check is the worker's stack plus the measured use of everything else.
   **Sizing rule (user, 2026-11-27):** a stack may be at most 90 % used at its measured peak. It applies to the worker's stack (peak over 0.9)
   and to the C callout margin below Python's recursion limit: `MICROPY_STACK_CHECK_MARGIN` = `CONFIG_MULTIAPP_MICROPYTHON_STACK_MARGIN` = the
   deepest C use past the limit over 0.9. `esdr.stacks()` returns (Python stack, its peak, worker stack, its peak, libc arena free, libc arena allocated); `kernel thread stacks`
@@ -91,7 +91,7 @@ ran standalone on the VIEWE board only.
   commands that read the volume or write settings, whose FAT, ZMS and flash driver frames that set did not include, and the worker's stack comes
   from the arena with no guard. The test (`test_mp_esdr_shell_plain_and_at_the_recursion_limit`) runs the read-only set plus `multiapp crash`, `ssh key add`, `key list`, `key remove` and `keys reload` of a throwaway key, `mcumgr arm` and `disarm`, `fs ls` and `fs statvfs` of `/FLASH:` and `settings list`, and asserts the 90 % rule over them. Measured on the board with a 4096 B stack, that set peaked at 1916 B (with the 1920 B size tried before, 4 bytes were left): 1916 / 0.9 = **2144 B**. The failure message prints the peaks. A job that takes the worker past 90 % logs `the flash worker's stack peaked at ...`
   once. **Measuring the rest of the arena:** after the HIL run, `esdr.stacks()[5]` is the arena's allocated bytes; less the worker's stack
-  (2144 B, once started) is what the rest of the host takes after MicroPython started: set `CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE` from it
+  (2144 B, once started) is what the rest of the loader takes after MicroPython started: set `CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE` from it
   (it is 0 today, so the build assumes 8192 B and says "assumed, not measured" in its message; one board reading after the HIL set gave 4 B besides the worker's stack, so 8192 B is a reserve). `tcm_groups.py --mp-ext` fails the build when the arena is
   smaller than the worker's stack plus `CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE`.
 - **FPU:** `CONFIG_FPU_SHARING=y` in `socs/esp32s31_hpcore.conf` (measured on cb1, 300 s at 20 MS/s: 0 gaps both ways, 40153.2 kB/s with, 40150.5
@@ -100,7 +100,7 @@ ran standalone on the VIEWE board only.
   the arena fell by 4.6 KB, 28544 B to 23936 B at the time (the save area in every thread); 23808 B in the product build now.
 - **Extension**: `.text` 307 KB, `.rodata` 185 KB, `.bss` 317 KB (the esdr buffers, the FFT and burst arrays), all in the
   extension heap in PSRAM; 1.0 MB file; `.module_fast` is 1.4 KB (the burst decoders), which a non-INTERNAL extension runs from PSRAM.
-- **The host grew by 0.9 KB of internal RAM** (the symbols the extension imports: 256 B of IRAM, 640 B of bss, 40 B of data):
+- **The loader grew by 0.9 KB of internal RAM** (the symbols the extension imports: 256 B of IRAM, 640 B of bss, 40 B of data):
   libc arena 29440 B to 28544 B (UART variant 32000 to 30720; before FPU sharing), LP RAM unchanged (30116 of 32768 B, about 830 B left: nothing of
   MicroPython is there), module heap 6592 B free after `sdr` (the radio module is the only one MicroPython needs; MicroPython has no
   INTERNAL parts).
@@ -127,15 +127,15 @@ ran standalone on the VIEWE board only.
   for a chunk, so what is left stays in the channel and SSH's flow control holds the client's rest back; the REPL's thread pulls it as it
   empties the ring (`test_mp_a_long_paste_arrives_whole`, 2 KB in one line; `test_mp_repl.py`). A Ctrl-C behind more than a ring's worth of
   unread input is seen only when the REPL has read up to it.
-- **No `/FLASH:` in MicroPython on the CoreBoard.** The host owns the FAT volume (the PC, SSH and MCUmgr share it by claims), so MicroPython has no
+- **No `/FLASH:` in MicroPython on the CoreBoard.** The loader owns the FAT volume (the loader, SSH and MCUmgr share it by claims), so MicroPython has no
   file system of its own there: `_boot.py` mounts neither `/FLASH:` nor `/SD:` when the board's name is
   `esp32s31_function_coreboard`, whichever build it is in (a standalone `apps/micropython` build for that board, none exists today, would have no
-  volume either). Files are reached through `esdr.shell()` (host commands) or MCUmgr.
+  volume either). Files are reached through `esdr.shell()` (loader commands) or MCUmgr.
 
 ### Switching from and to osmosdr_hs
 
-osmosdr_hs has the `BANK2` flag: its code and data are in TCM group 3 (the host's `bank2_heap`), the capture bank of the dump
-engine. MicroPython has not: group 3 is the capture bank in its boot, which `esdr_local.c` uses for bursts. A switch that changes the
+osmosdr_hs has the `BANK2` flag: its code and data are in TCM group 3 (the loader's `bank2_heap`), the bank of the dump
+engine. MicroPython has not: group 3 is the bank in its boot, which `esdr_local.c` uses for bursts. A switch that changes the
 flag is a reboot (`switch_ok()`), and so is every switch to or from a console app, so `multiapp run micropython` from osmosdr_hs
 (over SSH exec or the CDC-ACM shell) stops the ring through the warm reset path (`reboot_s31.c`: the PARLIO/GDMA of the diagnostic bus
 are stopped before the reset), and the new boot starts without bank 2. Going back is the same.
@@ -143,8 +143,8 @@ are stopped before the reset), and the new boot starts without bank 2. Going bac
 ### The REPL stream
 
 Parts: the port's stdio hook (modules/micropython fork, `ports/zephyr/stdio_hook.h`, `CONFIG_MICROPY_STDIO_HOOK`, three functions
-`rx`, `poll`, `tx` that return "inactive" when the application has no stream), `ext/mp/mp_repl_s31.c` (the registered console, the
-hook, the thread) and `ext/mp/repl_core.h` (the input ring, tested on the PC).
+`rx`, `poll`, `tx` that return "inactive" when the app has no stream), `ext/mp/mp_repl_s31.c` (the registered console, the
+hook, the thread) and `ext/mp/repl_core.h` (the input ring, tested on the host).
 
 - While no SSH session is the REPL's, `mp_hal_stdin_rx_chr`, `mp_hal_stdout_tx_strn` and `mp_hal_stdio_poll` do what the port always did: the
   console UART (here the shell's CDC-ACM port or UART0) through `zephyr_getchar.c` and `uart_poll_out()`.
@@ -191,7 +191,7 @@ the CPU use of the REPL's wait with no stream running, and the UART variant's lo
 
 Status: a design only, not built (`src/netrx.c` does not exist). Its purpose was phase 6, `stream_eth` as an extension, which
 was decided against ([Phases 5 and 6](#phases-5-and-6-decided-against-2026-11-27)). It is kept for the case that a second
-user of the receive hook (PTP next to a streamer) comes to the host.
+user of the receive hook (PTP next to a streamer) comes to the loader.
 
 ### How the hook is bound today
 
@@ -203,13 +203,13 @@ Removal (`hook == NULL`) waits, with `rx_busy`, until an interrupt on the other 
 snapshot has finished, so the owner may free what the hook uses. `apps/vrt_49_2` and
 `apps/rxbench` call it from their own `main`. What stays link-time is the code: with
 `ETH_DWMAC_TX_RAMFUNC` the receive path runs from IRAM, and `ETH_DWMAC_RX_FAST` must be built into
-the host.
+the loader.
 
 ### What an llext extension lacks
 
 1. The symbols: `dwmac_rx_hook_set`, `dwmac_rx_stats_get`, `dwmac_send_frames`, `dwmac_tx_free`,
    `dwmac_tx_poll` must be in multiapp's export list (`exports.py` takes what an extension imports
-   from the host, so a plain call already works once the host links them).
+   from the loader, so a plain call already works once the loader links them).
 2. One owner: a second extension (PTP next to the streamer) gets `-EBUSY`, and nothing records who
    holds the hook.
 3. Unload safety: an extension that is unloaded with the hook set, or with claimed `net_buf`s
@@ -218,9 +218,9 @@ the host.
    PSRAM; with the flash cache or PSRAM cache busy that is slower than IRAM, and a hot hook must be
    an `INTERNAL` extension or have its hot function in the module's IRAM area.
 
-### Proposed API (host side, `apps/multiapp/src/netrx.c`, exported to extensions)
+### Proposed API (loader side, `apps/multiapp/src/netrx.c`, exported to extensions)
 
-A small registry in the host; the driver is unchanged.
+A small registry in the loader; the driver is unchanged.
 
 ```
 struct mnet_rx_client {
@@ -234,7 +234,7 @@ int  mnet_rx_attach(struct mnet_rx_client *c);   /* 0, -EEXIST same name, -ENOSP
 void mnet_rx_detach(struct mnet_rx_client *c);   /* thread context; returns when no interrupt uses c */
 ```
 
-- The host registers one multiplexing hook with `dwmac_rx_hook_set()` when the first client
+- The loader registers one multiplexing hook with `dwmac_rx_hook_set()` when the first client
   attaches and removes it with the last detach (so a build without clients keeps the stack's
   path unchanged). The multiplexer offers each frame to the clients in `prio` order until one
   claims it; its batch callback calls each client's `batch_end` that claimed in this interrupt.
@@ -252,26 +252,26 @@ void mnet_rx_detach(struct mnet_rx_client *c);   /* thread context; returns when
   `IRAM_ATTR` placement). Shell: `multiapp net` lists clients and `dwmac_rx_stats_get()`.
 
 Not changed in the driver: its single hook slot stays the interface to the multiplexer, so
-`vrt_49_2` and `rxbench` (standalone, no host) keep working as they are.
+`vrt_49_2` and `rxbench` (standalone, no loader) keep working as they are.
 
 ## Phases 5 and 6: decided against (2026-11-27)
 
 - **SFTP (phase 5): not built.** MCUmgr's `fs` commands (`west mcumgr`) already move files to and from the
   volume. SFTP would have added encryption and standard tools (`sftp`, `scp`, `sshfs`), but an `sshfs` mount holds
-  the server's only client slot, and a second slot costs about 10.5 KB of internal RAM that the host does not have.
+  the server's only client slot, and a second slot costs about 10.5 KB of internal RAM that the loader does not have.
 - **`stream_eth` and `txstream_eth` as extensions (phase 6): they stay standalone images**, updated as a whole with
   `west mcumgr upload`. (History: the two apps were merged into `apps/vrt_49_2` on 2026-11-29; what follows is what the
-  studies of 2026-11-27 found for them.) Read-only studies against this host found:
+  studies of 2026-11-27 found for them.) Read-only studies against this loader found:
   - Both need driver options that are compile-time (`ETH_DWMAC_TX_FAST`, and for TX `RX_FAST` and `TX_RAMFUNC`) and
-    far larger pools: `stream_eth` 64 TX descriptors against the host's 4, and 12/8 RX/TX buffers against 7/3. Only
+    far larger pools: `stream_eth` 64 TX descriptors against the loader's 4, and 12/8 RX/TX buffers against 7/3. Only
     `dwmac_rx_hook_set()` is switchable at run time.
   - Both rely on two cores. `stream_eth` pins its sender on CPU1 and was a factor 20 better with SMP than on one
-    core; `txstream_eth` pins `tx_flip` on CPU1. The host on SMP cost osmosdr_hs gaps (69 against 4 per 300 s; the 60 s runs of the
+    core; `txstream_eth` pins `tx_flip` on CPU1. The loader on SMP cost osmosdr_hs gaps (69 against 4 per 300 s; the 60 s runs of the
     "SMP experiment" above show the same direction), and a single-core 40 MS/s Ethernet stream was never shown.
   - Memory: `stream_eth`'s 54 KB of cells and headers would have to go to the group 3 heap, leaving the arena at
-    6 to 14 KB for SSH and MicroPython. `txstream_eth` with the host is 40 to 50 KB over groups 0 and 3.
+    6 to 14 KB for SSH and MicroPython. `txstream_eth` with the loader is 40 to 50 KB over groups 0 and 3.
   - The gain over a standalone image is switching apps without a reflash. A switch is a reboot anyway.
 
 <!-- nav-start -->
-Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 multiapp host](network-services.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
+Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 loader](network-services.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
 <!-- nav-end -->

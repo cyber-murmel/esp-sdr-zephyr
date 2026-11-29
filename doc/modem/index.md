@@ -84,7 +84,7 @@ Finding where a frame's bits start and what they mean:
 
 ### Unknown signals
 
-Describing what no decoder knows: centre, bandwidth, modulation and symbol rate, in the generic
+Describing what no decoder knows: center, bandwidth, modulation and symbol rate, in the generic
 analysis of [Burst detection](bursts.md#generic-analysis).
 
 ### Error correction
@@ -120,7 +120,7 @@ Recovering from bit errors, or at least detecting them: the codes of
 5. [QAM and OFDM](qam-ofdm.md): a packet link with two PHYs and a MAC, and where its time goes.
 6. [Error correction](fec.md): the link's codes, their decoders, and how to choose one.
 
-Part 4, [Applications](../apps/index.md), describes the apps that use these pages.
+Part 4, [Apps](../apps/index.md), describes the apps that use these pages.
 
 ```{toctree}
 :maxdepth: 1

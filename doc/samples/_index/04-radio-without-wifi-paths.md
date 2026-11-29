@@ -7,7 +7,7 @@ gapless ring, the S3 gains RAM from it, and the S31 always runs this way.
 
 The option brings the PHY up as on the C6 below, with the S3's Wi-Fi clock enable for the modem
 clock and `CONFIG_ESP_PHY_ENABLE_USB`: the USB controller runs from the PLL the PHY calibrates.
-Unlike on the C6, the level does not drop. Against the same builds with the driver on an S3 devkit:
+Unlike on the C6, the level does not drop. Against the same builds with the driver on an S3 board:
 
 | Measure | With the Wi-Fi driver | Without it |
 |---|---|---|
@@ -54,9 +54,9 @@ ranges chip by chip are in [Sample rates per board](../rates.md).
 | Diagnostic-bus ring, 4+4 bit | `esp_sdr_diag.h` | `CONFIG_ESP_SDR_DIAG` | C5 | [Gapless receive](../rings.md) |
 | Diagnostic-bus ring, 8+8 bit | `esp_sdr_diag16.h` | `CONFIG_ESP_SDR_DIAG16` | S31 | [Gapless receive](../rings.md) |
 | Dump-engine ring | `esp_sdr_dumpring.h` | `CONFIG_ESP_SDR_DUMPRING` | S31 | [Gapless receive](../rings.md) |
-| Playback and loop | `esp_sdr_tx.h` | `CONFIG_ESP_SDR`; two-bank loops with `CONFIG_ESP_SDR_BANK1` | S3 | [Transmit](../transmit.md) |
+| Transmit and loop transmit | `esp_sdr_tx.h` | `CONFIG_ESP_SDR`; two-bank loops with `CONFIG_ESP_SDR_BANK1` | S3 | [Transmit](../transmit.md) |
 | Gapless transmit stream | `esp_sdr_tx.h` | `CONFIG_ESP_SDR_TX` (needs PSRAM and `librftest.a`) | S3 | [Transmit](../transmit.md) |
-| Replay | `esp_sdr_replay.h` | `CONFIG_ESP_SDR_REPLAY` | C5, S31 | [Transmit](../transmit.md) |
+| Loop transmit | `esp_sdr_replay.h` | `CONFIG_ESP_SDR_REPLAY` | C5, S31 | [Transmit](../transmit.md) |
 | Transmit stream from the network | `lib/esp_sdr/src/txs` (no public header) | `CONFIG_ESP_SDR_S31_TXMEM`, `CONFIG_ESP_SDR_TXS_PIE` | S31 | [Transmit stream library](../../dev/txs.md) |
 | Carrier | `esp_sdr_tx.h` (`esp_sdr_tx_tone_start()`) | | S31 | [Transmit](../transmit.md) |
 | Paced receive | `esp_sdr_paced.h` | `CONFIG_ESP_SDR_PACED` | C6, C5 | [Paced streams](../paced.md) |

@@ -152,7 +152,7 @@ HAL `I2C_ULP_OCODE`, function undocumented
 | Field | ULP_OCODE |
 | Init | 0x53 |
 
-**ULP_OCODE** HAL name `I2C_ULP_OCODE`; the function is undocumented. Reads 0x4f instead of 0x53 after the native 802.15.4 radio ran in the previous firmware (see [Chip notes](../chips.md#clean-and-stale-registers)). (R/W)
+**ULP_OCODE** HAL name `I2C_ULP_OCODE`; the function is undocumented. Reads 0x4f instead of 0x53 after the native 802.15.4 radio ran in the previous image (see [Chip notes](../chips.md#clean-and-stale-registers)). (R/W)
 
 Evidence:
 

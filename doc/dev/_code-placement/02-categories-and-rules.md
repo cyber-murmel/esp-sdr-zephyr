@@ -65,7 +65,7 @@ ESP_SDR_STACK_DEFINE(esdr_rx_stack, 2560);
   (`apps/multiapp/ext/hello*.c`) keep their attributes.
 - Builds for other targets (native_sim) place nothing.
 - `tests/host/test_place_lint.py` fails on a placement attribute or section named anywhere else:
-  outside `include/esp_sdr/esp_sdr_place.h` and these exceptions ([Testing](../testing.md#host-tests)).
+  outside `include/esp_sdr/esp_sdr_place.h` and these exceptions ([Testing](../testing-host.md#host-tests)).
 
 ### Receive mode data
 
@@ -139,7 +139,7 @@ rule.
 
 ### Pins kept as before
 
-The SoC headers hold the categories as the code was placed before them. Where a function or buffer
+The chip headers hold the categories as the code was placed before them. Where a function or buffer
 sat elsewhere than its category says, a pin marked "as before" keeps it there:
 
 - the receive sinks that run per sample from flash;

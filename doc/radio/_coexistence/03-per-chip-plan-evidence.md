@@ -2,7 +2,7 @@
 
 | Chip | Concurrent (A) | Time-shared (B) | Swap (C) | llext | Recommendation |
 |---|---|---|---|---|---|
-| ESP32-S3 | Plausible for bursts and the 16 MS/s ring on the Wi-Fi channel; Wi-Fi on core 1 | Yes: arbiter in `esp_adapter.c`; STA modem sleep or ESP-NOW windows | Yes | Yes; multiapp loads `phy`, `sdr`, `ieee154` and `wifi` | Main target. Build B here first. |
+| ESP32-S3 | Plausible for bursts and the 16 MS/s ring on the Wi-Fi channel; Wi-Fi on CPU 1 | Yes: arbiter in `esp_adapter.c`; STA modem sleep or ESP-NOW time slots | Yes | Yes; multiapp loads `phy`, `sdr`, `ieee154` and `wifi` | Main target. Build B here first. |
 | ESP32-C5 | Already co-resident: the SDR needs the started driver | Yes, same arbiter; one LO | Yes | The chip supports PSRAM (`psram0` in `esp32c5_common.dtsi`; Zephyr's `esp32c5_devkitc` has 4 MB). The C5-Zero (C5HF4) has none. | Zero: keep resident, add the arbiter and ESP-NOW (+11 KB). A board with PSRAM could take the S31 recipe. |
 | ESP32-C6 | Paced and trig: yes. Gapless: no. | Paced and trig: yes. Gapless: no. | Gapless: the only option | 512 KB HP SRAM, no PSRAM: RAM for code is the limit | Resident Wi-Fi, heap over the gapless ring region so it exists only while gapless is off. MCUboot image switch stays the heavy fallback. |
 | ESP32-S31 | Unknown: no Zephyr Wi-Fi driver | Same design once a driver exists | Yes | Yes, RISC-V `ld -r` modules in PSRAM, already used by multiapp | The missing piece is blobs plus driver glue, not llext (below). Split `phy` from `sdr` first. |
@@ -12,7 +12,7 @@
   holds only libphy (no net80211, pp or coexist), and the Zephyr Wi-Fi driver does not list the
   S31.
 - **P4 with a C6:** the P4 takes Wi-Fi from the C6 through esp_hosted, and our C6 SDR image replaces
-  that firmware (`apps/c6_bootstrap`). Coexistence there means a C6 image that carries both on the
+  that image (`apps/c6_bootstrap`). Coexistence there means a C6 image that carries both on the
   SDIO link: the SDR stream on one channel, 802.3 frames on another.
 
 ## Plan
@@ -21,12 +21,12 @@
    and the same on a second access point.
 2. **Arbiter in the host** (built, standalone S3: mode B above): client counting over
    `esp_phy_enable/disable`; restore of channel, offset, 0x67 codes, AGC and front-end forcing; an
-   SDR claim and preempt API; scheduled windows with the `_phy_enable` backstop. T5 done: Wi-Fi
+   SDR claim and preempt API; scheduled time slots with the `_phy_enable` backstop. T5 done: Wi-Fi
    unharmed, 88 % to the SDR with no traffic. Open: a UDP rate test, and the cause of the spurious
    wake after a release.
 3. **Shared `phy` on the S3** (done, run on the DevKitC 2026-11-24: `wifitest` pings 300 of 300, coex ring duty 87 % idle, pings 150 of 150 during windows): `wifi` has no libphy and requires
    `phy`; `phy.ver` is widened; the arbiter is in `phy`; PLL tracking is filtered to Wi-Fi's own
-   holds; `module_heap` is 35840 bytes. `wifi` and `phy` fill it, `sdr` loads into dump bank 2
+   holds; `module_heap` is 35840 bytes. `wifi` and `phy` fill it, `sdr` loads into bank 2
    ([RAM pressure](#ram-pressure-on-the-s3)). The `coex` app is the bench (ring windows only).
 4. **`espnow` module** (done, run on the DevKitC and the XIAO 2026-11-24: coex 408 of 500 ACKed, `espnowtest` 300 of 300 each way): `espnow.o` of libespnow, a Zephyr-side API
    and the `espnow` shell, in PSRAM; `manatick.o` stays in `wifi` because net80211 reads it. `coex`

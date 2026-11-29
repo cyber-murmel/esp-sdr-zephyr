@@ -1,7 +1,7 @@
 # pcap internals
 
 <!-- nav-start -->
-Previous: [Every channel of a wideband stream](pcap/wideband.md) · Up: [Applications](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
+Previous: [Every channel of a wideband stream](pcap/wideband.md) · Up: [Apps](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
 <!-- nav-end -->
 
 The design and measurement log of [pcap](../../apps/pcap/README.rst): the WHY2025 badge's ESP32-P4
@@ -9,7 +9,7 @@ demodulates and decodes what its ESP32-C6 radio receives and streams it over USB
 Wireshark. Design note, 2026-10-26; implemented and measured on the badge on 2026-10-27.
 
 The README has the usage, the modes and the output formats; this page follows it in
-[Applications](index.md).
+[Apps](index.md).
 
 The signal chain is told in the guides:
 
@@ -27,5 +27,5 @@ engine on MicroPython boards.
 ```
 
 <!-- nav-start -->
-Previous: [Every channel of a wideband stream](pcap/wideband.md) · Up: [Applications](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
+Previous: [Every channel of a wideband stream](pcap/wideband.md) · Up: [Apps](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
 <!-- nav-end -->

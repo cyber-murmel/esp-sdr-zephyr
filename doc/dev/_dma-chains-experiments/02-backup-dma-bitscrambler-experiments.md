@@ -42,7 +42,7 @@ Measured to land on 2026-11-24: SRAM into `RTC_CNTL_STORE7`, into the MAC dump e
 | Call | What it does |
 | --- | --- |
 | `esp_sdr_bkdma_claim()` / `_release()` | Clock on and reset released, `CONFIG` to its default; refuses a second user (`-EBUSY`). Release puts the clock and reset back as found |
-| `esp_sdr_bkdma_prepare(run, apb, mem, words, flags, map)` | Builds the run: the `CONFIG` word (ENA, `TO_MEM`, SIZE, map mode), the two addresses and the map words. `ESP_SDR_BKDMA_TO_MEM`, `ESP_SDR_BKDMA_MAP`; a `mem` in a dump bank is refused like the GDMA's unless `ESP_SDR_DMA_CPU_OWNS_BANKS` |
+| `esp_sdr_bkdma_prepare(run, apb, mem, words, flags, map)` | Builds the run: the `CONFIG` word (ENA, `TO_MEM`, SIZE, map mode), the two addresses and the map words. `ESP_SDR_BKDMA_TO_MEM`, `ESP_SDR_BKDMA_MAP`; a `mem` in a bank is refused like the GDMA's unless `ESP_SDR_DMA_CPU_OWNS_BANKS` |
 | `esp_sdr_bkdma_start(run)` | Stores `APB_ADDR`, `MEM_ADDR`, map words and `CONFIG` only where they differ from the last run, then one store of `CONFIG | START`. A repeat of the same run is one store |
 | `esp_sdr_bkdma_done()` / `_wait(cycles)` | Poll `INT_RAW`, clear it; `-EIO` on `ERR` or `FLOW_ERR`, `-ETIMEDOUT` after the cycles; a failed wait resets the engine (`esp_sdr_bkdma_reset()`) |
 | `esp_sdr_bkdma_forget()` | The next start stores everything again (for measuring the saving) |
@@ -118,7 +118,7 @@ Reading them:
   ahead, leaving the 22-cycle kick.
 - Both orders of the link starts delivered the chain whole here (RX first stays the safe order).
 
-**What it gives continuous dump and replay on the S3.** A list of register writes (bank switch,
+**What it gives gapless dump and loop transmit on the S3.** A list of register writes (bank switch,
 dump trigger, a GDMA link start) is prepared once in SRAM and fired by one CPU store, with the CPU
 free until it wants the result. The S3 has no ETM and no REGDMA, and nothing starts a DMA from a
 hardware event: the GDMA cannot write its own `START` (the register is out of its reach, above) and
@@ -132,8 +132,8 @@ and 11 to 14 a word after that, while the CPU's own stores to GDMA registers cos
 So a step of a few register writes is cheaper from the CPU (pre-arm the chain with
 `esp_sdr_dma_arm()`, then `esp_sdr_dma_kick_cpu()`). The backup DMA pays for a long list (a
 reconfiguration of dozens of registers, a snapshot of a register block into SRAM) that a CPU on
-a tight loop should not wait for, and it runs while the CPU does other work. For continuous dump
-and replay on the S3 the per-step trigger therefore stays a few CPU stores on CPU 1, fired from
+a tight loop should not wait for, and it runs while the CPU does other work. For gapless dump
+and loop transmit on the S3 the per-step trigger therefore stays a few CPU stores on CPU 1, fired from
 its loop, with the chains prepared ahead.
 
 Open: why the CPU's `START` store into a run on RMT RAM takes about 400 cycles, and what a store
@@ -143,7 +143,7 @@ to the MAC dump registers costs the CPU directly (the comparison for a bank swit
 
 The transmit stream ([Transmit stream library](../txs.md)) needs 8+8 bit I/Q from the network turned
 into 32 bit DAC words (I in bits 9:2, Q in bits 19:12) at 20 or 40 MS/s. The CPU does it at 7.5 to 8.3
-cycles a sample, the PIE at about 2 ([measured](../txs-board-findings.md#measured-2026-11-25-the-dac-engine-and-its-groups)). The S31's
+cycles a sample, the PIE at about 2 ([measured](../txs-board-findings.md#measured-2026-11-25-the-dump-engine-and-its-groups)). The S31's
 BitScrambler is a small programmable bit shuffler. In loopback it sits between the transmit and
 the receive channel of a GDMA pair, so a memory to memory copy goes through it with no CPU work per sample.
 
@@ -185,7 +185,7 @@ The movers run on their own once started. What has to be on time is the start an
 | 3 | C6 GDMA memory-to-memory: SRAM to SRAM throughput, and reading a block the engine just released while it writes the other | C6 (badge) | MB/s; data matches a CPU copy; markers unchanged | deferred: needs the C6 badge |
 | 4 | C6 gapless with the gather beside the CPU copy | C6 and P4 | longest whole burst over 50 us; an 802.15.4 ACK decoded whole on the P4 | deferred: needs the C6 badge and P4 |
 | 5 | S3 GDMA gather of the 802.15.4 ACK tail into bank 2 | S3 | bit-identical bank to the CPU's; CPU 0 cycles for the tail under 10k; ACK late count not worse | measured 2026-11-24: bit-exact, but 389 us against a 192 us turnaround: the CPU build stays (see [Decision](#decision)) |
-| 6 | REGDMA spike: one write node to a GPIO register, then to the TX DC value register, looped, paced by the read interval and by ETM | C6 (S31 unpaced) | write rate and jitter on a logic analyser or in a capture; a tone heard | C6 deferred: needs the C6. S31 measured 2026-11-25: the write lands in `GPIO_DATE_REG` and the TX register, 146 cycles a node (208 to `GPIO_DATE_REG`), run from the software entry, not paced ([S31 results](../dma-chains-levers.md#s31-measured-2026-11-25-no-dma-route-to-the-tx-register)) |
+| 6 | REGDMA spike: one write node to a GPIO register, then to the TX DC value register, looped, paced by the read interval and by ETM | C6 (S31 unpaced) | write rate and jitter on a logic analyzer or in a capture; a tone heard | C6 deferred: needs the C6. S31 measured 2026-11-25: the write lands in `GPIO_DATE_REG` and the TX register, 146 cycles a node (208 to `GPIO_DATE_REG`), run from the software entry, not paced ([S31 results](../dma-chains-levers.md#s31-measured-2026-11-25-no-dma-route-to-the-tx-register)) |
 | 7 | REGDMA backup of the estimator sums | C6 | samples equal to the CPU-paced ones at 250 kS/s | deferred: needs the C6 |
 | 8 | GDMA memory-to-memory into a peripheral register | C6, S3, S31 | writes land, or a PMS/APM fault is recorded | S31 measured 2026-11-25: AHB bus response error, AXI reports success and writes nothing, also with every APM/TEE filter open ([S31 results](../dma-chains-levers.md#s31-measured-2026-11-25-no-dma-route-to-the-tx-register)). S3 measured 2026-11-24: refused by the GDMA itself (IN_DSCR_ERR, no PMS record), see [Experiment 8](#experiment-8-the-gdma-cannot-write-a-register); the backup DMA writes registers (`probe dma reg`, `probe dma regs`); C6 part deferred: needs the C6 |
 | 9 | S3 backup DMA: n words SRAM to registers and back, map mode, starting a GDMA chain | S3 | cycles per word, whether the list can start the GDMA | measured 2026-11-24: 11 to 14 cycles a word after about 400 a run; map mode decoded; one map run starts a GDMA chain, but two CPU stores do it in 22 cycles (see [the section](#the-s3-backup-dma-register-lists)) |

@@ -4,7 +4,7 @@
 coexbench
 #########
 
-A bench for the ESP32-S3: the Zephyr Wi-Fi driver (station, DHCP, net and wifi shell), ESP-NOW
+A bench for the ESP32-S3: the Zephyr Wi-Fi driver (station, DHCP, net and ``wifi`` shell), ESP-NOW
 and lib/esp_sdr on one radio. It measures what burst captures cost a Wi-Fi link, when the blob
 powers the PHY down and up, and how ESP-NOW wake windows behave.
 
@@ -17,7 +17,7 @@ Build (sysbuild with MCUboot, shell on the OTG port's CDC-ACM, ``west dfu``)::
 
 ``CONFIG_ESP_SDR_ARB`` puts the radio arbiter between the blob and the PHY
 (`Coexistence <../../doc/radio/coexistence.md>`__): captures need a claim (``coex sdr``), except the
-passive ones of ``coex cap passive``, which need Wi-Fi awake. This standalone bench has no ring: its three dump banks need the
+passive ones of ``coex cap passive``, which need Wi-Fi awake. This standalone bench has no ring: its three banks need the
 DRAM image below 0x3fcb0000, which Wi-Fi, USB and the net shell do not leave (cutting stacks to
 fit double-faulted CPU 1 on association). ``coex sdr`` runs bursts on CPU 1 (SMP, Wi-Fi heap in
 PSRAM). Ring windows are for multiapp, where Wi-Fi and the radio are modules.

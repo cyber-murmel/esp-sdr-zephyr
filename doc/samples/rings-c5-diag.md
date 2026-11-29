@@ -6,8 +6,8 @@ Previous: [ESP32-S31 dump-engine ring](rings-s31-dump.md) · Up: [Gapless receiv
 
 This page is one of the rings of [Gapless receive](rings.md); the others are [ESP32-S3 ring](rings-s3.md), [ESP32-C6 gapless 80 MS/s](rings-c6.md), [ESP32-S31 dump-engine ring](rings-s31-dump.md) and [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md).
 
-`ESP_SDR_DIAG` (`esp_sdr_diag.h`, `CONFIG_ESP_SDR_DIAG`) streams 40 MS/s without a gap. The method
-is ESPsoup's (github.com/pit711/espsoup-firmware), itself after ESP-SDR's S31 streaming and
+`ESP_SDR_DIAG` (`esp_sdr_diag.h`, `CONFIG_ESP_SDR_DIAG`) streams 40 MS/s gapless. The method
+is ESPsoup's (github.com/pit711/espsoup-firmware), itself after ESP-SDR's S31 streaming and <!-- term-ok -->
 Twotoz/C5VRX. Every piece below was measured.
 
 ## Free-running engine

@@ -1,7 +1,7 @@
 # Web flasher
 
 <!-- nav-start -->
-Previous: [Applications](index.md) · Up: [Applications](index.md) · Next: [capture](../../apps/capture/README.rst)
+Previous: [Apps](index.md) · Up: [Apps](index.md) · Next: [capture](../../apps/capture/README.rst)
 <!-- nav-end -->
 
 The [web flasher](https://software.defined.rodeo/flasher/) writes an image of the
@@ -60,7 +60,7 @@ the board there by itself, in this order:
    `download` (the shell and the REPL as `west dfu` tells them apart). Both restart the S3 into
    the ROM's download mode on the USB-Serial-JTAG
    ([Handing the port over](index.md#handing-the-port-over)), which comes up as a new port;
-   firmware without the command gets `usj` instead. The page goes on with the new port when the
+   image without the command gets `usj` instead. The page goes on with the new port when the
    browser may use it already; the first time it asks for one more pick. Only the S3's apps do
    this: for an image of another chip an esp-sdr app's port is refused with a note to use the
    port the board's hint names (the ESP32-S31 flashes through its UART bridge, not through J4),
@@ -82,5 +82,5 @@ site, at `flasher/firmware/`. `release.yml` deploys the documentation again afte
 The page is `doc/_extra/flasher/`; esptool-js comes from jsDelivr at a pinned version.
 
 <!-- nav-start -->
-Previous: [Applications](index.md) · Up: [Applications](index.md) · Next: [capture](../../apps/capture/README.rst)
+Previous: [Apps](index.md) · Up: [Apps](index.md) · Next: [capture](../../apps/capture/README.rst)
 <!-- nav-end -->

@@ -9,8 +9,8 @@ Part of the reference of [osmosdr](../../../apps/osmosdr/README.rst); the other 
 ## Transmit over Ethernet: a transmit-only board
 
 The same `vrt=<address>` reaches the S31's DAC stream (`doc/dev/txs.md`, "Network protocol") of a transmit-only
-image (older firmware: `vrt_49_2` is the image that transmits now, [on the receive page](ethernet-receive.md#half-duplex-over-ethernet-the-vrt_49_2-board)), which only transmits: its UDP port 4992 answers the cookie
-handshake (`VRTS`/`VRTC`) but no VITA command, so opening it logs "transmit image" after 1.5 to 2.0 s
+image (older build: `vrt_49_2` is the image that transmits now, [on the receive page](ethernet-receive.md#half-duplex-over-ethernet-the-vrt_49_2-board)), which only transmits: its UDP port 4992 answers the cookie
+handshake (`VRTS`/`VRTC`) but no VITA 49.2 command, so opening it logs "transmit image" after 1.5 to 2.0 s
 (three unanswered state queries, then a TXGO sent before subscribing, which any transmit image answers with a TXAK
 "not the subscriber", or a TXPG after the cookie handshake, answered with a TXPO) and the device has **1 TX channel and 0 RX channels**
 (a receive-only board has 1 RX and 0 TX; opening that one takes about 0.4 s longer than before, for the TXGOs nobody answers). The TX stream is driven by the core of the command line sender
@@ -70,7 +70,7 @@ Device arguments (all optional, in the device string after `vrt=`):
 | `tx_allow_amp` | 0 | 1: no limit but the full scale (127, or 511 DAC counts with `tx_fmt=w32`) |
 | `tx_fmt` | `iq8` | the wire format: `iq8` (8+8 bit, 702 samples a packet) or `w32` (ready 10+10 bit DAC words, 351 a packet; at 20 MS/s only, see `tx_max_mbps`) |
 | `tx_max_mbps` | 900 | cap of the wire rate (the sender paces its bursts to it); a stream that does not fit is refused at activation (`w32` at 40 MS/s is 1.3 Gb/s; `iq8` at 40 MS/s 660 Mb/s). A loopback has no wire: raise it there |
-| `tx_ring_ms` | 50 | the ring between `writeStream()` and the sender thread, in milliseconds of samples: this is the jitter of the application the stream absorbs, and the latency it adds |
+| `tx_ring_ms` | 50 | the ring between `writeStream()` and the sender thread, in milliseconds of samples: this is the jitter of the app the stream absorbs, and the latency it adds |
 | `tx_rt` | 0 | 1: the sender thread asks for SCHED_FIFO 20 (as `vrt_tx --rt`; needs the privilege, else it logs and goes on) |
 | `tx_spin_us` | 30 | the sender's last microseconds before each wake time are spun, not slept |
 
@@ -81,7 +81,7 @@ flowgraph should scale its output to about 4/127 (0.03) or set `tx_max_amp`/`tx_
 Only 20 and 40 MS/s exist (`setSampleRate` takes the nearest; `getSampleRateRange` lists both).
 
 **20 MS/s is clean, 40 MS/s underruns now and then on a normal desktop host.** Measured against the real board
-(a transmit-only image on the S31 CoreBoard, 2026-11-29, RF off, the PC on a USB Ethernet adapter, ping RTT about 0.3 ms):
+(a transmit-only image on the S31 CoreBoard, 2026-11-29, RF off, the host on a USB network adapter, ping RTT about 0.3 ms):
 at 20 MS/s `vrt_tx` (30 s) and this module (CS8, 20 s) had no underruns, lost or late words. At 40 MS/s
 `vrt_tx` (30 s) had 30 underruns, 7 resyncs and 249,683 late words; this module (20 s) had UNDERFLOW 5, 2 resyncs and 39,474 late
 words with CS8, and 9 underruns, 3 resyncs and 41,563 late words with CF32 (no lost words in any of them). The board's credit
@@ -113,9 +113,9 @@ active on one link, is refused with that reason.
 
 Streaming behaviour: `writeStream()` blocks up to the timeout while the ring is full (the sender is paced to
 the board's play position, so a producer is slowed to the sample rate) and returns `SOAPY_SDR_TIMEOUT` when
-nothing fit. The sender starts when the ring holds a quarter of itself (or after 60 ms). If the application
+nothing fit. The sender starts when the ring holds a quarter of itself (or after 60 ms). If the app
 falls behind and the board has less than half a window (16384 samples) of data ahead, the sender plays zeros
-and the application gets `SOAPY_SDR_UNDERFLOW` from `readStreamStatus()`; the board's own underruns
+and the app gets `SOAPY_SDR_UNDERFLOW` from `readStreamStatus()`; the board's own underruns
 count as UNDERFLOW too, late, lost words and resyncs as `SOAPY_SDR_TIME_ERROR`. `SOAPY_SDR_END_BURST`
 in `writeStream()` drains the ring, sends TXEN and ends the session; `readStreamStatus()` returns 0 with
 `SOAPY_SDR_END_BURST` when the board says it has ended, once for each burst (the events are kept until read, also when the
@@ -145,7 +145,7 @@ stream format is CF32 (or CS8 for iq8 sources). Test without RF first: leave `tx
 the board (`apps/vrt_49_2/doc/transmit.rst`).
 
 Tests (no board): `tests/loopback_test.sh` runs `tests/soapy_tx.c` against `vrt_49_2/tools/tx_fake`
-on the loopback when given the two binaries; see the header of that script.
+on the loopback when given the two images; see the header of that script.
 
 <!-- nav-start -->
 Previous: [Over Ethernet: the ESP32-S31 and the half duplex board](ethernet-receive.md) · Up: [osmosdr reference](index.md) · Next: [Protocol](protocol.md)

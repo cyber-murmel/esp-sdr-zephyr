@@ -42,7 +42,7 @@ The demodulator reads the ring's 4 MS/s stream, decimated by the ring's sums of 
   pwr 7 and the squelch never closed.
 - Read at the middle of its step no sample is zero: the floor reads pwr 99 at gains 40 and 60
   (the channel at +1 MHz: 97).
-- Every 4th pair (`ubt rx sum off`) is gone, as it would fold the LO's leakage onto a channel at
+- Every 4th sample (`ubt rx sum off`) is gone, as it would fold the LO's leakage onto a channel at
   DC; `ubt rx ring` keeps the unit and LO overrides.
 
 ### Loss against the genie
@@ -51,16 +51,16 @@ The simulator (`tools/gfsk_sim.c`) prices the demodulator against an ideal recei
 below were taken on 2026-11-12, with the channel at +1 MHz (the LO 5 MHz below it), before it
 moved to DC that night.
 
-#### Boxcar against every 4th pair
+#### Boxcar against every 4th sample
 
-When the ring's boxcar replaced taking every 4th pair, the simulator agreed with the board. Its
+When the ring's boxcar replaced taking every 4th sample, the simulator agreed with the board. Its
 front end got `SUM`, `LOOFF` and the app's 8 bit ring, `RING8`:
 
 | Front end | LE, BER 1e-3 (Eb/N0) | BR, BER 1e-2 |
 | --- | --- | --- |
 | Boxcar (sums of 4) | 14.6 dB | 16.1 dB |
-| Every 4th pair | 18.7 dB | 19.7 dB |
-| Every 4th pair, the LO 5 MHz below | 18.6 dB | |
+| Every 4th sample | 18.7 dB | 19.7 dB |
+| Every 4th sample, the LO 5 MHz below | 18.6 dB | |
 
 The LO's side alone changes nothing, so a mix by +4 MHz with the LO back above the channel would
 not add anything worth the ring's change.
@@ -104,7 +104,7 @@ The rows of that table split the gap between the genie and the demodulator:
 
 - **The front end, 1 dB:** the 4 MS/s stream. The boxcar's nulls are points, so the noise of the
   bands around 4 MHz still folds in partly; the 8 bit ring is 0.07 dB of it (`RING8=0`). A better
-  decimation filter would have to fit CPU 1's 3 cycles a pair left.
+  decimation filter would have to fit CPU 1's 3 cycles a sample left.
 - **The structure, nothing:** the 4 taps and the cross product, which weighs each phase step by
   the power, do as well as a Gaussian filter and the phase. A demodulator structure matched to
   GFSK would not gain anything, nor be worth losing the bit for bit reference.
@@ -141,7 +141,7 @@ and 5 MHz off onto it, where the sums of 4 reach only -10 and -13 dB: their null
 #### Decimation filters compared
 
 `tools/gfsk_sim.c` got a switchable decimation (`DECIM`: `box`, `cic2` and `cic3` the sums
-convolved with themselves, `lpN` an N tap low pass) and more 8 bit ring modes (`RING8`: 2
+convolved with themselves, `lpN` an N tap low-pass) and more 8 bit ring modes (`RING8`: 2
 rounded, 3 the floor read at the middle of its step). LE at a bit error rate of 1e-3, behind the
 modes' squelch:
 
@@ -149,13 +149,13 @@ modes' squelch:
 | --- | --- | --- |
 | The sums of 4, the channel at +1 MHz | 14.62 dB | 13.89 dB |
 | Sums of second and third order | 14.86, 15.89 | 13.30, 13.40 |
-| A 24 tap low pass | 13.75 | 13.13 |
+| A 24 tap low-pass | 13.75 | 13.13 |
 | The sums of 4, the channel at DC | 13.61 | 13.00 |
 
 - The higher order sums lose for the demodulator: their passband falls 2 to 3 dB across a channel
   at +1 MHz, the tones come out unequal, and its discriminator weighs each phase step by the
   power.
-- A flat low pass gains about as much, for 2 to 3 of CPU 1's cycles a pair.
+- A flat low-pass gains about as much, for 2 to 3 of CPU 1's cycles a sample.
 - With the LO 4 MHz below the channel the aliases fall onto the sums' nulls for nothing.
 
 #### The move
@@ -178,7 +178,7 @@ With a carrier offset of -100 kHz the channel at DC reaches that point 0.3 dB la
 
 #### On the air
 
-The C6 far from the S3 (the PC's adapter heard it at -84 to -89 dBm), its good advertisements on
+The C6 far from the S3 (the host's adapter heard it at -84 to -89 dBm), its good advertisements on
 channel 39 in 10 s at the modes' gain of 60.
 
 - **Whole images.** Alternating whole images every three minutes, the far link's fading over
@@ -187,7 +187,7 @@ channel 39 in 10 s at the modes' gain of 60.
 - **One image, switched.** One test image had both, switched between runs (`ubt rx dc on|off`, the
   +1 MHz FIR in C; not kept), alternating every 10 s, the order flipped every pair:
 
-| 20 pairs of 10 s runs | The channel at DC | At +1 MHz |
+| 20 samples of 10 s runs | The channel at DC | At +1 MHz |
 | --- | --- | --- |
 | Good advertisements | 1829 | 1303 |
 | Runs ahead | 19 of 20 | 1 |
@@ -217,13 +217,13 @@ in the second:
 | --- | --- | --- | --- | --- |
 | CONNECT_INDs followed | 10 | 9 | 8 | 7 |
 | Events missed | 29 % | 33 % | 19 % | 14 % |
-| The PC's packets on channel 39 with a bad CRC | 0 of 200 | 3 of 223 | 5 of 207 | 7 of 161 |
+| The host's packets on channel 39 with a bad CRC | 0 of 200 | 3 of 223 | 5 of 207 | 7 of 161 |
 | The C6's advertisements decoded | 0 | 59 | 640 | 904 |
 | Stream lost | 0.004 % | 0.052 % | 0.005 % | 0.014 % |
 
 - With the C6 far both miss a fifth to a third of the events (close by, 1 %).
 - At gain 40 the channel at DC heard the C6's advertisements, +1 MHz none.
-- The PC's packets fail somewhat more often at DC, too few to tell apart (another run at gain 60
+- The host's packets fail somewhat more often at DC, too few to tell apart (another run at gain 60
   lost 5 of 39).
 
 ### Squelch floor
@@ -246,7 +246,7 @@ the noise floor follow the gain is in [Gain](../../radio/gain.md).
 - Following caught fewer CONNECT_INDs than sniffing the same connections: 143 of 224 (64 %) over
   the night against 37 of 40.
 - The C6's advertisements right before a missed one were decoded, and the finder never saw the
-  PC's CONNECT_IND, not even with a bad CRC.
+  host's CONNECT_IND, not even with a bad CRC.
 - Following with le_conn left out (the same code, nothing followed) caught 14 of 16.
 - The first connection of every run was caught, and on the advertising channel nothing reset the
   finder or changed its configuration.
@@ -260,7 +260,7 @@ it. BR sets its squelch after every hop; the BLE modes set it once, after their 
 So from a follow's first retune on (and in promiscuous mode, or after a restart of the ring)
 every group passed the gate:
 
-- each burst's edge fell on the first group of the 40-sample replay, and its sampling phase and
+- each burst's edge fell on the first group of the 40-sample loop transmit, and its sampling phase and
   slicing levels were taken from the noise before it;
 - a second burst while the squelch stayed open was not acquired anew.
 

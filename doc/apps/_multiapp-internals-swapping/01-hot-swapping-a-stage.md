@@ -2,7 +2,7 @@
 
 A development feature (`CONFIG_MULTIAPP_STAGES`, on by default on the ESP32-S3 and ESP32-S31, off
 in a product): replace one DSP function of an app that is running with a small extension built
-apart from the host, without a reboot, and give the memory of the old one back. Trying another
+apart from the loader, without a reboot, and give the memory of the old one back. Trying another
 algorithm for a stage drops from a rebuild, a flash and a reboot to a build of one file of a
 kilobyte and a few seconds.
 
@@ -21,16 +21,16 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
 - `<name>_stage_sync()` and `<name>_stage_idle()` are the app's two calls. Sync is made by the thread
   that runs the stage, at its quiescent point (the top of a loop, the start of a run); it returns
   what the stage runs now and marks the stage busy. Idle says that nothing is inside the stage until
-  the next sync: the host may then swap at once, with no ack to wait for. (A stage that is only ever
+  the next sync: the loader may then swap at once, with no ack to wait for. (A stage that is only ever
   synced and never idle is swapped at the next sync; one that is neither times out.)
-- The host swaps only when no thread can be inside the old function: while the stage is idle, or in
+- The loader swaps only when no thread can be inside the old function: while the stage is idle, or in
   the app's own sync or idle call. So the old kernel is never mid-call on another CPU when it is
   unloaded, and the app needs no lock of its own.
 - The contract the app keeps: between a sync and the next sync or idle it calls the pointer sync
   returned and no other, from any thread, and no thread calls it after the idle. One thread is
   inside the stage at a time: the thread whose sync found it idle owns it until its own idle. Another
   thread's idle is ignored (it says nothing about the owner), and another thread's sync while the
-  owner is inside marks the stage "shared": the host cannot know when that thread leaves, so it
+  owner is inside marks the stage "shared": the loader cannot know when that thread leaves, so it
   refuses every swap of the stage (`-EBUSY`, `multiapp stage list` says so) until the app is loaded
   again. Threads that follow one another are fine. A thread that dies inside keeps the stage busy,
   which a swap reports as a timeout.
@@ -38,7 +38,7 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
   thread too. A stage that is quiescent only inside the app's own call could never ack a swap that the
   shell is waiting for.
 - The S31 multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up bursts to land in a
-  group the ring is not in, and with `ESP_SDR_S31_GROUP2` (this host: TCM group 2 is the diag16 ring, the DAC reader's
+  group the ring is not in, and with `ESP_SDR_S31_GROUP2` (this loader: TCM group 2 is the diag16 ring, the DAC reader's
   bank and the burst bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
   `osmosdr_hs`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
   ([rings](../../samples/rings-s31-diag.md#diag16-at-80-mss-44-bit)).
@@ -48,11 +48,11 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
   chips: `hello stage` calls it once from the shell, `hello stage run <ms>` from a thread on the
   other CPU that syncs every pass (a busy swap across CPUs).
 - Built as a multiapp extension the macro makes a static object in the app's data, a constructor that
-  registers it with the host (`multiapp_stage_register()`, by name) and a destructor that reverts and
+  registers it with the loader (`multiapp_stage_register()`, by name) and a destructor that reverts and
   unregisters it as the app unloads. Standalone (no `MULTIAPP_NAME`, or the option off) it makes three
   empty inline functions that return the default: the standalone image is the same bytes as before
   the stage was declared (rfprobe's `zephyr.bin` sha256 is checked).
-- The host hashes the spelling of the type (`#_fn_type`, FNV-1a) and a kernel must carry the same
+- The loader hashes the spelling of the type (`#_fn_type`, FNV-1a) and a kernel must carry the same
   spelling: a kernel built for another type is refused at load, with both spellings in the log.
 
 ### The kernel
@@ -66,9 +66,9 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
 ```
 
 - The descriptor `multiapp_kernel` is `{magic, stage name, type spelling, ABI hash, function}`. The
-  host checks that the stage exists in the running app, that the spelling and the ABI hash match,
+  loader checks that the stage exists in the running app, that the spelling and the ABI hash match,
   and that the function lies inside the kernel's own regions.
-- **The ABI hash:** the host's build id says nothing of what an app and its kernels share (the
+- **The ABI hash:** the loader's build id says nothing of what an app and its kernels share (the
   `struct ring_check` of `apps/rfprobe/src/ring_stage.h`, a global like `hello_stage_bias`).
   `multiapp_stage_abi(<stage> HEADERS ...)` hashes the contents of the headers that declare it
   (SHA-256, 32 bits kept) once per configure, and the app's extension and every kernel of the stage
@@ -78,17 +78,17 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
   rebuilt together. List every header that declares what is shared (rfprobe's list has
   `esp_sdr_diag16.h` for the payload size). Standalone builds take no part.
 - The file is `llext/files/<name>.llext` (build target `<name>_kernel`, part of `all`): the extension
-  and the usual 32-byte trailer, with the host's build id, the CRC-32 and, where an app has its
+  and the usual 32-byte trailer, with the loader's build id, the CRC-32 and, where an app has its
   stack size, the placement. Its magic is `MKT1`, not `MAP1`, so that a kernel never loads as an app
   nor an app as a kernel.
 - It is not in `multiapp_embedded[]`, not in the FAT image (unless
   `CONFIG_MULTIAPP_KERNELS_IN_VOLUME`) and not in `exports.py`'s union of the extensions' imports:
   **changing a kernel changes no build id and invalidates no file**.
 - What a kernel may import is checked when it is built (`exports.py check-kernel`, against the list
-  `exports.py --names` writes): a symbol the host already exports (what the apps import) or a global
+  `exports.py --names` writes): a symbol the loader already exports (what the apps import) or a global
   symbol the extension `APP` names defines (the app, or the module that holds the stage). Anything
   else (another module's symbol, a static of the app, a libc function no app uses) stops the build
-  with a message that names the symbols. Weak relocations, host objects (`ESP_SDR_HIGH_BUF_DEFINE()`
+  with a message that names the symbols. Weak relocations, loader objects (`ESP_SDR_HIGH_BUF_DEFINE()`
   and the like) and a missing descriptor stop it too. The loader repeats the dependency half at run
   time (`kernel_check_deps()`): an extension in the kernel's `dependency[]` that is neither the
   running app nor the extension that holds the kernel's stage (found by where the stage's object
@@ -99,19 +99,19 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
   region heap of the INTERNAL modules (S3: IRAM through the exec alias; S31: internal SRAM), the rest
   to PSRAM. Without it everything is in PSRAM. `sink_scan16` is INTERNAL (its sink runs at ring rate);
   of the two `hello_op` kernels one is of each kind. A stage whose function runs with interrupts off or
-  at a ring's rate (rfprobe's `ring_sink`, the driver's `tx_gen`: with a PC reading the flash over USB
+  at a ring's rate (rfprobe's `ring_sink`, the driver's `tx_gen`: with a host reading the flash over USB
   the cache is off at times) is declared with `MULTIAPP_STAGE_DEFINE_INTERNAL()` and
   `multiapp_stage_abi(<stage> HEADERS ... INTERNAL)`: `multiapp_kernel()` stops the build for such a
-  stage without `INTERNAL`, and the host refuses a kernel whose function is not in the kernel's
+  stage without `INTERNAL`, and the loader refuses a kernel whose function is not in the kernel's
   `.module_fast` region (in `module_heap`, internal RAM): a trailer that says PSRAM, or code that
   `ESP_SDR_CODE()` did not place, is in PSRAM whatever else the file says. `hello_op` takes either.
 - A kernel that needs something of the app makes it global there (`ring_dump` in rfprobe is global in
   the multiapp build only, `static` standalone). Its own functions stay `static`: llext exports every
   global of an extension to the ones loaded after it.
-- An llext is known by name and loading a name that exists only counts a user, so the host gives
+- An llext is known by name and loading a name that exists only counts a user, so the loader gives
   each load a name of its own, `ksw<n>` (15 characters at most).
 
-### The host
+### The loader
 
 `src/stage.c` (the registry and the protocol, testable on the host), `src/stage_shell.c` (the
 commands), `src/apps.c` (`multiapp_kernel_load()` and `_unload()`).
@@ -122,7 +122,7 @@ commands), `src/apps.c` (`multiapp_kernel_load()` and `_unload()`).
 - **Load:** the file image (the upload buffer, or a file the shell's thread read from the volume: the
   flash driver turns the cache off, so that thread's stack must be internal RAM) goes to llext's
   buffer loader. Before: the trailer (magic, CRC, build id, placement). After: the instruction cache
-  sync of the text (`sync_text()`, per SoC), the dependencies, the constructors (`llext_bringup()`)
+  sync of the text (`sync_text()`, per Chip), the dependencies, the constructors (`llext_bringup()`)
   and the descriptor.
 - **Swap:** `stage_request()` sets the new function. Idle: installed at once under the stage's
   spinlock. Busy: left as `pending` for the app's next sync or idle call, which installs it under
@@ -234,11 +234,11 @@ CDC-ACM), the CRC-32 of the file announced in `put` and checked in `end`, the by
 answers checked against what was sent.
 
 - `load` reads the file under the device's read claim on the volume ([The drive](#the-drive)), on both
-  chips: the S3's FATFS object is no longer in ring bank 0. The PC's drive stays, its accesses
-  wait for the read, and the volume is mounted afresh, so what the PC copied is what loads. A file the
-  PC is still copying fails the trailer's size or CRC check (`-ENOEXEC`, `-EBADMSG`) or the FAT reads
-  badly, and the command tries once more after 200 ms. It answers `-EBUSY` when the PC's access does
-  not end within 2 s (a copy that does not pause): wait, `sync`, unmount on the PC and ask again.
+  chips: the S3's FATFS object is no longer in ring bank 0. The host's drive stays, its accesses
+  wait for the read, and the volume is mounted afresh, so what the host copied is what loads. A file the
+  host is still copying fails the trailer's size or CRC check (`-ENOEXEC`, `-EBADMSG`) or the FAT reads
+  badly, and the command tries once more after 200 ms. It answers `-EBUSY` when the host's access does
+  not end within 2 s (a copy that does not pause): wait, `sync`, unmount on the host and ask again.
 - `module_heap` has to hold an INTERNAL kernel, and two while one replaces the other. On the S31 it
   has about 6 KB free under `osmosdr_hs`, about 113 KB under `rfprobe`; `multiapp info` shows it.
 - A function that never returns is not detected as such: the old function is never unloaded under a
@@ -252,7 +252,7 @@ answers checked against what was sent.
   drop, unregister (which unloads the kernel), a second thread's idle while the owner is inside, a
   second thread's sync (swaps refused), threads that follow one another, and 400 swaps against a
   thread that calls as fast as it can: no call into a freed kernel and no unload with a call inside.
-- `tests/host/test_exports.py` (the kernel check: a host export and an app global pass, anything
+- `tests/host/test_exports.py` (the kernel check: a loader export and an app global pass, anything
   else fails with the names, for both ELF kinds), `test_apptrail.py` (the kernel trailer),
   `test_kswap.py` (framing, answers, a lost line, against a fake board), `test_multiapp_unload.py`
   (the unload order, the recipe's lists).

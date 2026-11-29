@@ -8,5 +8,5 @@ next: send it to the host as a GNU Radio PDU, or demodulate it on the chip.
   frequency, spacing and count. Examples are BLE (2 MHz spacing) and IEEE 802.15.4 (5 MHz
   spacing) in promiscuous mode.
 - **Out of scope:** demodulation itself, mixed grids in one instance, and transmit.
-- **Not a goal:** a continuous spectrum view. Frame-based FFTs already cover that better.
+- **Not a goal:** a live spectrum view. Frame-based FFTs already cover that better.
 

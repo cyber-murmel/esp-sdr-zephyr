@@ -12,14 +12,14 @@
     <peripheral>
       <name>DUMP</name>
       <description>
-        Dump and DAC engine
+        Dump engine
         Same RUN, TRIGGER, DONE and COUNT bits as the S3 at another address (*upstream*
         `modules/lib/esp-sdr/main/families/c5_c6_c61/receiver.c`,
         `modules/lib/esp-sdr/main/targets/esp32c6/chip.h`). Receive runs at 80 MS/s
-        only; the transmit side is a DAC engine at 0x600a900c (DUMP_DAC_TRIG_REG,
+        only; the transmit side is a dump engine at 0x600a900c (DUMP_DAC_TRIG_REG,
         below), which no vendor code programs: the C6 `dactrig()` only writes a ramp
         into 0x40840000 (*decompile* C6 `librftest.a` `mac_common.o`). Base 0x600a9000
-        has no name in the HAL. Each capture and each playback needs the clocks in
+        has no name in the HAL. Each capture and each loop transmit needs the clocks in
         MODEM_SYSCON forced on and an SRAM block handed to the engine in
         HP_SYSTEM_SRAM_USAGE_CONF_REG.
 
@@ -48,7 +48,7 @@
         1485-1507`): the 160 MHz CPU has 2 cycles per sample, too few to decimate the
         whole stream.
 
-        Leads for a continuous C6 receive below 80 MS/s (the first one probed):
+        Leads for a gapless C6 receive below 80 MS/s (the first one probed):
 
         - The modem diagnostic bus into PARL_IO. A third-party project, not re-checked
           here, reports for the ESP32-C5 that the dump's I/Q MSBs appear on MODEM_DIAG
@@ -171,7 +171,7 @@
               <name>B23_21</name>
               <description>
                 Not a rate field, unlike on the C5 and C61, where these bits take a rate
-                code: written bits do not stay, and captures and replays keep their timing.
+                code: written bits do not stay, and captures and loop transmits keep their timing.
                 Evidence: *measured* bench 2026-10-11; C5 and C61: *upstream*
                 `modules/lib/esp-sdr/main/targets/esp32c5/chip.h:11`,
                 `modules/lib/esp-sdr/main/targets/esp32c61/chip.h:20-21`
@@ -195,7 +195,7 @@
         <register>
           <name>DAC_TRIG</name>
           <description>
-            Transmit side: run, loop, rate and count of a playback
+            Transmit side: run, loop, rate and count of a loop transmit
             8 bytes above DUMP_CTRL_REG, as on the S3. Bits 14, 16 and 17 do not read back.
 
             - One word per sample, I in bits 9:0 and Q in 19:10, as for the S3's DAC (see
@@ -204,7 +204,7 @@
               of the rate (200 cycles in 16000 words: 0.5 MHz at 40 MS/s, 1 MHz at
               80 MS/s), its image 37 to 40 dB down. All-zero words play nothing, a
               constant word a carrier.
-            - What playback needs: the dump clocks forced on as for a capture (without
+            - What loop transmit needs: the dump clocks forced on as for a capture (without
               them DUMP_DAC_DONE still sets on time but nothing reaches the antenna; see
               MODEM_SYSCON_CLK_CONF_REG), SRAM block 2 handed to the engine
               (HP_SYSTEM_SRAM_USAGE = 4, that is 0x60095004 bits 11:8, samples from
@@ -221,7 +221,7 @@
             ab76232), and the C61 capture and ring code, which writes 0 to it before each
             capture. Upstream's S31 code clears bit 31 of its counterpart, 0x2010900c, when
             it sets up the dump.
-            Evidence: *measured* bench 2026-10-11 (read-back, sample format, what playback
+            Evidence: *measured* bench 2026-10-11 (read-back, sample format, what loop transmit
             needs, CPU access)
             Evidence: *decompile* (no vendor or ROM writer)
             Evidence: `git show e605684:main/c5_main.c`, `emit_dma()` (C5 transmitter)
@@ -247,7 +247,7 @@
               <description>
                 Read back as written; effect untested. The S3 `dactrig()` writes the count's
                 low byte here (see [ESP32-S3 registers](registers-esp32s3.md)); upstream's C5
-                replay uses it as a repeat count, 0 meaning endless with bit 19 set.
+                loop transmit uses it as a repeat count, 0 meaning endless with bit 19 set.
                 Evidence: *measured* bench 2026-10-11 (read-back only); *upstream*
                 `git show e605684:main/c5_main.c`, comment above `emit_dma()`
               </description>
@@ -257,7 +257,7 @@
             <field>
               <name>DAC_LOOP</name>
               <description>
-                Set with DUMP_DAC_RUN (DUMP_B27_20 at 0): the engine replays the first
+                Set with DUMP_DAC_RUN (DUMP_B27_20 at 0): the engine loops the first
                 DUMP_DAC_COUNT words back to back until DUMP_DAC_RUN is cleared;
                 DUMP_DAC_DONE stays clear.
                 Evidence: *measured* bench 2026-10-11
@@ -280,7 +280,7 @@
                 1 = 80 MS/s, 0 = 40 MS/s: a pass takes 4 cycles of the 160 MHz CPU per word
                 at 40 MS/s (DUMP_DAC_COUNT 1000 to 16000), 2 at 80 MS/s (DUMP_DAC_COUNT
                 16000). The rate is this bit, as on the S3, not bit 17 as in upstream's C5
-                replay.
+                loop transmit.
                 Evidence: *measured* bench 2026-10-11
               </description>
               <bitRange>[15:15]</bitRange>
@@ -407,9 +407,9 @@
               <name>SRAM_USAGE</name>
               <description>
                 One-hot: field bit n (register bit 8 + n) hands block n, 0x40800000 + n x
-                128 KiB, to the engine, for capture and playback alike; 0 gives every block
+                128 KiB, to the engine, for capture and loop transmit alike; 0 gives every block
                 back to the CPUs. n = 2 (0x40840000, the stock `adctrig()` bank) is the
-                capture bank. The HAL says "0: cpu use hp-memory, 1: mac-dump accessing
+                bank for capture. The HAL says "0: cpu use hp-memory, 1: mac-dump accessing
                 hp-memory".
                 Evidence: `modules/hal/espressif/components/soc/esp32c6/register/soc/hp_system_reg.h:46-62`
               </description>
@@ -441,12 +441,12 @@
             Other bits: documented 30:22
             The dump engine needs this register, MODEM_SYSCON_CLK_CONF1_REG and
             MODEM_SYSCON_CLK_CONF_POWER_ST_REG forced on before each capture and each
-            playback, as the vendor's `rftest_init()`/`phy_set_clk_conf()` does. The
+            loop transmit, as the vendor's `rftest_init()`/`phy_set_clk_conf()` does. The
             library writes 0xffffffff here, then 0x7ffff to MODEM_SYSCON_CLK_CONF1_REG,
-            then 0xffffffff to MODEM_SYSCON_CLK_CONF_POWER_ST_REG. What playback needs
+            then 0xffffffff to MODEM_SYSCON_CLK_CONF_POWER_ST_REG. What loop transmit needs
             besides: see DUMP_DAC_TRIG_REG.
             Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench
-            2026-10-11 (playback); *upstream*
+            2026-10-11 (loop transmit); *upstream*
             `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`;
             `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:21-27, 82-87`
           </description>
@@ -475,10 +475,10 @@
           <description>
             Forced to 0xffffffff for the dump engine
             Other bits: documented 31:8
-            Written 0xffffffff before each capture and each playback, the last of the three
+            Written 0xffffffff before each capture and each loop transmit, the last of the three
             clock writes (see MODEM_SYSCON_CLK_CONF_REG).
             Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench
-            2026-10-11 (playback); *upstream*
+            2026-10-11 (loop transmit); *upstream*
             `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`;
             `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:151`
           </description>
@@ -489,7 +489,7 @@
           <description>
             Modem resets, pulsed at boot against stale modem state
             Other bits: documented 31:29, 27:24, 22, 18:14, 10, 8
-            Undocumented: the modem subsystem keeps the previous firmware's state across a
+            Undocumented: the modem subsystem keeps the previous image's state across a
             chip reset (USB-Serial-JTAG, esptool). The library writes 0xffffffff, then 0,
             here and 0xf, then 0, to MODEM_LPCON_RST_CONF_REG at `PRE_KERNEL_1`, before the
             Wi-Fi driver starts, through `modem_syscon_ll_reset_all()` and
@@ -508,10 +508,10 @@
           <description>
             Bits 18:0 forced on for the dump engine
             Other bits: documented 23:0
-            Bits 18:0 written 1 (0x7ffff) before each capture and each playback, the second
+            Bits 18:0 written 1 (0x7ffff) before each capture and each loop transmit, the second
             of the three clock writes (see MODEM_SYSCON_CLK_CONF_REG).
             Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench
-            2026-10-11 (playback); *upstream*
+            2026-10-11 (loop transmit); *upstream*
             `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`;
             `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:281`
           </description>
@@ -529,7 +529,7 @@
               <description>
                 Bits 4:2: `phy_11p_set(1, m)` writes 4 for m = 0, else 5, presumably for 10
                 and 5 MHz channels, and clears AGC_R30_REG bit 5. Whether the dump follows
-                the slower clock is unknown (a lead under "Dump and DAC engine").
+                the slower clock is unknown (a lead under "Dump engine").
                 Evidence: *decompile* C6 `libphy.a` `phy_feature.o`
               </description>
               <bitRange>[31:0]</bitRange>
@@ -631,7 +631,7 @@
                 Bit i routes modem_diag[i] into the GPIO matrix. After writing their
                 selectors (DUMP_DIAG_SEL0_REG, DUMP_DIAG_SEL1_REG), `gpio_diag_init_ble()`
                 enables 0xffff0000 here and `coex_hw_debug_matrix_config()` 0x0000000f. A
-                lead for a continuous receive below 80 MS/s (see "Dump and DAC engine").
+                lead for a gapless receive below 80 MS/s (see "Dump engine").
                 Evidence: `modules/hal/espressif/components/soc/esp32c6/register/soc/io_mux_reg.h:325-336`;
                 *decompile* C6 `libble_app.a` `gpio_diag.c.o`, `libcoexist.a` `coexist_hw.o`
               </description>
@@ -666,7 +666,7 @@
               <description>
                 Cleared before every capture, as the stock sequence. The C6 `adctrig()`
                 clears it in every mode but 8, the BLE baseband dump, which sets it (see
-                "Receive rate" under "Dump and DAC engine"); upstream's ESP32-H2 notes call
+                "Receive rate" under "Dump engine"); upstream's ESP32-H2 notes call
                 it the trigger source.
                 Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:261`; *decompile* C6
                 `librftest.a` `mac_common.o`; *upstream*
@@ -733,7 +733,7 @@
               <name>EVENT</name>
               <description>
                 The event, written by `adctrig()` mode 7 (DUMP_SRC 5; see "Receive rate"
-                under "Dump and DAC engine").
+                under "Dump engine").
               </description>
               <bitRange>[7:0]</bitRange>
               <access>read-write</access>
@@ -807,7 +807,7 @@
               <name>B5</name>
               <description>
                 `phy_11p_set(1, m)` writes MODEM_SYSCON_WIFI_BB_CFG_REG bits 4:2 and clears
-                this bit (the 802.11p clock mode, a lead under "Dump and DAC engine").
+                this bit (the 802.11p clock mode, a lead under "Dump engine").
                 Evidence: *decompile* C6 `libphy.a` `phy_feature.o`
               </description>
               <bitRange>[5:5]</bitRange>
@@ -874,11 +874,11 @@
           calibrated DC offset, the TX clock), and starts tone 0 at frequency 0, attenuated by
           the calibrated value + backoff + 12 in quarter dB. It never calls `force_txon()`.
           Stopping runs ROM `txcal_work_mode()` (0x400047d6): tone off, TX clock off, pbus back
-          to receive and to normal mode. On the bench the carrier arrives at the channel centre
+          to receive and to normal mode. On the bench the carrier arrives at the channel center
           (*measured* bench 2026-10-11).
         - `ram_stop_tx_tone()` stops the tones and selects the data path, leaving the pbus
           forcing and the TX clock on: the C6 counterpart of the C5's `phy_stop_tx_tone(1)`.
-          The DAC engine played with the source left at 0 (see "Dump and DAC engine"); with 3
+          The dump engine played with the source left at 0 (see "Dump engine"); with 3
           it is untested.
         - `force_txon(on)` clears `0x600a70dc` bit 16 and sets FE_RX_FORCE to 2, then
           FE_TX_FORCE to 3; off goes in reverse.
@@ -959,8 +959,7 @@
               <description>
                 DAC source select as the vendor uses it: `ram_start_tx_tone_step()` writes 0
                 with a tone and 3 without, `ram_stop_tx_tone()` writes 3; the ROM tone
-                functions leave it alone. The DAC engine plays with 0 (see "Dump and DAC
-                engine"); with 3 it is untested.
+                functions leave it alone. The dump engine plays with 0 (see "Dump engine"); with 3 it is untested.
                 Evidence: *decompile*; *measured* bench 2026-10-11
               </description>
               <bitRange>[1:0]</bitRange>
@@ -1131,8 +1130,8 @@
           <description>
             Unknown; init sets bits 27 and 25 and clears bit 22
             ROM `fe_reg_init()` and libphy `reg_set_new()` set bits 27 and 25 and clear bit 22
-            at init, at the step where the C61's `phy_fe_reg_init()` sets bits 25 (IQ swap) and
-            26 (inject) of its TX DC register 0x600a0c08. That 25 and 27 are the C6's IQ swap
+            at init, at the step where the C61's `phy_fe_reg_init()` sets bits 25 (I/Q swap) and
+            26 (inject) of its TX DC register 0x600a0c08. That 25 and 27 are the C6's I/Q swap
             and inject bits is a guess.
             Evidence: *decompile* (the writes; C61 `libphy.a` `phy_reg.o`); *speculative* (the
             meaning)
@@ -1526,7 +1525,7 @@
               <name>OCODE</name>
               <description>
                 HAL name `I2C_ULP_OCODE`; the function is undocumented. Reads 0x4f instead
-                of 0x53 after the native 802.15.4 radio ran in the previous firmware (see
+                of 0x53 after the native 802.15.4 radio ran in the previous image (see
                 [Chip notes](chips.md#clean-and-stale-registers)).
                 Evidence: *measured* bench 2026-10-09;
                 `modules/hal/espressif/components/soc/esp32c6/include/soc/regi2c_lp_bias.h:45`

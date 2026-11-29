@@ -14,7 +14,7 @@ Wi-Fi I/Q paths of the `esp-sdr` module, at the native 80 MS/s. It has two PHYs 
 The rate is set by the CPUs, not the air: a frame is on air for 0.2 ms of each 10 ms exchange.
 Most of this page is therefore about receiver and sender work per frame.
 
-The PHYs loop their frames in the DAC and capture them in bursts, the paths of
+The PHYs loop-transmit their frames in the DAC and capture them in bursts, the paths of
 [Transmit](../samples/transmit.md) and [Burst capture](../samples/bursts.md). In
 [Modulation and coding](index.md) this page comes after [Burst detection](bursts.md); the codes
 the frames carry are on the next page, [Error correction](fec.md).

@@ -57,7 +57,7 @@ bound by the FPU's latencies and 16 registers.
 in one pass of the vector unit, four samples per step. 17 us per symbol became 3.
 
 - Any alignment: `ee.ld.128.usar` and `ee.src.q.qup`.
-- I and Q unpacked by two shifts and a mask, the DC subtracted, clipped so that the rotation fits,
+- I/Q unpacked by two shifts and a mask, the DC subtracted, clipped so that the rotation fits,
   and one complex multiply by the rotation in Q15 (`ctx->rot16`).
 - Measured on chip first: `ee.vmul.s16` truncates, SAR takes a new value for the next vector
   instruction without a sync, `ee.src.q.qup` writes the shifted chunk and moves the second one up.
@@ -88,7 +88,7 @@ A frame's payload takes 1.6 ms on one CPU instead of 5.7 (0.8 ms with both).
 
 #### Frames of a whole window
 
-- The transmitter loops a frame without a gap (measured: the received period equals the frame,
+- The transmitter loop-transmits a frame gaplessly (measured: the received period equals the frame,
   correlation 0.98 between copies), so one period anywhere holds every sample once, rotated.
 - The receiver captures one frame plus a margin (`ofdm_rx_window()`: an FFT, a prefix, the
   search's step) instead of two frames.

@@ -26,10 +26,10 @@ uart:~$ multiapp stage revert ring_sink                # the app's own sink agai
   microseconds; the shell prints the latency, the kernel's size and where it was loaded. If the
   app never gets there in 2 s (`CONFIG_MULTIAPP_STAGE_TIMEOUT_MS`, or the last argument) the
   kernel is unloaded and nothing changed.
-- A kernel imports only what the host exports already or the app defines: the build says
-  otherwise. Changing a kernel never changes the host's build id, so no file goes stale.
+- A kernel imports only what the loader exports already or the app defines: the build says
+  otherwise. Changing a kernel never changes the loader's build id, so no file goes stale.
 - `put`/`data`/`end` upload the file as base64 lines over the shell (UART or CDC-ACM);
-  `kswap.py` paces them. `load` reads a file of the volume, on both chips (the PC's
+  `kswap.py` paces them. `load` reads a file of the volume, on both chips (the host's
   drive is hidden meanwhile, [Copying over USB](#copying-over-usb)).
 - `CONFIG_MULTIAPP_KERNELS_IN_VOLUME` also puts the kernels in the FAT image.
 - On the ESP32-S3 the 802.15.4 driver's waveform generator `tx_gen` is a stage too, of the
@@ -49,14 +49,14 @@ uart:~$ multiapp stage revert ring_sink                # the app's own sink agai
 - The boot's app is loaded from its file when the file is good, else from the built-in copy, if
   it has one.
 - "Good" is checked before llext sees the file, from a trailer the build appends: size, CRC-32,
-  the stack the app needs, and the host's build id, so only files from the same build load. The
+  the stack the app needs, and the loader's build id, so only files from the same build load. The
   trailer is described in [multiapp internals](../multiapp-internals.md).
 - `CONFIG_MULTIAPP_EMBEDDED=n` drops the built-in copies (165 KB of flash; multiapp internals
   gives a different size); a boot then runs an app only from its file.
 
 ### Copying over USB
 
-- The PC sees the volume as a USB drive next to the shell in every boot, an app running or not,
+- The host sees the volume as a USB drive next to the shell in every boot, an app running or not,
   except `stream`'s: its NCM network function takes the S3's last IN endpoint, so copy in a boot
   of another app. On the S31 `osmosdr_hs`'s stream and the drive share the controller
   (`g-tx-fifo-size` in the board's overlay).
@@ -64,12 +64,12 @@ uart:~$ multiapp stage revert ring_sink                # the app's own sink agai
   it, `sync`, then `udisksctl unmount -b /dev/sdX`. Do not `eject`: Zephyr's mass storage then
   reports no medium until the next enumeration.
 - Then `multiapp run` the app or `multiapp stage load <stage> <file>`. The device mounts the
-  volume afresh for the read and reads what the PC wrote. The drive stays: the PC's accesses wait
-  for the read, then go on, so a copy in progress is delayed, not cut. A file the PC is still
-  copying is read once more after 200 ms if it fails its CRC; a PC that copies without a pause
+  volume afresh for the read and reads what the host wrote. The drive stays: the host's accesses wait
+  for the read, then go on, so a copy in progress is delayed, not cut. A file the host is still
+  copying is read once more after 200 ms if it fails its CRC; a host that copies without a pause
   starves the read, which gives up with `-EBUSY` after 2 s.
 - The device never writes the volume: the S31's crystal calibration is in a partition of its own
-  (`calibration`, settings on ZMS), so a calibration over USB does not disturb a PC that has the
+  (`calibration`, settings on ZMS), so a calibration over USB does not disturb a host that has the
   drive mounted. A device writer that did (`multiapp_drive_write_begin()`) would hide the drive
   for at least 3 s, and while a ring runs until it stops.
 - Writes are slow, about 60 kB/s: every 4 KiB flash page is erased and rewritten, and while it

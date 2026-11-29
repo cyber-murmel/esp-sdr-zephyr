@@ -19,11 +19,11 @@ Not yet: other signal processing blocks (filters, demodulators, ...), the other 
 
 `soapy.source` (any `driver=`) is the board's receiver:
 
-- continuously at `esdr.RATES` (the S3: 500 kS/s and its halvings to 15.625 kS/s; offset
+- gapless at `esdr.RATES` (the S3: 500 kS/s and its halvings to 15.625 kS/s; offset
   tuning);
 - or at the native 80, 40 or 16 MS/s in bursts of 16380 samples, contiguous within a burst
   (wideband displays, short captures);
-- 40 and 80 MS/s open the analog filters to +-18 MHz; displays there stream without a gap where
+- 40 and 80 MS/s open the analog filters to +-18 MHz; displays there stream gapless where
   the radio can (see [WHY2025 badge](boards-c5-badges.md#why2025-badge));
 - other rates are rounded to the nearest;
 - one RF gain index: any gain name sets it, as the host plugin `driver=esdr` does, except that
@@ -42,7 +42,7 @@ Not yet: other signal processing blocks (filters, demodulators, ...), the other 
 - Rates divide 40 MS/s or are 80 MS/s (others are rounded).
 - One transmit gain step from 0 (weakest, the default) to 17, which any gain name sets (clamped,
   as with `driver=esdr`).
-- A centre within 500 Hz of the frequency asked for.
+- A center within 500 Hz of the frequency asked for.
 - Transmitting holds the radio: no receive flowgraph meanwhile.
 
 [Burst capture](../../samples/bursts.md), [Gapless receive](../../samples/rings.md)
@@ -156,7 +156,7 @@ runs in the Qt GUI loop (a Qt GUI export).
 ### Rates and restarts
 
 - A receive run that keeps losing samples starts again when idle (`rx_stats()`: `gaps`).
-- Continuous receive rates only (250 kS/s down), the same rate both ways, up to 500 kS/s.
+- Gapless receive rates only (250 kS/s down), the same rate both ways, up to 500 kS/s.
 
 ### Access codes and padding
 

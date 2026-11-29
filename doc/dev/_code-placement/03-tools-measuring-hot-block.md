@@ -63,7 +63,7 @@ It proves a change moved nothing, or names what moved.
 `CONFIG_ESP_SDR_CPU_PROF` (`esp_sdr_prof.h`) samples one CPU from the other.
 
 - While the receive ring runs, its CPU reads the other CPU's program counter (the debug assist's
-  PC recorder) and current thread at a fixed period, into PSRAM.
+  host recorder) and current thread at a fixed period, into PSRAM.
 - The sampled CPU takes no interrupt and runs no code for it. The code it runs with interrupts
   masked is sampled too; there are no stacks.
 - `prof start [period_us] | stop | dump` drives it (apps/common).
@@ -125,7 +125,7 @@ whatever code comes before or after.
 ### Linker hook
 
 - The block needs the TEXT_SECTIONS hook of the ESP32-S3 linker script (Zephyr commit "soc:
-  espressif: let applications place code in esp32s3 flash text" in the zsdr fork).
+  espressif: let applications place code in esp32s3 flash text" in the zsdr fork). <!-- term-ok -->
 - CMake stops without it, and the link stops (`hot_text_check.ld`) should the block not reach the
   image.
 

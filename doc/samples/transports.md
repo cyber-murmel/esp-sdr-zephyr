@@ -21,7 +21,7 @@ carries and which chip uses which. It builds on the paths of [Samples in and out
 | Gigabit Ethernet, VITA 49.2 over UDP | ESP32-S31 CoreBoard | [vrt_49_2](../../apps/vrt_49_2/README.rst) | 1 Gb/s link, 40 MS/s of 8-bit I/Q is 640 Mb/s of samples in 55.6k packets/s | 20 MS/s clean, 40 MS/s IPv4 within 0.01 % loss; see [vrt_49_2](../../apps/vrt_49_2/README.rst) and its [receive path](../../apps/vrt_49_2/doc/receive.rst) |
 | Gigabit Ethernet, VITA 49.2 over UDP, transmit | ESP32-S31 CoreBoard | [vrt_49_2](../../apps/vrt_49_2/README.rst) | as above, from the host to the DAC with credits from the board | 20 MS/s clean, 40 MS/s with rare underruns (see [Transmit stream library](../dev/txs.md)) |
 | USB high speed, bridge | WHY2025 badge, P4 for the C6 | [osmosdr_bridge](../../apps/osmosdr_bridge/README.rst), [pcap](../../apps/pcap/README.rst) | SDIO to the C6 (above) | 2 MS/s receive, gapless in 5 s runs ([osmosdr_bridge](../../apps/osmosdr_bridge/README.rst)) |
-| RP2040 links | MCH2022 badge, classic ESP32 | [osmosdr_serial](../../apps/osmosdr_serial/README.rst), [mch2022_coproc](../../apps/mch2022_coproc/README.rst) | UART up to 5 Mbaud; FPGA fast line 15 Mbaud; USB alone 928 kB/s | 450 kS/s at 2 MS/s through the FPGA, some 900 kB/s ([MCH2022 badge](../apps/mch2022.md)) |
+| RP2040 links | MCH2022 badge, ESP32 chip | [osmosdr_serial](../../apps/osmosdr_serial/README.rst), [mch2022_coproc](../../apps/mch2022_coproc/README.rst) | UART up to 5 Mbaud; FPGA fast line 15 Mbaud; USB alone 928 kB/s | 450 kS/s at 2 MS/s through the FPGA, some 900 kB/s ([MCH2022 badge](../apps/mch2022.md)) |
 
 ## USB full speed
 
@@ -31,7 +31,7 @@ The ESP32-S3 apps use the S3's OTG port at full speed.
 
 - The USB transport of [stream](../../apps/stream/README.rst) is CDC-NCM, an Ethernet-like network
   device over USB.
-- Both the receive VITA stream and the transmit VITA command and data channel ride over UDP/IPv6
+- Both the receive VITA 49.2 stream and the transmit VITA 49.2 command and data channel ride over UDP/IPv6
   inside that virtual link, on different UDP ports.
 - USB full speed limits the receive stream to about 1 MB/s. The rates this gives per item width,
   and the packet format, are in [stream](../../apps/stream/README.rst).
@@ -98,7 +98,7 @@ The sources disagree about transmit at 250 kS/s from a host over USB-Serial-JTAG
   all give the same (80 works, with the P4 sampling on input phase 1 or 2).
 - SDIO blocks of 512 to 2048 bytes give the same too; larger ones corrupt data.
 - That places the limit in the C6's slave.
-- So the C6 sends triggered snapshots rather than a continuous stream
+- So the C6 sends triggered snapshots rather than a gapless stream
   ([Burst capture](bursts.md#triggered-snapshots)).
 
 ## Ethernet
@@ -129,7 +129,7 @@ A stream's bulk IN endpoint needs more than one packet of TX FIFO.
 
 - On the S31, with 128 words every IN token during a refill gets a NAK, and the link stops at
   exactly 16.384 MB/s, 4 packets a microframe.
-- From 256 words it carries 40.157 MB/s, 20 MS/s plus block headers, without a gap.
+- From 256 words it carries 40.157 MB/s, 20 MS/s plus block headers, gapless.
 - On the S31, DMA burst length and `USBTRDTIM` (0, 5 and 9 tried, the driver's value left alone)
   hardly matter.
 - A freshly reset S31 core reads 0 in `DIEPTXFn`: it is in host mode until forced.
@@ -138,7 +138,7 @@ A stream's bulk IN endpoint needs more than one packet of TX FIFO.
 ### ESP32-S31 port
 
 - The only OTG connector is the USB-A socket J4, with VBUS always driven: read
-  [osmosdr_hs](../../apps/osmosdr_hs/README.rst) before connecting it to a PC.
+  [osmosdr_hs](../../apps/osmosdr_hs/README.rst) before connecting it to a host.
 - Zephyr's DWC2 driver works, buffer DMA from TCM included.
 
 #### A marginal cable
@@ -166,8 +166,8 @@ USB device for the C6's radio:
 
 ## RP2040 links
 
-The MCH2022 badge's classic ESP32 reaches USB through the badge's RP2040, which bridges its UART0
-without flow control wires. The plain transport works through any RP2040 firmware. With
+The MCH2022 badge's ESP32 chip reaches USB through the badge's RP2040, which bridges its UART0
+without flow control wires. The plain transport works through any RP2040 image. With
 [mch2022_coproc](../../apps/mch2022_coproc/README.rst) on the RP2040 there are two more ways:
 
 - **The framed link** (`esp_sdr/esdr_link.h`) on the RP2040's USB interface 6: blocks go by their

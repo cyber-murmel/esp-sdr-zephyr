@@ -8,7 +8,7 @@ capture
 
 .. nav-start
 
-Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `rfprobe <../rfprobe/README.rst>`__
+Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `rfprobe <../rfprobe/README.rst>`__
 
 .. nav-end
 
@@ -87,11 +87,11 @@ The ESP32-S31 images boot through MCUboot (sysbuild, ``Kconfig.sysbuild``, ``sys
 and MCUboot's trimmed configuration are ``apps/multiapp``'s (``socs/esp32s31_hpcore.overlay`` includes the layout too):
 Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
 development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another. The
-app has no software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so nothing has to stop the capture engine before a
-CPU reset, which does not reset it: the capture bank is TCM group 3, where MCUboot's second stage is loaded. A fatal
+app has no software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so nothing has to stop the dump engine before a
+CPU reset, which does not reset it: the bank is TCM group 3, where MCUboot's second stage is loaded. A fatal
 error halts.
 
-`Applications <../../doc/apps/index.md>`__ has the steps all apps share.
+`Apps <../../doc/apps/index.md>`__ has the steps all apps share.
 
 Output format
 *************
@@ -144,6 +144,6 @@ See also
 
 .. nav-start
 
-Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `rfprobe <../rfprobe/README.rst>`__
+Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `rfprobe <../rfprobe/README.rst>`__
 
 .. nav-end

@@ -5,13 +5,13 @@ two workers alternated, at 40 MS/s:
 
 | | One worker | Two workers |
 | --- | --- | --- |
-| Bursts analysed | 5874 and 6356 | 13 827 and 14 067 |
+| Bursts analyzed | 5874 and 6356 | 13 827 and 14 067 |
 | Skipped | 35 105 and 27 950 | 22 365 and 22 311 |
 | Filterbank, cycles a pair | 81 to 83 | 83 to 85 |
 | CPU 1 idle | 46 to 58 % | 4 to 7 % |
 
 - No burst was lost and no radio block dropped either way.
-- At 80 MS/s one worker already analysed nearly everything: 655 to 2033 skipped, 213 to 1070 with
+- At 80 MS/s one worker already analyzed nearly everything: 655 to 2033 skipped, 213 to 1070 with
   two.
 
 ## On the board's own radio
@@ -88,7 +88,7 @@ So on the S3 it runs as in this app, in threads (`esdr.pcap_start()`):
 ### ESP32-S31: CIC on the dump ring
 
 The S31 (the VIEWE board) has the same engine on its dump ring: a gapless 2 MS/s stream decimated
-into the ring stage in the capture bank, from IRAM. The decimator, the choice of memory, the LO's
+into the ring stage in the bank, from IRAM. The decimator, the choice of memory, the LO's
 side and the VIEWE's counts are in [Gapless receive](../../samples/rings.md).
 
 ### ESP32-P4: two CPUs
@@ -175,7 +175,7 @@ A busier hour:
 - The Communicator badge: 584 packets in 20 s with its display (detector thread only), more noise
   bursts at its receiver.
 - The VIEWE board: 3530 to 3704 in 20 s with its display (800 by 480), no burst without a buffer,
-  the stream without a gap.
+  the stream gapless.
 - The WHY2025 badge's P4, no display: 1407 to 1635 in 15 s on one CPU, all of the stream seen, 12
   bursts without a buffer (228 before the shedding). On two CPUs see
   [ESP32-P4: two CPUs](#esp32-p4-two-cpus).

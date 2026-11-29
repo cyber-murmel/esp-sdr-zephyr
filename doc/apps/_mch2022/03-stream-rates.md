@@ -89,7 +89,7 @@ badge:
 
 ### Checked by test
 
-- `integration.esdr_fpga` passes (4 of 4) through this firmware.
+- `integration.esdr_fpga` passes (4 of 4) through this firmware. <!-- term-ok -->
 - The FPGA's bitstream loaded at 240 of 240 resets of the ESP32 under that test's image.
 - It loaded at 24 of 24 under MicroPython (12 resets, 12 reboots of the RP2040).
 

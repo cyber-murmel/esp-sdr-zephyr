@@ -2,10 +2,10 @@
 
 | Ubertooth One | Here |
 | --- | --- |
-| LPC1758 firmware, USB bulk IN 0x82 with 64 byte packets, vendor requests on EP0 | `src/ubt_usb.c`, `src/ubt_ctrl.c`, `src/ubt_queue.c` |
+| LPC1758 image, USB bulk IN 0x82 with 64 byte packets, vendor requests on EP0 | `src/ubt_usb.c`, `src/ubt_ctrl.c`, `src/ubt_queue.c` |
 | CC2400 radio: GFSK demodulator with bit clock, carrier sense, RSSI, sync word detector | software on the 4 MS/s ring stream: `gfsk_demod`, `ubt_rssi`, `ubt_le` |
 | CC2400 transmit (GFSK modulator, packet engine) | `gfsk_mod`, `ubt_tx` on the DAC |
-| Spectrum analyser: retune per MHz, read RSSI | wideband burst captures and an FFT: `ubt_specan` |
+| Spectrum analyzer: retune per MHz, read RSSI | wideband burst captures and an FFT: `ubt_specan` |
 | Timer0: CLKN 3.2 kHz, CLK100NS | one timeline from the CPU cycle counter: `ubt_clock` |
 | LPC IAP serial number, part number | the chip's MAC in the serial, a fixed part id |
 

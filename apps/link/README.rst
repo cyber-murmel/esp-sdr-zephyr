@@ -8,7 +8,7 @@ link
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `wpan <../wpan/README.rst>`__
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `wpan <../wpan/README.rst>`__
 
 .. nav-end
 
@@ -20,6 +20,8 @@ Overview
 
 How the PHYs work is in `QAM and OFDM <../../doc/modem/qam-ofdm.md>`__, the codes in
 `Error correction <../../doc/modem/fec.md>`__.
+
+.. term-ok
 
 - **PHY** (``src/qam.c``): single carrier QPSK to 4096-QAM; frames are built cyclic and played in
   a DAC loop.
@@ -47,7 +49,7 @@ Build with sysbuild (MCUboot, USB DFU) and flash each board once:
    west flash
 
 Later updates go over USB DFU with ``west dfu -d <build dir> [-s <usb serial>]``
-(`Applications <../../doc/apps/index.md>`__, "DFU updates").
+(`Apps <../../doc/apps/index.md>`__, "DFU updates").
 
 Usage
 *****
@@ -158,10 +160,10 @@ See also
 
 - `QAM and OFDM <../../doc/modem/qam-ofdm.md>`__: the PHYs, the MAC, the measurements.
 - `Error correction <../../doc/modem/fec.md>`__: RS, Hamming and BCH codes.
-- `Applications <../../doc/apps/index.md>`__: DFU updates and USB access.
+- `Apps <../../doc/apps/index.md>`__: DFU updates and USB access.
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `wpan <../wpan/README.rst>`__
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `wpan <../wpan/README.rst>`__
 
 .. nav-end

@@ -6,16 +6,16 @@ and the image and file contexts: the first build ended 9600 bytes past the ring 
 PSRAM or LP RAM is not possible (a thread control block must stay reachable while the flash cache is off, and
 kernel objects stay out of LP RAM), so the room comes from where osmosdr_hs's 104 KB of USB batches were:
 
-- `BANK2` (apps.c, `src/bank2.h`; the mechanism of the S3's dump bank 2) now exists on the S31 too, with TCM group 3
+- `BANK2` (apps.c, `src/bank2.h`; the mechanism of the S3's bank 2) now exists on the S31 too, with TCM group 3
   (0x2F060000 up to the ROM boot stack at 0x2F07AFB0, 110512 bytes; the engine's aperture, the bank, is
   0x1A010 of it) as `bank2_heap`. An app with `BANK2` in `CMakeLists.txt` loads wholly into it (fast text,
   data, bss) instead of `module_heap`; the radio module (`sdr`, 9.2 KB) stays in group 0. Only osmosdr_hs
-  has the flag: the boot of an app without it keeps group 3 as the capture bank. The text of an INTERNAL app
+  has the flag: the boot of an app without it keeps group 3 as the bank. The text of an INTERNAL app
   in that heap is internal RAM, as `.module_fast` needs (the hot swap refuses a kernel outside it).
 - `CONFIG_MULTIAPP_MODULE_HEAP_SIZE` goes from 117760 to 16384 (radio module 9.2 KB, about 7 KB for an app's
   fast kernels: rfprobe's hot swap needs at least 1.5 KB of that free). Group 0 gains 101376 bytes.
 - The guard: `ext/sdr_up.c` calls `esp_sdr_bank2_reserve()` when the boot lent group 3; from then
-  `esp_sdr_bank_usage()` (every capture, replay, transmit, trigger and gapless path) and `esp_sdr_s31_capture()`,
+  `esp_sdr_bank_usage()` (every capture, loop transmit, transmit, trigger and gapless path) and `esp_sdr_s31_capture()`,
   `_dac_start()` and `_ring_start()` return `-EBUSY`. The diagnostic-bus ring (osmosdr_hs's stream) is unchanged: it
   writes group 2.
 - The dump engine does own group 3 for a moment: `dump_setup()` (once, in `esp_sdr_init()`, before osmosdr_hs
@@ -34,7 +34,7 @@ stack 3072 and two 1444 byte buffers, 6336 bytes with alignment); MCUboot 55856 
 | boot | group 0 free | group 3 free |
 |---|---|---|
 | osmosdr_hs | 70016 B above the image, about 7 KB in `module_heap` | about 2.4 KB in `bank2_heap` (107 of 109.5 KB) |
-| rfprobe, capture | 70016 B above the image, about 7 KB in `module_heap` less rfprobe's kernels | 0: the capture bank (106512 bytes) and 4000 bytes of tail nobody uses |
+| rfprobe, capture | 70016 B above the image, about 7 KB in `module_heap` less rfprobe's kernels | 0: the bank (106512 bytes) and 4000 bytes of tail nobody uses |
 
 SSH (phase 3) takes 40.6 KB of the 70 KB in group 0 (below), leaving 29440 B; MicroPython's imports and FPU sharing (phase 4) leave the arena at 23808 B (product) and 25984 B (UART variant) in the current build.
 
@@ -67,7 +67,7 @@ indefinite-length CBOR (mcumgrlib decodes them).
 
 ### Signed extensions (`apptrail.py --key`, `src/extsig.c`)
 
-Files loaded from the volume are code the host runs, so they are signed like the images. `apptrail.py --key
+Files loaded from the volume are code the loader runs, so they are signed like the images. `apptrail.py --key
 <ed25519 pem> --name <name>` (the MCUboot signing key: `ESDR_SIGNING_KEY`, or MCUboot's development
 key when it is unset; the build passes `CONFIG_MCUBOOT_SIGNATURE_KEY_FILE`) appends a block after the 32 byte trailer: the 64 byte ED25519
 signature, then `SIG1`. What is signed is the SHA-256 of `MAPSIG1`, 0, the name, 0, the ELF and the trailer (its
@@ -76,10 +76,10 @@ or `sdr.llext` does not verify. The trailer itself is unchanged (hotswap's `--ke
 the same block, signed under the kernel's name). `check_trailer()` in `apps.c` calls `multiapp_sig_check(name,
 source, ...)` first, with the name of the app, module or kernel it is asked for: it strips the block, and for every
 source but `built-in` (MCUboot's image signature covers those) verifies it against the public key compiled into
-the host (`pubkey.py` writes it from the signing key at configure time; MCUboot's own ED25519 code, `ext/fiat` and
-tinycrypt's SHA-512 and SHA-256, is built into the host: about 16 KB of flash). The verifier needs a 4.3 KB stack
+the loader (`pubkey.py` writes it from the signing key at configure time; MCUboot's own ED25519 code, `ext/fiat` and
+tinycrypt's SHA-512 and SHA-256, is built into the loader: about 16 KB of flash). The verifier needs a 4.3 KB stack
 (its frame is 3136 bytes, `-fstack-usage`), so it runs on a worker thread with its own 6 KiB stack in group 0, which
-main and the shell wait on. A file that fails is not used: the host logs why and falls back to the built-in copy
+main and the shell wait on. A file that fails is not used: the loader logs why and falls back to the built-in copy
 (a module or a kernel has none: the load fails and the stage keeps its function). A build without the own key
 (`SB_CONFIG_ESDR_SIGNING=n`, the S3) warns at configure, signs and checks nothing; one with it (`MULTIAPP_SIGNED_EXTENSIONS`)
 stops at configure if the key cannot sign extensions (not ED25519, unreadable), and `fs_mgmt` refuses writes of
@@ -87,7 +87,7 @@ names that FAT would open as an extension (`*.llext`, any case, trailing dots, `
 `verifying N bytes` and `signature ok after N us`. Board (cb2, 2026-11-26): `sdr` 113524 bytes in 45 ms,
 `osmosdr_hs` 13200 bytes in 13 ms; a tampered `hello.llext` written with `fs put` is refused ("signature does not
 match") and the built-in copy runs. Tests: `tests/host/test_extsig.py` builds the verifier and `extsig_core.c` for
-the PC (RFC 8032 test 1, strip and length, name and content binding, the built-in exemption), `test_apptrail.py`.
+the host (RFC 8032 test 1, strip and length, name and content binding, the built-in exemption), `test_apptrail.py`.
 
 Hot-swap kernels (hotswap's `MKT1` files) are signed too: `check_trailer()` is one function for apps and kernels and
 starts with `multiapp_sig_check()`, so a kernel with no or a bad signature fails the load and the stage keeps its
@@ -99,20 +99,20 @@ argument (`kswap.py` passes the kernel file's name). The sources the shell passe
 
 ### The volume's lock
 
-FatFs is not reentrant. The host's claim (see above) serialises its paths: each MCUmgr file command (`netsvc.c`),
+FatFs is not reentrant. The loader's claim (see above) serialises its paths: each MCUmgr file command (`netsvc.c`),
 `multiapp_drive_read()` (the app files) and `multiapp stage load`. MCUmgr's own idle close of an abandoned
 transfer runs on the system work queue outside the claim, so the claim outlasts it (`mcumgr.conf`: it closes after 3 s, the claim ends 4 s after the last file command). The crystal calibration is not a FAT file on this
-host any more: it is settings on ZMS in the `calibration` partition (16 KiB at 0x7e0000,
+loader any more: it is settings on ZMS in the `calibration` partition (16 KiB at 0x7e0000,
 `boards/partitions_s31.dtsi`), written from the USB thread, so `fs get /FLASH:/settings` finds nothing and the
 volume's lock does not cover it.
 
 ### SMP experiment (symmetric multiprocessing, not adopted)
 
-The host was made SMP with the network on CPU 1 (local branch `s31-qol-smp`, not pushed: 71156552 plus a work-in-progress commit with
+The loader was made SMP with the network on CPU 1 (local branch `s31-qol-smp`, not pushed: 71156552 plus a work-in-progress commit with
 Kconfig ints for the CPU of the network, the app and USB): pin-only scheduling, the EMAC interrupt freed on CPU 0 and
 allocated again on CPU 1 (`--wrap=esp_intr_alloc`; Zephyr's deferred device init cannot do it, `net_if_init()` never
 initialises an interface whose device was not ready), the network's threads pinned by name. The image grew by 26 KB and the libc
-arena fell to 50 to 55 KB. osmosdr_hs at 20 MS/s on cb1, a quiet PC, two runs of 60 s each, gaps:
+arena fell to 50 to 55 KB. osmosdr_hs at 20 MS/s on cb1, a quiet host, two runs of 60 s each, gaps:
 
 | build | gaps |
 |---|---|

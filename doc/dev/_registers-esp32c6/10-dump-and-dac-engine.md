@@ -1,14 +1,14 @@
-<!-- svd:registers:Dump and DAC engine -->
+<!-- svd:registers:Dump engine -->
 
-### Dump and DAC engine
+### Dump engine
 
 Same RUN, TRIGGER, DONE and COUNT bits as the S3 at another address (*upstream*
 `modules/lib/esp-sdr/main/families/c5_c6_c61/receiver.c`,
 `modules/lib/esp-sdr/main/targets/esp32c6/chip.h`). Receive runs at 80 MS/s
-only; the transmit side is a DAC engine at 0x600a900c (DUMP_DAC_TRIG_REG,
+only; the transmit side is a dump engine at 0x600a900c (DUMP_DAC_TRIG_REG,
 below), which no vendor code programs: the C6 `dactrig()` only writes a ramp
 into 0x40840000 (*decompile* C6 `librftest.a` `mac_common.o`). Base 0x600a9000
-has no name in the HAL. Each capture and each playback needs the clocks in
+has no name in the HAL. Each capture and each loop transmit needs the clocks in
 MODEM_SYSCON forced on and an SRAM block handed to the engine in
 HP_SYSTEM_SRAM_USAGE_CONF_REG.
 
@@ -37,7 +37,7 @@ windows (*upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:96-131,
 1485-1507`): the 160 MHz CPU has 2 cycles per sample, too few to decimate the
 whole stream.
 
-Leads for a continuous C6 receive below 80 MS/s (the first one probed):
+Leads for a gapless C6 receive below 80 MS/s (the first one probed):
 
 - The modem diagnostic bus into PARL_IO. A third-party project, not re-checked
   here, reports for the ESP32-C5 that the dump's I/Q MSBs appear on MODEM_DIAG
@@ -105,7 +105,7 @@ Dump source; the live write index in upstream's ring
 |---|---|---|---|---|---|
 | Field | (unknown) | DUMP_B23_21 | (unknown) | DUMP_SRC | (unknown) |
 
-**DUMP_B23_21** Not a rate field, unlike on the C5 and C61, where these bits take a rate code: written bits do not stay, and captures and replays keep their timing. (RO)
+**DUMP_B23_21** Not a rate field, unlike on the C5 and C61, where these bits take a rate code: written bits do not stay, and captures and loop transmits keep their timing. (RO)
 
 **DUMP_SRC** Dump source; 15 = raw receive I/Q, as the stock `adctrig()` (see "Receive rate" above for the other sources). The library writes 15. (R/W)
 
@@ -122,7 +122,7 @@ Evidence:
 
 #### Register DUMP_DAC_TRIG_REG (0x600a900c)
 
-Transmit side: run, loop, rate and count of a playback
+Transmit side: run, loop, rate and count of a loop transmit
 
 | Bits | 31 | 30:28 | 27:20 | 19 | 18 | 17:16 | 15 | 14 | 13:0 |
 |---|---|---|---|---|---|---|---|---|---|
@@ -130,13 +130,13 @@ Transmit side: run, loop, rate and count of a playback
 
 **DUMP_DAC_RUN** Written with DUMP_DAC_COUNT and with DUMP_DAC_LOOP clear: one pass, with no trigger pulse as on the S3. (R/W)
 
-**DUMP_B27_20** Read back as written; effect untested. The S3 `dactrig()` writes the count's low byte here (see [ESP32-S3 registers](../registers-esp32s3.md)); upstream's C5 replay uses it as a repeat count, 0 meaning endless with bit 19 set. (R/W)
+**DUMP_B27_20** Read back as written; effect untested. The S3 `dactrig()` writes the count's low byte here (see [ESP32-S3 registers](../registers-esp32s3.md)); upstream's C5 loop transmit uses it as a repeat count, 0 meaning endless with bit 19 set. (R/W)
 
-**DUMP_DAC_LOOP** Set with DUMP_DAC_RUN (DUMP_B27_20 at 0): the engine replays the first DUMP_DAC_COUNT words back to back until DUMP_DAC_RUN is cleared; DUMP_DAC_DONE stays clear. (R/W)
+**DUMP_DAC_LOOP** Set with DUMP_DAC_RUN (DUMP_B27_20 at 0): the engine loops the first DUMP_DAC_COUNT words back to back until DUMP_DAC_RUN is cleared; DUMP_DAC_DONE stays clear. (R/W)
 
 **DUMP_DAC_DONE** Sets after one pass. (RO)
 
-**DUMP_DAC_RATE_80M** 1 = 80 MS/s, 0 = 40 MS/s: a pass takes 4 cycles of the 160 MHz CPU per word at 40 MS/s (DUMP_DAC_COUNT 1000 to 16000), 2 at 80 MS/s (DUMP_DAC_COUNT 16000). The rate is this bit, as on the S3, not bit 17 as in upstream's C5 replay. (R/W)
+**DUMP_DAC_RATE_80M** 1 = 80 MS/s, 0 = 40 MS/s: a pass takes 4 cycles of the 160 MHz CPU per word at 40 MS/s (DUMP_DAC_COUNT 1000 to 16000), 2 at 80 MS/s (DUMP_DAC_COUNT 16000). The rate is this bit, as on the S3, not bit 17 as in upstream's C5 loop transmit. (R/W)
 
 **DUMP_DAC_COUNT** Words to play from the start of the owned block, up to 16383. (R/W)
 
@@ -148,7 +148,7 @@ Transmit side: run, loop, rate and count of a playback
   of the rate (200 cycles in 16000 words: 0.5 MHz at 40 MS/s, 1 MHz at
   80 MS/s), its image 37 to 40 dB down. All-zero words play nothing, a
   constant word a carrier.
-- What playback needs: the dump clocks forced on as for a capture (without
+- What loop transmit needs: the dump clocks forced on as for a capture (without
   them DUMP_DAC_DONE still sets on time but nothing reaches the antenna; see
   MODEM_SYSCON_CLK_CONF_REG), SRAM block 2 handed to the engine
   (HP_SYSTEM_SRAM_USAGE = 4, that is 0x60095004 bits 11:8, samples from
@@ -168,7 +168,7 @@ it sets up the dump.
 
 Evidence:
 
-- *measured* bench 2026-10-11 (read-back, sample format, what playback needs, CPU access)
+- *measured* bench 2026-10-11 (read-back, sample format, what loop transmit needs, CPU access)
 - *decompile* (no vendor or ROM writer)
 - `git show e605684:main/c5_main.c`, `emit_dma()` (C5 transmitter)
 - *upstream* `modules/lib/esp-sdr/main/targets/esp32c61/chip.h:12, 17`, `modules/lib/esp-sdr/main/common/ring_capture.c:1493` (C61)
@@ -230,7 +230,7 @@ Hands an SRAM block to the dump engine
 
 **HP_SYSTEM_MAC_DUMP_ALLOC** Adds a 64 KiB offset (HAL). The library leaves it 0; upstream's ring clears it. (R/W)
 
-**HP_SYSTEM_SRAM_USAGE** One-hot: field bit n (register bit 8 + n) hands block n, 0x40800000 + n x 128 KiB, to the engine, for capture and playback alike; 0 gives every block back to the CPUs. n = 2 (0x40840000, the stock `adctrig()` bank) is the capture bank. The HAL says "0: cpu use hp-memory, 1: mac-dump accessing hp-memory". (R/W)
+**HP_SYSTEM_SRAM_USAGE** One-hot: field bit n (register bit 8 + n) hands block n, 0x40800000 + n x 128 KiB, to the engine, for capture and loop transmit alike; 0 gives every block back to the CPUs. n = 2 (0x40840000, the stock `adctrig()` bank) is the bank for capture. The HAL says "0: cpu use hp-memory, 1: mac-dump accessing hp-memory". (R/W)
 
 The library saves the register and restores it after each use. Undocumented
 behaviour:

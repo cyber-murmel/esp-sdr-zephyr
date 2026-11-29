@@ -8,7 +8,7 @@ wpan
 
 .. nav-start
 
-Previous: `link <../link/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `zstack <../zstack/README.rst>`__
+Previous: `link <../link/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `zstack <../zstack/README.rst>`__
 
 .. nav-end
 
@@ -51,14 +51,14 @@ ESP32-C6, native radio, over USB-Serial-JTAG:
    west flash
 
 ESP32-S3, software radio, with the shell on the OTG port and DFU updates as the other apps
-(`Applications <../../doc/apps/index.md>`__, "DFU updates"):
+(`Apps <../../doc/apps/index.md>`__, "DFU updates"):
 
 .. code-block:: console
 
    west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/wpan
    west flash                    # first install; later: west dfu -s <usb serial>
 
-The S3 build uses the gapless ring receive (three dump banks), so its thread stacks and tables
+The S3 build uses the gapless ring receive (three banks), so its thread stacks and tables
 live in ``ESP_SDR_HIGH_RAM`` (`Code placement <../../doc/dev/code-placement.md>`__).
 
 Usage
@@ -67,7 +67,7 @@ Usage
 Shell
 =====
 
-The commands follow the shared pattern (`Applications <../../doc/apps/index.md>`__, "Shell
+The commands follow the shared pattern (`Apps <../../doc/apps/index.md>`__, "Shell
 conventions").
 
 .. list-table::
@@ -173,7 +173,7 @@ Sniffer
 =======
 
 The ``sniffer`` commands make any of the boards a one-channel 802.15.4 sniffer for Wireshark.
-The firmware commands, their replies and the capture lines match Zephyr's
+The image commands, their replies and the capture lines match Zephyr's
 ``samples/net/ieee802154/sniffer`` (Zephyr ``cf45cd71868``), so that sample's extcap also works with
 these boards.
 
@@ -281,10 +281,10 @@ See also
 - `IEEE 802.15.4 <../../doc/modem/ieee802154.md>`__: the software radio's PHY, driver and ACKs.
 - `Testing <../../doc/dev/testing.md>`__: the regression tests that use these frames.
 - `zstack <../zstack/README.rst>`__: a Zigbee coordinator on the C6's radio.
-- `Applications <../../doc/apps/index.md>`__: shell conventions, DFU updates and USB access.
+- `Apps <../../doc/apps/index.md>`__: shell conventions, DFU updates and USB access.
 
 .. nav-start
 
-Previous: `link <../link/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `zstack <../zstack/README.rst>`__
+Previous: `link <../link/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `zstack <../zstack/README.rst>`__
 
 .. nav-end

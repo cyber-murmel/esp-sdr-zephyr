@@ -93,7 +93,7 @@ returns `-EINVAL` outside. The PLL locks over a much narrower range that differs
 ### ESP32-C5
 
 - `phy_set_chanfreq()` takes any MHz above 14 and runs a full channel setup, including 5 GHz.
-- Wi-Fi bursts received with the LO off the channel grid (2433, 2444, 5190, 5200 MHz) centre on
+- Wi-Fi bursts received with the LO off the channel grid (2433, 2444, 5190, 5200 MHz) center on
   2437, 5180 and 5220 MHz within one 0.31 MHz bin.
 - The PHY takes its 5 GHz path from 4500 MHz up.
 - Below about 1100 MHz the PLL's SDM word goes negative, so those requests tune nothing.
@@ -103,7 +103,7 @@ returns `-EINVAL` outside. The PLL locks over a much narrower range that differs
 ### ESP32-S31
 
 - The S31 tunes 2200 to some 2900 MHz. It has no divided LO, so `-ERANGE` below.
-- A retune rebuilds the gain tables at the LO, keeping the IQ correction from startup, whose
+- A retune rebuilds the gain tables at the LO, keeping the I/Q correction from startup, whose
   loopback would transmit.
 - Below 2400 MHz the vendor calibration can stop short of the required code. The library then finds
   both edges of the lock window with the PLL's own comparator and takes the middle, for drift
@@ -224,7 +224,7 @@ A4CB8FD1C700, 2026-10-14):
 ### Ring start
 
 `ubt rx start` on the same board: the retune took about 4.2 ms, the first samples came about 4 ms
-after that. The stream at 4 MS/s then ran for minutes without a gap or lost pair. The ring itself
+after that. The stream at 4 MS/s then ran for minutes without a lost sample. The ring itself
 is in [Gapless receive](../samples/rings.md).
 
 ### Keeping the kHz offset
@@ -238,7 +238,7 @@ needs, around the kHz offset:
 - The C6 (`apps/osmosdr_serial`) now rounds to the nearest MHz and sets its kHz offset whenever it
   differs from the one the library keeps, also back to 0. Before, a whole MHz after a fractional
   one (the Tone app's float32 frequency) kept the old offset: the LO was off by it while the
-  reported centre said otherwise.
+  reported center said otherwise.
 
 ## LO placement
 
@@ -256,18 +256,18 @@ The common placement puts the LO 4 MHz below the channel:
   DC ([Gapless receive](../samples/rings.md)).
 - The LO leakage, the DC offset and the 1/f noise then stay out of the channel.
 - The LO is whole MHz plus a kHz PLL offset. A rotation of the output removes the rest, so the
-  centre is exact to the Hz, after the crystal correction.
+  center is exact to the Hz, after the crystal correction.
 
 ### Placement per app
 
 | App or driver | LO | Effect | Details |
 |---|---|---|---|
 | IEEE 802.15.4 driver | 4 MHz below the channel | its leakage and the DC offset stay out of the band | [IEEE 802.15.4](../modem/ieee802154.md) |
-| osmosdr, offset tuning (default, `SET_OPTIONS` bit 0) | 4 MHz below the centre, the ring mixes the stream down | the LO leakage and the 1/f noise stay out of the band; the centre exact to the Hz | [osmosdr](../../apps/osmosdr/README.rst) |
+| osmosdr, offset tuning (default, `SET_OPTIONS` bit 0) | 4 MHz below the center, the ring mixes the stream down | the LO leakage and the 1/f noise stay out of the band; the center exact to the Hz | [osmosdr](../../apps/osmosdr/README.rst) |
 | ubertooth | 4 MHz below the wanted channel | the channel at DC in the stream | [ubertooth internals](../apps/ubertooth-internals.md) |
-| micropython bursts on the VIEWE S31 board | 5 MHz below the centre | out of the band with the receiver's DC and its noise | [micropython](../../apps/micropython/README.rst) |
-| osmosdr_serial (paced receive) | on the centre: no offset tuning | the LO leakage stays at the centre | [osmosdr_serial](../../apps/osmosdr_serial/README.rst) |
-| chancap | between two channels (filter bank) or off the grid's centre (decimator bank) | the leakage falls on a channel edge | [Channelizer](../modem/channelizer.md) |
+| micropython bursts on the VIEWE S31 board | 5 MHz below the center | out of the band with the receiver's DC and its noise | [micropython](../../apps/micropython/README.rst) |
+| osmosdr_serial (paced receive) | on the center: no offset tuning | the LO leakage stays at the center | [osmosdr_serial](../../apps/osmosdr_serial/README.rst) |
+| chancap | between two channels (filter bank) or off the grid's center (decimator bank) | the leakage falls on a channel edge | [Channelizer](../modem/channelizer.md) |
 
 <!-- nav-start -->
 Previous: [Transceiver](transceiver.md) · Up: [The radio](index.md) · Next: [Gain](gain.md)

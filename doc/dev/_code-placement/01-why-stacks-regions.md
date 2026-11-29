@@ -25,7 +25,7 @@ operation runs on its own stack: if that stack is in PSRAM (behind the cache) th
 hangs. Therefore: the stack of a thread that touches the flash itself (mounts or scans a file system,
 settings, MCUboot's image calls, USB mass storage, the shell when its commands do) must be in
 internal RAM or, on the S31, in LP RAM, which is not behind the cache. PSRAM stacks are for threads that never do (network, log, esp_timer).
-Seen on the S31 CoreBoard: the multiapp host with main, shell and work queue stacks in PSRAM hung
+Seen on the S31 CoreBoard: the multiapp loader with main, shell and work queue stacks in PSRAM hung
 after the banner. DMA buffers never go to PSRAM on the S31 either (the EMAC's DMA does not reach it).
 
 ## Regions
@@ -60,7 +60,7 @@ loader's sections.
 
 Internal RAM is the scarce resource.
 
-- Besides the banks, the region above the capture bank (`.esp_sdr_high`, `ESP_SDR_HIGH_RAM`) holds
+- Besides the banks, the region above the bank (`.esp_sdr_high`, `ESP_SDR_HIGH_RAM`) holds
   `apps/link`'s QAM transmit context and OFDM receive context, with about 128 bytes left.
 - The build message "high buffers beyond user DRAM" means it is full.
 - Large buffers that are not timing critical go to PSRAM (`EXT_RAM_BSS_ATTR`).
@@ -109,7 +109,7 @@ The S3's ROM calls PHY code, also with the cache off.
 
 #### Compare-and-set is not atomic
 
-- S32C1I on external RAM lets both CPUs succeed: 2 x 200000 `atomic_inc()` from the two CPUs on
+- S32C1I on PSRAM lets both CPUs succeed: 2 x 200000 `atomic_inc()` from the two CPUs on
   one PSRAM counter lost counts.
 - A spinlock, `k_msgq`, `k_mem_slab` or `atomic_t` in PSRAM breaks under SMP.
 - Espressif's HAL emulates compare-and-set (`esp_cpu_compare_and_set()`), and so does the Zephyr
@@ -130,14 +130,14 @@ The S3's ROM calls PHY code, also with the cache off.
 
 ### ESP32-C5 image split
 
-On the C5 the capture engine owns all of SRAM block 1
+On the C5 the dump engine owns all of SRAM block 1
 ([SRAM bank ownership](../../samples/index.md#sram-bank-ownership)), so the image is split around
 it. `esp_sdr_bank_c5.ld` is a `RAM_SECTIONS` snippet:
 
 | Block | What links there |
 |---|---|
 | 0, below 0x40820000 | code and initialized data; the network stack's and the Wi-Fi driver's `.noinit`, to balance the halves |
-| 1 | the capture bank |
+| 1 | the bank |
 | 2 | every section linked after the snippet: logging and kernel object data, the rest of `.noinit`, `.bss`, the libc heap |
 
 Margins with the Wi-Fi driver's defaults:
@@ -149,5 +149,5 @@ Margins with the Wi-Fi driver's defaults:
 
 | Link error | Meaning |
 |---|---|
-| "code and data overlap the capture bank" | block 0 is full |
+| "code and data overlap the bank" | block 0 is full |
 | "will not fit in region `sram0_0_seg`" | block 2 is full |

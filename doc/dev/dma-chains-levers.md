@@ -8,10 +8,10 @@ This page belongs to [DMA chains for I/Q](dma-chains.md); the other pages are [D
 
 ## Answer
 
-- **The radio's own sample mover is not a GDMA.** On every chip the capture and DAC playback use
+- **The radio's own sample mover is not a GDMA.** On every chip the capture and DAC loop transmit use
   the Wi-Fi MAC's dump engine. It writes or plays one whole SRAM bank, takes that bank from the
   CPUs while it runs, and has no descriptors. Lists cannot replace it. They can only work around
-  it: before playback, after capture, and on the links to the host.
+  it: before loop transmit, after capture, and on the links to the host.
 - **GDMA rings are already in the sample path on two chips.** The C5 diagnostic ring (AHB GDMA, 16
   nodes of 3584 B, `lib/esp_sdr/src/esp_sdr_diag.c:46`) and the S31 diag16 ring (AXI GDMA, 4096 B
   nodes with a header hole, `include/esp_sdr/esp_sdr_diag16.h:48`) share one pattern: a circular
@@ -34,7 +34,7 @@ This page belongs to [DMA chains for I/Q](dma-chains.md); the other pages are [D
 | 2 | Hand ring nodes to USB by re-linking | S31 | no 32 KiB copy per batch | built 2026-11-24 (`CONFIG_APP_HS_ZEROCOPY`, `esdr_dma_ring`, `esp_sdr_diag16_slab_detach()`), measured 2026-11-24/25 on the CoreBoard at 20 MS/s: 86 % of the CPU free against 80 % with the copy; 300 s runs with 0 or 1 dropped batch (all three spares out), no rejected swap; off by default |
 | 3 | TX waveforms as a gather of slots | S3 | 25k down to 3 to 6k cycles for the ACK tail (the CPU build is now 11.9k) | measured: the gather loses on latency (389 us against 192 us), the CPU build stays |
 | 4 | REGDMA register lists for paced TX and RX | C6, C5, S31 | lifts the C6's 250 kS/s TX ceiling | S31 measured 2026-11-25: no gain (a REGDMA write node costs 146 cycles, a CPU store 48 to 52; no GDMA reaches the TX register), see [the S31 results](#s31-measured-2026-11-25-no-dma-route-to-the-tx-register); C6 and C5 deferred: need the C6 (first), then the C5 |
-| 5 | Backup DMA register lists (bank switch, dump trigger, GDMA start) fired by one CPU store | S3 | CPU work of a dump or replay step down to one store plus the wait | built (`esp_sdr_bkdma_*`), measured 2026-11-24: 12 to 15 cycles a word, about 400 cycles a run, starts a GDMA chain; pays for longer lists, not for two words (see [the section](dma-chains-experiments.md#the-s3-backup-dma-register-lists)); the S3 has no REGDMA, this is its stand-in |
+| 5 | Backup DMA register lists (bank switch, dump trigger, GDMA start) fired by one CPU store | S3 | CPU work of a dump or loop transmit step down to one store plus the wait | built (`esp_sdr_bkdma_*`), measured 2026-11-24: 12 to 15 cycles a word, about 400 cycles a run, starts a GDMA chain; pays for longer lists, not for two words (see [the section](dma-chains-experiments.md#the-s3-backup-dma-register-lists)); the S3 has no REGDMA, this is its stand-in |
 | 6 | BitScrambler repack of 8+8 bit I/Q to DAC words, through a GDMA loopback | S31 | the expansion of the transmit stream off the CPU (PIE does it at about 2 cycles a sample on CPU 1) | measured 2026-11-25 on the CoreBoard: AHB/UHCI loopback 0 wrong words, 13.6 cycles a sample (about 23 MS/s), so 20 MS/s but not 40; the AXI path fails; no driver, probe only, see [the section](dma-chains-experiments.md#the-s31-bitscrambler-repack) |
 
 Lever 3 has a decision gate: the gather goes into the tree only if it beats the CPU build of the
@@ -53,7 +53,7 @@ documented and the CPU build stays.
 | C6, C5 | Paced RX (`esp_sdr_paced.c`) | CPU reads the IQ estimator sums every sample | 59 of 80 cycles a sample at 2 MS/s ([Paced](../samples/paced.md)) | CPU | **4** |
 | C6, C5, S31 | Paced TX | CPU stores the TX DC value register every sample | 15 to 48 cycles a store plus the FIR; the C6 stops at 250 kS/s | CPU; "ETM has no task that writes a register value" (`doc/samples/paced.md:138`) | **4** |
 | C5 | Diag ring (`esp_sdr_diag.c`) | Diag bus, PARLIO RX, AHB GDMA ring of 16 x 3584 B | box16 and CIC at 4.1 to 4.4 cycles a byte (budget 6.0) | CPU decimation, USB-Serial-JTAG | already a ring; move it into the common layer |
-| C5 | Replay (`esp_sdr_replay.c`) | Dump engine plays block 1, REPEAT and LOOP in hardware | none while it plays | 16383 words; block 1 is lost to the CPU | none |
+| C5 | Loop transmit (`esp_sdr_replay.c`) | Dump engine plays block 1, REPEAT and LOOP in hardware | none while it plays | 16383 words; block 1 is lost to the CPU | none |
 | S31 | diag16 (`esp_sdr_diag16.c`) | Diag bus, PARLIO RX, AXI GDMA ring, 128 KiB of 4096 B nodes with a header hole (`lib/esp_sdr/Kconfig:237`) | osmosdr_hs `memcpy()`s 8 nodes (32 KiB) per transfer into `in_buf` (`apps/osmosdr_hs/src/main.c:140`) | CPU copy at 40 MB/s; overrun safety | **2** |
 | S31 | Dump ring (`esp_sdr_dumpring.c`) | Dump engine over TCM groups; turns park the other core | PIE copies 4 words a load | Turns (up to 21 us) | none (engine) |
 | C6 to P4 | SDIO (`link_sdio.c`) | SDIO device-side DMA over a queue of descriptors on the caller's buffers | none: blocks go out as they are | About 13 MB/s within a transfer | already zero-copy |
@@ -156,7 +156,7 @@ depends on the sequence number and FCS, 251 us for a whole ACK ([IEEE 802.15.4](
 
 **Limits.**
 
-- The S3's GDMA reaches bank 2 only while the CPUs can, so not during playback. The late CRC
+- The S3's GDMA reaches bank 2 only while the CPUs can, so not during loop transmit. The late CRC
   decision of a shockburst-style ACK would still need the tail-bank flip or the cut.
 - S3 memory-to-memory throughput and descriptor fetch cost are unmeasured. With 20-word slots the
   per-descriptor overhead could dominate. Experiment 5 measures it at descriptor sizes from 80 B
@@ -168,7 +168,7 @@ depends on the sequence number and FCS, 251 us for a whole ACK ([IEEE 802.15.4](
 
 ### 4. REGDMA: register lists for paced TX and RX
 
-**Why REGDMA.** Paced TX writes the TX DC value register once a sample and paced RX reads the IQ
+**Why REGDMA.** Paced TX writes the TX DC value register once a sample and paced RX reads the I/Q
 estimator's sums once a sample. [Paced](../samples/paced.md) says ETM has no task that writes a
 register value, and a memory-to-memory GDMA to a peripheral address is untested: ESP-IDF's async
 memcpy allows only RAM, and PMS/APM may block it (experiment 8: on the S3 the GDMA itself refuses,
@@ -181,7 +181,7 @@ backups in RAM. That is the paced path's job.
 
 | Claim | Where | Result |
 | --- | --- | --- |
-| Node types | `soc/include/soc/regdma.h:119` | continuous and address-map (backup and restore ranges), write (value and mask), wait (condition), plus branch variants; a 10-bit word count and an end-of-list flag in the head |
+| Node types | `soc/include/soc/regdma.h:119` | continuous and address-map (backup and restore ranges), write (value and mask), wait (condition), plus branch variants; a 10-bit word count and an end-of-list flag in the head | <!-- term-ok -->
 | Link format, builders | `esp_hw_support/port/regdma_link.c:30` ff. | `regdma_link_new_*()` allocate the nodes; a write node holds its value inline, so a sample stream needs one node per sample **(check)** (S31: confirmed, a write node is one register write, [below](#s31-measured-2026-11-25-no-dma-route-to-the-tx-register)) |
 | ETM start tasks | `soc/<chip>/include/soc/soc_etm_source.h` | `REGDMA_TASK_START0..3`: C6 128 to 131, C5 127 to 130, P4 161 to 164, S31 297 to 300; done events `REGDMA_EVT_DONE0..3` |
 | ETM tasks for GDMA | same files | C6 `GDMA_TASK_IN_START_CH0..2` 159 to 161 and `OUT_START` 162 to 164; C5 143 to 148; not found by that name on S31 and P4 **(check)** |
@@ -237,8 +237,8 @@ the one before, or a ramp), so it shows what landed.
   It needs the GDMA write above. The PARLIO version (`pacep`) and the timer alarm starting a GDMA
   through ETM (`etm`) were not built in the probe.
 
-What is left for fast S31 transmit is not a register writer but the DAC replay engine with its
-TCM groups flipped by the CPU: [ownership, flip and expansion](txs-board-findings.md#measured-2026-11-25-the-dac-engine-and-its-groups)
+What is left for fast S31 transmit is not a register writer but the dump engine with its
+TCM groups flipped by the CPU: [ownership, flip and expansion](txs-board-findings.md#measured-2026-11-25-the-dump-engine-and-its-groups)
 in the transmit stream library page. The repack of 8+8 bit samples that feeds it is the
 [BitScrambler section](dma-chains-experiments.md#the-s31-bitscrambler-repack) below.
 

@@ -22,10 +22,10 @@ The crystal has no register: the library's ppb correction scales the requested P
 
 ## Transmit path
 
-### DAC engine
+### dump engine
 
 The transmit samples come back from Part 2 ([Transmit](../../samples/transmit.md),
-[Paced streams](../../samples/paced.md)) through one of three sources: a DAC engine that plays an SRAM
+[Paced streams](../../samples/paced.md)) through one of three sources: a dump engine that plays an SRAM
 bank, a TX DC value register the CPU writes sample by sample, or the vendor's tone generator.
 
 | Chip | Register | Bits | Effect |
@@ -33,10 +33,10 @@ bank, a TX DC value register the CPU writes sample by sample, or the vendor's to
 | ESP32-S3 | [DUMP_DAC_TRIG_REG](../../dev/registers-esp32s3.md#register-dump_dac_trig_reg-0x60033d64) 0x60033d64 | [31] DUMP_DAC_RUN, [19] DUMP_DAC_TRIGGER, [13:0] COUNT | plays COUNT words of the bank; the trigger held loops |
 | ESP32-S3 | SENSITIVE_INTERNAL_SRAM_USAGE_3_REG 0x600c101c | [3:0] | the bank the DAC reads; a switch takes effect mid-pass |
 | ESP32-C6 | FE_TONE0_REG, FE_TONE1_REG 0x600a0420, 0x600a0424 | [18] EN, [17:10] ATTEN, [9:0] FREQ | the vendor CW tone, which turns the chain on |
-| ESP32-C6 | [FE_DAC_SRC_REG](../../dev/registers-esp32c6.md#register-fe_dac_src_reg-0x600a0414) 0x600a0414 | [1:0] | DAC source: 0 the tone generator (the DAC engine plays with 0 too), 3 the data path |
+| ESP32-C6 | [FE_DAC_SRC_REG](../../dev/registers-esp32c6.md#register-fe_dac_src_reg-0x600a0414) 0x600a0414 | [1:0] | DAC source: 0 the tone generator (the dump engine plays with 0 too), 3 the data path |
 | ESP32-C6 | [FE_TXDC_REG](../../dev/registers-esp32c6.md#register-fe_txdc_reg-0x600a0444) 0x600a0444 | [9:0] I, [19:10] Q | the TX DC value: the DAC's input, written CPU-paced |
 | ESP32-C6 | DUMP_DAC_TRIG_REG 0x600a900c | [31] RUN, [19] LOOP, [15] RATE_80M | plays the owned SRAM block; not used by `esp_sdr` |
-| ESP32-C5 | 0x600a900c; 0x600a0c08 | | DAC engine; TX DC value |
+| ESP32-C5 | 0x600a900c; 0x600a0c08 | | dump engine; TX DC value |
 | ESP32-S31 | 0x2010900c; 0x20100c08 | | DAC reader; TX DC value |
 
 API: `esp_sdr_tx_play()` and `esp_sdr_tx_loop_buf()` on the S3; `esp_sdr_tx_paced_start()` on the
@@ -44,7 +44,7 @@ C6, C5 and S31; `esp_sdr_replay_*()` on the C5 and S31.
 
 ### DAC
 
-Two 10-bit converters, I and Q.
+Two 10-bit converters, I/Q.
 
 - On the S3 the DAC has its own clock: DUMP_DAC_TRIG_REG [15] DUMP_DAC_RATE_80M selects 80 MS/s (1)
   or 40 MS/s (0). There is no 16 MS/s DAC rate.
@@ -68,7 +68,7 @@ API: `esp_sdr_tx_set_lpf(a, b)`, which returns `-ENOTSUP` on the C6. Codes and w
 
 ### I/Q modulator
 
-The modulator mixes I and Q with the LO and sums them. No register is known for it, and no source
+The modulator mixes I/Q with the LO and sums them. No register is known for it, and no source
 names a TX I/Q correction register on the S3. It takes the same LO as the receive mixers, through
 the same divider selector ([Tuning](../tuning.md), "The 5/6 divider"). API: `esp_sdr_set_freq()`.
 

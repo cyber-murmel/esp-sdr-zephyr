@@ -8,11 +8,11 @@ multiapp
 
 .. nav-start
 
-Previous: `pcap internals <../../doc/apps/pcap-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
+Previous: `pcap internals <../../doc/apps/pcap-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
 
 .. nav-end
 
-One firmware that runs the others, on the ESP32-S3 and the ESP32-S31.
+One image that runs the others, on the ESP32-S3 and the ESP32-S31.
 
 Overview
 ********
@@ -58,7 +58,7 @@ Hardware
 ESP32-S31
 =========
 
-- On the ESP32-S31-Function-CoreBoard-1 the host boots into ``osmosdr_hs``, the SDR on the
+- On the ESP32-S31-Function-CoreBoard-1 the loader boots into ``osmosdr_hs``, the SDR on the
   board's USB 2.0 HS port J4 (``CONFIG_MULTIAPP_AUTOSTART`` in the board's configuration file).
 - ``hello``, ``capture``, ``rfprobe`` and ``micropython`` are the other apps, and the radio is one module, ``sdr``
   (`Modules <../../doc/apps/multiapp/adding-an-app.md>`__). ``multiapp run`` switches among ``hello``, ``capture`` and ``rfprobe`` in place; to and from
@@ -91,7 +91,7 @@ ESP32-S31
 Building and flashing
 *********************
 
-How ``west dfu`` and esptool recovery work is in `Applications <../../doc/apps/index.md>`__,
+How ``west dfu`` and esptool recovery work is in `Apps <../../doc/apps/index.md>`__,
 "DFU updates".
 
 XIAO ESP32S3
@@ -132,7 +132,7 @@ long" a few minutes into the build. The configure step now stops at once, naming
        -s sample.esp_sdr.multiapp --short-build-path --build-only
 
 The S31 multiapp has no 80 MS/s mode (``cfg.wide4``, ``CONFIG_ESP_SDR_DIAG16_WIDE4``): its start-up test takes bursts of the
-dump engine into the capture bank, and in this image the bank is TCM group 2, which is also the diag16 ring and the DAC
+dump engine into the bank, and in this image the bank is TCM group 2, which is also the diag16 ring and the DAC
 reader's (``ESP_SDR_S31_GROUP2`` without the half duplex layout), so Kconfig keeps the option off (forced on, it warns
 and the image is the same). Its apps that use diag16, ``rfprobe`` and ``osmosdr_hs``, receive 8+8 bit at up to 40 MS/s.
 The 80 MS/s receive is ``apps/vrt_49_2``'s, in the half duplex layout.
@@ -198,7 +198,7 @@ Commands
        the app. An error after the unload began reboots too. The shell stays up for an in-place
        switch.
    * - ``multiapp info``
-     - the host's build id, the stack its ``main()`` used, the loaded app's origin, sizes and
+     - the loader's build id, the stack its ``main()`` used, the loaded app's origin, sizes and
        commands, the uptime, the area's owner, and a line per heap (module_heap, module_high_heap,
        bank2_heap in a BANK2 boot, psram_code and psram_data, or psram_ext on the S31, kernel):
        free, largest free block, used, peak. A soak watches these and the uptime, which only grows
@@ -240,14 +240,14 @@ This section is on the page `Adding an app <../../doc/apps/multiapp/adding-an-ap
 See also
 ********
 
-- `multiapp internals <../../doc/apps/multiapp-internals.md>`__: how the host loads apps, its
+- `multiapp internals <../../doc/apps/multiapp-internals.md>`__: how the loader loads apps, its
   memory and its measurements.
 - `Testing <../../doc/dev/testing.md>`__: the desk checks ``sample.esp_sdr.multiapp.*``.
 - `micropython <../micropython/README.rst>`__, `osmosdr_hs <../osmosdr_hs/README.rst>`__.
-- `Applications <../../doc/apps/index.md>`__: DFU updates and esptool recovery.
+- `Apps <../../doc/apps/index.md>`__: DFU updates and esptool recovery.
 
 .. nav-start
 
-Previous: `pcap internals <../../doc/apps/pcap-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
+Previous: `pcap internals <../../doc/apps/pcap-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
 
 .. nav-end

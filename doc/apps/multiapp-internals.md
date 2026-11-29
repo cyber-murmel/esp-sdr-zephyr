@@ -1,18 +1,18 @@
 # multiapp internals
 
 <!-- nav-start -->
-Previous: [Adding an app](multiapp/adding-an-app.md) · Up: [Applications](index.md) · Next: [multiapp internals: constraints and mechanism](multiapp-internals-mechanism.md)
+Previous: [Adding an app](multiapp/adding-an-app.md) · Up: [Apps](index.md) · Next: [multiapp internals: constraints and mechanism](multiapp-internals-mechanism.md)
 <!-- nav-end -->
 
-The design and measurement log of [multiapp](../../apps/multiapp/README.rst), one firmware that
+The design and measurement log of [multiapp](../../apps/multiapp/README.rst), one image that
 runs the others. Its README has the usage: building and flashing, the shell commands, adding an
-app, the S31 board. This page follows it in [Applications](index.md).
+app, the S31 board. This page follows it in [Apps](index.md).
 
 Status:
 
 - All six apps (`capture`, `rfprobe`, `wpan`, `stream`, `osmosdr`, `link`) run as llext extensions
   from PSRAM, built from their unchanged sources, one app per boot, on the image of
-  `apps/multiapp/` ("the host").
+  `apps/multiapp/` ("the loader").
 - The radio is extensions as well: the PHY, `lib/esp_sdr` and `lib/ieee802154` are modules a boot
   loads only if its app needs them ([The radio as modules](multiapp-internals-mechanism.md#the-radio-as-modules)).
 - So is the stock Wi-Fi driver, which the small `wifitest` app uses
@@ -20,7 +20,7 @@ Status:
 - MicroPython is an app too: on the XIAO with its display, LVGL, knob, SD card and two USB drives,
   on the Communicator with its display and keyboard, on boards without a display headless
   ([MicroPython as an app](multiapp-internals-micropython.md#micropython-as-an-app)).
-- The host loads each one from its `<name>.llext` file on a FAT volume in flash, which the PC sees
+- The loader loads each one from its `<name>.llext` file on a FAT volume in flash, which the loader sees
   as a USB drive in boots without an app; built-in copies are the fallback
   ([Apps as files](multiapp-internals-swapping.md#apps-as-files)).
 - It needs Zephyr changes that are on the fork `west.yml` pins ([Zephyr changes](multiapp-internals-chips-bugs.md#zephyr-changes)).
@@ -41,5 +41,5 @@ multiapp-internals-chips-bugs
 ```
 
 <!-- nav-start -->
-Previous: [Adding an app](multiapp/adding-an-app.md) · Up: [Applications](index.md) · Next: [multiapp internals: constraints and mechanism](multiapp-internals-mechanism.md)
+Previous: [Adding an app](multiapp/adding-an-app.md) · Up: [Apps](index.md) · Next: [multiapp internals: constraints and mechanism](multiapp-internals-mechanism.md)
 <!-- nav-end -->

@@ -17,7 +17,7 @@ instance (`ssh_sh`: transport over `ssh_channel_read`/`_write`, prompt `esdr:~$ 
 `rx_ready()`, `tx_ready()` and `closed()`; `multiapp_console_unregister()` closes its sessions (their `closed()` runs
 first) and new ones get the Zephyr shell again; only one console at a time (`-EBUSY`); `open()` may decline with an error and
 the session gets the Zephyr shell. The registry and the choice (`console_mux_core.c`, no Zephyr
-in it) are tested on the PC (`tests/host/test_sshkeys.py`); the MicroPython app registers one while it runs.
+in it) are tested on the host (`tests/host/test_sshkeys.py`); the MicroPython app registers one while it runs.
 
 **Back-to-back sessions.** Board run: 18 of 20 fast cycles failed, either with `Connection closed` within 10 ms or with `Connection refused`.
 The server (`ssh_server.c`) had a listen backlog of 1 and, when no client slot was free (one slot here, still held by the session that
@@ -66,7 +66,7 @@ thread. The private scalar buffer is wiped on every path, and a REPL's `closed()
   background (skipped without the tool; `ESDR_USB_SERIAL` names the board). By hand: start that stream, then `ssh <host> 'ssh keys reload'` must say
   `refused`, `ssh key list` works, and after the stream ends the reload works.
 
-**Single core: SSH and the stream.** The host has one core (the SMP experiment, above, made it worse), so network work costs the USB stream
+**Single core: SSH and the stream.** The board has one core (the SMP experiment, above, made it worse), so network work costs the USB stream
 gaps. Measured on cb1 at 20 MS/s over USB HS, 60 s each, with the user's rule that it is acceptable for USB and the network not to work
 perfectly at the same time:
 
@@ -90,21 +90,21 @@ sending), and starts them again when the stream ends. A client that vanished dur
 still protects the slot from clients that never log in. (Zephyr's `keep_alive_timer_stop()` cancels the wrong timer, `fin_timer`, so a pause
 only relies on the probe timer finding `keep_alive` cleared, which it does.)
 
-**A killed PC program.** A program that is killed or crashes does not stop the device's ring, which then runs with nobody reading it. Until
+**A killed host program.** A program that is killed or crashes does not stop the device's ring, which then runs with nobody reading it. Until
 this was fixed that left `multiapp_net_stream_busy()` true until a later client started and stopped a stream cleanly (measured on cb1: a
 SIGTERM to `esdr_usb` kept `ssh keys reload` refused for more than 50 s, and MCUmgr's image and file commands with it). Now a ring that
-runs counts as a stream only while the PC finishes IN transfers of the SDR's USB class (`multiapp_osmosdr_last_in_ms()`, noted in
-`usb_sdr_in_done()`; the rule is `stream_consumer_live()` in `src/streamgate.h`, tested on the PC with wrap-around of the 32 bit uptime,
+runs counts as a stream only while the host finishes IN transfers of the SDR's USB class (`multiapp_osmosdr_last_in_ms()`, noted in
+`usb_sdr_in_done()`; the rule is `stream_consumer_live()` in `src/streamgate.h`, tested on the host with wrap-around of the 32 bit uptime,
 a stale transfer of an earlier stream, a consumer that stops and a slow one). The window is 5 s: with no finished transfer for 5 s,
 counted from the ring's first look while there has been none, the flash is free, so updates and key changes work 5 s after the program
-died (the HIL test allows 10 s). A PC that pauses its reads for more than 5 s looks gone and a flash write may then take samples from
+died (the HIL test allows 10 s). A host that pauses its reads for more than 5 s looks gone and a flash write may then take samples from
 the stream that resumes; a shorter window made an MCUmgr upload (its first chunk erases the slot) run into a resumed stream. The ring
 itself keeps running; whether osmosdr_hs should stop it when the host went away is a question for its owner. A ring in a boot without
-that USB class (an app that does not stream to the PC) is a stream for as long as it runs.
+that USB class (an app that does not stream to the host) is a stream for as long as it runs.
 
-**SMP.** The SSH host code (`sshd.c`, `console_mux.c`) is not SMP safe: the PSA exclusion is by thread priority, which holds on one CPU only, and
-its flags and tables have no locks against a second CPU. The S31 multiapp host is single core; both files have `BUILD_ASSERT(!IS_ENABLED(CONFIG_SMP))`,
-so an SMP build stops until the locking is done. (The apps and the rest of the host keep their own SMP rules.)
+**SMP.** The SSH loader code (`sshd.c`, `console_mux.c`) is not SMP safe: the PSA exclusion is by thread priority, which holds on one CPU only, and
+its flags and tables have no locks against a second CPU. The S31 loader is single core; both files have `BUILD_ASSERT(!IS_ENABLED(CONFIG_SMP))`,
+so an SMP build stops until the locking is done. (The apps and the rest of the loader keep their own SMP rules.)
 
 One Zephyr shell session or command at a time (one instance, a 3 KB stack in the LP RAM): another one reads `The shell is in
 use by another SSH session.` and is closed. The server takes one connection (`SSH_SERVER_MAX_CLIENTS=1`: 10.5 KB each; a second
@@ -121,21 +121,21 @@ commands and check for themselves.
 |---|---|
 | always | password login (not offered: the server's userauth failure lists `publickey` only); a key that is not in the table; a key of another type, RSA included; file lines with options; subsystems |
 | a stream runs (`multiapp_net_stream_busy()`, as MCUmgr's image and file groups) | `ssh key add`, `remove`, `keys reload` (all read or write the volume); saving a new host key (done later). Logins, `ssh key list`, `ssh hostkey`, `ssh status` and the rest of the shell go on: they touch RAM only |
-| the PC is writing to the drive, or another claim holds the lock | the same commands: `refused: a stream runs, or the PC is writing to the drive` (-EBUSY) |
+| the host is writing to the drive, or another claim holds the lock | the same commands: `refused: a stream runs, or the PC is writing to the drive` (-EBUSY) |
 | the host key is being made (a moment) | the key commands: `the SSH server is not ready yet`; no logins (the server is not started) |
 
 The shell commands a logged-in user runs are the board's shell commands: `multiapp ...`, `stage ...`, the file system
 shell if it is built in and the kernel ones; none of them checks the stream rule today except the loader's own claims. The session
 is as trusted as the CDC-ACM shell.
 
-**The stream predicate (`stream_busy()`, `src/netsvc.c`, `src/streamgate.h`).** Busy while a ring runs and the PC finished an IN
+**The stream predicate (`stream_busy()`, `src/netsvc.c`, `src/streamgate.h`).** Busy while a ring runs and the host finished an IN
 transfer less than 5 s ago (the first 5 s of a ring count as busy, a killed client is free after 5 s). Board run, 2026-11-27: `ssh status`
 said "allowed" at moments of a live stream and a key file was read. Cause: `osmosdr.c` stamped a transfer with `k_uptime_get_32() | 1U`,
 which rounds an even millisecond up by one: a caller whose "now" was in that millisecond saw the transfer 1 ms in the future, its unsigned
 age wrapped and the consumer read as gone. Now the exact uptime is stored, and `stream_consumer_live()` takes a stamp slightly after "now" as
 age 0 (`test_streamgate.py`). A ring that is off between two runs of one stream had been guarded by a 3 s grace in a first version; the
 counters showed the ring-off branch never fired during live streams, so it was dropped. A ring that goes off and on between two looks of the predicate is a new stream: the library exposes no run counter (only `esp_sdr_diag16_active()`, a flag), so
-the host stamps every control OUT of the PC (`multiapp_osmosdr_last_ctl_ms()`: the SET_MODE that starts or restarts a stream, a retune) and treats one newer
+the loader stamps every control OUT of the host (`multiapp_osmosdr_last_ctl_ms()`: the SET_MODE that starts or restarts a stream, a retune) and treats one newer
 than the ring's first sighting as a new first sighting. A run counter in `lib/esp_sdr` would make this exact. `ssh status` prints the inputs of the last verdict
 (ring running, last IN age, ring seen age) and how often each branch said no (no ring, no consumer), and the oldest IN age of a live stream.
 
@@ -167,13 +167,13 @@ Ed25519 case. The server thread's unused stack after the sessions was 3872 of 61
 
 ### Tests
 
-Host (`tests/host/test_sshkeys.py`, in `scripts/run-host-tests.sh`): `authkeys.c` and `console_mux_core.c` built for the PC;
+Host (`tests/host/test_sshkeys.py`, in `scripts/run-host-tests.sh`): `authkeys.c` and `console_mux_core.c` built for the host;
 SHA-256 against `hashlib` for the block edges; fingerprints of RSA (listed, never used), ed25519 and ECDSA keys against `ssh-keygen -lf`;
 authorized_keys lines (CRLF, comments, options, ed25519, ECDSA P-256 and other curves, broken base64, a wrong type name, too long, even
 modulus); the raw key data, the SPKI DER against OpenSSL's, the wire blob from PKCS#1 and from a point against OpenSSH's; the
 console registry (default shell, register, `-EBUSY`, exec never gets a console, unregister tells the glue under the lock).
 
-Board (`apps/multiapp/pytest/test_multiapp_s31.py`, with the OpenSSH client of the PC, `-i key -o StrictHostKeyChecking=no
+Board (`apps/multiapp/pytest/test_multiapp_s31.py`, with the OpenSSH client of the host, `-i key -o StrictHostKeyChecking=no
 -o UserKnownHostsFile=/dev/null`): the fingerprint of `ssh hostkey` is the one the client records, an ECDSA key; logins with an
 an ed25519 and an ECDSA key made in a temp dir and added with `ssh key add`; `ssh <host> 'kernel version'` and
 `'multiapp list'` over exec with their output and status, an unknown command's status; `ssh <host> 'mcumgr arm 1'` and an MCUmgr

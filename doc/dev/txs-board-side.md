@@ -1,7 +1,7 @@
 # Transmit stream: the board side
 
 <!-- nav-start -->
-Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 multiapp host](network-services.md)
+Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)
 <!-- nav-end -->
 
 This page belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md); the other pages are [Transmit stream: the library](txs-library.md), [Transmit stream: board findings](txs-board-findings.md) and [Transmit stream: network protocol and Soapy](txs-network.md).
@@ -14,7 +14,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
 
 - **Hook** (IRAM, receive interrupt, CPU 0). Frame for our MAC, IPv4 without options and not a fragment
   or IPv6 with UDP next, UDP to port 4994: the stream's. Then the length (UDP, IP and frame agree, at
-  least a VITA header and a word), a run that takes data, the subscriber's address, port and our
+  least a VITA 49.2 header and a word), a run that takes data, the subscriber's address, port and our
   address, the session's stream ID: all well, the buffer goes to `tx_stream_put()` (one count in
   flight, refused when no run or the ring is full), else it is dropped there and counted by reason (`tx
   net`: no run, source, stream ID, length, stream busy). Any other frame is the stack's, so a frame to
@@ -157,20 +157,20 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
     the PSRAM driver's init (`esp_psram.c`) and the PMU init (3.8 KB), and the logging core, its formatter, the UART
     backend and the cbprintf engine (4.2 KB) run from flash. Group 0: 130,680 to 122,616 of 131,072 B, the libc
     arena 384 to 8,448 B; the image boots with PSRAM and Ethernet up, `tx boot` passes and a 10 s verify run at
-    20 MS/s is clean. An application's own linker snippet cannot do it: ld gives an input section to the first
-    statement that names it, and the SoC script's object patterns come before every snippet hook. What stays:
+    20 MS/s is clean. An app's own linker snippet cannot do it: ld gives an input section to the first
+    statement that names it, and the chip script's object patterns come before every snippet hook. What stays:
     everything that runs before the loader has mapped the flash (`hardware_init()`: the clock, `periph_ctrl`,
     `esp_clk_tree`, `rtc_*`, soc and hw init, the flash drivers; with the first two in flash too the image resets
     before its first message), the PSRAM driver proper and the MSPI timing tuning, and what the HAL tags
     `IRAM_ATTR` (the PHY clock code, for one). The 4.4 KB "boot strings" of `esp_psram.c` that a map shows are
     the merged string pool of all code that stays in RAM, not that file's: its own strings are 0.3 KB. The logging
     option is for an image that never erases or writes flash after boot, as this one.
-- **Half duplex layout** (`CONFIG_ESP_SDR_S31_HDX`, `apps/vrt_49_2` is its application). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
+- **Half duplex layout** (`CONFIG_ESP_SDR_S31_HDX`, `apps/vrt_49_2` is its app). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
   receive mode in group 1, the other: the output section `.esp_sdr_hdx_rx` from 0x2F020000
   (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), filled through the usage category `RXMODE` of `esp_sdr_place.h`
   ([Receive mode data](code-placement.md#receive-mode-data)). A transmit run zeroes both groups, so a receive mode
   exists only between runs: its threads, their stacks and the staging memory are in `RXMODE`, stop before a run,
-  and are made again after it. The contract for an application's receive mode (the merged stream app, phase 1b):
+  and are made again after it. The contract for an app's receive mode (the merged stream app, phase 1b):
   what its start and stop paths and the mode switch touch (the ring's enable, replan and stop state and their
   atomics, the lock and the kernel objects the switch waits on) stays in group 0, as the library's own does
   (`st`, `pool_ready`, `ring_sem`, `esp_sdr_lock`, checked by `tcm_groups.py --hdx`). The ring's descriptors and slab pool (`desc`, `pool` of
@@ -192,5 +192,5 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   status cost, stack use), `tx arm <minutes>`, `tx disarm`.
 
 <!-- nav-start -->
-Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 multiapp host](network-services.md)
+Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)
 <!-- nav-end -->

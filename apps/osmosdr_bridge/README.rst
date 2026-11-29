@@ -8,7 +8,7 @@ osmosdr_bridge
 
 .. nav-start
 
-Previous: `Receive modes <../../doc/apps/osmosdr_serial/receive-modes.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
+Previous: `Receive modes <../../doc/apps/osmosdr_serial/receive-modes.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
 
 .. nav-end
 
@@ -70,7 +70,7 @@ The channelizer's PIE kernels (``../common/src/esdr_pfbq_pie.S``) need Espressif
 warns) runs the C reference kernels instead, some 40 times slower on the P4 and far too slow for
 the stream.
 
-`Applications <../../doc/apps/index.md>`__ has the steps all apps share.
+`Apps <../../doc/apps/index.md>`__ has the steps all apps share.
 
 Usage
 *****
@@ -126,6 +126,6 @@ See also
 
 .. nav-start
 
-Previous: `Receive modes <../../doc/apps/osmosdr_serial/receive-modes.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
+Previous: `Receive modes <../../doc/apps/osmosdr_serial/receive-modes.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
 
 .. nav-end

@@ -8,11 +8,11 @@ ubertooth
 
 .. nav-start
 
-Previous: `zstack <../zstack/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `ubertooth internals <../../doc/apps/ubertooth-internals.md>`__
+Previous: `zstack <../zstack/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth internals <../../doc/apps/ubertooth-internals.md>`__
 
 .. nav-end
 
-The device firmware of an `Ubertooth One <https://github.com/greatscottgadgets/ubertooth>`__ on
+The device image of an `Ubertooth One <https://github.com/greatscottgadgets/ubertooth>`__ on
 the ESP32-S3 software radio, for the unmodified upstream host tools.
 
 Overview
@@ -43,7 +43,7 @@ Building and flashing
    west flash
 
 Later updates go over DFU like the other apps: ``west dfu -s <usb serial>`` (``dfu.py`` knows both
-IDs; `Applications <../../doc/apps/index.md>`__, "DFU updates").
+IDs; `Apps <../../doc/apps/index.md>`__, "DFU updates").
 
 USB identity
 ============
@@ -115,7 +115,7 @@ Shell
      - the gain of the demodulating modes from their next start (default 60; `Gain for strong
        signals`_)
    * - ``ubt specanfs <dbm>``
-     - the spectrum analyser's level calibration
+     - the spectrum analyzer's level calibration
    * - ``ubt pollhold [ms]``
      - how long an empty ``UBERTOOTH_POLL`` waits for a packet in the BLE modes (default 16; 0
        answers at once, as the original does)
@@ -166,7 +166,7 @@ Written and tested on the host; the table says what has also run on a board (a X
      - ``ubertooth-util``
      - unit tests on ``native_sim`` (``tests/unit/ubertooth_core``); ``ubertooth-util`` runs on a
        board
-   * - Spectrum analyser, LED spectrum analyser
+   * - Spectrum analyzer, LED spectrum analyzer
      - ``ubertooth-specan``, ``ubertooth-util -q``
      - runs on a board
    * - BLE sniffing
@@ -185,7 +185,7 @@ Written and tested on the host; the table says what has also run on a board (a X
      - ``ubertooth-btle -s``
      - advertising runs on a board; TX test starts and stops; generic packet not tried
 
-Spectrum analysers
+Spectrum analyzers
 ==================
 
 - 79 channels per sweep in ascending order, about 84 sweeps/s.
@@ -205,7 +205,7 @@ Bluetooth LE
   it like ``-f``.
 - It finds the hop interval only of a connection that uses all 37 channels with channel
   selection #1 (upstream's method).
-- Advertising (``ubertooth-btle -s``) is seen by a PC Bluetooth adapter, with the address, flags
+- Advertising (``ubertooth-btle -s``) is seen by a host Bluetooth adapter, with the address, flags
   and CRC intact.
 
 Bluetooth BR and AFH
@@ -267,7 +267,7 @@ Radio and memory
 Levels
 ======
 
-The receive stream's RSSI and the spectrum analyser use placeholder calibrations
+The receive stream's RSSI and the spectrum analyzer use placeholder calibrations
 (``UBT_RSSI_K_DEFAULT``, ``ubt specanfs``) some 30 dB apart; neither has been checked against a
 source of known power.
 
@@ -281,7 +281,7 @@ Source and licensing
   ``ubertooth_interface.h`` (the protocol), ``types.h`` and ``bluetooth_le.[ch]`` (CRC-24,
   whitening, channel helpers).
 - The rest is new, under GPL-3.0-or-later.
-- The USB product, the protocol and the behaviour of the requests follow the upstream firmware
+- The USB product, the protocol and the behaviour of the requests follow the upstream image
   (``firmware/bluetooth_rxtx/bluetooth_rxtx.c``); deviations are marked in the sources.
 
 See also
@@ -289,10 +289,10 @@ See also
 
 - `ubertooth internals <../../doc/apps/ubertooth-internals.md>`__: design and measurement log.
 - `GFSK and Bluetooth LE <../../doc/modem/gfsk.md>`__: the demodulator.
-- `Applications <../../doc/apps/index.md>`__: DFU updates and USB access.
+- `Apps <../../doc/apps/index.md>`__: DFU updates and USB access.
 
 .. nav-start
 
-Previous: `zstack <../zstack/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `ubertooth internals <../../doc/apps/ubertooth-internals.md>`__
+Previous: `zstack <../zstack/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth internals <../../doc/apps/ubertooth-internals.md>`__
 
 .. nav-end

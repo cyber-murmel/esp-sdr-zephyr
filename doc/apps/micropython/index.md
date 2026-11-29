@@ -1,7 +1,7 @@
 # micropython reference
 
 <!-- nav-start -->
-Previous: [micropython](../../../apps/micropython/README.rst) · Up: [Applications](../index.md) · Next: [Launcher and apps](launcher.md)
+Previous: [micropython](../../../apps/micropython/README.rst) · Up: [Apps](../index.md) · Next: [Launcher and apps](launcher.md)
 <!-- nav-end -->
 
 The reference sections of the [micropython](../../../apps/micropython/README.rst) README, one page per topic.
@@ -20,5 +20,5 @@ boards-s31
 ```
 
 <!-- nav-start -->
-Previous: [micropython](../../../apps/micropython/README.rst) · Up: [Applications](../index.md) · Next: [Launcher and apps](launcher.md)
+Previous: [micropython](../../../apps/micropython/README.rst) · Up: [Apps](../index.md) · Next: [Launcher and apps](launcher.md)
 <!-- nav-end -->

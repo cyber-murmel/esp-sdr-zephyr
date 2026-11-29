@@ -46,7 +46,7 @@ Run it again after changing the flowgraph; the revision goes up when the export 
 ### The menu
 
 The menu lists the folders in `apps/` on the FLASH and SD drives (copy an app's folder there
-over USB) and the apps bundled with the firmware, `eggs/`:
+over USB) and the apps bundled with the image, `eggs/`:
 
 - **Spectrum** and **Waterfall**: 125 kS/s to 5 MS/s in 13 steps (the nearest the radio has
   where it lacks one), gapless where the radio streams them, else from bursts; or 20, 40 and
@@ -87,7 +87,7 @@ index the menu reads.
 
 ## Without a display
 
-On a board without a display (no LVGL in the firmware, the C5), or with a file
+On a board without a display (no LVGL in the image, the C5), or with a file
 `/FLASH:/headless` on the S3, a Qt GUI export runs on the console
 (`modules/gnuradio/_console.py`).
 

@@ -13,7 +13,7 @@ folds into it at a lower sample rate. It builds on the low-pass blocks of
 
 ### Codes
 
-The filter has one capacitor code per branch, I and Q, in the analog block BBTOP.
+The filter has one capacitor code per branch, I/Q, in the analog block BBTOP.
 
 - A larger code is narrower. 0 is the widest setting, not a bypass.
 - `esp_sdr_rx_set_lpf()` takes a raw code from 0 (widest) to `ESP_SDR_RX_LPF_MAX` (63; 127 on the
@@ -52,7 +52,7 @@ noise spectra.
 
 ### Attenuation
 
-How far a line drops below its level in the pass band, by its distance from the LO: every chip
+How far a line drops below its level in the passband, by its distance from the LO: every chip
 and setting the sources measured, in one plot.
 
 ![Receive low-pass attenuation](filters-attenuation.svg)
@@ -125,7 +125,7 @@ B (`0x67:14`, `0x67:15`). As on the receive side, larger is narrower (inferred f
 transmit setup).
 
 - `esp_sdr_tx_set_lpf(code_a, code_b)` (experimental) takes 0 to `ESP_SDR_RX_LPF_MAX` or
-  `ESP_SDR_RX_LPF_AUTO` for the PHY's code per pair. It writes them at once and keeps them across
+  `ESP_SDR_RX_LPF_AUTO` for the PHY's code per sample. It writes them at once and keeps them across
   retunes.
 - `probe lpf <rx> [txa [txb]]` sets them on the bench.
 - What pair A's codes measured to is on
@@ -139,7 +139,7 @@ A complex stream shows a band as wide as its rate ([The radio](index.md)). What 
 arrives too, at the rate's distance, unless a filter stops it first. Where no digital filter sits
 before the lower rate, the analog low-pass is the only one.
 
-- **Subsampled rings:** the C5's diagnostic-bus ring and the S31's rings take every n-th sample
+- **Downsampled rings:** the C5's diagnostic-bus ring and the S31's rings take every n-th sample
   with no filter before the sampling. Narrow the low-pass for them
   ([Gapless receive](../samples/rings.md)).
 - **S31 bursts:** what a display shows comes from bursts, and the analog filter is all that stands
@@ -149,12 +149,12 @@ before the lower rate, the analog low-pass is the only one.
 
 At 8 MS/s with the LO 2 MHz off, the line at 2400 MHz showed at 2408 and at 2392 as strong as at
 2400 (-45 dBFS, floor -83). LO - 6 MHz is inside the filter's narrowest setting. So the
-MicroPython app's bursts run at 20 MS/s, the LO 5 MHz below the centre, the filter at 13 MHz:
+MicroPython app's bursts run at 20 MS/s, the LO 5 MHz below the center, the filter at 13 MHz:
 
 - The filter is what keeps out the band's image, 20 MHz off: a bandwidth set wider lets it in.
 - The app's own decimator (`stream_decimate()` in `cmod/esdr_local.c`) leaves the noise floor flat
   within 2 dB over the band's middle 3/4 and 3 to 5 dB down at its edges.
-- A signal exactly at the centre goes with the burst's mean.
+- A signal exactly at the center goes with the burst's mean.
 
 The app's settings are in [micropython](../../apps/micropython/README.rst).
 

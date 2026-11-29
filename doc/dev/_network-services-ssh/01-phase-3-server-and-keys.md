@@ -32,7 +32,7 @@ refused, password login is not offered (`Permission denied (publickey)`), exec o
   a line on stderr and the exit status is 1.
 - **The first connection after a boot** (39.6 s once, `Connection closed` once): the server now starts after the key file was read (a few tries,
   then it starts anyway and the work thread keeps trying), so an early login does not meet an empty key table. The cause of the slow first
-  connection is not proven: on the test PC
+  connection is not proven: on the test host
   two interfaces share the subnet and the first IPv4 packet to a freshly booted board is often lost until ARP settles (the same as for
   MCUmgr, `west mcumgr` notes); `ssh -o ConnectTimeout` retries cover that.
 
@@ -47,10 +47,10 @@ candidates):
 - **ECDSA P-256 keys** (`ecdsa-sha2-nistp256`, `SSH_HOST_KEY_ECDSA_P256`, on by default) for the host key and for users, with
   PSA (`ssh_keygen(..., SSH_HOST_KEY_TYPE_ECDSA_P256, 256)`, `SSH_HOST_KEY_FORMAT_RAW` to import and export the 32 byte scalar
   or the 65 byte point). A server only offers the host key algorithms that fit its host key's type (an RSA host key still
-  works where RSA is built in: `rsa-sha2-256`). The multiapp host's host key is ECDSA: made in a moment, and it is what OpenSSH prefers.
+  works where RSA is built in: `rsa-sha2-256`). The loader's host key is ECDSA: made in a moment, and it is what OpenSSH prefers.
 - **Ed25519 user keys** (`ssh-ed25519`, `SSH_USER_KEY_ED25519`, off by default): the library has no Ed25519 code and does not
-  pull any in; the application provides `int ssh_ed25519_verify(pub, msg, len, sig)` (`zephyr/net/ssh/keygen.h`), which gets the
-  whole signed message. `sshd.c` implements it with MCUboot's fiat `ED25519_verify` that the host links for the extension
+  pull any in; the app provides `int ssh_ed25519_verify(pub, msg, len, sig)` (`zephyr/net/ssh/keygen.h`), which gets the
+  whole signed message. `sshd.c` implements it with MCUboot's fiat `ED25519_verify` that the loader links for the extension
   signatures (`extsig.c`: `multiapp_ed25519_verify()`), on that file's worker thread (the verifier needs a 3.1 KB frame and
   4.3 KB of stack in all) at priority 10 instead of its 5. Ed25519 cannot be a host key.
 - **The exec command and the subsystem name** reach the channel callback (`ssh_channel_event_channel_request.data`), and
@@ -59,16 +59,16 @@ candidates):
 - The authentication methods the server lists follow how it was started: no `password` without a password, no `publickey`
   without authorized keys (and a request for a method that is not allowed is refused).
 - **RSA optional** (`SSH_HOST_KEY_RSA`, default y): with it off the PSA and mbedTLS RSA options, the DER and `mbedtls_pk` code and the rsa-sha2
-  algorithms are not built. The multiapp host turns it off (user decision: no RSA host key, no RSA user keys): `ssh-rsa` lines in
+  algorithms are not built. The loader turns it off (user decision: no RSA host key, no RSA user keys): `ssh-rsa` lines in
   `authorized_keys` are listed with their size and `NOT USED`. Built both ways (`tests/net/lib/ssh/ssh_server` with it on, the scratch key test
   with it off); the client, which signs with RSA only, has no public key authentication without it.
 - `ssh_server_set_banner()`: the text sent before the login (the default is "Welcome to Zephyr OS build ..." and a tilde-dot hint, to every
-  session, exec included). The host sends `esp-sdr multiapp 0.2.0 (g<hash>)`; OpenSSH shows it on stderr unless `LogLevel` is below INFO.
+  session, exec included). The board sends `esp-sdr multiapp 0.2.0 (g<hash>)`; OpenSSH shows it on stderr unless `LogLevel` is below INFO.
 - `NET_SHELL_SSH_KEYGEN` (default y): the `net ssh_key` commands, which can print private keys, with their 2 KB buffer; the
-  host turns it off.
+  loader turns it off.
 
 Still true of the server: key exchange `curve25519-sha256`, cipher `aes128-ctr`, MAC `hmac-sha2-256`, signatures `ecdsa-sha2-nistp256` and `ssh-ed25519` (and `rsa-sha2-256` where RSA is built in); any user name is accepted (the key is the
-identity). No RSA in the multiapp host.
+identity). No RSA in the loader.
 
 **Post-quantum key exchange.** OpenSSH 10 warns `connection is not using a post-quantum key exchange algorithm`, because the server only has
 `curve25519-sha256`. The warning is harmless for a board on a LAN; a client silences it with `-o WarnWeakCrypto=no` (or in `~/.ssh/config`:
@@ -83,12 +83,12 @@ board's format verified by Python, the raw import and export, and the Ed25519 pl
 
 ### Host key
 
-An ECDSA P-256 key, made by `ssh_keygen()` (PSA) on the first boot with the hardware TRNG (`zephyr,entropy` is the SoC's
+An ECDSA P-256 key, made by `ssh_keygen()` (PSA) on the first boot with the hardware TRNG (`zephyr,entropy` is the chip's
 `trng0`; `ssh.conf` selects `CSPRNG_NEEDED`, which gives `MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG` with `HARDWARE_DEVICE_CS_GENERATOR`;
 `TEST_RANDOM_GENERATOR` is off and `sshd.c` has a `BUILD_ASSERT` for both). Where it lives: **the settings (ZMS, the
 `calibration` partition), key `ssh/hostkey`**, the 32 byte private scalar. Why that and not the FAT volume: the volume is the
-PC's USB drive, a file there is readable and replaceable by anyone who plugs in (the private key would be a file on a
-removable disk), the device never writes it except for what the user asks, and a write takes the drive away from the PC for
+host's USB drive, a file there is readable and replaceable by anyone who plugs in (the private key would be a file on a
+removable disk), the device never writes it except for what the user asks, and a write takes the drive away from the host for
 seconds. The settings partition is the device's own, already there (calibration, 16 KiB, four sectors), written once. Not
 encrypted: flash encryption is not on this board; anyone with the flash chip has the key. A stored key that is not 32 bytes
 (the RSA key of the first build, or damage) is replaced by a new ECDSA key, with a warning in the log, and its fingerprint
@@ -105,11 +105,11 @@ before trusting the first connection; clients that pin the key (`StrictHostKeyCh
 
 ### Users' keys
 
-`/FLASH:/ssh/authorized_keys` on the FAT volume (the drive the PC sees, so a PC can edit it directly, and `west mcumgr fs put
+`/FLASH:/ssh/authorized_keys` on the FAT volume (the drive the host sees, so a host can edit it directly, and `west mcumgr fs put
 authorized_keys /FLASH:/ssh/authorized_keys` writes it over the network), OpenSSH lines: `ssh-ed25519 <base64> [comment]`,
 `ecdsa-sha2-nistp256 ...`. Other types (`ssh-rsa`: there is no RSA in this build, `ecdsa-sha2-nistp384`/`521`, `sk-*`, `ssh-dss`) are listed with
 their fingerprint and `NOT USED`. Blank lines and `#` lines are skipped; a line with key options (`command=`, `from=`,
-`restrict`, ...) is refused as a whole, because none of them would be honoured. Loaded at boot (when no stream runs and the PC
+`restrict`, ...) is refused as a whole, because none of them would be honoured. Loaded at boot (when no stream runs and the host
 is not using the drive: some tries), by `ssh keys reload` and after every `ssh key add` / `ssh key remove`. Six keys fit
 (`CONFIG_SSH_MAX_HOST_KEYS` 7, slot 0 is the host key); more lines are listed as `NOT USED: no free key slot`.
 
@@ -125,5 +125,5 @@ is not using the drive: some tries), by `ssh keys reload` and after every `ssh k
 The shell line of `ssh key add` is long: `ssh.conf` sets the shell's command buffer to 1024 characters and the serial
 RX ring to 1024 bytes (an ed25519 or ECDSA line is 100 to 200 characters). On a serial or
 CDC-ACM shell paste it whole or let the host's terminal send slowly. The file writes take the volume with the write claim
-like MCUmgr's transfers (`multiapp_drive_fs_begin(true, true)`: the drive is hidden from the PC for at least 3 s). A PC that
+like MCUmgr's transfers (`multiapp_drive_fs_begin(true, true)`: the drive is hidden from the host for at least 3 s). A host that
 writes to the drive at that moment gets `refused: ... the PC is writing to the drive`.

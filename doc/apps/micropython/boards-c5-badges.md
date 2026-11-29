@@ -9,7 +9,7 @@ Part of the reference of [micropython](../../../apps/micropython/README.rst); th
 ## ESP32-C5 bench coordinator
 
 The same app builds for the Waveshare ESP32-C5-Zero (`waveshare_esp32c5_zero/esp32c5/hpcore`),
-the bench's coordinator. It is the C5's normal firmware:
+the bench's coordinator. It is the C5's normal image:
 
 - MicroPython without a display on the USB-Serial-JTAG console;
 - the radio for packet flowgraphs;
@@ -29,7 +29,7 @@ USB-Serial-JTAG port that changes DTR or RTS resets the chip: open it with both 
 
 The C5's `esdr` module is `cmod/esdr_c5.c`.
 
-- Receive through the diagnostic-bus ring (`esp_sdr_diag.h`) at the continuous rates 2.5 MHz
+- Receive through the diagnostic-bus ring (`esp_sdr_diag.h`) at the gapless rates 2.5 MHz
   over a whole ratio, 250 to 15.625 kS/s in 10 steps
   ([Gapless receive](../../samples/rings.md)).
 - Transmit through the CPU-paced TX DC path (`esp_sdr_paced.h`;
@@ -92,7 +92,7 @@ On the WHY2025 badge the app runs on its ESP32-P4 (`why2025_badge/esp32p4/hpcore
 - the REPL and DFU are on USB-C port J8 (CDC-ACM, OTG high speed); the CH340 shows the boot
   messages only.
 
-A badge with its stock firmware gets the release images, with backups of both chips and the way
+A badge with its stock image gets the release images, with backups of both chips and the way
 back, as [WHY2025 badge](../why2025.md) describes.
 
 ### Building the P4 image
@@ -133,7 +133,7 @@ The EV board's P4 stays on one CPU.
 ### Gapless stream
 
 With the C6's gapless stream ([osmosdr_serial](../../../apps/osmosdr_serial/README.rst): the badge's C6
-builds it by default), `esdr.gapless_start()` streams the whole 80 MHz without a gap.
+builds it by default), `esdr.gapless_start()` streams the whole 80 MHz gapless.
 
 - With `half=True`: 40 MHz at 40 MS/s, every other sample, behind an analog filter
   ([Gapless receive](../../samples/rings.md) has what folds in).
@@ -164,7 +164,7 @@ some 80 to 130 cycles a sample with more on the air, its memory in PSRAM).
 
 ## MCH2022 badge
 
-On the MCH2022 badge (`mch2022/esp32/procpu`) the app runs on its classic ESP32:
+On the MCH2022 badge (`mch2022/esp32/procpu`) the app runs on its ESP32:
 
 - the 320x240 display;
 - the buttons as an LVGL keypad: the joystick moves and changes, A and the joystick's press
@@ -206,7 +206,7 @@ With a bitstream of the badge's FPGA (`gateware/`, see
   (`modules/gnuradio/_fpga.py`, the `fpga` module of `cmod/esdr_fpga.c`): it computes the
   spectrum of every monitored sample and draws a line per redraw; the sinks keep only their
   label rows;
-- other sinks, and a firmware without a bitstream, draw in software.
+- other sinks, and an image without a bitstream, draw in software.
 
 ```console
 west build -b mch2022/esp32/procpu esp-sdr-zephyr/apps/micropython -- \

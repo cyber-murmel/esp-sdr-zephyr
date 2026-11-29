@@ -9,7 +9,7 @@ never runs the ring, so bank 0 is free in its boots.
 
 - An internal RAM area has one user per boot.
 - Buffers an app must keep in internal RAM (`ESP_SDR_HIGH_BUF_DEFINE()`,
-  `ESP_SDR_HIGH_STACK_DEFINE()`) become host objects in `multiapp_area`, 24 KB of the high region
+  `ESP_SDR_HIGH_STACK_DEFINE()`) become loader objects in `multiapp_area`, 24 KB of the high region
   (`AREA` in `multiapp_extension()`).
 - osmosdr takes 23 KB; the 802.15.4 driver gets the area in the other boots
   (`CONFIG_ESP_SDR_IEEE802154_HIGH_RAM_APP`).
@@ -22,9 +22,9 @@ never runs the ring, so bank 0 is free in its boots.
   `-EFAULT`); `ieee154` gets no area when anything owns it. `tests/host/test_exports.py` covers
   the first.
 - What went wrong in `coex`: `ESP_SDR_STACK_DEFINE()` follows `ESP_SDR_PLACE_STACK`, the high
-  region on the S3, which in an extension is `ESP_SDR_HIGH_STACK_DEFINE()`: a host object in the
+  region on the S3, which in an extension is `ESP_SDR_HIGH_STACK_DEFINE()`: a loader object in the
   area at offset 0. `coex`'s worker stack (3 KB, painted 0xaa when the thread started) overlaid
-  the wifi module's heap. It is pinned to PSRAM now (`place.h`). `wifitest` has no such object.
+  the Wi-Fi module's heap. It is pinned to PSRAM now (`place.h`). `wifitest` has no such object.
 - `multiapp run` reboots when the USB profile or the area's owner changes.
 
 ### Unloading
@@ -39,10 +39,10 @@ ESP32-S3 and the ESP32-S31). The code is in `src/apps.c`. The S3's is soaked on 
 
 `multiapp_request()` switches in place when all hold, and reboots otherwise:
 
-- the next app has the same USB profile as the boot (the classes the host registered at boot stay);
+- the next app has the same USB profile as the boot (the classes the loader registered at boot stay);
 - neither the running app nor the next one is a `console` app (the shell gave up the port for good);
 - the loaded app has not brought disks of its own for the drive (`MULTIAPP_USB_OWN_DISKS`,
-  MicroPython; it is a console app too). The host's drive stays up through a switch, and the PC may
+  MicroPython; it is a console app too). The host's drive stays up through a switch, and the host may
   hold it: the device's own reads of the next app's file take the volume from it first
   ([The drive](../multiapp-internals-swapping.md#the-drive));
 - the app stops (below) and every step of the unload succeeds. An error after the app ended leaves
@@ -60,21 +60,21 @@ no stop hook (`capture` has one, between two steps of its survey: `rfprobe` is t
 
 1. **The app.** Its optional `multiapp_app_stop()` (found by name, as `app_usb_dfu_prepare()`; the
    `wifitest` and `coex` apps have one: net_mgmt callback, the `coex` run's thread) asks `main()` and
-   the app's threads to end. The host joins `app_thread` for `CONFIG_MULTIAPP_STOP_TIMEOUT_MS`; an app
+   the app's threads to end. The loader joins `app_thread` for `CONFIG_MULTIAPP_STOP_TIMEOUT_MS`; an app
    still running then keeps running and the request reboots. `multiapp_app_stop()` returning an error
    does the same.
 2. **The app's extension** (`ext_unload()`): use count checked first (`llext_unload()` counts down
    even when it returns early, so a module that is still imported from must not reach it),
    `llext_teardown()` (the destructors, below), a sweep of threads that live in its regions (the
    thread, its stack or its entry in a region: aborted, logged as a warning, since such a thread may
-   hold a host lock), its shell roots, then `llext_unload()` (which flushes the deferred log first).
+   hold a loader lock), its shell roots, then `llext_unload()` (which flushes the deferred log first).
    The USB message hook the app set is dropped, and the loaded app, its info and its devices are
    forgotten.
 3. **The modules**, newest first, as far as the next boot's order differs. The next boot's list is
    what `load_modules()` would load (each module after those it requires). The loaded modules are
    a stack: those of the common prefix stay, everything after the first difference goes. So `coex`
-   (phy, wifi, sdr, espnow) to `wifitest` (phy, wifi) drops espnow and sdr; `wifitest` to `rfprobe` (phy,
-   sdr) drops wifi and keeps phy; `rfprobe` to `wpan` keeps phy and sdr. The prefix rule also makes
+   (phy, wifi, sdr, espnow) to `wifitest` (phy, wifi) drops espnow and sdr; `wifitest` to `rfprobe` (phy, <!-- term-ok -->
+   sdr) drops wifi and keeps phy; `rfprobe` to `wpan` keeps phy and sdr. The prefix rule also makes <!-- term-ok -->
    the SDR reload after Wi-Fi attaches or detaches, which it needs: an SDR that initialized without
    Wi-Fi holds the radio for good, one that initialized beside it claims per window. Per module,
    `multiapp_module_down()` runs first (below), then `ext_unload()`, then the area owner is cleared,
@@ -94,7 +94,7 @@ destructor in the same macro, which `llext_teardown()` runs (the extension's `.f
 | `SHELL_CMD_REGISTER` root | `multiapp_shell_unregister()` |
 | `SETTINGS_STATIC_HANDLER_DEFINE` | `settings_deregister()` (new in the fork) |
 | `K_THREAD_DEFINE` | join for 100 ms, then abort |
-| `NET_MGMT_REGISTER_EVENT_HANDLER` (wifi) | `net_mgmt_del_event_callback()` |
+| `NET_MGMT_REGISTER_EVENT_HANDLER` (wifi) | `net_mgmt_del_event_callback()` | <!-- term-ok -->
 | `SYS_INIT`, slabs | none: no inverse, the module's down hook is it |
 
 `tests/host/test_multiapp_unload.py` fails a constructor macro without a destructor or a
@@ -105,14 +105,14 @@ destructor in the same macro, which `llext_teardown()` runs (the extension's `.f
 Symmetric to `multiapp_module_up()`, exported by name. A nonzero return keeps the module loaded
 (the request then reboots).
 
-- **wifi** (`ext/wifi_glue.c`): `esp32_wifi_shutdown()` of the driver ([Zephyr changes](../multiapp-internals-chips-bugs.md#zephyr-changes))
+- **wifi** (`ext/wifi_glue.c`): `esp32_wifi_shutdown()` of the driver ([Zephyr changes](../multiapp-internals-chips-bugs.md#zephyr-changes)) <!-- term-ok -->
   disconnects, cancels the driver's work, takes the interface down, `esp_wifi_stop()` and waits for
   the stopped event, `esp_wifi_deinit()` (which deinitializes the supplicant, coexistence and ends
   the blob's tasks), removes the driver's `net_mgmt` callback and ends the event thread cleanly
   (sentinel, `k_thread_join()`; never aborted, it may hold net locks). Then a flush of the system
   work queue (the blob's task cleanup is a work item of the module), the hal's
   `esp_wifi_adapter_release_isrs()`, `multiapp_wifi_unbind()` (interface down, IPv4 addresses and
-  gateway removed, the host's idle device back, `NO_AUTO_START`), `esp_sdr_arb_wifi_detach()`. It
+  gateway removed, the loader's idle device back, `NO_AUTO_START`), `esp_sdr_arb_wifi_detach()`. It
   prints what the private heap still holds (a leak) and any clock reference left.
 - **sdr** (`ext/sdr_up.c`): `esp_sdr_release_radio()` stops a ring run (`esp_sdr_ring_stop()`, waits)
   and a burst, ends the DAC's player and filler threads (`esp_sdr_tx_dac_release()`: quit flag,
@@ -132,9 +132,9 @@ The S3 adapter records what the blob installs: `set_intr_wrapper()` the (CPU, so
 every recorded source to the invalid line (6) on both CPUs, disables each line on the CPU that
 enabled it (a thread pinned to the other CPU does it when that is not the caller's: the enable bits
 are per CPU) and connects the spurious handler back. `clear_intr_wrapper()`, empty in the vendor's
-adapter, does the same for one source. Wi-Fi is on core 0 in a multiapp boot (`ext/wifi.conf`), but
+adapter, does the same for one source. Wi-Fi is on CPU 0 in a multiapp boot (`ext/wifi.conf`), but
 nothing here assumes it. The soak reads the matrix rows of the Wi-Fi sources (`0x600C2000 + 4 *
-source` for core 0, `0x600C2800` for core 1) and the FROM_CPU rows, which must not change.
+source` for core 0, `0x600C2800` for CPU 1) and the FROM_CPU rows, which must not change.
 
 #### Memory and the heaps
 
@@ -148,7 +148,7 @@ source` for core 0, `0x600C2800` for core 1) and the FROM_CPU rows, which must n
   reload, so module_down prints what is still allocated.
 - Blob buffers in PSRAM come from the shared heap (`CONFIG_ESP_WIFI_HEAP_SPIRAM`) today, wrapped to
   the private heap in the Wi-Fi module; the soak's `psram_*` and kernel lines show if any leaks into
-  the host's.
+  the loader's.
 
 #### The ESP32-S31, in place
 
@@ -165,22 +165,22 @@ The same code, with these differences (run on the CoreBoard in the hot-swap roun
   generation (`multiapp_app_stop()` sets the flag first) and by the ring's sink, so that a stop
   landing between the two cannot be lost. Before `main()` returns it cancels the IN batches still
   queued and waits for their completions, which would otherwise reach the next app's handler. Its
-  destructor, which the host runs when nothing calls into the app any more, cancels the work items
-  and every transfer the vendor class holds (the class stays in the host, open on the PC). A
-  restarted app arms the OUT reads itself, as the PC sends no new link event.
+  destructor, which the loader runs when nothing calls into the app any more, cancels the work items
+  and every transfer the vendor class holds (the class stays in the loader, open on the host). A
+  restarted app arms the OUT reads itself, as the host sends no new link event.
 - **The vendor class forwarders** (`src/osmosdr.c`) keep the app's handlers (found by name) until
   it unloads: `app_cutoff()` makes `multiapp_app_fn()` return nothing (`loaded_info` cleared),
   clears the USB message hook, then `multiapp_osmosdr_drop()` forgets the handlers, waits for the
   USB thread to leave the ones it is in, and forgets again (a forwarder counts itself in before it
   reads the cache, so one that starts after the first forget finds nothing). `-EBUSY` after a
-  second puts the app back as it was, loaded, and reboots; the same cut-off runs when an app's
+  second puts the app back as it was, loaded, and reboots; the same cutoff runs when an app's
   constructors fail. `tests/host/test_multiapp_forwarders.py` runs the forwarders on the host.
 - **`sdr`** (the one radio module, `ext/sdr_up.c`): `esp_sdr_release_radio()` has an S31 version in
   `lib/esp_sdr/src/esp_sdr.c`. It ends a ring run that is still going, takes `esp_sdr_lock` with a
-  one second timeout (a lock a dead thread holds is `-EBUSY`: the replay and the paced streams must
+  one second timeout (a lock a dead thread holds is `-EBUSY`: the loop transmit and the paced streams must
   be stopped by the thread that started them), stops a DAC loop and a tone, marks the library not
   ready and undoes `radio_up()`: `phy_wifi_enable_set(0)`, `esp_phy_disable()` (the PHY's RF off),
-  the host's modem clock reference, the power domain (a no-op on this chip). There is no arbiter,
+  the loader's modem clock reference, the power domain (a no-op on this chip). There is no arbiter,
   and no thread or interrupt of the library outside a run. What it does not undo: the dump engine's
   forced clocks and the TCM clock force (`dump_regs()`), which a reload sets up again, and the ROM
   PHY's own state. The module unloads only if the next boot's list leaves it out (no app does
@@ -207,7 +207,7 @@ and largest block.
 
 Run on the DevKitC (2026-11-24, 100 cycles): 100 of 100 passed, no reboot, every join on the first
 try, about 6 s a cycle. Every heap (kernel, `module_heap`, the high region, PSRAM code and data)
-ended at the same free and largest block it had after the first cycle. The MAC row sat on core 0
+ended at the same free and largest block it had after the first cycle. The MAC row sat on CPU 0
 line 0 while Wi-Fi ran, and the Wi-Fi sources were parked after each unload. Switches into and out
 of `coex` (a `BANK2` flip) also stay in place, the bank-2 heap is back to the same use, and a ring
 right after the switch had its windows (91 % of the time, no failure).

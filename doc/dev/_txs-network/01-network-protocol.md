@@ -1,6 +1,6 @@
 ## Network protocol
 
-The PC feeds the board over UDP; the host tool is `apps/vrt_49_2/tools/vrt_tx.c`, the messages
+The host feeds the board over UDP; the host tool is `apps/vrt_49_2/tools/vrt_tx.c`, the messages
 are defined once in `apps/vrt_49_2/src/tx_proto.h` (plain C, big endian, `txp_*_put()` returns
 the length or -1 for a buffer that is too small, `txp_*_get()` returns 0 or -1 for a wrong length or
 magic; the values are checked by `txp_go_valid()`). The header is shared by the board, the tool,
@@ -11,27 +11,27 @@ test`).
 (`VRTS`, `VRTC` + cookie, `VRTK`, `VRTB`, `VRTT`, `VRTX`) unchanged: renewal every 250 ms, 5 s
 silence ends the session. Data UDP 4994, hook only, 1420 byte packets (16 header + 1404 payload:
 702 iq8 samples or 351 w32 words), the format of `txs_wire.h`, stream ID = the session's. Data
-and control come from **one** socket of the PC (the hook accepts the subscriber's address and port).
+and control come from **one** socket of the host (the hook accepts the subscriber's address and port).
 Status goes from 4992 to the subscriber. IPv6 first, IPv4 too.
 
-**Messages** (after the cookie handshake; `cookie` is the 8 bytes of VRTC; the PC's messages are
+**Messages** (after the cookie handshake; `cookie` is the 8 bytes of VRTC; the host's messages are
 honoured only from the subscriber and only with the right cookie):
 
 | Message | Dir | Bytes | Layout (offset: field) |
 |---|---|---|---|
-| `TXGO` | PC to board | 24 | 0: "TXGO", 4: cookie[8], 12: rate u8 (20 or 40 MS/s), 13: fmt u8 (0 iq8, 1 w32), 14: flags u16 (bit 0 RF asked, bit 1 verify CRC), 16: seconds u32 (cap, 0 none), 20: nonce u32 |
-| `TXAK` | board to PC | 28 | 0: "TXAK", 4: nonce u32 (of the TXGO or TXEN), 8: code u16, 10: flags u16 (bit 0 RF granted), 12: stream_id u32, 16: max_words u32 (per packet), 20: depth u32 (credit depth, words), 24: group u32 (window, 32768) |
-| `TXEN` | PC to board | 16 | 0: "TXEN", 4: cookie[8], 12: nonce u32. Drain and stop; answered by a TXAK (code 0, other fields 0), then TXST with the ENDED flag |
-| `TXPG` | PC to board | 24 | 0: "TXPG", 4: cookie[8], 12: seq u32, 16: t_ns u64 (the PC's CLOCK_MONOTONIC) |
-| `TXPO` | board to PC | 24 | 0: "TXPO", 4: seq u32, 8: t_ns u64 (echoed), 16: b_ns u64 (the board's free running clock in ns when the ping was handled, any epoch) |
-| `TXST` | board to PC | 76 | 0: "TXST", 4: seq u32, 8: the 64 byte `txs_status_put()` record (session, play, contig, credit, restart, underruns, lost, late, stale; the layout is checked against the library by the test), 72: flags u32 (bit 0 RUNNING: play advances, bit 1 ENDED, bit 2 RF on) |
+| `TXGO` | host to board | 24 | 0: "TXGO", 4: cookie[8], 12: rate u8 (20 or 40 MS/s), 13: fmt u8 (0 iq8, 1 w32), 14: flags u16 (bit 0 RF asked, bit 1 verify CRC), 16: seconds u32 (cap, 0 none), 20: nonce u32 |
+| `TXAK` | board to host | 28 | 0: "TXAK", 4: nonce u32 (of the TXGO or TXEN), 8: code u16, 10: flags u16 (bit 0 RF granted), 12: stream_id u32, 16: max_words u32 (per packet), 20: depth u32 (credit depth, words), 24: group u32 (window, 32768) |
+| `TXEN` | host to board | 16 | 0: "TXEN", 4: cookie[8], 12: nonce u32. Drain and stop; answered by a TXAK (code 0, other fields 0), then TXST with the ENDED flag |
+| `TXPG` | host to board | 24 | 0: "TXPG", 4: cookie[8], 12: seq u32, 16: t_ns u64 (the host's CLOCK_MONOTONIC) |
+| `TXPO` | board to host | 24 | 0: "TXPO", 4: seq u32, 8: t_ns u64 (echoed), 16: b_ns u64 (the board's free running clock in ns when the ping was handled, any epoch) |
+| `TXST` | board to host | 76 | 0: "TXST", 4: seq u32, 8: the 64 byte `txs_status_put()` record (session, play, contig, credit, restart, underruns, lost, late, stale; the layout is checked against the library by the test), 72: flags u32 (bit 0 RUNNING: play advances, bit 1 ENDED, bit 2 RF on) |
 
 TXAK codes: 0 OK, 1 BUSY (a run goes on, or ended and not reset), 2 bad rate, 3 bad fmt, 4 bad
 flags, 5 RF refused (not armed by `tx arm <minutes>` on the UART, or `txs_rf_ok()` says no), 6 not the
 subscriber, 7 no resource, 8 unsupported (an image that does not transmit: `apps/vrt_49_2` on one core;
 an older board answers 7). A TXGO retried with the same nonce while the run it started goes on is
-answered with the same TXAK (the PC resends every 300 ms until it gets one); after that run ended the
-same nonce is a stale duplicate and gets code 7 (nothing starts). A silent PC (no VRTS
+answered with the same TXAK (the host resends every 300 ms until it gets one); after that run ended the
+same nonce is a stale duplicate and gets code 7 (nothing starts). A silent host (no VRTS
 renewal for 5 s) ends the run; no data for 200 ms during a run drains to zeros and stops (hang rule).
 `session` of the status record is the stream ID.
 
@@ -42,9 +42,9 @@ window + `depth`; `restart` as `txs_jit_restart()`). TXPO is answered at once fr
 `b_ns` is any free running clock of the board (cycle counter or `k_uptime` in ns) read when the
 ping is handled; only its differences matter (drift of a few tens of ppm is fine).
 
-**Why the pings.** The PC's play index estimate and its lead depend on the one way delays, which
+**Why the pings.** The host's play index estimate and its lead depend on the one way delays, which
 are not equal in both directions and not constant (100 to 600 us on a busy network). TXPG/TXPO give
-the least round trip (half of it is the base delay) and, with `b_ns`, the spread of the PC to board
+the least round trip (half of it is the base delay) and, with `b_ns`, the spread of the host to board
 delay alone; the TXST records give the spread of the other direction.
 
 **The sender (`vrt_tx`)**, pacing in `tools/tx_pace.h`, tested against a model board (`tx_board.h`):
@@ -99,10 +99,10 @@ delay alone; the TXST records give the spread of the other direction.
   `credit - packet`, below the sender's own index: the last packet's words were sent again (the board counted
   19,986 duplicates, 377 per resync on average); it waits for the next flip's credit instead (`txp_pace_plan()`,
   tested in `test_wait()`).
-- Resync (a stall of the board or of the PC): a packet that would arrive before play + (least delay +
+- Resync (a stall of the board or of the host): a packet that would arrive before play + (least delay +
   100 us) is late for any window, so the sender jumps to `max(restart of the board, that horizon)`,
   never beyond the credit, and continues; the gap is zeroed by the board. A 5 ms board stall costs 3
-  underruns at 20 MS/s (7 at 40), a 50 ms PC stall one per window played without data (31 at 20
+  underruns at 20 MS/s (7 at 40), a 50 ms host stall one per window played without data (31 at 20
   MS/s); none later than 20 ms after the end of either; the lead is back in the band 0.3 ms after the
   first status that follows. A delay spike (a stalled ping answer counts as one) raises the lead
   for the next second, capped at 1 ms of delay.
@@ -113,7 +113,7 @@ delay alone; the TXST records give the spread of the other direction.
   SCHED_FIFO 20. About 4800 wakeups a second at 20 MS/s, 9600 at 40, 200 pings and 4000 statuses a
   second on the control thread. The tone is a table lookup (a few ns a sample).
 - Before TXGO the tool sends pings for 0.5 s (100 pongs) so that D_max is known when the run starts.
-- Samples: `tone:kHz[:amp]` is a pure function of the stream index (phase continuous over any gap),
+- Samples: `tone:kHz[:amp]` is a pure function of the stream index (phase continuous over any gap), <!-- term-ok -->
   `file:PATH` (raw iq8 pairs or w32 words, `--loop` repeats it, else zeros), `stdin` (a 16 MiB ring;
   after a resync it continues where it was, so it is delayed by the gap). Amplitude in iq8 counts
   (1 count = 4 DAC counts of 511; w32 tones use the same scale): default 1; above `--max-amp` (4) the

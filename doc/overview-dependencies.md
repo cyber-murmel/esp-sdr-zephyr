@@ -16,7 +16,7 @@ Part of the reference of [overview](../README.rst).
 | [hal_espressif zsdr](https://github.com/cyber-murmel/hal_espressif/tree/zsdr) | fork | The HAL side of the SMP port, the ESP32-P4 flash erase fix |
 | [libvrt zsdr](https://github.com/cyber-murmel/libvrt/tree/zsdr) | fork | VITA 49.2 |
 | [esp-sdr](https://github.com/ESPARGOS/esp-sdr) | upstream, unmodified | Receiver helper headers |
-| [esp-dsp](https://github.com/espressif/esp-dsp) | upstream | The ESP32-S3 FFT kernels for `apps/link` OFDM, the MicroPython app's Scan (`apps/common/esp_dsp.cmake`) and `apps/ubertooth`'s spectrum analyser |
+| [esp-dsp](https://github.com/espressif/esp-dsp) | upstream | The ESP32-S3 FFT kernels for `apps/link` OFDM, the MicroPython app's Scan (`apps/common/esp_dsp.cmake`) and `apps/ubertooth`'s spectrum analyzer |
 | [MicroPython zsdr](https://github.com/cyber-murmel/micropython/tree/zsdr) (a Zephyr module; `CONFIG_MICROPY_STDIO_HOOK` gives the REPL to an SSH session on the ESP32-S31) | fork | `apps/micropython` |
 | micropython-lib | upstream | `apps/micropython` |
 | LVGL | upstream | `apps/micropython` |

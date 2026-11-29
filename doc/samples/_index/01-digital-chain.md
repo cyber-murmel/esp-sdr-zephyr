@@ -59,7 +59,7 @@ The radio, Part 1`"]
 
 ### Receive chain
 
-The capture engine writes raw I/Q words straight into the selected DRAM bank, and the CPU touches
+The dump engine writes raw I/Q words straight into the selected DRAM bank, and the CPU touches
 no sample until the burst is complete ([Burst capture](../bursts.md)). `esp_sdr_rx` then reads the
 words raw, CIC-decimated or folded, and `iq_pack` packs them into 8, 12 or 16-bit items.
 
@@ -70,9 +70,9 @@ network interface `esdr0`, where `esp_sdr_lab.py` or `vrt_rx.py` decode them to 
 
 ### Transmit chain
 
-On the host, `esp_sdr_lab.py txstream` or `vrt_tx.py` encode VITA packets and send them through
+On the host, `esp_sdr_lab.py txstream` or `vrt_tx.py` encode VITA 49.2 packets and send them through
 `esdr0` and USB CDC-NCM. `vrt_tx.c` receives them over UDP, decodes them, places them by their
-timestamps and queues the samples in a ring buffer in PSRAM.
+timestamps and queues the samples in a ring in PSRAM.
 
 The bank fill (the leader's filler, interpolating with PIE or in C) writes the idle one of two DAC
 banks, and the DAC plays the banks in loop mode, flipping between them. The mechanism is in

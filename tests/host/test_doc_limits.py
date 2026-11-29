@@ -18,10 +18,6 @@ MAX_PAGE = 600
 
 # ("file" | "page", path relative to the repository) -> lines when it was recorded
 KNOWN_OVER = {
-    ('file', 'apps/vrt_49_2/README.rst'): 377,
-    ('file', 'apps/vrt_49_2/doc/receive.rst'): 336,
-    ('file', 'doc/dev/testing.md'): 1089,
-    ('page', 'doc/dev/testing.md'): 1089,
 }
 
 MD_INCLUDE = re.compile(r"^```\{include\}[ \t]+(\S+)[^\n]*\n(?::[^\n]*\n)*```[ \t]*\n?", re.M)

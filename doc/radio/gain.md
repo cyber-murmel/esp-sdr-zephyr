@@ -35,7 +35,7 @@ A fixed receive gain and the transmit power steps use Espressif's `librftest.a`,
 - [ESP-SDR on Zephyr](../../README.rst) says `CONFIG_ESP_SDR_RFTEST=n` leaves transmit out.
 - The Kconfig help (`lib/esp_sdr/Kconfig`) says the receiver then runs on the hardware AGC only
   and transmit keeps the PHY's own power setting.
-- The classic ESP32 has no such blob: it forces its gain by writing AGC_FORCE_REG directly.
+- The ESP32 has no such blob: it forces its gain by writing AGC_FORCE_REG directly.
 
 ### Level and noise floor per step
 
@@ -47,9 +47,9 @@ does. One transmitter at a fixed power, a XIAO ESP32-C6, read against the gain i
 | Level, dB lower than at 60 | 0 | 6.1 | 8.4 | 11.4 | 17.0 | 21.1 | 25.2 | 28.6 | 32.7 |
 
 - That is about 1 dB a step.
-- At index 60 the PC's Bluetooth adapter (a metre away, some +10 dBm) and the C6 at its default
+- At index 60 the host's Bluetooth adapter (a metre away, some +10 dBm) and the C6 at its default
   power arrive at full scale (the RSSI pins at -64 to -65 dBm on the placeholder scale). Their
-  packets come out with bit errors or not at all; no CONNECT_IND of the PC was caught in five
+  packets come out with bit errors or not at all; no CONNECT_IND of the host was caught in five
   tries.
 - The stream's noise floor (`ubt rx floor`, 2480 MHz) falls only 4.5 dB from 60 to 50 and stays
   at -66 to -70 dBFS a bin below that. The receiver after the gain stage sets it, not the 8 bit
@@ -131,7 +131,7 @@ A manual receive gain (`esp_sdr_rx_set_gain()`, forced through the vendor blob's
 - A turnaround back to receive also forces the gain.
 - A ring run ([Gapless receive](../samples/rings.md)) re-forces between units: every 20 ms when
   it sends bursts, every second when it only receives. A re-force is longer than the slack of
-  short units: `apps/chancap`'s 128 us units dropped a few pairs at each one.
+  short units: `apps/chancap`'s 128 us units dropped a few samples at each one.
 
 #### Debugging
 
@@ -151,7 +151,7 @@ The Ubertooth app's guard holds twice as long each time it has to step down agai
 of stepping up, from 10 s up to 160 s, for sources that come in bursts. The board did not put the
 doubling to the test (2026-11-12, night):
 
-- Sniffing channel 39 under the guard while the PC scanned 3 s in every 40, advertisers near the S3
+- Sniffing channel 39 under the guard while the host scanned 3 s in every 40, advertisers near the S3
   took either version of the guard, with or without the doubling, down to the last level (gain 36)
   within seconds.
 - Those advertisers had random addresses, printed -41 to -50 dBm, 16 to 25 dB past full scale at
@@ -190,10 +190,10 @@ The other chips have no gain ladder. What sets the transmit level:
 | Chip | Path | What sets the level | Measured |
 |---|---|---|---|
 | ESP32-C6 | TX DC value, paced | the `power` argument: the vendor CW's backoff, 8 quarter dB a step ([Transceiver](transceiver.md#transmit-gain)) | |
-| ESP32-C5 | TX DC value and DAC engine | the samples times the DAC scale (`0x600a0c04` bits 23:8, one byte per branch); the tone stop leaves full scale, the library sets 15 as upstream | on the C5-Zero bench the power step of the vendor tone does nothing on either path: steps 0 to 15 gave the same level; the [osmosdr_serial](../../apps/osmosdr_serial/README.rst) README gives 0 to 15 in 2 dB steps |
+| ESP32-C5 | TX DC value and dump engine | the samples times the DAC scale (`0x600a0c04` bits 23:8, one byte per branch); the tone stop leaves full scale, the library sets 15 as upstream | on the C5-Zero bench the power step of the vendor tone does nothing on either path: steps 0 to 15 gave the same level; the [osmosdr_serial](../../apps/osmosdr_serial/README.rst) README gives 0 to 15 in 2 dB steps |
 | ESP32-S31 | carrier from the tone generator | the attenuation, in quarter dB, from the vendor's least, 24, to the generator's most, 127 | 1.4 dB a step of 6, 21 dB from the strongest to the weakest, carriers from 2420 to 2700 MHz |
 | ESP32-S31 | TX DC value, paced | the samples only: neither `0x20100c04` (the DAC scale bytes) nor the tone's attenuation changes it | sample I 100 is -21.6 dBFS on the XIAO at gain 10, the same on Q and for -100 |
-| ESP32-S31 | DAC engine, replay | the samples; the DAC scale bytes (`0x20100c04`) act here, but not as a gain | against `0xff`: `0x40` is +10.7 dB, `0x10` +3.9 dB and `0x80` -30 dB; the library keeps `0xff` unless asked |
+| ESP32-S31 | dump engine, loop transmit | the samples; the DAC scale bytes (`0x20100c04`) act here, but not as a gain | against `0xff`: `0x40` is +10.7 dB, `0x10` +3.9 dB and `0x80` -30 dB; the library keeps `0xff` unless asked |
 
 The S31 levels were heard on a XIAO ESP32-S3 a few cm from the VIEWE board.
 

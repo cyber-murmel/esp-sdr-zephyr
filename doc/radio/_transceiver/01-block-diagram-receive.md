@@ -93,9 +93,9 @@ index splits across the LNA, the mixer and the baseband stages is not known. API
 
 ### I/Q mixers
 
-The mixers bring the RF signal down to I and Q with the LO. No register is known for the mixers or
+The mixers bring the RF signal down to I/Q with the LO. No register is known for the mixers or
 for the 90 degree split. The split is inferred at the RF mixer, because the first baseband block
-already has separate I and Q codes:
+already has separate I/Q codes:
 
 | Chip | BBTOP register for I | for Q |
 |---|---|---|
@@ -108,15 +108,15 @@ Both mixers take the LO through one divider selector, shared with the transmit p
 
 ### Receive low-pass filter
 
-The analog filter on I and Q before the ADC. It sets how wide a band reaches the ADC; where no
+The analog filter on I/Q before the ADC. It sets how wide a band reaches the ADC; where no
 digital filter follows, it is the only filter before a lower sample rate ([Filters](../filters.md)).
 
 | Chip | Register | Bits | Effect |
 |---|---|---|---|
-| ESP32-S3, ESP32-C6, ESP32-S31 | BBTOP_R4, BBTOP_R5 (0x67:4, 0x67:5) | [5:0] BBTOP_RX_LPF | I and Q capacitor code, larger is narrower |
+| ESP32-S3, ESP32-C6, ESP32-S31 | BBTOP_R4, BBTOP_R5 (0x67:4, 0x67:5) | [5:0] BBTOP_RX_LPF | I/Q capacitor code, larger is narrower |
 | ESP32-S3 | BBTOP_R6, BBTOP_R7 (0x67:6, 0x67:7) | [5:0] BBTOP_CAP2 | second capacitor pair, probably a second receive stage; the library leaves it alone |
-| ESP32-C5 | 0x67:6, 0x67:7 | [5:0] | I and Q low-pass codes (`lib/esp_sdr/src/esp_sdr_priv.h`) |
-| ESP32 | 0x67:1, 0x67:2 | [6:0] | I and Q low-pass codes, seven bits |
+| ESP32-C5 | 0x67:6, 0x67:7 | [5:0] | I/Q low-pass codes (`lib/esp_sdr/src/esp_sdr_priv.h`) |
+| ESP32 | 0x67:1, 0x67:2 | [6:0] | I/Q low-pass codes, seven bits |
 
 Fields: [ESP32-S3 registers](../../dev/registers-esp32s3.md#register-bbtop_r4-bbtop_r5-0x674-0x675),
 [ESP32-C6 registers](../../dev/registers-esp32c6.md#register-bbtop_r4-bbtop_r5-0x674-0x675). API:
@@ -145,7 +145,7 @@ API: `esp_sdr_rx_set_gain()` with an index or `ESP_SDR_RX_GAIN_AUTO`, `esp_sdr_r
 
 ### ADC
 
-Two 10-bit converters, I and Q, at a native 80 MS/s. No register is known for the converters
+Two 10-bit converters, I/Q, at a native 80 MS/s. No register is known for the converters
 themselves; the library only turns their clock on.
 
 | Chip | Register or call | Effect |
@@ -165,10 +165,10 @@ Behind the ADC the samples leave the analog radio and enter the engines of Part 
 | Chip | Block | Register | Effect |
 |---|---|---|---|
 | ESP32-S3 | decimation filter | [DUMP_CTRL_REG](../../dev/registers-esp32s3.md#register-dump_ctrl_reg-0x60033d5c) 0x60033d5c [15] DUMP_RATE_40M, [16] DUMP_RATE_16M | 40 MS/s through the radio's decimation filter ([Filters](../filters.md)); 16 MS/s a separate path |
-| ESP32-S3 | capture engine | DUMP_CTRL_REG [31] RUN, [19] TRIGGER; DUMP_WRITE_INDEX_REG 0x60033d60; DUMP_CONFIG_REG 0x60033d90 | one-shot or circular capture; the lane selectors |
+| ESP32-S3 | dump engine | DUMP_CTRL_REG [31] RUN, [19] TRIGGER; DUMP_WRITE_INDEX_REG 0x60033d60; DUMP_CONFIG_REG 0x60033d90 | one-shot or circular capture; the lane selectors |
 | ESP32-S3 | SRAM bank | SENSITIVE_INTERNAL_SRAM_USAGE_3_REG 0x600c101c [3:0] SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE | one-hot: hands a 64 KiB bank to the engine |
 | ESP32-C6 | IQ estimator | FE_IQE_CTRL0_REG, FE_IQE_CTRL1_REG 0x600a0470, 0x600a0474 | sums the 80 MHz I/Q in hardware (paced receive) |
-| ESP32-C6 | capture engine | [DUMP_CTRL_REG](../../dev/registers-esp32c6.md#register-dump_ctrl_reg-0x600a9004) 0x600a9004 [31] RUN, [19] TRIGGER, [18] DONE | captures into the owned block |
+| ESP32-C6 | dump engine | [DUMP_CTRL_REG](../../dev/registers-esp32c6.md#register-dump_ctrl_reg-0x600a9004) 0x600a9004 [31] RUN, [19] TRIGGER, [18] DONE | captures into the owned block |
 | ESP32-C6 | SRAM block | HP_SYSTEM_SRAM_USAGE_CONF_REG 0x60095004 [11:8] | one-hot: hands a 128 KiB block to the engine |
 
 API: `esp_sdr_rx_capture()` and its rate argument, `esp_sdr_rx_capture_bank()`,

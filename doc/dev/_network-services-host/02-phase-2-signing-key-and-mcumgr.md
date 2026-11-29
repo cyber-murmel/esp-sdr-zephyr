@@ -45,7 +45,7 @@ it; the public key is compiled into MCUboot (not secret).
   `CONFIG_MCUBOOT_IMGTOOL_SIGN_VERSION` of the image (imgtool `--version X.Y.Z+<number>`). Everything that
   prints a version decodes it like git: `0.2.0 (g01a2b3c4-dirty)` in `west mcumgr list`, `multiapp info` and the boot
   banner, always 8 hex digits with leading zeros (`src/gitver.h`, `mcumgrlib.version_text()`); without the
-  sysbuild version the host prints VERSION's. A new HEAD (a commit, a checkout) re-runs the configure (CMake
+  sysbuild version the loader prints VERSION's. A new HEAD (a commit, a checkout) re-runs the configure (CMake
   depends on the HEAD and branch files), so every `west build` after it re-reads the hash. The dirty flag is the
   state at the last configure: edits of tracked files after it do not re-run it (a pristine build or `cmake .`
   in the build directory refreshes it). The key check also gives the boxed warning for any key under the
@@ -93,14 +93,14 @@ A reboot disarms (RAM only). Refused, and logged (`mcumgr: refused ...`, one lin
 | disarmed or expired | every command, any group (`MGMT_EVT_OP_CMD_RECV`) | access denied |
 | a stream runs | every command of the image and file groups, reads included: list, state, upload, erase, test, confirm, file read, stat, hash, write (`MGMT_EVT_OP_CMD_RECV`, and `MGMT_EVT_OP_IMG_MGMT_DFU_CHUNK`) | "streaming: flash access refused" (rc 256, `MGMT_ERR_EPERUSER`; the volume busy answer is rc 10) |
 | any time | file access outside `/FLASH:/`, or with a `..` element (`MGMT_EVT_OP_FS_MGMT_FILE_ACCESS`) | access denied |
-| the PC is writing to the drive and its disk access does not end in 2 s, or another user holds the volume | a file command | busy (rc 10, `MGMT_ERR_EBUSY`); the volume would not mount: unknown (rc 1) |
+| the host is writing to the drive and its disk access does not end in 2 s, or another user holds the volume | a file command | busy (rc 10, `MGMT_ERR_EBUSY`); the volume would not mount: unknown (rc 1) |
 | the build cannot verify extension signatures | writes of `*.llext` files | access denied |
 
-"A stream runs" means a ring is running and, for the SDR's USB class, that the PC keeps reading it (see below): a ring is running: the radio module's `esp_sdr_diag16_active()` or `esp_sdr_ring_active()`
-(`multiapp_ring_running()`, the same predicate that keeps the PC's drive away), checked at each command, or an open
+"A stream runs" means a ring is running and, for the SDR's USB class, that the host keeps reading it (see below): a ring is running: the radio module's `esp_sdr_diag16_active()` or `esp_sdr_ring_active()`
+(`multiapp_ring_running()`, the same predicate that keeps the host's drive away), checked at each command, or an open
 `multiapp_stream_hold()`: an app that streams otherwise (vrt_49_2, when it is a multiapp app) calls it at start and
 `multiapp_stream_release()` at the end; nothing calls it yet. An SDR host that is connected but not streaming allows
-commands (first version: `usb_sdr_enabled()`, true whenever a PC attached, refused everything; board 2026-11-26).
+commands (first version: `usb_sdr_enabled()`, true whenever a host attached, refused everything; board 2026-11-26).
 A stopped stream allows commands again at once.
 
 A transfer (an upload or a download) claims the volume with its first command (`MGMT_EVT_OP_CMD_RECV`) and keeps it
@@ -120,15 +120,15 @@ transfer command is less than 3.5 s old: an abandoned upload, say) the mount is 
 fs_mgmt closes its file on a mount that is there (a lost-cluster risk otherwise); a command that needs more than the
 held claim has is answered busy then.
 
-Through `multiapp_drive_fs_begin()` / `_end()` in `drive.c`, which wrap the host's claim API
+Through `multiapp_drive_fs_begin()` / `_end()` in `drive.c`, which wrap the loader's claim API
 (`multiapp_drive_read_begin()` / `_write_begin()`, `src/drive_proxy.c`, "Writers and readers of the volume" in
 `doc/apps/multiapp-internals.md`) and mount and unmount the volume, as nothing stays mounted between claims. The
-claim takes the volume from the PC instead of refusing. A transfer hides the drive from the PC (the write claim: no
+claim takes the volume from the host instead of refusing. A transfer hides the drive from the host (the write claim: no
 medium, for the transfer and at least 3 s after), with a read-only mount for a download and a read-write one for an
-upload: a read claim would leave the PC's disk accesses waiting, and they wait for 10 s at most (`DRIVE_GATE_MAX_MS`)
+upload: a read claim would leave the host's disk accesses waiting, and they wait for 10 s at most (`DRIVE_GATE_MAX_MS`)
 before they fail, which a long download outlasts. The short commands take a read claim. There is no fs delete or mkdir
-over MCUmgr (fs_mgmt has none here). The claim waits up to 2 s for the PC's disk access in flight to end. Answers:
-`-EBUSY` (the PC's access did not end) and `-EAGAIN` (another user holds the lock) are "busy" (rc 10); `-EDEADLK`
+over MCUmgr (fs_mgmt has none here). The claim waits up to 2 s for the host's disk access in flight to end. Answers:
+`-EBUSY` (the host's access did not end) and `-EAGAIN` (another user holds the lock) are "busy" (rc 10); `-EDEADLK`
 cannot happen here (the MCUmgr thread is not the USB thread); a failed mount is "unknown". FatFs is not reentrant,
 and the same lock orders the app loader's reads (`multiapp_drive_read()`) and `multiapp stage load`. In a boot
 without an app that has the drive on the bus the claim is only the lock.
@@ -142,7 +142,7 @@ planned as phase 5, was not built): refuse them with the same "streaming" error,
 
 `scripts/west_commands/mcumgr.py` with a small client of its own, `mcumgrlib.py` (a CBOR subset and the 8 byte header):
 smpmgr 0.18.0 does speak UDP but cannot choose the port (it always uses 1337), and the dev shell has no cbor2.
-Targets: `-t <IPv4|IPv6|name>` (`fe80::1%eth0` for link-local; `esdr<mac>.local` needs mDNS on the PC), port 4996.
+Targets: `-t <IPv4|IPv6|name>` (`fe80::1%eth0` for link-local; `esdr<mac>.local` needs mDNS on the host), port 4996.
 Tests: `tests/host/test_mcumgrlib.py` (CBOR vectors from RFC 8949, framing, chunking, TLV hash, a UDP loopback board).
 
 A network update, start to end (the gate closes at every reset, and the new image boots on trial):

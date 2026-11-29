@@ -8,7 +8,7 @@ stream
 
 .. nav-start
 
-Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
+Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
 
 .. nav-end
 
@@ -26,7 +26,7 @@ transmitted through the Wi-Fi DAC.
   ``libvrt`` and sends them (SMP).
 
   - Raw bursts of 1404 samples at 16 MS/s.
-  - Or a 3rd order CIC decimated stream at 16 MS/s / m (m 16 to 160), for a continuous low rate
+  - Or a 3rd order CIC decimated stream at 16 MS/s / m (m 16 to 160), for a gapless low rate
     view of the band.
 
 - **Transmit**: signal data packets are placed by their timestamps, interpolated linearly to
@@ -54,7 +54,7 @@ Hardware
 Host requirements
 =================
 
-- Access to the USB device (VID 0x2fe3) for DFU: `Applications <../../doc/apps/index.md>`__ has
+- Access to the USB device (VID 0x2fe3) for DFU: `Apps <../../doc/apps/index.md>`__ has
   the udev rules.
 - An IPv6 link-local address on the board's network interface.
 - UDP port 4991 open on it.
@@ -84,7 +84,7 @@ The app needs MCUboot (sysbuild) and the manual gain blob:
    west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/stream
    west flash
 
-Later updates: ``west dfu -s <usb serial>`` (see `Applications <../../doc/apps/index.md>`__).
+Later updates: ``west dfu -s <usb serial>`` (see `Apps <../../doc/apps/index.md>`__).
 
 Transmit needs ``CONFIG_APP_TX``, which needs PSRAM and ``librftest.a``
 (``CONFIG_ESP_SDR_TX``); without it the port serves the receiver's commands only.
@@ -226,6 +226,6 @@ See also
 
 .. nav-start
 
-Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
+Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
 
 .. nav-end

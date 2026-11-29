@@ -16,14 +16,14 @@ export: a sweep retunes in a loop.
 - The radio hops its LO over the whole range its PLL locks in, an 80 MS/s burst of 8192 samples
   at each LO.
 - `esdr.scan_hop()` (`cmod/esdr_scan.c`) makes its spectrum: 32 frames of 256 points, each
-  frame's own centre (the LO's DC) taken out, Blackman-Harris, a fixed-point FFT, so 312.5 kHz
+  frame's own center (the LO's DC) taken out, Blackman-Harris, a fixed-point FFT, so 312.5 kHz
   bins (16 to 5 MHz), and folds the hop's bins into the panorama.
 - With two CPUs the spectrum is made on the second (`esdr.scan_start()`) while the first tunes
   the next hop (on the S3 and the S31 the capture runs on the second CPU, ahead of it).
 
 | Chip | FFT |
 | --- | --- |
-| ESP32-S3 | esp-dsp's 16-bit kernel on the vector unit (`cmod/esdr_scan_pie.c`), each frame scaled up by a power of two to fill 16 bits and the kernel's rounding bias taken off. The frame's range and window run there too (`cmod/esdr_scan_vec.S`; its centre is then the middle of its range, which differs from the mean in the bins within 3 of DC only) |
+| ESP32-S3 | esp-dsp's 16-bit kernel on the vector unit (`cmod/esdr_scan_pie.c`), each frame scaled up by a power of two to fill 16 bits and the kernel's rounding bias taken off. The frame's range and window run there too (`cmod/esdr_scan_vec.S`; its center is then the middle of its range, which differs from the mean in the bins within 3 of DC only) |
 | ESP32-P4, ESP32-S31 | an int32 FFT in C |
 
 ### Hop plan
@@ -81,7 +81,7 @@ was found. [Tuning](../../radio/tuning.md) explains the lock and the VCO window.
 - A hop the radio refuses twice, or that does not finish in time, is marked over the plot.
 - On the Communicator's short panel the panorama, the history and the controls have a tab each;
   without a display a summary line every 10 s.
-- Not on the C5 (no bursts) nor the classic ESP32 (no lock flag, its fixed gain unverified): the
+- Not on the C5 (no bursts) nor the ESP32 (no lock flag, its fixed gain unverified): the
   launcher hides it there (`esdr.scan_hop`).
 
 ### Scan measurements

@@ -91,7 +91,7 @@ Upstream does not handle this.
   stages (the edge is a property of that setting; whether a fresh enabling is the same each time is not known).
 - The tests run at a high gain (71, then lower if no bit toggles) so that all 8 lines change on
   the ADC's noise alone, and the window follows `cfg.lsb` or the level at the run's gain.
-- Where the test's stream and burst go: the burst to the capture bank (group 3) where there is
+- Where the test's stream and burst go: the burst to the bank (group 3) where there is
   one, and in the half duplex layout, where group 3 is the stacks', to group 2, the ring's, idle
   while the test runs; the stream to the slab in ring position 0 (never the fixed start of the
   ring: after `esp_sdr_diag16_slab_detach()` that memory can be a consumer's) and, half duplex, to
@@ -115,14 +115,14 @@ Upstream does not handle this.
   not match at all, or on 1700 of 2048 samples, on the clean edge too).
 - The start checks the run itself once against a burst, before the consumer sees a byte (a boot had 402
   of 768 samples wrong after 3 clean windows, which are at the test's window and gain): in the layouts with
-  a capture bank a burst of 768 samples is taken there with the ring running, the stream around it copied from
+  a bank a burst of 768 samples is taken there with the ring running, the stream around it copied from
   the ring's nodes into the bank beyond the burst's words, and the burst searched for in it as a window does;
   not found, or not bit for bit, in 3 tries: `-EIO` (`stats.mode.verify_bad`, 768 when the burst was not in the
   stream at all), which a caller tries again.
   `stats.mode.verified` says it was done. Half duplex has no group for it that the ring's DMA does not use
-  (below): `verified` is false, and an application knows.
+  (below): `verified` is false, and an app knows.
 - `esp_sdr_diag16_ring_burst()` (`CONFIG_ESP_SDR_DIAG16_RING_BURST`, off by default, for tests and
-  bring-up) takes such a burst from the sink. Where there is a capture bank, to it. Half duplex has none,
+  bring-up) takes such a burst from the sink. Where there is a bank, to it. Half duplex has none,
   and a burst into group 2 beside the ring drops the DMA's writes there (the stream has a hole where the
   burst is: 1867 of 2048 samples differ), so it goes to group 1, at the start of the receive mode's data, with
   this core's interrupts off and the other stopped: the CPUs' and the DMA's accesses to a group the engine
@@ -138,7 +138,7 @@ Upstream does not handle this.
   the diag start left it. 1837 bursts in a 3 s run (one a lap) left the ring as it was (no gap, no skip, no
   overrun, DMA status clean) in every layout, and the burst is found in the stream bit for bit (0 of 768
   samples differ). It takes group 1 from every other user for those 15 us and measures the DMA's timing of
-  one board: not for an application whose receive mode keeps stacks or frames a MAC reads there, unless it
+  one board: not for an app whose receive mode keeps stacks or frames a MAC reads there, unless it
   holds them still (a caller whose stack is in the group is refused with `-EINVAL`). The engine is stopped
   before it is given the group: the diag setting leaves it running circular over 16383 words with no group, and
   one that gets a group while it runs writes some 15 words of its own at its index (anywhere in the first 64 KB of
@@ -157,11 +157,11 @@ Upstream does not handle this.
   transmit switch takes longer than that anyway. A real transmit
   run, the chain on, was not tried: this work keeps the RF off, so what the chain does to the edge is
   untested.
-- `esp_sdr_diag16_api` over 15 boots, 7 with the capture bank and 8 half duplex: the edge is 1 on
+- `esp_sdr_diag16_api` over 15 boots, 7 with the bank and 8 half duplex: the edge is 1 on
   6 and 2 on 9 of them, every run is 3 s at 80 MB/s with 0 to 2 ppm/100 against the timer, no gap,
   no skip, DMA status clean.
-- A second series, 24 boots (the capture bank layout 5, with slabs for a consumer 4, half duplex 5,
-  and both cores in the capture bank layout 5 and the half duplex one 5), each with 12 starts at
+- A second series, 24 boots (the bank layout 5, with slabs for a consumer 4, half duplex 5,
+  and both cores in the bank layout 5 and the half duplex one 5), each with 12 starts at
   80 MS/s, a run against a burst beside the ring (0 of 768 samples differ), 1837 bursts beside the
   ring in a 3 s run, and, where there are two cores, the same with the other core busy: 22 clean, 2
   not, both half duplex with one core. In those the start was refused up to 7 times (no clean edge:
@@ -170,7 +170,7 @@ Upstream does not handle this.
   of 768 samples. A start refused is `-EIO` and the next one can succeed (the test starts again, twice
   at most, and says so); the live check finds what a start accepted. Such boots are 6 of
   some 90 of this session (one of them with the old hook, 1 of 6), in both half duplex variants and the
-  capture bank one (the earliest of them before the pause of the other core was moved), and also with
+  bank one (the earliest of them before the pause of the other core was moved), and also with
   nothing else running on the host; why, and whether the board's temperature or the pads' wiring has a
   part, is open.
 
@@ -181,7 +181,7 @@ Upstream does not handle this.
   With GPIO 47 and 48 (the amplifier's enable, the codec's MCLK) Q's top two bits come out late,
   1.6 % of them wrong, and no clean phase was found.
 - GPIO 2 to 17, the panel's data lines, are clean: `esp_sdr_diag16_api` 11 of 11, 20 MS/s over USB
-  without a gap, which leaves the panel dark.
+  gapless, which leaves the panel dark.
 
 ### The ring or the panel
 

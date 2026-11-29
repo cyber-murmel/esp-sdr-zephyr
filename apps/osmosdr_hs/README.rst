@@ -8,7 +8,7 @@ osmosdr_hs
 
 .. nav-start
 
-Previous: `osmosdr_bridge <../osmosdr_bridge/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `chancap <../chancap/README.rst>`__
+Previous: `osmosdr_bridge <../osmosdr_bridge/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../doc/apps/vrt_49_2/index.md>`__
 
 .. nav-end
 
@@ -82,10 +82,10 @@ VBUS on J4
 **The HS port is the board's USB-A socket J4, and its VBUS is always driven** (a TPS2051C with
 its enable pulled high, no GPIO).
 
-- A plain A-to-A cable ties the board's 5 V to the PC's.
-- Use one with VBUS cut, or tape over pin 1 of the plug, from J4 to a USB-A port of the PC, and
+- A plain A-to-A cable ties the board's 5 V to the host's.
+- Use one with VBUS cut, or tape over pin 1 of the plug, from J4 to a USB-A port of the host, and
   power the board from one of its USB-C ports.
-- An A-to-C cable into a PC's USB-C port cannot work: the cable makes the PC the sink.
+- An A-to-C cable into a host's USB-C port cannot work: the cable makes the host the sink.
 - An A-to-C cable with VBUS cut and a C-to-A adapter on its C end does work.
 
 The cable
@@ -142,7 +142,7 @@ development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIG
 In that layout the storage partition, with the crystal correction's settings, is at 0x7b0000. On v0.4.0-rc1 it was at
 0xfb0000: a crystal calibration made then is not found, so calibrate again (there is no migration). The image has no
 software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so nothing has to stop the ring's DMA before a CPU
-reset, which does not reset it and which MCUboot's second stage in TCM group 2 would meet. A fatal error halts; the
+reset, which does not reset it and which MCUboot's second stage, loaded into TCM groups 1 to 3, would meet in group 2. A fatal error halts; the
 reset button (and the UART bridge's RTS) pulls the chip's enable pin, which resets everything.
 
 What the stream leaves of the CPU, without USB (``selftest.conf``) and in the log with it
@@ -155,7 +155,7 @@ What the stream leaves of the CPU, without USB (``selftest.conf``) and in the lo
    west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr_hs \
      -- -Dosmosdr_hs_EXTRA_CONF_FILE=loadlog.conf
 
-`Applications <../../doc/apps/index.md>`__ has the steps all apps share.
+`Apps <../../doc/apps/index.md>`__ has the steps all apps share.
 
 Usage
 *****
@@ -203,7 +203,7 @@ Tuning range
 ------------
 
 A frequency outside the PLL's reach, 2200 to some 2900 MHz, gives no stream: ``GET_STATE`` says
-centre 0 and the stats keep the error. `Tuning <../../doc/radio/tuning.md>`__ has the ranges of
+center 0 and the stats keep the error. `Tuning <../../doc/radio/tuning.md>`__ has the ranges of
 each chip.
 
 Measurements
@@ -212,7 +212,7 @@ Measurements
 Throughput
 ==========
 
-Measured on one board against a laptop's xHCI port:
+Measured on one board against a host's xHCI port:
 
 .. list-table::
    :header-rows: 1
@@ -291,6 +291,6 @@ See also
 
 .. nav-start
 
-Previous: `osmosdr_bridge <../osmosdr_bridge/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `chancap <../chancap/README.rst>`__
+Previous: `osmosdr_bridge <../osmosdr_bridge/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../doc/apps/vrt_49_2/index.md>`__
 
 .. nav-end

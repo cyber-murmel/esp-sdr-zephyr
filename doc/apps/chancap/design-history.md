@@ -32,11 +32,11 @@ The design put a context packet per stream on start and on change:
 
 | Field | Value |
 | --- | --- |
-| RF reference frequency | that channel's centre |
+| RF reference frequency | that channel's center |
 | sample rate and bandwidth | the per-channel rate |
 | payload format | 8, 12 or 16 bit |
 
-The existing code filled all of these, the RF reference at whole-MHz resolution (channel centres
+The existing code filled all of these, the RF reference at whole-MHz resolution (channel centers
 need Hz).
 
 ### Timestamps and items

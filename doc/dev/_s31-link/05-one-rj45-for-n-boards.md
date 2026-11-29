@@ -120,7 +120,7 @@ slave and comes back to the same port. Its slaves forward in hardware while the 
   that share one source IP pick IP IDs on their own, and the host's reassembly could mix them.
 - **Slot size.** MTU 1500 leaves 1472 bytes of UDP payload; the stream header, the slot mask and
   the counter come out of that first, the rest divided by N is the slot. One packet with N channel
-  slots is not standard VITA 49 (one stream ID per packet): either each slot is a VRT packet of its
+  slots is not standard VITA 49.2 (one stream ID per packet): either each slot is a VRT packet of its
   own inside the datagram, or the payload is a format of its own. Jumbo frames where the network
   allows them; whether the S31 GMAC supports them is not checked.
 - **Overhead.** Every frame on the wire costs 66 bytes besides its payload (preamble and SFD 8,

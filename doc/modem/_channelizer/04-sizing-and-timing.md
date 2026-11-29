@@ -24,7 +24,7 @@ points at PSRAM for the slab.
 As of the design note (2026-10-15), no chip has a gapless 16-bit 40 MS/s input. The delay line on
 the inputs that exist:
 
-- the ESP32-C5's 40 MS/s diagnostic-bus stream carries one byte per sample (4-bit I and Q), so
+- the ESP32-C5's 40 MS/s diagnostic-bus stream carries one byte per sample (4-bit I/Q), so
   2560 bytes;
-- the ESP32-S3 ring runs at 16 MS/s, so 1024 pairs.
+- the ESP32-S3 ring runs at 16 MS/s, so 1024 samples.
 

@@ -27,7 +27,7 @@
 - The payload carries the user data and a CRC-32 under the code the header names (`-f`, see
   [Error correction](../fec.md)): RS(255,223) in equally shortened units byte interleaved over the
   frame, BCH blocks, or none.
-- The frame loops in the DAC and fills the capture window, read around the period
+- The frame is loop-transmitted by the DAC and fills the capture window, read around the period
   ([Frames of a whole window](#frames-of-a-whole-window)).
 
 #### Receiver
@@ -57,7 +57,7 @@ subcarriers and moves the window to the middle of the prefix.
 - ACKs are header-only OFDM frames (18 us), decoded in 0.8 ms.
 - The FFT is the esp-dsp ESP32-S3 kernel (`CONFIG_APP_OFDM_ESP_DSP`, west project `esp-dsp`),
   1.8 times faster than the same algorithm in C from IRAM ([Chip notes](../../dev/chips.md)).
-- The receive context (tables and buffers, 16 KB) sits in internal RAM above the capture bank.
+- The receive context (tables and buffers, 16 KB) sits in internal RAM above the bank.
 
 ### Carrier offset and sample clock drift
 
@@ -118,12 +118,12 @@ Unique bytes ACKed per second; the same setup as the QAM measurement, TX step 4,
 ### Streaming test and SNR
 
 `ofdm stx` plays frames one after the other from both DAC banks without leaving TX: the next is
-built while the DAC loops the current one, and a bank switch is one retrigger. Frame n carries n
+built while the DAC loop-transmits the current one, and a bank switch is one retrigger. Frame n carries n
 in its header and bits that depend on n.
 
 - `ofdm srx` regenerates them and counts frames seen, missed, clean and bit errors, and the clean
   rate.
-- `ofdm snr` prints the SNR per subcarrier of a looped frame.
+- `ofdm snr` prints the SNR per subcarrier of a loop-transmitted frame.
 - The command lines are in [link](../../../apps/link/README.rst).
 
 Results, two boards, 30 dB, 26 MHz, `txgain 4`, `rxgain 32`:

@@ -8,7 +8,7 @@ chancap
 
 .. nav-start
 
-Previous: `osmosdr_hs <../osmosdr_hs/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
+Previous: `Shell on the UART <../../doc/apps/vrt_49_2/shell.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
 
 .. nav-end
 
@@ -40,9 +40,9 @@ Building and flashing
    west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/chancap
    west flash
 
-- Later updates: ``west dfu -s <usb serial>`` (`Applications <../../doc/apps/index.md>`__,
+- Later updates: ``west dfu -s <usb serial>`` (`Apps <../../doc/apps/index.md>`__,
   "DFU updates").
-- The app uses the USB IDs all apps share (Applications, "USB IDs and host access"); the host
+- The app uses the USB IDs all apps share (Apps, "USB IDs and host access"); the host
   tool finds it by its product string.
 
 Usage
@@ -141,7 +141,7 @@ Gate modes
 
 - per-packet captures;
 - every channel in full while the band is busy;
-- every channel as a continuous stream in chunks.
+- every channel as a gapless stream in chunks.
 
 The modes and the rules for switching them are in `Channelizer <../../doc/modem/channelizer.md>`__.
 
@@ -152,7 +152,7 @@ Streams and packets
 ===================
 
 - One VITA 49.2 stream per channel: stream ID = a base ID + the channel index.
-- A context packet before every capture: centre frequency, rate, the channel's noise floor as the
+- A context packet before every capture: center frequency, rate, the channel's noise floor as the
   reference level in dBFS, and the burst's peak above it as gain stage 1.
 - Then 16-bit signal data packets, whose trailer marks the capture's parts:
 
@@ -168,7 +168,7 @@ Streams and packets
      * - user bit 9
        - a cut at the length limit
      * - user bit 10
-       - a chunk of a continuous stream
+       - a chunk of a gapless stream
 
 - Timestamps are the ring's pair index as seconds and picoseconds.
 
@@ -215,7 +215,7 @@ GNU Radio's ZMQ message blocks or a source block.
      - capture hit ``max_capture_us``
    * - ``chunk``
      - bool
-     - fixed-length piece of a continuous stream, per-channel gate off
+     - fixed-length piece of a gapless stream, per-channel gate off
 
 - The sample vector is a ``c32vector`` (complex float), scaled from the int16 items, so stock GNU
   Radio PDU blocks work unchanged.
@@ -254,10 +254,10 @@ See also
 - `Channelizer <../../doc/modem/channelizer.md>`__: the pipeline, gating, sizing and the C API.
 - `GFSK and Bluetooth LE <../../doc/modem/gfsk.md>`__: Bluetooth LE from the captures.
 - `stream <../stream/README.rst>`__: VITA 49.2 over CDC-NCM.
-- `Applications <../../doc/apps/index.md>`__: DFU updates and USB access.
+- `Apps <../../doc/apps/index.md>`__: DFU updates and USB access.
 
 .. nav-start
 
-Previous: `osmosdr_hs <../osmosdr_hs/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
+Previous: `Shell on the UART <../../doc/apps/vrt_49_2/shell.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
 
 .. nav-end

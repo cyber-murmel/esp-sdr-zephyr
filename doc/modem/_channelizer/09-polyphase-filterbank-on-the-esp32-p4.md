@@ -27,9 +27,9 @@ The WHY2025 badge's ESP32-P4 channelizes the gapless stream of its ESP32-C6 radi
 
 ### Measured on the WHY2025 badge
 
-- At 360 MHz the bridge takes 77 to 83 cycles a pair with 40 channels on busy 2.4 GHz air
+- At 360 MHz the bridge takes 77 to 83 cycles a sample with 40 channels on busy 2.4 GHz air
   (filterbank 39, detector 15, channel blocks 10 to 15).
-- The C6's whole link, 3.9 M pairs/s kept at a fixed low threshold, went through with 12 to 27 %
+- The C6's whole link, 3.9 M samples/s kept at a fixed low threshold, went through with 12 to 27 %
   of the CPU to spare and nothing dropped.
-- The float bank had managed some 1 M pairs/s.
+- The float bank had managed some 1 M samples/s.
 

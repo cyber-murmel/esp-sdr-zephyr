@@ -29,7 +29,7 @@ The SDR had to move from the ROM's simple boot to MCUboot, and its capture was m
 
 ### ESP32-S31: RISC-V extensions
 
-On the ESP32-S31-Function-CoreBoard-1 the host has one core, 16 MB of octal PSRAM and the USB 2.0
+On the ESP32-S31-Function-CoreBoard-1 the chip has one core, 16 MB of octal PSRAM and the USB 2.0
 HS port J4 for the shell, the drive, DFU and osmosdr_hs's stream, and gigabit Ethernet for MCUmgr, SSH and MicroPython's
 REPL ([Network services](../../dev/network-services.md)). It boots into `osmosdr_hs`, and
 `hello`, `capture`, `rfprobe` and `micropython` are the other apps. Where it differs from the S3:
@@ -38,7 +38,7 @@ REPL ([Network services](../../dev/network-services.md)). It boots into `osmosdr
 
 - On RISC-V llext loads only those (`ld -r`).
 - A shared object's `.rela.dyn` names no section, so llext skips it, and its PLT reaches `.got.plt`
-  PC-relative across regions llext places apart.
+  PC-relative across regions llext places apart. <!-- term-ok -->
 - `ext/llext_riscv.ld` groups each kind in one section per llext region and makes one `.bss`
   (llext takes a single NOBITS section; libphy alone has six).
 - It also collects the IRAM_ATTR code as `.module_fast` and drops `.eh_frame` (its SET6/SUB6
@@ -46,16 +46,16 @@ REPL ([Network services](../../dev/network-services.md)). It boots into `osmosdr
 - An extension with archives links with `--gc-sections`: what it compiles is kept, and of the
   archives only what it reaches.
 - So are the hal's sources it compiles, built with a section per function: the PHY glue's antenna
-  helper calls `gpio_config()`, which the host lacks.
+  helper calls `gpio_config()`, which the loader lacks.
 - `exports.py` reads the objects' symbol tables.
 
 #### No alias
 
 - Code runs where llext writes it: one heap of 2368 KiB in PSRAM (`.ext_ram_noinit`, not zeroed at
   boot).
-- This SoC's `EXT_RAM_NOINIT_ATTR` is internal RAM, so `esp_sdr_place.h` names the section.
+- This Chip's `EXT_RAM_NOINIT_ATTR` is internal RAM, so `esp_sdr_place.h` names the section.
 - `sync_text()` writes the data cache back, invalidates both instruction caches (`Cache_*_Addr()`
-  with this SoC's cache map) and runs `fence.i`.
+  with this Chip's cache map) and runs `fence.i`.
 - PMA marks PSRAM executable and PMP's entries are unlocked, so the code runs from PSRAM and
   internal RAM alike.
 
@@ -68,24 +68,24 @@ The libc uses thread-local storage, and llext relocates no TLS access:
 
 - `sdr` holds the hal's PHY glue, the library and the blobs.
 - The PHY library's calls into two ROM functions go to wrappers in the library (`--wrap` in the
-  partial link), which only a module holding both can link; the host links the ROM's PHY symbols.
+  partial link), which only a module holding both can link; the loader links the ROM's PHY symbols.
 - 9.2 KB of it is internal RAM (IRAM_ATTR code, data, bss), the rest PSRAM.
 - It comes up in about 116 ms.
 
 #### osmosdr_hs
 
 - It is built from its own sources as `INTERNAL BANK2`, so its 104 KB of USB batches, which carry
-  40 MB/s, are internal RAM, and in TCM group 3 (the capture bank, 0x2F060000 up to the ROM boot stack
-  at 0x2F07AFB0) as the host's `bank2_heap` (`src/bank2.h`): the boot of an app that does not capture
-  lends the group out, and `esp_sdr_bank2_reserve()` keeps the capture, replay, ring and transmit paths off it
+  40 MB/s, are internal RAM, and in TCM group 3 (the bank, 0x2F060000 up to the ROM boot stack
+  at 0x2F07AFB0) as the loader's `bank2_heap` (`src/bank2.h`): the boot of an app that does not capture
+  lends the group out, and `esp_sdr_bank2_reserve()` keeps the capture, loop transmit, ring and transmit paths off it
   (-EBUSY). The radio module stays in the module heap.
-- `ext/usbd_prelude.h` gives it the host's USB device where it brings up its own, and
+- `ext/usbd_prelude.h` gives it the loader's USB device where it brings up its own, and
   `CONFIG_APP_USB_MSG_HOOK` passes it the device's messages (a suspend stops the stream).
 - Its crystal calibration lives in Zephyr settings on ZMS in a partition of its own,
   `calibration` (`cal_partition`, 16 KiB, four erase sectors, at 0x7e0000 in
   `boards/partitions_s31.dtsi`; chosen as `zephyr,settings-partition` in `socs/esp32s31_hpcore.overlay`).
   The FAT volume is not involved: the device never writes it, GET_CAL never reads it, and SET_CAL on
-  the USB thread writes the partition, which the PC cannot see ([The calibration partition](../multiapp-internals-swapping.md#the-calibration-partition)).
+  the USB thread writes the partition, which the host cannot see ([The calibration partition](../multiapp-internals-swapping.md#the-calibration-partition)).
   `ext.h` registers the settings handlers as the extension loads.
 - `west dfu --storage` writes the volume anew; the calibration stays.
 
@@ -151,7 +151,7 @@ by its class.
 #### The PLT in internal RAM
 
 - The PLT in internal RAM was a mistake, and hid a limit. It sat with the fast code, on the belief
-  that fast code called the host through it.
+  that fast code called the loader through it.
 - Its stubs only do lazy binding, which llext does not use. It cost `sdr` 3.2 KB.
 - For `wifi`, whose code is over 256 KB, it failed the link: a stub's `l32r` reaches only 256 KB
   back to `.got.plt`, and `ld` reports that as a bare assertion.
@@ -159,7 +159,7 @@ by its class.
 #### Extensions built at -O0
 
 Zephyr drops `-Os` from Xtensa extensions. A 1472-byte frame (32 at `-Os`) overflowed a 2048-byte
-stack. multiapp keeps the host's `-Os`.
+stack. multiapp keeps the loader's `-Os`.
 
 #### llext relocations
 
@@ -176,7 +176,7 @@ Zephyr's llext CMake rule never rebuilt `<target>_debug.elf` after an edit. Loca
 
 #### The freed symbol table
 
-llext frees an extension's symbol table after loading; the shell recognizes dynamic entries by host
+llext frees an extension's symbol table after loading; the shell recognizes dynamic entries by loader
 section address.
 
 ### USB, CPUs and threads
@@ -186,7 +186,7 @@ section address.
 - `main` could start USB on the radio's CPU. USB's and the watchdog's interrupts land on the CPU
   that allocates them, and a thread can come back from any wait on the other CPU.
 - A `capture` boot reported CPU 1.
-- With MicroPython's ring on, a firmware update then died part way through on a watchdog reset
+- With MicroPython's ring on, an image update then died part way through on a watchdog reset
   (reset reason 7) in 2 of 3 tries, with no crash record, because the ring masks interrupts on that
   CPU.
 - `main` now pins itself to CPU 0 first (`app_cpu_pin_self()`): 6 of 6 updates with the ring on and

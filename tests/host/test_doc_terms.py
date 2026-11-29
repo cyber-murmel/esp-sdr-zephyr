@@ -12,8 +12,7 @@ before the paragraph it covers (separated from it by a blank line): that paragra
 doc/glossary.md and its fragments doc/_glossary/ are not scanned: they name the banned words on purpose. Indented (4-space) Markdown
 code blocks are not skipped: a list item's continuation is indented the same way.
 
-Mode: without DOC_TERMS_STRICT=1 the counts per term are reported (a warning) and the test passes;
-with DOC_TERMS_STRICT=1 any hit fails. Not checked by regex (identifiers and table headers use them,
+Mode: any hit fails. With DOC_TERMS_STRICT=0 the counts per term are only reported (a warning). Not checked by regex (identifiers and table headers use them,
 so they need a human, or the sense matters): RX and TX, device, target, pair, bin (a DFT output,
 not a histogram class: that is a bucket), a bare "loop", a bare
 "pruned", "window" (only a window function; not an interval or address range) and "decimat" (only
@@ -156,11 +155,11 @@ def scan(files):
 def test_terms():
     hits = scan(doc_sources())
     counts = Counter(name for name, _, _ in hits)
-    if os.environ.get("DOC_TERMS_STRICT") == "1":
+    if os.environ.get("DOC_TERMS_STRICT") != "0":
         assert not hits, "\n".join(f"{where}: {word!r} -> {name}" for name, where, word in hits[:50]) \
             + f"\n{len(hits)} hits: " + ", ".join(f"{k} {v}" for k, v in counts.items())
     elif hits:
-        warnings.warn("terms (DOC_TERMS_STRICT=1 fails): "
+        warnings.warn("terms (fails unless DOC_TERMS_STRICT=0): "
                       + ", ".join(f"{k} {counts[k]}" for k, _, _ in COMPILED if counts[k]))
 
 

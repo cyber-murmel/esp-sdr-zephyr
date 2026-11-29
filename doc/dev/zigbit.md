@@ -1,7 +1,7 @@
 # ZigBit reference
 
 <!-- nav-start -->
-Previous: [Testing](testing.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
+Previous: [Testing: smoke tests, CI and other tools](testing-ci.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
 <!-- nav-end -->
 
 A plan, nothing built yet. The ATZB-X-233-XPRO (ZigBit ATxmega256A3U + AT86RF233) becomes a second
@@ -25,7 +25,7 @@ the RF233 can answer them, the C6 cannot.
 | Bit errors in the S3's transmission | Where a transmitted frame breaks; details below the table. |
 | ACK turnaround (192 us) | The ZigBit's 1 us timer stamps the end of its own frame and the start of the S3's ACK on one clock: the S3's real turnaround, independent of the link. TX_ARET gives the strict pass or fail. |
 | TX power, CCA and energy detection | The RF233's ED is in dBm (base -94 dBm). Through a known attenuator it maps the S3's gain index to dBm and gives a CCA threshold. |
-| Carrier frequency offset | `TEST` puts out a continuous carrier with the XTAL trim applied, for the S3 to measure its own LO error. |
+| Carrier frequency offset | `TEST` puts out a constant carrier with the XTAL trim applied, for the S3 to measure its own LO error. |
 
 Bit errors in the S3's transmission:
 
@@ -93,7 +93,7 @@ From the ZigBit Extension User Guide (Atmel 42186C):
 | Reset | J100 pin 7, button SW1. |
 | Power | 3.3 V on J100 pin 20 or J4 (reverse-protected). The J5 strap must be fitted (current measurement). |
 | Programming | J2, the JTAGICE header; or the preprogrammed AVR2054 serial bootloader over the UART (SREC files, reset on request). |
-| Shipped firmware | Bootloader and Performance Analyzer (driven by Atmel's Windows GUI, not scriptable). |
+| Shipped image | Bootloader and Performance Analyzer (driven by Atmel's Windows GUI, not scriptable). |
 | Persistent memory | Factory MAC (EUI-64) and an XTAL calibration value. |
 | LEDs, button | LED1 red PA6, LED2 green PA7, LED3 yellow PA5; SW2 on PF2. |
 | RF | Chip antenna and an RF test connector. |
@@ -158,13 +158,13 @@ board-specific is in the devicetree overlay.
   only needs millisecond-level latency, which a Zephyr L2 or OpenThread tolerates.
 - **The protocol is portable C shared by both sides,** in the style of `ieee154_phy.c`: one header
   `include/esp_sdr/ieee154_rcp.h` and one codec file compiled into the Zephyr driver, the AVR
-  firmware and a host test. It is not ZigBit-specific; another radio could implement the device
+  image and a host test. It is not ZigBit-specific; another radio could implement the device
   side.
 - **The Zephyr driver is board-independent.** It uses only the UART, SPI and GPIO APIs and a
   devicetree binding (for example `esp-sdr,ieee154-rcp`, a child of a `uart` or `spi` node, with
   `reset-gpios` and `irq-gpios`). Kconfig `CONFIG_ESP_SDR_IEEE802154_RCP` sits next to
   `CONFIG_ESP_SDR_IEEE802154`.
-- **The XMEGA firmware** (bare-metal avr-gcc; Zephyr has no AVR port) holds the RF233 register
+- **The XMEGA image** (bare-metal avr-gcc; Zephyr has no AVR port) holds the RF233 register
   driver, the device side of the protocol, a 1 us timer for timestamps, the factory EUI-64 and the
   XTAL trim.
 
@@ -172,12 +172,12 @@ board-specific is in the devicetree overlay.
 
 | Host to RCP | RCP to host |
 | --- | --- |
-| `RESET`, `GET_INFO` (part number, firmware version, EUI-64, XTAL trim) | `INFO` |
+| `RESET`, `GET_INFO` (part number, image version, EUI-64, XTAL trim) | `INFO` |
 | `SET_CHANNEL`, `SET_TXPOWER`, `SET_FILTER` (PAN ID, short, extended, coordinator), `SET_CONFIG` (promiscuous, auto-ACK, frame pending, deliver bad-FCS frames) | `ACK` (status per command) |
 | `START`, `STOP` (receive on or off) | `RX_FRAME` (PSDU with FCS, FCS valid flag, LQI, ED in dBm, timestamp of the frame start, channel) |
 | `TX` (frame, mode: direct, CCA or CSMA-CA, ACK wait, retries) | `TX_DONE` (success, no ACK, channel busy; ACK frame and its timestamp) |
 | `ED_SCAN` (duration), `CCA` | `ED_DONE`, `CCA_DONE` |
-| `TEST` (continuous carrier or PRBS on a channel, off) | `EVENT` (receive overflow, link errors, counters) |
+| `TEST` (constant carrier or PRBS on a channel, off) | `EVENT` (receive overflow, link errors, counters) |
 
 #### UART
 
@@ -207,7 +207,7 @@ board-specific is in the devicetree overlay.
 ### Alternatives considered
 
 - **Register bridge for Zephyr's `rf2xx` driver.** The XMEGA forwards SPI and GPIO, and the host
-  runs the upstream driver. That gives the smallest XMEGA firmware and an upstream driver. But it
+  runs the upstream driver. That gives the smallest XMEGA image and an upstream driver. But it
   needs a patch to `rf2xx_iface.c` in `modules/zephyr` or a copy of the driver, every register
   access becomes a round trip over the link, and timestamps would be taken on the far side of it.
 - **Spinel RCP for `hdlc_rcp_if`.** OpenThread has no AVR port, and Spinel serves only an
@@ -235,9 +235,9 @@ badge, not an S3 app.
 - Which programmer is available (Atmel-ICE, JTAGICE3, PICkit 4). Without one, the serial
   bootloader needs a small uploader and there is no debugger.
 - A cable for the RF test connector, and an attenuator.
-- Where the XMEGA firmware lives (for example `firmware/zigbit-rcp/`), the binding's vendor prefix,
+- Where the XMEGA image lives (for example `firmware/zigbit-rcp/`), the binding's vendor prefix,
   and the `shell.nix` change: decided when code is written.
 
 <!-- nav-start -->
-Previous: [Testing](testing.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
+Previous: [Testing: smoke tests, CI and other tools](testing-ci.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
 <!-- nav-end -->

@@ -7,7 +7,7 @@ Previous: [ESP32-S3 ring](rings-s3.md) · Up: [Gapless receive](rings.md) · Nex
 This page is one of the rings of [Gapless receive](rings.md); the others are [ESP32-S3 ring](rings-s3.md), [ESP32-S31 dump-engine ring](rings-s31-dump.md), [ESP32-C5 diagnostic-bus ring](rings-c5-diag.md) and [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md).
 
 `ESDR_MODE_GAPLESS` (`include/esp_sdr/esp_sdr_gapless.h`, `CONFIG_ESP_SDR_GAPLESS`, after
-upstream's ring and h0m3us3r's eSpDR) receives the whole 80 MHz without a gap. How to build and
+upstream's ring and h0m3us3r's eSpDR) receives the whole 80 MHz gapless. How to build and
 start it is in [osmosdr_serial](../../apps/osmosdr_serial/README.rst).
 
 The C6's CPU is a 160 MHz rv32imac (no SIMD, no FPU). At 80 MS/s it has 2 cycles a sample and

@@ -9,7 +9,7 @@ and the first derives from myriadrf/LoRa-SDR (check that licence before importin
 **Verdict.** Two things, both on the TX side. Its receive side (ADC undersampling and Goertzel per
 station) has nothing the repo lacks.
 
-1. **A hard-limited phase bitstream beats the bandpass sigma-delta modulator** for constant
+1. **A hard-limited phase bitstream beats the band-pass sigma-delta modulator** for constant
    envelope signals on a 1-bit DMA aliasing path. lolra's bit is `sin(phase of the target RF
    signal at the bit time) > 0`; sampling folds the image to where it belongs. In a simulation it
    puts about 11 dB more power in the channel than the SDM and keeps 36 to 44 dB SNR with pad
@@ -20,7 +20,7 @@ station) has nothing the repo lacks.
    ([DMA chains](../dma-chains.md)) and onto the S3 generator path for native 2.4 GHz LoRa TX.
 
 **Simulation** (LoRa SF7, BW 125 kHz, 80 Mb/s 1-bit, target 868.1 MHz, every rising edge late by
-the skew; the SDM is 4th-order bandpass): SNR of the hard limit is 44 dB with no skew, 36 dB at
+the skew; the SDM is 4th-order band-pass): SNR of the hard limit is 44 dB with no skew, 36 dB at
 0.31 ns and 40 dB at 0.94 ns on a single pin, and 44 dB with a pin pair. The SDM is 51 dB with no
 skew but 12 dB at 0.31 ns and 17 dB at 0.94 ns on a single pin, 51 dB with a pin pair. At 433.8 MHz
 and 0.94 ns the SDM falls to 8 dB against 32 dB.
@@ -45,7 +45,7 @@ carry the fraction across symbols by shortening one piece. Table sizes at 4 B a 
 812 kHz 25 KB, SF9 at 1625 kHz 50 KB, SF12 at 1625 kHz about 400 KB (PSRAM). On the C5 and C6 the
 offsets could become GDMA descriptors into the table.
 
-**Not worth taking:** APLL harmonic TX (S2 and classic ESP32 only), ADC fs/4 quadrature RX, and
+**Not worth taking:** APLL harmonic TX (S2 and ESP32 only), ADC fs/4 quadrature RX, and
 lolra's decoder (there is none). Its MIT LoRa encoder fails at SF 6 and below, SF 11 and above and
 with LDRO, so use gr-lora_sdr as the reference for SF 5 to 12.
 
@@ -105,7 +105,7 @@ https://www.cnx-software.com/2025/03/15/10-cents-wch-ch570-ch572-risc-v-mcu-feat
 The review used a disassembly of the vendor RF library. Nothing was tested on silicon.
 
 **Verdict.** Not an SDR platform: a GFSK packet radio at 1 and 2 Mbit/s, with no known I/Q, raw ADC
-or continuous RSSI path, 12 KB SRAM and full-speed USB. It falls short of the ESP32 parts on every
+or constant RSSI path, 12 KB SRAM and full-speed USB. It falls short of the ESP32 parts on every
 SDR axis. It is still interesting as a 10-cent companion node: a GFSK beacon or packet sniffer, a CW
 test source at any frequency in the band (244 Hz steps), and a target for open register-level
 drivers.

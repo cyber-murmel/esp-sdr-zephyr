@@ -2,10 +2,10 @@
 
 | Name | Description | Address | Access |
 |---|---|---|---|
-| **Dump and DAC engine** | | | |
+| **Dump engine** | | | |
 | [DUMP_CTRL_REG](#register-dump_ctrl_reg-0x600a9004) | Receive side: run, trigger and count of a capture | 0x600a9004 | varies |
 | [DUMP_MODE_REG](#register-dump_mode_reg-0x600a9008) | Dump source; the live write index in upstream's ring | 0x600a9008 | varies |
-| [DUMP_DAC_TRIG_REG](#register-dump_dac_trig_reg-0x600a900c) | Transmit side: run, loop, rate and count of a playback | 0x600a900c | varies |
+| [DUMP_DAC_TRIG_REG](#register-dump_dac_trig_reg-0x600a900c) | Transmit side: run, loop, rate and count of a loop transmit | 0x600a900c | varies |
 | [DUMP_CONFIG_REG](#register-dump_config_reg-0x600a9014) | Lane selectors: the sources packed into a dump word | 0x600a9014 | R/W |
 | [DUMP_DIAG_SEL0_REG, DUMP_DIAG_SEL1_REG](#register-dump_diag_sel0_reg-dump_diag_sel1_reg-0x600a9018-0x600a901c) | Modem diagnostic bus selectors | 0x600a9018, 0x600a901c | R/W |
 | **SRAM bank ownership** | | | |

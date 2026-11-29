@@ -6,15 +6,15 @@
 - **Pulses.** Raised cosine (roll-off 0.35) at 4 samples per symbol (20 Mbaud, `CONFIG_APP_SPS`).
 - **Frame.** A preamble (twice the same 64 QPSK symbols), a 32 symbol QPSK header with a CRC-16,
   and a payload of error correction units ending in a CRC-32.
-- **Transmit.** Frames are built cyclic and played in a DAC loop, so any capture window holds one
+- **Transmit.** Frames are built cyclic and loop-transmitted by the DAC, so any capture window holds one
   whole copy.
 - **Receiver.** It finds the preamble (Schmidl-Cox), times it against the known symbols,
   estimates the carrier offset and derives the sample clock offset from it, trains an 11 tap
   equalizer by least squares and tracks phase and taps decision directed.
 
-### Looped frames
+### Loop-transmitted frames
 
-Copies of a looped frame are not phase coherent: phase noise over one loop period makes them
+Copies of a loop-transmitted frame are not phase coherent: phase noise over one loop transmit period makes them
 differ in phase ([Impairments](../../radio/impairments.md#phase-noise)). The two receivers handle
 it differently:
 
@@ -30,7 +30,7 @@ it differently:
   ([Error correction](../fec.md)).
 - **Short last unit.** Full frames fill the whole capture window with a short last unit (a
   shortened RS codeword, fewer Hamming blocks).
-- **Pairs.** Two half length frames looped together. The receiver decodes them on both CPUs and
+- **Pairs.** Two half length frames loop-transmitted together. The receiver decodes them on both CPUs and
   answers with one ACK.
 
 ### Measured

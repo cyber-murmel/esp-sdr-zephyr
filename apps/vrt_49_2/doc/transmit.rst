@@ -67,7 +67,7 @@ so and does nothing (it used to print ``start failed: -134``).
     txs path, both groups prepared, refilled one whole group behind the play position, flipped on
     the model clock. ``fmt`` is the payload (8+8 bit or ready words), ``verify 1`` reads the written
     window back against the tone. Without ``rf`` the transmit chain stays off. With ``rf`` the
-    library's replay start turns the chain on, then CPU 1 restarts the index; allowed only when the
+    library's loop transmit start turns the chain on, then CPU 1 restarts the index; allowed only when the
     carrier (the library's tuned frequency and LO offset) plus and minus the tone lies inside 2400 to
     2483.5 MHz with a 1 MHz guard at each edge. Returns at once; the summary prints when the run
     ends. The amp is the level: the S31's chain-on ignores the library's power step.
@@ -111,7 +111,7 @@ First test without RF, on the board and then from the host (``tools/vrt_tx``)::
     tx boot ; tx init ; tx net
     vrt_tx --to <board address> --rate 20 --fmt iq8 --source board --verify --seconds 180
 
-From GNU Radio or any SoapySDR application: the esdr module's ``vrt=<address>`` (``apps/osmosdr/soapy``) transmits to
+From GNU Radio or any SoapySDR app: the esdr module's ``vrt=<address>`` (``apps/osmosdr/soapy``) transmits to
 this image with the same core as ``vrt_tx`` (device ``driver=esdr,vrt=<board address>``, RF off unless ``tx_rf=1``; the carrier is
 still ``tx init <MHz>`` here, and ``tx arm <minutes>`` is typed when the module says it waits for it). See
 ``apps/osmosdr/README.rst``, "Transmit over Ethernet", and ``doc/dev/txs.md``, "Soapy".

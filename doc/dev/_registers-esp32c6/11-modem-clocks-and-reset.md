@@ -18,14 +18,14 @@ Modem clock enables, forced on for the dump engine
 
 The dump engine needs this register, MODEM_SYSCON_CLK_CONF1_REG and
 MODEM_SYSCON_CLK_CONF_POWER_ST_REG forced on before each capture and each
-playback, as the vendor's `rftest_init()`/`phy_set_clk_conf()` does. The
+loop transmit, as the vendor's `rftest_init()`/`phy_set_clk_conf()` does. The
 library writes 0xffffffff here, then 0x7ffff to MODEM_SYSCON_CLK_CONF1_REG,
-then 0xffffffff to MODEM_SYSCON_CLK_CONF_POWER_ST_REG. What playback needs
+then 0xffffffff to MODEM_SYSCON_CLK_CONF_POWER_ST_REG. What loop transmit needs
 besides: see DUMP_DAC_TRIG_REG.
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (playback); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:21-27, 82-87`
+- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:21-27, 82-87`
 
 #### Register MODEM_SYSCON_CLK_CONF_POWER_ST_REG (0x600a980c)
 
@@ -35,12 +35,12 @@ Forced to 0xffffffff for the dump engine
 |---|---|---|
 | Field | (documented) | (unknown) |
 
-Written 0xffffffff before each capture and each playback, the last of the three
+Written 0xffffffff before each capture and each loop transmit, the last of the three
 clock writes (see MODEM_SYSCON_CLK_CONF_REG).
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (playback); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:151`
+- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:151`
 
 #### Register MODEM_SYSCON_MODEM_RST_CONF_REG (0x600a9810)
 
@@ -50,7 +50,7 @@ Modem resets, pulsed at boot against stale modem state
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Field | (documented) | (unknown) | (documented) | (unknown) | (documented) | (unknown) | (documented) | (unknown) | (documented) | (unknown) | (documented) | (unknown) |
 
-Undocumented: the modem subsystem keeps the previous firmware's state across a
+Undocumented: the modem subsystem keeps the previous image's state across a
 chip reset (USB-Serial-JTAG, esptool). The library writes 0xffffffff, then 0,
 here and 0xf, then 0, to MODEM_LPCON_RST_CONF_REG at `PRE_KERNEL_1`, before the
 Wi-Fi driver starts, through `modem_syscon_ll_reset_all()` and
@@ -69,12 +69,12 @@ Bits 18:0 forced on for the dump engine
 |---|---|---|
 | Field | (unknown) | (documented) |
 
-Bits 18:0 written 1 (0x7ffff) before each capture and each playback, the second
+Bits 18:0 written 1 (0x7ffff) before each capture and each loop transmit, the second
 of the three clock writes (see MODEM_SYSCON_CLK_CONF_REG).
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (playback); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:281`
+- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:281`
 
 #### Register MODEM_SYSCON_WIFI_BB_CFG_REG (0x600a981c)
 
@@ -84,7 +84,7 @@ Wi-Fi baseband configuration; the 802.11p clock mode in bits 4:2
 |---|---|
 | Field | MODEM_SYSCON_WIFI_BB_CFG |
 
-**MODEM_SYSCON_WIFI_BB_CFG** Bits 4:2: `phy_11p_set(1, m)` writes 4 for m = 0, else 5, presumably for 10 and 5 MHz channels, and clears AGC_R30_REG bit 5. Whether the dump follows the slower clock is unknown (a lead under "Dump and DAC engine"). (R/W)
+**MODEM_SYSCON_WIFI_BB_CFG** Bits 4:2: `phy_11p_set(1, m)` writes 4 for m = 0, else 5, presumably for 10 and 5 MHz channels, and clears AGC_R30_REG bit 5. Whether the dump follows the slower clock is unknown (a lead under "Dump engine"). (R/W)
 
 Evidence:
 
@@ -137,7 +137,7 @@ Routes modem diagnostic lines into the GPIO matrix
 |---|---|
 | Field | IO_MUX_MODEM_DIAG_EN |
 
-**IO_MUX_MODEM_DIAG_EN** Bit i routes modem_diag[i] into the GPIO matrix. After writing their selectors (DUMP_DIAG_SEL0_REG, DUMP_DIAG_SEL1_REG), `gpio_diag_init_ble()` enables 0xffff0000 here and `coex_hw_debug_matrix_config()` 0x0000000f. A lead for a continuous receive below 80 MS/s (see "Dump and DAC engine"). (R/W)
+**IO_MUX_MODEM_DIAG_EN** Bit i routes modem_diag[i] into the GPIO matrix. After writing their selectors (DUMP_DIAG_SEL0_REG, DUMP_DIAG_SEL1_REG), `gpio_diag_init_ble()` enables 0xffff0000 here and `coex_hw_debug_matrix_config()` 0x0000000f. A lead for a gapless receive below 80 MS/s (see "Dump engine"). (R/W)
 
 Evidence:
 
@@ -157,7 +157,7 @@ Dump gate in bit 0
 |---|---|---|
 | Field | (unknown) | BTBB_DUMP_GATE |
 
-**BTBB_DUMP_GATE** Cleared before every capture, as the stock sequence. The C6 `adctrig()` clears it in every mode but 8, the BLE baseband dump, which sets it (see "Receive rate" under "Dump and DAC engine"); upstream's ESP32-H2 notes call it the trigger source. (R/W)
+**BTBB_DUMP_GATE** Cleared before every capture, as the stock sequence. The C6 `adctrig()` clears it in every mode but 8, the BLE baseband dump, which sets it (see "Receive rate" under "Dump engine"); upstream's ESP32-H2 notes call it the trigger source. (R/W)
 
 Evidence:
 
@@ -189,7 +189,7 @@ Wi-Fi MAC event selector, used by the dump's `adctrig()` mode 7
 
 **WIFIMAC_B8** Set by `adctrig()` mode 7. (R/W)
 
-**WIFIMAC_EVENT** The event, written by `adctrig()` mode 7 (DUMP_SRC 5; see "Receive rate" under "Dump and DAC engine"). (R/W)
+**WIFIMAC_EVENT** The event, written by `adctrig()` mode 7 (DUMP_SRC 5; see "Receive rate" under "Dump engine"). (R/W)
 
 Evidence:
 
@@ -233,7 +233,7 @@ Unknown; bit 5 cleared in the 802.11p clock mode
 |---|---|---|---|
 | Field | (unknown) | AGC_B5 | (unknown) |
 
-**AGC_B5** `phy_11p_set(1, m)` writes MODEM_SYSCON_WIFI_BB_CFG_REG bits 4:2 and clears this bit (the 802.11p clock mode, a lead under "Dump and DAC engine"). (R/W)
+**AGC_B5** `phy_11p_set(1, m)` writes MODEM_SYSCON_WIFI_BB_CFG_REG bits 4:2 and clears this bit (the 802.11p clock mode, a lead under "Dump engine"). (R/W)
 
 Evidence:
 

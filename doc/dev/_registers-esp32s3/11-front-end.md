@@ -175,7 +175,7 @@ USB PHY select; documented, descriptions empty
 **RTC_CNTL_SW_USB_PHY_SEL** 1: internal PHY to USB OTG. 0: to USB-Serial-JTAG. (R/W)
 
 The OTG driver sets both fields and they survive a software reset; the
-consequence is in [Applications](../../apps/index.md#test-boot-and-revert).
+consequence is in [Apps](../../apps/index.md#test-boot-and-revert).
 
 Evidence:
 

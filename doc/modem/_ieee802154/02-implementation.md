@@ -12,7 +12,7 @@
 
 [wpan](../../../apps/wpan/README.rst) runs the same `wpan` shell on the S3 software radio and on the
 C6 native radio. `apps/wpan/tools/interop.py` runs frames both ways between them; the regression
-test is in [Testing](../../dev/testing.md#ieee802154_link).
+test is in [Testing](../../dev/testing-regression.md#ieee802154_link).
 
 ### PHY API
 
@@ -39,12 +39,12 @@ The LO sits 4 MHz below the channel; why is in [Tuning](../../radio/tuning.md#lo
 #### Gapless receive
 
 - **Needs** `CONFIG_ESP_SDR_RING` and SMP.
-- **Ring.** The 16 MS/s ring on CPU 1 takes every fourth pair at the phase where the mix by -fs/4
+- **Ring.** The 16 MS/s ring on CPU 1 takes every fourth sample at the phase where the mix by -fs/4
   is 1, into a sample ring in internal RAM, and the PHY thread drains it on CPU 0.
 - **Why not the boxcar.**
   - Summing four, the boxcar, reaches about 8 dB further on the air.
-  - The ring keeps up with its sums only in units of 2048 pairs.
-  - In those units the PHY decides a frame too late for its ACK, so the driver subsamples.
+  - The ring keeps up with its sums only in units of 2048 samples.
+  - In those units the PHY decides a frame too late for its ACK, so the driver downsamples.
   - The ring's side of the trade-off is in
     [Decimation by four](../../samples/rings-s3.md#decimation-by-four), this side's numbers in
     [Driver chain and on the air](#driver-chain-and-on-the-air).
@@ -54,7 +54,7 @@ The LO sits 4 MHz below the channel; why is in [Tuning](../../radio/tuning.md#lo
   99.8 % of the samples), against a budget of 60, some 70 % of CPU 0.
 - **IRAM.** In the S3 wpan image the PHY's per-sample code runs from IRAM (`apps/wpan/place.h`,
   which the build without the Wi-Fi driver had room for).
-- **Units.** The ring runs in units of 1024 pairs (64 us): the PHY decides a frame about 120 us
+- **Units.** The ring runs in units of 1024 samples (64 us): the PHY decides a frame about 120 us
   after its end. With ACKs on it rotates through two banks and keeps the third for the ACK
   waveform.
 
@@ -88,7 +88,7 @@ The LO sits 4 MHz below the channel; why is in [Tuning](../../radio/tuning.md#lo
   convention.
 - `ieee154_esp_sdr_measure()` and `_dump()` capture 1 ms at the current channel: carrier offset,
   power, chip phase step histogram, or the samples themselves for the host.
-- A breadcrumb trail and the PCs of a stalled CPU 0 are kept in RTC memory across resets
+- A breadcrumb trail and the PCs of a stalled CPU 0 are kept in RTC memory across resets <!-- term-ok -->
   (`wpan crash`).
 
 #### Memory

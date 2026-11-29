@@ -13,8 +13,8 @@ answer on the board's port 4992 (one subscriber each), and the module tells them
 
 | Image | Device | How it is told |
 | --- | --- | --- |
-| the receive-only image (older firmware) | 1 RX channel, 0 TX | answers the state query, not a TXGO |
-| the transmit-only image (older firmware, below) | 0 RX channels, 1 TX | answers a TXGO (and a TXPG), not the state query |
+| the receive-only image (older build) | 1 RX channel, 0 TX | answers the state query, not a TXGO |
+| the transmit-only image (older build, below) | 0 RX channels, 1 TX | answers a TXGO (and a TXPG), not the state query |
 | [vrt_49_2](../../../apps/vrt_49_2/README.rst) (the half duplex image, below) | 1 RX channel and 1 TX channel, `getFullDuplex()` false | answers both |
 
 The rest of this section is the receive side, the same for the receive-only image and `vrt_49_2`:
@@ -28,7 +28,7 @@ Address forms: `192.0.2.10`, `host.name`, `192.0.2.10:4992`, a link-local IPv6
 address with its interface `fe80::1234%enp3s0` (a bare IPv6 address has no port; with one,
 `[fe80::1234%enp3s0]:4992`). `vrt_port=<port>` is the same as the port in the address; the
 default is 4992. The board is named, not found: `--find` only echoes the arguments, nothing
-is sent until the device opens. Opening asks the board for its state (a VITA command packet with
+is sent until the device opens. Opening asks the board for its state (a VITA 49.2 command packet with
 no settings: it does not subscribe). Each address of the name is tried in turn, IPv6 (link-local, then
 the others) before IPv4, with 1.5 s for each to answer; if none does, opening fails with an error
 saying how many were tried.
@@ -61,7 +61,7 @@ How it works (`VrtLink` in `SoapyEsdr.cpp`, the packet words in `vrt_wire.h`):
   link back after 5 s) makes the module send its settings again. A command is not a subscription.
   While streaming one worker thread sends the changes: the latest want wins, at most 20 commands a
   second (a drag does not queue), unless the want is exactly what the board last took (no command,
-  no restart, no blackout: gqrx repeats values often). A call of the application waits at most 0.5 s
+  no restart, no blackout: gqrx repeats values often). A call of the app waits at most 0.5 s
   for the board's answer; a refusal returns an error and the want is back at what the board
   has (also one that arrives later: `getFrequency()`, `getSampleRate()` and `getGain()` read
   the link's want); while the link is gone or the stream taken by another host the call only keeps
@@ -79,13 +79,13 @@ How it works (`VrtLink` in `SoapyEsdr.cpp`, the packet words in `vrt_wire.h`):
   its absence as headroom there. Whether the board has that mode is asked
   at open, before the subscription and without changing anything: a dry run (the action mode that applies nothing)
   with a validation acknowledge, the rate 80e6 and the 4 bit payload format. A board with the mode answers with no
-  errors; one without it names the rate or the format as out of range, and the firmware before the probe does not
+  errors; one without it names the rate or the format as out of range, and the image before the probe does not
   answer a host that is not the subscriber (the open waits for it 250 ms, or twice the round trip of the state query
   before it on a slow link, at most 500 ms; the probe goes again halfway, in case a datagram was lost). 80 MS/s is
   among the rates (`listSampleRates()`, `getSampleRateRange()` and the rounding) only if the answer was clean, so
   on any other board the nearest rate of 60 MS/s is 40 MS/s and `getSampleRate()` never says 80 MS/s. A board that
   answers the probe and then refuses the rate (the refusal as out of range) is learned at the activation or while
-  streaming: the module warns, drops 80 MS/s and runs 40 MS/s (a rate the application set meanwhile wins), and offers
+  streaming: the module warns, drops 80 MS/s and runs 40 MS/s (a rate the app set meanwhile wins), and offers
   it again when it meets the board after a reboot or a link outage, back at what the probe said. A run that does
   not start (the board's ring gives up after refused starts, and says so in a context of that run with the Valid Data
   indicator of its state and event word enabled and clear, once a second, and sends no data) is a failure of the
@@ -98,11 +98,11 @@ How it works (`VrtLink` in `SoapyEsdr.cpp`, the packet words in `vrt_wire.h`):
   trailer, time) and repacks the int8 I,Q pairs as the receive blocks the other links deliver, so
   the code after the link is shared and CS8, CS16 and CF32 work as there. The block index is the
   sample index from the packet time (seconds and picoseconds against the rate): a lost packet is a
-  jump in it, which the module fills with zeros up to 1 M samples (the time axis stays continuous,
+  jump in it, which the module fills with zeros up to 1 M samples (the time axis stays unbroken,
   as on USB) and reports as `SOAPY_SDR_END_BURST` beyond. The packet count (modulo 16) is a check
   for losses the time does not show; a packet behind the time (reordered, up to 100 ms) is dropped.
   A restart on the board (time going back, a rate change in a context packet) is reported as a
-  loss too. Context packets keep the rate (and the centre frequency, sensor `vrt_rf_hz`).
+  loss too. Context packets keep the rate (and the center frequency, sensor `vrt_rf_hz`).
 - Nothing (no data or context packet) for 5 s means the link is gone: a warning in the log, `readStream()` keeps returning
   `SOAPY_SDR_TIMEOUT`, the renewals go on and when the board answers again the settings are sent
   again (it may have rebooted and started with its defaults).
@@ -120,11 +120,11 @@ the transmit-only one did), **one at a time**, on one port with one subscriber: 
 hardware `ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)`. Opening it takes the state query (it answers it in every mode, from any
 host, two a second from a source) and a TXGO before subscribing, with the rate 0 (answered "not the subscriber", code 6: a stranger is
 told that before anything else is looked at, so it starts nothing, and even the subscriber's would be refused): both answered means
-this image, also when another application has the board. A TXGO answered but the query not is asked again (up to 3 times, 0.1 s
+this image, also when another app has the board. A TXGO answered but the query not is asked again (up to 3 times, 0.1 s
 apart) before the module decides it is the transmit-only image: silence proves nothing, a lost or rate limited answer is silent too. The receive stream is what the sections above describe, the transmit stream is
 the one of the [transmit-only section](ethernet-transmit.md) (the same arguments, formats and arming), and the two share the board in this way:
 
-- **One application, one device (a GNU Radio flowgraph with a source and a sink): the transmit stream pauses the receive
+- **One app, one device (a GNU Radio flowgraph with a source and a sink): the transmit stream pauses the receive
   stream, and it resumes by itself.** Activating TX while RX is active makes the board stop receiving (it does that on the TXGO);
   the RX stream stays activated, `readStream()` returns `SOAPY_SDR_TIMEOUT` while the run goes on (no error: the
   flowgraph keeps running), and the log says so once. When the transmit stream is deactivated the board is heard receiving
@@ -143,7 +143,7 @@ the one of the [transmit-only section](ethernet-transmit.md) (the same arguments
   Whichever is second waits for the other's start to finish (the transmit stream's activation takes about half a second anyway: the board's
   switch of the mode).
 - **The other order**: activating RX while TX is active succeeds and the stream is armed: it delivers nothing until the transmit stream
-  is deactivated, then starts as above. If the transmit activation then fails (another application has the board, `-EBUSY`), the armed
+  is deactivated, then starts as above. If the transmit activation then fails (another app has the board, `-EBUSY`), the armed
   receive stream cannot start either: its next `readStream()` returns `SOAPY_SDR_STREAM_ERROR` and the log says why, it does not time out forever.
 - Each `END_BURST` of the transmit stream ends its run and the board returns to receiving, **while the transmit stream stays activated**:
   the receive stream delivers again in the gap (the first samples with `SOAPY_SDR_END_BURST`) and is paused again by the next burst
@@ -151,10 +151,10 @@ the one of the [transmit-only section](ethernet-transmit.md) (the same arguments
   devices, except that nothing is received during a burst (`tests/soapy_hdx -G`).
 - **Letting go.** The subscription is the board's one subscriber: when both streams are gone it is let go of (VRTX), also when the last
   stream to go was the transmit stream whose own VRTX had been held back for the receive stream's sake (the module remembers it is owed),
-  so another application subscribes at once and is not told VRTB (`tests/soapy_hdx -O`).
-- **Another application (another process, another device instance) never pauses anything.** While one has the board, receiving or
+  so another app subscribes at once and is not told VRTB (`tests/soapy_hdx -O`).
+- **Another app (another process, another device instance) never pauses anything.** While one has the board, receiving or
   transmitting, the other's `activateStream()` (RX: `VRTB`; TX: `VRTB` or `TXAK` code 6) returns `-EBUSY` (-16, not a SoapySDR
-  code: `SoapySDR_errToStr()` says unknown) and the log says "busy: another application has the board"; the first application is not
+  code: `SoapySDR_errToStr()` says unknown) and the log says "busy: another app has the board"; the first app is not
   disturbed. The board's switch of the mode can be slow (a second or two from the TXGO to its acknowledge): the TXGO is repeated meanwhile, the activation just takes that long. `vrt_takeover=1` is the explicit takeover, as for the receive-only image.
 - A one core build (`onecore.conf`) or the injector build cannot transmit: the TXGO is answered TXAK code 8 and
   `activateStream()` of the TX stream fails with "this image does not transmit".

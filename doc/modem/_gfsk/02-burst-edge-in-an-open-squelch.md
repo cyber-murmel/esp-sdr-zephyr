@@ -119,7 +119,7 @@ filter described here; since 2026-11-12 the vector kernels compute the plain sum
 ([The move](#the-move)).
 
 - **Reader.** The reader's copy runs on the unit: two 128-bit loads and stores a step, interrupts
-  locked for its 0.2 us, as for the spectrum analyser's FFT. 1 cycle a sample, from 5 on the bench
+  locked for its 0.2 us, as for the spectrum analyzer's FFT. 1 cycle a sample, from 5 on the bench
   and 6 in the modes.
 - **Cycle counter.** The session's statistics read the CPU's own cycle counter (the mode thread is
   pinned to CPU 0) instead of `k_cycle_get_64()`, which reads the system timer under a spinlock,
@@ -137,7 +137,7 @@ filter described here; since 2026-11-12 the vector kernels compute the plain sum
 - **What stays scalar.** The sample loop keeps the running sum and the group power; the closed
   path reads z instead of the FIR of every fourth sample. The running sum stays scalar: the unit's
   adds saturate, the sum wraps.
-- **History.** The input history grew to 80 samples (the plane's block holding the replay's first
+- **History.** The input history grew to 80 samples (the plane's block holding the loop transmit's first
   sample, and the block before it the unit reads).
 - **Check.** `ubt rx bench` checks the planes against C on 8 random and extreme blocks (0 samples
   differ) and still finds every symbol of the reference.

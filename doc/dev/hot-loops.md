@@ -5,7 +5,7 @@ Previous: [DMA chains: what was built and the experiments](dma-chains-experiment
 <!-- nav-end -->
 
 This page ranks the places where a classic size-coder or demoscene trick could still speed up a
-hot loop of the library or the apps: replay instead of compute, precomputed pointer lists, guard
+hot loop of the library or the apps: reuse instead of compute, precomputed pointer lists, guard
 bands sized to the measured timing, a deeper unroll. It gives each item's location in the tree,
 what it costs today, the trick, the expected gain, the risk and the plan.
 
@@ -18,12 +18,12 @@ time of writing.
 - **The repo already uses most of the classic toolbox.** It has SWAR (box16 on the C5), a
   magic-multiply bit spread (`iq8_low()`, `esp_sdr_gapless.c:561`), saturation tables (`sat_lut`),
   mirrored FIR history so a window never wraps (`txp`, `esp_sdr_paced.c`), sentinel words with
-  binary search (`esp_sdr_mark.h`), 128-bit sentinel fills (`fill_sentinels()`,
+  binary search (`esp_sdr_mark.h`), 128-bit sentinel fills (`fill_sentinels()`, <!-- term-ok -->
   `esp_sdr_ring.c:160`), precomputed GFSK phase-step rows per 3-bit history (`gfsk_mod.c`),
   half-sine slot templates for 802.15.4 (`ieee154_dsp.h`) and zero-overhead loops. The gains left
   are in a few places.
 - **Three tricks are worth doing:**
-  1. **Replay instead of compute.** For GFSK at h = 0.5 (BLE) a symbol's 40 output words are one
+  1. **Reuse instead of compute.** For GFSK at h = 0.5 (BLE) a symbol's 40 output words are one
      of 32 rows, so TX becomes a table copy: about 6.7 down to 1 to 1.5 cycles a sample
      **(estimate)**.
   2. **Cheaper slot assembly for the 802.15.4 ACK on the S3 ring CPU.** A shift register for the
@@ -97,7 +97,7 @@ frames and chunkings.
   no loads), no divide or bounds check per slot. The slot is five PIE 128-bit loads and stores
   when the caller has the vector unit on and interrupts masked (the ring, the DAC filler; checked
   from CPENABLE and PS), else scalar groups of 4 (threads, the ACK precompute, native_sim, any
-  other SoC). The templates are 16-byte aligned for it.
+  other chip). The templates are 16-byte aligned for it.
 - Read the cycles with `wpan bench ack` (`from slot 416 as the ring builds it`) and the longest
   400-word slice with `wpan status` (`longest waveform slice`). Procedure and numbers:
   [802.15.4](../modem/ieee802154.md#ack-waveform).
@@ -108,7 +108,7 @@ The GDMA gather of this tail was measured on the DevKitC (`wpan bench dma ack`,
 bursts) against the 192 us turnaround, and writing its descriptors costs 8.7k CPU cycles against
 11.9k. It lost on latency; the CPU build stays.
 
-## 2. GFSK as replayed symbols
+## 2. GFSK as reused symbols
 
 **Today.** `gen_steady()` computes each sample as accumulator plus step row, a LUT lookup and a
 store: 5.5 instructions a sample in the unrolled loop plus 46 a symbol (`gfsk_mod.h:45`). That is
@@ -127,14 +127,14 @@ is 4 MHz at 40 samples a symbol, so its periods cancel.
   differently from an exact quarter-turn grid. Compare EVM with `gfsk_ref.c`, not bit equality.
 - **RAM** is the cost on the S3. Keep one table per deviation in use, built at mode start.
 
-**Test.** `tests/unit/ubertooth_tx` (EVM, deviation, chunking) must hold for the replay path.
+**Test.** `tests/unit/ubertooth_tx` (EVM, deviation, chunking) must hold for the reuse path.
 
 **Status.** Implemented (S3): `gfsk_rows_init()`, `gen_replay()` in `apps/ubertooth/src/gfsk_mod.c`,
 `CONFIG_APP_UBERTOOTH_GFSK_REPLAY` (default on), `ubt tx bench` on the board. The words equal the
 computed path's for the first 8192 symbols and differ by at most 4 LSB after (not 1 LSB: the IF
 drift is 16 of 2^32 a symbol); the unit test compares them word for word. Rows live in the ring
-scratch (no static RAM), 596 bytes of IRAM. Cycles a sample on the XIAO: 7.9 computed, 3.1 replayed with word stores, **1.5** with
-128-bit copies (target 1 to 1.5, [GFSK](../modem/gfsk.md#ubertooth-modulator-replayed-symbols)); a PC's
+scratch (no static RAM), 596 bytes of IRAM. Cycles a sample on the XIAO: 7.9 computed, 3.1 reused with word stores, **1.5** with
+128-bit copies (target 1 to 1.5, [GFSK](../modem/gfsk.md#ubertooth-modulator-reused-symbols)); a host's
 Bluetooth adapter sees the advertising from both paths.
 
 ## 3 and 5. Guard bands sized to the beam
@@ -183,7 +183,7 @@ cycles over 8 words, the 0.5 above the 2-cycle load and store floor.
 
 **Status.** Deferred: needs the C6 badge.
 
-## 6. S31 paced TX: precalculated playback
+## 6. S31 paced TX: precalculated blocks
 
 The timed loop should only store a ready value.
 
@@ -266,7 +266,7 @@ the C6 or C5 and a measurement of the skew first.
 ## Procedural test signals
 
 Bytebeat-style one-line formulas (`t*(t>>5|t>>8)` and relatives) give deterministic, broadband,
-cheap test waveforms. The C5 replay (16383 words, played in hardware) and the S31 store-only paced
+cheap test waveforms. The C5 loop transmit (16383 words, played in hardware) and the S31 store-only paced
 TX can loop them as known references for `tests/regression/stream_gapless` and the DAC work. They
 help because both ends can regenerate them, not because they are fast.
 

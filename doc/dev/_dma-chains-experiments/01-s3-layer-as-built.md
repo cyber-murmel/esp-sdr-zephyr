@@ -26,9 +26,9 @@ Decisions:
   other user (the S31 note above, "every run resets the whole AXI GDMA group"). SPI, LCD_CAM and
   I2S users that go through Zephyr's driver exclude the layer; one that drives `gdma_ll` itself
   has to pick another channel.
-- **Banks.** A source or destination inside the capture bank, bank 1 (`ESP_SDR_BANK1`) or bank 0
+- **Banks.** A source or destination inside bank 2, bank 1 (`ESP_SDR_BANK1`) or bank 0
   (`ESP_SDR_RING`) is refused with `-EACCES` unless the caller passes
-  `ESP_SDR_DMA_CPU_OWNS_BANKS`: no capture, ring or playback may run. The test uses the linker
+  `ESP_SDR_DMA_CPU_OWNS_BANKS`: no capture, ring or loop transmit may run. The test uses the linker
   symbols of `esp_sdr_bank_s3.ld`. `esp_sdr_bank_usage()` returns the usage word to write, not a
   state, so it cannot serve as a check.
 - **Descriptors** are refused in any bank, flag or not. In the image they cannot be there: the
@@ -43,7 +43,7 @@ Decisions:
 `wpan bench dma ack` in `apps/wpan` (radio off, one `wpan on` since boot: the ACK code needs the
 802.15.4 driver):
 
-- `probe dma sram`: the capture bank (the CPUs' while nothing captures or loops) as source and
+- `probe dma sram`: the bank (the CPUs' while nothing captures or loops) as source and
   destination, one 4092 B descriptor, then 16 KiB in pieces of 4092, 1600, 400, 160 and 80 B (the
   last four also with bursts of 16): CPU cycles to write the lists, DMA cycles from start to EOF,
   cycles per descriptor, MB/s, the result compared with the source; `memcpy` of 16 KiB for
@@ -120,7 +120,7 @@ and the 192 us.
 With `CONFIG_ESP_SDR_DMA=y`, the earlier `wpan bench dma sram` (that bench has moved to
 `probe dma sram` in rfprobe, which has no `wpan on`, so this cannot be reproduced from wpan now)
 followed by `wpan on` resets the DevKitC a few
-seconds after "radio on: 0": reset reason 0x7 (TG0WDT_SYS_RST), saved PC `_DoubleExceptionVector`
+seconds after "radio on: 0": reset reason 0x7 (TG0WDT_SYS_RST), saved PC `_DoubleExceptionVector` <!-- term-ok -->
 (`xtensa_asm2_util.S:649`), no fatal dump, garbage on the UART just before. `wpan on` alone and
 `wpan bench dma ack` followed by `wpan on` are fine. The cause is not found. Checked by reading:
 every chain ends (`next` NULL, EOF on the last source descriptor, sizes exact, the last
@@ -141,6 +141,6 @@ wpan's path adds (the ring, the ACK build into bank 2). Still open.
 
 - The controller is gated and held in reset after boot; with Zephyr's driver off the layer
   enables the clock and resets the controller when it was not running (first claim).
-- A chain into a dump bank must be waited for before the radio may take that bank:
+- A chain into a bank must be waited for before the radio may take that bank:
   `esp_sdr_dma_wait()` also waits for the FSM to go idle, `esp_sdr_dma_start()` refuses
   while a chain runs (`-EBUSY`), `esp_sdr_dma_release()` stops and resets the channel.

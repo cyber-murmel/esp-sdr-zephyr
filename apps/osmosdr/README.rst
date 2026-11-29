@@ -8,7 +8,7 @@ osmosdr
 
 .. nav-start
 
-Previous: `stream <../stream/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
+Previous: `stream <../stream/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
 
 .. nav-end
 
@@ -34,7 +34,7 @@ Receive
 Offset tuning
 =============
 
-On by default (``SET_OPTIONS`` bit 0). The centre is exact to the Hz, after the crystal
+On by default (``SET_OPTIONS`` bit 0). The center is exact to the Hz, after the crystal
 correction. `Tuning <../../doc/radio/tuning.md>`__ explains where the LO sits and how the ring
 removes the offset.
 
@@ -68,13 +68,13 @@ Building and flashing
    west flash
 
 - The app uses the same USB IDs as the other apps (2fe3:0005); hosts find it by its vendor
-  interface and the ``GET_INFO`` magic. `Applications <../../doc/apps/index.md>`__ has the
+  interface and the ``GET_INFO`` magic. `Apps <../../doc/apps/index.md>`__ has the
   host's udev rules.
 - The three ring banks leave little internal RAM: sample blocks, filter buffers, the DAC
   stream's buffers and the thread stacks live in ``ESP_SDR_HIGH_RAM``
   (`Code placement <../../doc/dev/code-placement.md>`__, `Chip notes <../../doc/dev/chips.md>`__).
 - The first flash goes over USB-Serial-JTAG. Later updates: ``west dfu -s <usb serial>`` (see
-  `Applications <../../doc/apps/index.md>`__).
+  `Apps <../../doc/apps/index.md>`__).
 
 Usage
 *****
@@ -138,7 +138,7 @@ Elsewhere build the module (above) or ``nix-build -A soapy-esdr``, against the S
 set ``SOAPY_SDR_PLUGIN_PATH`` to its directory.
 
 *File, Configure I/O devices*: device ``Other``, device string
-``soapy=0,driver=esdr,vrt=fe80::1234%eth0`` (the board's IPv6 address, link-local with the PC's
+``soapy=0,driver=esdr,vrt=fe80::1234%eth0`` (the board's IPv6 address, link-local with the host's
 interface, or its IPv4 address; ``soapy=0`` is needed), input rate ``20000000`` (any rate above;
 gqrx also offers 40000000), decimation ``None`` (or more: the reduction happens in gqrx, after the
 whole stream has arrived), bandwidth ``0`` (ignored), LNB LO ``0``. On the main window: the
@@ -267,10 +267,10 @@ See also
 - `Gapless receive <../../doc/samples/rings.md>`__: the receive ring.
 - `Transmit <../../doc/samples/transmit.md>`__: the DAC stream.
 - `Host transports <../../doc/samples/transports.md>`__: the vendor bulk link among the others.
-- `Applications <../../doc/apps/index.md>`__: USB IDs, udev rules and DFU updates.
+- `Apps <../../doc/apps/index.md>`__: USB IDs, udev rules and DFU updates.
 
 .. nav-start
 
-Previous: `stream <../stream/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
+Previous: `stream <../stream/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
 
 .. nav-end

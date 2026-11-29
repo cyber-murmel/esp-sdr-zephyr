@@ -11,7 +11,7 @@ Both gates switch on and off independently while running, through
 | on | on | one capture per packet per channel; channelizer idle while the band is quiet | promiscuous sniffing at the lowest average load |
 | off | on | one capture per packet per channel; channelizer always running | a band so busy the wideband gate would never close anyway |
 | on | off | every channel in full for each span the band is busy, all with the same start and end | recording bursts for offline analysis, including signals below the per-channel threshold |
-| off | off | every channel as a continuous stream, cut into back-to-back chunks of `max_capture_us` with contiguous indices | feeding continuous demodulators or recorders on the host |
+| off | off | every channel as a gapless stream, cut into back-to-back chunks of `max_capture_us` with contiguous indices | feeding gapless demodulators or recorders on the host |
 
 ### Switching rules
 

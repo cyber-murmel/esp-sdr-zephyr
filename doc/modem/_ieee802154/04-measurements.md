@@ -4,7 +4,7 @@
 
 The PHY decodes every frame from 6 dB SNR up, with carrier offsets up to 100 kHz
 (`scripts/unit-tables.sh phy`, 300 frames per point, DC offset 100 LSB; how to regenerate it is
-in [Testing](../../dev/testing.md#sweep-tables)):
+in [Testing](../../dev/testing-unit.md#sweep-tables)):
 
 | SNR dB | PER at 0 Hz | PER at 50 kHz | PER at 100 kHz |
 | --- | --- | --- | --- |
@@ -32,7 +32,7 @@ to:
 | --- | --- |
 | burst FIR | -2 dB |
 | boxcar (sum of four) | 0 dB (2 dB more) |
-| every fourth pair (the driver's) | 6 dB |
+| every fourth sample (the driver's) | 6 dB |
 
 Summing the four keeps the noise of the 12 MHz outside the channel from folding into it: about
 6 dB for white noise.
@@ -44,10 +44,10 @@ half of them came through at:
 
 | Decimation | 50 % point (C6 transmit power) | Frames received |
 | --- | --- | --- |
-| every fourth pair | about -5 dBm | three rounds: 75, 66 and 28 at -6 dBm, none at -12 |
-| sums, 2048-pair units | about -13.5 dBm | 152 at -9 dBm, 159 at -12, 32 at -15 |
+| every fourth sample | about -5 dBm | three rounds: 75, 66 and 28 at -6 dBm, none at -12 |
+| sums, 2048-sample units | about -13.5 dBm | 152 at -9 dBm, 159 at -12, 32 at -15 |
 
-In 1024-pair units the ring abandons every unit with the sums.
+In 1024-sample units the ring abandons every unit with the sums.
 
 #### Losses above the 50 % point, 2026-11-15
 
@@ -63,13 +63,13 @@ In 1024-pair units the ring abandons every unit with the sums.
   1116 and 1121 of 1200 frames delivered with limits of 10, 16 and 31 errors. So the frames are
   corrupted on the air.
 - This desk's S3 hears the C6 only by leakage (its antenna port goes to a terminated switch port),
-  and every fourth pair also brings in whatever else the 16 MHz capture holds.
+  and every fourth sample also brings in whatever else the 16 MHz capture holds.
 
 ### Interop with the ESP32-C6
 
 - **Channels 11 to 25:** 200 of 200 test frames with 100-byte payloads in each direction on
   channels 11, 15 and 20, over a coax cable, and 50 of 50 ACKs received by the S3 for frames that
-  asked for one (before the ring ran 1024-pair units; since then see
+  asked for one (before the ring ran 1024-sample units; since then see
   [ACKs, receiving and sending](#acks-receiving-and-sending)).
 - `apps/wpan` selects the C6's U.FL port (`CONFIG_XIAO_ESP32C6_EXT_ANTENNA=y`).
 - **ACKs sent by the S3:** see [Results](#results).

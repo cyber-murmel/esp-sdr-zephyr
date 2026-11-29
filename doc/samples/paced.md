@@ -127,7 +127,7 @@ not hold both, and at 1 MHz or less the single-core block path was no better tha
   `esp_sdr_paced_sync()` returns `-EPERM` if it finds itself there.
 - **Sync can fail.** `esp_sdr_paced_sync()` returns `-ETIMEDOUT` when the blocks do not come within
   1 s (an input callback that blocks, a held fill core). Stop the stream then: until a successful
-  (second) sync the poll replays the idle word, counts `starved`, and `esp_sdr_tx_paced_samples()`
+  (second) sync the poll resends the idle word, counts `starved`, and `esp_sdr_tx_paced_samples()`
   stays 0, so a loop that waits on it needs its own bound (esdr_local's burst has one).
 - **No fall back.** If there is no second core, the pin is refused or the core does not run the
   thread within 200 ms, start returns `-ENODEV` and touches no hardware. The per-word path is
@@ -164,7 +164,7 @@ ESP32-S3 a few cm away (`tmp/s31/tx/paced4.py` to `paced6.py` in the workspace).
 - The level follows the samples only ([Gain](../radio/gain.md#level-per-chip)).
 - A 100 kHz tone at 2 MS/s lands 100.08 kHz above the S31's own LO line in the same capture, on the
   + side. A 300 MHz clock would put it at 93.75 kHz.
-- So the clock and the sign check out: I and Q need no swap.
+- So the clock and the sign check out: I/Q need no swap.
 
 #### Interpolation images
 

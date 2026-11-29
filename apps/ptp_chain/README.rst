@@ -27,6 +27,8 @@ is loaded into. With ``CONFIG_REBOOT=y`` nothing else is needed: ``CMakeLists.tx
 ``apps/common/reboot_s31.cmake``, which then wraps ``sys_arch_reboot()`` to stop the MAC
 (``apps/common/src/reboot_s31.c``).
 
+.. term-ok
+
 Flash both boards (``west flash -d <build dir>``). The console is the board's UART (CP2102N).
 The PTP subsecond mode is digital rollover (ns), ``CONFIG_PTP_CLOCK_DWC_MAC_FINE_SSINC=y`` gives
 the 13 ns stamp grid at 80 MHz; ``chain_math.h`` converts binary rollover (2^-31 s) too.
@@ -48,7 +50,7 @@ If both are started, the lower MAC stays seme.
 ``chain stop``
     Stop the bursts (the board still answers).
 ``chain stat on|off``
-    Every 1 s: exchanges ``n``, line fit of offset over the window (``off`` at the window centre,
+    Every 1 s: exchanges ``n``, line fit of offset over the fit interval (``off`` at its center,
     ``rate`` in ppb, ``rms`` of the residual, all ps and ppb of peer minus local), mean ``delay``,
     counters and the die temperature ``temp`` (``coretemp``, 1 degree C steps plus the fixed
     eFuse calibration offset; ``nan`` without the sensor). The servo lines carry ``temp`` too.
@@ -172,7 +174,7 @@ Measured and not verified
 
 * Unit tested on the host (``tests/unit/ptp_chain``): stamp conversion, pairing, signs, fit.
 * Run on two CoreBoards over a direct gigabit cable (2026-11-26, chain stats and ``chain dump``
-  analysed on the host, in-loop only, no external reference): no frame lost in 3 million
+  analyzed on the host, in-loop only, no external reference): no frame lost in 3 million
   exchanges, 5.4 to 5.7 ns rms per exchange (white: means of 98 exchanges 0.62 ns), mean one-way
   delay about 519 ns, TDEV 0.6 ns at 1 s at 128 bursts/s; with the servo on 0.085 ns rms of the
   1 s offset means. Free-running crystal pair: ADEV about 4e-9 to 5e-9 at 1 s, rate drifting by

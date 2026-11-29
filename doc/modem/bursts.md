@@ -5,7 +5,7 @@ Previous: [GFSK and Bluetooth LE](gfsk.md) · Up: [Modulation and coding](index.
 <!-- nav-end -->
 
 This page describes how a sample stream becomes classified bursts: detected, cut out, decoded
-when the protocol is known, and analysed when it is not. The detector and decoders are those of
+when the protocol is known, and analyzed when it is not. The detector and decoders are those of
 [pcap](../../apps/pcap/README.rst), which runs them on the WHY2025 badge's ESP32-P4 for what its
 ESP32-C6 radio receives:
 
@@ -35,7 +35,7 @@ The C6's gapless receive and its pruning by the IQ estimator are in
 
 #### The rule
 
-- The C6 judges each chunk of kept samples (a window's length) by how fast it decorrelates: its
+- The C6 judges each chunk of kept samples (an estimator interval's length) by how fast it decorrelates: its
   correlations 4, 6 and 10 samples apart (50 to 125 ns) against its power above the noise, at 50
   points.
 - All three below a half means a band wider than some 10 MHz (Wi-Fi).
@@ -44,7 +44,7 @@ The C6's gapless receive and its pruning by the IQ estimator are in
 
 #### The record
 
-- A wide chunk goes to the link as a 4-pair record (`ESDR_SEG_WIDE`, `struct esdr_seg_wide`) in
+- A wide chunk goes to the link as a 4-sample record (`ESDR_SEG_WIDE`, `struct esdr_seg_wide`) in
   place of its samples: its span, the lag-one correlation whose angle is the signal's mean
   frequency, and the three correlations.
 - The threshold servo counts the bytes saved.
@@ -160,7 +160,7 @@ the 40 MS/s survey lost a third of its bursts.
 #### From the bank
 
 - At 4 MS/s it decodes from a bin.
-- The channels between two bins (odd MHz with an even centre) come from the two neighbours
+- The channels between two bins (odd MHz with an even center) come from the two neighbours
   combined, `z[m] = y_k[m] (-j)^m + y_(k+1)[m] j^m`, with m the absolute frame index (the bank
   keeps absolute phase, `esdr_pfb.h`).
 - Checked with a tone between two bins and with frames through the bank: 6 of 6 combined, 0 of 6
@@ -180,7 +180,7 @@ the 40 MS/s survey lost a third of its bursts.
 
 The decoders' angle step (`dec_util.h`'s `dec_angle()`, a sample at a time):
 
-- normalises with one count of leading zeros (on RISC-V without Zbb from the float's exponent:
+- normalizes with one count of leading zeros (on RISC-V without Zbb from the float's exponent:
   `__builtin_clz()` is a library call there);
 - takes the quotient where it is fastest, bit for bit the old angle:
 
@@ -200,7 +200,7 @@ and never holds the decoders up.
 - **Bursts that fill the channel.** A burst whose correlation one sample apart is below 0.5 of its
   power above the floor, that power at least the floor's, fills the channel. The analysis found
   such bursts unknown or wideband (median bandwidth 1.8 MHz of 2), so it goes out as a wideband
-  record unanalysed.
+  record unanalyzed.
 - **No room.** A burst the queue has no room for goes out with the detector's metadata only
   (`PCAP_BF_SKIPPED`).
 
@@ -208,7 +208,7 @@ and never holds the decoders up.
 
 The analysis (`src/dec_generic.c`, `src/refine.c`):
 
-1. centre and occupied bandwidth from an averaged spectrum;
+1. center and occupied bandwidth from an averaged spectrum;
 2. [refinement](#recursive-refinement);
 3. then the modulation, symbol rate and bits, from at most 8192 samples of the loud part (the
    record's duration and power cover all of it).
@@ -221,7 +221,7 @@ The modulation classes and the fields of the burst record are in the
 The user's rule: "only channelize further if the bandwidth of the signal is sufficiently small
 after the previous channelization, recursively".
 
-- While the signal fills less than a quarter of the rate, mix to its centre and decimate by two
+- While the signal fills less than a quarter of the rate, mix to its center and decimate by two
   through a half-band stage, then measure again.
 - Down to 62.5 kS/s.
 

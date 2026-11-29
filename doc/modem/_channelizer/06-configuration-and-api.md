@@ -80,7 +80,7 @@ int  esp_sdr_chancap_bench(const struct esp_sdr_chancap_cfg *cfg, uint32_t pairs
 #### Timestamps
 
 - `index` counts raw input samples.
-- The ring sink's own `index` counts decimated output samples; output sample k is input pair
+- The ring sink's own `index` counts decimated output samples; output sample k is input sample
   k × decimation (`esp_sdr_ring_now()`).
 - Captures from different channels can then be ordered and paired, for example a packet with its
   acknowledgement.

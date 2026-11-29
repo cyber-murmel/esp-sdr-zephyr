@@ -1,24 +1,24 @@
 ## The RP2040 coprocessor
 
 Design note, 2026-11-03/04. [mch2022_coproc](../../../apps/mch2022_coproc/README.rst) replaces the
-stock firmware of the badge's RP2040 (`boards/badgeteam/mch2022_rp2040`), so that
+stock firmware of the badge's RP2040 (`boards/badgeteam/mch2022_rp2040`), so that <!-- term-ok -->
 [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) is no longer limited by the link. The app's
 README says how to build and install it;
 [MCH2022 badge (RP2040 coprocessor)](../../../boards/badgeteam/mch2022_rp2040/doc/index.rst) has the
-ways back to the stock firmware.
+ways back to the stock firmware. <!-- term-ok -->
 
-### Why replace the stock firmware
+### Why replace the stock firmware <!-- term-ok -->
 
 - The ESP32 reaches USB through the RP2040's UART bridge.
-- The stock firmware polls both UARTs from one main loop, without DMA, with their 32-byte FIFOs
+- The stock firmware polls both UARTs from one main loop, without DMA, with their 32-byte FIFOs <!-- term-ok -->
   and 256-byte USB buffers.
 - 2 Mbaud worked, at 200 kB/s; 3 Mbaud got no answer.
 - At 2 MS/s the ESP32's library makes some 676 kS/s on average (2044 samples a 3.025 ms burst,
   [Burst timing on the ESP32](#burst-timing-on-the-esp32)), 1.35 MB/s even as 8-bit pairs.
 
-### Compatibility with the stock firmware
+### Compatibility with the stock firmware <!-- term-ok -->
 
-Everything that talks to the stock firmware goes on working, whatever it runs on. The interfaces
+Everything that talks to the stock firmware goes on working, whatever it runs on. The interfaces <!-- term-ok -->
 kept are listed in [mch2022_coproc](../../../apps/mch2022_coproc/README.rst); this section has their
 details.
 
@@ -30,17 +30,17 @@ details.
   its endpoints, WebUSB on 4 and 5.
 - It differs in the new interface 6, the string indexes that interface shifts, and 64 instead of
   32 bytes on the WebUSB endpoints.
-- The binary object store is the same.
+- The binary object store is the same. <!-- term-ok -->
 - The Microsoft OS 2.0 set has a third function, the first two unchanged.
 
 #### WebUSB requests
 
-The firmware answers the WebUSB class requests 0x22 to 0x27 and stalls the rest.
+The firmware answers the WebUSB class requests 0x22 to 0x27 and stalls the rest. <!-- term-ok -->
 
 #### Reset by DTR and RTS
 
-- The stock sequences reset the ESP32, in application or download mode, with the reset lock.
-- `west flash` connects in 3.6 s (20 of 20) and writes as fast as with the stock firmware.
+- The stock sequences reset the ESP32, in app or download mode, with the reset lock.
+- `west flash` connects in 3.6 s (20 of 20) and writes as fast as with the stock firmware. <!-- term-ok -->
 - `COPROC_RESET_CIRCUIT` is the usual two-transistor circuit instead: esptool's first sequence
   works and it connects in 1.4 s (20 of 20).
 
@@ -58,19 +58,19 @@ The firmware answers the WebUSB class requests 0x22 to 0x27 and stalls the rest.
 - The backlight's register read 0 until written.
 - A WS2812 trigger with the mode off hung with more than four LEDs.
 
-## The RP2040 firmware
+## The RP2040 firmware <!-- term-ok -->
 
 Zephyr on one core, from the flash behind the badge's bootloader. What it adds to the stock
-firmware (`include/esp_sdr/mch2022_coproc.h`):
+firmware (`include/esp_sdr/mch2022_coproc.h`): <!-- term-ok -->
 
-- Both UARTs on DMA, so nothing is lost at the ESP32's 5 Mbaud. The stock firmware polls them, and
+- Both UARTs on DMA, so nothing is lost at the ESP32's 5 Mbaud. The stock firmware polls them, and <!-- term-ok -->
   [osmosdr_serial](../../../apps/osmosdr_serial/README.rst) stopped at 2 Mbaud
   ([UARTs on DMA](#uarts-on-dma)).
 - Interface 6, a bulk pipe to the ESP32's UART with requests for the chip itself: counters, log,
   resets, the ROM's USB bootloader ([USB bulk engine](#usb-bulk-engine)).
 - The FPGA's fast line into that pipe, 15 Mbaud from the FPGA with the link bitstream
   ([The fast line](#the-fast-line)).
-- Registers 100 to 103, by which the ESP32 can tell it from the stock firmware
+- Registers 100 to 103, by which the ESP32 can tell it from the stock firmware <!-- term-ok -->
   ([I2C registers](#i2c-registers)).
 
 ### UARTs on DMA
@@ -131,7 +131,7 @@ refilled it. The host gets a NAK and comes back much later.
 
 - Bytes come and go in the driver's interrupt.
 - The effects of writes wait in a work item until the stop, in ascending register order, as in the
-  stock firmware.
+  stock firmware. <!-- term-ok -->
 - CRESET moves at the stop itself.
 - CDONE is read when the ESP32 asks, which it does right after the bitstream's last byte.
 
@@ -154,7 +154,7 @@ interrupt off and the pin let go, some 30 us every 30 ms. DMA goes on meanwhile.
 
 #### Boot
 
-- The badge's bootloader starts the image; its start conditions are on
+- The badge's bootloader starts the firmware; its start conditions are on <!-- term-ok -->
   [MCH2022 badge (RP2040 coprocessor)](../../../boards/badgeteam/mch2022_rp2040/doc/index.rst).
 - The watchdog's scratch registers are read and cleared first thing: the bootloader looks at them,
   and a crash leaves its record there (register 18).
@@ -162,7 +162,7 @@ interrupt off and the pin let go, some 30 us every 30 ms. DMA goes on meanwhile.
 
 #### Watchdog
 
-- 2 s, fed by the bridge thread, the lowest of the firmware's threads.
+- 2 s, fed by the bridge thread, the lowest of the firmware's threads. <!-- term-ok -->
 - Anything that hangs reboots the badge, the ESP32 with it, rather than need its power cut.
 - A DMA abort that waited for ever did exactly that on the desk before the watchdog was there.
 - It is off for the ROM's bootloader.
@@ -209,6 +209,6 @@ One SPI frame (CS low) is one command. The opcodes, memory windows and registers
 
 - Writes run at 40 MHz (about 5 MB/s), reads at 20 MHz.
 - MISO comes through the GPIO matrix, and at 26.7 MHz and above reads fail.
-- Reads must be read-only SPI chunks: the classic ESP32's DMA cannot do a write phase and a read
+- Reads must be read-only SPI chunks: the ESP32's DMA cannot do a write phase and a read
   phase in one half-duplex transaction (Zephyr commit "drivers: spi: esp32: no write phase before
   half-duplex reads").

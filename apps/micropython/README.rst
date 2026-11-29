@@ -8,7 +8,7 @@ micropython
 
 .. nav-start
 
-Previous: `multiapp internals: other chips, bugs, Zephyr changes and risks <../../doc/apps/multiapp-internals-chips-bugs.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `micropython reference <../../doc/apps/micropython/index.md>`__
+Previous: `multiapp internals: other chips, bugs, Zephyr changes and risks <../../doc/apps/multiapp-internals-chips-bugs.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `micropython reference <../../doc/apps/micropython/index.md>`__
 
 .. nav-end
 
@@ -114,7 +114,7 @@ then restarts the launcher (Ctrl-D). By hand, or after ``west dfu --no-confirm``
 
 Without DFU access, hand the USB port to the USB-Serial-JTAG from the REPL
 (``esdr.shell("usj")``) and write the image with ``esptool``; ``west dfu --esptool`` does all of
-it. `Applications <../../doc/apps/index.md>`__ has the recovery steps and the DFU updates all
+it. `Apps <../../doc/apps/index.md>`__ has the recovery steps and the DFU updates all
 apps share.
 
 ``tools/check_capture.py`` checks a recording on the host (length, level, DC, strongest line).
@@ -271,7 +271,7 @@ Configuration
   ``boards/<board>.conf`` the rest.
 - The C5 builds ``cmod/esdr_c5.c`` instead of the S3's engines and helpers, freezes
   ``manifest_c5.py`` and runs MicroPython from the port's own ``main()``, as the P4 and the
-  classic ESP32 do.
+  ESP32 do.
 
 See also
 ********
@@ -283,10 +283,10 @@ See also
 - `multiapp <../multiapp/README.rst>`__: MicroPython as an app among the others.
 - `MCH2022 badge <../../doc/apps/mch2022.md>`__: the badge's RP2040 and FPGA.
 - `Crystal calibration <../../doc/radio/crystal-calibration.md>`__: what ``ltecal`` measures.
-- `Applications <../../doc/apps/index.md>`__: DFU updates and recovery.
+- `Apps <../../doc/apps/index.md>`__: DFU updates and recovery.
 
 .. nav-start
 
-Previous: `multiapp internals: other chips, bugs, Zephyr changes and risks <../../doc/apps/multiapp-internals-chips-bugs.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `micropython reference <../../doc/apps/micropython/index.md>`__
+Previous: `multiapp internals: other chips, bugs, Zephyr changes and risks <../../doc/apps/multiapp-internals-chips-bugs.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `micropython reference <../../doc/apps/micropython/index.md>`__
 
 .. nav-end

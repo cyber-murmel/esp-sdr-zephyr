@@ -30,7 +30,7 @@ Measured on the badge (N = 512, 30 MHz):
 ### The renderer
 
 - Two regions, a waterfall and a spectrum trace, each placed in screen pixels.
-- Every pixel is a palette index: 248 colours for the waterfall, the rest for the trace and centre
+- Every pixel is a palette index: 248 colours for the waterfall, the rest for the trace and center
   line.
 - The renderer writes with the host's MADCTL minus MV, so a write runs along a native panel row.
 - It does one memory write per row, so the host gets the bus between any two rows when it has
@@ -42,7 +42,7 @@ Measured on the badge (N = 512, 30 MHz):
 ### Sample formats
 
 `gateware/tools/bfp_eval.py` compares formats on real bursts (`fpga dump`): eight bursts at 16, 40
-and 80 MS/s, spectra at N = 512 against the lossless 10 bits, worst case:
+and 80 MS/s, spectra at N = 512 against the lossless 10 bits, worst case: <!-- term-ok -->
 
 | Format | Bits per pair | Floor shift | Worst error, top 40 dB | Weak tone's margin lost |
 |---|---|---|---|---|
@@ -135,12 +135,12 @@ a lost byte costs that frame, not the stream.
 
 #### Who speaks what
 
-- The firmware listens for both at all times.
+- The firmware listens for both at all times. <!-- term-ok -->
 - A host that says hello gets frames. A plain host opens with thousands of zeros, and 64 empty
   frames in a row go back to the plain transport.
-- Nothing needs to be told or configured, and a plain host still works on either RP2040 firmware.
+- Nothing needs to be told or configured, and a plain host still works on either RP2040 firmware. <!-- term-ok -->
 - The plan had the ESP32 ask the RP2040's registers. This way also works on any bridge, and follows
-  the host rather than the firmware.
+  the host rather than the firmware. <!-- term-ok -->
 
 #### Credit
 
@@ -218,7 +218,7 @@ ESP32 --SPI3 DMA, 40 MHz--> FPGA 32 KiB FIFO --15 Mbaud--> RP2040 PIO --DMA--> 3
 
 ### Link throughput
 
-On the badge, the ESP32 sending and checking a counter on its UART through the firmware to the
+On the badge, the ESP32 sending and checking a counter on its UART through the firmware to the <!-- term-ok -->
 host, 5 s per case (`uart_overrun` and `ring_overrun` 0 throughout; nothing lost in any case):
 
 | rate | ESP32 to host, CDC | host to ESP32, CDC | ESP32 to host, interface 6 | host to ESP32, interface 6 |
@@ -229,5 +229,5 @@ host, 5 s per case (`uart_overrun` and `ring_overrun` 0 throughout; nothing lost
 
 - A longer run, 60 s each way at 2 and 5 Mbaud on both routes, 168 MB in all, lost nothing either.
 - 5 Mbaud is the ESP32's limit.
-- USB alone (`COPROC_TEST_SOURCE`, a counter from the firmware to a host reading 64 KiB at a time)
+- USB alone (`COPROC_TEST_SOURCE`, a counter from the firmware to a host reading 64 KiB at a time) <!-- term-ok -->
   gives 928 kB/s, no word lost.

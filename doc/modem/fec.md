@@ -1,7 +1,7 @@
 # Error correction
 
 <!-- nav-start -->
-Previous: [QAM and OFDM](qam-ofdm.md) · Up: [Modulation and coding](index.md) · Next: [Applications](../apps/index.md)
+Previous: [QAM and OFDM](qam-ofdm.md) · Up: [Modulation and coding](index.md) · Next: [Apps](../apps/index.md)
 <!-- nav-end -->
 
 The frames of [link](../../apps/link/README.rst) carry their payload under an error correcting
@@ -31,7 +31,7 @@ How the code units fill a frame is on the PHY's page: for single-carrier QAM in
 
 ### BCH codes
 
-`bch<t>-<bytes>`: binary BCH codes (`src/bch.c`).
+`bch<t>-<bytes>`: binary BCH codes (`src/bch.c`). <!-- term-ok -->
 
 - On contiguous blocks of up to 64, 128 or 256 bytes (GF(2^9), 2^10, 2^11).
 - Correcting t = 1 to 4 bit errors per block with m t parity bits.
@@ -122,5 +122,5 @@ lost, by parity bytes and MER:
   not more parity.
 
 <!-- nav-start -->
-Previous: [QAM and OFDM](qam-ofdm.md) · Up: [Modulation and coding](index.md) · Next: [Applications](../apps/index.md)
+Previous: [QAM and OFDM](qam-ofdm.md) · Up: [Modulation and coding](index.md) · Next: [Apps](../apps/index.md)
 <!-- nav-end -->

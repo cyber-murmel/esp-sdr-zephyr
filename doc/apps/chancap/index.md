@@ -1,7 +1,7 @@
 # chancap reference
 
 <!-- nav-start -->
-Previous: [chancap](../../../apps/chancap/README.rst) · Up: [Applications](../index.md) · Next: [Design history](design-history.md)
+Previous: [chancap](../../../apps/chancap/README.rst) · Up: [Apps](../index.md) · Next: [Design history](design-history.md)
 <!-- nav-end -->
 
 The reference sections of the [chancap](../../../apps/chancap/README.rst) README, one page per topic.
@@ -14,5 +14,5 @@ design-history
 ```
 
 <!-- nav-start -->
-Previous: [chancap](../../../apps/chancap/README.rst) · Up: [Applications](../index.md) · Next: [Design history](design-history.md)
+Previous: [chancap](../../../apps/chancap/README.rst) · Up: [Apps](../index.md) · Next: [Design history](design-history.md)
 <!-- nav-end -->

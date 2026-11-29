@@ -15,14 +15,14 @@ table is the reference for every osmosdr app.
 
 | Request | Value / data |
 | --- | --- |
-| `GET_INFO` (0x01, in) | `struct esdr_info`: firmware, tuning range, rates, gain ranges |
+| `GET_INFO` (0x01, in) | `struct esdr_info`: image, tuning range, rates, gain ranges |
 | `SET_MODE` (0x02) | off 0, receive 1, transmit 2; throughput tests 0x10 (in), 0x11 (out) |
-| `SET_FREQ` (0x03) | centre in Hz, 8 bytes |
+| `SET_FREQ` (0x03) | center in Hz, 8 bytes |
 | `SET_SAMPLE_RATE` (0x04) | Hz, 4 bytes; the nearest supported rate is taken (on a log scale, of `GET_RATES`'s where there is the list) |
 | `SET_RX_GAIN` (0x05) | PHY gain index 0 to 82 (not dB), or 0xffff for the hardware AGC |
 | `SET_TX_GAIN` (0x06) | power step 0 (weakest) to 17 |
 | `SET_BANDWIDTH` (0x07) | analog low-pass in Hz (13 to 69 MHz two-sided), 0 for the PHY's |
-| `SET_FORMAT` (0x08) | 4, 8 or 16 bits per I and Q item (4: one byte a sample, I in bits 3:0, Q in 7:4, signed, receive only; Soapy stream argument `bits=4`) |
+| `SET_FORMAT` (0x08) | 4, 8 or 16 bits per I/Q item (4: one byte a sample, I in bits 3:0, Q in 7:4, signed, receive only; Soapy stream argument `bits=4`) |
 | `SET_FREQ_CORR` (0x09) | crystal correction in ppb, 4 bytes signed |
 | `GET_STATE` (0x0a, in) / `GET_STATS` (0x0b, in) | settings as applied (`struct esdr_state`, see [The state's status](#the-states-status)), counters |
 | `SET_OPTIONS` (0x0c) | bit 0: offset tuning (default on) |
@@ -38,7 +38,7 @@ The state's last field, `status`, came later: `ESDR_STATE_MIN_SIZE` is what ever
 sends.
 
 - So far `apps/osmosdr_serial` sets it: `ESDR_STATUS_LO_CHECKED` where its chip checks the
-  PLL's VCO after a tune (not the C5 nor the classic ESP32).
+  PLL's VCO after a tune (not the C5 nor the ESP32).
 - `ESDR_STATUS_LO_UNLOCKED` where the last tune left it outside its window or the radio
   refused the frequency.
 - The request that tuned does not fail for it: a tune is applied as asked, after the reply.

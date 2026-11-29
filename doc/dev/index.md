@@ -45,7 +45,7 @@ explained in [ESP32-S3 registers](registers-esp32s3.md#how-to-read-this-page);
    at every start, the pads' drive 0, the check of a live run.
 11. [Transmit stream](txs.md): the S31 streaming DAC transmit (txs): position model, flips,
    credits and the network feed.
-12. [Network services](network-services.md): the S31 multiapp host on Ethernet: buffers and
+12. [Network services](network-services.md): the S31 loader on Ethernet: buffers and
    memory placement, the board findings, MCUmgr over UDP, the SSH server, MicroPython's REPL over SSH, and why SFTP
    and the Ethernet streamers as extensions were left out.
 13. [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the
