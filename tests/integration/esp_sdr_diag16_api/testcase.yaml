@@ -16,3 +16,11 @@ tests:
       - CONFIG_ESP_SDR_DIAG16_ZEROCOPY=y
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
+  # The half duplex layout (CONFIG_ESP_SDR_S31_HDX): the ring in TCM group 2, its descriptors and slab pool in the
+  # receive mode's data in group 1, the stacks in group 3. The layout is checked after the link (CMakeLists.txt).
+  integration.esp_sdr.diag16_api.s31.hdx:
+    extra_configs:
+      - CONFIG_ESP_SDR_S31_TXMEM=y
+      - CONFIG_ESP_SDR_S31_HDX=y
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore

@@ -658,6 +658,22 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   - *Not done*: the code in group 0's IRAM that only runs at boot (about 10 KB of init, clock and PHY setup code
     that the SoC's linker script keeps in IRAM) is the larger prize; it needs the fork's script and is planned
     separately.
+- **Half duplex layout** (`CONFIG_ESP_SDR_S31_HDX`, `apps/txstream_eth/hdx.conf` builds the layout without a
+  receive mode). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
+  receive mode in group 1, the other: the output section `.esp_sdr_hdx_rx` from 0x2F020000
+  (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), filled through the usage category `RXMODE` of `esp_sdr_place.h`
+  ([Receive mode data](code-placement.md#receive-mode-data)). A transmit run zeroes both groups, so a receive mode
+  exists only between runs: its threads, their stacks and the staging memory are in `RXMODE`, stop before a run,
+  and are made again after it; the library's ring state (`st`, the atomics `radio_enable()`, replan and stop touch)
+  stays in group 0, the ring's descriptors and slab pool (`desc`, `pool` of `esp_sdr_diag16.c`) are in `RXMODE`
+  and made at each start. Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
+  the diag start gives it group 2 or no group (`CONFIG_ESP_SDR_S31_HDX_DIAG_OWNER_*`), takes no pause of the other
+  CPU and is flash code. `scripts/tcm_groups.py --hdx` (a build step in `apps/txstream_eth` with `hdx.conf`) fails
+  the build when groups 1 and 2 hold anything else, when the library's objects are not where they belong, or when
+  the guard is not at the foot of group 3. `tx boot` and `tx init` skip groups 1 and 2 in this layout and keep the
+  canary of the free tail of group 3 (the library's guard and the part of group 1 above the receive mode's data are
+  armed and checked by `esp_sdr_hdx_*()` at the mode switches). Hardware: the diag16 API test runs in this layout
+  (`integration.esp_sdr.diag16_api.s31.hdx`).
 - **Shell**: `tx net` (subscriber, run, the hook's counters, control counters, statuses and pings, the
   status cost, stack use), `tx arm <minutes>`, `tx disarm`.
 

@@ -15,3 +15,6 @@ tests:
   sample.esp_sdr.txstream_eth.injector:
     build_only: true
     extra_args: EXTRA_CONF_FILE=injector.conf
+  sample.esp_sdr.txstream_eth.hdx:
+    build_only: true
+    extra_args: EXTRA_CONF_FILE=hdx.conf

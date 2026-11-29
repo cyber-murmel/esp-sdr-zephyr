@@ -19,6 +19,9 @@
 #endif
 
 #include <esp_sdr/esp_sdr.h>
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+#include <esp_sdr/esp_sdr_hdx.h>
+#endif
 
 #include "tx_boot.h"
 #include "tx_stream.h"
@@ -46,6 +49,28 @@ bool esp_sdr_s31_dump_ready(void);
 
 static uint32_t seed;
 static bool filled, with_stk;
+
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+/*
+ * The half duplex layout (CONFIG_ESP_SDR_S31_HDX): group 1 holds the receive mode's data and group 2 the
+ * ring, so the canary of groups 1 and 2 is not this file's. It owns the free tail of group 3 and the stream's
+ * stack; the foot of group 3 and the part of group 1 above the receive mode's data are the library's
+ * (esp_sdr_hdx.h): its guard is armed and checked here too, so that `tx boot` shows all of it.
+ */
+static bool in_rx_data(uintptr_t a)
+{
+	uintptr_t s, e;
+
+	esp_sdr_hdx_rx_range(&s, &e);
+	return a >= s && a < e;
+}
+#else
+static bool in_rx_data(uintptr_t a)
+{
+	ARG_UNUSED(a);
+	return false;
+}
+#endif
 
 static bool in_psram(uintptr_t a)
 {
@@ -192,7 +217,11 @@ void tx_canary_fill(bool with_stack)
 	uintptr_t sa, se;
 
 	seed = k_cycle_get_32() | 1U;
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	esp_sdr_hdx_guard_arm();
+#else
 	fill_range(TX_GROUP1, TX_GROUP1 + 2U * TCM_GROUP_SIZE);
+#endif
 	fill_range(tail_start(), GRP3_MAX);
 	stack_range(&sa, &se);
 	if (with_stack) {
@@ -228,17 +257,30 @@ unsigned int tx_canary_check(const struct shell *sh)
 		shell_error(sh, "canary: not filled");
 		return 1U;
 	}
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	/* groups 1 and 2 are the receive mode's and the ring's: only the library's guard of group 3's foot */
+	g1 = esp_sdr_hdx_guard_check("tx canary");
+	g2 = 0U;
+#else
 	g1 = check_range(sh, "group 1", TX_GROUP1, TX_GROUP2);
 	g2 = check_range(sh, "group 2", TX_GROUP2, TX_GROUP2 + TCM_GROUP_SIZE);
+#endif
 	t3 = check_range(sh, "group 3 tail", tail_start(), GRP3_MAX);
 	stack_range(&sa, &se);
 	if (with_stk) {
 		stk = check_range(sh, "stream stack", sa, se);
 	}
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	shell_print(sh, "canary: group 3 foot %u, group 3 free tail %u (%u B), stream stack %s%u "
+		    "words changed (groups 1 and 2 are the receive mode's and the ring's): %s", g1, t3,
+		    (unsigned int)(GRP3_MAX - tail_start()), with_stk ? "" : "not checked ", with_stk ? stk : 0U,
+		    g1 + t3 + stk == 0U ? "PASS" : "FAIL");
+#else
 	shell_print(sh, "canary: group 1 %u, group 2 %u, group 3 free tail %u (%u B), stream stack %s%u "
 		    "words changed: %s", g1, g2, t3, (unsigned int)(GRP3_MAX - tail_start()),
 		    with_stk ? "" : "not checked ", with_stk ? stk : 0U,
 		    g1 + g2 + t3 + stk == 0U ? "PASS" : "FAIL");
+#endif
 	return g1 + g2 + t3 + stk;
 }
 
@@ -327,7 +369,9 @@ int tx_boot_report(const struct shell *sh)
 
 		shell_print(sh, "  stack %-14s %08lx size %5u %s", n, (unsigned long)a, (unsigned int)ctx.t[i].size,
 			    where(a, w, sizeof(w)));
-		check(sh, "  thread stack is not in a DAC bank", in_psram(a) || (GROUP_OF(a) != 1U && GROUP_OF(a) != 2U));
+		/* the half duplex layout's receive threads have their stacks in the receive mode's data (group 1) */
+		check(sh, "  thread stack is not in a DAC bank", in_psram(a) || in_rx_data(a) ||
+		      (GROUP_OF(a) != 1U && GROUP_OF(a) != 2U));
 		if (internal) {
 			check(sh, "  the flip, status and idle threads' stacks are internal", !in_psram(a));
 		}
@@ -339,7 +383,11 @@ int tx_boot_report(const struct shell *sh)
 	      (own & 0xff0000ffU) == 0U);
 	tx_canary_fill(false);
 	k_msleep(200);
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	check(sh, "canary of the group 3 foot and tail held for 200 ms", tx_canary_check(sh) == 0U);
+#else
 	check(sh, "canary of groups 1 and 2 and the group 3 tail held for 200 ms", tx_canary_check(sh) == 0U);
+#endif
 	shell_print(sh, "tx boot: %s", fails == 0U ? "PASS" : "FAIL");
 	return fails == 0U ? 0 : -EIO;
 }

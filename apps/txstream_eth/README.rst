@@ -27,6 +27,11 @@ interrupt stacks, the flip and status threads and everything CPU 1 touches stay 
 ``main()`` logs once the PSRAM size, speed and init time and the PLL-derived clocks (MPLL, the EMAC reference,
 PLL_F80M, CPLL); ``tx boot`` prints them again. ``doc/dev/txs.md``, "Memory tiers".
 
+``-DEXTRA_CONF_FILE=hdx.conf`` builds the half duplex layout (``CONFIG_ESP_SDR_S31_HDX``, ``doc/dev/txs.md``,
+"Half duplex layout"): the same image with the diag16 ring in group 2 and the region of a receive mode's data in group
+1. This app has no receive mode, so the image holds the layout and the library's part of it (and the
+``scripts/tcm_groups.py --hdx`` check after the link, ``tx boot`` and ``tx init`` with the canary of the layout).
+
 Shell on the UART
 =================
 
@@ -36,7 +41,8 @@ so and does nothing (it used to print ``start failed: -134``).
 ``tx boot``
     Ownership register, ``dump_ready``, addresses and groups of the image, heaps, receive buffer,
     interrupt and thread stacks; the layout checks of ``scripts/tcm_groups.py --tx`` at run time;
-    the canary of groups 1 and 2 and the free tail of group 3 over 200 ms.
+    the canary of groups 1 and 2 and the free tail of group 3 over 200 ms (in the half duplex layout: the
+    guard at the foot of group 3 and the free tail; groups 1 and 2 are the receive mode's and the ring's).
 ``tx init [MHz]``
     ``esp_sdr_init()`` and the first tune (2437): the ownership register before and after each,
     the MAC's counters around it, the canary, the time. A failing tune leaves the board counted as

@@ -257,6 +257,11 @@ ZTEST(esp_sdr_diag16_api, test_burst_after_a_run)
 	struct esp_sdr_rx_burst b = {0};
 
 	zassert_ok(run(20000000U, 1U, &s));
+	if (IS_ENABLED(CONFIG_ESP_SDR_S31_HDX)) {
+		/* the half duplex layout has no capture bank (group 3 is the stacks'): the call refuses */
+		zassert_not_equal(esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 1024, &b), 0);
+		return;
+	}
 	zassert_ok(esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 1024, &b));
 	zassert_equal(b.count, 1024);
 }

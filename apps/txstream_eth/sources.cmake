@@ -41,13 +41,18 @@ target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../include)
 zephyr_linker_sources(RAMFUNC_SECTION ${CMAKE_CURRENT_LIST_DIR}/ram_netbuf.ld)
 
 # The layout of the transmit image is checked after every link: PSRAM only where it is safe (a store fault at
-# boot, or CPU 1 and the interrupts reaching it, otherwise), the rest of scripts/tcm_groups.py --tx. A failure
-# fails the build.
+# boot, or CPU 1 and the interrupts reaching it, otherwise), the rest of scripts/tcm_groups.py --tx (--hdx for the
+# half duplex layout, hdx.conf). A failure fails the build.
 if(CONFIG_ESP_SDR_S31_TXMEM)
+  if(CONFIG_ESP_SDR_S31_HDX)
+    set(txs_layout_mode --hdx)
+  else()
+    set(txs_layout_mode --tx)
+  endif()
   add_custom_target(txs_layout_check ALL
     COMMAND ${CMAKE_COMMAND} -E env READELF=${CMAKE_READELF} ${PYTHON_EXECUTABLE}
             ${CMAKE_CURRENT_LIST_DIR}/../../scripts/tcm_groups.py
-            ${ZEPHYR_BINARY_DIR}/${CONFIG_KERNEL_BIN_NAME}.elf --tx
+            ${ZEPHYR_BINARY_DIR}/${CONFIG_KERNEL_BIN_NAME}.elf ${txs_layout_mode}
     VERBATIM)
   add_dependencies(txs_layout_check ${logical_target_for_zephyr_elf})
 endif()
