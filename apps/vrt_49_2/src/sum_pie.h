@@ -27,6 +27,14 @@ static inline bool vrt_sum_pie_ok(void)
 {
 	return atomic_get(&vrt_sum_pie_state) == VRT_SUM_PIE_OK;
 }
+/**
+ * The sender could not be pinned to CPU 1: it may run on CPU 0 at any time, where PIE is an illegal instruction.
+ * "failed" for the rest of the boot, CPU 0 sums and the C check runs.
+ */
+static inline void vrt_sum_pie_refuse(void)
+{
+	atomic_set(&vrt_sum_pie_state, VRT_SUM_PIE_BAD);
+}
 /** "untested", "ok" or "failed" (always "off" without CONFIG_APP_VRT_SUM_PIE). */
 const char *vrt_sum_pie_state_name(void);
 /** Sender thread on CPU 1, before its loop: PIE on for this core, and the self-check once per boot. */
@@ -50,6 +58,9 @@ static inline bool vrt_sum_pie_ok(void)
 	return false;
 }
 static inline void vrt_sum_pie_start(void)
+{
+}
+static inline void vrt_sum_pie_refuse(void)
 {
 }
 static inline uint32_t vrt_sum_pie_frames(void)

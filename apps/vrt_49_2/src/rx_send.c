@@ -654,6 +654,7 @@ int rxs_threads_start(void)
 
 		if (ret != 0) {
 			LOG_ERR("pinning the sender to CPU %d: %d", CONFIG_APP_VRT_SENDER_CPU, ret);
+			vrt_sum_pie_refuse();
 		}
 	}
 #endif

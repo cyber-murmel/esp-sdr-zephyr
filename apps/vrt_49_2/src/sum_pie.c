@@ -193,6 +193,9 @@ void vrt_sum_pie_start(void)
 		LOG_ERR("UDP checksum: the sender is not on CPU 1, no PIE");
 		return;
 	}
+	if (atomic_get(&vrt_sum_pie_state) == VRT_SUM_PIE_BAD) {
+		return; /* failed self-check or no pin (vrt_sum_pie_refuse): PIE stays unused */
+	}
 	vrt_sum_pie_enable();
 	if (atomic_get(&vrt_sum_pie_state) == VRT_SUM_PIE_UNTESTED) {
 		check_run();
