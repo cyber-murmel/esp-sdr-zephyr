@@ -140,6 +140,7 @@ Contents
    apps/multiapp
    apps/multiapp-internals
    apps/micropython
+   apps/why2025
    apps/mch2022_coproc
    apps/mch2022
 

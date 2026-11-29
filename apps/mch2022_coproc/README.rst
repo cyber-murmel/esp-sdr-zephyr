@@ -8,7 +8,7 @@ mch2022_coproc
 
 .. nav-start
 
-Previous: `micropython <../micropython/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
+Previous: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
 
 .. nav-end
 
@@ -101,6 +101,6 @@ See also
 
 .. nav-start
 
-Previous: `micropython <../micropython/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
+Previous: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `MCH2022 badge <../../doc/apps/mch2022.md>`__
 
 .. nav-end

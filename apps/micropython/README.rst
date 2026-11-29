@@ -8,7 +8,7 @@ micropython
 
 .. nav-start
 
-Previous: `multiapp internals <../../doc/apps/multiapp-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `mch2022_coproc <../mch2022_coproc/README.rst>`__
+Previous: `multiapp internals <../../doc/apps/multiapp-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__
 
 .. nav-end
 
@@ -1048,6 +1048,9 @@ On the WHY2025 badge the app runs on its ESP32-P4 (``why2025_badge/esp32p4/hpcor
 - the REPL and DFU are on USB-C port J8 (CDC-ACM, OTG high speed); the CH340 shows the boot
   messages only.
 
+A badge with its stock firmware gets the release images, with backups of both chips and the way
+back, as `WHY2025 badge <../../doc/apps/why2025.md>`__ describes.
+
 Building the P4 image
 ---------------------
 
@@ -1343,6 +1346,6 @@ See also
 
 .. nav-start
 
-Previous: `multiapp internals <../../doc/apps/multiapp-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `mch2022_coproc <../mch2022_coproc/README.rst>`__
+Previous: `multiapp internals <../../doc/apps/multiapp-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.md>`__
 
 .. nav-end
