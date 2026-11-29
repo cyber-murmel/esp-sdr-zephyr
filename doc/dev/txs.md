@@ -674,9 +674,11 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), filled through the usage category `RXMODE` of `esp_sdr_place.h`
   ([Receive mode data](code-placement.md#receive-mode-data)). A transmit run zeroes both groups, so a receive mode
   exists only between runs: its threads, their stacks and the staging memory are in `RXMODE`, stop before a run,
-  and are made again after it; the library's ring state (`st`, the atomics `radio_enable()`, replan and stop touch)
-  stays in group 0, the ring's descriptors and slab pool (`desc`, `pool` of `esp_sdr_diag16.c`) are in `RXMODE`
-  and made at each start. Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
+  and are made again after it. The contract for an application's receive mode (the merged stream app, phase 1b):
+  what its start and stop paths and the mode switch touch (the ring's enable, replan and stop state and their
+  atomics, the lock and the kernel objects the switch waits on) stays in group 0, as the library's own does
+  (`st`, `pool_ready`, `ring_sem`, `esp_sdr_lock`, checked by `tcm_groups.py --hdx`). The ring's descriptors and slab pool (`desc`, `pool` of
+  `esp_sdr_diag16.c`) are in `RXMODE` and made at each start. Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
   the diag start gives it group 2 or no group (`CONFIG_ESP_SDR_S31_HDX_DIAG_OWNER_*`), takes no pause of the other
   CPU and is flash code. `scripts/tcm_groups.py --hdx` (a build step in `apps/txstream_eth` with `hdx.conf`) fails
   the build when groups 1 and 2 hold anything else, when the library's objects are not where they belong, or when
