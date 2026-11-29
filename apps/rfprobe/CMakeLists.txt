@@ -14,6 +14,10 @@ list(APPEND EXTRA_DTC_OVERLAY_FILE ${CMAKE_CURRENT_LIST_DIR}/../common/dietemp.o
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(esp_sdr_rfprobe)
 
+# A software reset (CONFIG_REBOOT, not in this image: no `kernel reboot`, no reset on a fatal error) would have to stop what
+# the image runs first, MCUboot being loaded over it: apps/common/reboot_s31.cmake wraps it then, and does nothing now.
+include(${CMAKE_CURRENT_LIST_DIR}/../common/reboot_s31.cmake)
+
 # The ESP32-S3: USB shell and DFU on the OTG port.
 if(CONFIG_USB_DEVICE_STACK_NEXT)
   include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)

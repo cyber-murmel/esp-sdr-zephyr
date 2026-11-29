@@ -128,21 +128,31 @@ Building and flashing
 
    west blobs fetch hal_espressif
    west blobs fetch esp-sdr-zephyr
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/osmosdr_hs
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr_hs
    west flash --esp-device /dev/serial/by-id/usb-Silicon_Labs_CP2102N_*
 
 The VIEWE board builds as ``ues31s043h800v480c_u/esp32s31/hpcore`` and flashes through its
 CH340, ``/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0``.
 
+The image boots through MCUboot (sysbuild, ``Kconfig.sysbuild``, ``sysbuild.cmake``): ``west flash`` writes MCUboot at
+0x2000 and the signed image into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write at 0x0). The
+flash layout and MCUboot's trimmed configuration are ``apps/multiapp``'s (``boards/`` includes the layout too):
+Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
+development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another.
+In that layout the storage partition, with the crystal correction's settings, is at 0x7b0000. The image has no
+software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so nothing has to stop the ring's DMA before a CPU
+reset, which does not reset it and which MCUboot's second stage in TCM group 2 would meet. A fatal error halts; the
+reset button (and the UART bridge's RTS) pulls the chip's enable pin, which resets everything.
+
 What the stream leaves of the CPU, without USB (``selftest.conf``) and in the log with it
-(``loadlog.conf``):
+(``loadlog.conf``; under sysbuild the options carry the image's name):
 
 .. code-block:: console
 
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/osmosdr_hs \
-     -- -DEXTRA_CONF_FILE=selftest.conf
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/osmosdr_hs \
-     -- -DEXTRA_CONF_FILE=loadlog.conf
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr_hs \
+     -- -Dosmosdr_hs_EXTRA_CONF_FILE=selftest.conf
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr_hs \
+     -- -Dosmosdr_hs_EXTRA_CONF_FILE=loadlog.conf
 
 `Applications <../../doc/apps/index.md>`__ has the steps all apps share.
 

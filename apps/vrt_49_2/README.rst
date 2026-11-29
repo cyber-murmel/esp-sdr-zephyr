@@ -21,7 +21,7 @@ slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public deve
 in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another; any image signed with that key is
 accepted by this bootloader. The app has no update path of its own (no USB device, no MCUmgr, no image
 confirmation): a new image is flashed again, ``west dfu`` does not apply, and slot 1 stays empty. Before every software reset
-``src/reboot_s31.c`` (``sys_arch_reboot()`` wrapped at link time, ``sources.cmake``) stops what writes or owns memory,
+``apps/common/src/reboot_s31.c`` (``sys_arch_reboot()`` wrapped at link time, ``sources.cmake``) stops what writes or owns memory,
 because the reset resets the two CPUs only and MCUboot's second stage is loaded by the ROM into TCM groups 1 to 3
 (data from 0x2F03F250, code from 0x2F05AB00 to 0x2F065142, loader code up to 0x2F0785B0): the receive ring's PARLIO and GDMA, the
 dump engine, the DAC reader and the group ownership register (``esp_sdr_s31_halt()``, which also stalls the other core), and the

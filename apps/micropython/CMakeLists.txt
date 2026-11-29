@@ -61,6 +61,9 @@ elseif(CONFIG_SOC_SERIES_ESP32S31)
   target_sources(app PRIVATE cmod/esdr_local.c cmod/esdr_mon.c)
   target_include_directories(app PRIVATE cmod ../osmosdr/src)
   include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_cal.cmake)
+  # machine.reset(), the BOOT button and a fatal error (CONFIG_RESET_ON_FATAL_ERROR) reset by software: the dump engine and the
+  # DAC reader stop first, MCUboot being loaded over their groups (apps/common/reboot_s31.cmake).
+  include(${CMAKE_CURRENT_LIST_DIR}/../common/reboot_s31.cmake)
 elseif(CONFIG_SOC_SERIES_ESP32)
   # The classic ESP32 (MCH2022 badge): the REPL on the console UART (the badge's RP2040 bridges
   # it to USB), MicroPython in the main thread (the port's main()), its heap in PSRAM

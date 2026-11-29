@@ -6,6 +6,8 @@ sample:
     checked by a consumer thread on the second core
 common:
   tags: esp-sdr
+  # MCUboot and the image, flashed as merged.bin at 0 (Kconfig.sysbuild, sysbuild.cmake)
+  sysbuild: true
   platform_allow:
     - esp32s31_function_coreboard/esp32s31/hpcore
   integration_platforms:

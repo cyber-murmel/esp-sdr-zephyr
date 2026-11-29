@@ -14,7 +14,18 @@ Build and flash
 
 ::
 
-    .claude/coord/wt.sh s31-ptp 'west build -p -b esp32s31_function_coreboard/esp32s31/hpcore $W/apps/ptp_chain -d build-clanker/esp32s31_function_coreboard/s31-ptp-ptp_chain -o=-j4'
+    .claude/coord/wt.sh s31-ptp 'west build -p -b esp32s31_function_coreboard/esp32s31/hpcore $W/apps/ptp_chain --sysbuild -d build-clanker/esp32s31_function_coreboard/s31-ptp-ptp_chain -o=-j4'
+
+The image boots through MCUboot (sysbuild: ``Kconfig.sysbuild``, ``sysbuild.cmake``): ``west flash`` writes MCUboot at
+0x2000 and the signed image into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write at 0x0). The
+flash layout and MCUboot's trimmed configuration are ``apps/multiapp``'s (``boards/`` includes the layout too):
+Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
+development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another.
+The image has no software reset (no ``CONFIG_REBOOT``, and a fatal error halts), so nothing has to stop the MAC's DMA
+before a CPU reset, which does not reset it: its descriptors and buffers are in the TCM groups MCUboot's second stage
+is loaded into. With ``CONFIG_REBOOT=y`` nothing else is needed: ``CMakeLists.txt`` includes
+``apps/common/reboot_s31.cmake``, which then wraps ``sys_arch_reboot()`` to stop the MAC
+(``apps/common/src/reboot_s31.c``).
 
 Flash both boards (``west flash -d <build dir>``). The console is the board's UART (CP2102N).
 The PTP subsecond mode is digital rollover (ns), ``CONFIG_PTP_CLOCK_DWC_MAC_FINE_SSINC=y`` gives

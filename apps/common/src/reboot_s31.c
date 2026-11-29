@@ -4,16 +4,17 @@
  * ESP32-S31 with MCUboot: stop everything that writes or owns memory before any software reset. The reset
  * (esp_restart_noos()) resets the two CPUs only: the peripherals, the TCM ownership and the DMA go on. MCUboot's
  * second stage is loaded by the ROM into TCM (data from 0x2F03F250 in group 1, code from 0x2F05AB00 in group 2 to
- * 0x2F065142 in group 3), where this image has the DAC banks, the receive ring and the buffers, so that after a reset
+ * 0x2F065142 in group 3), where an image has the DAC banks, the receive ring and the buffers, so that after a reset
  * a run that goes on hangs the boot (seen on the board for the ring: "SHA-256 comparison failed", then an illegal
  * instruction, apps/multiapp/src/reboot_s31.c). Every sys_reboot() ends in sys_arch_reboot(), which the link wraps
- * (sources.cmake): in this image the shell's `kernel reboot` (CONFIG_REBOOT, prj.conf; not in the product variant, which
- * has no kernel shell) and any code that calls sys_reboot(). A fatal error halts (no CONFIG_RESET_ON_FATAL_ERROR) and does
- * not come here. A hardware or watchdog reset runs no software and can still hit it.
+ * (apps/common/reboot_s31.cmake, which an app includes): the shell's `kernel reboot`, a fatal error with
+ * CONFIG_RESET_ON_FATAL_ERROR, and any code that calls sys_reboot(). Without CONFIG_REBOOT an image has no software
+ * reset and the file is not built. A hardware or watchdog reset runs no software and can still hit it.
  *
- * What runs here: the receive ring (diag16: PARLIO into AXI GDMA channel 0, esp_sdr_diag16.c), the dump engine
- * with its group ownership and the DAC reader of the transmit mode and of the 80 MS/s verify burst
- * (esp_sdr_s31_halt()), and the Ethernet MAC's receive and transmit DMA (descriptors and buffers in group 3).
+ * What is stopped depends on what the image has: the dump engine with its group ownership and the DAC reader
+ * (esp_sdr_s31_halt(), with CONFIG_ESP_SDR, which also stalls the other core), the receive ring (CONFIG_ESP_SDR_DIAG16:
+ * PARLIO into AXI GDMA channel 0, esp_sdr_diag16.c) and the Ethernet MAC's receive and transmit DMA (the board's
+ * devicetree has it okay: descriptors and buffers in group 3).
  */
 
 #include <zephyr/device.h>
@@ -22,11 +23,15 @@
 #include <zephyr/sys/reboot.h>
 #include <zephyr/sys/sys_io.h>
 
+#if defined(CONFIG_ESP_SDR_DIAG16)
 #include <hal/axi_dma_ll.h>
 #include <hal/parlio_ll.h>
+#endif
 
 extern void __real_sys_arch_reboot(int type);
+#if defined(CONFIG_ESP_SDR)
 void esp_sdr_s31_halt(void);
+#endif
 
 /* The MAC's registers (modules/zephyr/drivers/ethernet/dwc_mac/eth_dwmac_priv.h: DWMAC_MACCR, DWMAC_DMASR, DWMAC_DMAOMR) */
 #define EMAC_NODE    DT_NODELABEL(eth)
@@ -50,7 +55,7 @@ void esp_sdr_s31_halt(void);
  */
 static void emac_stop(void)
 {
-#if DT_NODE_HAS_STATUS(EMAC_NODE, okay)
+#if DT_NODE_HAS_STATUS(EMAC_NODE, okay) && defined(CONFIG_ETH_ESP32_DWC_ETHER_1000)
 	if (!device_is_ready(DEVICE_DT_GET(EMAC_NODE))) {
 		return;
 	}
@@ -71,6 +76,7 @@ static void emac_stop(void)
  */
 static void ring_stop(void)
 {
+#if defined(CONFIG_ESP_SDR_DIAG16)
 	if (HP_SYS_CLKRST.parlio_ctrl0.reg_parlio_sys_clk_en &&
 	    HP_SYS_CLKRST.parlio_rx_ctrl0.reg_parlio_rx_clk_en) {
 		parlio_ll_rx_start_soft_recv(&PARL_IO, false);
@@ -80,12 +86,15 @@ static void ring_stop(void)
 			axi_dma_ll_rx_disconnect_all(AXI_DMA_LL_GET_HW(0), 0U);
 		}
 	}
+#endif
 }
 
 void __wrap_sys_arch_reboot(int type)
 {
+#if defined(CONFIG_ESP_SDR)
 	/* The other core first (inside esp_sdr_s31_halt()): nothing on it starts a run again behind the stops. */
 	esp_sdr_s31_halt();
+#endif
 	ring_stop();
 	emac_stop();
 	__real_sys_arch_reboot(type);

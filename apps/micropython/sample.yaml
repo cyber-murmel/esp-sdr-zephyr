@@ -29,6 +29,8 @@ tests:
       - why2025_badge/esp32p4/hpcore
       - esp32p4_function_ev_board/esp32p4/hpcore
   sample.esp_sdr.micropython.s31:
+    # MCUboot and the image, flashed as merged.bin at 0 (sysbuild.cmake)
+    sysbuild: true
     platform_allow:
       - ues31s043h800v480c_u/esp32s31/hpcore
     integration_platforms:

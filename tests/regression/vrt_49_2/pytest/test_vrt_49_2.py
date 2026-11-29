@@ -1107,7 +1107,7 @@ def test_reboot_idle(board):
 @pytest.mark.reboot
 def test_reboot_while_receiving(board):
     """`kernel reboot cold` in a receive run (the diag16 ring and the MAC's DMA run, the dump engine is on): the reset
-    must not leave them writing into the memory the ROM loads MCUboot into (apps/vrt_49_2/src/reboot_s31.c)."""
+    must not leave them writing into the memory the ROM loads MCUboot into (apps/common/src/reboot_s31.c)."""
     proc = board.start_tool(board.vrt_udp_args(20, 40), max_s=70)
     try:
         time.sleep(8)  # the stream is going

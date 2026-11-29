@@ -80,6 +80,26 @@ Building and flashing
    west build -d build/rfprobe-s3 --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/rfprobe
    west flash -d build/rfprobe-s3    # first install; later: west dfu -d build/rfprobe-s3
 
+   # ESP32-S31 (the CoreBoard's shell is on USB-Serial-JTAG, the VIEWE board's on its UART): MCUboot, too
+   west build -d build/rfprobe-s31 --sysbuild -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/rfprobe
+   west flash -d build/rfprobe-s31
+
+ESP32-S31
+=========
+
+The image boots through MCUboot (sysbuild: ``Kconfig.sysbuild``, ``sysbuild.cmake``; ``sample.esp_sdr.rfprobe.s31``
+has ``sysbuild: true``, the S3 image's MCUboot is its own): ``west flash`` writes MCUboot at 0x2000 and the signed
+image into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write at 0x0). The flash layout and
+MCUboot's trimmed configuration are ``apps/multiapp``'s (``socs/esp32s31_hpcore.overlay`` includes the layout too):
+Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
+development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another.
+In that layout the storage partition (the crystal calibration of ``probe cal``) is at 0x7b0000.
+
+- The image has no software reset: no ``CONFIG_REBOOT``, so the kernel shell has no ``kernel reboot``, and a fatal
+  error halts. The ring's and the DAC engine's DMA, which a CPU reset does not stop, would meet MCUboot's second stage in
+  TCM groups 1 to 3 after a reset. ``CMakeLists.txt`` includes ``apps/common/reboot_s31.cmake``, which wraps
+  ``sys_arch_reboot()`` to stop them (``apps/common/src/reboot_s31.c``) as soon as ``CONFIG_REBOOT`` is on.
+
 ESP32-S3
 ========
 

@@ -77,6 +77,20 @@ Building and flashing
    west build -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/capture
    west flash
 
+   # ESP32-S31 (both boards): MCUboot, see below
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/capture
+   west flash
+
+The ESP32-S31 images boot through MCUboot (sysbuild, ``Kconfig.sysbuild``, ``sysbuild.cmake``; ``sample.yaml``'s
+``sample.esp_sdr.capture.s31`` has ``sysbuild: true``, the other boards stay as they were): ``west flash`` writes MCUboot at
+0x2000 and the signed image into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write at 0x0). The flash layout
+and MCUboot's trimmed configuration are ``apps/multiapp``'s (``socs/esp32s31_hpcore.overlay`` includes the layout too):
+Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
+development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another. The
+app has no software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so nothing has to stop the capture engine before a
+CPU reset, which does not reset it: the capture bank is TCM group 3, where MCUboot's second stage is loaded. A fatal
+error halts.
+
 `Applications <../../doc/apps/index.md>`__ has the steps all apps share.
 
 Output format

@@ -1004,7 +1004,7 @@ void esp_sdr_s31_dac_stop(void)
  * over the group the ownership register gives it (esp_sdr_s31_dac_start()), a burst (dump_run()) writes into
  * group 1 or 2, and then the ROM and MCUboot load into memory the CPU may not write or the engine overwrites (MCUboot's
  * data is at 0x2F03F250 in group 1, its code in groups 2 and 3). For the reboot wrapper of an image that has MCUboot
- * (apps/vrt_49_2/src/reboot_s31.c): plain register writes, no locks, no flags (a fatal error may be the caller; an
+ * (apps/common/src/reboot_s31.c: apps/vrt_49_2, apps/micropython): plain register writes, no locks, no flags (a fatal error may be the caller; an
  * interrupt or the other core may be in the middle of a run). The other core is stalled first, as esp_restart_noos()
  * does a little later (once: see below): a burst or a DAC start on it could set RUN again behind these writes. The ownership register
  * is in the HP system block and always there; the engine's and the reader's registers only after the first tune

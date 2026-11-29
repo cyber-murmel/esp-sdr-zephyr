@@ -925,7 +925,7 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp
   `entry 0x2f05ad94`, MCUboot's entry point, then `I (soc_init): MCUboot 2nd stage bootloader` and `I (boot): IROM : lma=... map`, and
   both patterns match), no fatal error or "SHA-256 comparison failed" appears, `tx init` passes again (the TCM ownership is the CPU's after the reset) and a `vrt_udp` run of 6 s at 20 MS/s is
   clean. They are skipped without MCUboot, the kernel shell or `CONFIG_REBOOT` in the image's `.config`, and with `VRT_49_2_NO_REBOOT=1`. The
-  reset path is `apps/vrt_49_2/src/reboot_s31.c`, which stops the ring, the dump engine, the DAC reader and the MAC's DMA before
+  reset path is `apps/common/src/reboot_s31.c` (`apps/common/reboot_s31.cmake`), which stops the ring, the dump engine, the DAC reader and the MAC's DMA before
   `sys_arch_reboot()`.
 - About 15 minutes in all (the runs and their pauses, the reset cases, plus the flash of two images).
 

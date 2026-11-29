@@ -20,6 +20,8 @@ tests:
     integration_platforms:
       - waveshare_esp32c5_zero/esp32c5/hpcore
   sample.esp_sdr.rfprobe.s31:
+    # MCUboot and the image, flashed as merged.bin at 0 (Kconfig.sysbuild, sysbuild.cmake)
+    sysbuild: true
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
       - ues31s043h800v480c_u/esp32s31/hpcore

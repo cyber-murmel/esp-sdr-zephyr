@@ -3,20 +3,6 @@ sample:
   description: Raw I/Q burst captures from the ESP32-S3/C6/C5/S31 Wi-Fi receiver
 common:
   tags: esp-sdr
-  platform_allow:
-    - xiao_esp32s3/esp32s3/procpu
-    - communicator_badge/esp32s3/procpu
-    - xiao_esp32c6/esp32c6/hpcore
-    - why2025_badge/esp32c6/hpcore
-    - waveshare_esp32c5_zero/esp32c5/hpcore
-    - mch2022/esp32/procpu
-    - esp32s31_function_coreboard/esp32s31/hpcore
-    - ues31s043h800v480c_u/esp32s31/hpcore
-  integration_platforms:
-    - xiao_esp32s3/esp32s3/procpu
-    - xiao_esp32c6/esp32c6/hpcore
-    - waveshare_esp32c5_zero/esp32c5/hpcore
-    - esp32s31_function_coreboard/esp32s31/hpcore
   harness: console
   harness_config:
     type: multi_line
@@ -26,4 +12,23 @@ common:
       - "esp-sdr rx: 2412 MHz, 80 MS/s, lpf -1, 4096 samples"
       - "esp-sdr rx: survey done, 0 failed"
 tests:
-  sample.esp_sdr.capture: {}
+  sample.esp_sdr.capture:
+    platform_allow:
+      - xiao_esp32s3/esp32s3/procpu
+      - communicator_badge/esp32s3/procpu
+      - xiao_esp32c6/esp32c6/hpcore
+      - why2025_badge/esp32c6/hpcore
+      - waveshare_esp32c5_zero/esp32c5/hpcore
+      - mch2022/esp32/procpu
+    integration_platforms:
+      - xiao_esp32s3/esp32s3/procpu
+      - xiao_esp32c6/esp32c6/hpcore
+      - waveshare_esp32c5_zero/esp32c5/hpcore
+  sample.esp_sdr.capture.s31:
+    # MCUboot and the image, flashed as merged.bin at 0 (Kconfig.sysbuild, sysbuild.cmake)
+    sysbuild: true
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+      - ues31s043h800v480c_u/esp32s31/hpcore
+    integration_platforms:
+      - esp32s31_function_coreboard/esp32s31/hpcore
