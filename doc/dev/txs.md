@@ -303,7 +303,8 @@ honoured only from the subscriber and only with the right cookie):
 
 TXAK codes: 0 OK, 1 BUSY (a run goes on, or ended and not reset), 2 bad rate, 3 bad fmt, 4 bad
 flags, 5 RF refused (not armed by `tx arm <minutes>` on the UART, or `txs_rf_ok()` says no), 6 not the
-subscriber, 7 no resource. A TXGO retried with the same nonce while the run it started goes on is
+subscriber, 7 no resource, 8 unsupported (an image that does not transmit: `apps/vrt_49_2` on one core;
+an older board answers 7). A TXGO retried with the same nonce while the run it started goes on is
 answered with the same TXAK (the PC resends every 300 ms until it gets one); after that run ended the
 same nonce is a stale duplicate and gets code 7 (nothing starts). A silent PC (no VRTS
 renewal for 5 s) ends the run; no data for 200 ms during a run drains to zeros and stops (hang rule).
@@ -686,6 +687,9 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   canary of the free tail of group 3 (the library's guard and the part of group 1 above the receive mode's data are
   armed and checked by `esp_sdr_hdx_*()` at the mode switches). Hardware: the diag16 API test runs in this layout
   (`integration.esp_sdr.diag16_api.s31.hdx`).
+  The merged app `apps/vrt_49_2` is the receive mode of this contract: the receive threads, their stacks, the staging
+  cells and the sender's frames in `RXMODE`, one mode owner thread (`src/mode.c`) for every switch, one control port
+  for both directions (`README.rst`, "Two modes, one subscriber").
 - **Shell**: `tx net` (subscriber, run, the hook's counters, control counters, statuses and pings, the
   status cost, stack use), `tx arm <minutes>`, `tx disarm`.
 

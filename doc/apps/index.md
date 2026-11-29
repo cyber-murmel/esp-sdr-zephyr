@@ -45,6 +45,7 @@ One line per app, in the reading order of this part.
 | [osmosdr_hs](../../apps/osmosdr_hs/README.rst) | The ESP32-S31 as a USB high-speed osmosdr device, its own radio up to 20 MS/s |
 | [stream_eth](../../apps/stream_eth/README.rst) | The ESP32-S31 CoreBoard's gapless receive as VITA 49.2 signal data over UDP on gigabit Ethernet, 20 to 40 MS/s, unicast to whoever subscribes |
 | [txstream_eth](../../apps/txstream_eth/README.rst) | The ESP32-S31 DAC streamed over gigabit Ethernet: samples arrive over UDP (`vrt_tx`) and are played by whole-bank flips on CPU 1; protocol in [Transmit stream](../dev/txs.md) |
+| [vrt_49_2](../../apps/vrt_49_2/README.rst) | The ESP32-S31 CoreBoard as one half duplex VITA 49.2 radio on gigabit Ethernet: the receive of `stream_eth` and the transmit of `txstream_eth` in one image, one at a time, one subscriber on UDP 4992; a switch takes milliseconds |
 | [chancap](../../apps/chancap/README.rst) | One capture per packet per channel of a grid, as VITA 49.2 over USB |
 
 ### Protocols
@@ -86,6 +87,7 @@ is in [Samples in and out](../samples/index.md).
 | osmosdr_bridge | | | | | | WHY2025 | |
 | osmosdr_hs | | | | | yes, m | | |
 | stream_eth | | | | | yes, m | | |
+| vrt_49_2 | | | | | yes | | |
 | chancap | yes | | | | | | |
 | link | yes, m | | | | | | |
 | wpan | yes, m | yes | | | | | |
