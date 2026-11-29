@@ -4,7 +4,7 @@
 Previous: [Testing: unit tests](testing-unit.md) · Up: [Testing](testing.md) · Next: [Testing: integration tests](testing-integration.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
+This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
 
 ## Host tests
 

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+mainmenu "usb_bulk_iq: I/Q to the host over a bulk endpoint"
+
+config USB_IQ_FREQ_MHZ
+	int "LO frequency in MHz"
+	default 2412
+
+config USB_IQ_DECIM
+	int "Decimation of the 16 MS/s ring (a power of two, 32 to 1024)"
+	default 128
+	range 32 1024
+	help
+	  The sample rate is 16 MS/s divided by this. The OTG port is full speed: 125 kS/s of 16 bit
+	  I/Q (the default) is 500 kB/s, about half of what a bulk endpoint carries at best. A
+	  higher rate makes the stream drop blocks (counted on the console).
+
+config USB_IQ_BLOCKS
+	int "Blocks of 4096 bytes queued for the host"
+	default 6
+	range 2 16
+
+source "samples/subsys/usb/common/Kconfig.sample_usbd"
+
+source "Kconfig.zephyr"

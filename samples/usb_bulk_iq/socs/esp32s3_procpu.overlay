@@ -1,0 +1,8 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+/* The USB OTG controller is the device the stream leaves through. */
+zephyr_udc0: &usb_otg {
+	status = "okay";
+};

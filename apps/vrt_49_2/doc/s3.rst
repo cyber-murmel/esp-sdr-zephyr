@@ -8,7 +8,7 @@ vrt_49_2 on the ESP32-S3
 
 .. nav-start
 
-Previous: `Shell benches <../../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
+Previous: `tx_tone <../../../samples/tx_tone/README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
 
 .. nav-end
 
@@ -228,6 +228,6 @@ See also
 
 .. nav-start
 
-Previous: `Shell benches <../../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
+Previous: `tx_tone <../../../samples/tx_tone/README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
 
 .. nav-end

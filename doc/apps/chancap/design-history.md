@@ -1,7 +1,7 @@
 # Design history
 
 <!-- nav-start -->
-Previous: [chancap reference](index.md) · Up: [chancap reference](index.md) · Next: [link](../../../apps/link/README.rst)
+Previous: [chancap reference](index.md) · Up: [chancap reference](index.md) · Next: [usb_bulk_iq](../../../samples/usb_bulk_iq/README.rst)
 <!-- nav-end -->
 
 Part of the reference of [chancap](../../../apps/chancap/README.rst).
@@ -48,5 +48,5 @@ need Hz).
   bandwidth saving of 8 bit is not needed.
 
 <!-- nav-start -->
-Previous: [chancap reference](index.md) · Up: [chancap reference](index.md) · Next: [link](../../../apps/link/README.rst)
+Previous: [chancap reference](index.md) · Up: [chancap reference](index.md) · Next: [usb_bulk_iq](../../../samples/usb_bulk_iq/README.rst)
 <!-- nav-end -->

@@ -1,16 +1,17 @@
 # Testing: smoke tests, CI and other tools
 
 <!-- nav-start -->
-Previous: [Testing: regression tests](testing-regression.md) · Up: [Testing](testing.md) · Next: [ZigBit reference](zigbit.md)
+Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [ZigBit reference](zigbit.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md) and [Testing: regression tests](testing-regression.md).
+This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md) and [Testing: bench apps](testing-bench.md).
 
 ## Smoke tests
 
 ### Builds and console boot
 
-- Every app and sample builds for its boards (`apps/*/sample.yaml`, `samples/*/sample.yaml`); `apps/pcap` builds for both P4 boards.
+- Every app, sample and bench apps builds for its boards (`apps/*/sample.yaml`, `samples/*/sample.yaml`,
+  `tests/bench/*/sample.yaml`); `apps/pcap` builds for both P4 boards.
 - `samples/capture` also boots on the S3 and the C6 and must print `esp-sdr rx: ready` (console
   harness).
 - `apps/multiapp` boots into an app from its file on the FAT volume (pytest,
@@ -177,5 +178,5 @@ Measuring tools, not pass/fail gates; the sweep tables are under [Sweep tables](
   bytes follow from their counter, so every wrong symbol shows.
 
 <!-- nav-start -->
-Previous: [Testing: regression tests](testing-regression.md) · Up: [Testing](testing.md) · Next: [ZigBit reference](zigbit.md)
+Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [ZigBit reference](zigbit.md)
 <!-- nav-end -->

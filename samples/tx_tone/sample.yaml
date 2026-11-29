@@ -1,0 +1,20 @@
+sample:
+  name: ESP-SDR transmit tone
+  description: A continuous tone from the ESP32-S3 DAC or the ESP32-S31 tone generator
+common:
+  tags: esp-sdr
+  # Never transmits under twister: building only, and CONFIG_TX_TONE_ENABLE stays off.
+  build_only: true
+tests:
+  sample.esp_sdr.tx_tone.s3:
+    platform_allow:
+      - xiao_esp32s3/esp32s3/procpu
+      - communicator_badge/esp32s3/procpu
+    integration_platforms:
+      - xiao_esp32s3/esp32s3/procpu
+  sample.esp_sdr.tx_tone.s31:
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+      - ues31s043h800v480c_u/esp32s31/hpcore
+    integration_platforms:
+      - esp32s31_function_coreboard/esp32s31/hpcore

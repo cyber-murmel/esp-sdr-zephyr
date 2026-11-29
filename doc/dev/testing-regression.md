@@ -1,10 +1,10 @@
 # Testing: regression tests
 
 <!-- nav-start -->
-Previous: [Testing: integration tests](testing-integration.md) · Up: [Testing](testing.md) · Next: [Testing: smoke tests, CI and other tools](testing-ci.md)
+Previous: [Testing: integration tests](testing-integration.md) · Up: [Testing](testing.md) · Next: [Testing: bench apps](testing-bench.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
+This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
 
 ```{include} _testing-regression/01-scenarios-harness-ieee802154-link.md
 ```
@@ -16,5 +16,5 @@ This page belongs to [Testing](testing.md); the other pages are [Testing: unit t
 ```
 
 <!-- nav-start -->
-Previous: [Testing: integration tests](testing-integration.md) · Up: [Testing](testing.md) · Next: [Testing: smoke tests, CI and other tools](testing-ci.md)
+Previous: [Testing: integration tests](testing-integration.md) · Up: [Testing](testing.md) · Next: [Testing: bench apps](testing-bench.md)
 <!-- nav-end -->

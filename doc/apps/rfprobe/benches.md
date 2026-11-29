@@ -1,7 +1,7 @@
 # Shell benches
 
 <!-- nav-start -->
-Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [vrt_49_2 on the ESP32-S3](../../../apps/vrt_49_2/doc/s3.rst)
+Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [tx_tone](../../../samples/tx_tone/README.rst)
 <!-- nav-end -->
 
 Part of the reference of [rfprobe](../../../tests/bench/rfprobe/README.rst).
@@ -78,5 +78,5 @@ How the measurement works is in [Crystal calibration](../../radio/crystal-calibr
 | `probe diag regs` | 0x600a9000, 0x600a9400 and 0x600a9c00 (64 words each) as the last run had them right after the pokes |
 
 <!-- nav-start -->
-Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [vrt_49_2 on the ESP32-S3](../../../apps/vrt_49_2/doc/s3.rst)
+Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [tx_tone](../../../samples/tx_tone/README.rst)
 <!-- nav-end -->

@@ -158,7 +158,8 @@ The same code, with these differences (run on the CoreBoard in the hot-swap roun
   (profile 0x4) and switch among themselves in place; `capture` ends through its `multiapp_app_stop()` (a flag looked
   at between two survey steps and a semaphore for the pause), as its `main()` never returns.
   `osmosdr` has the vendor class (profile 0x6): to and from it, a reboot.
-- **`osmosdr`** (`apps/osmosdr/src/hs/main.c`, in the multiapp build only, under
+- **`osmosdr`** (the S31 extension: `apps/osmosdr/src/hs/main.c`, `apps/osmosdr/src/usb_start.c`,
+  `lib/esdr/src/esdr_cal.c` and `esdr_req.c`; the stop code is in `main.c`, in the multiapp build only, under
   `#if defined(MULTIAPP_NAME)`): `multiapp_app_stop()` sets a quit flag, ends a ring run
   (`stream_replan()`) and wakes `main()`, which leaves its loop. The library's ring interrupt is
   taken and freed per run, so no ISR or thread of the app is left. The flag is read after the

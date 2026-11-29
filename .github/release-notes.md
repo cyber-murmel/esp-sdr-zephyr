@@ -18,11 +18,11 @@ Every app for every board it runs on, built with Nix. Flash them from Chrome or 
 - `firmware.json`: the list of images, as the web flasher reads it.
 - `esp-sdr-tools-@TAG@-x86_64-linux.tar.gz`: the host tools for a Linux PC without Nix (glibc 2.38
   or newer, as Ubuntu 24.04): the C programs `esdr_usb`, `vrt_udp`, `vrt_tx`, `udp_tx` and the
-  simulators, with libusb linked in, and the Python tools as files in their `apps/<app>/tools`
-  layout. Its `README.txt` lists what each needs.
+  simulators, with libusb linked in, and the Python tools as files in their `apps/<app>/tools` and
+  `tests/bench/<app>/tools` layout. Its `README.txt` lists what each needs.
 - `esp-sdr-gateware-@TAG@-mch2022-top.bin` and `-link.bin`: the FPGA bitstreams of the MCH2022
-  badge (raw iCE40 bitstreams, not flash images), the DSP chain (micropython, fpga_demo) and the
-  link (osmosdr_serial). The images of these apps carry them already; the files are for loading
+  badge (raw iCE40 bitstreams, not flash images), the DSP chain (micropython) and the
+  link (osmosdr-serial). The images of these apps carry them already; the files are for loading
   them by other means.
 
 The lists of every image and of the bootloaders are at the end. The rest of these notes is for the Seeed XIAO ESP32S3
@@ -38,6 +38,38 @@ The lists of every image and of the bootloaders are at the end. The rest of thes
   ([ESP32-S3 registers](https://software.defined.rodeo/dev/registers-esp32s3.html),
   [ESP32-C6 registers](https://software.defined.rodeo/dev/registers-esp32c6.html)),
   for debuggers.
+
+## Renamed and removed images in this release
+
+Images are named after the app directory they come from. Release images come from `apps/` only;
+what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
+
+| Image in the earlier releases | Board | In this release |
+| --- | --- | --- |
+| `osmosdr_hs`, `-loadlog`, `-selftest` | ESP32-S31 CoreBoard, VIEWE | `osmosdr`, `osmosdr-loadlog`, `osmosdr-selftest` |
+| `osmosdr_bridge` | ESP32-P4-Function-EV-Board, WHY2025 badge | `osmosdr` |
+| `osmosdr_serial` and `osmosdr_serial-<tail>` | XIAO ESP32C6, ESP32-C5, WHY2025 badge, MCH2022, ESP32-P4-Function-EV-Board | `osmosdr-serial` and `osmosdr-serial-<tail>` |
+| `stream` | XIAO ESP32S3, Communicator badge | `vrt_49_2` |
+| `coexbench` | XIAO ESP32S3 | removed: its commands are in multiapp's `coex` and `espnow` apps |
+| `rfprobe` | XIAO ESP32S3, Communicator badge, XIAO ESP32C6, WHY2025 badge, ESP32-C5, both ESP32-S31 boards | removed: bench app in `tests/bench/` (still a multiapp app); its Python tool stays in the tools tarball under `tests/bench/rfprobe/tools/` |
+| `rxbench` | ESP32-S31 CoreBoard | removed: bench app in `tests/bench/`; its sender is `bin/udp_tx` in the tools tarball |
+| `ptp_chain` | ESP32-S31 CoreBoard | removed: bench app in `tests/bench/`, no host tool |
+| `wpan` | XIAO ESP32C6, WHY2025 badge | removed: bench app in `tests/bench/`; its Python tools stay in the tools tarball under `tests/bench/wpan/tools/` |
+| `capture` | XIAO ESP32S3, Communicator badge, XIAO ESP32C6, WHY2025 badge, ESP32-C5, MCH2022, both ESP32-S31 boards | removed: code sample in `samples/` |
+| `fpga_demo`, `fpga_demo-radio` | MCH2022 | removed: code sample in `samples/` |
+
+- multiapp's apps are renamed the same way: `osmosdr_hs` is `osmosdr`, `stream` is `vrt_49_2`
+  (`multiapp run osmosdr`).
+- `west dfu` without `--storage` writes the app slot only, so a board updated that way keeps its old
+  FAT volume: it has no `osmosdr.llext` (ESP32-S31) or `vrt_49_2.llext` (ESP32-S3), and the autostart
+  of `osmosdr` and `multiapp run osmosdr` fail. Write the new volume with
+  `west dfu --storage multiapp_fat.img` (the file is in the board's release zip), or flash the whole
+  `multiapp` image. The old `osmosdr_hs.llext` or `stream.llext` stays on the drive until you delete it;
+  that is only tidying.
+- The MCUboot asset of a variant is named after the first image that uses it (sorted by name). On the
+  VIEWE board `esp-sdr-mcuboot-capture-@TAG@-ues31s043h800v480c_u.bin` is now
+  `esp-sdr-mcuboot-osmosdr-@TAG@-ues31s043h800v480c_u.bin`. The CoreBoard's images share one MCUboot,
+  whose file keeps its name `esp-sdr-mcuboot-@TAG@-esp32s31_function_coreboard.bin`.
 
 ## Host setup
 
@@ -80,14 +112,14 @@ into download mode over RTS and DTR; hold BOOT while pressing RST when nothing a
 `esptool --chip esp32s31 write-flash 0x0 esp-sdr-<app>-@TAG@-esp32s31_function_coreboard.bin`.
 Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
 
-- `osmosdr_hs` (the recommended image): the board as an osmosdr SDR over USB high speed on the
+- `osmosdr` (the recommended image): the board as an osmosdr SDR over USB high speed on the
   USB-A socket J4, receive only, 8 bit I and Q up to 20 MS/s. The SoapySDR module above and
   `esdr_usb` from the tools tarball work with it unchanged: after flashing it starts as an osmosdr
   device (there is no launcher), `SoapySDRUtil --find=driver=esdr` lists it, and in gqrx the device
   string is the one above (`driver=esdr,soapy=1`) with the input rate `20000000` in place of
   250000. J4's VBUS is always driven: use a cable with VBUS cut (a plain A-to-A cable ties the
   board's 5 V to the PC's) and power the board from a USB-C port
-  ([osmosdr_hs](https://software.defined.rodeo/apps/osmosdr_hs.html)).
+  ([osmosdr on the ESP32-S31](https://software.defined.rodeo/apps/osmosdr/s31.html)).
 - `vrt_49_2`: the receive and the transmit side in one image (it replaces `stream_eth` and `txstream_eth` of
   the earlier releases), **one at a time** on one UDP port with one subscriber. Receive: the gapless I/Q, 8 bit I and Q
   up to 40 MS/s, as VITA 49.2 signal data over UDP on the gigabit Ethernet; transmit: 20 or 40 MS/s from the PC to the
@@ -102,8 +134,9 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   transmit stream: `SoapySDRUtil --probe="driver=esdr,vrt=<address>"`, and in gqrx the device
   string `soapy=0,driver=esdr,vrt=fe80::1234%eth0` (the board's address, link-local with the
   PC's interface). From 20 MS/s on raise `net.core.rmem_max`, or the kernel drops datagrams.
-- `rxbench` (UDP to port 4993, `udp_tx` from the tools tarball) and `ptp_chain` (the IEEE 1588
-  clock offset of two boards on one cable) are benches.
+- `rxbench` (UDP to port 4993) and `ptp_chain` (the IEEE 1588 clock offset of two boards on one
+  cable) are bench apps, no longer images of the release: build them from `tests/bench/`.
+  `udp_tx` for `rxbench` stays in the tools tarball.
 - `multiapp` is **bench only**: its MCUboot is built with MCUboot's public development key, not
   the project's own signing key, which stays with the maintainer. Anybody can sign an image that
   this bootloader boots. The web flasher marks it and never preselects it; the apps it carries
@@ -114,10 +147,10 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   same public development key, as decided for this release: the web flasher does not mark them. Anybody can
   sign an image that their bootloader boots. A build with another key names it with
   `-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>` (`ESDR_SIGNING_KEY` is multiapp's only).
-- Upgrading from v0.4.0-rc1: `osmosdr_hs` and `rfprobe`, on both boards, now use multiapp's 8 MB flash layout
+- Upgrading from v0.4.0-rc1: `osmosdr` (then `osmosdr_hs`), on both boards, now uses multiapp's 8 MB flash layout
   (`lib/app_common/dts/partitions_s31.dtsi`), the one MCUboot needs. The settings volume, the
   `storage_partition`, moved from 0xfb0000 to 0x7b0000. A crystal calibration made on rc1 stays at the old
-  offset and is not found: run the crystal calibration again after flashing (`probe cal` of `rfprobe`, see
+  offset and is not found: run the crystal calibration again after flashing, with `esdr_usb cal-set -p <ppb>` from the tools tarball against `osmosdr` (see
   [crystal calibration](https://github.com/cyber-murmel/esp-sdr-zephyr/blob/main/doc/radio/crystal-calibration.md)).
   There is no migration: until 1.0 calibration data is not kept across upgrades.
 - v0.4.0-rc1's `esp-sdr-multiapp-v0.4.0-rc1-esp32s31_function_coreboard.bin` wrote multiapp's FAT volume (the llext
@@ -125,5 +158,5 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   This is fixed in this release. If you flashed that file, flash this release's `multiapp` image.
   Written at 0x0, this release's `multiapp` image erases the crystal calibration: it is padded with 0xFF over
   0x7b0000, where the images above keep it, and over 0x7e0000, where `multiapp` keeps its own (the `calibration`
-  partition of `lib/app_common/dts/partitions_s31.dtsi`). Run the crystal calibration again after flashing it (`probe cal` of `rfprobe` writes 0x7b0000, not multiapp's
-  `calibration` partition).
+  partition of `lib/app_common/dts/partitions_s31.dtsi`). Run the crystal calibration again after flashing it: `esdr_usb cal-set -p <ppb>` against `osmosdr` writes
+  0x7b0000, not multiapp's `calibration` partition (multiapp's own `rfprobe` writes that one).

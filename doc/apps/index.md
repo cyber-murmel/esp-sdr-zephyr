@@ -19,20 +19,23 @@ badge with its stock image to MicroPython from the release images and back.
 [MCH2022 badge](mch2022.md) follows mch2022_coproc and covers the badge's RP2040 firmware and its <!-- term-ok -->
 FPGA accelerator.
 
-This page lists the apps and holds what they share: building, DFU updates, USB access, the shell
+The `samples/` directory holds [code samples](#code-samples), small programs to read and copy, and
+`tests/bench/` holds bench apps; neither is a release app. This page lists the apps and holds what they share: building, DFU updates, USB access, the shell
 conventions and debugging.
 
 ## Apps by group
 
 One line per app, in the reading order of this part.
 
-### Bench
+### Bench apps
 
 The Wi-Fi, ESP-NOW and SDR coexistence bench is the multiapp `coex` extension; results in [Coexistence](../radio/coexistence.md).
+These apps are built under `tests/bench/` ([Testing: bench apps](../dev/testing-bench.md)), not released.
+`wpan` (under Protocols) and `c6_selftest` (a boot check of the P4 board's C6, no README, so no row) belong
+to them too.
 
 | App | What it does |
 | --- | --- |
-| [capture](../../samples/capture/README.rst) | Capture survey on the console |
 | [rfprobe](../../tests/bench/rfprobe/README.rst) | Bench probe: tuning, tones, registers |
 | [rxbench](../../tests/bench/rxbench/README.rst) | How fast UDP reaches the ESP32-S31 CoreBoard's gigabit Ethernet through the MAC driver's receive hook, past the network stack |
 | [ptp_chain](../../tests/bench/ptp_chain/README.rst) | The offset between the IEEE 1588 hardware clocks of two ESP32-S31 CoreBoards on a direct gigabit link, from MAC timestamps |
@@ -49,12 +52,25 @@ The Wi-Fi, ESP-NOW and SDR coexistence bench is the multiapp `coex` extension; r
 | [vrt_49_2](../../apps/vrt_49_2/README.rst) | The ESP32-S31 CoreBoard as one half duplex VITA 49.2 radio on gigabit Ethernet: gapless receive up to 40 MS/s and the DAC streamed from the host (`vrt_tx`, SoapySDR) in one image, one at a time, one subscriber on UDP 4992; a switch takes milliseconds; protocol in [Transmit stream](../dev/txs.md) |
 | [chancap](../../apps/chancap/README.rst) | One capture per packet per channel of a grid, as VITA 49.2 over USB |
 
+### Code samples
+
+Each directory in `samples/` shows one API in a few hundred lines, written to be copied. Samples
+do not ship in releases (the [Web flasher](flasher.md) does not list them); twister builds them in CI
+(`sample.yaml`), and you build one yourself as its README says.
+
+| Sample | Shows | Chips | Starts |
+| --- | --- | --- | --- |
+| [capture](../../samples/capture/README.rst) | The snapshot API: a fixed survey of Wi-Fi channels, rates and filters | ESP32-S3, C6, C5, S31, ESP32 | At boot; prints numbers and a text spectrum on the console |
+| [tx_tone](../../samples/tx_tone/README.rst) | The transmit API (`esp_sdr_tx.h`): a steady tone into a load | ESP32-S3, S31 | At boot, only with `CONFIG_TX_TONE_ENABLE=y` |
+| [usb_bulk_iq](../../samples/usb_bulk_iq/README.rst) | The gapless receive ring over a vendor USB bulk endpoint | ESP32-S3 | At boot; `tools/iq_read.py` reads the stream |
+| `samples/fpga_demo` | The MCH2022 badge's FPGA: the link, graphics, the DSP chain, the badge's radio; no README, see [MCH2022 badge](mch2022.md) | ESP32 (MCH2022) | A shell on the console |
+
 ### Protocols
 
 | App | What it does |
 | --- | --- |
 | [link](../../apps/link/README.rst) | QAM or OFDM packet link |
-| [wpan](../../tests/bench/wpan/README.rst) | 802.15.4 test shell |
+| [wpan](../../tests/bench/wpan/README.rst) | 802.15.4 test shell (bench app, `tests/bench/wpan`) |
 | [zstack](../../apps/zstack/README.rst) | Zigbee coordinator with the Z-Stack ZNP serial protocol |
 | [ubertooth](../../apps/ubertooth/README.rst) | Ubertooth One image for the upstream host tools; design in [ubertooth internals](ubertooth-internals.md) |
 | [pcap](../../apps/pcap/README.rst) | The WHY2025 badge's P4 decodes its C6's bursts into pcapng for Wireshark; design in [pcap internals](pcap-internals.md) |
@@ -66,7 +82,6 @@ The Wi-Fi, ESP-NOW and SDR coexistence bench is the multiapp `coex` extension; r
 | [multiapp](../../apps/multiapp/README.rst) | One image that runs the others; design in [multiapp internals](multiapp-internals.md) |
 | [micropython](../../apps/micropython/README.rst) | MicroPython REPL on USB, toward GNU Radio flowgraphs |
 | [mch2022_coproc](../../apps/mch2022_coproc/README.rst) | Firmware for the MCH2022 badge's RP2040: all the stock one does, with its UARTs on DMA and a bulk link to the ESP32; design in [MCH2022 badge](mch2022.md) <!-- term-ok --> |
-| `samples/fpga_demo` | Shell commands for the MCH2022 badge's FPGA (the link, graphics, the DSP chain, the badge's radio); no README, see [MCH2022 badge](mch2022.md) |
 | `apps/c6_bootstrap` | The ESP32-P4-Function-EV-Board's P4 installs an ESP32-C6 image through the C6's esp-hosted-mcu firmware (its OTA requests over SDIO); no README <!-- term-ok --> |
 
 `lib/app_common` is not an app: it holds what the apps share, USB with DFU, watchdogs, crash records
@@ -82,6 +97,7 @@ is in [Samples in and out](../samples/index.md).
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | capture | {term}`standalone` | yes, m | yes | yes | MCH2022 | yes, m | | |
 | rfprobe | {term}`standalone` | yes, m | yes | yes | | yes, m | | |
+| tx_tone | {term}`standalone` | yes | | | | yes | | |
 | rxbench | N/A | | | | | yes | | |
 | ptp_chain | N/A | | | | | yes | | |
 | vrt_49_2 | {term}`radio interface` | yes, m | | | | | | |
@@ -91,6 +107,7 @@ is in [Samples in and out](../samples/index.md).
 | osmosdr (ESP32-S31) | {term}`radio interface` | | | | | yes, m | | |
 | vrt_49_2 (ESP32-S31) | {term}`radio interface` | | | | | yes | | |
 | chancap | {term}`host-assisted` | yes | | | | | | |
+| usb_bulk_iq | {term}`radio interface` | yes | | | | | | |
 | link | {term}`standalone` | yes, m | | | | | | |
 | wpan | {term}`standalone` | yes, m | yes | | | | | |
 | zstack | {term}`standalone` | | yes | | | | | |
@@ -118,8 +135,9 @@ Each app's page has its build commands. What they have in common:
 
 ### Sysbuild and MCUboot
 
-- Every ESP32-S3 app needs `west build --sysbuild` (MCUboot, USB DFU); the sample `samples/capture` does not.
-- Every ESP32-S31 app (the CoreBoard's and the VIEWE board's) is built with `west build --sysbuild` too.
+- Every ESP32-S3 app needs `west build --sysbuild` (MCUboot, USB DFU); the samples (`samples/capture`, `samples/tx_tone`, `samples/usb_bulk_iq`) do not.
+- Every ESP32-S31 app (the CoreBoard's and the VIEWE board's) is built with `west build --sysbuild` too;
+  only `samples/tx_tone` is a plain build; `samples/capture` is sysbuild there (its `sample.yaml`).
 - On the ESP32-S31, MCUboot sits at 0x2000 and verifies ED25519. The image is signed with MCUboot's public
   development key (`root-ed25519.pem` in its tree). `-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>` names another key.
 - On the ESP32-S31, `west flash` writes MCUboot at 0x2000 and the signed image at 0x20000.
@@ -180,7 +198,8 @@ The ESP32-S3 apps put their shell on a USB CDC-ACM port with
 
 ## USB IDs and host access
 
-- The apps share the USB IDs 2fe3:0005.
+- The apps share the USB IDs 2fe3:0005. The sample `samples/usb_bulk_iq` has its own, 2fe3:0006, which `west dfu`
+  does not find (the udev rules below match the vendor id, so they cover it).
 - `west dfu` finds only 2fe3:0005 (app) and 2fe3:ffff (DFU).
 - [ubertooth](../../apps/ubertooth/README.rst) says `dfu.py` also knows its Ubertooth ID 1d50:6002.
 - Host udev rules match USB product IDs: a build with a new PID cannot be opened (or
@@ -218,6 +237,7 @@ flasher
 capture
 rfprobe
 rfprobe/index
+tx_tone
 vrt_49_2/s3
 osmosdr
 osmosdr/index
@@ -228,6 +248,7 @@ osmosdr/s31
 vrt_49_2/index
 chancap
 chancap/index
+usb_bulk_iq
 link
 wpan
 zstack

@@ -20,6 +20,7 @@ tools that the lints and the build report check.
 | [Host](testing-host.md#host-tests) | `tests/host/` | host (CPython), no board | the Python tools that run in builds and CI, and the host tools of the apps |
 | [Integration](testing-integration.md#integration-tests) | `tests/integration/` | one real board | ztest on the radio itself |
 | [Regression](testing-regression.md#regression-tests) | `tests/regression/` | two real boards, or one board and the host | pytest through twister's harness |
+| [Bench](testing-bench.md#the-apps) | `tests/bench/` | one or two real boards | measuring and bring-up apps, built in CI, not a gate |
 | [Smoke](testing-ci.md#smoke-tests) | `apps/*/sample.yaml`, `samples/*/sample.yaml` | build, and one board | every app builds; boot checks on the board |
 
 The MCH2022 badge's FPGA gateware has simulations of its own, run with pytest in `gateware/`
@@ -31,6 +32,7 @@ The page has these subpages:
 - [Testing: host tests](testing-host.md): the host tests of the Python tools (pytest).
 - [Testing: integration tests](testing-integration.md): the hardware integration suites, ids, deploying per board and the run times and checks.
 - [Testing: regression tests](testing-regression.md): the regression scenarios, the twister harness, ieee802154_link, stream_gapless, lo_tuning and vrt_49_2.
+- [Testing: bench apps](testing-bench.md): `tests/bench/`, the measurement and bring-up apps that is built in CI but no gate and not released.
 - [Testing: smoke tests, CI and other tools](testing-ci.md): the smoke tests, CI, the git hooks and the measuring tools that are not gates.
 
 ```{toctree}
@@ -41,6 +43,7 @@ testing-unit
 testing-host
 testing-integration
 testing-regression
+testing-bench
 testing-ci
 ```
 

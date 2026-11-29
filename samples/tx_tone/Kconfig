@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+mainmenu "tx_tone: a continuous tone from the transmitter"
+
+config TX_TONE_ENABLE
+	bool "Transmit (off: the image only says what it would do)"
+	help
+	  Off, the image starts the radio, prints what it would transmit and stays quiet. Turn it on
+	  only with a cable, an attenuator or a shielded load on the antenna port, and within the
+	  rules of the band (README).
+
+config TX_TONE_FREQ_MHZ
+	int "LO frequency in MHz"
+	default 2440
+	range 2400 2483
+	help
+	  In the 2.4 GHz ISM band (2400 to 2483 MHz here; the band is 2400 to 2483.5). The ranges the chips
+	  can reach are wider; a sample should not invite leaving the band.
+
+config TX_TONE_OFFSET_KHZ
+	int "Tone offset from the LO in kHz"
+	default 1000
+	range -20000 20000
+
+config TX_TONE_SECONDS
+	int "Seconds on air, then the tone stops"
+	default 10
+	range 1 3600
+
+source "Kconfig.zephyr"
