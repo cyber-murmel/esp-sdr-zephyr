@@ -2,10 +2,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bytes per 128 KiB TCM group of an ESP32-S31 image, and a check of the transmit layout.
 
-    tcm_groups.py <zephyr.elf or a build directory> [--tx | --multiapp]
+    tcm_groups.py <zephyr.elf or a build directory> [--tx | --hdx [--in-rx NAME ...] | --multiapp]
     tcm_groups.py --selftest
 
-Lists the allocated sections in 0x2F000000..0x2F080000 by group and prints the totals. --tx
+Lists the allocated sections in 0x2F000000..0x2F080000 by group and prints the totals. --hdx
+(CONFIG_ESP_SDR_S31_HDX, the half duplex layout) is --tx with the receive mode's memory: group 1 holds only the output
+section .esp_sdr_hdx_rx (the category RXMODE of esp_sdr_place.h, from 0x2F020000, ending below group 2), group 2 only
+the diag16 ring (.esp_sdr_ring, the whole group), group 3 only .esp_sdr_grp3 with the 64 byte guard
+(__esp_sdr_hdx_guard3) at its foot, and the library's own objects where they belong: the diag16 ring's descriptors and
+slab pool (desc, pool of esp_sdr_diag16.c) in the receive mode's section, its state (st) outside groups 1 and 2, in
+group 0. --in-rx NAME (repeatable) adds objects of the application that must be in .esp_sdr_hdx_rx too. All of
+--tx's other checks apply (the libc arena in group 0, the PSRAM placements). --tx
 (CONFIG_ESP_SDR_S31_TXMEM) exits 1 when a section lies in groups 1 or 2 (0x2F020000..0x2F060000),
 reaches 0x2F07AFB0 (the ROM boot stack), or when the libc arena (_end up to _heap_sentry) is not
 in group 0. An ELF with no section in the TCM, or without those symbols, fails too. With PSRAM
@@ -42,6 +49,9 @@ LPRAM_LO, LPRAM_HI = 0x2E000000, 0x2E008000
 # Stacks defined by Zephyr or the app, which esp_sdr_txmem_s31.ld / the app's place.h send to PSRAM
 IN_PSRAM = ("rx_stack", "shell_uart_stack", "mgmt_stack", "logging_stack", "sys_work_q_stack", "z_main_stack",
             "ctl_stack")
+# Stacks that only some images have (txstream_eth keeps ctl_stack in PSRAM with CONFIG_ESP_SPIRAM, the receive
+# mode of an application its own)
+OPTIONAL_PSRAM = ("ctl_stack",)
 # What the stream's timing, CPU 1, the interrupts and the MAC use: never in PSRAM
 IN_INTERNAL = ("tx_stack", "st_stack", "z_interrupt_stacks", "z_idle_stacks", "net_buf_data_rx_bufs",
                "_net_buf_rx_bufs", "dwmac_instance", "kheap__system_heap", "z_interrupt_stacks")
@@ -175,7 +185,37 @@ def parse_all_symbols(text):
     return syms
 
 
-def check_placement(allsyms, ext):
+SYM_LINE = re.compile(r"^\s*\d+:\s+([0-9a-f]+)\s+(\d+)\s+(\w+)\s+(\w+)\s+\w+\s+\S+\s*(\S*)$")
+
+
+def parse_file_symbols(text):
+    """{file: {name: [(value, size)]}} of the local data objects per source file (the FILE symbols that readelf -sW
+    lists ahead of each object file's local symbols), and the symbols of global scope under the file ''."""
+    out = {}
+    cur = ""
+    for line in text.splitlines():
+        m = SYM_LINE.match(line)
+        if not m:
+            continue
+        value, size, kind, bind, name = int(m.group(1), 16), int(m.group(2)), m.group(3), m.group(4), m.group(5)
+        if kind == "FILE":
+            cur = name
+        elif kind == "OBJECT" and name:
+            out.setdefault(cur if bind == "LOCAL" else "", {}).setdefault(name, []).append((value, size))
+    return out
+
+
+def parse_linker_symbols(text, names):
+    """{name: value} of the given symbols (any type: the linker's own are NOTYPE), from readelf -sW."""
+    out = {}
+    for line in text.splitlines():
+        m = SYM_LINE.match(line)
+        if m and m.group(5) in names:
+            out[m.group(5)] = int(m.group(1), 16)
+    return out
+
+
+def check_placement(allsyms, ext, in_psram=IN_PSRAM):
     """Problems of where the stacks and the receive pool are, when the image has PSRAM sections for them."""
     if not any(n == ".esp_sdr_psram" for n, _, _ in ext):
         return []
@@ -185,11 +225,11 @@ def check_placement(allsyms, ext):
             for a, _ in lst:
                 if PSRAM_LO <= a < PSRAM_HI or LPRAM_LO <= a < LPRAM_HI:
                     bad.append(f"{name} {a:#x} is in PSRAM or LP RAM (set up before PSRAM works, or used in interrupts)")
-    for name in IN_PSRAM:
+    for name in in_psram:
         for a, _ in allsyms.get(name, []):
             if not PSRAM_LO <= a < PSRAM_HI:
                 bad.append(f"{name} {a:#x} is not in PSRAM")
-        if name not in allsyms and name != "ctl_stack":
+        if name not in allsyms and name not in OPTIONAL_PSRAM:
             bad.append(f"{name} not found")
     for name in IN_INTERNAL:
         for a, _ in allsyms.get(name, []):
@@ -252,6 +292,99 @@ def check(secs, syms):
         bad.append("_end or _heap_sentry missing")
     elif not syms["_end"] <= syms["_heap_sentry"] <= HEAP_MAX:
         bad.append(f"libc arena {syms['_end']:#x}..{syms['_heap_sentry']:#x} not in group 0")
+    return bad
+
+
+# --hdx: the half duplex layout (CONFIG_ESP_SDR_S31_HDX, lib/esp_sdr/esp_sdr_txmem_s31.ld, esp_sdr_bank_s31.ld)
+HDX_G1 = BASE + GROUP
+HDX_G2 = BASE + 2 * GROUP
+HDX_G3 = BASE + 3 * GROUP
+HDX_GUARD3_MIN = 16
+HDX_LINKER_SYMS = ("__esp_sdr_hdx_start", "__esp_sdr_hdx_end", "__esp_sdr_hdx_guard3", "__esp_sdr_hdx_guard3_end",
+                   "__esp_sdr_grp3_start", "__esp_sdr_grp3_end")
+# The library's own objects (esp_sdr_diag16.c): the ring's descriptors and slab pool are the receive mode's, rebuilt
+# at each run, the state a stop and a mode switch read (running flag, produced count, stop request) is not
+HDX_LIB_FILE = "esp_sdr_diag16.c"
+HDX_LIB_IN_RX = ("desc", "pool")
+HDX_LIB_OUT = ("st",)
+
+
+def check_hdx(secs, syms, lsyms, filesyms, allsyms, in_rx=()):
+    """Problems of the half duplex layout, as strings: syms is parse_symbols(), lsyms parse_linker_symbols(),
+    filesyms parse_file_symbols(), allsyms parse_all_symbols(), in_rx the application's names that must be in
+    the receive mode's section."""
+    bad = []
+    if not secs:
+        return ["no section in 0x2F000000..0x2F080000: not an S31 image"]
+    names = {n: (a, sz) for n, a, sz in secs}
+    for name, addr, size in secs:
+        end = addr + size
+        if end > LIMIT:
+            bad.append(f"section {name} {addr:#x}..{end:#x} reaches the ROM boot stack")
+        if addr < HEAP_MAX < end:
+            bad.append(f"section {name} {addr:#x}..{end:#x} reaches group 1")
+        if HDX_G1 <= addr < HDX_G2 and name != ".esp_sdr_hdx_rx":
+            bad.append(f"section {name} {addr:#x}..{end:#x} is in group 1, which is the receive mode's data "
+                       "(the category RXMODE) and the DAC bank")
+        if HDX_G2 <= addr < HDX_G3 and name != ".esp_sdr_ring":
+            bad.append(f"section {name} {addr:#x}..{end:#x} is in group 2, which is the ring and the DAC bank")
+        if HDX_G3 <= addr and name != ".esp_sdr_grp3":
+            bad.append(f"section {name} {addr:#x}..{end:#x} is in group 3, which is the stacks and pools "
+                       "(.esp_sdr_grp3)")
+        if addr < HDX_G2 <= end and name == ".esp_sdr_hdx_rx":
+            bad.append(f".esp_sdr_hdx_rx {addr:#x}..{end:#x} reaches group 2 (the ring)")
+    if ".esp_sdr_hdx_rx" in names:
+        a, sz = names[".esp_sdr_hdx_rx"]
+        if a != HDX_G1:
+            bad.append(f".esp_sdr_hdx_rx starts at {a:#x}, not at group 1 ({HDX_G1:#x})")
+    elif lsyms.get("__esp_sdr_hdx_end", 0) != lsyms.get("__esp_sdr_hdx_start", 0):
+        bad.append("no .esp_sdr_hdx_rx section although its symbols span bytes")
+    if ".esp_sdr_ring" not in names:
+        bad.append("no .esp_sdr_ring section (the diag16 ring)")
+    elif names[".esp_sdr_ring"] != (HDX_G2, GROUP):
+        bad.append(f".esp_sdr_ring {names['.esp_sdr_ring'][0]:#x}+{names['.esp_sdr_ring'][1]:#x} is not exactly group 2")
+    if ".esp_sdr_grp3" not in names or names[".esp_sdr_grp3"][0] != HDX_G3:
+        bad.append("no .esp_sdr_grp3 section at the start of group 3")
+    g, ge = lsyms.get("__esp_sdr_hdx_guard3"), lsyms.get("__esp_sdr_hdx_guard3_end")
+    if g is None or ge is None:
+        bad.append("the group 3 guard (__esp_sdr_hdx_guard3) is missing: not a half duplex image")
+    elif g != HDX_G3 or ge - g < HDX_GUARD3_MIN:
+        bad.append(f"the group 3 guard {g:#x}..{ge:#x} is not at the foot of group 3 or is under {HDX_GUARD3_MIN} B")
+    if "_end" not in syms or "_heap_sentry" not in syms:
+        bad.append("_end or _heap_sentry missing")
+    elif not syms["_end"] <= syms["_heap_sentry"] <= HEAP_MAX:
+        bad.append(f"libc arena {syms['_end']:#x}..{syms['_heap_sentry']:#x} not in group 0")
+    rx = (lsyms.get("__esp_sdr_hdx_start", HDX_G1), lsyms.get("__esp_sdr_hdx_end", HDX_G1))
+    in_region = lambda a: rx[0] <= a < rx[1]
+    lib = next((v for f, v in filesyms.items() if f.startswith(HDX_LIB_FILE)), None)
+    if lib is None:
+        # an application that never starts the ring has none of the library's diag16 objects (the linker drops
+        # them); one that does and still shows none has the file under another name, which is for this check to learn
+        if "esp_sdr_diag16_run" in allsyms:
+            bad.append(f"esp_sdr_diag16_run is linked but there is no {HDX_LIB_FILE} in the symbol table: "
+                       "rename it in HDX_LIB_FILE")
+    else:
+        for name in HDX_LIB_IN_RX:
+            if name not in lib:
+                bad.append(f"{HDX_LIB_FILE}: {name} not found")
+            for a, _ in lib.get(name, []):
+                if not in_region(a):
+                    bad.append(f"{HDX_LIB_FILE}: {name} {a:#x} is not in .esp_sdr_hdx_rx (a transmit run zeroes "
+                               "the receive mode's data, the ring's descriptors are built at each run)")
+        for name in HDX_LIB_OUT:
+            if name not in lib:
+                bad.append(f"{HDX_LIB_FILE}: {name} not found")
+            for a, _ in lib.get(name, []):
+                if HDX_G1 <= a < HDX_G3:
+                    bad.append(f"{HDX_LIB_FILE}: {name} {a:#x} is in group 1 or 2 (the mode switch reads it "
+                               "after a transmit run has overwritten them)")
+    for name in in_rx:
+        found = allsyms.get(name, [])
+        if not found:
+            bad.append(f"{name} not found (--in-rx)")
+        for a, _ in found:
+            if not in_region(a):
+                bad.append(f"{name} {a:#x} is not in .esp_sdr_hdx_rx")
     return bad
 
 
@@ -347,6 +480,9 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("elf", nargs="?")
     ap.add_argument("--tx", action="store_true")
+    ap.add_argument("--hdx", action="store_true", help="the half duplex layout (CONFIG_ESP_SDR_S31_HDX)")
+    ap.add_argument("--in-rx", action="append", default=[], metavar="NAME",
+                    help="with --hdx: an object that must be in the receive mode's section (repeatable)")
     ap.add_argument("--multiapp", action="store_true")
     ap.add_argument("--module-heap", metavar="SIZE:LLEXT[:LLEXT...]",
                     help="the module heap's size and the INTERNAL modules that load into it in a boot of "
@@ -409,6 +545,18 @@ def main():
         if slack < MODULE_HEAP_SLACK:
             print(f"FAIL: module heap slack {slack} < {MODULE_HEAP_SLACK} (a hot swap holds an old and a new kernel)")
             return 1
+    if a.hdx:
+        allsyms = parse_all_symbols(symtext)
+        bad = (check_hdx(secs, syms, parse_linker_symbols(symtext, HDX_LINKER_SYMS), parse_file_symbols(symtext),
+                         allsyms, a.in_rx) + check_placement(allsyms, ext))
+        if bad:
+            print("FAIL: " + "; ".join(bad))
+            return 1
+        t = totals(secs)
+        print(f"PASS: group 1 holds the receive mode's data only ({t[1]} B), group 2 the ring, group 3 the stacks and "
+              "pools with the guard at its foot, below the ROM boot stack, the libc arena is in group 0"
+              + (", the stacks with slack are in PSRAM and the stream's, the interrupts' and the MAC's "
+                 "memory is internal" if any(n == ".esp_sdr_psram" for n, _, _ in ext) else ""))
     if a.tx:
         bad = check(secs, syms) + check_placement(parse_all_symbols(symtext), ext)
         if bad:
@@ -421,4 +569,5 @@ def main():
     return 0
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())
