@@ -9,7 +9,7 @@ The WHY2025 badge's ESP32-P4 channelizes the gapless stream of its ESP32-C6 radi
 - With the C6 in gapless mode ([Gapless receive](../../samples/rings-c6.md#esp32-c6-gapless-80-mss))
   and a channelizer set (`ESDR_REQ_SET_CHANNELIZER`), the segment blocks go through a polyphase
   filterbank, 2x oversampled, and a burst detector per channel
-  (`apps/common/include/esdr_pfbq.h`).
+  (`include/esp_sdr/esdr_pfbq.h`).
 - The open channels' samples go out as `ESDR_BLK_CHAN` blocks.
 - The request's fields, the block format and the host command are in
   [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst).
@@ -17,7 +17,7 @@ The WHY2025 badge's ESP32-P4 channelizes the gapless stream of its ESP32-C6 radi
 ### Fixed point on PIE
 
 - The filterbank runs in fixed point four frames at a time on the P4's PIE SIMD
-  (`apps/common/src/esdr_pfbq_pie.S`), assembled by Espressif's assembler. What a build without
+  (`lib/esdr/src/esdr_pfbq_pie.S`), assembled by Espressif's assembler. What a build without
   that assembler does is in the README's build section.
 - The rules for PIE code on the P4 are in [Chip notes](../../dev/chips.md).
 - **Accuracy.** Against the float bank of the tests (`tests/common/src/esdr_pfb_ref.c`, the

@@ -30,9 +30,9 @@
 	};
 };
 
-/* The die temperature for osmosdr_hs's crystal calibration (apps/common/dietemp.overlay). */
+/* The die temperature for osmosdr_hs's crystal calibration (lib/app_common/dietemp.overlay). */
 &coretemp {
 	status = "okay";
 };
 
-#include "../boards/partitions_s31.dtsi"
+#include "../../../lib/app_common/dts/partitions_s31.dtsi"

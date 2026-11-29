@@ -33,7 +33,7 @@ le = load("apps/ubertooth/tools/le_ref.py")
 SRC = REPO / "apps/pcap/src"
 LUA = REPO / "apps/pcap/tools/esdr_burst.lua"
 PROTO = "apps/pcap/src/pcap_proto.h"
-ESDR = "apps/osmosdr/src/esdr_proto.h"
+ESDR = "include/esp_sdr/esdr_proto.h"
 PCAPNG = "apps/pcap/src/pcapng.h"
 RECORDS = "apps/pcap/src/records.h"
 

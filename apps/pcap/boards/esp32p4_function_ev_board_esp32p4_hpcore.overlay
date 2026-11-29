@@ -39,4 +39,4 @@ zephyr_udc0: &usb_otg {
 	};
 };
 
-#include "../../micropython/boards/partitions_p4.dtsi"
+#include "../../../lib/app_common/dts/partitions_p4.dtsi"

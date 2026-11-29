@@ -133,7 +133,7 @@ set(mp_chip_options)
 if(CONFIG_SOC_SERIES_ESP32S3)
   # The Scan app's FFT kernel and frame passes (cmod/esdr_scan_pie.c): assembly, so beside the C
   # modules, whose sources MicroPython's qstr pass reads.
-  include(${apps_dir}/common/esp_dsp.cmake)
+  include(${apps_dir}/../lib/app_common/esp_dsp.cmake)
   esp_dsp_s3_fft(mp_esp_dsp)
   list(APPEND mp_chip_sources
     ${mp_app}/src/boot.c
@@ -153,8 +153,8 @@ elseif(CONFIG_SOC_SERIES_ESP32S31)
     ${mp_ext}/mp_repl_s31.c
     ${mp_app}/cmod/esdr_local.c
     ${mp_app}/cmod/esdr_mon.c
-    ${apps_dir}/common/src/esdr_cal.c)
-  list(APPEND mp_includes ${apps_dir}/osmosdr/src)
+    ${apps_dir}/../lib/esdr/src/esdr_cal.c)
+  list(APPEND mp_includes ${apps_dir}/osmosdr/src ${apps_dir}/../include)
   # The host's USB device has the drive; this app brings no disks (profile 0x4, MSC): a console app.
   # WRAP: what reaches the flash is refused or sent to the worker (mp_repl_s31.c)
   list(APPEND mp_chip_options CONSOLE USB 0
@@ -284,7 +284,8 @@ set(MICROPY_CPP_FLAGS
   "-D$<JOIN:${zephyr_definitions},$<SEMICOLON>-D>"
   ${zephyr_options}
   -I${CMAKE_CURRENT_LIST_DIR}/include
-  -I${apps_dir}/common/include
+  -I${apps_dir}/../lib/app_common/include
+  -I${apps_dir}/../include
   -include ${ext_dir}/micropython_kconfig.h
   -include ${CMAKE_CURRENT_LIST_DIR}/include/multiapp/ext.h
   -include ${mp_ext}/mp_prelude.h

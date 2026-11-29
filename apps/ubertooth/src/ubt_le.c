@@ -19,7 +19,7 @@
 
 #include "ubt_attr.h"
 #include "ubt_le.h"
-#include "upstream/bluetooth_le.h"
+#include "bluetooth_le.h"
 
 enum {
 	ST_HUNT = 0,

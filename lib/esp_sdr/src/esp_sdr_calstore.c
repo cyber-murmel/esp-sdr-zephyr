@@ -3,7 +3,7 @@
  *
  * The crystal calibration in Zephyr settings, key "esp_sdr/cal", with a version word. The
  * app picks the backend; the apps here use the file backend on a FAT volume in the
- * storage partition (apps/common/calstore.conf and calstore.overlay), apps/multiapp on the
+ * storage partition (lib/app_common/calstore.conf and calstore.overlay), apps/multiapp on the
  * ESP32-S31 settings on ZMS in a partition of its own, so that the device never writes the FAT
  * volume the PC may have as a USB drive.
  */

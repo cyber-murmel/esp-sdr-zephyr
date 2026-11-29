@@ -53,7 +53,7 @@ config MULTIAPP_SIGNED_EXTENSIONS
 	bool "The sysbuild signs with the project's own key (SB_CONFIG_ESDR_SIGNING): extension files must be signed"
 	depends on SOC_SERIES_ESP32S31
 	help
-	  Set by apps/common/sysbuild/signing.cmake. Then a key the build cannot use for the extension
+	  Set by lib/app_common/sysbuild/signing.cmake. Then a key the build cannot use for the extension
 	  signatures (not ED25519, unreadable) stops the build: accepting unsigned extensions in a build whose
 	  image is signed would make the signature check a decoration.
 
@@ -252,7 +252,7 @@ config LLEXT_EXPORT_SYMBOL_GROUP_MULTIAPP
 	  export is kept by the linker, kernel code in IRAM included.
 
 # USB shell and DFU.
-rsource "../common/Kconfig"
+rsource "../../lib/app_common/Kconfig"
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 
 source "Kconfig.zephyr"

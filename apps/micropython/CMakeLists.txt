@@ -45,43 +45,43 @@ elseif(CONFIG_SOC_SERIES_ESP32P4)
   # (the port's main()), its heap in PSRAM (cmod/esdr_radio.c), the REPL on CDC-ACM and DFU
   # through the shared USB device on the OTG HS port, started by the port's mp_usbd_init()
   # (cmod/esdr_usb.c).
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
   # The link to the radio and the USB glue, plain Zephyr code (outside MicroPython's include
   # path, whose assert.h hides the HAL's static_assert).
   target_sources(app PRIVATE cmod/esdr_remote.c cmod/esdr_hb.c cmod/esdr_mon.c cmod/esdr_usb.c
     cmod/esdr_gl.c)
-  target_include_directories(app PRIVATE cmod ../osmosdr/src)
+  target_include_directories(app PRIVATE cmod ${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/include)
   # Its SDIO side, shared with the bridge app.
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_sdio_host.cmake)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_sdio_host.cmake)
   # The gapless stream's channelizer (cmod/esdr_gl.c): the fixed-point bank on PIE.
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_pfbq.cmake)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_pfbq.cmake)
 elseif(CONFIG_SOC_SERIES_ESP32S31)
   # The ESP32-S31 (VIEWE board): as the classic ESP32 below, the radio on the chip in bursts
   # (the gapless ring needs pads the display has), the REPL on the console UART.
   target_sources(app PRIVATE cmod/esdr_local.c cmod/esdr_mon.c)
-  target_include_directories(app PRIVATE cmod ../osmosdr/src)
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_cal.cmake)
+  target_include_directories(app PRIVATE cmod ${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/include)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_cal.cmake)
   # machine.reset(), the BOOT button and a fatal error (CONFIG_RESET_ON_FATAL_ERROR) reset by software: the dump engine and the
-  # DAC reader stop first, MCUboot being loaded over their groups (apps/common/reboot_s31.cmake).
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/reboot_s31.cmake)
+  # DAC reader stop first, MCUboot being loaded over their groups (lib/app_common/reboot_s31.cmake).
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)
 elseif(CONFIG_SOC_SERIES_ESP32)
   # The classic ESP32 (MCH2022 badge): the REPL on the console UART (the badge's RP2040 bridges
   # it to USB), MicroPython in the main thread (the port's main()), its heap in PSRAM
   # (cmod/esdr_radio.c), the radio on the chip behind the link's interface (cmod/esdr_local.c,
   # plain Zephyr code as esdr_remote.c is on the P4).
   target_sources(app PRIVATE cmod/esdr_local.c cmod/esdr_mon.c src/setjmp.S)
-  target_include_directories(app PRIVATE cmod ../osmosdr/src)
-  # The crystal calibration requests on the library (apps/common).
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_cal.cmake)
+  target_include_directories(app PRIVATE cmod ${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/include)
+  # The crystal calibration requests on the library (lib/esdr).
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_cal.cmake)
   # The ROM's setjmp spills windows by SYSCALL, as on the S3 (setjmp.S).
   zephyr_link_libraries("-Wl,--wrap=setjmp")
 else()
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 
   target_sources(app PRIVATE src/boot.c src/setjmp.S src/usb_disks.c)
   # The Scan app's FFT kernel and frame passes (cmod/esdr_scan_pie.c): assembly, so here and not
   # among the C modules, whose sources MicroPython's qstr pass reads.
-  include(${CMAKE_CURRENT_LIST_DIR}/../common/esp_dsp.cmake)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/esp_dsp.cmake)
   esp_dsp_s3_fft(esp_dsp_fft)
   target_sources(app PRIVATE ${esp_dsp_fft} cmod/esdr_scan_vec.S)
   # ff.h: usb_disks.c refreshes a FatFs volume without remounting it.

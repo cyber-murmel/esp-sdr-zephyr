@@ -17,7 +17,7 @@
 #include "le_conn.h"
 #include "ubt_le.h"
 /* the vendored upstream code, only to cross-check against: it defines u8 and friends */
-#include "upstream/bluetooth_le.h"
+#include "bluetooth_le.h"
 
 #include "aa_oracle.h"
 #include "le_vectors.h"

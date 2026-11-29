@@ -5,7 +5,7 @@
  * "FLASH".
  */
 
-#include "xiao_esp32s3_periph.dtsi"
+#include "../../../lib/app_common/dts/xiao_esp32s3_periph.dtsi"
 
 / {
 	chosen {

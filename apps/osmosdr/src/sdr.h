@@ -11,7 +11,7 @@
 
 #include <esp_sdr/esp_sdr_ring.h>
 
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 
 /* Settings as requested by the host. */
 struct sdr_settings {

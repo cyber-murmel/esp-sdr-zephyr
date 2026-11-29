@@ -19,7 +19,7 @@
 #include <test_rng.h>
 
 #include "decode.h"
-#include "esdr_pfbq.h"
+#include <esp_sdr/esdr_pfbq.h>
 
 /* struct le_vec and le_vecs[]: the golden packets. */
 #include "le_vectors.h"

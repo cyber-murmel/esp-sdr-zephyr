@@ -2,7 +2,7 @@
 #
 # Unit test of apps/pcap/src/dec_wpan.c (the 802.15.4 decoder of the pcap app) and of the
 # receiver instances of lib/ieee802154/ieee154_phy.c, end to end through the fixed-point
-# channelizer (apps/common/esdr_pfbq.cmake) on native_sim. The PHY and the decoder have no Zephyr
+# channelizer (lib/esdr/esdr_pfbq.cmake) on native_sim. The PHY and the decoder have no Zephyr
 # dependencies and are compiled in as extra sources, as tests/unit/ieee154_phy does.
 
 cmake_minimum_required(VERSION 3.20.0)
@@ -12,7 +12,7 @@ project(pcap_wpan_unit)
 
 set(REPO ${CMAKE_CURRENT_LIST_DIR}/../../..)
 
-include(${REPO}/apps/common/esdr_pfbq.cmake)
+include(${REPO}/lib/esdr/esdr_pfbq.cmake)
 target_sources(app PRIVATE
   src/main.c
   ${REPO}/lib/ieee802154/ieee154_phy.c

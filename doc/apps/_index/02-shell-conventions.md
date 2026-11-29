@@ -8,7 +8,7 @@ The apps' shells follow one pattern:
 - verbs for actions.
 
 The S3 apps' shell is on a USB CDC-ACM port
-([Chip and board configuration](#chip-and-board-configuration)), and `usj` from `apps/common` hands
+([Chip and board configuration](#chip-and-board-configuration)), and `usj` from `lib/app_common` hands
 the USB port to the USB-Serial-JTAG ([Recovery with esptool](#recovery-with-esptool)).
 [wpan](../../../apps/wpan/README.rst) shows the pattern in full.
 

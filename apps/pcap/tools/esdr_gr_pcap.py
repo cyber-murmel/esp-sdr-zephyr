@@ -51,8 +51,8 @@ REPO = Path(__file__).resolve().parents[3]
 SOURCES = ("apps/micropython/cmod/esdr_pcap_core.c", "apps/pcap/src/dec_ble.c",
            "apps/pcap/src/dec_wpan.c", "apps/pcap/src/dec_generic.c", "apps/pcap/src/refine.c",
            "apps/pcap/src/records.c", "apps/pcap/src/pcapng.c", "lib/ieee802154/ieee154_phy.c",
-           "apps/ubertooth/src/upstream/bluetooth_le.c")
-INCLUDES = ("include", "apps/pcap/src", "apps/ubertooth/src/upstream", "apps/micropython/cmod")
+           "lib/bluetooth_le/bluetooth_le.c")
+INCLUDES = ("include", "apps/pcap/src", "lib/bluetooth_le", "apps/micropython/cmod")
 CFLAGS = ("-std=gnu11", "-O2", "-shared", "-fPIC")
 
 # pcap_proto.h

@@ -73,7 +73,7 @@
 - The records written to the FAT file `/FLASH:/settings` before this are not read any more;
   re-run the calibration.
 - Standalone apps and the other boards keep their backends (a settings file in `/FLASH:` or on the
-  storage partition, `apps/common/calstore.conf`); only this loader changed, and the library code is the
+  storage partition, `lib/app_common/calstore.conf`); only this loader changed, and the library code is the
   same in every build.
 - SET_CAL runs on the USB thread (stack 4096 bytes) and writes the partition there: a flash
   program of a few dozen bytes, and an erase when ZMS starts a new sector. GET_CAL reads it.

@@ -1024,7 +1024,7 @@ def partitions(text):
 def s31_table():
     vendor = partitions(workspace_file(
         "modules/zephyr/dts/vendor/espressif/partitions_0x2000_default_8M.dtsi").read_text())
-    ours = partitions((MULTIAPP / "boards/partitions_s31.dtsi").read_text())
+    ours = partitions((REPO / "lib/app_common/dts/partitions_s31.dtsi").read_text())
     return vendor, ours
 
 
@@ -1064,7 +1064,7 @@ def test_the_s31_host_keeps_the_calibration_in_that_partition_with_zms():
 
 
 def test_the_standalone_apps_and_other_boards_keep_their_calibration_backends():
-    conf = (REPO / "apps/common/calstore.conf").read_text()
+    conf = (REPO / "lib/app_common/calstore.conf").read_text()
     assert "CONFIG_SETTINGS_FILE=y" in conf and "CONFIG_ZMS" not in conf
     assert "calibration" not in (MULTIAPP / "boards/partitions.dtsi").read_text()
     assert "calibration" not in (MULTIAPP / "sysbuild/mcuboot.overlay").read_text()

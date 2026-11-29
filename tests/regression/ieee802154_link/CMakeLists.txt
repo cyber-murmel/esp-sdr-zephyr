@@ -22,10 +22,10 @@ project(ieee802154_link_regression)
 
 # The ESP32-S3 software radio: USB shell and DFU on the OTG port.
 if(CONFIG_USB_DEVICE_STACK_NEXT)
-  include(${WPAN_DIR}/../common/common.cmake)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 endif()
 
 target_sources(app PRIVATE ${WPAN_DIR}/src/main.c)
 target_sources_ifdef(CONFIG_WPAN_SNIFFER app PRIVATE ${WPAN_DIR}/src/sniffer.c
                      ${WPAN_DIR}/src/sniffer_line.c)
-target_include_directories(app PRIVATE ${WPAN_DIR}/../common/include)
+target_include_directories(app PRIVATE ${WPAN_DIR}/../../lib/app_common/include)

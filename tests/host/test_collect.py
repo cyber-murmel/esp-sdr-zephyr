@@ -77,7 +77,7 @@ def flash_args(tmp_path, monkeypatch, dts, mcuboot_address, app_address, chip, a
 
 
 def test_fat_volume_follows_the_partition_of_the_board(tmp_path, monkeypatch):
-    """The ESP32-S31's table (apps/multiapp/boards/partitions_s31.dtsi) has it at 0x800000: 0x400000 is in
+    """The ESP32-S31's table (lib/app_common/dts/partitions_s31.dtsi) has it at 0x800000: 0x400000 is in
     the update slot there, and the image written at 0x400000 covers the slot and the real partition."""
     offsets = flash_args(tmp_path, monkeypatch, DTS.format(unit="800000", offset="0x800000", size="0x800000"),
                          "0x2000", "0x10000", "esp32s31")
@@ -100,7 +100,7 @@ def test_no_fat_partition_stops(tmp_path):
 def test_fat_offset_reads_what_the_dtsi_says(tmp_path, dtsi):
     """The dtsi that multiapp's boards include and the offset collect.py takes from the devicetree it
     produces agree (here the node as the dtsi has it, which dtc copies into zephyr.dts)."""
-    text = (REPO / "apps/multiapp/boards" / dtsi).read_text()
+    text = (REPO / ("lib/app_common/dts" if dtsi == "partitions_s31.dtsi" else "apps/multiapp/boards") / dtsi).read_text()
     node = re.search(r"fat_partition: partition@(\w+) \{.*?reg = <(0x\w+) (DT_SIZE_M\(\d+\)|0x\w+)>", text, re.S)
     assert node and node.group(1) == node.group(2).removeprefix("0x")
     (tmp_path / "zephyr.dts").write_text(DTS.format(unit=node.group(1), offset=node.group(2), size="0x400000"))

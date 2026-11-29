@@ -18,7 +18,7 @@ project(lo_tuning_regression)
 
 # ESP32-S3: USB shell and DFU on the OTG port, as in the app's own CMakeLists.
 if(CONFIG_USB_DEVICE_STACK_NEXT)
-  include(${RFPROBE_DIR}/../common/common.cmake)
+  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 endif()
 
 target_sources(app PRIVATE ${RFPROBE_DIR}/src/main.c)

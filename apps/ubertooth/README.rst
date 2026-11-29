@@ -123,7 +123,7 @@ Shell
        answers at once, as the original does)
    * - ``prof start [period_us]|stop|dump [min]``
      - with ``CONFIG_ESP_SDR_CPU_PROF``: a profile of CPU 0 taken by the ring on CPU 1 while a
-       stream runs (``esp_sdr_prof.h``, the shell command from ``apps/common``)
+       stream runs (``esp_sdr_prof.h``, the shell command from ``lib/app_common``)
 
 - The commands from ``ubt tune`` on are for bench work
   (`ubertooth internals <../../doc/apps/ubertooth-internals.md>`__).

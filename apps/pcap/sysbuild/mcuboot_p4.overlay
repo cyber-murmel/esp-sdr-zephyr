@@ -5,7 +5,7 @@
  * apps can update each other), the boot partition its code partition.
  */
 
-#include "../../micropython/boards/partitions_p4.dtsi"
+#include "../../../lib/app_common/dts/partitions_p4.dtsi"
 
 / {
 	chosen {

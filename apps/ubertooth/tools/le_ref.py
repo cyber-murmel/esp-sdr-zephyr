@@ -20,7 +20,7 @@ import sys
 from pathlib import Path
 
 ADV_AA = 0x8E89BED6
-UPSTREAM = Path(__file__).resolve().parent.parent / "src" / "upstream"
+UPSTREAM = Path(__file__).resolve().parents[3] / "lib" / "bluetooth_le"
 
 
 def channel_index(mhz):

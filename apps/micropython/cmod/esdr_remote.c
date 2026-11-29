@@ -10,7 +10,7 @@
  * Receive: the UART's interrupt or the SDIO reader thread fills a byte ring, a parser thread
  * splits it into reply frames (struct esdr_ser_hdr) and sample blocks (struct
  * esdr_block_hdr) by the transport's host side, shared with the bridge app
- * (../../common/src/esdr_link_host.c). Samples go to the capture buffer and the monitor
+ * (lib/esdr/src/esdr_link_host.c). Samples go to the capture buffer and the monitor
  * (esdr_rx_latest()), the gapless stream's segments to the monitor and a hook (esdr_gl.c).
  * Transmit: requests and transmit frames go out one frame at a time; a feeder thread streams a
  * buffer.
@@ -34,17 +34,17 @@
 
 #include "esdr_defs.h"
 #include "esdr_hb.h"
-#include "esdr_link_host.h"
+#include <esp_sdr/esdr_link_host.h>
 #include "esdr_mon.h"
 #include "esdr_remote.h"
 #include "esdr_rx.h"
-#include "esdr_seg.h"
+#include <esp_sdr/esdr_seg.h>
 
 #define LINK_SDIO DT_CHOSEN(esdr_link_sdio)
 #define LINK_UART DT_CHOSEN(esdr_link_uart)
 
 #if DT_NODE_EXISTS(LINK_SDIO)
-#include "esdr_sdio_host.h"
+#include <esp_sdr/esdr_sdio_host.h>
 #endif
 
 /* At 500 kB/s: 130 ms of bytes while the parser is held up (over SDIO at 4 MB/s, 16 ms). */
@@ -78,7 +78,7 @@ static K_SEM_DEFINE(ring_sem, 0, 1);
 #if DT_NODE_EXISTS(LINK_SDIO)
 /* ---- the link: SDIO ---- */
 
-/* The radio's SLC protocol: ../../common/src/esdr_sdio_host.c, shared with the bridge app. */
+/* The radio's SLC protocol: lib/esdr/src/esdr_sdio_host.c, shared with the bridge app. */
 #define SDIO_CHUNK      16384U
 #define SDIO_READY_MS   3000
 /* The reader: cooperative, above MicroPython, as the parser; it sleeps a tick when idle. */

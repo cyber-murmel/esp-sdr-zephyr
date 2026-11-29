@@ -2,7 +2,7 @@
 
 ### The sensor
 
-`apps/common/dietemp.overlay` enables the chip's temperature sensor (`coretemp`, alias
+`lib/app_common/dietemp.overlay` enables the chip's temperature sensor (`coretemp`, alias
 `die-temp0`). The S3, C6, C5 and P4 have one, the ESP32 not. `esp_sdr_get_temp_dc()` reads
 it, and keeps the reading for a second.
 
@@ -40,12 +40,12 @@ The die temperature leads the crystal's (self heating), so the model is per boar
 - `esp_sdr_cal_load()`, `esp_sdr_cal_save()` and `esp_sdr_cal_clear()` keep one record under the
   settings key `esp_sdr/cal`: the correction, how it was measured (cell, carrier, estimates,
   spread, temperature) and up to eight temperature points.
-- The app picks the settings backend. `apps/common/calstore.conf` sets the file backend at
+- The app picks the settings backend. `lib/app_common/calstore.conf` sets the file backend at
   `/FLASH:/settings`, the FAT volume name the MicroPython platforms use.
-- `apps/common/calstore.overlay` puts that volume on the storage partition for apps that have none
+- `lib/app_common/calstore.overlay` puts that volume on the storage partition for apps that have none
   (automounted, formatted on first mount).
 - The S31 loader keeps it in a partition of its own, `calibration` (16 KiB), on ZMS settings
-  (`apps/multiapp/boards/partitions_s31.dtsi`), not on the FAT volume.
+  (`lib/app_common/dts/partitions_s31.dtsi`), not on the FAT volume.
 - `esp_sdr_init()` applies the stored record before it first tunes.
   `esp_sdr_get_freq_corr_model()` is the record in force.
 
@@ -75,7 +75,7 @@ board decoded cell 150 that way at gain 50, not at 60.
 
 ### Protocol requests
 
-`apps/osmosdr/src/esdr_proto.h` defines the requests, and `apps/common/src/esdr_cal.c` answers them
+`include/esp_sdr/esdr_proto.h` defines the requests, and `lib/esdr/src/esdr_cal.c` answers them
 on a chip with the radio:
 
 | Request | Content |

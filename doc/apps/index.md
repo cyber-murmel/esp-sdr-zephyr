@@ -68,7 +68,7 @@ One line per app, in the reading order of this part.
 | `apps/fpga_demo` | Shell commands for the MCH2022 badge's FPGA (the link, graphics, the DSP chain, the badge's radio); no README, see [MCH2022 badge](mch2022.md) |
 | `apps/c6_bootstrap` | The ESP32-P4-Function-EV-Board's P4 installs an ESP32-C6 image through the C6's esp-hosted-mcu firmware (its OTA requests over SDIO); no README <!-- term-ok --> |
 
-`apps/common` is not an app: it holds what the apps share, USB with DFU, watchdogs, crash records
+`lib/app_common` is not an app: it holds what the apps share, USB with DFU, watchdogs, crash records
 and the `usj` shell command.
 
 ## Apps per chip
@@ -127,15 +127,15 @@ Each app's page has its build commands. What they have in common:
   and is padded with 0xFF over 0x7b0000 and 0x7e0000: it erases the crystal calibration, so calibrate again after it.
 - `osmosdr_hs` and `rfprobe` keep the calibration in `storage_partition` at 0x7b0000 (0xfb0000 until v0.4.0-rc1).
 - Most ESP32-S31 apps share one MCUboot image and `apps/multiapp`'s flash layout
-  (`apps/common/sysbuild/mcuboot_s31.cmake`, `Kconfig.s31`, `apps/multiapp/boards/partitions_s31.dtsi`).
+  (`lib/app_common/sysbuild/mcuboot_s31.cmake`, `Kconfig.s31`, `lib/app_common/dts/partitions_s31.dtsi`).
 - That layout is Espressif's 8 MB table with two 3840 KiB slots. It adds a 16 KiB `calibration` partition at
   0x7e0000 and the FAT volume at 0x800000.
 - Two apps do not include `mcuboot_s31.cmake`, their own `sysbuild.cmake` sets MCUboot up: `apps/multiapp` and
   `apps/micropython`.
-- `apps/multiapp` has its own signing key option (`apps/common/sysbuild/Kconfig.signing`).
-- `apps/micropython` on the VIEWE board uses `sysbuild/mcuboot_p4.overlay` and `boards/partitions_p4.dtsi`. That is the
+- `apps/multiapp` has its own signing key option (`lib/app_common/sysbuild/Kconfig.signing`).
+- `apps/micropython` on the VIEWE board uses `sysbuild/mcuboot_p4.overlay` and `lib/app_common/dts/partitions_p4.dtsi`. That is the
   same 8 MB table without the `calibration` partition, so its MCUboot image differs from the others'.
-- A software reset of the ESP32-S31 resets the CPUs only (`apps/common/src/reboot_s31.c`).
+- A software reset of the ESP32-S31 resets the CPUs only (`lib/app_common/src/reboot_s31.c`).
 - A plain build of an existing sysbuild directory fails with a cached-source mismatch.
 - Kconfig values passed with `-D` stay in the CMake cache: an old override (for example
   `-Dlink_CONFIG_APP_SPS=8`) persists until set again.
@@ -150,7 +150,7 @@ Zephyr applies two layers of an app's configuration:
 | `boards/<board>.conf` and `.overlay` | what one board adds | |
 
 The ESP32-S3 apps put their shell on a USB CDC-ACM port with
-`apps/common/boards/s3_cdc_shell.dtsi`.
+`lib/app_common/dts/s3_cdc_shell.dtsi`.
 
 ### Badges
 

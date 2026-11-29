@@ -32,8 +32,8 @@ ADV_AA = 0x8E89BED6
 SOURCES = ["apps/micropython/cmod/esdr_pcap_core.c", "apps/pcap/src/dec_ble.c",
            "apps/pcap/src/dec_wpan.c", "apps/pcap/src/dec_generic.c", "apps/pcap/src/refine.c",
            "apps/pcap/src/records.c", "apps/pcap/src/pcapng.c", "lib/ieee802154/ieee154_phy.c",
-           "apps/ubertooth/src/upstream/bluetooth_le.c", "apps/micropython/cmod/esdr_pcap_dissect.c"]
-INCLUDES = ["include", "apps/pcap/src", "apps/ubertooth/src/upstream", "apps/micropython/cmod"]
+           "lib/bluetooth_le/bluetooth_le.c", "apps/micropython/cmod/esdr_pcap_dissect.c"]
+INCLUDES = ["include", "apps/pcap/src", "lib/bluetooth_le", "apps/micropython/cmod"]
 
 
 class Cfg(ctypes.Structure):

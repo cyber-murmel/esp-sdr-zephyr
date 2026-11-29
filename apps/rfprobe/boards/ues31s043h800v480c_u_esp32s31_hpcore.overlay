@@ -4,7 +4,7 @@
  * This board has no connector on USB-Serial-JTAG: the shell stays on the UART (socs/ moves it).
  */
 
-#include "../../common/viewe_diag16_pads.dtsi"
+#include "../../../lib/app_common/dts/viewe_diag16_pads.dtsi"
 
 / {
 	chosen {

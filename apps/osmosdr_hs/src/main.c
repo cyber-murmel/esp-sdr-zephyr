@@ -25,9 +25,9 @@
 
 #include <sample_usbd.h>
 
-#include "esdr_cal.h"
-#include "esdr_dev.h"
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_cal.h>
+#include <esp_sdr/esdr_dev.h>
+#include <esp_sdr/esdr_proto.h>
 #include "usb_sdr.h"
 
 LOG_MODULE_REGISTER(osmosdr_hs, LOG_LEVEL_INF);

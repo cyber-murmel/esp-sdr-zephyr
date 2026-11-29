@@ -94,7 +94,7 @@ zephyr_udc0: &usb_otg {
 	};
 };
 
-#include "partitions_p4.dtsi"
+#include "../../../lib/app_common/dts/partitions_p4.dtsi"
 
 /*
  * The link to the C6 (its UART0) at 5 Mbaud, 40 MHz / 8 on both chips. CTS on GPIO14, the C6's

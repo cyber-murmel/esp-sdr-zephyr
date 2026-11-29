@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The esdr module's crash(), where apps/common's crash records are built (app_crash.c with
+ * The esdr module's crash(), where lib/app_common's crash records are built (app_crash.c with
  * common.cmake): the S3 (modesdr.c) and the P4 (esdr_radio.c) put it in their module tables.
  */
 
@@ -14,7 +14,7 @@
 #include "esdr_board.h"
 
 /* crash() -> dict or None: the fatal error, watchdog reset or double exception that ended
- * the previous boot (apps/common app_crash.h; the console on USB loses the dump itself). */
+ * the previous boot (lib/app_common app_crash.h; the console on USB loses the dump itself). */
 static mp_obj_t esdr_crash(void)
 {
 	struct app_crash c;

@@ -16,8 +16,8 @@
  *       Plans for typical ranges and the sweep rate table.
  *
  * Build, from this directory:
- *   cc -O2 -I../src -I../../../include -o txcheck txcheck.c ../src/gfsk_mod.c ../src/ubt_tx.c ../src/ubt_specan.c \
- *      ../src/upstream/bluetooth_le.c -lm
+ *   cc -O2 -I../src -I../../../lib/bluetooth_le -I../../../include -o txcheck txcheck.c ../src/gfsk_mod.c ../src/ubt_tx.c ../src/ubt_specan.c \
+ *      ../../../lib/bluetooth_le/bluetooth_le.c -lm
  */
 
 #include <errno.h>
@@ -29,7 +29,7 @@
 #include "gfsk_mod.h"
 #include "ubt_specan.h"
 #include "ubt_tx.h"
-#include "upstream/bluetooth_le.h"
+#include "bluetooth_le.h"
 #include "../../../tests/unit/ubertooth_tx/src/txref.h"
 
 #define NFFT (1U << 17)

@@ -185,7 +185,7 @@ ALIGNED = ("-falign-functions=4",)
 
 
 def prof_dump(threads, samples):
-    """A "prof dump" as apps/common prints it: threads (frame, name), samples (pc, frame)."""
+    """A "prof dump" as lib/app_common prints it: threads (frame, name), samples (pc, frame)."""
     lines = [f"prof: {len(samples)} samples, 0 in interrupts",
              "prof: cpu 0, period 64 us, span 0 ms, missed 0, gaps over 1.5 periods 0, longest 0 us"]
     lines += [f"thread {j} {0x3fc80000 + 0x100 * j:08x} {frame:08x} {1:6d} {0:6d} {name}"

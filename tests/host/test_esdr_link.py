@@ -87,7 +87,7 @@ def test_constants_match_the_header():
     for name, value in (("SET_BAUD", es.COPROC_SET_BAUD), ("ESP32_RESET", es.COPROC_ESP32_RESET),
                         ("LINK_OPEN", es.COPROC_LINK_OPEN), ("LINK_CLOSE", es.COPROC_LINK_CLOSE)):
         assert re.search(rf"COPROC_REQ_{name} = {value:#04x},", coproc), name
-    proto = (Path(REPO) / "apps/osmosdr/src/esdr_proto.h").read_text()
+    proto = (Path(REPO) / "include/esp_sdr/esdr_proto.h").read_text()
     assert f"ESDR_REQ_SET_LINK_BAUD = {es.REQ_SET_LINK_BAUD:#04x}," in proto
 
 

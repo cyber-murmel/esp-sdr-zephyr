@@ -8,7 +8,7 @@
 console output holding one or more sample blocks in the layout of Zephyr's "perf printbuf"
 (subsys/profiling/perf): "Perf buf length <n>" and n words of 16 hex digits, each sample a frame
 count and that many addresses, the program counter first. A block after a line "prof: <n> samples,
-<m> in interrupts" is apps/common's "prof dump" (esp_sdr_prof.h, the receive ring's samples of the
+<m> in interrupts" is lib/app_common's "prof dump" (esp_sdr_prof.h, the receive ring's samples of the
 other CPU): there each sample's outermost frame stands for its thread, which the dump's table
 before the block names, "thread <index> <thread> <frame> <samples> <in interrupts> <name>" (the
 frame plus 1: in an interrupt).

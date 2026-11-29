@@ -69,7 +69,7 @@ ESP32-S31
 - J4's VBUS is the board's own: connect it with VBUS cut, as
   `osmosdr_hs <../osmosdr_hs/README.rst>`__ explains.
 - The shell is on a CDC-ACM port of J4; the console and the log stay on the UART port.
-- Flash (16 MB, ``boards/partitions_s31.dtsi``): MCUboot and two 3840 KiB slots in the lower 8 MB
+- Flash (16 MB, ``lib/app_common/dts/partitions_s31.dtsi``): MCUboot and two 3840 KiB slots in the lower 8 MB
   (Espressif's table), a 16 KiB ``calibration`` partition at 0x7e0000 for the crystal calibration
   (settings on ZMS), and the FAT volume in the upper 8 MB at 0x800000.
 - The extensions are RISC-V relocatable objects and their code runs where llext writes it, in

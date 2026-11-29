@@ -31,7 +31,7 @@
 	/* the log's message buffer and the shell's history bytes: plain data */
 	*(.bss.buf32)
 	*(.noinit.*subsys/shell/backends/shell_uart.c.kheap_buf_shell_uart_history_heap)
-	/* MCUmgr (apps/common/net/mcumgr.conf): the work queue's stack (its handlers write the flash, so
+	/* MCUmgr (lib/app_common/net/mcumgr.conf): the work queue's stack (its handlers write the flash, so
 	 * never PSRAM) and the data of its two request/response buffers (the UDP thread copies into
 	 * them: no DMA). The net_buf pool and work queue structs stay internal (kernel objects). */
 	*(.noinit.*subsys/mgmt/mcumgr/transport/src/smp.c.*)

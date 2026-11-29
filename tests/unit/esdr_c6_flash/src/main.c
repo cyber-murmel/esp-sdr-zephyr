@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The C6 ROM loader's protocol (apps/common/src/esdr_c6_rom.c): framing, payloads, replies.
+ * The C6 ROM loader's protocol (lib/esdr/src/esdr_c6_rom.c): framing, payloads, replies.
  */
 
 #include <errno.h>
@@ -10,7 +10,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 
-#include "esdr_c6_rom.h"
+#include <esp_sdr/esdr_c6_rom.h>
 
 /* Feed a frame's bytes; the result of the last one. */
 static int feed_all(struct esdr_c6_rx *rx, const uint8_t *in, size_t len)

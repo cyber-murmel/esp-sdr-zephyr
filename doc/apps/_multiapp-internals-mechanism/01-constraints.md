@@ -178,7 +178,7 @@ sections, so:
 - All class code lives in the loader.
 - The S3's OTG controller has 4 IN endpoints for classes (`GHWCFG4.INEps`), and the union of the
   apps' classes needs 6.
-- So the loader registers a subset per boot: `app_usb_classes()`, a weak hook in `apps/common`
+- So the loader registers a subset per boot: `app_usb_classes()`, a weak hook in `lib/app_common`
   between registering the classes and `usbd_init()`, unregisters what the boot's profile does not
   name.
 - The profile is `multiapp_usb_profile()` (`src/profile.h`): the app's `USB` mask in

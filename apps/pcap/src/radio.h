@@ -12,7 +12,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 
 /* A block the radio sent, in a pool buffer that the sink returns with radio_block_free(). */
 typedef void (*radio_block_fn)(uint8_t *blk);

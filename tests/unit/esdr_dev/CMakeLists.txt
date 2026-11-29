@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Unit test of the osmosdr protocol helpers (apps/osmosdr/src/esdr_dev.h and the block header
+# Unit test of the osmosdr protocol helpers (include/esp_sdr/esdr_dev.h and the block header
 # check of esdr_proto.h) on native_sim. Header-only.
 
 cmake_minimum_required(VERSION 3.20.0)
@@ -10,5 +10,4 @@ project(esdr_dev_unit)
 
 target_sources(app PRIVATE src/main.c)
 target_include_directories(app PRIVATE
-  ${CMAKE_CURRENT_LIST_DIR}/../../../include
-  ${CMAKE_CURRENT_LIST_DIR}/../../../apps/osmosdr/src)
+  ${CMAKE_CURRENT_LIST_DIR}/../../../include)

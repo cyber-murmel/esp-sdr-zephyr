@@ -66,12 +66,12 @@ It proves a change moved nothing, or names what moved.
   host recorder) and current thread at a fixed period, into PSRAM.
 - The sampled CPU takes no interrupt and runs no code for it. The code it runs with interrupts
   masked is sampled too; there are no stacks.
-- `prof start [period_us] | stop | dump` drives it (apps/common).
+- `prof start [period_us] | stop | dump` drives it (lib/app_common).
 - A sniffing capture took 131072 samples at 64 us over 8.8 s with none missed.
 - The dump has the layout of perf's `printbuf`: each sample is its program counter under a frame
   that stands for its thread (the thread's entry function; the table before the samples names the
   threads). So Zephyr's `scripts/profiling/stackcollapse.py` reads it too.
-- 131072 samples are 7 MB, 11 s over CDC-ACM: with the `prof` shell, apps/common raises the
+- 131072 samples are 7 MB, 11 s over CDC-ACM: with the `prof` shell, lib/app_common raises the
   shell's transmit buffer from 8 bytes (46 s) to 1 KB.
 
 ### Zephyr's perf
@@ -95,7 +95,7 @@ stack in the timer interrupt on CPU 0 and, through IPIs, on the other CPU (`perf
 - perf prints the end of a recording from the system work queue, where a CDC-ACM shell transmits
   too unless `CONFIG_USBD_CDC_ACM_WORKQUEUE` gives it a queue of its own.
 - Without it the print waits for itself until the liveness watchdog resets the board, so
-  apps/common turns that option on in builds with perf.
+  lib/app_common turns that option on in builds with perf.
 
 ### Functions and the cache
 

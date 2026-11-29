@@ -8,7 +8,7 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(esp_sdr_multiapp)
 
-include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 
 target_include_directories(app PRIVATE include src)
 target_sources(app PRIVATE src/main.c src/apps.c src/drive.c src/drive_proxy.c src/runguard.c)
@@ -370,7 +370,8 @@ function(multiapp_extension name)
   llext_compile_definitions(${name}_ext MULTIAPP_NAME=${name} ESP_SDR_PLACE_SCOPE=${name})
   llext_include_directories(${name}_ext
     ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include
-    ${apps_dir}/common/include
+    ${apps_dir}/../lib/app_common/include
+    ${apps_dir}/../include
   )
   # The file the host loads: the extension and its trailer (apptrail.py), signed where the
   # image is (src/extsig.c).
@@ -607,13 +608,13 @@ set_source_files_properties(${stream}/iq_pack.c PROPERTIES COMPILE_OPTIONS -O3)
 # extension whose USB blocks and ring and USB thread stacks are in the area.
 set(osmosdr ${apps_dir}/osmosdr/src)
 multiapp_extension(osmosdr APP ${apps_dir}/osmosdr STACK 1536 USB 2 AREA REQUIRES sdr # MULTIAPP_USB_VENDOR
-  SOURCES ${osmosdr}/main.c ${osmosdr}/sdr.c ${osmosdr}/shell.c ${apps_dir}/common/src/esdr_cal.c)
+  SOURCES ${osmosdr}/main.c ${osmosdr}/sdr.c ${osmosdr}/shell.c ${apps_dir}/../lib/esdr/src/esdr_cal.c)
 set_source_files_properties(${osmosdr}/sdr.c PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
-set_source_files_properties(${apps_dir}/common/src/esdr_cal.c PROPERTIES INCLUDE_DIRECTORIES
-  ${osmosdr})
+set_source_files_properties(${apps_dir}/../lib/esdr/src/esdr_cal.c PROPERTIES INCLUDE_DIRECTORIES
+  "${osmosdr};${apps_dir}/../include")
 target_sources(app PRIVATE src/osmosdr.c ${osmosdr}/usb_sdr.c)
 set_source_files_properties(src/osmosdr.c ${osmosdr}/usb_sdr.c PROPERTIES
-  INCLUDE_DIRECTORIES ${osmosdr})
+  INCLUDE_DIRECTORIES "${osmosdr};${apps_dir}/../include")
 
 # link, with the sources and flags of its own build (apps/link/sources.cmake) and esp-dsp's FFT.
 include(${apps_dir}/link/sources.cmake)
@@ -675,12 +676,12 @@ multiapp_extension(rfprobe STACK 2048 REQUIRES sdr
 set(osmosdr ${apps_dir}/osmosdr/src)
 target_sources(app PRIVATE src/osmosdr.c ${osmosdr}/usb_sdr.c)
 set_source_files_properties(src/osmosdr.c ${osmosdr}/usb_sdr.c PROPERTIES
-  INCLUDE_DIRECTORIES ${osmosdr})
-# MCUmgr's arm gate (src/netsvc.c, apps/common/net/mcumgr.conf).
+  INCLUDE_DIRECTORIES "${osmosdr};${apps_dir}/../include")
+# MCUmgr's arm gate (src/netsvc.c, lib/app_common/net/mcumgr.conf).
 if(CONFIG_MCUMGR)
   target_sources(app PRIVATE src/netsvc.c)
 endif()
-# The SSH server (src/sshd.c, apps/common/net/ssh.conf): its keys, its console choice, its host key. Its file
+# The SSH server (src/sshd.c, lib/app_common/net/ssh.conf): its keys, its console choice, its host key. Its file
 # rule (nothing on the flash while a stream runs) is netsvc.c's.
 if(CONFIG_SSH_SERVER)
   if(NOT CONFIG_MCUMGR)
@@ -694,8 +695,8 @@ if(CONFIG_MULTIAPP_OSMOSDR_HS_LOAD_LOG)
 endif()
 multiapp_extension(osmosdr_hs APP ${apps_dir}/osmosdr_hs ${hs_conf} STACK 4096 USB 2 INTERNAL BANK2 REQUIRES sdr # MULTIAPP_USB_VENDOR
   PRELUDE ${CMAKE_CURRENT_LIST_DIR}/ext/usbd_prelude.h
-  INCLUDES ${osmosdr} ${apps_dir}/common/include ${ZEPHYR_BASE}/samples/subsys/usb/common
-  SOURCES ${apps_dir}/osmosdr_hs/src/main.c ${apps_dir}/common/src/esdr_cal.c)
+  INCLUDES ${osmosdr} ${apps_dir}/../lib/app_common/include ${apps_dir}/../include ${ZEPHYR_BASE}/samples/subsys/usb/common
+  SOURCES ${apps_dir}/osmosdr_hs/src/main.c ${apps_dir}/../lib/esdr/src/esdr_cal.c)
 endif()
 
 # Hot-swap kernels (include/multiapp/stage.h, "Hot-swapping a stage" in doc/apps/multiapp-internals.md):
@@ -848,7 +849,7 @@ add_custom_command(
 target_sources(app PRIVATE ${embedded} ${exports} ${logs} ${objects})
 
 # The build id (buildid.py): a hash of what host and extensions must agree on.
-set(id_dirs ${ZEPHYR_BASE}/include ${CMAKE_CURRENT_LIST_DIR}/include ${apps_dir}/common/include
+set(id_dirs ${ZEPHYR_BASE}/include ${CMAKE_CURRENT_LIST_DIR}/include ${apps_dir}/../lib/app_common/include
             ${apps_dir}/../include)
 set(id_headers)
 set(id_args)

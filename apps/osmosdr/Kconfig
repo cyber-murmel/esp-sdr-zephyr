@@ -42,7 +42,7 @@ config APP_RX_HIGH_BLOCKS
 	  buffers, the DAC stream and the app's thread stacks; the rest
 	  go to the DRAM image below the ring banks.
 
-rsource "../common/Kconfig"
+rsource "../../lib/app_common/Kconfig"
 
 # USB device identity (VID, PID, strings) for the sample USB helper.
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

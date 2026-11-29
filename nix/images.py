@@ -10,7 +10,7 @@ by "-" (image_name: sample.esp_sdr.osmosdr.s31.loadlog is osmosdr-loadlog); pyte
 need a desk fixture and are left out.
 
 devKey marks an image that is for the bench only: its app opts into the project's own signing
-key (apps/common/sysbuild/Kconfig.signing, sourced by its Kconfig.sysbuild, which defaults on per
+key (lib/app_common/sysbuild/Kconfig.signing, sourced by its Kconfig.sysbuild, which defaults on per
 board), and a release build has no such key (no ESDR_SIGNING_KEY), so MCUboot's public
 development key signs the image. An app that does not opt in is not marked, whatever key it is
 signed with (apps/vrt_49_2 selects ED25519 in its sysbuild.conf and leaves the key at MCUboot's
@@ -33,7 +33,7 @@ def as_list(value):
     return shlex.split(value) if isinstance(value, str) else list(value)
 
 
-SIGNING_KCONFIG = "common/sysbuild/Kconfig.signing"
+SIGNING_KCONFIG = "../lib/app_common/sysbuild/Kconfig.signing"  # relative to apps/
 
 
 # What the defaults of ESDR_SIGNING may be: "default y", "default n" and "default y if BOARD = "a" ||

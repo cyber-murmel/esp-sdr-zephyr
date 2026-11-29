@@ -9,7 +9,7 @@
 
 mainmenu "ESP-SDR RX API integration test"
 
-rsource "../../../apps/common/Kconfig"
+rsource "../../../lib/app_common/Kconfig"
 
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 

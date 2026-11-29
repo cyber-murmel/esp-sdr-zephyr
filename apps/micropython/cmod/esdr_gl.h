@@ -3,7 +3,7 @@
  *
  * The gapless stream's channelizer on the WHY2025 badge's ESP32-P4 (esdr_gl.c): the radio's
  * segment blocks (esdr_remote_gl_hook()) through the fixed-point filterbank and burst detector
- * of ../../common/include/esdr_pfbq.h in a thread of its own; per channel the power, floor,
+ * of include/esp_sdr/esdr_pfbq.h in a thread of its own; per channel the power, floor,
  * peak and how often it was open since the last look, the bursts that ended, and rows of a
  * spectrum of the band made of the bursts alone.
  *

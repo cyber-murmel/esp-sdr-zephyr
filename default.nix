@@ -130,7 +130,7 @@ let
       root = ./.;
       fileset = lib.fileset.unions [
         ./apps/osmosdr/soapy
-        ./apps/osmosdr/src/esdr_proto.h
+        ./include/esp_sdr/esdr_proto.h
         ./include/esp_sdr/esdr_link.h
         # the transmit stream's core, shared with vrt_tx
         ./apps/vrt_49_2/tools/tx_core.h
@@ -152,7 +152,7 @@ let
   # Espressif's RISC-V binutils: their assembler knows the PIE vector instructions, the Zephyr
   # SDK's does not. Each PIE version encodes them differently, -march picks one: xespv2p1 for
   # the ESP32-P4 before v3 (the WHY2025 badge's), xespv2p2 for the ESP32-S31 (CPU1 only),
-  # xespv3p0 for the P4 v3. apps/common assembles the P4 channelizer's SIMD kernels with it
+  # xespv3p0 for the P4 v3. lib/esdr assembles the P4 channelizer's SIMD kernels with it
   # (src/esdr_pfbq_pie.S); a build without it runs the C reference kernels, some 40 times slower.
   riscv32-esp-binutils = pkgs.stdenv.mkDerivation rec {
     pname = "riscv32-esp-elf-binutils";
@@ -306,7 +306,7 @@ let
   };
   # The WHY2025 badge's P4 images that use its C6 as the radio carry the C6's default image
   # (osmosdr_serial, the one written at flash offset 0: its merged.bin) and write it to the C6 at
-  # boot when its MD5 differs (apps/common/esdr_c6_flash.h). One image of this evaluation embeds
+  # boot when its MD5 differs (include/esp_sdr/esdr_c6_flash.h). One image of this evaluation embeds
   # another of it.
   c6Carriers = [ "micropython" "pcap" "osmosdr_bridge" ];
   imageArgs = img: img.extraArgs
@@ -321,11 +321,12 @@ let
   imageList = builtins.fromJSON (builtins.readFile (pkgs.runCommand "esp-sdr-images.json" {
     nativeBuildInputs = [ yamlPython ];
     samples = lib.fileset.toSource {
-      root = ./apps;
-      fileset = lib.fileset.fileFilter
-        (f: lib.elem f.name [ "sample.yaml" "Kconfig.sysbuild" "Kconfig.signing" ]) ./apps;
+      root = ./.;
+      fileset = lib.fileset.union
+        (lib.fileset.fileFilter (f: lib.elem f.name [ "sample.yaml" "Kconfig.sysbuild" ]) ./apps)
+        ./lib/app_common/sysbuild/Kconfig.signing;
     };
-  } "python3 ${./nix/images.py} $samples ${lib.escapeShellArgs excludeApps} > $out"));
+  } "python3 ${./nix/images.py} $samples/apps ${lib.escapeShellArgs excludeApps} > $out"));
 
   lock = lib.importTOML ./west2nix.toml;
   selfPath = lock.manifest.self.path;
@@ -459,7 +460,7 @@ let
   # An image whose app opts into the project's own signing key (img.devKey, nix/images.py) builds
   # with MCUboot's public development key: ESDR_SIGNING_KEY is not set here, as the release has no
   # private key. Anybody can sign what that bootloader boots, so release.py marks these for the
-  # bench only (apps/common/sysbuild/Kconfig.signing). An app that does not opt in (apps/vrt_49_2)
+  # bench only (lib/app_common/sysbuild/Kconfig.signing). An app that does not opt in (apps/vrt_49_2)
   # is signed with the same key and is not marked.
   mkImage = img: pkgs.stdenvNoCC.mkDerivation (env // lib.optionalAttrs (usesMicropython img) {
     MICROPY_MPYCROSS = "${mpy-cross}/bin/mpy-cross";
@@ -529,8 +530,7 @@ let
     src = lib.fileset.toSource {
       root = ./.;
       fileset = lib.fileset.difference
-        (lib.fileset.unions ([ ./include ./apps/link/src ./apps/osmosdr/src/esdr_proto.h
-          ./apps/osmosdr/src/esdr_seg.h
+        (lib.fileset.unions ([ ./include ./apps/link/src
           # The sources the transmit tools share with the board.
           ./apps/vrt_49_2/src/tx_hold.h ./apps/vrt_49_2/src/tx_proto.h
           ./apps/vrt_49_2/src/tx_tone_gen.h ./lib/esp_sdr/src/txs/txs_wire.c
@@ -541,7 +541,7 @@ let
     buildInputs = [ usb ];
     buildPhase = ''
       runHook preBuild
-      cc -O2 -Wall -Iinclude -Iapps/osmosdr/src -I${lib.getDev usb}/include/libusb-1.0 \
+      cc -O2 -Wall -Iinclude -I${lib.getDev usb}/include/libusb-1.0 \
         apps/osmosdr/tools/esdr_usb.c ${usbLink} -lm -o esdr_usb
       (cd apps/link
        cc -O2 -Wall -Isrc -I../../include src/qam.c src/rs.c src/hamming.c tools/qam_sim.c \

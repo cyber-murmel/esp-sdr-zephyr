@@ -17,7 +17,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/usb/usbd.h>
 
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 #include "usb_sdr.h"
 
 LOG_MODULE_REGISTER(usb_sdr, LOG_LEVEL_INF);

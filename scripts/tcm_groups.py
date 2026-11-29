@@ -78,10 +78,10 @@ MA_EXPECT_PSRAM = ("mgmt_stack", "rx_stack", "timer_task_stack", "work_q_stack",
 MA_EXPECT_LP = ("z_main_stack", "shell_uart_stack", "sys_work_q_stack",
                 "kheap__system_heap", "kheap_shell_uart_history_heap")
 # Only with deferred logging (the UART test variant logs immediately and has no buffer); only with MCUmgr
-# (apps/common/net/mcumgr.conf): its work queue runs the image and file writes, so its stack must not be in PSRAM,
+# (lib/app_common/net/mcumgr.conf): its work queue runs the image and file writes, so its stack must not be in PSRAM,
 # and it and the two request/response buffers (CPU copies, no DMA) are in LP RAM
 MA_OPTIONAL_LP = ("buf32", "smp_work_queue_stack", "net_buf_data_pkt_pool", "ssh_sh_stack", "sshd_work_stack")
-# Only with SSH (apps/common/net/ssh.conf): the mbedTLS heap is a static buffer in PSRAM (formatted at POST_KERNEL,
+# Only with SSH (lib/app_common/net/ssh.conf): the mbedTLS heap is a static buffer in PSRAM (formatted at POST_KERNEL,
 # after PSRAM works, used by the server and sshd_work only), the server's object (kernel objects inside: a thread,
 # a message queue) and the session's shell instance stay internal; the two stacks above are the LP RAM's
 MA_OPTIONAL_PSRAM = ("_mbedtls_heap",)

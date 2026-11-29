@@ -97,8 +97,8 @@ storage partition (the calibration of ``probe cal``) is at 0x7b0000; on v0.4.0-r
 
 - The image has no software reset: no ``CONFIG_REBOOT``, so the kernel shell has no ``kernel reboot``, and a fatal
   error halts. The ring's and the DAC reader's DMA, which a CPU reset does not stop, would meet MCUboot's second stage in
-  TCM groups 1 to 3 after a reset. ``CMakeLists.txt`` includes ``apps/common/reboot_s31.cmake``, which wraps
-  ``sys_arch_reboot()`` to stop them (``apps/common/src/reboot_s31.c``) as soon as ``CONFIG_REBOOT`` is on.
+  TCM groups 1 to 3 after a reset. ``CMakeLists.txt`` includes ``lib/app_common/reboot_s31.cmake``, which wraps
+  ``sys_arch_reboot()`` to stop them (``lib/app_common/src/reboot_s31.c``) as soon as ``CONFIG_REBOOT`` is on.
 
 ESP32-S3
 ========

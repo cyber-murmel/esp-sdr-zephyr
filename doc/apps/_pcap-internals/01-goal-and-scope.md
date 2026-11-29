@@ -142,7 +142,7 @@ On the badge, in the office, at 80 MS/s unless noted, the channel mode's rate 2 
 
 - A vendor interface (class 0xFF) with one bulk IN endpoint, 512-byte packets at high speed
   (`src/usb_pcap.c`).
-- The CDC-ACM shell and DFU of `apps/common/src/app_usb.c`.
+- The CDC-ACM shell and DFU of `lib/app_common/src/app_usb.c`.
 - The USB IDs and product string are in [pcap](../../../apps/pcap/README.rst). How the P4's FIFOs are
   sized so that two bulk IN endpoints come up is in [Host transports](../../samples/transports.md).
 - The image carries the repository's `VERSION`, as MicroPython does: MCUboot refuses a downgrade,

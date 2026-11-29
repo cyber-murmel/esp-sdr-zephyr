@@ -342,7 +342,7 @@ def test_netsvc_holds_a_transfer_and_frees_the_volume_at_its_end():
     assert "MGMT_EVT_OP_FS_MGMT_FILE_ACCESS_DONE" in src and "xfer_ended = true;" in _body(src, "static enum mgmt_cb_return file_done")
     assert src.count("multiapp_drive_fs_begin(") == 2 and src.count("multiapp_drive_fs_end(") == 2
     assert "hold_release_soon();" in _body(src, "void multiapp_stream_hold")
-    conf = _src("apps/common/net/mcumgr.conf")
+    conf = _src("lib/app_common/net/mcumgr.conf")
     idle = int(conf.split("FILE_AUTOMATIC_IDLE_CLOSE_TIME=")[1].split()[0])
     hold_ms = int(src.split("#define HOLD_IDLE_MS ")[1].split()[0])
     open_ms = int(src.split("#define XFER_OPEN_MS ")[1].split()[0])

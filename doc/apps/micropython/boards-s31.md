@@ -89,15 +89,15 @@ west flash --esp-device /dev/serial/by-id/usb-1a86_USB_Serial-if00-port0
 The image boots through MCUboot (`sysbuild.cmake`, `Kconfig.sysbuild`; `sample.esp_sdr.micropython.s31` has
 `sysbuild: true`): `west flash` writes MCUboot at 0x2000 and the signed image into slot 0 at 0x20000 (the
 release's `merged.bin` holds both, to write at 0x0). The flash layout is the P4 boards'
-(`boards/partitions_p4.dtsi`: Espressif's 8 MB table, two 3840 KiB slots, `/FLASH:` at 0x800000), MCUboot's
-trimmed configuration is `apps/multiapp`'s (`apps/multiapp/sysbuild/mcuboot_s31.conf`): ED25519 in its 56 KB. The image is
+(`lib/app_common/dts/partitions_p4.dtsi`: Espressif's 8 MB table, two 3840 KiB slots, `/FLASH:` at 0x800000), MCUboot's
+trimmed configuration is `apps/multiapp`'s (`lib/app_common/sysbuild/mcuboot_s31.conf`): ED25519 in its 56 KB. The image is
 signed with MCUboot's public development key (`root-ed25519.pem` in its tree) unless
 `-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>` names another.
 
 Resets by software (`machine.reset()`, the BOOT button or the screen's corner held twice, a fatal error:
 `CONFIG_RESET_ON_FATAL_ERROR`) reset the two CPUs only: the dump engine and the DAC reader of the radio go on, and
 MCUboot's second stage is loaded by the ROM into TCM groups 1 to 3, where they own and write memory.
-`apps/common/src/reboot_s31.c` (`sys_arch_reboot()` wrapped at link time, `apps/common/reboot_s31.cmake`) stops
+`lib/app_common/src/reboot_s31.c` (`sys_arch_reboot()` wrapped at link time, `lib/app_common/reboot_s31.cmake`) stops
 them first (`esp_sdr_s31_halt()`, which also stalls the other core). The panel's DMA only reads (its descriptors and
 the framebuffers in PSRAM, no write-back): it is not stopped. A watchdog or hardware reset runs no software.
 

@@ -229,7 +229,7 @@ API headers
 Apps
 ====
 
-Each app is a Zephyr application in ``apps/<name>``; ``apps/common`` holds what they share.
+Each app is a Zephyr application in ``apps/<name>``; ``lib/app_common`` holds what they share.
 `Apps <doc/apps/index.md>`__ lists them by group with the chips each runs on.
 
 Tests

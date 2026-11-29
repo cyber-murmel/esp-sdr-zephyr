@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The C6 over SDIO (radio.h): ../../common/src/esdr_sdio_host.c and esdr_link_host.c, a reader
+ * The C6 over SDIO (radio.h): lib/esdr/src/esdr_sdio_host.c and esdr_link_host.c, a reader
  * thread splitting the radio's stream into reply frames and blocks, a pool of block buffers in
  * internal RAM; after ../../osmosdr_bridge/src/main.c.
  */
@@ -16,10 +16,10 @@
 #include <zephyr/sys/byteorder.h>
 
 #include "app_usb.h"
-#include "esdr_c6_flash.h"
-#include "esdr_c6_pins.h"
-#include "esdr_link_host.h"
-#include "esdr_sdio_host.h"
+#include <esp_sdr/esdr_c6_flash.h>
+#include <esp_sdr/esdr_c6_pins.h>
+#include <esp_sdr/esdr_link_host.h>
+#include <esp_sdr/esdr_sdio_host.h>
 #include "radio.h"
 
 LOG_MODULE_REGISTER(radio, LOG_LEVEL_INF);

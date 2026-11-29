@@ -100,7 +100,7 @@ Survey
 ------
 
 - The C6's gapless 80 MS/s receive, burst-gated to the 10 us windows that stand out, goes through the
-  P4's fixed-point polyphase filterbank (``apps/common/esdr_pfbq.h``, PIE SIMD) at M = 40.
+  P4's fixed-point polyphase filterbank (``include/esp_sdr/esdr_pfbq.h``, PIE SIMD) at M = 40.
 - That makes 2 MHz channels at 4 MS/s, the widest of the decoded protocols, with a burst detector
   per channel.
 - The survey finds and describes bursts across the band, and decodes the short packets that

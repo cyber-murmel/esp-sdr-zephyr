@@ -2,7 +2,7 @@
 """west mcumgr: MCUmgr (Simple Management Protocol) over UDP to an ESP32-S31 multiapp board (doc/dev/network-services.md, phase 2).
 
 The board answers only after `mcumgr arm <minutes>` on its shell. Images must be signed with the project's
-key (apps/common/sysbuild/Kconfig.signing); `west build --sysbuild` makes zephyr.signed.bin of the
+key (lib/app_common/sysbuild/Kconfig.signing); `west build --sysbuild` makes zephyr.signed.bin of the
 multiapp image. The protocol is in mcumgrlib.py (UDP port 4996, one datagram per request).
 
     west mcumgr -t <host> upload build/multiapp/zephyr/zephyr.signed.bin   (marks it for a test boot)

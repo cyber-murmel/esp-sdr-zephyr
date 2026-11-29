@@ -43,8 +43,8 @@
 #include <esp_sdr/esp_sdr_gapless.h>
 #endif
 
-#include "esdr_cal.h"
-#include "esdr_dev.h"
+#include <esp_sdr/esdr_cal.h>
+#include <esp_sdr/esdr_dev.h>
 #if defined(CONFIG_APP_LINK_FRAMED)
 #if defined(CONFIG_SOC_SERIES_ESP32)
 /* A byte at a time from the ROM: every block's bytes go through it. */
@@ -56,7 +56,7 @@
 #if defined(CONFIG_APP_LINK_FAST)
 #include <esp_sdr/esdr_fpga.h>
 #endif
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 #include <esp_sdr/esp_sdr_place.h>
 /* Pins of this file: ESP_SDR_PIN_*_osmosdr_serial_<name> (esp_sdr_place.h, ../place.h). */
 #define ESP_SDR_PLACE_FILE osmosdr_serial
@@ -66,7 +66,7 @@
 #endif
 /* The sink writes blocks with interrupts off: the codec's functions in IRAM too. */
 #define ESDR_SEG_HOT ESP_SDR_CODE(PACED_CHUNK, esdr_seg) __attribute__((hot))
-#include "esdr_seg.h"
+#include <esp_sdr/esdr_seg.h>
 /* What the paced runs call with interrupts off. */
 #define APP_HOT(fn) ESP_SDR_CODE(PACED_CHUNK, fn) __attribute__((hot))
 #else

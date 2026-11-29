@@ -5,9 +5,9 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(esp_sdr_osmosdr)
 
-include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 # The crystal calibration requests on the library (ESDR_REQ_GET_CAL here).
-include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_cal.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_cal.cmake)
 
 target_sources(app PRIVATE
   src/main.c

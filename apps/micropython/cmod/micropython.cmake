@@ -23,14 +23,13 @@ elseif(CONFIG_SOC_SERIES_ESP32P4 OR CONFIG_SOC_SERIES_ESP32 OR CONFIG_SOC_SERIES
     ${CMAKE_CURRENT_LIST_DIR}/esdr_wf.c
     ${CMAKE_CURRENT_LIST_DIR}/esdr_fsk.c
     ${CMAKE_CURRENT_LIST_DIR}/esdr_link.c)
-  # The crash records of apps/common, built on the P4 (common.cmake).
+  # The crash records of lib/app_common, built on the P4 (common.cmake).
   if(CONFIG_SOC_SERIES_ESP32P4)
     target_sources(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}/esdr_crash.c)
   endif()
   # esp_sdr_dsp.h (esdr_gui.c): the library itself (CONFIG_ESP_SDR) is not built on the P4;
-  # the link's protocol is apps/osmosdr's (esdr_proto.h).
-  target_include_directories(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}/../../../include
-    ${CMAKE_CURRENT_LIST_DIR}/../../osmosdr/src)
+  # the link's protocol is include/esp_sdr/esdr_proto.h.
+  target_include_directories(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}/../../../include)
 else()
   target_sources(usermod_esdr INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}/modesdr.c
@@ -44,7 +43,7 @@ else()
     ${CMAKE_CURRENT_LIST_DIR}/esdr_fsk.c
     ${CMAKE_CURRENT_LIST_DIR}/esdr_link.c)
   # The Scan app's FFT on the S3's vector unit: esp-dsp's kernel, which the app's build adds
-  # (apps/common/esp_dsp.cmake), and esp_sdr_xtensa.h.
+  # (lib/app_common/esp_dsp.cmake), and esp_sdr_xtensa.h.
   target_sources(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}/esdr_scan_pie.c)
   target_include_directories(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}/../../../include)
 endif()
@@ -67,14 +66,14 @@ if(NOT CONFIG_SOC_SERIES_ESP32C5 AND (NOT CONFIG_SOC_SERIES_ESP32S3 OR CONFIG_ES
     ${ESDR_PCAP_DIR}/refine.c
     ${ESDR_PCAP_DIR}/records.c
     ${ESDR_PCAP_DIR}/pcapng.c
-    ${CMAKE_CURRENT_LIST_DIR}/../../ubertooth/src/upstream/bluetooth_le.c)
+    ${CMAKE_CURRENT_LIST_DIR}/../../../lib/bluetooth_le/bluetooth_le.c)
   if(NOT CONFIG_ESP_SDR_IEEE802154 OR CONFIG_ESP_SDR_AS_EXTENSION)
     list(APPEND ESDR_PCAP_DSP ${CMAKE_CURRENT_LIST_DIR}/../../../lib/ieee802154/ieee154_phy.c)
   endif()
   target_sources(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}/esdr_pcap.c ${ESDR_PCAP_DSP})
   set_source_files_properties(${ESDR_PCAP_DSP} PROPERTIES COMPILE_OPTIONS "-O2")
   target_include_directories(usermod_esdr INTERFACE ${ESDR_PCAP_DIR}
-    ${CMAKE_CURRENT_LIST_DIR}/../../ubertooth/src/upstream
+    ${CMAKE_CURRENT_LIST_DIR}/../../../lib/bluetooth_le
     ${CMAKE_CURRENT_LIST_DIR}/../../../include)
 endif()
 # The sampling profiler (esdr.prof_start()).
@@ -89,7 +88,8 @@ endif()
 if(CONFIG_ESDR_FPGA)
   target_sources(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}/esdr_fpga.c)
 endif()
-# app_crash.h of apps/common.
+# app_crash.h of lib/app_common.
 target_include_directories(usermod_esdr INTERFACE ${CMAKE_CURRENT_LIST_DIR}
-  ${CMAKE_CURRENT_LIST_DIR}/../../common/include)
+  ${CMAKE_CURRENT_LIST_DIR}/../../../lib/app_common/include
+  ${CMAKE_CURRENT_LIST_DIR}/../../../include)
 target_link_libraries(usermod INTERFACE usermod_esdr)

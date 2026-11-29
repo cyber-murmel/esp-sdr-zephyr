@@ -30,10 +30,10 @@
 
 #include "esdr_defs.h"
 #include "esdr_gl.h"
-#include "esdr_pfbq.h"
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_pfbq.h>
+#include <esp_sdr/esdr_proto.h>
 #include "esdr_remote.h"
-#include "esdr_seg.h"
+#include <esp_sdr/esdr_seg.h>
 
 /* The radio empties its staging ring at the link's rate (up to 16 blocks at once). */
 #define GL_POOL  24U

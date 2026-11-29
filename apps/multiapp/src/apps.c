@@ -1863,7 +1863,7 @@ static int cmd_info(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-/* What ended the previous boot, if it ended badly (apps/common app_crash.h). */
+/* What ended the previous boot, if it ended badly (lib/app_common app_crash.h). */
 static int cmd_crash(const struct shell *sh, size_t argc, char **argv)
 {
 	size_t used, size;

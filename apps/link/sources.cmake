@@ -29,4 +29,4 @@ set_source_files_properties(${LINK_SRC_DIR}/rs.c ${LINK_SRC_DIR}/bch.c ${LINK_SR
   PROPERTIES COMPILE_OPTIONS -O3)
 
 # esp-dsp's S3 FFT kernels, for CONFIG_APP_OFDM_ESP_DSP: esp_dsp_s3_fft().
-include(${CMAKE_CURRENT_LIST_DIR}/../common/esp_dsp.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/esp_dsp.cmake)

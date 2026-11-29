@@ -233,7 +233,7 @@ class Dfu(WestCommand):
             self.die(f"no {mcuboot}: --esptool needs a sysbuild with MCUboot")
         image = self.find_image(args)
         # The padded image with its confirmed trailer (CONFIG_MCUBOOT_GENERATE_CONFIRMED_IMAGE,
-        # apps/common/Kconfig): written plain, the slot keeps an earlier image's trailer, which
+        # lib/app_common/Kconfig): written plain, the slot keeps an earlier image's trailer, which
         # MCUboot reads as bad magic, and the confirm below fails.
         confirmed = image.with_name("zephyr.signed.confirmed.bin")
         if not args.image and confirmed.exists():

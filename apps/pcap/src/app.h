@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #include "burst.h"
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 #include "pcap_proto.h"
 
 /* The capture's settings: what the host or the shell set, taken at each start. */

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of apps/common/src/esdr_pfbq.c: the fixed-point bank against the float reference
+ * Unit test of lib/esdr/src/esdr_pfbq.c: the fixed-point bank against the float reference
  * (tests/common/src/esdr_pfb_ref.c) over gapped streams of every M with a shift and DC per
  * segment (the same frames, the same completeness, values within a few output units); tone gain;
  * flushes; the detector on quads against the float detector on synthetic bursts; where the build
@@ -16,7 +16,7 @@
 #include <esp_sdr/esp_sdr_dsp.h>
 
 #include "esdr_pfb_ref.h"
-#include "esdr_pfbq.h"
+#include <esp_sdr/esdr_pfbq.h>
 #include "test_rng.h"
 
 static const uint16_t channels[] = {16, 20, 32, 40, 64, 80};

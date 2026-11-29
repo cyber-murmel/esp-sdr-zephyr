@@ -3,7 +3,7 @@
  *
  * The stream thread and the survey (doc/modem/burst-gating.md, "Survey assembler"). The radio's blocks
  * come here: in the survey the C6's gapless segment blocks go through the fixed-point channelizer
- * and burst detector (../../common/include/esdr_pfbq.h, PIE on the P4: this is the one thread that
+ * and burst detector (include/esp_sdr/esdr_pfbq.h, PIE on the P4: this is the one thread that
  * uses it, pinned to its core), each channel's opening is assembled into a burst (burst.h) until it
  * closes, a signal that opens BURST_WIDE_MIN or more adjacent channels at once is kept as one
  * wideband burst without samples, and the C6's width records are joined into wideband runs; in the
@@ -21,8 +21,8 @@
 #include <zephyr/sys/util.h>
 
 #include "app.h"
-#include "esdr_pfbq.h"
-#include "esdr_seg.h"
+#include <esp_sdr/esdr_pfbq.h>
+#include <esp_sdr/esdr_seg.h>
 #include "radio.h"
 
 LOG_MODULE_REGISTER(survey, LOG_LEVEL_INF);

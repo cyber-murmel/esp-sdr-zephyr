@@ -22,10 +22,10 @@ export ESDR_SIGNING_KEY=~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem
 There is no second copy: whoever loses the key reflashes MCUboot over the UART. Never print, copy or commit
 it; the public key is compiled into MCUboot (not secret).
 
-- `apps/multiapp/Kconfig.sysbuild` sources `apps/common/sysbuild/Kconfig.signing`, which defaults
+- `apps/multiapp/Kconfig.sysbuild` sources `lib/app_common/sysbuild/Kconfig.signing`, which defaults
   `SB_CONFIG_BOOT_SIGNATURE_TYPE_ED25519` and `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE` for the board
   `esp32s31_function_coreboard` (`SB_CONFIG_ESDR_SIGNING`, which any other app turns on the same way:
-  source that file ahead of `share/sysbuild/Kconfig`, `include()` `apps/common/sysbuild/signing.cmake`).
+  source that file ahead of `share/sysbuild/Kconfig`, `include()` `lib/app_common/sysbuild/signing.cmake`).
 - `ESDR_SIGNING_KEY` names the key file. A file that does not exist fails the configure step with the
   recipe above (`signing.cmake` checks that it exists; it never reads it).
 - Without `ESDR_SIGNING_KEY`, Zephyr's own default applies: MCUboot's development key (`root-ed25519.pem` in its
@@ -51,7 +51,7 @@ it; the public key is compiled into MCUboot (not secret).
   in the build directory refreshes it). The key check also gives the boxed warning for any key under the
   MCUboot tree or named `root-*`.
 - MCUboot with ED25519 (tinycrypt, `CONFIG_BOOT_ED25519_TINYCRYPT`; imgtool 2.4.0 signs it) is 61904 bytes
-  with the defaults against the 57344 of its partition at 0x2000 (RSA-2048 was 52080). `sysbuild/mcuboot_s31.conf`
+  with the defaults against the 57344 of its partition at 0x2000 (RSA-2048 was 52080). `lib/app_common/sysbuild/mcuboot_s31.conf`
   cuts it to 55856: no log and printk (`LOG=n`, `PRINTK=n`: it printed at level 0 anyway), no GPIO driver
   (about 2 KB with the interrupt allocation it pulled in; MCUboot has no use for it), no ASN.1 parse of the public
   key (`BOOT_KEY_IMPORT_BYPASS_ASN`) and `-msave-restore`. Each saves its share, none alone fits. It boots on
@@ -60,7 +60,7 @@ it; the public key is compiled into MCUboot (not secret).
 
 ### MCUmgr over UDP
 
-`apps/common/net/mcumgr.conf` (appended after `net.conf` by `sysbuild.cmake`, S31 CoreBoard only): the UDP transport
+`lib/app_common/net/mcumgr.conf` (appended after `net.conf` by `sysbuild.cmake`, S31 CoreBoard only): the UDP transport
 on port 4996 for IPv4 and IPv6, no DTLS (the gate and the signature are the protection), groups
 `img` (upload, list, test, confirm, erase), `os` (echo, reset, MCUmgr parameters, info, bootloader info) and
 `fs` (upload, download, status, CRC32; not SHA-256, which would pull the PSA crypto library). No shell group.
@@ -172,7 +172,7 @@ west mcumgr -t <host> info                                        # MCUmgr buffe
 The image must be signed with the own key (the build's `zephyr.signed.bin`); the tool checks the MCUboot header
 and finds the image hash itself. A dev-key image uploads fine and MCUboot then refuses to boot it.
 An unconfirmed image reverts: the trial watchdog (`APP_TRIAL_WATCHDOG`, as with `west dfu`) resets the board when
-the time is out. The shared default of `APP_TRIAL_TIMEOUT_S` is 60 s (`apps/common/Kconfig`, the other apps keep it);
+the time is out. The shared default of `APP_TRIAL_TIMEOUT_S` is 60 s (`lib/app_common/Kconfig`, the other apps keep it);
 the S31 multiapp (`socs/esp32s31_hpcore.conf`) sets 120 s: a reset closes the gate, so the re-arm on the shell
 and the confirm are by hand after the reboot and the DHCP lease (measured: the board answers MCUmgr about 9 s after
 the reset, a confirm by hand takes 10 to 25 s). The board resets at an uptime of

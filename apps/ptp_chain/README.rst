@@ -24,8 +24,8 @@ development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIG
 The image has no software reset (no ``CONFIG_REBOOT``, and a fatal error halts), so nothing has to stop the MAC's DMA
 before a CPU reset, which does not reset it: its descriptors and buffers are in the TCM groups MCUboot's second stage
 is loaded into. With ``CONFIG_REBOOT=y`` nothing else is needed: ``CMakeLists.txt`` includes
-``apps/common/reboot_s31.cmake``, which then wraps ``sys_arch_reboot()`` to stop the MAC
-(``apps/common/src/reboot_s31.c``).
+``lib/app_common/reboot_s31.cmake``, which then wraps ``sys_arch_reboot()`` to stop the MAC
+(``lib/app_common/src/reboot_s31.c``).
 
 .. term-ok
 

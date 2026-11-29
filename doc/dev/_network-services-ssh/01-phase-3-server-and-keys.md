@@ -1,6 +1,6 @@
 ## Phase 3: SSH server
 
-`apps/common/net/ssh.conf` (added after `mcumgr.conf` by `sysbuild.cmake`, S31 CoreBoard only; it needs MCUmgr, whose
+`lib/app_common/net/ssh.conf` (added after `mcumgr.conf` by `sysbuild.cmake`, S31 CoreBoard only; it needs MCUmgr, whose
 `netsvc.c` holds the stream rule): the Zephyr SSH server (`subsys/net/lib/ssh`, experimental) on TCP port 22, IPv4 and IPv6
 (the server's socket takes both; `NET_IPV4_MAPPING_TO_IPV6` is selected by it, MCUmgr's sockets keep their own port space),
 public key login only, the Zephyr shell on the session. Run on the boards (cb1 and cb2); the HIL tests are

@@ -7,4 +7,4 @@
  * table at 0x2000 (two 3840 KiB slots, the storage partition at 0x7b0000), the calibration and FAT
  * partitions it adds are not used here.
  */
-#include "../../multiapp/boards/partitions_s31.dtsi"
+#include "../../../lib/app_common/dts/partitions_s31.dtsi"

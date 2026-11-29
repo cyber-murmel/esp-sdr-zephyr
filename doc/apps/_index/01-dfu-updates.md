@@ -26,7 +26,7 @@ west dfu -d <build dir> [-s <usb serial>]
 - An image that is never confirmed is reset by a watchdog after `APP_TRIAL_TIMEOUT_S` (60 s by default, 120 s
   on the S31 multiapp; the same real time on every chip) and MCUboot reverts to
   the previous one, so a broken update never needs a replug.
-- An S3 image put on by DFU must start USB OTG (`app_usb_init()` in `apps/common`, which also arms
+- An S3 image put on by DFU must start USB OTG (`app_usb_init()` in `lib/app_common`, which also arms
   the trial watchdog) or clear `RTC_CNTL_SW_HW_USB_PHY_SEL` and `RTC_CNTL_SW_USB_PHY_SEL` early in
   boot ([ESP32-S3 registers](../../dev/registers-esp32s3.md#register-rtc_cntl_usb_conf_reg-0x60008120)).
 - Otherwise it stays off USB until a power cycle: the OTG driver sets both bits and a software
@@ -38,13 +38,13 @@ Without DFU, esptool writes the images over the USB-Serial-JTAG.
 
 #### Handing the port over
 
-- esptool reaches an S3 whose app owns OTG once the app's shell command `usj` (`apps/common`) has
+- esptool reaches an S3 whose app owns OTG once the app's shell command `usj` (`lib/app_common`) has
   handed the port to the USB-Serial-JTAG.
 - esptool's reset at the end boots the app, which takes the port back.
 - MicroPython on an S3 hands the port over with `esdr.shell("usj")`, as the shell apps' `usj`
   does.
 - `usj` leaves the app running on the USB-Serial-JTAG, and a change of DTR and RTS there resets
-  the chip back into the app. The shell command `download` (`apps/common`) instead restarts the
+  the chip back into the app. The shell command `download` (`lib/app_common`) instead restarts the
   S3 into the ROM's download mode on the USB-Serial-JTAG, as BOOT held during a reset does: it
   selects the USB-Serial-JTAG, sets `RTC_CNTL_FORCE_DOWNLOAD_BOOT` and restarts. The web flasher
   uses it.

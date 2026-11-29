@@ -71,8 +71,8 @@
 
 #include <esp_sdr/esp_sdr_dsp.h>
 
-#include "esdr_proto.h"
-#include "esdr_seg.h"
+#include <esp_sdr/esdr_proto.h>
+#include <esp_sdr/esdr_seg.h>
 
 #define VID 0x2fe3
 #define PID 0x0005

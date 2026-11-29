@@ -61,7 +61,7 @@
 #include <thread>
 #include <vector>
 
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 #include "vrt_wire.h"
 #include <esp_sdr/esdr_link.h>
 

@@ -6,7 +6,7 @@
 #   lib/esp_sdr/place/boards/<normalized board target>.h, lib/esp_sdr/place/<SoC series>.h.
 # <app> is APPLICATION_CONFIG_DIR, the app's own directory unless a test builds an app from there
 # (tests/regression: its image must be the app's).
-# Included by lib/esp_sdr and by apps/common (for SoCs the library does not build for).
+# Included by lib/esp_sdr and by lib/app_common (for SoCs the library does not build for).
 #
 # With CONFIG_ESP_SDR_HOT_TEXT (ESP32-S3) the hot flash block (hot_text.ld.in): what the rules
 # place in ESP_SDR_HOTBLOCK and the app's list, esp_sdr_hot_text(<list file>), whose statements

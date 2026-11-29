@@ -83,7 +83,7 @@ The libc uses thread-local storage, and llext relocates no TLS access:
   `CONFIG_APP_USB_MSG_HOOK` passes it the device's messages (a suspend stops the stream).
 - Its crystal calibration lives in Zephyr settings on ZMS in a partition of its own,
   `calibration` (`cal_partition`, 16 KiB, four erase sectors, at 0x7e0000 in
-  `boards/partitions_s31.dtsi`; chosen as `zephyr,settings-partition` in `socs/esp32s31_hpcore.overlay`).
+  `lib/app_common/dts/partitions_s31.dtsi`; chosen as `zephyr,settings-partition` in `socs/esp32s31_hpcore.overlay`).
   The FAT volume is not involved: the device never writes it, GET_CAL never reads it, and SET_CAL on
   the USB thread writes the partition, which the host cannot see ([The calibration partition](../multiapp-internals-swapping.md#the-calibration-partition)).
   `ext.h` registers the settings handlers as the extension loads.
@@ -93,7 +93,7 @@ The libc uses thread-local storage, and llext relocates no TLS access:
 
 The module heap is 16 KB (`CONFIG_MULTIAPP_MODULE_HEAP_SIZE`): the radio module's 9.2 KB of internal RAM
 and about 7 KB for an app's fast kernels; osmosdr_hs's 107 KB are in group 3 instead (above). With the
-network host (Ethernet, MCUmgr over UDP, `apps/common/net`), the image ends at 0x2F02EE80 (UART variant
+network host (Ethernet, MCUmgr over UDP, `lib/app_common/net`), the image ends at 0x2F02EE80 (UART variant
 0x2F02E500), which left 70 KB of the libc arena below the receive ring at 0x2F040000 (SSH, MicroPython's imports and FPU sharing
 took most of it later: 23808 B in the product build and 25984 B in the UART variant); the network threads'
 stacks are in PSRAM, cold stacks and the system heap in LP RAM, nothing the USB drive touches while a stream runs

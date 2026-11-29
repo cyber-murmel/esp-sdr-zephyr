@@ -6,13 +6,13 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(esp_sdr_pcap)
 
 # USB: the CDC-ACM shell and DFU (app_usb.h); this app's vendor interface registers next to them.
-include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 # The radio over SDIO, the gapless stream's channelizer and the CPU clock, as the bridge has them.
-include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_sdio_host.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/../common/esdr_pfbq.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/../common/app_clock.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_sdio_host.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_pfbq.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/app_clock.cmake)
 
-target_include_directories(app PRIVATE src ../osmosdr/src ../../include ../ubertooth/src/upstream)
+target_include_directories(app PRIVATE src ../../include ../../lib/bluetooth_le)
 # This app's placement rules (place.h, esp_sdr_place.h).
 target_compile_definitions(app PRIVATE ESP_SDR_PLACE_SCOPE=pcap)
 target_sources(app PRIVATE
@@ -37,7 +37,7 @@ set(PCAP_DSP
   src/dec_generic.c
   src/refine.c
   ${CMAKE_CURRENT_LIST_DIR}/../../lib/ieee802154/ieee154_phy.c
-  ${CMAKE_CURRENT_LIST_DIR}/../ubertooth/src/upstream/bluetooth_le.c)
+  ${CMAKE_CURRENT_LIST_DIR}/../../lib/bluetooth_le/bluetooth_le.c)
 target_sources(app PRIVATE ${PCAP_DSP})
 set_source_files_properties(${PCAP_DSP} PROPERTIES COMPILE_OPTIONS "-O2")
 # The stream thread's work per sample (the channel mode's detector, the survey's assembler).

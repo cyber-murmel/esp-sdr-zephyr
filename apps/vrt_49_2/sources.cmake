@@ -70,10 +70,10 @@ endif()
 # Cold plain data out of group 0 into LP RAM (the shell's output buffer): group 0 is the transmit layout's 128 KiB
 zephyr_linker_sources(RAM_SECTIONS ${CMAKE_CURRENT_LIST_DIR}/hdx_lpram.ld)
 
-# Everything that writes or owns memory stops before every software reset (apps/common/src/reboot_s31.c): the reset resets the CPUs
+# Everything that writes or owns memory stops before every software reset (lib/app_common/src/reboot_s31.c): the reset resets the CPUs
 # only, and MCUboot's second stage is loaded into TCM groups 1 to 3, where the receive ring, the DAC banks and the MAC's buffers
 # are. sys_arch_reboot() is wrapped at link time. Without it a reset during a run hangs in the ROM's load of MCUboot.
-include(${CMAKE_CURRENT_LIST_DIR}/../common/reboot_s31.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)
 
 # What is where, checked after every link: groups 1 and 2 hold only the receive mode's sections
 # (.esp_sdr_hdx_rx, .esp_sdr_ring), PSRAM only where it is safe (a store fault at boot, or CPU 1 and the

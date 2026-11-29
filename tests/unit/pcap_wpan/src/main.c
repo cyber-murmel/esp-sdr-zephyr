@@ -4,7 +4,7 @@
  * Unit test of the 802.15.4 decoder of apps/pcap (apps/pcap/src/dec_wpan.c) and of the receiver
  * instances behind it (lib/ieee802154/ieee154_phy.c), end to end: O-QPSK frames modulated at
  * the C6's 80 MS/s, mixed to a channel of the M = 40 bank with noise and a carrier offset,
- * packed to int8 as the C6 does, through the fixed-point channelizer (apps/common/src/esdr_pfbq.c)
+ * packed to int8 as the C6 does, through the fixed-point channelizer (lib/esdr/src/esdr_pfbq.c)
  * into burst buffers, decoded from one channel and from the combination of two neighbours; the
  * channel mode's 2 MS/s (the C6's boxcar over a chip); the combination's sign convention on
  * tones; frames with a bad FCS, both phase trackers completing one frame, noise only, two
@@ -20,7 +20,7 @@
 #include <test_rng.h>
 
 #include "decode.h"
-#include "esdr_pfbq.h"
+#include <esp_sdr/esdr_pfbq.h>
 
 /* dec_wpan.c's combination, not in decode.h: the tone tests check its convention directly. */
 void dec_wpan_combine(const struct burst *lo, const struct burst *hi, uint64_t m, uint32_t n,

@@ -21,7 +21,7 @@ Overview
 ********
 
 The app speaks the `osmosdr <../osmosdr/README.rst>`__ protocol
-(``../osmosdr/src/esdr_proto.h``) as frames on a byte stream, one direction at a time, as on
+(``include/esp_sdr/esdr_proto.h``) as frames on a byte stream, one direction at a time, as on
 the S3. `Host transports <../../doc/samples/transports.md>`__ describes the serial transport.
 
 The byte stream is USB-Serial-JTAG on the XIAO C6 and the C5, SDIO or UART on the WHY2025

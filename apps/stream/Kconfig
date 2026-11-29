@@ -92,7 +92,7 @@ config APP_TX_RATE
 	default 100000
 	depends on APP_TX
 
-rsource "../common/Kconfig"
+rsource "../../lib/app_common/Kconfig"
 
 # USB device helpers shared with the in-tree USB samples.
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

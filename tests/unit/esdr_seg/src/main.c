@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of apps/osmosdr/src/esdr_seg.h, the gapless block's segment codec: random layouts
+ * Unit test of include/esp_sdr/esdr_seg.h, the gapless block's segment codec: random layouts
  * written and read back against a model of the format (segment merges, offsets, header fields
  * on the wire and their reserved bytes, contents, padding, the zero header and tail,
  * continuity), window extension (the shift and gain must match, the DC need not), full blocks,
@@ -16,7 +16,7 @@
 
 /* The codec's functions with attributes, as the C6 sink gives them (there: IRAM and hot). */
 #define ESDR_SEG_HOT __attribute__((section(".text.esdr_seg"), hot))
-#include "esdr_seg.h"
+#include <esp_sdr/esdr_seg.h>
 
 #if defined(__SANITIZE_ADDRESS__)
 #define HAVE_ASAN 1

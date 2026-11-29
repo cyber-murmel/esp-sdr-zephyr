@@ -70,7 +70,7 @@ Flash the C6 first. It reaches J8 only while the P4 hands it the port, as a P4 i
 The console is on the CH340 (``/dev/ttyUSB0``): the radio's description at boot, then block
 counters every 10 s.
 
-The channelizer's PIE kernels (``../common/src/esdr_pfbq_pie.S``) need Espressif's assembler,
+The channelizer's PIE kernels (``lib/esdr/src/esdr_pfbq_pie.S``) need Espressif's assembler,
 ``riscv32-esp-elf-as``, which the dev shell of ``default.nix`` has. A build without it (CMake
 warns) runs the C reference kernels instead, some 40 times slower on the P4 and far too slow for
 the stream.
@@ -93,7 +93,7 @@ Channelizer
 
 With the C6 in gapless mode (see `osmosdr_serial <../osmosdr_serial/README.rst>`__), the bridge
 runs a channelizer over the segment blocks: a polyphase filterbank, 2x oversampled, and a burst
-detector per channel (``../common/include/esdr_pfbq.h``).
+detector per channel (``include/esp_sdr/esdr_pfbq.h``).
 
 ``ESDR_REQ_SET_CHANNELIZER`` sets it:
 

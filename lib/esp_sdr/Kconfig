@@ -600,7 +600,7 @@ config ESP_SDR_CPU_PROF
 	  (PROFILING_PERF) samples stacks in a timer interrupt; its record
 	  command's CPU mask can leave the ring's CPU out. Some 120 bytes of
 	  IRAM; the ring checks the period in its poll loop and before every
-	  sink call. The "prof" shell command of apps/common
+	  sink call. The "prof" shell command of lib/app_common
 	  (CONFIG_APP_PROF_SHELL) drives it; scripts/place/prof_map.py and
 	  hot_text.py read its dumps.
 
@@ -611,7 +611,7 @@ config ESP_SDR_CPU_PROF_SAMPLES
 	default 131072
 	help
 	  The buffer in samples of 12 bytes, in PSRAM: at a 64 us period the
-	  default holds 8.4 s. apps/common's "prof dump" prints 54 bytes a
+	  default holds 8.4 s. lib/app_common's "prof dump" prints 54 bytes a
 	  sample: 7 MB for the default, 11 s over CDC-ACM.
 
 config ESP_SDR_GAIN_GUARD
@@ -789,7 +789,7 @@ config ESP_SDR_TEMP
 	depends on SENSOR && $(dt_alias_enabled,die-temp0)
 	help
 	  esp_sdr_get_temp_dc() reads the chip's temperature sensor (the
-	  devicetree alias die-temp0: apps/common/dietemp.overlay enables
+	  devicetree alias die-temp0: lib/app_common/dietemp.overlay enables
 	  it). The calibration records the temperature with each
 	  measurement, and a correction fitted over several temperatures
 	  follows it whenever the radio tunes.
@@ -801,7 +801,7 @@ config ESP_SDR_CALSTORE
 	  esp_sdr_cal_load(), esp_sdr_cal_save() and esp_sdr_cal_clear() keep
 	  the crystal correction under the settings key "esp_sdr/cal", and
 	  esp_sdr_init() applies the stored one before it first tunes. The
-	  app chooses the settings backend: apps/common/calstore.conf and
+	  app chooses the settings backend: lib/app_common/calstore.conf and
 	  calstore.overlay set up the file backend on a FAT volume in
 	  the storage partition.
 

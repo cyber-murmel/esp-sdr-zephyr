@@ -27,7 +27,7 @@ config WPAN_C6_CHIP_ANTENNA
 	  the switch and selects the chip antenna itself.
 
 # ESP32-S3 builds: USB shell and DFU (common/), as the other apps.
-rsource "../common/Kconfig"
+rsource "../../lib/app_common/Kconfig"
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 
 source "Kconfig.zephyr"

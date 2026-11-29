@@ -17,8 +17,8 @@
 #include <zephyr/kernel.h>
 
 #include "app_usb.h"
-#include "esdr_c6_flash.h"
-#include "esdr_c6_pins.h"
+#include <esp_sdr/esdr_c6_flash.h>
+#include <esp_sdr/esdr_c6_pins.h>
 #include "esdr_usb.h"
 
 #define USER_NODE DT_PATH(zephyr_user)

@@ -65,7 +65,7 @@ def check_mcuboot_span(app_elf, mcuboot_elf):
     segments overlap the application image area and only needs the loader segments to stay intact while the
     image is loaded, and the linker's region ends at the loader (default.ld, user_sram_end). Here the whole
     span counts, the gap between MCUboot's segments included: a software reset of the ESP32-S31 resets the two
-    CPUs only (apps/common/reboot_s31.cmake), the peripherals and the DMA go on, and every boot loads MCUboot into
+    CPUs only (lib/app_common/reboot_s31.cmake), the peripherals and the DMA go on, and every boot loads MCUboot into
     that SRAM again, so we keep it clear of the image's file content altogether."""
     boot = [a for a, _, m in load_segments(mcuboot_elf) if m and S31_SRAM <= a < S31_SRAM_END]
     if not boot:

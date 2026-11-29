@@ -4,4 +4,4 @@
  * The XIAO ESP32S3's display, knob and SD card: drivers only in the micropython extension.
  */
 
-#include "../../micropython/boards/xiao_esp32s3_periph.dtsi"
+#include "../../../lib/app_common/dts/xiao_esp32s3_periph.dtsi"

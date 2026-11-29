@@ -3,7 +3,7 @@
  *
  * The radio behind a link (esdr_remote.c): the WHY2025 badge's ESP32-C6 running
  * apps/osmosdr_serial, reached by its ESP32-P4 over the osmosdr serial protocol
- * (apps/osmosdr/src/esdr_proto.h) on SDIO, or on a UART as a fallback; the interface hides the
+ * (include/esp_sdr/esdr_proto.h) on SDIO, or on a UART as a fallback; the interface hides the
  * transport. On the MCH2022 badge's classic ESP32, esdr_local.c puts the chip's own radio
  * behind the same interface.
  */
@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 #include "esdr_defs.h"
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 
 /* True once esdr_remote_init() has opened the link: it owns the UART until reset. */
 bool esdr_remote_is_open(void);

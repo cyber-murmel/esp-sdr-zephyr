@@ -6,7 +6,7 @@
  * FM discriminator (dec_step(), a binary angle a sample) summed over a symbol at every sampling
  * phase, the access addresses looked for at every position whatever the carrier offset, the
  * bits sliced at the preamble's level, dewhitened and CRC checked with the vendored upstream
- * apps/ubertooth/src/upstream/bluetooth_le.c (its directory on the include path, its source
+ * lib/bluetooth_le/bluetooth_le.c (its directory on the include path, its source
  * linked in). Plain C, no Zephyr: tests/unit/pcap_ble runs it on native_sim.
  *
  * The search runs per sampling phase, in sample order, in two steps. The coarse step, at every

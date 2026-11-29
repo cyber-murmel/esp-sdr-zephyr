@@ -103,7 +103,7 @@ FatFs is not reentrant. The loader's claim (see above) serialises its paths: eac
 `multiapp_drive_read()` (the app files) and `multiapp stage load`. MCUmgr's own idle close of an abandoned
 transfer runs on the system work queue outside the claim, so the claim outlasts it (`mcumgr.conf`: it closes after 3 s, the claim ends 4 s after the last file command). The crystal calibration is not a FAT file on this
 loader any more: it is settings on ZMS in the `calibration` partition (16 KiB at 0x7e0000,
-`boards/partitions_s31.dtsi`), written from the USB thread, so `fs get /FLASH:/settings` finds nothing and the
+`lib/app_common/dts/partitions_s31.dtsi`), written from the USB thread, so `fs get /FLASH:/settings` finds nothing and the
 volume's lock does not cover it.
 
 ### SMP experiment (symmetric multiprocessing, not adopted)

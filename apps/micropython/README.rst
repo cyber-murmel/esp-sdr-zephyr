@@ -270,7 +270,7 @@ Memory and runtime
   the ring needs the DRAM image to end below them. Most of the Python heap (5 MiB) is PSRAM.
 - ``src/setjmp.S`` replaces the ROM's ``setjmp``, whose window spill traps into Zephyr on every
   ``try`` and garbage collection (`multiapp internals <../../doc/apps/multiapp-internals.md>`__).
-- USB is the shared device of ``apps/common``: CDC-ACM console, mass storage, DFU.
+- USB is the shared device of ``lib/app_common``: CDC-ACM console, mass storage, DFU.
 
 Configuration
 =============

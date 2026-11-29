@@ -32,9 +32,9 @@
 #include <esp_sdr/esp_sdr_tx.h>
 #include <esp_sdr/esp_sdr_place.h>
 
-#include "esdr_cal.h"
-#include "esdr_dev.h"
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_cal.h>
+#include <esp_sdr/esdr_dev.h>
+#include <esp_sdr/esdr_proto.h>
 #include "sdr.h"
 #include "usb_sdr.h"
 

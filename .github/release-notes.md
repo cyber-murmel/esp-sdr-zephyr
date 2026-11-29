@@ -115,7 +115,7 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   sign an image that their bootloader boots. A build with another key names it with
   `-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>` (`ESDR_SIGNING_KEY` is multiapp's only).
 - Upgrading from v0.4.0-rc1: `osmosdr_hs` and `rfprobe`, on both boards, now use multiapp's 8 MB flash layout
-  (`apps/multiapp/boards/partitions_s31.dtsi`), the one MCUboot needs. The settings volume, the
+  (`lib/app_common/dts/partitions_s31.dtsi`), the one MCUboot needs. The settings volume, the
   `storage_partition`, moved from 0xfb0000 to 0x7b0000. A crystal calibration made on rc1 stays at the old
   offset and is not found: run the crystal calibration again after flashing (`probe cal` of `rfprobe`, see
   [crystal calibration](https://github.com/cyber-murmel/esp-sdr-zephyr/blob/main/doc/radio/crystal-calibration.md)).
@@ -125,5 +125,5 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   This is fixed in this release. If you flashed that file, flash this release's `multiapp` image.
   Written at 0x0, this release's `multiapp` image erases the crystal calibration: it is padded with 0xFF over
   0x7b0000, where the images above keep it, and over 0x7e0000, where `multiapp` keeps its own (the `calibration`
-  partition of `apps/multiapp/boards/partitions_s31.dtsi`). Run the crystal calibration again after flashing it (`probe cal` of `rfprobe` writes 0x7b0000, not multiapp's
+  partition of `lib/app_common/dts/partitions_s31.dtsi`). Run the crystal calibration again after flashing it (`probe cal` of `rfprobe` writes 0x7b0000, not multiapp's
   `calibration` partition).

@@ -13,7 +13,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "esdr_pfb.h"
+#include <esp_sdr/esdr_pfb.h>
 
 #define ESDR_PFB_T_MAX 16U
 /* Branch sums run over four frames of one parity at once: eight frames. */

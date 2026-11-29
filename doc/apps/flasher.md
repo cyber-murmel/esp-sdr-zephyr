@@ -21,7 +21,7 @@ a desktop; elsewhere, download the image and use esptool.
 - An image that the release signs with MCUboot's public development key because the project's own
   key stays with the maintainer is marked **bench only**, in the list and again beside the flash
   button. That is the ESP32-S31 CoreBoard's `multiapp`: its sysbuild signs
-  with the project's own key (`apps/common/sysbuild/Kconfig.signing`), which stays with the
+  with the project's own key (`lib/app_common/sysbuild/Kconfig.signing`), which stays with the
   maintainer, so the release builds it without `ESDR_SIGNING_KEY`, with MCUboot's development key,
   and anybody can sign an image that its MCUboot boots. Such an image is never recommended or
   preselected, and the apps it carries are listed as images of their own. For a board that needs

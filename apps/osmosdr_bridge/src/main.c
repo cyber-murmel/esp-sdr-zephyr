@@ -7,14 +7,14 @@
  * receive blocks (already in the USB block format) go out on bulk IN as they are, the host's
  * transmit samples go to the C6 as transmit frames.
  *
- * The SDIO side is ../../common/src/esdr_sdio_host.c (the C6's SLC protocol on function 1, as
+ * The SDIO side is lib/esdr/src/esdr_sdio_host.c (the C6's SLC protocol on function 1, as
  * the MicroPython app uses it too): a reader thread takes the C6's stream and splits it into
- * frames and blocks (../../common/src/esdr_link_host.c, shared too); frames go out as one write
+ * frames and blocks (lib/esdr/src/esdr_link_host.c, shared too); frames go out as one write
  * each once the C6 has buffer tokens for them.
  *
  * With a channelizer set (ESDR_REQ_SET_CHANNELIZER, answered here), the gapless stream's
  * segment blocks (ESDR_BLK_SEG) go to a thread instead that runs them through the fixed-point
- * polyphase filterbank and burst detector (../../common/include/esdr_pfbq.h, PIE SIMD where the
+ * polyphase filterbank and burst detector (include/esp_sdr/esdr_pfbq.h, PIE SIMD where the
  * build has it) and sends the open channels' samples as ESDR_BLK_CHAN blocks.
  */
 
@@ -36,13 +36,13 @@
 #include <sample_usbd.h>
 
 #include "app_clock.h"
-#include "esdr_c6_flash.h"
-#include "esdr_c6_pins.h"
-#include "esdr_link_host.h"
-#include "esdr_pfbq.h"
-#include "esdr_proto.h"
-#include "esdr_sdio_host.h"
-#include "esdr_seg.h"
+#include <esp_sdr/esdr_c6_flash.h>
+#include <esp_sdr/esdr_c6_pins.h>
+#include <esp_sdr/esdr_link_host.h>
+#include <esp_sdr/esdr_pfbq.h>
+#include <esp_sdr/esdr_proto.h>
+#include <esp_sdr/esdr_sdio_host.h>
+#include <esp_sdr/esdr_seg.h>
 #include "usb_sdr.h"
 
 LOG_MODULE_REGISTER(bridge, LOG_LEVEL_INF);
@@ -363,8 +363,8 @@ static int set_channelizer(const uint8_t *data, size_t len)
 	return 0;
 }
 
-/* ---- the radio: SDIO (../../common/src/esdr_sdio_host.c), the transport's host side
- * (../../common/src/esdr_link_host.c) ---- */
+/* ---- the radio: SDIO (lib/esdr/src/esdr_sdio_host.c), the transport's host side
+ * (lib/esdr/src/esdr_link_host.c) ---- */
 
 static int link_send(const void *a, size_t na, const void *b, size_t nb)
 {

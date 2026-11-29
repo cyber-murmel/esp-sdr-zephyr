@@ -80,7 +80,7 @@ config APP_STREAM_ID_BASE
 	hex "VITA 49 stream identifier of channel 0; channel c uses base + c"
 	default 0x5d5d0200
 
-rsource "../common/Kconfig"
+rsource "../../lib/app_common/Kconfig"
 
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 

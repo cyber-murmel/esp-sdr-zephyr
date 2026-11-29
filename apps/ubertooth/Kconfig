@@ -56,7 +56,7 @@ config APP_UBERTOOTH_GFSK_PROF
 	  Defines GFSK_PROF for the app: gfsk_demod.c counts the cycles of its parts (Xtensa
 	  CCOUNT) and ubt rx bench prints them.
 
-rsource "../common/Kconfig"
+rsource "../../lib/app_common/Kconfig"
 
 # USB device identity (VID, PID, strings) for the sample USB helper.
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

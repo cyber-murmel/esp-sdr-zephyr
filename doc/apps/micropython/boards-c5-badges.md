@@ -145,7 +145,7 @@ builds it by default), `esdr.gapless_start()` streams the whole 80 MHz gapless.
 ### Channels and bursts
 
 With `channels` the P4 also runs the fixed-point polyphase filterbank and burst detector of
-`apps/common` (`esdr_pfbq.h`) on its PIE SIMD in a thread of its own (`cmod/esdr_gl.c`,
+`lib/esdr` (`esp_sdr/esdr_pfbq.h`) on its PIE SIMD in a thread of its own (`cmod/esdr_gl.c`,
 some 80 to 130 cycles a sample with more on the air, its memory in PSRAM).
 [Channelizer](../../modem/channelizer.md) describes the filterbank.
 

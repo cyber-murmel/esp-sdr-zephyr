@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The image version as sysbuild signed it (apps/common/sysbuild/signing.cmake): "X.Y.Z+<build>",
+ * The image version as sysbuild signed it (lib/app_common/sysbuild/signing.cmake): "X.Y.Z+<build>",
  * the build number the git short hash (8 hex digits), bit 15 of the patch field set for a dirty
  * tree. Printed as git describe does: "0.2.0 (g01a2b3c4-dirty)".
  */

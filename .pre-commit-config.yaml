@@ -66,7 +66,7 @@ repos:
             lib/ieee802154/ieee154_phy\.c$|
             lib/esp_sdr/src/esp_sdr_ring_stage\.c$|
             include/esp_sdr/esp_sdr_ring_stage\.h$|
-            apps/osmosdr/src/esdr_proto\.h$|
+            include/esp_sdr/esdr_proto\.h$|
             apps/osmosdr_serial/tools/esdr_serial\.py$|
             include/esp_sdr/(esdr_link|mch2022_coproc)\.h$|
             apps/ubertooth/tools/le_ref\.py$|
@@ -93,7 +93,7 @@ repos:
         name: SoapySDR module builds
         entry: scripts/pre-commit/soapy.sh
         language: system
-        files: ^(apps/osmosdr/(soapy/|src/esdr_proto\.h$)|include/esp_sdr/esdr_link\.h$)
+        files: ^(apps/osmosdr/soapy/|include/esp_sdr/esdr_(proto|link)\.h$)
         pass_filenames: false
 
       # docs.yml "Build": Doxygen and Sphinx with warnings as errors

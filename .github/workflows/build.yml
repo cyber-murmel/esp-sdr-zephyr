@@ -145,7 +145,7 @@ jobs:
 
       # NSI_OPT=-O2 as in scripts/run-unit-tests.sh; only native_sim reads it. The ESP32-S31
       # CoreBoard's sysbuild signs with the project's own key when ESDR_SIGNING_KEY names one
-      # (apps/common/sysbuild), which a runner does not have: it builds with MCUboot's public
+      # (lib/app_common/sysbuild), which a runner does not have: it builds with MCUboot's public
       # development key, which is enough for a build that is not flashed (the configure step warns
       # about it, doc/dev/network-services.md, "The signing key").
       - name: Twister
@@ -271,7 +271,7 @@ jobs:
 
       - name: Build esdr_usb
         run: |
-          cc -O2 -Wall -Iinclude -Iapps/osmosdr/src $(pkg-config --cflags libusb-1.0) \
+          cc -O2 -Wall -Iinclude $(pkg-config --cflags libusb-1.0) \
             apps/osmosdr/tools/esdr_usb.c $(pkg-config --libs libusb-1.0) -lm -o esdr_usb
 
       # vrt_sim, the stand-in for the vrt_49_2 board, compiles libvrt's codec in: the revision

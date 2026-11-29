@@ -20,7 +20,7 @@
 
 #include "gfsk_mod.h"
 #include "ubt_tx.h"
-#include "upstream/bluetooth_le.h"
+#include "bluetooth_le.h"
 #include "txref.h"
 
 #define FS    40e6

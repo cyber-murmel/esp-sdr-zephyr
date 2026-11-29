@@ -7,8 +7,8 @@
  * console stays on UART0.
  */
 
-/* Ethernet (the same for every network host: apps/common/net) */
-#include "../../common/net/s31_eth.overlay"
+/* Ethernet (the same for every network host: lib/app_common/net) */
+#include "../../../lib/app_common/net/s31_eth.overlay"
 
 / {
 	chosen {

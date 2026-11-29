@@ -36,7 +36,7 @@
 #include <esp_sdr/esp_sdr_rx.h>
 #include <esp_sdr/esp_sdr_tx.h>
 
-#include "esdr_cal.h"
+#include <esp_sdr/esdr_cal.h>
 #include "esdr_defs.h"
 #include "esdr_mon.h"
 #include "esdr_rates.h"

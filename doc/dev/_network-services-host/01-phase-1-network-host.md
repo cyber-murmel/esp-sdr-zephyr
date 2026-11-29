@@ -1,6 +1,6 @@
 ## Phase 1: network host
 
-Built and run on the CoreBoard (cb1, cb2). Shared fragments in `apps/common/net/`:
+Built and run on the CoreBoard (cb1, cb2). Shared fragments in `lib/app_common/net/`:
 
 - `s31_eth.overlay`: `eth`, `mdio` and `phy` on, `twai0` off (GPIO13/14 are shared with the RGMII
   clocks), the PHY's `default-speeds` deleted for 1000BASE-T. Same content as the board overlay of

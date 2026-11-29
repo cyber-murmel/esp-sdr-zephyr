@@ -58,7 +58,7 @@ manifest:
           - mbedtls
           - nanopb
           - tf-psa-crypto
-          # MCUmgr (apps/common/net/mcumgr.conf), a Kconfig dependency of CONFIG_MCUMGR
+          # MCUmgr (lib/app_common/net/mcumgr.conf), a Kconfig dependency of CONFIG_MCUMGR
           - zcbor
     # The HAL companion of the SMP ports, with the ESP32-P4 flash erase fix
     # (the line levels kept when SPI1's control register is cleared), the

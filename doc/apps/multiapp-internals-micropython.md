@@ -80,7 +80,7 @@ The stack stays in internal RAM, in the area, because Python writes the flash: `
   without its driver fails the link.
 - The loader's `.config` has none of them. The XIAO's devicetree would otherwise switch the SD stack
   on in the loader, which the second Kconfig pass caught (`CONFIG_DISK_DRIVER_SDMMC=n` there).
-- The peripherals come from `apps/micropython/boards/<board>_periph.dtsi`, shared with the
+- The peripherals come from `lib/app_common/dts/<board>_periph.dtsi`, shared with the
   standalone app, and the extension reads the same board fragment the standalone app does.
 - A display board without a fragment fails at configure time: without it the panel's colours come
   out wrong ([Wrong colours](multiapp-internals-chips-bugs.md#wrong-colours)).

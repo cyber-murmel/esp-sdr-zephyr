@@ -9,7 +9,7 @@
 
 #include <zephyr/ztest.h>
 
-#include "esdr_dev.h"
+#include <esp_sdr/esdr_dev.h>
 
 ZTEST_SUITE(esdr_dev, NULL, NULL, NULL, NULL, NULL);
 

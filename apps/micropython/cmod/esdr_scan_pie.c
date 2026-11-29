@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The Scan app's FFT and the frame passes before it on the ESP32-S3's vector unit (esdr_scan.h):
- * esp-dsp's 16-bit radix-2 kernel (apps/common/esp_dsp.cmake) and esdr_scan_vec.S, which the
+ * esp-dsp's 16-bit radix-2 kernel (lib/app_common/esp_dsp.cmake) and esdr_scan_vec.S, which the
  * app's build assembles beside MicroPython.
  */
 

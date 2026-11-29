@@ -11,7 +11,7 @@ elseif(BOARD_QUALIFIERS MATCHES "esp32s31")
   # (Kconfig.sysbuild picks the signature type). The radio on the chip without the Wi-Fi driver.
   set(mcuboot_DTC_OVERLAY_FILE ${CMAKE_CURRENT_LIST_DIR}/sysbuild/mcuboot_p4.overlay
       CACHE INTERNAL "MCUboot's devicetree overlay")
-  set(mcuboot_EXTRA_CONF_FILE ${CMAKE_CURRENT_LIST_DIR}/../multiapp/sysbuild/mcuboot_s31.conf
+  set(mcuboot_EXTRA_CONF_FILE ${CMAKE_CURRENT_LIST_DIR}/../../lib/app_common/sysbuild/mcuboot_s31.conf
       CACHE INTERNAL "MCUboot's extra Kconfig fragments")
   set(${DEFAULT_IMAGE}_EXTRA_CONF_FILE ${CMAKE_CURRENT_LIST_DIR}/radio_phy.conf
       CACHE INTERNAL "the radio on the chip")

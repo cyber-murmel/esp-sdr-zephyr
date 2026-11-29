@@ -14,7 +14,7 @@ from conftest import REPO, load
 release = load("nix/release.py")
 images = load("nix/images.py")
 
-# apps/common/sysbuild/Kconfig.signing as far as images.py reads it, and the Kconfig.sysbuild of
+# lib/app_common/sysbuild/Kconfig.signing as far as images.py reads it, and the Kconfig.sysbuild of
 # an app that opts into it.
 SIGNING = """# comment
 config ESDR_SIGNING
@@ -30,7 +30,7 @@ choice BOOT_SIGNATURE_TYPE
 endchoice
 """
 OPTS_IN = """# The own signing key defaults.
-rsource "../common/sysbuild/Kconfig.signing"
+rsource "../../lib/app_common/sysbuild/Kconfig.signing"
 
 source "share/sysbuild/Kconfig"
 """
@@ -110,8 +110,8 @@ def tree(tmp_path, built, llext, mcuboot=None):
     for app, text in SAMPLES.items():
         (apps / app).mkdir(parents=True)
         (apps / app / "sample.yaml").write_text(text)
-    (apps / "common/sysbuild").mkdir(parents=True)
-    (apps / "common/sysbuild/Kconfig.signing").write_text(SIGNING)
+    (apps.parent / "lib/app_common/sysbuild").mkdir(parents=True)
+    (apps.parent / "lib/app_common/sysbuild/Kconfig.signing").write_text(SIGNING)
     (apps / "multiapp/Kconfig.sysbuild").write_text(OPTS_IN)
     for board, names in built.items():
         for name in names:
@@ -319,8 +319,8 @@ def kconfig_tree(tmp_path, signing, sysbuild_kconfig):
         (apps / app).mkdir(parents=True)
         (apps / app / "sample.yaml").write_text(SAMPLES[app])
     if signing is not None:
-        (apps / "common/sysbuild").mkdir(parents=True)
-        (apps / "common/sysbuild/Kconfig.signing").write_text(signing)
+        (apps.parent / "lib/app_common/sysbuild").mkdir(parents=True)
+        (apps.parent / "lib/app_common/sysbuild/Kconfig.signing").write_text(signing)
     if sysbuild_kconfig is not None:
         (apps / "multiapp/Kconfig.sysbuild").write_text(sysbuild_kconfig)
     return apps
@@ -434,7 +434,7 @@ def test_every_s31_image_boots_through_mcuboot():
 
 APPS = REPO / "apps"
 # The apps whose sysbuild.cmake sets MCUboot's overlay and configuration itself (their layout is another
-# one's, or they hold the project's own key) instead of including apps/common/sysbuild/mcuboot_s31.cmake.
+# one's, or they hold the project's own key) instead of including lib/app_common/sysbuild/mcuboot_s31.cmake.
 OWN_MCUBOOT = {"micropython", "multiapp"}
 
 
@@ -457,7 +457,7 @@ def mcuboot_overlay(app):
     """The devicetree overlay with which MCUboot of the app's S31 images is built."""
     cmake = code(APPS / app / "sysbuild.cmake")
     if app not in OWN_MCUBOOT:
-        return APPS / "multiapp/sysbuild/mcuboot_s31.overlay"
+        return REPO / "lib/app_common/sysbuild/mcuboot_s31.overlay"
     branch = cmake.split('MATCHES "esp32s31")', 1)[1]
     return APPS / app / re.search(r"mcuboot_DTC_OVERLAY_FILE \$\{CMAKE_CURRENT_LIST_DIR\}/(\S+)", branch).group(1)
 
@@ -474,12 +474,12 @@ def test_s31_apps_have_the_same_mcuboot_signature_and_layout():
         conf = code(d / "sysbuild.conf") if (d / "sysbuild.conf").exists() else ""
         # The default of the choice has to come before sysbuild's own (share/sysbuild/images/bootloader/Kconfig)
         sourced = [m.group(1) for m in re.finditer(r'^r?source "(.*)"', kconfig, re.M)]
-        own_key = "../common/sysbuild/Kconfig.signing" in sourced and app == "multiapp"
-        assert (sourced[:2] == ["../common/sysbuild/Kconfig.s31", "share/sysbuild/Kconfig"] or own_key
+        own_key = "../../lib/app_common/sysbuild/Kconfig.signing" in sourced and app == "multiapp"
+        assert (sourced[:2] == ["../../lib/app_common/sysbuild/Kconfig.s31", "share/sysbuild/Kconfig"] or own_key
                 or "SB_CONFIG_BOOT_SIGNATURE_TYPE_ED25519=y" in conf), app
 
         cmake = code(d / "sysbuild.cmake")
-        shared = "include(${CMAKE_CURRENT_LIST_DIR}/../common/sysbuild/mcuboot_s31.cmake)" in cmake
+        shared = "include(${CMAKE_CURRENT_LIST_DIR}/../../lib/app_common/sysbuild/mcuboot_s31.cmake)" in cmake
         assert shared != (app in OWN_MCUBOOT), app
         if app in OWN_MCUBOOT:
             branch = cmake.split('MATCHES "esp32s31")', 1)[1]
@@ -494,25 +494,25 @@ def test_s31_apps_have_the_same_mcuboot_signature_and_layout():
             tables = {i for f in overlays for i in resolved_includes(f) if "partitions" in os.path.basename(i)}
             assert tables == {partitions}, (app, board, overlays)
 
-        # The reset path: the wrapper of sys_arch_reboot() (apps/common/reboot_s31.cmake; multiapp has its own)
+        # The reset path: the wrapper of sys_arch_reboot() (lib/app_common/reboot_s31.cmake; multiapp has its own)
         sources = [d / "CMakeLists.txt", *d.glob("*.cmake")]
         if app == "multiapp":
             text = code(d / "CMakeLists.txt")
             assert "src/reboot_s31.c" in text and "--wrap=sys_arch_reboot" in text
         else:
-            assert any("include(${CMAKE_CURRENT_LIST_DIR}/../common/reboot_s31.cmake)" in code(f) for f in sources), app
+            assert any("include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)" in code(f) for f in sources), app
 
 
 def test_the_s31_defaults_are_for_the_s31_boards_only():
     """Kconfig.s31 and mcuboot_s31.cmake change MCUboot for the S31 boards alone: the apps that also build for
     the S3 (rfprobe's C6 and C5 images are no sysbuild images, micropython's S3 is) keep their signature type."""
-    kconfig = code(APPS / "common/sysbuild/Kconfig.s31")
+    kconfig = code(REPO / "lib/app_common/sysbuild/Kconfig.s31")
     defaults = re.findall(r"^\s*default (\S+)(?: if (.*))?$", kconfig, re.M)
     assert [d for d, _ in defaults] == ["BOOT_SIGNATURE_TYPE_ED25519"]
     condition = defaults[0][1]
     assert set(re.findall(r'BOARD = "([^"]+)"', condition)) == S31_BOARDS
     assert re.fullmatch(r'BOARD = "[^"]+"( \|\| BOARD = "[^"]+")*', condition)
-    cmake = code(APPS / "common/sysbuild/mcuboot_s31.cmake")
+    cmake = code(REPO / "lib/app_common/sysbuild/mcuboot_s31.cmake")
     assert cmake.strip().startswith('if(BOARD_QUALIFIERS MATCHES "esp32s31")') and cmake.strip().endswith("endif()")
     assert len(re.findall(r"^\s*if\(", cmake, re.M)) == 1
     # micropython sets MCUboot for the S31 in its own branch, after the P4 one and ahead of the S3 default

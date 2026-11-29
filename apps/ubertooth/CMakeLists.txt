@@ -5,8 +5,10 @@ cmake_minimum_required(VERSION 3.20.0)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(esp_sdr_ubertooth)
 
-include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 
+# The vendored Ubertooth whitening and CRC (bluetooth_le.h, GPL-2.0-or-later).
+target_include_directories(app PRIVATE ${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/bluetooth_le)
 target_sources(app PRIVATE
   src/gfsk_demod.c
   src/gfsk_mod.c
@@ -38,7 +40,7 @@ target_sources(app PRIVATE
   src/ubt_tx.c
   src/ubt_tx_run.c
   src/ubt_usb.c
-  src/upstream/bluetooth_le.c
+  ${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/bluetooth_le/bluetooth_le.c
   src/ubt_pack.c)
 
 # Per-sample loops of the DSP.

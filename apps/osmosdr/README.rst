@@ -86,7 +86,7 @@ Host tool
 
 .. code-block:: console
 
-   cc -O2 -Iesp-sdr-zephyr/include -Iesp-sdr-zephyr/apps/osmosdr/src \
+   cc -O2 -Iesp-sdr-zephyr/include \
       esp-sdr-zephyr/apps/osmosdr/tools/esdr_usb.c \
       -lusb-1.0 -lm -o esdr_usb
    ./esdr_usb -s <serial> info

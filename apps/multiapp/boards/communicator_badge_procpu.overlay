@@ -4,4 +4,4 @@
  * The Hackaday Communicator's display and keyboard: drivers only in the micropython extension.
  */
 
-#include "../../micropython/boards/communicator_badge_periph.dtsi"
+#include "../../../lib/app_common/dts/communicator_badge_periph.dtsi"

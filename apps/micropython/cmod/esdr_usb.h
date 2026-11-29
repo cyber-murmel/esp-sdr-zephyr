@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * USB on a P4 (esdr_usb.c): its OTG port carries the REPL and DFU (apps/common app_usb.h). On
+ * USB on a P4 (esdr_usb.c): its OTG port carries the REPL and DFU (lib/app_common app_usb.h). On
  * the WHY2025 badge, USB-C port J8 can be handed to the ESP32-C6's USB-Serial-JTAG for a while.
  */
 

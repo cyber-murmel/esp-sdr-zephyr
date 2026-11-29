@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 # MCUboot's signature type on the ESP32-S31 boards (ED25519, the development key), ahead of sysbuild's defaults.
-rsource "../common/sysbuild/Kconfig.s31"
+rsource "../../lib/app_common/sysbuild/Kconfig.s31"
 
 source "share/sysbuild/Kconfig"

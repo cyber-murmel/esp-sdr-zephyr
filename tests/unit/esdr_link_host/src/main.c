@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of apps/common/src/esdr_link_host.c, the host side of the serial transport: the
+ * Unit test of lib/esdr/src/esdr_link_host.c, the host side of the serial transport: the
  * splitter takes a byte stream apart into blocks (zero padding and garbage before a magic, a
  * block split across feeds at every chunk size, a block with no buffer, a block cut short) and
  * replies (data longer than the request takes, a negative status, a length no reply has, a
@@ -15,7 +15,7 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/ztest.h>
 
-#include "esdr_link_host.h"
+#include <esp_sdr/esdr_link_host.h>
 
 #define BLK ESDR_BLOCK_BYTES
 #define HDR sizeof(struct esdr_ser_hdr)

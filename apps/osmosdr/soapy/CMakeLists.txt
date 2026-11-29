@@ -14,8 +14,7 @@ SOAPY_SDR_MODULE_UTIL(
   SOURCES SoapyEsdr.cpp
   LIBRARIES ${LIBUSB_LIBRARY})
 # The transmit stream's core (tools/tx_core.h, tx_pace.h, src/tx_proto.h, tx_hold.h) is shared with vrt_tx.
-target_include_directories(EsdrSupport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src
-                                               ${CMAKE_CURRENT_SOURCE_DIR}/../../../include
+target_include_directories(EsdrSupport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../include
                                                ${CMAKE_CURRENT_SOURCE_DIR}/../../vrt_49_2/src
                                                ${CMAKE_CURRENT_SOURCE_DIR}/../../vrt_49_2/tools
                                                ${LIBUSB_INCLUDE_DIR})

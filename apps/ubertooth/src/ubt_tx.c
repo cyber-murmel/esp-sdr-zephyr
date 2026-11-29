@@ -10,7 +10,7 @@
 #include <errno.h>
 #include <string.h>
 
-#include "upstream/bluetooth_le.h"
+#include "bluetooth_le.h"
 #include "upstream/ubertooth_interface.h"
 
 /* struct generic_tx_packet as the request carries it. */

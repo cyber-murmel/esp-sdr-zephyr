@@ -18,7 +18,7 @@
 #include <zephyr/sys/util.h>
 
 #include "app.h"
-#include "esdr_proto.h"
+#include <esp_sdr/esdr_proto.h>
 
 LOG_MODULE_REGISTER(narrow, LOG_LEVEL_INF);
 

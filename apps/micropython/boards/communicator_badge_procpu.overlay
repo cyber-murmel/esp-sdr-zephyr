@@ -4,7 +4,7 @@
  * Hackaday Communicator badge: the board's 428x142 display and keyboard, no SD card.
  */
 
-#include "communicator_badge_periph.dtsi"
+#include "../../../lib/app_common/dts/communicator_badge_periph.dtsi"
 
 / {
 	chosen {
