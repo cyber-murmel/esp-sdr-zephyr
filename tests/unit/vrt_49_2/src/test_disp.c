@@ -28,6 +28,10 @@ static struct {
 	/* what the ops saw */
 	unsigned int locks, unlocks, depth, syncs, starts, stops, drains, pings, commands;
 	int start_ret, ping_ret;
+	/* the image cannot transmit at all; the owner's actions that fail (VRT_ACT_NONE: none) */
+	bool unsupported;
+	enum vrt_mode_act fail_act;
+	int fail_ret;
 	bool cmd_sub;
 	char acts[32];
 	size_t nacts;
@@ -72,7 +76,7 @@ static void pump(void)
 			e.acts[e.nacts++] = "-RrTF"[a];
 			e.acts[e.nacts] = '\0';
 		}
-		vrt_mode_done(&e.m, a, 0);
+		vrt_mode_done(&e.m, a, e.fail_act == a ? e.fail_ret : 0);
 	}
 	zassert_unreachable("the owner loops");
 }
@@ -162,6 +166,12 @@ static void f_command(void *ctx, const struct peer *p, const uint8_t *d, size_t 
 }
 
 /* the application's TX ops: a start asks the mode machine and the owner does it */
+static bool f_supported(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	return !e.unsupported;
+}
+
 static bool f_rf_ok(void *ctx, uint8_t rate)
 {
 	ARG_UNUSED(ctx);
@@ -201,7 +211,7 @@ static uint32_t f_rand(void *ctx)
 	return 0xabcd0001U;
 }
 
-static const struct tx_sess_ops tx_ops = {.rf_ok = f_rf_ok, .start = f_start, .stop = f_stop, .rand32 = f_rand};
+static const struct tx_sess_ops tx_ops = {.supported = f_supported, .rf_ok = f_rf_ok, .start = f_start, .stop = f_stop, .rand32 = f_rand};
 static const struct vrt_disp_ops ops = {.lock = f_lock, .unlock = f_unlock, .sub_event = f_sub_event,
 					.send = f_send, .sync = f_sync, .ping = f_ping, .command = f_command,
 					.tx = &tx_ops};
@@ -240,14 +250,19 @@ static void vrt(const struct peer *p, const char *magic, bool cookie, int64_t no
 	say(p, m, cookie ? 12U : 4U, now);
 }
 
-static void txgo(const struct peer *p, uint32_t nonce, int64_t now)
+static void txgo_f(const struct peer *p, uint32_t nonce, uint16_t flags, int64_t now)
 {
-	struct txp_go g = {.rate_msps = 20, .fmt = TXP_FMT_IQ8, .flags = 0, .seconds = 3, .nonce = nonce};
+	struct txp_go g = {.rate_msps = 20, .fmt = TXP_FMT_IQ8, .flags = flags, .seconds = 3, .nonce = nonce};
 	uint8_t m[TXP_GO_BYTES];
 
 	cookie_of(p, now, g.cookie);
 	zassert_equal(txp_go_put(m, sizeof(m), &g), (int)TXP_GO_BYTES);
 	say(p, m, sizeof(m), now);
+}
+
+static void txgo(const struct peer *p, uint32_t nonce, int64_t now)
+{
+	txgo_f(p, nonce, 0, now);
 }
 
 static void txen(const struct peer *p, uint32_t nonce, int64_t now)
@@ -535,34 +550,65 @@ ZTEST(vrt_disp, test_vita_commands_say_who_sent_them)
 	}
 }
 
-ZTEST(vrt_disp, test_an_image_that_cannot_transmit_says_so)
+ZTEST(vrt_disp, test_an_image_that_cannot_transmit_says_so_to_every_txgo)
 {
 	const struct peer a = mkpeer(5, 5000);
 
 	subscribe(&a, T0);
 	pump();
-	e.start_ret = -ENOTSUP;
-	txgo(&a, 1, T0);
+	e.unsupported = true;
+	/* with RF asked the RF gate would say 5: unsupported comes first; so it does for a bad rate and a retried nonce */
+	txgo_f(&a, 1, TXP_GO_RF, T0);
 	zassert_equal(e.last_ak.code, TXP_UNSUPPORTED);
+	zassert_equal(e.last_ak.nonce, 1U);
+	txgo_f(&a, 1, TXP_GO_RF, T0);
+	zassert_equal(e.last_ak.code, TXP_UNSUPPORTED);
+	txgo_f(&a, 2, 0x8000U, T0);
+	zassert_equal(e.last_ak.code, TXP_UNSUPPORTED, "not bad flags");
+	txgo_f(&a, 3, 0, T0);
+	zassert_equal(e.last_ak.code, TXP_UNSUPPORTED);
+	zassert_equal(e.starts, 0U, "nothing was asked of the mode owner");
 	zassert_equal(e.m.state, VRT_MODE_RX, "the receive mode goes on");
-	/* a busy stream is busy, anything else no resource */
+	/* a start that says -ENOTSUP is the same code; a busy stream is busy, anything else no resource */
+	e.unsupported = false;
+	e.start_ret = -ENOTSUP;
+	txgo(&a, 4, T0);
+	zassert_equal(e.last_ak.code, TXP_UNSUPPORTED);
 	e.start_ret = -EBUSY;
-	txgo(&a, 2, T0);
+	txgo(&a, 5, T0);
 	zassert_equal(e.last_ak.code, TXP_BUSY);
 	e.start_ret = -ENODEV;
-	txgo(&a, 3, T0);
+	txgo(&a, 6, T0);
 	zassert_equal(e.last_ak.code, TXP_NO_RESOURCE);
 }
 
-ZTEST(vrt_disp, test_a_failed_receive_to_transmit_switch_is_no_resource)
+ZTEST(vrt_disp, test_a_receive_that_does_not_stop_refuses_the_run_and_recovers)
 {
 	const struct peer a = mkpeer(5, 5000);
 
 	subscribe(&a, T0);
 	pump();
-	/* the owner could not stop the ring: the mode machine says so, the host hears "busy" or "no resource" */
-	e.start_ret = -EAGAIN;
-	txgo(&a, 1, T0);
-	zassert_equal(e.last_ak.code, TXP_NO_RESOURCE);
 	zassert_equal(e.m.state, VRT_MODE_RX);
+	/* the owner could not stop the ring or drain the MAC: groups 1 and 2 are not handed over, the host hears busy */
+	e.fail_act = VRT_ACT_RX_STOP;
+	e.fail_ret = -EBUSY;
+	txgo(&a, 1, T0);
+	zassert_equal(e.last_ak.code, TXP_BUSY);
+	zassert_equal(e.m.state, VRT_MODE_RX, "not a transmit mode on memory that is not ours");
+	zassert_true(e.m.stop_failed && e.m.rx_dead, "shown, but dead and not forgotten");
+	zassert_equal(e.m.tx_fails, 1U);
+	/* the owner's retry: the stop works now, and the subscriber is still there: a receive mode afresh */
+	e.fail_act = VRT_ACT_NONE;
+	e.nacts = 0;
+	e.acts[0] = '\0';
+	vrt_mode_event(&e.m, VRT_EV_RETRY);
+	pump();
+	zassert_str_equal(e.acts, "rR");
+	zassert_equal(e.m.state, VRT_MODE_RX);
+	zassert_false(e.m.rx_dead || e.m.stop_failed);
+	/* and the next TXGO goes through */
+	e.d.sess.running = false;
+	txgo(&a, 2, T0 + 10);
+	zassert_equal(e.last_ak.code, TXP_OK);
+	zassert_equal(e.m.state, VRT_MODE_TX);
 }

@@ -227,3 +227,84 @@ ZTEST(vrt_mode, test_takeover_in_a_run_goes_to_the_new_subscribers_receive_mode)
 	vrt_mode_event(&m, VRT_EV_TX_DONE);
 	zassert_str_equal(pump(&ok), "FR");
 }
+
+ZTEST(vrt_mode, test_a_dead_receive_mode_is_stopped_again_and_restarted_when_wanted)
+{
+	const struct pump_cfg f = {.fail_act = VRT_ACT_RX_STOP, .fail_ret = -EBUSY};
+
+	vrt_mode_event(&m, VRT_EV_SUB);
+	(void)pump(&ok);
+	/* the subscriber leaves, the stop fails: shown as rx, flagged, not retried in a loop */
+	vrt_mode_event(&m, VRT_EV_UNSUB);
+	zassert_str_equal(pump(&f), "r");
+	zassert_equal(m.state, VRT_MODE_RX);
+	zassert_true(m.rx_dead);
+	zassert_str_equal(pump(&ok), "");
+	/* and a subscriber comes back meanwhile: the dead receive mode is stopped first, then started afresh */
+	vrt_mode_event(&m, VRT_EV_SUB);
+	zassert_str_equal(pump(&ok), "", "waits for the retry");
+	vrt_mode_event(&m, VRT_EV_RETRY);
+	zassert_str_equal(pump(&ok), "rR");
+	zassert_equal(m.state, VRT_MODE_RX);
+	zassert_false(m.rx_dead);
+	zassert_equal(m.rx_stops, 1U);
+	zassert_equal(m.rx_starts, 2U);
+	/* with nobody wanting it: stopped and left idle */
+	vrt_mode_event(&m, VRT_EV_UNSUB);
+	(void)pump(&f);
+	vrt_mode_event(&m, VRT_EV_RETRY);
+	zassert_str_equal(pump(&ok), "r");
+	zassert_equal(m.state, VRT_MODE_IDLE);
+}
+
+ZTEST(vrt_mode, test_a_start_that_cannot_be_undone_is_a_dead_receive_mode)
+{
+	const struct pump_cfg f = {.fail_act = VRT_ACT_RX_START, .fail_ret = VRT_ERR_PARTIAL};
+
+	vrt_mode_event(&m, VRT_EV_SUB);
+	zassert_str_equal(pump(&f), "R");
+	zassert_equal(m.state, VRT_MODE_RX, "a thread is up: not idle");
+	zassert_true(m.rx_dead && m.stop_failed);
+	zassert_str_equal(pump(&ok), "");
+	vrt_mode_event(&m, VRT_EV_RETRY);
+	zassert_str_equal(pump(&ok), "rR");
+	zassert_equal(m.state, VRT_MODE_RX);
+	zassert_false(m.rx_dead);
+}
+
+ZTEST(vrt_mode, test_a_run_that_cannot_be_cleaned_up_keeps_the_banks)
+{
+	const struct pump_cfg f = {.fail_act = VRT_ACT_TX_FINISH, .fail_ret = -EBUSY};
+
+	vrt_mode_event(&m, VRT_EV_SUB);
+	(void)pump(&ok);
+	vrt_mode_event(&m, VRT_EV_TX_REQ);
+	(void)pump(&ok);
+	vrt_mode_event(&m, VRT_EV_TX_DONE);
+	/* the stream is not idle after its wait: still the tx state, groups 1 and 2 untouched, no loop */
+	zassert_str_equal(pump(&f), "F");
+	zassert_equal(m.state, VRT_MODE_TX);
+	zassert_true(m.fin_failed);
+	zassert_str_equal(pump(&ok), "");
+	zassert_equal(vrt_mode_event(&m, VRT_EV_TX_REQ), -EBUSY, "no run on top of it");
+	vrt_mode_event(&m, VRT_EV_RETRY);
+	zassert_str_equal(pump(&ok), "FR");
+	zassert_equal(m.state, VRT_MODE_RX);
+}
+
+ZTEST(vrt_mode, test_a_request_nobody_took_is_cancelled)
+{
+	vrt_mode_event(&m, VRT_EV_SUB);
+	(void)pump(&ok);
+	zassert_equal(vrt_mode_event(&m, VRT_EV_TX_REQ), 0);
+	zassert_true(vrt_mode_cancel_tx(&m));
+	zassert_equal(m.tx_ret, -ETIMEDOUT);
+	zassert_false(m.tx_req);
+	zassert_str_equal(pump(&ok), "", "the receive mode goes on, no run starts for the host that was told no");
+	zassert_equal(m.state, VRT_MODE_RX);
+	/* nothing to cancel once taken */
+	zassert_equal(vrt_mode_event(&m, VRT_EV_TX_REQ), 0);
+	(void)pump(&ok);
+	zassert_false(vrt_mode_cancel_tx(&m));
+	zassert_equal(m.state, VRT_MODE_TX);
+}
