@@ -46,7 +46,11 @@ let
 
   versionOf = key: lib.head (lib.concatMap (line: lib.defaultTo [ ] (builtins.match "${key} = ([0-9]+)" line))
     (lib.splitString "\n" (builtins.readFile ./VERSION)));
-  version = lib.concatMapStringsSep "." versionOf [ "VERSION_MAJOR" "VERSION_MINOR" "PATCHLEVEL" ];
+  # EXTRAVERSION (rc1, ...) is appended as Zephyr's APP_VERSION_EXTENDED_STRING does: 0.4.0-rc1.
+  extraVersion = lib.concatMap (line: lib.defaultTo [ ] (builtins.match "EXTRAVERSION = ([0-9A-Za-z.]+)" line))
+    (lib.splitString "\n" (builtins.readFile ./VERSION));
+  version = lib.concatMapStringsSep "." versionOf [ "VERSION_MAJOR" "VERSION_MINOR" "PATCHLEVEL" ]
+    + lib.concatMapStrings (e: "-${e}") extraVersion;
 
   zephyr-nix = ((import (builtins.fetchTarball "https://github.com/nix-community/zephyr-nix/archive/${zephyr-nix-ref}.tar.gz")) {
     inherit (pkgs) lib newScope openocd autoreconfHook fetchFromGitHub gcc_multi python312;

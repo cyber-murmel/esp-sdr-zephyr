@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# A version tag (v<major>.<minor>.<patch>, as in VERSION) gets a GitHub release with every image
+# A version tag (v<major>.<minor>.<patch>[-<extra>], as in VERSION; with an EXTRAVERSION it is a
+# pre-release) gets a GitHub release with every image
 # default.nix builds (every app on every board it allows, see nix/release.py): per image one
 # esptool image to write at 0x0 (a .uf2 for the RP2040), per board the MCUboot of its sysbuild
 # images on its own (a file per variant, to write at the offset firmware.json gives), a zip with
@@ -40,6 +41,9 @@ jobs:
         id: version
         run: |
           v=v$(sed -n 's/^\(VERSION_MAJOR\|VERSION_MINOR\|PATCHLEVEL\) = //p' VERSION | paste -sd.)
+          # EXTRAVERSION (rc1, ...) makes it a pre-release: v0.4.0-rc1.
+          x=$(sed -n 's/^EXTRAVERSION = *//p' VERSION)
+          if [ -n "$x" ]; then v=$v-$x; fi
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$v" ]; then
             echo "::error::tag $GITHUB_REF_NAME, but VERSION says $v"
             exit 1
@@ -260,12 +264,14 @@ jobs:
           gh release create "$TAG" assets/*.bin assets/*.uf2 assets/*.zip firmware.json \
             "$PLUGIN" ./*-esp-sdr-"$TAG".svd extras/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "$TAG" --notes-file notes.md --generate-notes --verify-tag
+            --title "$TAG" --notes-file notes.md --generate-notes --verify-tag \
+            $(case "$TAG" in *-*) echo --prerelease ;; esac)
 
       # A release made with this token starts no workflows, but a dispatch does; Pages deploys
       # from main only.
+      # Not for a pre-release (a tag with -rc1 and the like): the flasher keeps the last release.
       - name: Deploy the documentation with the new images
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' && !contains(github.ref_name, '-')
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run docs.yml --ref main --repo "$GITHUB_REPOSITORY"
