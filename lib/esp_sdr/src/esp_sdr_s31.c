@@ -502,7 +502,8 @@ static __noinline void dump_setup(void)
 #else
 #define DIAG_USAGE DUMP_USAGE_DAC
 #endif
-BUILD_ASSERT(DIAG_USAGE != DUMP_USAGE_OWN, "the diag start must not give the engine group 3");
+BUILD_ASSERT((DIAG_USAGE & ~DUMP_USAGE_DAC) == 0U,
+	     "the diag start gives the engine group 2 or none, never group 0, 1 or 3");
 #else
 #define DIAG_USAGE DUMP_USAGE_OWN
 #endif

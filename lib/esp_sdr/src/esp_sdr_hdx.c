@@ -80,11 +80,21 @@ void esp_sdr_hdx_free_arm(void)
 
 unsigned int esp_sdr_hdx_free_check(const char *when)
 {
+	unsigned int bad;
+
 	if (!free_armed) {
 		return 0U;
 	}
-	return check("group 1 above the receive data", (uintptr_t)__esp_sdr_hdx_end,
-		     (uintptr_t)__esp_sdr_hdx_max, free_seed, when);
+	bad = check("group 1 above the receive data", (uintptr_t)__esp_sdr_hdx_end,
+		    (uintptr_t)__esp_sdr_hdx_max, free_seed, when);
+	/* One check per arming: a transmit run overwrites the range, and a later check would count all of it */
+	free_armed = false;
+	return bad;
+}
+
+void esp_sdr_hdx_free_disarm(void)
+{
+	free_armed = false;
 }
 
 void esp_sdr_hdx_rx_range(uintptr_t *start, uintptr_t *end)
