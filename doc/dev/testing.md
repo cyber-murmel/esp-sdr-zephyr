@@ -19,7 +19,7 @@ tools that the lints and the build report check.
 | [Unit](#unit-tests) | `tests/unit/` | host (`native_sim/native/64`), no board | portable code as ztest suites |
 | [Host](#host-tests) | `tests/host/` | host (CPython), no board | the Python tools that run in builds and CI, and the host tools of the apps |
 | [Integration](#integration-tests) | `tests/integration/` | one real board | ztest on the radio itself |
-| [Regression](#regression-tests) | `tests/regression/` | two real boards | pytest through twister's multi-board harness |
+| [Regression](#regression-tests) | `tests/regression/` | two real boards, or one board and the PC | pytest through twister's harness |
 | [Smoke](#smoke-tests) | `apps/*/sample.yaml` | build, and one board | every app builds; boot checks on the board |
 
 The MCH2022 badge's FPGA gateware has simulations of its own, run with pytest in `gateware/`
@@ -540,14 +540,15 @@ It checks the S3's channelized burst capture:
 
 ### Scenarios and ids
 
-Three scenarios, all pytest through twister's multi-board harness, each with its own pair of
-images:
+Four scenarios, all pytest through twister's harness. Three use two boards, each with its own pair
+of images; `txstream_eth` is one board and the PC:
 
 | Scenario | Boards | What it checks |
 |---|---|---|
 | [`tests/regression/ieee802154_link`](#ieee802154_link) | C6, S3 | 802.15.4 frames between the C6's native radio and the S3's software radio |
 | [`tests/regression/lo_tuning`](#lo_tuning) | S3, C6 | tones from the S3 to the C6 at overlapping LO frequencies, through the 5/6 divider and directly tuned; guards the transmit divider and `-ERANGE` |
 | [`tests/regression/stream_gapless`](#stream_gapless) | C6, C5 | a tone streamed between the C6 and the C5 through a coax link, both ways, with no gap in the recording |
+| [`tests/regression/txstream_eth`](#txstream_eth) | S31 CoreBoard, the PC | `vrt_tx` and the SoapySDR module's TX stream to `apps/txstream_eth` over Ethernet, RF off: clean at 20 MS/s, bursts acknowledged, nothing dropped on deactivation |
 
 - Each has three ids: `regression.esp_sdr.<test>.c6` and `.s3` only build the two images
   (`build_only`).
@@ -805,6 +806,61 @@ gapcheck.py x.npy --rate 250000
 The VCO window and the lock limits these checks rest on are in
 [Tuning](../radio/tuning.md#vco-window-and--erange).
 
+### txstream_eth
+
+#### Setup
+
+- `tests/regression/txstream_eth` builds `apps/txstream_eth` from its own directory (the app's
+  `sources.cmake`), as `stream_gapless` does `apps/osmosdr_serial`. The image is the app's own.
+- One ESP32-S31 CoreBoard: its CP2102N UART on the PC (console, and `west flash --esp-device` through
+  `twister-flash.py`; its own entry in `hardware-map.yaml`, with the fixture `txstream_eth` that the scenario asks
+  for and `run_with_fixture_only` so that no other S31 scenario takes it), its Ethernet port on a cable to the PC.
+- **RF is off, always.** The test never types `tx arm`, never gives `vrt_tx` `--rf` and never sets
+  `tx_rf`; the helpers refuse such a thing, and the last test reads `tx net` for "RF off, not armed".
+- What belongs to the desk and not to the repository comes from the environment, and only from there. Without
+  these the first test fails at once and says which is missing:
+  - `TXSTREAM_ETH_ADDR`, the board's IPv6 link-local address (it is in the board's console after `tx net`, or
+    `ip -6 neigh show dev <interface>`), and `TXSTREAM_ETH_IFACE`, the PC's interface to it;
+  - `TXSTREAM_ETH_TOOLS`, a directory with `vrt_tx` and `soapy_tx`;
+  - `TXSTREAM_ETH_MODULE`, the directory with `libEsdrSupport.so`.
+- **Do not give twister `--fixture txstream_eth` (or any `--fixture`)**: the command line tags every entry of the map
+  with it, and twister then takes the first S31 entry (the USB port of multiapp's `s31.hil`, which is not
+  attached) and fails to flash it. The fixture is in the map entry already.
+- The host tools are built as in `.github/workflows/build.yml` "SoapySDR module": in one shell with one libc
+  (`nix-shell -p soapysdr cmake gcc libusb1 gnumake`; the Zephyr shell's libc and headers differ and the module
+  then does not load), the module with `cmake -DCMAKE_BUILD_TYPE=Release`, `vrt_tx` with
+  `make -C apps/txstream_eth/tools OUT=<dir> all`, `soapy_tx` from `apps/osmosdr/soapy/tests/soapy_tx.c` (its
+  header has the command). Run twister from that same shell, so that `soapy_tx` finds its libraries.
+
+```
+TXSTREAM_ETH_ADDR=<address> TXSTREAM_ETH_IFACE=<interface> \
+TXSTREAM_ETH_TOOLS=<dir> TXSTREAM_ETH_MODULE=<dir> \
+esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp_sdr.txstream_eth
+```
+
+- `-s` picks the scenario; without it the script runs the others as well, which need their boards (and this
+  one, which fails without the variables).
+- `west twister -T tests/regression/txstream_eth -p esp32s31_function_coreboard/esp32s31/hpcore --build-only`
+  only builds the image, as CI does.
+
+#### What passes
+
+- The test resets the board over its UART (RTS), waits for the app's banner, types `tx init`; its canary must
+  say PASS and so must `tx init` itself.
+- `vrt_tx` at 20 MS/s for 30 s (`--source board`): 0 underruns, lost words, late words, resyncs, starved
+  packets and send errors; the board's report of the session ends with "parse errors none" and 0 underruns.
+- The module's CS8 stream at 20 MS/s for 20 s (`soapy_tx`): UNDERFLOW 0, TIME_ERROR 0, one END_BURST, every
+  `vrt_tx_*` sensor 0.
+- `-n 4096 -b 5`: 5 bursts, 5 END_BURST events, 5 sessions on the board. `-n 100000 -b 2 -Q -D`: deactivation
+  right after the last write, all 200,000 samples written and nothing "queued and not played". `-n 100001
+  -b 3`: bursts that end in a partial packet, 3 END_BURST events.
+- 40 MS/s (`vrt_tx` 30 s, the module with CS8 and CF32 20 s each) is run and logged (the counts go to the
+  log and to `ms40.txt` in the test's build directory), never asserted: the case cannot fail: it underruns now and then on a desktop host
+  ("Measured on the board" in [txs.md](txs.md)).
+- At the end `tx net`: "RF off, not armed", 0 RF runs cut; every `tx done` line of the whole run says "parse
+  errors none"; no fatal error on the console.
+- About 7 minutes in all (the runs and their pauses, plus the flash).
+
 ## Smoke tests
 
 ### Builds and console boot
@@ -915,6 +971,14 @@ for each board it allows, one job per board:
 - It also builds and runs the unit tests on `native_sim` and `native_sim/native/64`.
 - A GitHub runner has no boards, so the integration and regression tests and the console smoke
   test are only built there; run them on the desk as above.
+- The "SoapySDR module" job also runs the host side of the transmit stream, all on the loopback: the
+  module's `loopback_test.sh` (the VRT link against `vrt_sim`, the transmit stream against `tx_fake`,
+  about 7 minutes, most of it fixed waits and run times) and `make -C apps/txstream_eth/tools test`
+  (the sender's unit test under AddressSanitizer and UBSan, and `vrt_tx` against `tx_fake`, about 2 minutes).
+  `vrt_sim` compiles libvrt in, fetched at the revision `west.yml` pins. `MS40=info` is set there: the 40 MS/s
+  cases (receive and transmit) are run and reported but never fail the job, since a shared runner stalls
+  a thread for milliseconds now and then and such a case fails about one run in 30 even on a quiet laptop.
+  Run locally without it, they are strict. The job's limit is 30 minutes.
 - The twister reports of each job are kept as artifacts.
 
 ### Workspace and caches

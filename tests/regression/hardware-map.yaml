@@ -42,6 +42,25 @@
   flash_before: true
   flash_timeout: 300
 
+# The same CoreBoard for regression.esp_sdr.txstream_eth (apps/txstream_eth): its console and flash on
+# the CP2102N UART bridge (the id is the port; twister-flash.py runs `west flash --esp-device` on it), its
+# Ethernet port on a cable to the PC. The fixture txstream_eth is what that scenario asks for, and
+# run_with_fixture_only keeps every other S31 scenario off this entry. The board's link-local address and
+# the PC's interface are not kept here: the environment gives them (doc/dev/testing.md, "txstream_eth").
+# Do not give `--fixture txstream_eth` to twister: the command line tags every entry of the map, and
+# twister then picks the first S31 entry, not this one.
+- id: /dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_8669ee5bbcbcf01193570a7148e9de0f-if00-port0
+  platform: esp32s31_function_coreboard/esp32s31/hpcore
+  product: CP2102N USB to UART Bridge Controller
+  runner: esp32
+  serial: /dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge_Controller_8669ee5bbcbcf01193570a7148e9de0f-if00-port0
+  connected: true
+  flash_before: true
+  flash_timeout: 300
+  fixtures:
+    - txstream_eth
+  run_with_fixture_only: true
+
 - id: A4CB8FD1C700
   platform: xiao_esp32s3/esp32s3/procpu
   product: ESP-SDR
