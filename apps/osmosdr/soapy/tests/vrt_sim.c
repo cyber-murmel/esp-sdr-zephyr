@@ -29,9 +29,25 @@
  * ones, -N n those of the first n refused ones; -j sends malformed datagrams in between; -o S: another host takes the stream S seconds in (VRTB for ours); -m F refuses frequencies above F Hz
  * (a board-side refusal naming the field); -Q answers no state query of a host that has not subscribed (the board over its rate limit); -w D adds D Hz to the frequency its contexts show; -t T exits at once T seconds after the start (a board dying); -P pairs per packet (720).
  *
- * Build (from the workspace root, libvrt's sources are the codec under test's counterpart):
+ * -H <data port> makes it the half duplex image (apps/vrt_49_2) instead: the same board that also transmits, one at a
+ * time, on one control port with one subscriber. The subscription starts the stream as above. A TXGO of the
+ * subscriber (with its cookie) stops it, answers TXAK and runs the transmit stream of apps/txstream_eth (the board
+ * model of tx_board.h: samples on the data port, TXST statuses every 250 us, the credit rule, TXPG answered with a TXPO,
+ * the payload checked against the board's own tone as tx_fake -B does); the run ends by TXEN or by the subscriber's
+ * VRTX, and the stream starts again by itself while the subscriber is there (as the board does). A TXGO of another
+ * host is answered TXAK code 6 and starts nothing, its VRTS gets VRTB (the board is busy both ways). State queries are
+ * answered in every mode; settings in a run get an acknowledge that says "not executed". -O: a one core build, a TXGO
+ * of the subscriber is answered TXAK code 8 ("this image does not transmit"); -T n: the board model's credit depth in
+ * packets (default the real one, TX_DEPTH_PKTS). At the end of a run it prints one line of tx_fake's kind.
+ *
+ * Build (from the workspace root, libvrt's sources are the codec under test's counterpart; the transmit side is the
+ * header of the sender's tools and the board's own wire parser):
  *   gcc -O2 -Wall -o vrt_sim vrt_sim.c -Imodules/lib/libvrt/include -Imodules/lib/libvrt/src \
- *       modules/lib/libvrt/src/vrt_*.c modules/lib/libvrt/src/timestamp_to_calendar.c -lm
+ *       -IWS/apps/txstream_eth/src -IWS/apps/txstream_eth/tools -IWS/apps/txstream_eth/tools/stub \
+ *       -IWS/lib/esp_sdr/src/txs \
+ *       modules/lib/libvrt/src/vrt_*.c modules/lib/libvrt/src/timestamp_to_calendar.c \
+ *       WS/lib/esp_sdr/src/txs/txs_wire.c -lm
+ * (WS is the esp-sdr-zephyr checkout.)
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -54,6 +70,12 @@
 #include <vrt/vrt_util.h>
 #include <vrt/vrt_words.h>
 #include <vrt/vrt_write.h>
+
+#include "tx_board.h"
+#include "tx_check.h"
+#include "tx_hold.h"
+#include "tx_proto.h"
+#include "txs_wire.h"
 
 #define STREAM_ID 0x5d5d0001U
 #define SILENT_S  5.0
@@ -109,6 +131,20 @@ static unsigned long total_packets, dropped, skipped;
 static uint8_t count;
 static bool gap_started;
 static int gap_left;
+
+/* The half duplex image (-H): the transmit side, one run at a time, in place of the stream. */
+static int dsock = -1;     /* the data port */
+static unsigned dport;
+static bool hdx_mode, onecore;
+static bool tx_run, tx_ended;
+static int depth_pkts = TX_DEPTH_PKTS;
+static struct tbm tb;
+static struct txck ck;
+static struct txs_wire_cfg wcfg;
+static uint32_t tx_fmt = TXP_FMT_IQ8, tx_rate = 20, tx_seq;
+static uint64_t tx_pkts, tx_words, tx_bad, tx_runs;
+static int64_t tx_next_status, tx_end_at;
+static uint32_t ack_err_code = VRT_WEF_PARAMETER_OUT_OF_RANGE;
 
 static bool silent(void)
 {
@@ -231,11 +267,11 @@ static void send_ack(const struct vrt_command *cmd, uint32_t sid, bool query, bo
 			/* as ctl.c: the error fields only for a request that asked (cam.errors) */
 			ac.cam.errors = true;
 			ac.errors.has.rf_reference_frequency = err_f;
-			ac.errors.rf_reference_frequency = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			ac.errors.rf_reference_frequency = ack_err_code;
 			ac.errors.has.gain = err_g;
-			ac.errors.gain = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			ac.errors.gain = ack_err_code;
 			ac.errors.has.sample_rate = err_r;
-			ac.errors.sample_rate = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			ac.errors.sample_rate = ack_err_code;
 		}
 	}
 	if (!query && lose_acks > 0 && executed) {
@@ -298,6 +334,18 @@ static unsigned port_of(const struct sockaddr_storage *a)
 {
 	return ntohs(a->ss_family == AF_INET6 ? ((const struct sockaddr_in6 *)a)->sin6_port
 					      : ((const struct sockaddr_in *)a)->sin_port);
+}
+
+static void tx_finish(const char *why);
+
+/* The subscription ended (VRTX, silence, a takeover, a reboot): nothing runs, a transmit run ends with it. */
+static void drop_sub(void)
+{
+	subscribed = running = false;
+	restart_at = -1;
+	if (tx_run) {
+		tx_finish(tx_ended ? "TXEN" : "the subscriber left");
+	}
 }
 
 static bool is_sub(const struct sockaddr_storage *from)
@@ -397,7 +445,7 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 		return;
 	}
 	if (p.header.cancellation) {
-		subscribed = running = false, restart_at = -1;
+		drop_sub();
 		return;
 	}
 	settings = p.if_context.has.rf_reference_frequency || p.if_context.has.gain ||
@@ -455,6 +503,21 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 		fprintf(stderr, "vrt_sim: command lost\n");
 		return;
 	}
+	if (settings && tx_run) {
+		/* a transmit run: the radio is not the receive mode's, the acknowledge says "field not executed" for each field */
+		err_f = p.if_context.has.rf_reference_frequency;
+		err_g = p.if_context.has.gain;
+		err_r = p.if_context.has.sample_rate;
+		ack_err_code = VRT_WEF_FIELD_NOT_EXECUTED;
+		if (c.cam.execution) {
+			send_ack(&c, p.fields.stream_id, false, false, from);
+		}
+		ack_err_code = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+		if (c.cam.query_state) {
+			send_ack(&c, p.fields.stream_id, true, false, from);
+		}
+		return;
+	}
 	if (c.cam.action_mode == VRT_AM_EXECUTE && !err) {
 		/* a change that restarts the ring moves the epoch; with -k a retune within the same kHz
 		 * plan is accepted but does not restart it */
@@ -485,6 +548,199 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 			running = false;
 			restart_at = -1;
 			fprintf(stderr, "vrt_sim: %llu accepted, no stream\n", (unsigned long long)freq_hz);
+		}
+	}
+}
+
+
+/* ---- the transmit side of the half duplex image (-H) ---- */
+
+static int64_t mono_ns(void)
+{
+	struct timespec t;
+
+	clock_gettime(CLOCK_MONOTONIC, &t);
+	return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+static void send_to(const struct sockaddr_storage *to, const void *p, size_t n)
+{
+	(void)sendto(s, p, n, 0, (const struct sockaddr *)to, ss_len(to));
+}
+
+static void send_txak(const struct sockaddr_storage *to, uint32_t nonce, const struct txp_ak *ak0)
+{
+	struct txp_ak ak = *ak0;
+	uint8_t m[TXP_AK_BYTES];
+
+	ak.nonce = nonce;
+	txp_ak_put(m, sizeof(m), &ak);
+	send_to(to, m, sizeof(m));
+}
+
+/* The run is over: its summary (the line of tx_fake's kind), and the stream starts again if the subscriber is there. */
+static void tx_finish(const char *why)
+{
+	if (!tx_run) {
+		return;
+	}
+	tx_run = false;
+	fprintf(stderr,
+		"vrt_sim: tx run %llu over (%s): %llu packets, %llu words, %llu bad headers, %llu wrong payloads, 0 dropped; "
+		"%llu nonzero words, %llu gaps, %llu dups, %llu slips, %llu padded words, %llu zero packets, peak %d; "
+		"board: underruns %u, lost %llu, late %llu, far %llu\n",
+		(unsigned long long)tx_runs, why, (unsigned long long)tx_pkts, (unsigned long long)tx_words,
+		(unsigned long long)tx_bad, (unsigned long long)ck.wrong, (unsigned long long)ck.nonzero,
+		(unsigned long long)ck.gaps, (unsigned long long)ck.dups, (unsigned long long)ck.slips,
+		(unsigned long long)ck.padded, (unsigned long long)ck.zero_pkts, ck.peak, tb.underruns,
+		(unsigned long long)tb.lost, (unsigned long long)tb.late, (unsigned long long)tb.far);
+	if (subscribed) {
+		schedule_restart(); /* the board goes back to receiving while the subscription is live */
+	}
+}
+
+static void drain_data(void);
+
+static void handle_tx(const uint8_t *buf, size_t len, const struct sockaddr_storage *from)
+{
+	const char kind = txp_kind(buf, len);
+	const int64_t now = mono_ns();
+	struct txp_ak ak = {0};
+
+	if (kind == 'G') {
+		struct txp_go go;
+
+		if (txp_go_get(&go, buf, len) != 0 || !cookie_ok(from, go.cookie)) {
+			return;
+		}
+		if (!is_sub(from)) {
+			ak.code = TXP_NOT_SUB; /* busy, the same as VRTB for its VRTS; also before it has subscribed */
+			send_txak(from, go.nonce, &ak);
+			return;
+		}
+		if (onecore) {
+			ak.code = TXP_UNSUPPORTED;
+			send_txak(from, go.nonce, &ak);
+			return;
+		}
+		if (!tx_run) {
+			ak.code = txp_go_valid(&go);
+			if (ak.code == TXP_OK && (go.flags & TXP_GO_RF) != 0U) {
+				ak.code = TXP_RF_REFUSED; /* RF is off, always: nothing is armed */
+			}
+			if (ak.code == TXP_OK) {
+				running = false; /* the receive mode stops */
+				restart_at = -1;
+				tx_run = true;
+				tx_ended = false;
+				tx_runs++;
+				tx_rate = go.rate_msps;
+				tx_fmt = go.fmt;
+				tbm_init(&tb, tx_rate, 32768, (uint32_t)depth_pkts * 702U, 3510, 2000000);
+				tb.session = 0x5d5d1234U ^ go.nonce;
+				wcfg.stream_id = tb.session;
+				wcfg.port = (uint16_t)dport;
+				wcfg.fmt = tx_fmt == TXP_FMT_IQ8 ? TXS_FMT_IQ8 : TXS_FMT_WORD32;
+				wcfg.max_words = tx_fmt == TXP_FMT_IQ8 ? 702 : 351;
+				memset(&ck, 0, sizeof(ck)); /* the counts are the run's */
+				tx_pkts = tx_words = tx_bad = 0;
+				tx_next_status = now;
+				fprintf(stderr, "vrt_sim: tx run %llu: %u MS/s, fmt %u\n", (unsigned long long)tx_runs, tx_rate,
+					tx_fmt);
+			}
+		}
+		/* a retry of the same TXGO while the run goes on is answered again */
+		ak.stream_id = tb.session;
+		ak.max_words = tx_fmt == TXP_FMT_IQ8 ? 702 : 351;
+		ak.depth = tb.depth;
+		ak.group = tb.group;
+		send_txak(from, go.nonce, &ak);
+	} else if (kind == 'E') {
+		struct txp_en en;
+
+		if (txp_en_get(&en, buf, len) != 0 || !cookie_ok(from, en.cookie)) {
+			return;
+		}
+		drain_data(); /* what the host sent before its TXEN is in the data socket's queue: it counts */
+		if (!is_sub(from)) {
+			ak.code = TXP_NOT_SUB;
+		} else if (tx_run && !tx_ended) {
+			tx_ended = true;
+			tx_end_at = now + 20000000LL; /* a few statuses with the ended flag, then the stream is back */
+		}
+		send_txak(from, en.nonce, &ak);
+	} else if (kind == 'P') {
+		struct txp_ping pg;
+		uint8_t m[TXP_PO_BYTES];
+
+		if (txp_pg_get(&pg, buf, len) != 0 || !cookie_ok(from, pg.cookie) || !is_sub(from)) {
+			return;
+		}
+		pg.b_ns = (uint64_t)now;
+		txp_po_put(m, sizeof(m), &pg);
+		send_to(from, m, sizeof(m));
+	}
+}
+
+static void drain_data(void)
+{
+	uint8_t buf[2048];
+	struct sockaddr_storage from;
+	socklen_t fl;
+	ssize_t n;
+
+	for (;;) {
+		struct txs_wire_pkt pk;
+		int64_t now;
+
+		fl = sizeof(from);
+		n = recvfrom(dsock, buf, sizeof(buf), MSG_DONTWAIT, (struct sockaddr *)&from, &fl);
+		if (n < 0) {
+			return;
+		}
+		if (!tx_run || tx_ended || !is_sub(&from) ||
+		    txs_wire_parse(&wcfg, (uint16_t)dport, buf, (size_t)n, &pk) != TXS_WIRE_OK) {
+			tx_bad++;
+			continue;
+		}
+		tx_pkts++;
+		tx_words += pk.words;
+		txck_packet(&ck, tx_fmt, &pk);
+		txck_peak(&ck, &pk, tx_fmt);
+		now = mono_ns();
+		tbm_advance(&tb, now);
+		tbm_packet(&tb, now, pk.index, pk.words);
+	}
+}
+
+static void tx_tick(void)
+{
+	const int64_t now = mono_ns();
+	uint8_t out[TXP_ST_BYTES];
+	struct txp_st m;
+
+	if (!tx_run) {
+		return;
+	}
+	if (!tx_ended) {
+		tbm_advance(&tb, now);
+	}
+	if (tx_ended && now >= tx_end_at) {
+		tx_finish("TXEN");
+		return;
+	}
+	if (now >= tx_next_status) {
+		tbm_status(&tb, now, &m);
+		m.seq = tx_seq++;
+		if (tx_ended) {
+			m.flags |= TXP_ST_ENDED;
+			m.flags &= (uint16_t)~TXP_ST_RUNNING;
+		}
+		txp_st_put(out, sizeof(out), &m);
+		send_peer(out, sizeof(out));
+		tx_next_status += 250000;
+		if (tx_next_status < now) {
+			tx_next_status = now + 250000;
 		}
 	}
 }
@@ -520,11 +776,13 @@ static void drain_control(void)
 			} else if (buf[3] == 'X') {
 				if (is_sub(&from)) {
 					fprintf(stderr, "vrt_sim: VRTX\n");
-					subscribed = running = false, restart_at = -1;
+					drop_sub();
 				}
 			} else {
 				subscribe(&from, buf[3] == 'T');
 			}
+		} else if (hdx_mode && txp_kind(buf, (size_t)n) != 0) {
+			handle_tx(buf, (size_t)n, &from);
 		} else if (n >= 16) {
 			handle_cmd(buf, (size_t)n, &from);
 		}
@@ -589,7 +847,7 @@ int main(int argc, char **argv)
 	struct iovec iov[64];
 	double last_ctx = 0;
 
-	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:Q")) != -1) {
+	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:QH:OT:")) != -1) {
 		switch (opt) {
 		case 'p': port = atoi(optarg); break;
 		case 'P': pairs = atoi(optarg); break;
@@ -603,6 +861,9 @@ int main(int argc, char **argv)
 		case '6': use6 = true; break;
 		case 'C': lose_cmds = atoi(optarg); break;
 		case 'Q': no_queries = true; break;
+		case 'H': hdx_mode = true; dport = (unsigned)atoi(optarg); break;
+		case 'O': onecore = true; break;
+		case 'T': depth_pkts = atoi(optarg) > 1 ? atoi(optarg) : 2; break;
 		case 'A': lose_acks = atoi(optarg); break;
 		case 'N': lose_refusals = atoi(optarg); break;
 		case 'j': junk = true; break;
@@ -630,6 +891,19 @@ int main(int argc, char **argv)
 
 		setsockopt(s, SOL_SOCKET, SO_SNDBUF, &sz, sizeof(sz));
 	}
+	if (hdx_mode) {
+		int big = 4 << 20;
+
+		a4.sin_port = htons((uint16_t)dport);
+		a6.sin6_port = htons((uint16_t)dport);
+		dsock = socket(use6 ? AF_INET6 : AF_INET, SOCK_DGRAM, 0);
+		setsockopt(dsock, SOL_SOCKET, SO_RCVBUF, &big, sizeof(big));
+		if (dsock < 0 || (use6 ? bind(dsock, (struct sockaddr *)&a6, sizeof(a6))
+				       : bind(dsock, (struct sockaddr *)&a4, sizeof(a4))) != 0) {
+			perror("vrt_sim: bind (data)");
+			return 2;
+		}
+	}
 	t_start = now_s();
 	key ^= (uint64_t)getpid() * 0x2545F4914F6CDD1DULL ^ (uint64_t)(t_start * 1e6);
 	for (;;) {
@@ -644,7 +918,7 @@ int main(int argc, char **argv)
 		}
 		if (silent()) {
 			/* a board that went away comes back as after a reboot: defaults, no subscriber */
-			subscribed = running = false, restart_at = -1;
+			drop_sub();
 			key = key * 6364136223846793005ULL + 1442695040888963407ULL;
 			freq_hz = 2412000000ULL;
 			rate = 20000000;
@@ -656,19 +930,25 @@ int main(int argc, char **argv)
 			/* another host took the stream (-o S): ours gets VRTB and nothing else */
 			stolen_at = -1;
 			held_by_other = true;
-			subscribed = running = false, restart_at = -1;
+			drop_sub();
 		}
 		drain_control();
-		if (restart_at >= 0 && now_s() >= restart_at && subscribed) {
+		if (hdx_mode) {
+			drain_data();
+			tx_tick();
+		}
+		if (restart_at >= 0 && now_s() >= restart_at && subscribed && !tx_run) {
 			restart_at = -1;
 			start_run();
 		}
 		if (subscribed && t - last_renew > SILENT_S) {
 			fprintf(stderr, "vrt_sim: no renewal for 5 s: stopped\n");
-			subscribed = running = false, restart_at = -1;
+			drop_sub();
 		}
 		if (!running || silent()) {
-			usleep(2000);
+			if (!tx_run) {
+				usleep(2000); /* a transmit run polls, as tx_fake does: its statuses and flips are due every 250 us */
+			}
 			continue;
 		}
 		if (t - last_ctx >= 1.0) {

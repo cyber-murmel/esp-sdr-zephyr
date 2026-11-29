@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The esdr module's VRT link against vrt_sim on 127.0.0.1 / ::1 (nothing leaves the machine).
-# Usage: loopback_test.sh <vrt_sim> <soapy_capture> <dir with libEsdrSupport.so> [<soapy_tx> <tx_fake>]
-# With soapy_tx and tx_fake (apps/txstream_eth/tools) the transmit stream is tested too (no RF, nothing leaves the machine).
+# Usage: loopback_test.sh <vrt_sim> <soapy_capture> <dir with libEsdrSupport.so> [<soapy_tx> <tx_fake> [<soapy_hdx>]]
+# With soapy_tx and tx_fake (apps/txstream_eth/tools) the transmit stream is tested too (no RF, nothing leaves the machine);
+# with soapy_hdx also the half duplex image (vrt_sim -H, apps/vrt_49_2): one device that receives and transmits, one
+# application at a time.
 # Needs SoapySDR's libraries on the path (nix-shell -p soapysdr). Prints ok/FAIL per check. Build the module and the tools
 # in one and the same shell (nix-shell -p soapysdr cmake gcc libusb1 gnumake): the Zephyr dev shell mixes a newer libc's
 # headers with an older libc, and the module then does not load. The transmit checks are strict (no retries): run them
@@ -15,6 +17,7 @@ CAP=$2
 export SOAPY_SDR_PLUGIN_PATH=$3
 STX=${4:-}
 FAKE=${5:-}
+HDX=${6:-}
 fail=0
 skip=0
 # MS40=info: the 40 MS/s cases (receive clean40, transmit tx-*-40) are run and reported but never fail the suite: a shared CI
@@ -119,7 +122,8 @@ expect 'END_BURST [1-9]'
 sim_count 'run: freq 2450000000 rate 8000000' 2
 sim_count 'subscriber on port' 2
 run busy -t 8 -b -- -r 20e6 -t 1
-expect 'another host has the stream \(VRTB\); add vrt_takeover=1'
+expect 'busy: another application has the board \(VRTB\); add vrt_takeover=1'
+expect 'stream: activateStream returned -16'
 DEVX=,vrt_takeover=1 run takeover -r 8000000 -t 10 -b -- -r 8e6 -t 2
 DEVX=
 expect "cycle 0: [0-9]+ samples in .* = 8\\.0[0-9]* MS/s, $CLEAN"
@@ -297,6 +301,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 			if [ "$rate" = 40 ]; then hot_on; trun "tx-$fmt-$rate" -B -H 100 -- ",tx_max_mbps=3000" -- -r ${rate}e6 -t 3 -F $fmt
 			else trun "tx-$fmt-$rate" -B -- "" -- -r ${rate}e6 -t 3 -F $fmt; fi
 			expect "TX channels 1, RX channels 0"
+			expect 'hardware ESP-SDR txstream_eth \(DAC stream over UDP\), full duplex 0'
 			expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
 			expect 'sensor vrt_tx_resyncs = 0'
 			expect 'sensor vrt_tx_clipped = 0'
@@ -434,6 +439,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	skip=0
 	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
 		expect 'TX channels 0, RX channels 1'
+		expect 'hardware ESP-SDR stream_eth \(VITA 49.2 over UDP\), full duplex 0'
 		expect 'this board runs apps/stream_eth: it receives only'
 	fi
 	# receive from the transmit image: refused with the reason
@@ -453,6 +459,135 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
 		expect 'no answer from'
 	fi
+fi
+# ---- the half duplex image (vrt_sim -H, apps/vrt_49_2): one board, one subscriber, receive and transmit one at a time ----
+# hrun <name> <vrt_sim args> -- <client> <extra device args> <client args>: the sim runs with its data port on port + 1.
+hrun() {
+	local name=$1 sargs=() port bin dev
+	shift
+	while [ "$1" != "--" ]; do sargs+=("$1"); shift; done
+	shift
+	bin=$1 dev=$2
+	shift 2
+	cur=$name
+	skip=0
+	if [ -n "${ONLY:-}" ] && [ "$ONLY" != "$name" ]; then skip=1; return; fi
+	port=$((${PORTBASE:-20000} + RANDOM % 5000))
+	"$SIM" -p "$port" -H $((port + 1)) -t "${SIMT:-60}" "${sargs[@]}" 2>"$simlog" &
+	local sp=$!
+	sleep 0.3
+	out=$(timeout 90 "$bin" "driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))$dev" "$@" 2>&1)
+	kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
+}
+# one run of the sim's transmit side, clean: its line says so
+HDXRUN='over \(TXEN\): .* 0 bad headers, 0 wrong payloads, 0 dropped; [0-9]+ nonzero words, 0 gaps, 0 dups, 0 slips, 0 padded words, [0-9]+ zero packets, peak 1; board: underruns 0, lost 0, late 0, far 0'
+if [ -n "$STX" ] && [ -n "$HDX" ]; then
+	# the image is told by what it answers: a state query and a TXAK to a TXGO (before it subscribes): both is the half
+	# duplex image, with a receive and a transmit channel; it transmits like txstream_eth
+	hrun hdx-detect -- "$STX" "" -r 20e6 -t 2
+	expect 'vrt using IPv4; 127\.0\.0\.1:[0-9]+ is the half duplex image \(apps/vrt_49_2\)'
+	expect 'TX channels 1, RX channels 1'
+	expect 'hardware ESP-SDR vrt_49_2 \(half duplex VITA 49.2 over UDP\), full duplex 0'
+	expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
+	sim "$HDXRUN"
+	sim 'nonzero words, 0 gaps, 0 dups, 0 slips'
+	nz
+	# it receives like stream_eth
+	hrun hdx-rx -- "$CAP" "" -r 20e6 -t 2
+	expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (19\\.[5-9]|20\\.[0-4])[0-9]* MS/s, $CLEAN"
+	# one device, both streams: the transmit stream pauses the receive stream (no samples, timeouts), which resumes by itself
+	# after it, the first samples flagged END_BURST (the gap); the other order: the receive stream is activated while the
+	# transmit stream is active and starts when it is deactivated. Both runs reach the board clean.
+	hrun hdx-roundtrip -- "$HDX" "" -r 20e6 -s 1 -t 1 -Q
+	expect 'hdx: TX channels 1, RX channels 1, hardware ESP-SDR vrt_49_2 .*, full duplex 0'
+	expect 'hdx: phase 1: RX alone: [1-9][0-9]* samples, timeouts 0, END_BURST 0'
+	expect 'hdx: phase 2: TX wrote 19999980 samples; RX meanwhile: 0 samples, timeouts [0-9]+ \(END_BURST acks: 1\)'
+	expect 'hdx: phase 2: RX frequency set during TX: took 0\.0[0-9] s'
+	expect 'hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1'
+	sim_last 'run: freq' 'freq 2442000000 rate 20000000'
+	expect 'hdx: phase 4: RX again: [1-9][0-9]* samples'
+	expect 'hdx: phase 5: RX activated while TX is active: returned 0'
+	expect 'hdx: phase 5: TX wrote 19999980 samples; RX meanwhile: 0 samples \(END_BURST acks: 1\)'
+	expect 'hdx: phase 6: RX started after the transmit stream: after [0-9.]+ s, [1-9][0-9]* samples'
+	expect_not 'link lost \(renewals go on\)'
+	expect 'the board transmits: the receive stream of this device pauses'
+	expect 'the board transmits: the receive stream starts when the transmit stream is deactivated'
+	expect_not 'WRITE ERROR'
+	expect 'hdx: done \(RX errors 0\)'
+	# the receive stream that was queued during the transmit run starts without a gap (the one that paused has the
+	# discontinuity, flagged; the setting made during the pause reaches the board after it, and the board's ring restarts for it)
+	expect 'rx stopped: [0-9]+ samples, 0 snapshots, 0 gaps'
+	expect 'rx stopped: [0-9]+ samples, 0 snapshots, [12] gaps \([0-9]+ zero filled, 1048576 skipped\)'
+	sim_count 'tx run [0-9]+: 20 MS/s' 2
+	sim_count "$HDXRUN" 2
+	sim_count ' 19999980 nonzero words' 2
+	sim_count 'VRTX' 2
+	sim_not 'bad command'
+	# a transmit stream longer than the silence that means "link lost" (5 s) does not make the paused receive stream
+	# report a lost link, and the receive stream resumes after it
+	hrun hdx-long -- "$HDX" "" -r 20e6 -s 1 -t 6.5
+	expect_not 'link lost \(renewals go on\)'
+	expect 'hdx: phase 2: TX wrote [0-9]+ samples; RX meanwhile: 0 samples'
+	expect 'hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1'
+	expect 'hdx: phase 4: RX again: [1-9][0-9]* samples'
+	expect 'hdx: done \(RX errors 0\)'
+	# a second application never pauses the first: B asks for the board while A has it, A is not disturbed and B is
+	# refused as busy (-EBUSY), whichever direction each of them has. A: a receive stream (5 s) ...
+	hbusy() {
+		local name=$1 a=$2 adev=$3 b=$4 bdev=$5 wait=$6 port ao=$simlog.a
+		shift 6
+		cur=$name
+		skip=0
+		if [ -n "${ONLY:-}" ] && [ "$ONLY" != "$name" ]; then skip=1; return; fi
+		port=$((${PORTBASE:-20000} + RANDOM % 5000))
+		"$SIM" -p "$port" -H $((port + 1)) -t 60 2>"$simlog" &
+		local sp=$!
+		sleep 0.3
+		local d="driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))"
+		eval "timeout 60 \"$a\" \"$d$adev\" $AARGS" >"$ao" 2>&1 &
+		local ap=$!
+		sleep "$wait"
+		out=$(timeout 60 "$b" "$d$bdev" "$@" 2>&1)
+		wait "$ap"
+		kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
+		aout=$(cat "$ao"); rm -f "$ao"
+	}
+	AARGS='-r 20e6 -t 5'
+	hbusy hdx-busy-rx "$CAP" "" "$STX" "" 2.5 -r 20e6 -t 1
+	expect 'TX channels 1, RX channels 1'
+	expect 'activateStream failed after [0-9.]+ s: -16'
+	expect 'busy: another application has the board'
+	[ "$skip" = 1 ] || { echo "$aout" | grep -Eq "cycle 0: .* $CLEAN" && echo "ok   $cur: the first application's receive is not disturbed" || { echo "FAIL $cur: the first application's receive: $aout"; bad; }; }
+	AARGS='-r 20e6 -t 4'
+	hbusy hdx-busy-tx "$STX" "" "$CAP" "" 2.5 -r 20e6 -t 1
+	expect 'stream: activateStream returned -16'
+	expect 'busy: another application has the board'
+	[ "$skip" = 1 ] || { echo "$aout" | grep -Eq "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN" && echo "ok   $cur: the first application's transmit is not disturbed" || { echo "FAIL $cur: the first application's transmit: $aout"; bad; }; }
+	sim "$HDXRUN"
+	sim_count 'tx run [0-9]+: ' 1
+	# the board is held by another host from the start: the module still takes it for the half duplex image (TXAK code 6 to a
+	# TXGO of a host that is not the subscriber), and both directions are refused as busy
+	hrun hdx-held -b -- "$STX" "" -r 20e6 -t 1
+	expect 'TX channels 1, RX channels 1'
+	expect 'hardware ESP-SDR vrt_49_2'
+	expect 'activateStream failed after [0-9.]+ s: -16'
+	expect 'busy: another application has the board'
+	hrun hdx-held-rx -b -- "$CAP" "" -r 20e6 -t 1
+	expect 'stream: activateStream returned -16'
+	expect 'busy: another application has the board'
+	# a one core build does not transmit: TXAK code 8 to the subscriber's TXGO
+	hrun hdx-onecore -O -- "$STX" "" -r 20e6 -t 1
+	expect 'TX channels 1, RX channels 1'
+	expect 'activateStream failed'
+	expect 'this image does not transmit \(TXAK code 8'
+	# 40 MS/s (MS40=info only reports them): the same round trip, the board model's credit deepened as for tx-*-40
+	hot_on
+	hrun hdx-roundtrip-40 -T 100 -- "$HDX" ",tx_max_mbps=3000" -r 40e6 -s 1 -t 2
+	expect 'hdx: phase 2: TX wrote [0-9]+ samples; RX meanwhile: 0 samples'
+	expect 'hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1'
+	expect 'hdx: done \(RX errors 0\)'
+	sim "$HDXRUN"
+	hot_off
 fi
 [ "$infos" = 0 ] || echo "info: $infos check(s) of the 40 MS/s cases failed and were only reported (MS40=info)"
 exit $fail

@@ -118,6 +118,12 @@ int main(int argc, char **argv)
 	}
 	printf("TX channels %zu, RX channels %zu\n", SoapySDRDevice_getNumChannels(dev, SOAPY_SDR_TX),
 	       SoapySDRDevice_getNumChannels(dev, SOAPY_SDR_RX));
+	{
+		char *hw = SoapySDRDevice_getHardwareKey(dev);
+
+		printf("hardware %s, full duplex %d\n", hw, (int)SoapySDRDevice_getFullDuplex(dev, SOAPY_SDR_TX, 0));
+		free(hw);
+	}
 	if (SoapySDRDevice_setSampleRate(dev, SOAPY_SDR_TX, 0, rate) != 0 ||
 	    SoapySDRDevice_setFrequency(dev, SOAPY_SDR_TX, 0, 2437e6, NULL) != 0) {
 		printf("setup failed: %s\n", SoapySDRDevice_lastError());

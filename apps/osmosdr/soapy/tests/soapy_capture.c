@@ -196,8 +196,10 @@ int main(int argc, char **argv)
 		int have = 0, switched = 0;
 		double t0, tend, tfirst = 0;
 
-		if (st == NULL || SoapySDRDevice_activateStream(dev, st, 0, 0, 0) != 0) {
-			fprintf(stderr, "stream: %s\n", SoapySDRDevice_lastError());
+		int act = st == NULL ? -1 : SoapySDRDevice_activateStream(dev, st, 0, 0, 0);
+
+		if (act != 0) {
+			fprintf(stderr, "stream: activateStream returned %d: %s\n", act, SoapySDRDevice_lastError());
 			rc = 1;
 			if (keepgoing) {
 				printf("cycle %d: activation failed; now rate %.0f, freq %.0f, gain %.0f\n", c,
