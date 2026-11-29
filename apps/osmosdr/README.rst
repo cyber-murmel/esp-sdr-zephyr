@@ -124,8 +124,26 @@ setting while streaming restarts the device's stream: expect a few ms of zeros.
 The ESP32-S31 over Ethernet: ``vrt=<address>``
 ----------------------------------------------
 
-``vrt=<address>[:port]`` selects a third link: the VITA 49.2 receive stream of the ESP32-S31's
-`stream_eth <../stream_eth/README.rst>`__ app over UDP (receive only, CS8 native, 1 channel):
+``vrt=<address>[:port]`` selects a third link: the ESP32-S31's VITA 49.2 stream over UDP, CS8 native. Three images
+answer on the board's port 4992 (one subscriber each), and the module tells them apart when the device opens:
+
+.. list-table::
+    :header-rows: 1
+
+    * - Image
+      - Device
+      - How it is told
+    * - `stream_eth <../stream_eth/README.rst>`__
+      - 1 RX channel, 0 TX
+      - answers the state query, not a TXGO
+    * - `txstream_eth <../txstream_eth/README.rst>`__ (below)
+      - 0 RX channels, 1 TX
+      - answers a TXGO (and a TXPG), not the state query
+    * - `vrt_49_2 <../vrt_49_2/README.rst>`__ (the half duplex image, below)
+      - 1 RX channel and 1 TX channel, ``getFullDuplex()`` false
+      - answers both
+
+The rest of this section is the receive side, the same for ``stream_eth`` and ``vrt_49_2``:
 
 .. code-block:: console
 
@@ -206,8 +224,9 @@ Transmit over Ethernet: the ``txstream_eth`` board
 The same ``vrt=<address>`` reaches the S31's DAC stream, `txstream_eth <../txstream_eth/README.rst>`__
 (``doc/dev/txs.md``, "Network protocol"), which only transmits: its UDP port 4992 answers the cookie
 handshake (``VRTS``/``VRTC``) but no VITA command, so opening it logs "transmit image" after 1.5 to 2.0 s
-(three unanswered state queries, then a TXPG after the cookie handshake that only the transmit image answers, with a TXPO) and the device has **1 TX channel and 0 RX channels**
-(a ``stream_eth`` board has 1 RX and 0 TX). The TX stream is driven by the core of the command line sender
+(three unanswered state queries, then a TXGO sent before subscribing, which any transmit image answers with a TXAK
+"not the subscriber", or a TXPG after the cookie handshake, answered with a TXPO) and the device has **1 TX channel and 0 RX channels**
+(a ``stream_eth`` board has 1 RX and 0 TX; opening that one takes about 0.4 s longer than before, for the TXGOs nobody answers). The TX stream is driven by the core of the command line sender
 ``vrt_tx`` (``txstream_eth/tools/tx_core.h``, the same code): credit limited bursts paced by the board's own
 status records, a sender thread fed from a ring.
 
@@ -371,6 +390,43 @@ the board (``txstream_eth`` README).
 
 Tests (no board): ``tests/loopback_test.sh`` runs ``tests/soapy_tx.c`` against ``txstream_eth/tools/tx_fake``
 on the loopback when given the two binaries; see the header of that script.
+
+Half duplex over Ethernet: the ``vrt_49_2`` board
+-------------------------------------------------
+
+`vrt_49_2 <../vrt_49_2/README.rst>`__ is one S31 image that receives (as ``stream_eth``) and transmits (as
+``txstream_eth``), **one at a time**, on one port with one subscriber: ``SoapySDRUtil --probe`` shows ``Channels: 1 Rx, 1 Tx``,
+hardware ``ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)``. Opening it takes the state query (it answers it in every mode, from any
+host) and a TXGO before subscribing (answered "not the subscriber", it starts nothing): both answered means this image, also
+when another application has the board. The receive stream is what the sections above describe, the transmit stream is
+the one of the ``txstream_eth`` section (the same arguments, formats and arming), and the two share the board in this way:
+
+- **One application, one device (a GNU Radio flowgraph with a source and a sink): the transmit stream pauses the receive
+  stream, and it resumes by itself.** Activating TX while RX is active makes the board stop receiving (it does that on the TXGO);
+  the RX stream stays activated, ``readStream()`` returns ``SOAPY_SDR_TIMEOUT`` while the run goes on (no error: the
+  flowgraph keeps running), and the log says so once. When the transmit stream is deactivated the board is heard receiving
+  again and the module resumes: the first samples after the pause come with ``SOAPY_SDR_END_BURST`` (the discontinuity: the board's
+  receive mode began again, the sample axis continues from where it was, there are no time stamps to jump). The module
+  keeps the subscription during the run (no VRTX at the end of a transmit session while the receive stream is active) and its
+  renewals go on, so the board goes back to receiving by itself, within a few hundred ms of the end of the run on the board.
+  A setting made on the receive side meanwhile (``setFrequency()``, ``setSampleRate()``, ``setGain()``) is only kept: the board does
+  not take settings in a run, and the module sends it when the receive mode is back (the board's ring restarts for it: a gap of
+  tens of ms, zero filled as always). No 5 s "link lost" is reported for the silence of the pause.
+- **The other order**: activating RX while TX is active succeeds and the stream is armed: it delivers nothing until the transmit stream
+  is deactivated, then starts as above.
+- Each ``END_BURST`` of the transmit stream ends its run and the board returns to receiving; the next write starts a new run
+  (a second or so of handshake, as in the ``txstream_eth`` section) and pauses the receive stream again.
+- **Another application (another process, another device instance) never pauses anything.** While one has the board, receiving or
+  transmitting, the other's ``activateStream()`` (RX: ``VRTB``; TX: ``VRTB`` or ``TXAK`` code 6) returns ``-EBUSY`` (-16, not a SoapySDR
+  code: ``SoapySDR_errToStr()`` says unknown) and the log says "busy: another application has the board"; the first application is not
+  disturbed. ``vrt_takeover=1`` is the explicit takeover, as for ``stream_eth``.
+- A one core build (``onecore.conf``) or the injector build cannot transmit: the TXGO is answered TXAK code 8 and
+  ``activateStream()`` of the TX stream fails with "this image does not transmit".
+- ``tx_rf`` and the RF arming are as for ``txstream_eth``: RF is off unless ``tx_rf=1`` and ``tx arm`` on the board.
+
+The numbers on the board are in "Measured on the board" of ``doc/dev/txs.md``. Tests (no board): ``tests/vrt_sim.c -H`` is a half
+duplex fake of this image and ``tests/soapy_hdx.c`` is the one-device test; ``tests/loopback_test.sh`` runs them when given
+``soapy_hdx`` as its sixth argument.
 
 gqrx
 ----

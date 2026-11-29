@@ -427,13 +427,39 @@ the run with `TXC_FAIL_BADACK`.
 User documentation (device arguments, formats, the GNU Radio example, `SoapySDRUtil --probe`) is in
 `apps/osmosdr/README.rst`, "Transmit over Ethernet"; this section is how it uses the core.
 
-- **Detection.** The transmit image answers `VRTS` with `VRTC` but takes no VITA command, so the `VrtLink`'s opening
-  state query goes unanswered three times (1.5 s). The image is then told by what it does: after the cookie handshake
-  (VRTS, VRTC, VRTS + cookie) a TXPG is answered with a TXPO, which `stream_eth` ignores (up to 0.5 s more, then VRTX); only
-  that makes the link "transmit only" (`txOnly()`), so silence from a `stream_eth` board (its rate limit, a lost datagram) is
-  still the "no answer" error it was. The device then has 0 RX and 1 TX channels. A board that answers the query is `stream_eth`:
-  `setupStream(TX)` throws "receives only". RX on the transmit image and RX together with TX on one link are
-  refused with the reason (`activateStream` returns `SOAPY_SDR_STREAM_ERROR`, the message is in the log).
+- **Detection.** Three images answer on port 4992 (`stream_eth`, `txstream_eth`, and the half duplex image `apps/vrt_49_2`), told
+  apart by two answers, each a positive one (silence proves nothing: a board under its rate limit, or a lost datagram, is silent
+  too): the VITA state query of the `VrtLink`'s opening (the transmit image takes no VITA command: three unanswered queries, 1.5 s), and the
+  transmit side, `probeTx()`. That is a TXAK to a TXGO sent with the socket's cookie *before* subscribing: such a host is not the
+  subscriber, so nothing starts and the board answers "not the subscriber" (code 6), idle or in another host's use (up to 0.4 s of
+  tries, the cost a `stream_eth` board has now); or, only when the query was not answered, the old way: after the cookie handshake a
+  TXPG answered with a TXPO (up to 0.5 s more, then VRTX). Query only is `stream_eth` (`setupStream(TX)` throws "receives
+  only"), the transmit side only is `txstream_eth` (`txOnly()`: 0 RX and 1 TX channel), both is the half duplex image (`hdx()`:
+  1 RX and 1 TX channel, hardware key "ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)", `getFullDuplex()` false). Neither is the
+  "no answer" error. RX on the transmit image is refused with the reason (`activateStream` returns `SOAPY_SDR_STREAM_ERROR`).
+- **Half duplex image in one device.** Receive and transmit stream share the `VrtLink`'s socket and subscription. The board stops
+  receiving at the TXGO and goes back to it by itself when the run is over and the subscription is live, so the transmit stream
+  **pauses** the receive stream of the same device (the decision of 2026-11-29: a flowgraph with a source and a sink works half
+  duplex, nothing refuses and no error stops it):
+  - `VrtLink::txBegin()` (from `startTx()`) closes a gate (`txGate_`, with `txUse_` while the transmit stream is activating or
+    active): `handle()` drops the board's data and context packets, the worker sends no settings (`applySetting()` only keeps the
+    want: the board answers settings in a run "not executed"), and the 5 s silence is not a lost link. The TX/VRT* datagrams
+    still reach `VrtTx::onDatagram()` and `onProto()` (the cookie).
+  - The transmit session does not send VRTX at its end while the receive stream is active (`VrtTx::setKeepSub()`): it would end the
+    receive stream too. The receive stream's renewals (`rxLoop`, 4 a second) keep the subscription; `stopStreaming()` does not send VRTX
+    while the transmit stream is in use either. With no receive stream the session ends with VRTX as for `txstream_eth`.
+  - `txEnd()` (after `VrtTx::stop()`) lets the gate open at the first data or context packet of the board's receive mode: the stream
+    resumes, with a rebase of the sample axis (`rebase_`: the reader's next block is `END_BURST`, whatever the length of the run),
+    and the worker then sends what was set meanwhile (the ring restarts for it on the board: a gap, zero filled). A packet with no
+    samples (the board's first of a run, only the loss flag, the time of the ring's start) is not a position and is skipped.
+  - `readStream()` has nothing to deliver in the pause: `SOAPY_SDR_TIMEOUT` (not `OVERFLOW` or an error: GNU Radio would print or stop),
+    the log says so once. After the pause the samples are flagged `END_BURST` (the API's discontinuity flag; there are no time stamps
+    to jump): a reader sees a gap, nothing in the data of the pause.
+  - RX activated while TX is active: `armStreaming()` (the run holds the subscription and the board takes no settings): `streaming_`
+    and the renewals are the receive stream's now, nothing is sent, the gate is closed and opens as above.
+  - **Another application** (another socket: its VRTS gets VRTB, its TXGO TXAK code 6) is busy, in both directions, and pauses
+    nothing: `activateStream()` returns `-EBUSY` (`EsdrBusy` in the module; not a SoapySDR code) and the log says "busy: another
+    application has the board". TXAK code 8 ("this image does not transmit": a one core or injector build) is its own message.
 - **Core.** `tx_core.h` is included as it is (the only change for C++ was `TX_STATIC_ASSERT` in `tx_hold.h`, which
   is `static_assert` in C++ and `_Static_assert` in C). While a stream is active the `VrtLink`'s receive thread passes every
   datagram of the control socket to `VrtTx::onDatagram()` (`txc_rx()`), which wakes the sender on each status. The
@@ -479,6 +505,18 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   (the credit depth carries 0.33 ms), and the loopback test cannot show it (below). Soapy bursts: 5 short bursts, 5 acks, clean; `-Q -D`
   (deactivate right after the last write): all 200,000 samples played; 3 bursts with a partial tail packet: 3 acks, clean. To try for 40 MS/s:
   `tx_rt=1`, a wired NIC, the governor on `performance`, a quiet host (none measured yet).
+- **Measured on the board, half duplex** (2026-11-29, s31-cb1 with `apps/vrt_49_2` (the default image), RF off, the same host and
+  link; logs in `build-clanker/host/vrt492/board/`). `SoapySDRUtil --probe`: hardware `ESP-SDR vrt_49_2 ...`, `Channels: 1 Rx, 1 Tx`,
+  TX range 2400 to 2483.5 MHz, rates 20 and 40 MS/s. `soapy_capture` RX 20 MS/s 10 s: 200,015,520 samples, 20.001 MS/s, 0 timeouts,
+  0 END_BURST, 0 lost, 0 dropped by the board. `soapy_hdx` (one device, `-s 10 -t 10 -Q`): RX 10 s, then the transmit stream 10 s on the
+  same device (199,999,800 samples, no underruns in the one run, 1 underrun and 1 resync in another: the usual 20 MS/s noise) with
+  the receive stream delivering nothing (102 read timeouts of 100 ms, no error), RX resumed as soon as the transmit stream was
+  deactivated (the first samples `END_BURST`, the setting made during the pause, 2442 MHz, then applied: one more gap, 22 ms, zero filled),
+  RX 10 s again (200,004,160 samples, 0 timeouts); then the other order, TX first and RX activated while it is active
+  (returned 0, nothing delivered meanwhile), the receive stream starting at the transmit stream's deactivation: 200,004,870 samples,
+  0 gaps, 0 lost, 0 dropped by the board. Two applications: `soapy_capture` receiving 15 s (20.001 MS/s, 0 timeouts, 0 END_BURST,
+  0 lost) while `soapy_tx` asked: `activateStream` -16 after 0.00 s, "busy: another application has the board"; `soapy_tx` transmitting
+  12 s (239,999,760 samples, UNDERFLOW 0, TIME_ERROR 0, one END_BURST) while `soapy_capture` asked: -16, the same message.
 - **Not done:** timestamps (`HAS_TIME` is ignored), a network retune (the carrier is `tx init <MHz>` on the UART; `setFrequency(TX)`
   only stores the value and logs once), a network gain (`setGain(TX)` is a logged no-op: the amplitude is the sample scale),
   rates other than 20 and 40 MS/s, 2 channels.
@@ -492,7 +530,14 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   count that is no multiple of the packet) and a deactivation during a restarted session are tests of their own, as are the RF wait
   (`tx_fake -R 3`, `tx_rf=1`), a deactivation while the activation waits for it (`soapy_tx -X`), a TXAK with no room for a packet
   (`tx_fake -M`), the clip counter, two bursts in one activation (`tx_fake -K`), the drain by deactivation, a `stream_eth` board, RX on
-  the transmit image and a dead board. There are no retries: every run is one try. `MS40=info` in the environment
+  the transmit image and a dead board. The half duplex image (`vrt_sim -H`, the fake of `apps/vrt_49_2`: subscribe starts the receive
+  stream, a TXGO of the subscriber stops it and runs the board model of `tx_board.h` with the payload checked as `tx_fake -B` does
+  (`tx_check.h`), back to receiving at TXEN or VRTX; another host's VRTS is VRTB and its TXGO TXAK 6; state queries answered in every
+  mode; `-O` answers TXAK 8) has its own cases: detection (`hdx-detect`, `hdx-held`, the three images' hardware keys), receive
+  (`hdx-rx`), one device with both streams in both orders (`hdx-roundtrip` with `soapy_hdx`: pause with no samples, resume with
+  END_BURST, a setting made in the pause arriving afterwards, the queued receive stream, 40 MS/s as `hdx-roundtrip-40`), a
+  transmit stream longer than the 5 s silence rule (`hdx-long`), a second application busy in both directions (`hdx-busy-rx`,
+  `hdx-busy-tx`: -16, the first one not disturbed) and TXAK 8 (`hdx-onecore`). There are no retries: every run is one try. `MS40=info` in the environment
   makes the 40 MS/s cases (the receive case `clean40` and `tx-CS8-40`, `tx-CF32-40`; in `tools/loopback_test.sh`
   `iq8-40` and `w32-40`) report their failed checks as "info" and never fail the suite: CI sets it (a shared runner
   stalls a thread for milliseconds now and then, and a case fails about one run in 30 even on a quiet laptop),
