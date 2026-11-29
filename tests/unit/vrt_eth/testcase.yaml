@@ -9,3 +9,8 @@ tests:
   unit.esp_sdr.vrt_eth:
     integration_platforms:
       - native_sim
+  # the same suite on the merged half duplex app's copies of the sources
+  unit.esp_sdr.vrt_eth.vrt_49_2:
+    extra_args: APP_SRC=apps/vrt_49_2/src
+    integration_platforms:
+      - native_sim

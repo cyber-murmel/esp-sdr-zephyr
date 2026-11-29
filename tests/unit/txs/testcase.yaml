@@ -12,6 +12,9 @@ common:
 
 tests:
   unit.esp_sdr.txs: {}
+  # the same suite on the merged half duplex app's copies of tx_sess.c, tx_tone.c and the headers
+  unit.esp_sdr.txs.vrt_49_2:
+    extra_args: TX_APP_SRC=apps/vrt_49_2/src
   # The same under the address sanitizer: the exact-size array tests of the expansion kernels and
   # the parser can fail there.
   unit.esp_sdr.txs.asan:
