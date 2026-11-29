@@ -7,7 +7,7 @@
  * packet. Header only, plain C++17, no SoapySDR and no libusb, so tests/vrt_wire_test.cpp can
  * check every word against libvrt's encoder and decoder.
  *
- * Layout (big endian words), as libvrt writes them for the board (apps/vrt_49_2/src/ctl.c):
+ * Layout (big endian words), as libvrt writes them for the board (apps/vrt_49_2/src/vrt_cmd.c):
  *
  *   command:  0x6<size> | stream ID | CAM | message ID | CIF0 | fields
  *             CAM execute, query state and errors 0x010d0000 (two acknowledges come back: the

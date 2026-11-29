@@ -19,7 +19,7 @@ bool tx_shell_inited(void);
 void tx_shell_cfg(struct tx_cfg *c);
 /** The report at the end of a run, on the UART shell (from the stream's control thread). */
 void tx_shell_done(const struct tx_stats *s);
-/** Frames the receive hook was offered since boot (tx_net.c). */
+/** Frames the receive hook was offered since boot (net.c). */
 uint32_t tx_hook_offered(void);
 
 #endif

@@ -338,7 +338,7 @@ static void print_stats(const struct sink *k, const char *tag, const struct tx_s
 	     s->sys_hz, s->dead ? ", DEADMAN FIRED (engine off, chain off, flip thread aborted)" : "");
 }
 
-/* From the control thread (tx_ctl): static buffer, the UART shell if there is one. */
+/* From the control thread (vrt_ctl): static buffer, the UART shell if there is one. */
 void tx_shell_done(const struct tx_stats *s)
 {
 	static char wbuf[256];

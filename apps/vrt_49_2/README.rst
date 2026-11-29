@@ -10,12 +10,11 @@ the transmit-only ``txstream_eth``: their host tools, their reference pages and 
 
 Build (from the workspace root)::
 
-    .claude/coord/wt.sh <stream> 'west build -p -b esp32s31_function_coreboard/esp32s31/hpcore \
-        $W/apps/vrt_49_2 -d build-clanker/esp32s31_function_coreboard/<stream>-vrt'
+    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/vrt_49_2
 
 The link runs ``scripts/tcm_groups.py --hdx`` (a post-link target of the app): it fails the build when groups 1
 and 2 hold anything but the receive mode's data and the ring, when the library's objects are not where they belong,
-or when the guard at the foot of group 3 is not there. Variants (``-DEXTRA_CONF_FILE=...``, ``sample.yaml``):
+or when the guard at the foot of group 3 is not there. Variants (``west build ... -- -DEXTRA_CONF_FILE=onecore.conf``, ``sample.yaml``):
 
 ``onecore.conf``
     One core, receive only. The transmit mode needs two (the flip thread owns CPU 1, the network and the status

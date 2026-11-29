@@ -603,7 +603,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
 
 ## Board side (apps/vrt_49_2)
 
-`src/tx_net.c` (hook, control thread, status thread), `src/tx_sess.c` (the TXGO and TXEN state
+`src/net.c` (hook, control thread, status thread), `src/tx_sess.c` (the TXGO and TXEN state
 machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are tested on the host in
 `tests/unit/txs`). The cookie protocol is `apps/vrt_49_2/src/ctlproto.c` compiled as it is.
 
@@ -615,7 +615,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   net`: no run, source, stream ID, length, stream busy). Any other frame is the stack's, so a frame to
   port 4994 that does not match never reaches it (no ICMP port unreachable at the packet rate of a
   sender that has not noticed the end).
-- **Control** (thread `tx_ctl`, CPU 0, priority 10, flash). `net_context` sockets on 4992 for IPv4 and
+- **Control** (thread `vrt_ctl`, CPU 0, priority 10, flash). `net_context` sockets on 4992 for IPv4 and
   IPv6 (the source MAC from the frame, as in the receive mode). The subscriber's TX messages have a budget of
   3000 a second of their own, everything else the protocol's. TXGO, TXEN and TXPG need the cookie and
   the subscriber (TXAK code 6 otherwise for TXGO and TXEN). TXGO: `tx_sess_go()`, RF only after `tx
@@ -675,7 +675,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   VRTK it sends TXGO; on code 5 it keeps the subscription, prints once that it waits for `tx arm` on the
   board's UART with its own address, retries TXGO every second and exits 4 after `--arm-wait` seconds (60).
 - **Threads and CPUs.** `CONFIG_SCHED_CPU_MASK_PIN_ONLY` makes every thread start on CPU 0 alone (main, the network
-  threads, the shell, the log thread, `tx_ctl`, `tx_stat`); only `tx_flip` is pinned to CPU 1, before it starts.
+  threads, the shell, the log thread, `vrt_ctl`, `tx_stat`); only `tx_flip` is pinned to CPU 1, before it starts.
   With `CONFIG_IPI_OPTIMIZE`, `ipi_mask_create()` (kernel/smp/ipi.c) leaves out CPUs not in the readied thread's mask
   and where it would not preempt, and the tick alarm stays on CPU 0 (esp32_sys_timer.c), so during a run CPU 1
   gets no scheduler interrupt from a wakeup on CPU 0. The status thread polls the flip counter at its 100 us
@@ -709,14 +709,15 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   when the MPLL is not 500 MHz or the APLL not 125 MHz.
   - *In PSRAM*: the stacks of the main thread (the stream's control thread), the system work queue, the log
     thread, the shell, network management (with the ring of its event queue) and the network receive thread (about 16.2 KB,
-    `lib/esp_sdr/esp_sdr_txmem_s31.ld`, by section name), and `tx_ctl`'s (2 KB, `place.h`). Not the shell's history heap, nor anything else a kernel init hook sets up
+    `lib/esp_sdr/esp_sdr_txmem_s31.ld`, by section name), and `vrt_ctl`'s (4 KB, `place.h`). Not the shell's history heap, nor anything else a kernel init hook sets up
     (k_heap, k_mem_slab backing stores: set up at PRE_KERNEL_1 priority 30, while PSRAM is accessible only from
     priority 40: the first board image died on a store fault there). `scripts/tcm_groups.py --tx` fails the
     build when a `kheap_*`, `_k_mem_slab_buf_*`, idle or interrupt stack symbol lies in PSRAM or LP RAM, and the
     linker asserts it for the interrupt stacks and the system heap.
   - *In LP RAM* (0x2E000000, `.rtc_noinit`, the category region `ESP_SDR_LPRAM` of `esp_sdr_place.h`): the control
-    thread's session state and its counters (`nc` in `tx_net.c`). Written a few times a second. It is not
-    zeroed at boot (`tx_net_init()` does it), no atomics, no DMA. Its access time from the HP core is not measured.
+    thread's session state and its counters (`nc` in the transmit-only image's `tx_net.c`; `apps/vrt_49_2` keeps the
+    dispatcher's state, `cold` in `net.c`, in PSRAM instead). Written a few times a second. It is not
+    zeroed at boot (`net_init()` does it), no atomics, no DMA. Its access time from the HP core is not measured.
   - *Stays internal, and why*: the receive buffers and descriptors (DMA, the receive interrupt); the interrupt
     and idle stacks; the flip thread's stack and state and everything CPU 1 reads (`st`, the tone tables, the
     banks); the status thread's stack and the status slots (the MAC reads them; the thread wakes every 100 us and
@@ -733,13 +734,13 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
     those and the banks, `tx_stream_put()` (the receive interrupt, CPU 0) touches `st` and the receive buffers.
     The only PSRAM objects are stacks of CPU 0 threads and the event queue ring of network management (CPU 0). The
     one flash call CPU 1 made, `net_buf_unref()` for each packet, now runs from IRAM (`ram_netbuf.ld`). The cold
-    state of `tx_ctl` is in LP RAM (`nc`), not PSRAM. `scripts/tcm_groups.py --tx`
+    state of `vrt_ctl` (`cold` in `net.c`) is in PSRAM, one CPU 0 thread's, as `nc` was in LP RAM. `scripts/tcm_groups.py --tx`
     checks after the link (a build step, `txs_layout_check`) that each stack is where it should be, by symbol.
     CPU 1 then uses neither the flash cache nor PSRAM, so the traffic of either does not touch it.
   - *CPU 0*: a thread whose stack is in PSRAM misses the cache on its first touch of each 64 B line (about 0.3
     to 1 us at 250 MHz octal), and an interrupt that arrives while such a thread runs saves its registers on that
     stack (30 words) before it switches to the interrupt stack: one or two misses at the interrupt's entry.
-    Those threads run rarely (the shell, the log, management, `tx_ctl`, the work queue), the idle thread and the
+    Those threads run rarely (the shell, the log, management, `vrt_ctl`, the work queue), the idle thread and the
     status thread have internal stacks, and the receive interrupt is mostly taken in idle. Not measured on the board.
   - *Freed internal RAM*: 13.9 KB net in group 3 (the stacks, 16.2 KB + 2 KB, less 2 KB of `st`, 0.5 KB of
     `tx_thread` and 1.9 KB of the library's gain table, which moved there from group 0 to make room for the PSRAM

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * Prints the board's context packet (as ctl_build_context() in src/ctl.c builds it), the command
+ * Prints the board's context packet (as vrt_cmd_context() in src/vrt_cmd.c builds it), the command
  * packets of vrt_udp.c's send_cmd() (errors requested) and the acknowledges of ctl.c send_ack(), encoded
  * by libvrt, as hex: the golden packets of selftest.py.
  *   gcc -I$LIBVRT/include golden_gen.c $LIBVRT/src/*.c -lm -o golden_gen && ./golden_gen
@@ -85,7 +85,7 @@ static void command(const char *name, uint32_t id, int has_f, double f, int has_
 	dump(name, buf, vrt_write_packet(&p, buf, 64, true));
 }
 
-/* send_ack() of src/ctl.c for a command that asked for errors: executed or refused (rate and frequency) */
+/* send_ack() of src/vrt_cmd.c for a command that asked for errors: executed or refused (rate and frequency) */
 static void ack(const char *name, uint32_t id, int refused)
 {
 	struct vrt_packet p;

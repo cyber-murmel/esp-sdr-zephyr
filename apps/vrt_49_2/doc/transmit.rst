@@ -7,8 +7,9 @@ The transmit path of apps/vrt_49_2 (former txstream_eth)
 This is the README of the transmit-only app ``apps/txstream_eth``, which ``apps/vrt_49_2`` replaced on 2026-11-29, kept
 as the reference of the transmit path and of the ``tx`` shell commands, which are unchanged (``tx tone`` and ``tx init``
 go through the mode owner: see ``../README.rst``). The build, the variants and the one control port are in
-``../README.rst``; here ``../src/net.c`` is ``../src/net.c``, ``CONFIG_APP_VRT_TX_INJECT`` is ``CONFIG_APP_VRT_TX_INJECT``
-and the host tools are in ``../tools``. Measurements of the merged image are in ``../README.rst``.
+``../README.rst``. Names that changed: the old ``src/tx_net.c`` is ``../src/net.c`` (shared with the receive mode), the
+old ``CONFIG_APP_TXS_INJECT`` is ``CONFIG_APP_VRT_TX_INJECT``, the old control thread ``tx_ctl`` is ``vrt_ctl``, and the
+host tools are in ``../tools``. Measurements of the merged image are in ``../README.rst``.
 
 The S31 DAC streamed by whole-group ownership flips on CPU 1, fed over UDP by ``vrt_tx``
 (``tools/vrt_tx.c``; control on port 4992, samples on port 4994, ``../src/net.c``, protocol in
@@ -23,14 +24,15 @@ turns the chain on and off (on one thread, the library's lock needs it) and prin
 
 Build (from the workspace root)::
 
-    .claude/coord/wt.sh s31-tx 'west build -p -b esp32s31_function_coreboard/esp32s31/hpcore \
-        $W/apps/vrt_49_2 -d build-clanker/esp32s31_function_coreboard/s31-tx-vrt -o=-j4'
-    python3 scripts/tcm_groups.py <build dir> --tx
+    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/vrt_49_2
+    # the injector variant: add  -- -DEXTRA_CONF_FILE=injector.conf
+
+The link runs ``scripts/tcm_groups.py --hdx`` itself (``../README.rst``).
 
 Memory: the image and the hot data are in the TCM (group 0 the image, group 3 the buffers; groups 1 and 2 are the
 DAC banks). The 16 MB PSRAM is on, 250 MHz from the MPLL at 500 MHz, and holds the stacks of the threads with slack
-(main, the work queue, the log, the shell, network management and the receive thread of the stack, ``tx_ctl``); the
-LP RAM holds the control thread's state and counters. That freed group 3 for receive buffers: 43 of them, the stream
+(main, the work queue, the log, the shell, network management and the receive thread of the stack, ``vrt_ctl``); in
+the transmit-only image the LP RAM held the control thread's state and counters (in the merged image they are in PSRAM). That freed group 3 for receive buffers: 43 of them, the stream
 holds 25 (``src/tx_hold.h``), the credit depth is 19 packets (13338 words 8+8 bit). Receive buffers and descriptors,
 interrupt stacks, the flip and status threads and everything CPU 1 touches stay internal; CPU 1 never touches PSRAM.
 The boot-only PSRAM and PMU init code and the logging code run from flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH`` and

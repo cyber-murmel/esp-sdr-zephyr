@@ -1070,7 +1070,7 @@ private:
 };
 
 /*
- * Transmit over the VRT link: the board runs the transmit-only image (doc/dev/txs.md "Network protocol").
+ * Transmit over the VRT link: the board runs apps/vrt_49_2, the half duplex image, or the older transmit-only one (doc/dev/txs.md "Network protocol").
  *
  * The session, credit and pacing logic is tools/tx_core.h, the same as vrt_tx (the command line sender)
  * uses; this class is its threads and sockets. The VrtLink's receive thread owns the socket and passes
@@ -2620,7 +2620,7 @@ public:
 	}
 
 private:
-	/* The app's fixed values (apps/vrt_49_2/src/radio.c and README). */
+	/* The app's fixed values (apps/vrt_49_2/src/rx_radio.c and README). */
 	static constexpr uint64_t FREQ_MIN = 2200000000ULL, FREQ_MAX = 2900000000ULL;
 	static constexpr unsigned GAIN_MAX = 71;
 	static constexpr uint32_t RATES[15] = {40000000, 20000000, 16000000, 10000000, 8000000,
@@ -2683,7 +2683,7 @@ private:
 	}
 
 	/*
-	 * True when the board has the transmit side (the transmit-only image, apps/vrt_49_2). Two ways to know, both
+	 * True when the board has the transmit side (apps/vrt_49_2, the half duplex image, or the older transmit-only one). Two ways to know, both
 	 * positive answers:
 	 *
 	 *  - A TXAK to a TXGO sent with the cookie of this socket but before subscribing: such a host is not the

@@ -90,7 +90,7 @@ def command(freq=None, gain=None, rate=None, message_id=1, stream_id=0x5D5D0001)
 
 
 def parse_ack(pkt):
-    """An execution acknowledge (src/ctl.c send_ack): None for other command packets (query-state), else
+    """An execution acknowledge (src/vrt_cmd.c send_ack): None for other command packets (query-state), else
     (executed, [names of the refused settings]). The board marks a refusal by leaving executed (CAM bit 10)
     out, and by the error words (bit 16: EIF0 and one response word per field) when they were asked for."""
     w = struct.unpack(f">{len(pkt) // 4}I", pkt)

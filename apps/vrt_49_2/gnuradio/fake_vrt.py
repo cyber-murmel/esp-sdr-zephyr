@@ -32,7 +32,7 @@ def data_packet(count, sec, ps, payload, lost=False):
 
 
 def context_packet(count, freq, rate, gain=-1, sec=0, ps=0, changed=True, epoch=0):
-    """The board's context packet, field for field as ctl_build_context() builds it with libvrt: type 4,
+    """The board's context packet, field for field as vrt_cmd_context() builds it with libvrt: type 4,
     nd0, TSI other, TSF real time, CIF0 (change, bandwidth, rf frequency, gain, sample rate, state and event with the settings epoch in
     its bits 7..0, payload format,
     CIF1 enable), CIF1 (v49 spec compliance), the fields in that order, the spec word last (4: VITA 49.2).
@@ -60,7 +60,7 @@ def decode_command(pkt):
 
 
 RATES = (40e6, 20e6, 16e6, 10e6, 8e6, 5e6, 4e6, 3.2e6, 2.5e6, 2e6, 1.6e6, 1.25e6, 1e6, 0.8e6, 0.64e6)
-FREQ_RANGE, GAIN_MAX = (2.2e9, 2.9e9), 71           # src/radio.c; 71 is what the S31 reports at boot
+FREQ_RANGE, GAIN_MAX = (2.2e9, 2.9e9), 71           # src/rx_radio.c; 71 is what the S31 reports at boot
 OUT_OF_RANGE = 0x10000000
 
 
@@ -78,7 +78,7 @@ def ack_packet(message_id, executed, errors=None):
 
 
 def answer_command(s, d, addr, ctx):
-    """handle_command() of src/ctl.c for the subscriber: refuse a frequency out of range or not whole, a
+    """handle_command() of src/vrt_cmd.c for the subscriber: refuse a frequency out of range or not whole, a
     gain not -1 or a whole index in range, a rate not in the list; execute only when nothing is refused
     (permit_errors, CAM bit 25, executes the rest); acknowledge with executed and the error words."""
     cam, mid = struct.unpack(">II", d[8:16])

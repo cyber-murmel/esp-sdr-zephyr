@@ -15,7 +15,7 @@
 #define TCM_GROUPS 4U
 #define GROUP_OF(a) ((unsigned int)(((uintptr_t)(a) - TCM_BASE) / TCM_GROUP_SIZE))
 
-/** The hook's view of a received frame, from tx_net.c: the buffer address of the last one. */
+/** The hook's view of a received frame, from net.c: the buffer address of the last one. */
 uintptr_t tx_last_rx_buf(void);
 
 /** Canaries: groups 1 and 2 (the banks), the free tail of group 3 and the idle stream stack. */

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The receive hook's filter (tx_net.c) as a pure function of a frame and the session: no Zephyr, no
+ * The receive hook's filter (net.c) as a pure function of a frame and the session: no Zephyr, no
  * state, so that the host test (tests/unit/txs/src/test_filter.c) feeds it frames. Header only; it is
  * inlined into the hook, which sits in IRAM.
  *

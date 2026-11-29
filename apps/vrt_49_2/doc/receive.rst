@@ -10,7 +10,10 @@ the host tool ``vrt_udp``. What changed: the ``stream`` shell command is ``vrt``
 ``vrt mtu``; ``stream bench`` and the CPU load measurement are gone), the build and the images are those of
 ``../README.rst``, the control port is shared with the transmit mode, and the figures below are those of the
 receive-only image (the measurements of this one are in ``../README.rst``). The sources are in ``../src`` (``rx_*.c``,
-``vrt_cmd.c``, ``net.c``), the host tools in ``../tools``.
+``vrt_cmd.c``, ``net.c``), the host tools in ``../tools``. Names that changed: the old ``src/radio.c`` is ``../src/rx_radio.c``,
+``txpath.c`` is ``rx_send.c``, ``ctl.c`` is ``vrt_cmd.c`` (the VITA command packets), ``rx_ctl.c`` (the control thread's
+receive side) and ``net.c`` (the socket), ``stream_eth.h`` is ``vrt_app.h``; the Kconfig names (``CONFIG_APP_VRT_*``)
+are the same, except that ``CONFIG_APP_VRT_RAMFUNC`` is gone.
 
 The ESP32-S31-Function-CoreBoard's gapless receive (the diag16 ring, 8 bit I and Q) as VITA 49.2
 signal data over UDP on its gigabit Ethernet. Target 40 MS/s (80 MB/s of samples, 640 Mb/s, about

@@ -936,7 +936,7 @@ ZTEST(vrt_eth, test_every_run_has_its_epoch_and_number_in_its_cells)
 	zassert_true(runs[0] != runs[1] && runs[1] != runs[2]);
 }
 
-/* The context as ctl_build_context() makes it, with the epoch in the state and event field (CIF0 bit
+/* The context as vrt_cmd_context() makes it, with the epoch in the state and event field (CIF0 bit
  * 16, user bits 7..0): the words, and libvrt reads it back
  */
 ZTEST(vrt_eth, test_context_carries_the_epoch)

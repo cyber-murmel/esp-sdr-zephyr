@@ -28,7 +28,7 @@
 /* TX_HOLD, TX_BURST, TX_DEPTH_PKTS and TX_BUFFERS: the buffers the stream holds, the host's burst and the credit depth */
 #include "tx_hold.h"
 
-/* Where the packets come from: the injector (tx_inject.c, a shell test) or the network (tx_net.c). */
+/* Where the packets come from: the injector (tx_inject.c, a shell test) or the network (net.c). */
 enum tx_src { TX_SRC_INJECT, TX_SRC_NET };
 
 struct tx_cfg {

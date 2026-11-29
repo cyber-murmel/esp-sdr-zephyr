@@ -20,7 +20,7 @@ import fake_vrt
 from vrt_source import VrtBusy, command, parse, parse_ack, vrt_source
 
 HERE = Path(__file__).resolve().parent
-# Packets encoded by libvrt as the board (src/ctl.c) and vrt_udp.c build them: see golden_gen.c.
+# Packets encoded by libvrt as the board (src/vrt_cmd.c) and vrt_udp.c build them: see golden_gen.c.
 GOLDEN_CONTEXT = bytes.fromhex(
     "42e500125d5d00010000007b000000001b2e0200a8a1800200000008000007a120000000000916f7200000000000ff80000007a12000000000000007a00001c70000000000000004")
 GOLDEN_COMMAND_ALL = bytes.fromhex(
