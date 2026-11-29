@@ -308,6 +308,9 @@ HDX_LINKER_SYMS = ("__esp_sdr_hdx_start", "__esp_sdr_hdx_end", "__esp_sdr_hdx_gu
 HDX_LIB_FILE = "esp_sdr_diag16.c"
 HDX_LIB_IN_RX = ("desc", "pool")
 HDX_LIB_IN_G0 = ("st", "pool_ready", "ring_sem")
+# the 80 MS/s start-up buffer (CONFIG_ESP_SDR_DIAG16_WIDE4) is where a burst beside a running ring lands: the start
+# of group 1 (esp_sdr_diag16_ring_burst())
+HDX_LIB_AT_START = ("w4_mem_buf",)
 HDX_GLOBAL_IN_G0 = ("esp_sdr_lock",)
 
 
@@ -381,6 +384,11 @@ def check_hdx(secs, syms, lsyms, filesyms, allsyms, in_rx=()):
                     bad.append(f"{HDX_LIB_FILE}: {name} {a:#x} is not in group 0 (the mode switch reads it "
                                "when a transmit run has overwritten groups 1 and 2, or a stop writes it "
                                "from another core while they are not the receive mode's)")
+        for name in HDX_LIB_AT_START:
+            for a, _ in lib.get(name, []):
+                if a != HDX_G1:
+                    bad.append(f"{HDX_LIB_FILE}: {name} {a:#x} is not at the start of group 1 ({HDX_G1:#x}), where "
+                               "the engine's burst beside a running ring lands")
         for name in HDX_GLOBAL_IN_G0:
             if name not in allsyms:
                 bad.append(f"{name} not found")

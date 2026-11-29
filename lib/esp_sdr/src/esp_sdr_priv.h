@@ -277,6 +277,8 @@
 #define DUMP_USAGE_S    24U
 /* The group below, 0x2F040000, the DAC reader's while it plays (esp_sdr_bank_s31.ld). */
 #define DUMP_USAGE_DAC  0x00ff0000U
+/* And the one below that, 0x2F020000 (esp_sdr_txmem_s31.ld: the half duplex layout's receive mode data). */
+#define DUMP_USAGE_G1   0x0000ff00U
 
 /* BBTOP as on the C6: the I/Q low-pass capacitor codes in registers 4 and 5. */
 #define BBTOP_BLOCK    0x67U
@@ -578,6 +580,13 @@ extern uint32_t __esp_sdr_group2_start[];
 #else
 #define ESP_SDR_S31_BURST_BANK __esp_sdr_bank_start
 #endif
+/* Where a burst beside a running diag16 ring lands (esp_sdr_diag16_ring_burst()): group 1 in the half duplex layout. */
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+extern uint32_t __esp_sdr_hdx_start[], __esp_sdr_hdx_end[];
+#define ESP_SDR_S31_BURST_BANK_LIVE __esp_sdr_hdx_start
+#else
+#define ESP_SDR_S31_BURST_BANK_LIVE ESP_SDR_S31_BURST_BANK
+#endif
 
 /* Radio state, guarded by esp_sdr_lock (esp_sdr.c). */
 extern struct k_mutex esp_sdr_lock;
@@ -622,6 +631,23 @@ int esp_sdr_s31_capture(enum esp_sdr_rate rate, size_t count, void (*hook)(void 
 /* The dump engine running for the diagnostic bus (esp_sdr_diag16.c). */
 void esp_sdr_s31_diag_start(void);
 void esp_sdr_s31_diag_stop(void);
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+/*
+ * A burst of count words past DUMP_FIRST_WORD into ESP_SDR_S31_BURST_BANK for diag16's wide4 start
+ * (lock held): in the half duplex layout group 2, which the public capture refuses. The hook runs
+ * with this core's interrupts off and the burst's group taken (the other core stopped where it is
+ * the CPU's), right before the trigger. t_trigger (may be NULL) gets the cycle counter at the trigger.
+ */
+int esp_sdr_s31_diag_burst(size_t count, void (*hook)(void *user), void *user, uint32_t *t_trigger);
+/*
+ * A burst beside a running diag16 ring, in three steps (esp_sdr_s31.c): prep, then burst (IRAM; interrupts
+ * off and, where the group is the CPU's, the other core stopped by the burst itself; t_trigger and t_end are
+ * the cycle counter at the trigger and where the engine's ownership ends), then check. Lock held.
+ */
+int esp_sdr_s31_live_prep(size_t count);
+int esp_sdr_s31_live_burst(size_t count, uint32_t *t_trigger, uint32_t *t_end);
+int esp_sdr_s31_live_check(size_t count);
+#endif
 /* Mean I and Q in 1/256 of an 8-bit step; false if none could be had. */
 typedef bool (*esp_sdr_s31_dc_measure_t)(int32_t mean[2], void *user);
 int esp_sdr_s31_dc_calibrate(esp_sdr_s31_dc_measure_t measure, void *user,

@@ -120,6 +120,23 @@ ESP32-S31-Function-CoreBoard-1
 
 Later updates go over J4 with ``west dfu``, as on the S3 (``west dfu --esptool`` is the S3's).
 
+Under ``west twister`` the build directory is long (the board, the toolchain, the app's path and the scenario's name
+under ``--outdir``; more in a git worktree), and MicroPython's frozen modules do not build in one of more than 255
+bytes for the longest of them: mpy-cross takes the path of its output file for a name, and says "RuntimeError: name too
+long" a few minutes into the build. The configure step now stops at once, naming the path. Give twister
+``--short-build-path``, which builds in a short symbolic link of the directory, or a shorter ``--outdir``:
+
+.. code-block:: console
+
+   west twister -p esp32s31_function_coreboard/esp32s31/hpcore -T esp-sdr-zephyr/apps/multiapp \
+       -s sample.esp_sdr.multiapp --short-build-path --build-only
+
+The S31 multiapp has no 80 MS/s mode (``cfg.wide4``, ``CONFIG_ESP_SDR_DIAG16_WIDE4``): its start-up test takes bursts of the
+dump engine into the capture bank, and in this image the bank is TCM group 2, which is also the diag16 ring and the DAC
+reader's (``ESP_SDR_S31_GROUP2`` without the half duplex layout), so Kconfig keeps the option off (forced on, it warns
+and the image is the same). Its apps that use diag16, ``rfprobe`` and ``osmosdr_hs``, receive 8+8 bit at up to 40 MS/s.
+The 80 MS/s receive is ``apps/vrt_49_2``'s, in the half duplex layout.
+
 The S31 image is signed with the project's own ED25519 key when ``ESDR_SIGNING_KEY`` in the environment names its
 file: a file that does not exist stops the configure step, which says how to make one. Without the variable
 MCUboot is built with its public development key and the configure step warns: anybody can sign an image that

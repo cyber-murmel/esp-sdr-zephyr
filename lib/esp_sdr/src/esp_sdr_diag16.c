@@ -5,6 +5,10 @@
  * upstream's targets/esp32s31/streaming/receiver.c. PARLIO and GDMA are driven through the HAL's
  * low-level layer, as on the C5: Zephyr has no PARLIO driver and its GDMA driver builds only linear
  * chains. Unlike the C5's, the nodes are ring elements with a hole for a header.
+ *
+ * cfg.wide4 (80 MS/s, a byte a sample) is the same ring with the pads routed twice, through the GPIO
+ * synchronisers, and a start-up test of the synchroniser's clock edge in place of the phase search
+ * (the wide4 section below).
  */
 
 #include <errno.h>
@@ -32,6 +36,10 @@
 #include <hal/parlio_ll.h>
 #include <soc/gpio_sig_map.h>
 #include <soc/interrupts.h>
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+#include <esp_private/esp_clk_tree_common.h>
+#include <soc/hp_sys_clkrst_struct.h>
+#endif
 
 #include <esp_sdr/esp_sdr_place.h>
 #include <esp_sdr/esp_sdr.h>
@@ -235,7 +243,7 @@ static bool slab_lead_ok(int64_t first_index)
  * word, live, so a read is as coherent as a register can be; the two older ones (bf0, bf1) are three
  * separate reads and add nothing. Returns the ring node, or -1 for an address outside desc[].
  */
-static int hw_node(void)
+static ALWAYS_INLINE int hw_node(void)
 {
 	uintptr_t x = axi_dma_ll_rx_get_prefetched_desc_addr(AXI_DMA_LL_GET_HW(0), DMA_CH);
 	uintptr_t base = (uintptr_t)&desc[0];
@@ -653,6 +661,172 @@ static unsigned int signal_of(unsigned int k)
 	return LCD_DATA_OUT_PAD_OUT0_IDX + k - 12U;
 }
 
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+/*
+ * 80 MS/s, 4+4 bit (cfg.wide4). A byte is one bus sample, I[lsb+3:lsb] in its high nibble and
+ * Q[lsb+3:lsb] in the low one. The bus is too fast for PARLIO's 16 data lines to take 8 bits a sample
+ * at 80 MHz, and 40 MHz is its limit: each of the 8 bits is on two pads, set A (the first 8 of the
+ * pins) through the GPIO input synchroniser's first stage, set B (the last 8) through its first and
+ * second, on the same IO MUX clock edge, so that B is one bus period older than A. PARLIO takes both
+ * at 40 MHz, B on its data lines 0 to 7 (the first byte of a word in memory), A on 8 to 15: the
+ * stream in time order. The synchroniser's clock is PLL_F80M. After each boot one of its edges is
+ * clean and the other is not (spike/rx80 on the s31-rx80 branch: 17 boots, 944 starts of 944), so a
+ * start looks for it (w4_find()).
+ */
+#define W4_DIV         4U /* 160 MHz over 4: PARLIO's 40 MHz, two bus samples a word */
+#define W4_NODE        4080U
+#define W4_NODES       3U /* the stream of one test: 12240 bytes, 153 us */
+#define W4_REF         2048U
+#define W4_LEAD        768U /* words of the burst before the reference, after the engine's settling */
+#define W4_PROBE       128U
+#define W4_FOUND_PCT   20U
+#define W4_MIN_TOGGLES 64U
+#define W4_WINDOWS     8U /* tests of one edge at the most */
+#define W4_CLEAN       3U /* clean tests that make an edge */
+#define W4_DIRTY       2U /* tests with a wrong sample that make an edge unclean */
+#define W4_SETTLE_US   2000U
+#define W4_LSB_TEST    2U /* the bits all toggle on the ADC's noise alone */
+#define W4_WAIT_US     500U
+#define W4_PRE_US      1000U
+/* The check of the run itself (w4_verify()): samples of the burst, nodes of the stream looked in at most, tries. */
+#define W4_VREF        ESP_SDR_DIAG16_VERIFY_REF
+#define W4_VNODES      ESP_SDR_DIAG16_VERIFY_NODES
+#define W4_VTRIES      ESP_SDR_DIAG16_VERIFY_TRIES
+#define W4_VATTEMPTS   ESP_SDR_DIAG16_VERIFY_ATTEMPTS /* with the ones the timing spoilt */
+#define W4_VSCRATCH    8192U /* bytes into the capture bank, past the burst's words */
+#define W4_DUMMY_AT    (ROUND_UP(W4_NODES * W4_NODE + W4_REF, 64U))
+#define W4_MEM         (W4_DUMMY_AT + 64U)
+
+/*
+ * The test's stream (W4_NODES nodes) and then its reference bytes, and a descriptor's 16 bytes the DMA
+ * parks on afterwards. Half duplex: the burst goes to group 2, the ring's, so the stream cannot; it
+ * goes to this buffer in the receive mode's data. Elsewhere the burst goes to the capture bank and the
+ * stream to the slab in ring position 0, the ring's own memory: idle while the test runs, and never a
+ * slab a consumer holds (those are out of the ring), which a fixed address at the ring's start can be
+ * after esp_sdr_diag16_slab_detach().
+ */
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+/*
+ * Must be the first thing in the receive mode's data (the start of group 1): the engine's burst beside a
+ * running ring lands there (esp_sdr_diag16_ring_burst()), and so does the start-up test's stream. The category
+ * RXMODE_FIRST (esp_sdr_place.h) is its input section's exact name .esp_sdr_hdx_rx, which esp_sdr_txmem_s31.ld takes
+ * before the numbered ones (.esp_sdr_hdx_rx.<n>, the category RXMODE) whatever the link order of the library and an
+ * application's own receive mode data. scripts/tcm_groups.py --hdx checks the result after the link, and the burst
+ * refuses with -EIO if it is not so.
+ */
+static uint8_t w4_mem_buf[W4_MEM] ESP_SDR_DATA_F(RXMODE_FIRST, w4_mem_buf, NOINIT) __aligned(64);
+static inline uint8_t *w4_memory(void)
+{
+	return w4_mem_buf;
+}
+#else
+BUILD_ASSERT(SLAB_BYTES >= W4_MEM,
+	     "the wide4 start-up test's stream must fit a slab (CONFIG_ESP_SDR_DIAG16_SLAB_NODES >= 4)");
+static inline uint8_t *w4_memory(void)
+{
+	/* After ring_init(): a slab swapped out of position 0 is the consumer's, this is its spare. */
+	return esdr_dma_ring_node(&pool, 0);
+}
+#endif
+
+static struct {
+	/* The pads' synchroniser settings before the run, and the IO MUX clock, back at its end. */
+	uint8_t sync[ESP_SDR_DIAG16_PINS][2];
+	uint32_t iomux;
+	bool routed;
+	/* The edge that was clean last, tried first. */
+	uint8_t last_edge;
+	struct esp_sdr_diag16_mode mode;
+} w4;
+
+#if defined(CONFIG_ESP_SDR_DIAG16_RING_BURST)
+/*
+ * esp_sdr_diag16_ring_burst() may come from any thread while a run goes (the run holds the library's lock, so no
+ * other caller of the library is in): rb_busy is the one burst that is inside, rb_closed is set when the run ends, so
+ * that the burst that began is waited for and none begins after (run(): stop_ring).
+ */
+static atomic_t rb_busy, rb_closed;
+#endif
+
+/* The probe's line of the diagnostic bus: Q[n] is line n, I[n] line 10 + n. */
+static unsigned int w4_line_signal(unsigned int line)
+{
+	if (line < 8U) {
+		return HP_PROBE_TOP_OUT0_IDX + line;
+	}
+	if (line < 16U) {
+		return HP_PROBE_TOP_OUT8_IDX + line - 8U;
+	}
+	return LCD_DATA_OUT_PAD_OUT0_IDX + line - 16U;
+}
+
+/* Bit j of a 4+4 byte: Q[lsb + j] for j < 4, then I[lsb + j - 4]. */
+static unsigned int w4_bit_signal(unsigned int j, unsigned int lsb)
+{
+	return w4_line_signal(j < 4U ? lsb + j : 10U + lsb + j - 4U);
+}
+
+/*
+ * The pads, their synchronisers and the IO MUX clock as a window or the run needs them. Routed already (the
+ * last window of the edge the start took, which left them as they were: the run is that, not another go at
+ * enabling the clock and the stages), what the pads had before it is kept, and the clock and the
+ * synchronisers are left running; only the lines the pads carry (the window) are connected again.
+ */
+static void w4_pads_route(const int8_t *pins, unsigned int lsb, unsigned int edge)
+{
+	const bool fresh = !w4.routed;
+
+	if (fresh) {
+		/* What every pad had, before any is written: a pad that is on the list twice would save its own writes. */
+		for (unsigned int k = 0; k < ESP_SDR_DIAG16_PINS; k++) {
+			w4.sync[k][0] = (uint8_t)GPIO.pin[pins[k]].sync1_bypass;
+			w4.sync[k][1] = (uint8_t)GPIO.pin[pins[k]].sync2_bypass;
+		}
+		w4.iomux = HP_SYS_CLKRST.iomux_ctrl0.val;
+		(void)esp_clk_tree_enable_src(SOC_MOD_CLK_PLL_F80M, true);
+		PERIPH_RCC_ATOMIC() {
+			gpio_ll_iomux_set_clk_src(SOC_MOD_CLK_PLL_F80M);
+			HP_SYS_CLKRST.iomux_ctrl0.reg_iomux_clk_div_num = 0;
+			HP_SYS_CLKRST.iomux_ctrl0.reg_iomux_clk_en = 1;
+		}
+	}
+	for (unsigned int k = 0; k < ESP_SDR_DIAG16_PINS; k++) {
+		uint32_t p = (uint32_t)pins[k];
+		unsigned int set = k / 8U, j = k % 8U;
+
+		gpio_ll_func_sel(&GPIO, p, PIN_FUNC_GPIO);
+		gpio_ll_pullup_dis(&GPIO, p);
+		gpio_ll_pulldown_dis(&GPIO, p);
+		gpio_ll_set_drive_capability(&GPIO, p, GPIO_DRIVE_CAP_0);
+		gpio_ll_input_enable(&GPIO, p);
+		/* The connect call also enables the pad's output. */
+		esp_rom_gpio_connect_out_signal(p, w4_bit_signal(j, lsb), false, false);
+		GPIO.pin[p].sync1_bypass = edge;
+		GPIO.pin[p].sync2_bypass = set == 1U ? edge : 0U;
+		esp_rom_gpio_connect_in_signal(p, PARLIO_RX_DATA0_PAD_IN_IDX + (set == 0U ? 8U : 0U) + j,
+					       false);
+	}
+	w4.routed = true;
+}
+
+/* The synchronisers and the IO MUX clock as the run found them. */
+static void w4_restore(const int8_t *pins)
+{
+	if (!w4.routed) {
+		return;
+	}
+	for (unsigned int k = 0; k < ESP_SDR_DIAG16_PINS; k++) {
+		GPIO.pin[pins[k]].sync1_bypass = w4.sync[k][0];
+		GPIO.pin[pins[k]].sync2_bypass = w4.sync[k][1];
+	}
+	PERIPH_RCC_ATOMIC() {
+		HP_SYS_CLKRST.iomux_ctrl0.val = w4.iomux;
+	}
+	(void)esp_clk_tree_enable_src(SOC_MOD_CLK_PLL_F80M, false);
+	w4.routed = false;
+}
+#endif /* CONFIG_ESP_SDR_DIAG16_WIDE4 */
+
 static void pads_route(const int8_t *pins)
 {
 	for (unsigned int k = 0; k < ESP_SDR_DIAG16_PINS; k++) {
@@ -683,6 +857,25 @@ static void pads_release(const int8_t *pins)
 		esp_rom_gpio_connect_out_signal(p, SIG_GPIO_OUT_IDX, false, false);
 		gpio_ll_output_disable(&GPIO, p);
 	}
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	w4_restore(pins);
+#endif
+}
+
+/*
+ * A restart takes the ring's slabs as they are: the ones a consumer still holds are out of the ring,
+ * never in it, so nothing here can reach memory USB is reading.
+ */
+static void desc_build(void)
+{
+	for (unsigned int i = 0; i < NODES; i++) {
+		memset(&desc[i], 0, sizeof(desc[i]));
+		desc[i].buffer = esdr_dma_ring_node(&pool, i) + ESP_SDR_DIAG16_HOLE;
+		desc[i].dw0.size = ESP_SDR_DIAG16_PAYLOAD;
+		desc[i].dw0.length = 0;
+		desc[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
+		desc[i].next = &desc[(i + 1U) % NODES];
+	}
 }
 
 static int ring_init(void)
@@ -698,18 +891,7 @@ static int ring_init(void)
 		}
 		pool_ready = true;
 	}
-	/*
-	 * A restart takes the ring's slabs as they are: the ones a consumer still holds are out of
-	 * the ring, never in it, so nothing here can reach memory USB is reading.
-	 */
-	for (unsigned int i = 0; i < NODES; i++) {
-		memset(&desc[i], 0, sizeof(desc[i]));
-		desc[i].buffer = esdr_dma_ring_node(&pool, i) + ESP_SDR_DIAG16_HOLE;
-		desc[i].dw0.size = ESP_SDR_DIAG16_PAYLOAD;
-		desc[i].dw0.length = 0;
-		desc[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-		desc[i].next = &desc[(i + 1U) % NODES];
-	}
+	desc_build();
 	return 0;
 }
 
@@ -742,7 +924,8 @@ static void parlio_start(unsigned int div, bool falling)
 	parlio_ll_rx_update_config(dev);
 }
 
-static void dma_start(void)
+/* irq: the ring's interrupt on a finished node; off for the wide4 test's chain, which nobody serves. */
+static void dma_start(bool irq)
 {
 	axi_dma_dev_t *dma = AXI_DMA_LL_GET_HW(0);
 
@@ -764,7 +947,7 @@ static void dma_start(void)
 	axi_dma_ll_rx_disconnect_all(dma, DMA_CH);
 	axi_dma_ll_rx_connect_to_periph(dma, DMA_CH, SOC_GDMA_TRIG_PERIPH_PARLIO0);
 	axi_dma_ll_rx_clear_interrupt_status(dma, DMA_CH, AXI_DMA_LL_RX_EVENT_MASK);
-	axi_dma_ll_rx_enable_interrupt(dma, DMA_CH, GDMA_LL_EVENT_RX_DONE, true);
+	axi_dma_ll_rx_enable_interrupt(dma, DMA_CH, GDMA_LL_EVENT_RX_DONE, irq);
 	axi_dma_ll_rx_set_desc_addr(dma, DMA_CH, (uint32_t)&desc[0]);
 	axi_dma_ll_rx_start(dma, DMA_CH);
 }
@@ -778,6 +961,515 @@ static void dma_stop(void)
 	axi_dma_ll_rx_disconnect_all(dma, DMA_CH);
 }
 
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+/*
+ * The start-up test of the synchroniser's clock edge. A window: the pads as the run will have them
+ * (the window at W4_LSB_TEST, where all 8 bits toggle on the ADC's noise), PARLIO and the DMA into a
+ * chain of W4_NODES nodes that ends on a 16 byte descriptor of its own (so nothing already written is
+ * overwritten), and a burst of the dump engine, the other path from the same modem word with no pads
+ * and no PARLIO. The burst starts the stream (w4_go()) right before its trigger, with interrupts off
+ * and the engine's group taken, so that nothing comes between them: the reference, which begins
+ * DUMP_FIRST_WORD + W4_LEAD words (12.8 us) after the trigger, is in the stream; where, the search
+ * finds. Every byte of the reference must be there, bit for bit.
+ */
+struct w4_win {
+	/* The reference was found in the stream, and every bit of the 8 changed often enough to tell. */
+	bool located, power;
+	/* Reference samples that differ from the stream in any bit. */
+	uint32_t bad;
+	/* Where the reference begins in the stream, in bytes (the stream's first byte is 0). */
+	uint32_t at;
+	/* PARLIO's start after the burst's trigger, in 0.1 us (negative: the stream was there first). */
+	int32_t start_x10us;
+};
+
+/* The cycle counter when PARLIO was started (w4_go()). */
+static uint32_t w4_started;
+
+/* From the burst, with interrupts off and the engine's group taken: in IRAM, one register write. */
+ESP_SDR_CODE(NOCACHE, w4_go)
+static void w4_go(void *user)
+{
+	unsigned int key = irq_lock();
+
+	ARG_UNUSED(user);
+	parlio_ll_rx_start_soft_recv(&PARL_IO, true);
+	w4_started = (uint32_t)esp_cpu_get_cycle_count();
+	irq_unlock(key);
+}
+
+static inline uint32_t w4_load32(const uint8_t *p)
+{
+	uint32_t v;
+
+	memcpy(&v, p, sizeof(v));
+	return v;
+}
+
+/* Wrong bits between two runs of bytes, giving up above limit. */
+static uint32_t w4_diff_bits(const uint8_t *a, const uint8_t *b, size_t len, uint32_t limit)
+{
+	uint32_t e = 0U;
+
+	for (size_t k = 0; k + 4U <= len; k += 4U) {
+		e += (uint32_t)__builtin_popcount(w4_load32(a + k) ^ w4_load32(b + k));
+		if (e > limit) {
+			break;
+		}
+	}
+	return e;
+}
+
+/* Samples of ref[0..n) that differ from win[0..n) in any bit, giving up at limit. */
+static uint32_t w4_bad(const uint8_t *win, const uint8_t *ref, size_t n, uint32_t limit)
+{
+	uint32_t bad = 0U;
+
+	for (size_t k = 0; k < n && bad < limit; k++) {
+		bad += win[k] != ref[k];
+	}
+	return bad;
+}
+
+/*
+ * Finds ref[0..n) in win[0..win_len). Every offset whose first W4_PROBE bytes have at most
+ * W4_FOUND_PCT percent wrong bits is a candidate (noise that is nearly periodic has several), and the
+ * window's wrong samples are those of the best candidate: all of ref, bit for bit, where it is there.
+ */
+static void w4_compare(const uint8_t *win, size_t win_len, const uint8_t *ref, size_t n,
+		       struct w4_win *w)
+{
+	const uint32_t probe_max = W4_PROBE * 8U * W4_FOUND_PCT / 100U;
+	uint32_t toggles[8] = {0};
+
+	w->bad = UINT32_MAX;
+	for (size_t o = 0; o + n <= win_len && w->bad != 0U; o++) {
+		uint32_t e = w4_diff_bits(win + o, ref, W4_PROBE, probe_max);
+
+		if (e <= probe_max) {
+			uint32_t bad = w4_bad(win + o, ref, n, w->bad);
+
+			w->located = true;
+			if (bad < w->bad) {
+				w->bad = bad;
+				w->at = (uint32_t)o;
+			}
+		}
+	}
+	for (size_t k = 1U; k < n; k++) {
+		uint8_t t = ref[k] ^ ref[k - 1U];
+
+		for (unsigned int b = 0; b < 8U; b++) {
+			toggles[b] += (t >> b) & 1U;
+		}
+	}
+	if (!w->located) {
+		w->bad = 0U;
+		w->at = 0U;
+	}
+	w->power = true;
+	for (unsigned int b = 0; b < 8U; b++) {
+		w->power = w->power && toggles[b] >= W4_MIN_TOGGLES;
+	}
+}
+
+/*
+ * One test of an edge. 0, or a burst's error (the window says nothing then). It leaves the pads, the
+ * synchronisers and the clocks routed (w4_find() releases them, unless it keeps them for the run).
+ */
+static int w4_window(const int8_t *pins, unsigned int edge, bool falling, struct w4_win *w)
+{
+	uint8_t *mem = w4_memory();
+	uint8_t *ref = mem + W4_NODES * W4_NODE;
+	uint8_t *dummy = mem + W4_DUMMY_AT;
+	const uint32_t *words = ESP_SDR_S31_BURST_BANK + DUMP_FIRST_WORD + W4_LEAD;
+	uint32_t t_trigger = 0U;
+	int ret;
+
+	*w = (struct w4_win){0};
+	for (unsigned int i = 0; i < W4_NODES + 1U; i++) {
+		memset(&desc[i], 0, sizeof(desc[i]));
+		desc[i].buffer = i < W4_NODES ? mem + i * W4_NODE : dummy;
+		desc[i].dw0.size = i < W4_NODES ? W4_NODE : DMA_BURST;
+		desc[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
+		desc[i].next = &desc[i < W4_NODES ? i + 1U : i];
+	}
+	barrier_dmem_fence_full();
+	esp_sdr_s31_diag_start();
+	w4_pads_route(pins, W4_LSB_TEST, edge);
+	parlio_start(W4_DIV, falling);
+	dma_start(false);
+	parlio_ll_rx_start(&PARL_IO, true);
+	PERIPH_RCC_ATOMIC() {
+		parlio_ll_rx_enable_clock(&PARL_IO, true);
+	}
+	/* The pads and the synchronisers have been running a while when the stream starts. */
+	k_busy_wait(W4_PRE_US);
+	w4_started = 0U;
+	ret = esp_sdr_s31_diag_burst(W4_LEAD + W4_REF, w4_go, NULL, &t_trigger);
+	if (ret == 0) {
+		w->start_x10us = (int32_t)((int64_t)(int32_t)(w4_started - t_trigger) * 10 * USEC_PER_SEC /
+					   (int64_t)esp_clk_cpu_freq());
+		/* The last node of the stream done: the DMA writes the descriptor's length back. */
+		volatile dma_descriptor_align8_t *last = &desc[W4_NODES - 1U];
+
+		for (uint32_t us = 0; us < W4_WAIT_US && last->dw0.length == 0U; us++) {
+			k_busy_wait(1);
+		}
+		if (last->dw0.length == 0U) {
+			ret = -ETIMEDOUT;
+		}
+	}
+	parlio_ll_rx_start_soft_recv(&PARL_IO, false);
+	parlio_ll_rx_start(&PARL_IO, false);
+	PERIPH_RCC_ATOMIC() {
+		parlio_ll_rx_enable_clock(&PARL_IO, false);
+	}
+	dma_stop();
+	esp_sdr_s31_diag_stop();
+	if (ret != 0) {
+		return ret;
+	}
+	for (size_t k = 0; k < W4_REF; k++) {
+		uint32_t word = words[k];
+
+		ref[k] = (uint8_t)(((((word >> (10U + W4_LSB_TEST)) & 15U) << 4) |
+				    ((word >> W4_LSB_TEST) & 15U)));
+	}
+	w4_compare(mem, W4_NODES * W4_NODE, ref, W4_REF, w);
+	return 0;
+}
+
+/*
+ * The window of 4 bits that holds 99.9 % of the magnitudes of a burst at the gain of the run (as
+ * esp_sdr_diag_level()), the lowest one: a burst of the engine alone, no pads.
+ */
+static int w4_level(unsigned int *lsb)
+{
+	const uint32_t *words = ESP_SDR_S31_BURST_BANK + DUMP_FIRST_WORD;
+	uint32_t over[4] = {0};
+	int ret = esp_sdr_s31_diag_burst(W4_REF, NULL, NULL, NULL);
+	unsigned int l = ESP_SDR_DIAG16_LSB_MIN;
+
+	if (ret != 0) {
+		return ret;
+	}
+	for (size_t k = 0; k < W4_REF; k++) {
+		int32_t i = esp_sdr_rx_i(words[k]), q = esp_sdr_rx_q(words[k]);
+
+		for (unsigned int j = 0; j < ARRAY_SIZE(over); j++) {
+			over[j] += (uint32_t)abs(i) >= (32U << j);
+			over[j] += (uint32_t)abs(q) >= (32U << j);
+		}
+	}
+	/* A window at l holds the magnitudes below 8 << l. */
+	while (l < ESP_SDR_DIAG16_LSB_MAX && over[l - 2U] * 1000U > 2U * W4_REF) {
+		l++;
+	}
+	*lsb = l;
+	return 0;
+}
+
+/* The ADC's noise alone at this gain toggles all 8 bits of a window at W4_LSB_TEST. */
+static const uint8_t w4_gains[] = {71U, 54U, 36U};
+
+/*
+ * The clean edge, the one tried last first: windows (at most W4_WINDOWS) until W4_CLEAN of them have
+ * the reference found with every bit right and every bit toggling, or W4_DIRTY of them a wrong sample
+ * (that edge is not it). A window that found nothing or that a burst failed in says nothing; a gain
+ * without toggling bits gives way to a lower one. No edge that way fails the start with -EIO, whatever
+ * the windows' bursts said (the first burst error is in m->burst_err; m->edge_* and the windows' totals
+ * tell what each edge showed). The edge the next start tries first is remembered by the start (run()), once
+ * the level and the check of the run went through.
+ *
+ * Each window releases the pads, the synchronisers and the clocks as its test is over, but the one that
+ * makes the edge: the run is that window's configuration, not another go at enabling the clock and
+ * the stages (w4_pads_route() finds them routed). The edge is a property of that setting.
+ *
+ * margin (cfg.lsb_margin): windows above the one the level chose, with lsb auto, up to ESP_SDR_DIAG16_LSB_MAX.
+ *
+ * force (cfg.force_edge, a test hook): no windows, that edge, and the pads not routed. What the start does with the
+ * edge it is given is the caller's (run(): the check of the run, and the edge the next start tries first).
+ */
+static int w4_find(const int8_t *pins, bool falling, int lsb, unsigned int margin, struct esp_sdr_diag16_mode *m,
+		   unsigned int force)
+{
+	unsigned int order[2];
+	int saved = esp_sdr_s31_gain_get();
+	unsigned int g = 0U;
+	unsigned int l;
+	int ret;
+
+	order[0] = w4.last_edge == ESP_SDR_DIAG16_SYNC_POS ? ESP_SDR_DIAG16_SYNC_POS
+							   : ESP_SDR_DIAG16_SYNC_NEG;
+	order[1] = order[0] == ESP_SDR_DIAG16_SYNC_POS ? ESP_SDR_DIAG16_SYNC_NEG
+						       : ESP_SDR_DIAG16_SYNC_POS;
+	*m = (struct esp_sdr_diag16_mode){0};
+	if (force != 0U) {
+		m->sync_edge = (uint8_t)force;
+	} else {
+		esp_sdr_s31_gain(w4_gains[g]);
+		k_busy_wait(W4_SETTLE_US);
+	}
+	for (unsigned int e = 0; e < 2U && m->sync_edge == 0U; e++) {
+		unsigned int ok = 0U, dirty = 0U, lost = 0U;
+		uint32_t bad = 0U, at_min = UINT32_MAX, at_max = 0U;
+		int32_t start = INT32_MIN;
+
+		for (unsigned int t = 0; t < W4_WINDOWS && ok < W4_CLEAN && dirty < W4_DIRTY; t++) {
+			struct w4_win w;
+			int wret = w4_window(pins, order[e], falling, &w);
+
+			m->windows = (uint8_t)MIN(m->windows + 1U, UINT8_MAX);
+			if (wret != 0) {
+				m->burst_err = m->burst_err != 0 ? m->burst_err : (int16_t)wret;
+				lost++;
+				pads_release(pins);
+				continue;
+			}
+			start = MAX(start, w.start_x10us);
+			if (w.located) {
+				at_min = MIN(at_min, w.at);
+				at_max = MAX(at_max, w.at);
+			} else {
+				lost++;
+			}
+			if (w.located && w.power) {
+				if (w.bad == 0U) {
+					ok++;
+				} else {
+					dirty++;
+					bad += w.bad;
+				}
+			}
+			if (ok != W4_CLEAN || dirty >= W4_DIRTY) {
+				pads_release(pins);
+			}
+			if (w.located && !w.power && g + 1U < ARRAY_SIZE(w4_gains)) {
+				esp_sdr_s31_gain(w4_gains[++g]);
+				k_busy_wait(W4_SETTLE_US);
+			}
+		}
+		m->edge_bad[order[e] - 1U] = bad;
+		m->edge_dirty[order[e] - 1U] = (uint8_t)MIN(dirty, UINT8_MAX);
+		m->edge_lost[order[e] - 1U] = (uint8_t)MIN(lost, UINT8_MAX);
+		if (ok == W4_CLEAN && dirty < W4_DIRTY) {
+			m->sync_edge = (uint8_t)order[e];
+			m->windows_ok = (uint8_t)ok;
+			m->windows_dirty = (uint8_t)dirty;
+			m->windows_lost = (uint8_t)MIN(lost, UINT8_MAX);
+			m->ref_at_min = (uint16_t)MIN(at_min, UINT16_MAX);
+			m->ref_at_max = (uint16_t)MIN(at_max, UINT16_MAX);
+			m->start_x10us_max = (int16_t)CLAMP(start, INT16_MIN, INT16_MAX);
+		} else {
+			LOG_DBG("diag16: sync edge %u: %u clean, %u unclean, %u wrong samples", order[e],
+				ok, dirty, bad);
+			m->other_bad = bad;
+		}
+	}
+	/* The level is the run's gain's. */
+	if (force == 0U) {
+		esp_sdr_s31_gain(saved);
+		k_busy_wait(W4_SETTLE_US);
+	}
+	if (m->sync_edge == 0U) {
+		m->windows_dirty = (uint8_t)MIN(m->edge_dirty[0] + m->edge_dirty[1], UINT8_MAX);
+		m->windows_lost = (uint8_t)MIN(m->edge_lost[0] + m->edge_lost[1], UINT8_MAX);
+		return -EIO;
+	}
+	l = (unsigned int)MAX(lsb, 0);
+	m->lsb_auto = lsb == ESP_SDR_DIAG16_LSB_AUTO;
+	ret = m->lsb_auto ? w4_level(&l) : 0;
+	if (m->lsb_auto && ret == 0) {
+		/* margin: windows above the level's choice, where the signal is bursty and the burst a moment's */
+		l = MIN(l + margin, (unsigned int)ESP_SDR_DIAG16_LSB_MAX);
+	}
+	m->lsb = (uint8_t)l;
+	if (ret != 0) {
+		m->burst_err = m->burst_err != 0 ? m->burst_err : (int16_t)ret;
+		m->sync_edge = 0U;
+		pads_release(pins);
+		return ret;
+	}
+	return 0;
+}
+
+/*
+ * The run itself against a burst of the engine, once, before the consumer sees a byte: a start that took an
+ * edge by its windows (at the test's window and gain, in a setting of its own) is not by that a run whose
+ * bytes are the engine's (a boot had 402 of 768 samples wrong after 3 clean windows). The ring runs; a burst
+ * is taken, the stream around it copied from the ring's nodes into a window beyond the burst's words (the ring is
+ * idle for the consumer, the window is nobody's), and the burst searched for in it, bit for bit, as a window does. Not
+ * found, or not all right, in W4_VTRIES goes: -EIO, which a caller tries again. A try that the timing spoilt (the other
+ * core's pause let the burst slip over more nodes than the window holds, or the DMA lapped the copy, or the
+ * source skipped it) is not one of the W4_VTRIES, and counts in m->verify_skipped; W4_VATTEMPTS of them in all.
+ * A reference that is one byte throughout (no bit of the window changes: the level is under the window) shows
+ * nothing: the start goes through, not verified.
+ *
+ * Two sources of the burst: the capture bank layouts take it in the bank as the start goes (w4_verify(), here the
+ * burst is the start's own); the half duplex layout has no bank, its engine has no group that the ring's DMA does not
+ * use, so the start does not check, and esp_sdr_diag16_ring_verify() does it afterwards, from the application's
+ * own thread, with esp_sdr_diag16_ring_burst() as the source.
+ */
+#if !defined(CONFIG_ESP_SDR_S31_HDX) || defined(CONFIG_ESP_SDR_DIAG16_RING_BURST)
+struct w4_vsrc {
+	/* One burst: its words (valid until the next call), or a negative errno. */
+	int (*burst)(const struct w4_vsrc *src, const uint32_t **words);
+	/*
+	 * Before a try's reading of the ring's position, and after its burst: 0 or, on, a reason to skip this try. May be
+	 * NULL.
+	 */
+	int (*hold)(const struct w4_vsrc *src, bool on);
+	/* A burst's -EAGAIN (no descriptor change of the DMA in time) is a try the timing spoilt, not an error. */
+	bool again_skips;
+	void *arg;
+};
+
+/* The run has ended, or is ending (the ring torn down: what is read from its nodes now is no stream): nothing to compare. */
+static inline bool w4_run_over(void)
+{
+#if defined(CONFIG_ESP_SDR_DIAG16_RING_BURST)
+	if (atomic_get(&rb_closed) != 0) {
+		return true;
+	}
+#endif
+	return !st.running;
+}
+
+static int w4_verify_core(struct esp_sdr_diag16_mode *m, uint8_t *win, uint8_t *ref, const struct w4_vsrc *src)
+{
+	uint32_t best = UINT32_MAX;
+	unsigned int tried = 0U;
+
+	m->verified = false;
+	for (unsigned int attempt = 0; attempt < W4_VATTEMPTS && tried < W4_VTRIES; attempt++) {
+		const uint32_t *words;
+		uint64_t p0, n0, n1;
+		uint8_t changes = 0U;
+		struct w4_win w;
+		int ret;
+
+		if (src->hold != NULL && src->hold(src, true) != 0) {
+			m->verify_skipped = (uint8_t)MIN(m->verify_skipped + 1U, UINT8_MAX);
+			continue;
+		}
+		p0 = prod_get();
+		n0 = p0 / ESP_SDR_DIAG16_PAYLOAD;
+		ret = src->burst(src, &words);
+		if (src->hold != NULL) {
+			(void)src->hold(src, false);
+		}
+		if (ret == -EAGAIN && src->again_skips) {
+			m->verify_skipped = (uint8_t)MIN(m->verify_skipped + 1U, UINT8_MAX);
+			continue;
+		}
+		if (ret != 0) {
+			if (w4_run_over()) {
+				/* the run ended under the check: no error of the burst's */
+				return -EINVAL;
+			}
+			m->burst_err = m->burst_err != 0 ? m->burst_err : (int16_t)ret;
+			LOG_ERR("diag16: the burst of the check of the run failed (%d)", ret);
+			return ret;
+		}
+		for (size_t k = 0; k < W4_VREF; k++) {
+			ref[k] = (uint8_t)(((((words[k] >> 10U) >> m->lsb) & 15U) << 4) |
+					   ((words[k] >> m->lsb) & 15U));
+			changes |= ref[k] ^ ref[0];
+		}
+		if (changes == 0U) {
+			LOG_WRN("diag16: the burst of the check is one byte throughout (level %u): not verified",
+				m->lsb);
+			return 0;
+		}
+		/*
+		 * The burst began after the count read before it and ended before the one after: the interrupt's
+		 * count lags the DMA by a node or two and a node is under way, so up to 4 nodes past the second.
+		 */
+		n1 = prod_get() / ESP_SDR_DIAG16_PAYLOAD + 4U;
+		if (n1 - n0 > W4_VNODES || !wait_produced(n1 * ESP_SDR_DIAG16_PAYLOAD)) {
+			m->verify_skipped = (uint8_t)MIN(m->verify_skipped + 1U, UINT8_MAX);
+			continue;
+		}
+		if (w4_run_over()) {
+			return -EINVAL;
+		}
+		for (uint64_t n = n0; n < n1; n++) {
+			memcpy(win + (n - n0) * ESP_SDR_DIAG16_PAYLOAD,
+			       node_at(n * ESP_SDR_DIAG16_PAYLOAD) + ESP_SDR_DIAG16_HOLE,
+			       ESP_SDR_DIAG16_PAYLOAD);
+		}
+		if (w4_run_over()) {
+			/* torn down while it was copied: the nodes are not a stream any more */
+			return -EINVAL;
+		}
+		if (prod_get() - n0 * ESP_SDR_DIAG16_PAYLOAD >= (NODES - 1U) * ESP_SDR_DIAG16_PAYLOAD) {
+			/* The DMA came round to the oldest of them meanwhile. */
+			m->verify_skipped = (uint8_t)MIN(m->verify_skipped + 1U, UINT8_MAX);
+			continue;
+		}
+		tried++;
+		m->verify_tried = (uint8_t)tried;
+		w = (struct w4_win){0};
+		w4_compare(win, (n1 - n0) * ESP_SDR_DIAG16_PAYLOAD, ref, W4_VREF, &w);
+		if (w.located && w.bad == 0U) {
+			m->verified = true;
+			return 0;
+		}
+		best = MIN(best, w.located ? w.bad : UINT32_MAX);
+	}
+	if (tried == 0U) {
+		/*
+		 * Nothing could be compared, whatever the timing did: no verdict either way. The start goes through
+		 * unverified (a refusal under such a load would be worse).
+		 */
+		LOG_WRN("diag16: all %u tries of the check of the run were spoilt by the timing: the run is not verified",
+			m->verify_skipped);
+		return 0;
+	}
+	/* a burst found in no try is all wrong: a refused check always has verify_bad above 0 */
+	m->verify_bad = best == UINT32_MAX ? W4_VREF : best;
+	LOG_ERR("diag16: the run does not match the engine (%u of %u samples differ in the best match, %u tries "
+		"compared, %u skipped)", m->verify_bad, W4_VREF, tried, m->verify_skipped);
+	return -EIO;
+}
+#endif /* the layouts with a capture bank, and esp_sdr_diag16_ring_verify() */
+
+#if !defined(CONFIG_ESP_SDR_S31_HDX)
+/* The burst of the start's check: into the capture bank (the layouts that have one), the other core parked by it. */
+static int w4_bank_burst(const struct w4_vsrc *src, const uint32_t **words)
+{
+	uint32_t t_trigger, t_end;
+	int ret = esp_sdr_s31_live_prep(W4_VREF);
+
+	ARG_UNUSED(src);
+	if (ret == 0) {
+		ret = esp_sdr_s31_live_burst(W4_VREF, &t_trigger, &t_end);
+	}
+	if (ret == 0) {
+		ret = esp_sdr_s31_live_check(W4_VREF);
+	}
+	*words = ESP_SDR_S31_BURST_BANK_LIVE + DUMP_FIRST_WORD;
+	return ret;
+}
+#endif
+
+static int w4_verify(struct esp_sdr_diag16_mode *m)
+{
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	/* no bank: esp_sdr_diag16_ring_verify(), from the application's own thread */
+	m->verified = false;
+	return 0;
+#else
+	uint8_t *win = (uint8_t *)ESP_SDR_S31_BURST_BANK_LIVE + W4_VSCRATCH;
+	uint8_t *ref = win + W4_VNODES * ESP_SDR_DIAG16_PAYLOAD;
+	const struct w4_vsrc src = {.burst = w4_bank_burst};
+
+	return w4_verify_core(m, win, ref, &src);
+#endif
+}
+#endif /* CONFIG_ESP_SDR_DIAG16_WIDE4 */
+
 int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag16_stats *stats)
 {
 	struct esp_sdr_diag16_stats s = {0};
@@ -788,11 +1480,30 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 	unsigned int div;
 	int ret = 0;
 
-	if (cfg == NULL || cfg->sink == NULL || cfg->rate_hz == 0U || cfg->rate_hz > MAX_RATE_HZ ||
-	    PLL_HZ % cfg->rate_hz != 0U || cfg->wake_nodes > NODES / 2U) {
+	if (cfg == NULL || cfg->sink == NULL || cfg->rate_hz == 0U || cfg->wake_nodes > NODES / 2U) {
 		return -EINVAL;
 	}
-	div = PLL_HZ / cfg->rate_hz;
+	if (cfg->wide4) {
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+		/* 80 MS/s only; the DC servo reads 8+8 bytes, and the phase search is the edge test. */
+		if (cfg->rate_hz != ESP_SDR_DIAG16_WIDE4_RATE_HZ || cfg->dc_correct ||
+		    cfg->force_edge > ESP_SDR_DIAG16_SYNC_POS ||
+		    (cfg->lsb != ESP_SDR_DIAG16_LSB_AUTO &&
+		     (cfg->lsb < ESP_SDR_DIAG16_LSB_MIN || cfg->lsb > ESP_SDR_DIAG16_LSB_MAX)) ||
+		    (cfg->lsb_margin != 0U && cfg->lsb != ESP_SDR_DIAG16_LSB_AUTO)) {
+			return -EINVAL;
+		}
+		div = W4_DIV;
+#else
+		return -ENOTSUP;
+#endif
+	} else {
+		if (cfg->rate_hz > MAX_RATE_HZ || PLL_HZ % cfg->rate_hz != 0U || cfg->force_edge != 0U ||
+		    cfg->lsb_margin != 0U) {
+			return -EINVAL;
+		}
+		div = PLL_HZ / cfg->rate_hz;
+	}
 	/*
 	 * An odd divider puts every second sample on the bus's edge, which no slip mends. A slip takes
 	 * one more than the divider, which must fit too.
@@ -804,6 +1515,12 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 	for (unsigned int k = 0; k < ESP_SDR_DIAG16_PINS; k++) {
 		if (pins[k] < 0 || !GPIO_IS_VALID_OUTPUT_GPIO(pins[k])) {
 			return -EINVAL;
+		}
+		/* A pad twice carries two lines, and a start would save, and so restore, what it had written itself. */
+		for (unsigned int j = 0; j < k; j++) {
+			if (pins[j] == pins[k]) {
+				return -EINVAL;
+			}
 		}
 	}
 	if (!esp_sdr_ready) {
@@ -820,6 +1537,10 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 		return -EBUSY;
 	}
 	st.running = true;
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	/* Nothing of an earlier run is reported for this one, whatever becomes of its start. */
+	w4.mode = (struct esp_sdr_diag16_mode){0};
+#endif
 	prod_set(0U);
 	st.head = 0;
 	st.tick_first = st.tick_last = 0;
@@ -827,11 +1548,14 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 	st.isrs = 0;
 	st.slab_swaps = st.slab_nospare = st.slab_close = st.slab_stale = 0U;
 	st.overrun = false;
+#if defined(CONFIG_ESP_SDR_DIAG16_RING_BURST)
+	atomic_clear(&rb_closed);
+#endif
 	st.wake_bytes = MAX(cfg->wake_nodes, 1U) * ESP_SDR_DIAG16_PAYLOAD;
 	st.first = 0U;
 	k_sem_reset(&ring_sem);
 	atomic_set(&st.stop, 0);
-	s.byte_rate = cfg->rate_hz * 2U;
+	s.byte_rate = cfg->wide4 ? cfg->rate_hz : cfg->rate_hz * 2U;
 	ret = ring_init();
 	if (ret != 0) {
 		st.running = false;
@@ -840,15 +1564,36 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 	}
 
 	esp_sdr_s31_rx_on();
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	if (cfg->wide4) {
+		/* Which edge: tests of their own, before the ring's start, which they leave as they found it. */
+		ret = w4_find(pins, cfg->falling_edge, cfg->lsb, cfg->lsb_margin, &s.mode, cfg->force_edge);
+		if (ret != 0) {
+			LOG_ERR("diag16: no clean synchroniser edge (%d)", ret);
+			goto stop_dump;
+		}
+		LOG_INF("diag16: 80 MS/s, sync edge %u%s, lsb %u", s.mode.sync_edge,
+			cfg->force_edge != 0U ? " (forced)" : "", s.mode.lsb);
+		desc_build();
+	}
+#endif
 	esp_sdr_s31_diag_start();
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	if (cfg->wide4) {
+		w4_pads_route(pins, s.mode.lsb, s.mode.sync_edge);
+	} else {
+		pads_route(pins);
+	}
+#else
 	pads_route(pins);
+#endif
 	ret = esp_intr_alloc(ETS_AXI_PDMA_IN_CH0_INTR_SOURCE + DMA_CH, ESP_PRIO_TO_FLAGS(1), ring_isr,
 			     NULL, &ih);
 	if (ret != 0) {
 		goto stop_dump;
 	}
 	parlio_start(div, cfg->falling_edge);
-	dma_start();
+	dma_start(true);
 	/* Order as IDF's PARLIO RX: DMA armed, then the unit and its clock, then the soft delimiter. */
 	parlio_ll_rx_start(&PARL_IO, true);
 	PERIPH_RCC_ATOMIC() {
@@ -857,7 +1602,32 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 	parlio_ll_rx_start_soft_recv(&PARL_IO, true);
 
 	t_start = k_uptime_get();
-	ret = phase_lock(div, &s.phase_bad);
+	/* wide4 has no phase to find: its edge test came before the start; the run is checked against a burst. */
+	if (cfg->wide4) {
+		if (!wait_produced(2U * ESP_SDR_DIAG16_PAYLOAD)) {
+			ret = -ETIMEDOUT;
+			/* A start that failed has no edge in its stats, as no mode is reported (w4.mode is not set). */
+			s.mode.sync_edge = 0U;
+		} else {
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+			ret = w4_verify(&s.mode);
+			if (ret == 0) {
+				/* The run reports its mode, and the next start tries this edge first, from here on. */
+				w4.mode = s.mode;
+				if (cfg->force_edge == 0U) {
+					w4.last_edge = s.mode.sync_edge;
+				}
+			} else {
+				/* A refused start has no edge, whatever its windows found. */
+				s.mode.sync_edge = 0U;
+				goto stop_ring;
+			}
+#endif
+			ret = s.mode.windows;
+		}
+	} else {
+		ret = phase_lock(div, &s.phase_bad);
+	}
 	if (ret < 0) {
 		LOG_ERR("diag16: the ring got no data");
 		goto stop_ring;
@@ -871,7 +1641,7 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 			goto stop_ring;
 		}
 	}
-	if (cfg->dc_correct && esp_sdr_s31_gain_get() >= 0) {
+	if (cfg->dc_correct && !cfg->wide4 && esp_sdr_s31_gain_get() >= 0) {
 		struct esp_sdr_rx_dc dc;
 
 		s.dc_ret = (int16_t)esp_sdr_s31_dc_calibrate(ring_dc_measure, NULL, &dc);
@@ -945,6 +1715,20 @@ int esp_sdr_diag16_run(const struct esp_sdr_diag16_cfg *cfg, struct esp_sdr_diag
 	}
 
 stop_ring:
+#if defined(CONFIG_ESP_SDR_DIAG16_RING_BURST)
+	/* A burst of another thread that began has its time (some 150 us at the most), and no other begins. */
+	atomic_set(&rb_closed, 1);
+	while (atomic_get(&rb_busy) != 0) {
+		k_msleep(1);
+	}
+#endif
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	if (cfg->wide4) {
+		s.mode.bursts = w4.mode.bursts;
+		s.mode.bursts_late = w4.mode.bursts_late;
+		s.mode.burst_own_us_max = w4.mode.burst_own_us_max;
+	}
+#endif
 	s.isrs = st.isrs;
 	s.slab_swaps = st.slab_swaps;
 	s.slab_nospare = st.slab_nospare;
@@ -994,6 +1778,250 @@ void esp_sdr_diag16_stop(void)
 {
 	atomic_set(&st.stop, 1);
 	k_sem_give(&ring_sem);
+}
+
+bool esp_sdr_diag16_mode_get(struct esp_sdr_diag16_mode *mode)
+{
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	if (mode != NULL) {
+		*mode = w4.mode;
+	}
+	return w4.mode.sync_edge != 0U;
+#else
+	if (mode != NULL) {
+		*mode = (struct esp_sdr_diag16_mode){0};
+	}
+	return false;
+#endif
+}
+
+#if defined(CONFIG_ESP_SDR_DIAG16_RING_BURST)
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+/*
+ * Half duplex: the burst of a running ring goes to group 1, the receive mode's data, at its start, which is
+ * w4_mem_buf's (idle while a ring runs). The ring's descriptors are in that group too: while the engine owns
+ * it (the burst) a load or a store of the CPU fails, and so do the descriptor accesses of the ring's DMA: a
+ * write-back lost is a node the interrupt never counts, and the ring stops. So nothing else runs on either
+ * core (as for the capture bank elsewhere), and the burst keeps clear of those accesses by their timing:
+ * measured on the CoreBoard at 80 MS/s (a node is 51 us), the descriptor register of the DMA changes to the
+ * next descriptor at a time c, and the ring dies when the ownership covers c + 32 us or so (in 3 of 3 tries
+ * each at 28 and 32 us after c with a burst of 5 us, at 16 us and later with one of 18 us), and not when it
+ * ends before. The burst starts RB_LAG_US after c; it takes (256 settling words and count) 12.5 ns each, so it
+ * ends 15 us after c for 768 samples and 19 us for ESP_SDR_DIAG16_BURST_MAX, 13 us before the first of the DMA's
+ * accesses. The burst measures its own ownership (the cycle counter at c and where the engine lets go): one that
+ * ran past RB_OWN_MAX_US is -ETIME and counted (w4.mode.bursts_late), the ring may be dead.
+ */
+#define RB_WAIT_US    120U
+#define RB_LAG_US     2U
+#define RB_OWN_MAX_US 24U
+BUILD_ASSERT((DUMP_FIRST_WORD + ESP_SDR_DIAG16_BURST_MAX + 64U) * 4U <= W4_MEM,
+	     "a burst fits the buffer at the start of the receive mode's data");
+
+/*
+ * From the DMA's descriptor change to the trigger: IRAM, and nothing in between but the wait of RB_LAG_US
+ * (no flash code, no call into the kernel or the PHY: what is between the change and the trigger is what
+ * the ring's DMA can run into). c gets the cycle counter at the change.
+ */
+ESP_SDR_CODE(NOCACHE, w4_live_poll)
+static __noinline int w4_live_poll(size_t count, uint32_t wait_cycles, uint32_t lag_cycles, uint32_t *c,
+			uint32_t *t_trigger, uint32_t *t_end)
+{
+	const int k0 = hw_node();
+	const uint32_t t0 = (uint32_t)esp_cpu_get_cycle_count();
+
+	if (k0 < 0) {
+		return -EAGAIN;
+	}
+	while (hw_node() == k0) {
+		if ((uint32_t)esp_cpu_get_cycle_count() - t0 > wait_cycles) {
+			return -EAGAIN;
+		}
+	}
+	*c = (uint32_t)esp_cpu_get_cycle_count();
+	while ((uint32_t)esp_cpu_get_cycle_count() - *c < lag_cycles) {
+	}
+	return esp_sdr_s31_live_burst(count, t_trigger, t_end);
+}
+#endif
+
+int esp_sdr_diag16_ring_burst(uint32_t *dst, size_t count)
+{
+	const uint32_t *words = ESP_SDR_S31_BURST_BANK_LIVE + DUMP_FIRST_WORD;
+	int ret;
+
+	if (dst == NULL || count == 0U || count > ESP_SDR_DIAG16_BURST_MAX) {
+		return -EINVAL;
+	}
+	if (!st.running || w4.mode.sync_edge == 0U) {
+		return -EINVAL;
+	}
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	{
+		/* A caller whose stack is in the receive mode's data would lose it with the group. */
+		const uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+
+		if (sp >= (uintptr_t)__esp_sdr_hdx_start && sp < (uintptr_t)__esp_sdr_hdx_end) {
+			return -EINVAL;
+		}
+	}
+#endif
+	/* One burst at a time, from any thread; the run's end waits for it (stop_ring), and none begins once it has. */
+	if (!atomic_cas(&rb_busy, 0, 1)) {
+		return -EBUSY;
+	}
+	if (atomic_get(&rb_closed) != 0 || !st.running) {
+		atomic_clear(&rb_busy);
+		return -EINVAL;
+	}
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	if ((uintptr_t)w4_mem_buf != (uintptr_t)__esp_sdr_hdx_start) {
+		/* The burst would land on something else of the receive mode's data. */
+		ret = -EIO;
+	} else {
+		const uint32_t mhz = (uint32_t)esp_clk_cpu_freq() / USEC_PER_SEC;
+		uint32_t c = 0U, t_trigger = 0U, t_end = 0U;
+		bool began = false;
+
+		ret = esp_sdr_s31_live_prep(count);
+		if (ret == 0) {
+			unsigned int key = esp_sdr_s31_group_take();
+
+			ret = w4_live_poll(count, RB_WAIT_US * mhz, RB_LAG_US * mhz, &c, &t_trigger, &t_end);
+			esp_sdr_s31_group_give(key);
+			/* Not -EAGAIN: the engine ran. live_prep()'s -EBUSY and -EAGAIN (no poll) ran no burst. */
+			began = ret != -EAGAIN;
+		}
+		if (began) {
+			/*
+			 * The burst began, and its end is known whether it came (the engine that timed out held the
+			 * group for milliseconds: the ring is dead, and the call says what the engine said).
+			 */
+			const uint32_t own_us = (t_end - c) / mhz;
+
+			w4.mode.bursts++;
+			w4.mode.burst_own_us_max = (uint8_t)MAX(w4.mode.burst_own_us_max, MIN(own_us, UINT8_MAX));
+			if (own_us > RB_OWN_MAX_US) {
+				w4.mode.bursts_late++;
+				if (ret == 0) {
+					ret = -ETIME;
+				}
+			}
+		}
+		if (ret == 0) {
+			ret = esp_sdr_s31_live_check(count);
+		}
+		if (ret == 0) {
+			memcpy(dst, words, count * sizeof(*dst));
+		}
+	}
+#else
+	{
+		const uint32_t mhz = (uint32_t)esp_clk_cpu_freq() / USEC_PER_SEC;
+		uint32_t t_trigger, t_end;
+
+		/* The capture bank is the other group, the burst parks the other core itself. */
+		ret = esp_sdr_s31_live_prep(count);
+		if (ret == 0) {
+			ret = esp_sdr_s31_live_burst(count, &t_trigger, &t_end);
+			/*
+			 * Counted and timed whether the engine finished or timed out, as in the half duplex layout: live_prep()
+			 * having run, the burst began, and its end is known (t_end is the trigger and the engine's cycles
+			 * either way). What the time is here is the burst's own length: the ring's DMA is not in its group.
+			 */
+			w4.mode.bursts++;
+			w4.mode.burst_own_us_max = (uint8_t)MAX(w4.mode.burst_own_us_max,
+								MIN((t_end - t_trigger) / mhz, UINT8_MAX));
+		}
+		if (ret == 0) {
+			ret = esp_sdr_s31_live_check(count);
+		}
+		if (ret == 0) {
+			memcpy(dst, words, count * sizeof(*dst));
+		}
+	}
+#endif
+	atomic_clear(&rb_busy);
+	return ret;
+}
+
+/* The burst of esp_sdr_diag16_ring_verify(): esp_sdr_diag16_ring_burst() into the caller's scratch. */
+struct rv_ctx {
+	uint32_t *words;
+	int (*hold)(bool on, void *user);
+	void *user;
+};
+
+static int rv_burst(const struct w4_vsrc *src, const uint32_t **words)
+{
+	const struct rv_ctx *c = src->arg;
+	int ret = esp_sdr_diag16_ring_burst(c->words, W4_VREF);
+
+	*words = c->words;
+	return ret;
+}
+
+static int rv_hold(const struct w4_vsrc *src, bool on)
+{
+	const struct rv_ctx *c = src->arg;
+
+	return c->hold != NULL ? c->hold(on, c->user) : 0;
+}
+
+int esp_sdr_diag16_ring_verify(void *scratch, size_t size, int (*hold)(bool on, void *user), void *user,
+			       struct esp_sdr_diag16_verify *result)
+{
+	struct esp_sdr_diag16_mode m = {0};
+	struct rv_ctx c = {.words = scratch, .hold = hold, .user = user};
+	struct w4_vsrc src = {.burst = rv_burst, .hold = rv_hold, .again_skips = true, .arg = &c};
+	uint8_t *ref;
+	int ret;
+
+	if (scratch == NULL || result == NULL || size < ESP_SDR_DIAG16_VERIFY_SCRATCH || ((uintptr_t)scratch & 3U) != 0U) {
+		return -EINVAL;
+	}
+	*result = (struct esp_sdr_diag16_verify){0};
+	if (!st.running || w4.mode.sync_edge == 0U) {
+		return -EINVAL;
+	}
+	m.lsb = w4.mode.lsb;
+	ref = (uint8_t *)scratch + W4_VREF * sizeof(uint32_t);
+	ret = w4_verify_core(&m, ref + W4_VREF, ref, &src);
+	result->verified = m.verified;
+	result->bad = m.verify_bad;
+	result->tried = m.verify_tried;
+	result->skipped = m.verify_skipped;
+	result->burst_err = m.burst_err;
+	return ret;
+}
+#else
+int esp_sdr_diag16_ring_burst(uint32_t *dst, size_t count)
+{
+	ARG_UNUSED(dst);
+	ARG_UNUSED(count);
+	return -ENOTSUP;
+}
+
+int esp_sdr_diag16_ring_verify(void *scratch, size_t size, int (*hold)(bool on, void *user), void *user,
+			       struct esp_sdr_diag16_verify *result)
+{
+	ARG_UNUSED(scratch);
+	ARG_UNUSED(size);
+	ARG_UNUSED(hold);
+	ARG_UNUSED(user);
+	ARG_UNUSED(result);
+	return -ENOTSUP;
+}
+#endif
+
+void esp_sdr_diag16_edge_first(unsigned int edge)
+{
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	if (edge == ESP_SDR_DIAG16_SYNC_NEG || edge == ESP_SDR_DIAG16_SYNC_POS) {
+		w4.last_edge = (uint8_t)edge;
+	}
+#else
+	ARG_UNUSED(edge);
+#endif
 }
 
 bool esp_sdr_diag16_active(void)

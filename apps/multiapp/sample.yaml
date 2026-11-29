@@ -10,6 +10,7 @@ common:
   # Each scenario names its integration board: twister would add a list here to every scenario's,
   # and the S31 one cannot have the XIAO.
 tests:
+  # The build directory twister makes is long: add --short-build-path or a short --outdir (README, "ESP32-S31-Function-CoreBoard-1").
   # The console is on USB CDC-ACM; "multiapp run <name>" there (see README).
   sample.esp_sdr.multiapp:
     platform_allow:

@@ -70,6 +70,19 @@ else()
   set(CONFIG_APP_EGGS datalink)
   set(MICROPY_FROZEN_MANIFEST ${mp_app}/manifest_headless.py)
 endif()
+# mpy-cross takes the path of its output file for a name, and a name has 255 bytes at most: a build
+# directory that puts that of a frozen module past it ends the build with "RuntimeError: name too long" after
+# some minutes. The longest module is eggs/datalink/datalink_epy_block_0. West twister's paths reach it (the
+# board, the toolchain, the app's path and a scenario of several names under --outdir; more in a worktree):
+# its --short-build-path, or a shorter --outdir.
+set(mp_frozen_longest "${CMAKE_BINARY_DIR}/frozen_mpy/eggs/datalink/datalink_epy_block_0.mpy")
+string(LENGTH "${mp_frozen_longest}" mp_frozen_len)
+if(mp_frozen_len GREATER 255)
+  message(FATAL_ERROR "the build directory is too long for MicroPython's frozen modules: mpy-cross would write\n"
+                      "  ${mp_frozen_longest}\n"
+                      "(${mp_frozen_len} bytes, 255 at most). Build in a shorter directory (west build -d), or with "
+                      "west twister --short-build-path.")
+endif()
 include(${MICROPY_PORT_DIR}/sources.cmake)
 set(MICROPY_MANIFEST_EGGS_INDEX_DIR ${CMAKE_BINARY_DIR}/eggs_index)
 set(EGGS_INDEX ${MICROPY_MANIFEST_EGGS_INDEX_DIR}/eggs/__init__.py)

@@ -26,49 +26,52 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Apps, integration and regression images: build only.
+          # Apps, integration and regression images: build only. --short-build-path: twister's build
+          # directories are long (board, toolchain, path of the app, scenario), and the frozen modules of
+          # apps/multiapp do not build in one over 255 bytes for their longest path (apps/multiapp/README.rst).
+          # Nothing is read from the build directories but the reports in twister-out/.
           - name: Build xiao_esp32s3
             platforms: -p xiao_esp32s3/esp32s3/procpu
             toolchains: xtensa-espressif_esp32s3_zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           - name: Build communicator_badge
             platforms: -p communicator_badge/esp32s3/procpu
             toolchains: xtensa-espressif_esp32s3_zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           - name: Build xiao_esp32c6
             platforms: -p xiao_esp32c6/esp32c6/hpcore
             toolchains: riscv64-zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           - name: Build why2025_badge
             platforms: -p why2025_badge/esp32c6/hpcore -p why2025_badge/esp32p4/hpcore
             toolchains: riscv64-zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           - name: Build esp32p4_function_ev_board
             platforms: -p esp32p4_function_ev_board/esp32c6/hpcore -p esp32p4_function_ev_board/esp32p4/hpcore
             toolchains: riscv64-zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           - name: Build waveshare_esp32c5_zero
             platforms: -p waveshare_esp32c5_zero/esp32c5/hpcore
             toolchains: riscv64-zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           - name: Build esp32s31_function_coreboard
             platforms: -p esp32s31_function_coreboard/esp32s31/hpcore
             toolchains: riscv64-zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
             esp-as: true
           - name: Build ues31s043h800v480c_u
             platforms: -p ues31s043h800v480c_u/esp32s31/hpcore
             toolchains: riscv64-zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
             esp-as: true
           - name: Build mch2022
             platforms: -p mch2022/esp32/procpu
             toolchains: xtensa-espressif_esp32_zephyr-elf
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           - name: Build mch2022_rp2040
             platforms: -p mch2022_rp2040/rp2040
             toolchains: arm-zephyr-eabi
-            twister-args: --build-only
+            twister-args: --build-only --short-build-path
           # Unit tests: built and run on the host. The SDK installs no
           # cross toolchain for them, only its host tools. gcovr (Zephyr's
           # requirements) reads the host gcc's coverage data; paths in the

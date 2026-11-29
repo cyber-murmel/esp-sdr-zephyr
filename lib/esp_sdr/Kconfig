@@ -384,6 +384,34 @@ config ESP_SDR_DIAG16
 	  the capture bank. Not with the LCD-CAM panel driver in the image: every
 	  run resets the whole AXI GDMA group.
 
+config ESP_SDR_DIAG16_WIDE4
+	bool "80 MS/s 4+4 bit mode of the gapless receive"
+	depends on ESP_SDR_DIAG16 && SOC_SERIES_ESP32S31 && (ESP_SDR_S31_HDX || !ESP_SDR_S31_GROUP2)
+	help
+	  esp_sdr_diag16_cfg.wide4: the bus at 80 MS/s as one byte per sample, I[lsb+3:lsb] in the
+	  high nibble and Q[lsb+3:lsb] in the low one, 80 MB/s, with no gap. Two of the 16 pads carry
+	  each bit, through the GPIO input synchronisers, into PARLIO at 40 MHz. Of the synchroniser's
+	  two clock edges one is clean after each boot: a start looks for it with dump engine bursts
+	  (esp_sdr_s31_diag_burst()), which in the half duplex layout land in group 2 while the test's
+	  stream goes to a buffer of 14 KiB in the receive mode's data (group 1). Elsewhere the burst
+	  goes to the capture bank and the stream to the ring's slab in position 0, which must hold
+	  14 KiB (ESP_SDR_DIAG16_SLAB_NODES at least 4). Every start tests the edge again, also after
+	  a transmit run, and where there is a capture bank checks the run itself once against a
+	  burst (stats.mode.verified; -EIO if it differs). Not with the DAC reader's group 2 shared
+	  with the ring (ESP_SDR_S31_GROUP2 without the half duplex layout: the multiapp host).
+
+config ESP_SDR_DIAG16_RING_BURST
+	bool "esp_sdr_diag16_ring_burst(): a burst of the engine beside a running 80 MS/s ring"
+	depends on ESP_SDR_DIAG16_WIDE4
+	help
+	  A check of a run's bytes, for tests and bring-up, and, as esp_sdr_diag16_ring_verify(), for the layouts
+	  whose start cannot make it (the half duplex one). There the burst takes TCM group 1 from everything
+	  else for some 16 us, with interrupts off and the other core stopped, at a moment chosen from the
+	  ring's DMA descriptor timing as measured at 80 MS/s: a receive mode that keeps live data in group 1
+	  (stacks, buffers a MAC's DMA reads) must keep them still for it (the verify's hold hook), and the call
+	  refuses a thread whose stack is in the group. Off by default; the start's own check of the run
+	  (stats.mode.verified) does not need it where there is a capture bank.
+
 config ESP_SDR_DIAG16_RING_KB
 	int "Ring size in KiB"
 	default 128

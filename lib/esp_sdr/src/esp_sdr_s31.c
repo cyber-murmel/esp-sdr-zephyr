@@ -489,6 +489,8 @@ static __noinline void dump_setup(void)
 #define DIAG_PROBE_REG     0x20107c04U
 #define DIAG_PROBE_CLEAR   (0xffU | BIT(30))
 #define DIAG_LATCH_SPINS   64U
+/* The control word diag_start() leaves the engine with, for a burst beside the ring to give back (dump_run()). */
+static uint32_t diag_ctrl;
 
 #if defined(CONFIG_ESP_SDR_S31_HDX)
 /*
@@ -526,6 +528,7 @@ ESP_SDR_CODE(NOCACHE, esp_sdr_s31_diag_start) void esp_sdr_s31_diag_start(void)
 	__asm__ volatile("fence" ::: "memory");
 	dump_regs();
 	ctrl = dump_reset_ctrl | DIAG_RING_WORDS | DUMP_CTRL_CIRCULAR;
+	diag_ctrl = ctrl | DUMP_CTRL_RUN;
 	REG_WRITE(DUMP_CTRL_REG, ctrl | DUMP_CTRL_DONE);
 	REG_WRITE(DUMP_CTRL_REG, ctrl);
 	REG_SET_BIT(HP_SYSTEM_CLK_EN_REG, HP_SYSTEM_REG_CLK_EN);
@@ -624,6 +627,12 @@ BUILD_ASSERT((BURST_CAPACITY + DUMP_GUARD_WORDS) * 4U <= 0x20000U, "aperture pas
 #define BURST_CAPACITY DUMP_CAPACITY
 #endif
 BUILD_ASSERT(BURST_CAPACITY <= DUMP_CTRL_COUNT, "aperture past the count field");
+/* A burst beside the diag16 ring: where the ring runs (group 2 in the half duplex layout) it cannot go. */
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+#define BURST_USAGE_LIVE DUMP_USAGE_G1
+#else
+#define BURST_USAGE_LIVE BURST_USAGE
+#endif
 
 /*
  * In group 2 the capture hook runs while the engine writes, interrupts on, and the burst is
@@ -632,10 +641,19 @@ BUILD_ASSERT(BURST_CAPACITY <= DUMP_CTRL_COUNT, "aperture past the count field")
  */
 #define HOOK_WORDS_MAX (BURST_CAPACITY - 64U)
 
+/*
+ * hook_first: the hook is one register write that must start something the burst is to be found in
+ * (diag16's PARLIO). It runs here with this core's interrupts off, with the group the engine owns taken,
+ * right before the trigger, so that nothing (an interrupt, the other core's pause) can come between it
+ * and the burst, and the stream it starts is there when the burst's words come. Without it the hook
+ * runs after the trigger with interrupts on, where the group is the CPU's (esp_sdr_s31_capture()), or
+ * before the group is taken, where it is the engine's. t_trigger: the cycle counter at the trigger.
+ */
 ESP_SDR_CODE(PACED_EVENT, dump_run)
 static __noinline int dump_run(size_t words, unsigned int rate_field,
 					 uint32_t cycles_per_word, void (*hook)(void *user),
-					 void *user, uint32_t *cycles, uint32_t *end)
+					 void *user, uint32_t usage, bool hook_first, bool restore_diag,
+					 uint32_t *cycles, uint32_t *end, uint32_t *t_trigger)
 {
 	uint32_t ctrl = dump_reset_ctrl | BURST_CAPACITY | DUMP_CTRL_CIRCULAR;
 	uint32_t at = 0U;
@@ -643,18 +661,31 @@ static __noinline int dump_run(size_t words, unsigned int rate_field,
 	uint32_t start;
 	int ret = 0;
 
-	REG_WRITE(DUMP_USAGE_REG, BURST_USAGE);
+	/*
+	 * The engine may be running already: diag_start() leaves it circular over DIAG_RING_WORDS with no group (so its words
+	 * fall nowhere), and a burst after it gives it a group below. It would write words at its index, wherever that is, in the
+	 * group for as long as the three register writes after the usage take (some 15 words): in the half duplex layout that is
+	 * group 1, the receive mode's data, and the words land on whatever is there (the sentinel of a thread's stack, a
+	 * descriptor of the ring). Stopped first, it writes nothing until the trigger.
+	 */
+	REG_CLR_BIT(DUMP_CTRL_REG, DUMP_CTRL_RUN);
+	__asm__ volatile("fence" ::: "memory");
+	REG_WRITE(DUMP_USAGE_REG, usage);
 	__asm__ volatile("fence" ::: "memory");
 	REG_WRITE(DUMP_MODE_REG, (REG_READ(DUMP_MODE_REG) & ~(DUMP_MODE_SOURCE | DUMP_MODE_RATE)) |
 					 FIELD_PREP(DUMP_MODE_RATE, rate_field) |
 					 FIELD_PREP(DUMP_MODE_SOURCE, DUMP_SOURCE_IQ));
 	REG_WRITE(DUMP_CTRL_REG, ctrl | DUMP_CTRL_DONE);
 	REG_WRITE(DUMP_CTRL_REG, ctrl);
+	if (hook_first && hook != NULL) {
+		hook(user);
+	}
 	start = (uint32_t)esp_cpu_get_cycle_count();
 	REG_SET_BIT(DUMP_CTRL_REG, DUMP_CTRL_RUN);
 	REG_SET_BIT(DUMP_CTRL_REG, DUMP_CTRL_TRIGGER);
 	REG_CLR_BIT(DUMP_CTRL_REG, DUMP_CTRL_TRIGGER);
-	if (!BURST_PARK && hook != NULL) {
+	*t_trigger = start;
+	if (!BURST_PARK && !hook_first && hook != NULL) {
 		irq_unlock(key);
 		hook(user);
 		key = irq_lock();
@@ -671,6 +702,16 @@ static __noinline int dump_run(size_t words, unsigned int rate_field,
 	*end = at;
 	REG_CLR_BIT(DUMP_CTRL_REG, DUMP_CTRL_RUN);
 	REG_WRITE(DUMP_USAGE_REG, 0U);
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+	if (restore_diag) {
+		/* The ring's engine setting as diag_start() left it, before anything else runs: a burst changes the count. */
+		REG_WRITE(DUMP_CTRL_REG, (diag_ctrl & ~DUMP_CTRL_RUN) | DUMP_CTRL_DONE);
+		REG_WRITE(DUMP_CTRL_REG, diag_ctrl & ~DUMP_CTRL_RUN);
+		REG_WRITE(DUMP_CTRL_REG, diag_ctrl);
+	}
+#else
+	ARG_UNUSED(restore_diag);
+#endif
 	__asm__ volatile("fence" ::: "memory");
 	if (BURST_PARK) {
 		group_give(key);
@@ -683,8 +724,12 @@ static __noinline int dump_run(size_t words, unsigned int rate_field,
 	return ret;
 }
 
-int esp_sdr_s31_capture(enum esp_sdr_rate rate, size_t count, void (*hook)(void *user),
-			void *user, uint32_t *elapsed_us, uint32_t *past)
+/*
+ * The burst itself, for esp_sdr_s31_capture() and esp_sdr_s31_diag_burst(); the caller has checked the
+ * layout.
+ */
+static __maybe_unused int capture_run(enum esp_sdr_rate rate, size_t count, void (*hook)(void *user), void *user,
+		       bool hook_first, uint32_t *elapsed_us, uint32_t *past, uint32_t *t_trigger)
 {
 	if (esp_sdr_bank2_reserved) {
 		return -EBUSY;
@@ -699,10 +744,6 @@ int esp_sdr_s31_capture(enum esp_sdr_rate rate, size_t count, void (*hook)(void 
 	if ((unsigned int)rate >= ARRAY_SIZE(rate_field)) {
 		return -EINVAL;
 	}
-#if defined(CONFIG_ESP_SDR_S31_TXMEM)
-	/* A burst would land in group 2, the DAC bank. */
-	return -ENOTSUP;
-#endif
 	if (dac_on || ring_on) {
 		return -EBUSY;
 	}
@@ -717,12 +758,12 @@ int esp_sdr_s31_capture(enum esp_sdr_rate rate, size_t count, void (*hook)(void 
 	}
 	esp_sdr_s31_rx_on();
 	/* In the ROM data's group nothing runs during the burst: the hook comes first. */
-	if (BURST_PARK && hook != NULL) {
+	if (BURST_PARK && !hook_first && hook != NULL) {
 		hook(user);
 	}
 	ret = dump_run(DUMP_FIRST_WORD + count, rate_field[rate],
-		       (uint32_t)esp_clk_cpu_freq() / esp_sdr_rx_rate_hz(rate), hook, user, &cycles,
-		       &end);
+		       (uint32_t)esp_clk_cpu_freq() / esp_sdr_rx_rate_hz(rate), hook, user, BURST_USAGE,
+		       hook_first, false, &cycles, &end, t_trigger);
 	if (ret != 0) {
 		return ret;
 	}
@@ -738,6 +779,87 @@ int esp_sdr_s31_capture(enum esp_sdr_rate rate, size_t count, void (*hook)(void 
 	*past = end - (DUMP_FIRST_WORD + (uint32_t)count);
 	return 0;
 }
+
+int esp_sdr_s31_capture(enum esp_sdr_rate rate, size_t count, void (*hook)(void *user),
+			void *user, uint32_t *elapsed_us, uint32_t *past)
+{
+#if defined(CONFIG_ESP_SDR_S31_TXMEM)
+	/* A burst would land in group 2, the DAC bank. */
+	ARG_UNUSED(rate);
+	ARG_UNUSED(count);
+	ARG_UNUSED(hook);
+	ARG_UNUSED(user);
+	ARG_UNUSED(elapsed_us);
+	ARG_UNUSED(past);
+	return -ENOTSUP;
+#else
+	uint32_t t_trigger;
+
+	return capture_run(rate, count, hook, user, false, elapsed_us, past, &t_trigger);
+#endif
+}
+
+#if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
+/*
+ * diag16's start-up bursts (esp_sdr_diag16.c): into ESP_SDR_S31_BURST_BANK, which in the half duplex
+ * layout is group 2, the ring's. Not the public capture, which stays refused there. The start-up test's
+ * hook starts PARLIO with interrupts off, right before the trigger (esp_sdr_priv.h).
+ */
+int esp_sdr_s31_diag_burst(size_t count, void (*hook)(void *user), void *user, uint32_t *t_trigger)
+{
+	uint32_t us, past, t;
+
+	return capture_run(ESP_SDR_RATE_80MSPS, count, hook, user, true, &us, &past,
+			   t_trigger != NULL ? t_trigger : &t);
+}
+
+/*
+ * A burst beside the running ring (esp_sdr_diag16_ring_burst() and the start's check of the run), in three
+ * steps so that what is between the caller's wait for the DMA and the trigger is IRAM code and nothing
+ * else: live_prep() (the sentinels, flash code), live_burst() (the engine's burst, IRAM, no calls but the
+ * other core's pause where the group is the CPU's) and live_check(). The receiver is on already: no
+ * esp_sdr_s31_rx_on(), whose PHY calls would put a gain transient into the ring, and no guard words past the
+ * aperture (the last 32 bytes of group 2, where a ring runs there, are its data). The burst lands in
+ * ESP_SDR_S31_BURST_BANK_LIVE (group 1 in the half duplex layout: the caller has made sure that the first
+ * words of it are free and that nothing reads or writes the group meanwhile: the CPU's loads and stores
+ * of an owned group fail, and so would a descriptor access of the ring's DMA), and the engine goes back to
+ * the setting diag_start() left it in.
+ */
+int esp_sdr_s31_live_prep(size_t count)
+{
+	volatile uint32_t *bank = ESP_SDR_S31_BURST_BANK_LIVE;
+
+	if (esp_sdr_bank2_reserved || dac_on || ring_on) {
+		return -EBUSY;
+	}
+	if (!dump_ready) {
+		return -EAGAIN;
+	}
+	bank[DUMP_FIRST_WORD] = SENTINEL;
+	bank[DUMP_FIRST_WORD + count - 1U] = SENTINEL;
+	return 0;
+}
+
+ESP_SDR_CODE(NOCACHE, esp_sdr_s31_live_burst)
+int esp_sdr_s31_live_burst(size_t count, uint32_t *t_trigger, uint32_t *t_end)
+{
+	uint32_t cycles, end;
+	int ret = dump_run(DUMP_FIRST_WORD + count, 0U, 1U, NULL, NULL, BURST_USAGE_LIVE, true, true, &cycles,
+			   &end, t_trigger);
+
+	/* Ownership ends in dump_run's last words, a few cycles after this count (also when it timed out). */
+	*t_end = *t_trigger + cycles;
+	return ret;
+}
+
+int esp_sdr_s31_live_check(size_t count)
+{
+	volatile uint32_t *bank = ESP_SDR_S31_BURST_BANK_LIVE;
+
+	return bank[DUMP_FIRST_WORD] == SENTINEL || bank[DUMP_FIRST_WORD + count - 1U] == SENTINEL ? -ETIMEDOUT
+												     : 0;
+}
+#endif
 
 /*
  * The DAC reader plays group 2 while the CPU runs on: the image ends below it
@@ -772,6 +894,12 @@ int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *t0)
 		return -EBUSY;
 	}
 	key = irq_lock();
+	/*
+	 * The dump engine may be running (diag_start() leaves it circular with no group): stopped before the grant, so that it
+	 * writes nothing into the group it is about to be given (see dump_run()).
+	 */
+	REG_CLR_BIT(DUMP_CTRL_REG, DUMP_CTRL_RUN);
+	__asm__ volatile("fence" ::: "memory");
 	REG_WRITE(DUMP_MODE_REG, (REG_READ(DUMP_MODE_REG) & ~DUMP_MODE_RATE) |
 					 FIELD_PREP(DUMP_MODE_RATE, rate_code));
 	REG_WRITE(DUMP_USAGE_REG, DUMP_USAGE_DAC);
@@ -835,7 +963,9 @@ void esp_sdr_s31_ring_stop(void)
 	__asm__ volatile("fence" ::: "memory");
 	ring_on = false;
 }
+#endif /* CONFIG_ESP_SDR_DUMPRING */
 
+#if defined(CONFIG_ESP_SDR_DUMPRING) || defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
 ESP_SDR_CODE(NOCACHE, esp_sdr_s31_group_take) unsigned int esp_sdr_s31_group_take(void)
 {
 	return group_take();
@@ -845,7 +975,7 @@ ESP_SDR_CODE(NOCACHE, esp_sdr_s31_group_give) void esp_sdr_s31_group_give(unsign
 {
 	group_give(key);
 }
-#endif /* CONFIG_ESP_SDR_DUMPRING */
+#endif
 
 void esp_sdr_s31_dac_stop(void)
 {
