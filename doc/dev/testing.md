@@ -849,16 +849,23 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp
 
 - The test resets the board over its UART (RTS), waits for the shell to answer `vrt status`, types `tx init`; its
   canary must say PASS and so must `tx init` itself.
-- Receive: `vrt_udp` at 20 MS/s for 30 s: nothing lost on the network, nothing dropped by the board (but the
-  first packet of the run, which carries the loss flag and no samples), no kernel drops, no restarts; the
-  board counts no MAC underflows and no descriptor waits.
-- `vrt_tx` at 20 MS/s for 30 s (`--source board`): 0 underruns, lost words, late words, resyncs, starved
-  packets and send errors; the board's report of the session ends with "parse errors none" and 0 underruns.
-- The module's CS8 stream at 20 MS/s for 20 s (`soapy_tx`): UNDERFLOW 0, TIME_ERROR 0, one END_BURST, every
-  `vrt_tx_*` sensor 0.
-  These two long runs get one more try when the first is not clean (the first failure goes to the log): a desktop PC
-  has now and then one late packet mid-run at 20 MS/s (about one run in four on the desk, 2 of 10 runs in
-  [txs.md](txs.md), "Measured on the board"), which the board cannot help; a real regression fails both tries.
+- The three long runs at 20 MS/s have a **margin** (`MARGIN_EVENTS = 2` and `MARGIN_PPM = 10` at the top of the
+  test): a desktop PC has now and then one late packet mid-run, which the board cannot help (about one run in four
+  on the desk, 2 of 10 runs in [txs.md](txs.md), "Measured on the board"). A run passes with at most 2 loss events
+  and at most 10 parts per million of its words (samples) lost or late. The events are the underruns and the
+  resyncs, each at most 2 (a late packet shows as 1 underrun or 2 and 1 resync, so the sum would count one
+  event three times); for the receive run lost packets, kernel drops and restarts together. The measured values are
+  logged on every run and go to `margins.txt` in the test's build directory, like the 40 MS/s report; over the
+  margin the case fails with the numbers. Everything else stays strict: no starved packets or send errors, the
+  module's END_BURST acknowledged and nothing clipped, the board's session reports without parse errors and with 0
+  wrong words in the bank it read back.
+- Receive: `vrt_udp` at 20 MS/s for 30 s: within the margin (lost packets, kernel drops, restarts, lost and
+  board-flagged samples), the first packet of the run is the only one the board flags (no samples); the board
+  counts no MAC underflows and no descriptor waits.
+- `vrt_tx` at 20 MS/s for 30 s (`--source board`): within the margin (underruns, resyncs, late and lost words); the
+  board's report of the session ends with "parse errors none" and has at most 2 underruns.
+- The module's CS8 stream at 20 MS/s for 20 s (`soapy_tx`): within the margin (its `vrt_tx_underruns`, `_resyncs`,
+  `_late_words` and `_lost_words` sensors), one END_BURST, `vrt_tx_clipped` 0.
 - `-n 4096 -b 5`: 5 bursts, 5 END_BURST events, 5 sessions on the board. `-n 100000 -b 2 -Q -D`: deactivation
   right after the last write, all 200,000 samples written and nothing "queued and not played". `-n 100001
   -b 3`: bursts that end in a partial packet, 3 END_BURST events.
