@@ -16,6 +16,9 @@
  * word enabled and clear, once a second, and no data) is warned of once per epoch; it is no stream, nothing is counted from it.
  * The trailer's over-range indicator is never set at 80 MS/s (a value beyond the 4 bit window wraps): "overrange packets"
  * of the summary says nothing about clipping there.
+ * At 8 bit items the flag is checked against the samples ("overrange N (false A, missed B)"): "false" counts packets
+ * flagged with no 0x7f or 0x80 byte (always a board bug), "missed" those with such a byte and no flag (a bug with the
+ * board's PIE scan, expected with its strided fallback).
  *
  * -z asks for IPv6 packets with a zero UDP checksum (UDP_NO_CHECK6_RX), if the board is built for it.
  *
@@ -94,7 +97,7 @@ static _Atomic size_t head, tail;
 
 static struct {
 	_Atomic uint64_t packets, bytes, context, other, bad, pkts_lost, board_loss_pkts;
-	_Atomic uint64_t board_loss_samples, net_loss_samples, overrange, kernel_drops;
+	_Atomic uint64_t board_loss_samples, net_loss_samples, overrange, kernel_drops, over_false, over_missed;
 	_Atomic uint64_t late, writer_drops, filled, samples, wr_bytes, resyncs, write_err;
 } st;
 
@@ -509,6 +512,15 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 	if (over) {
 		atomic_fetch_add(&st.overrange, 1);
 	}
+	if (bits == 8U) {
+		bool clip = memchr(body, 0x7f, body_len) != NULL || memchr(body, 0x80, body_len) != NULL;
+
+		if (over && !clip) {
+			atomic_fetch_add(&st.over_false, 1);
+		} else if (!over && clip) {
+			atomic_fetch_add(&st.over_missed, 1);
+		}
+	}
 	idx = (uint64_t)sec * (uint64_t)r +
 	      (uint64_t)(((unsigned __int128)ps * (uint64_t)r + 500000000000ULL) / 1000000000000ULL);
 	if (rx->have_count && ((count - rx->last_count) & 15U) != 1U) {
@@ -908,7 +920,7 @@ int main(int argc, char **argv)
 			}
 			if (!quiet && cnt) {
 				eprint("vrt_udp: %.2f MS/s, %.0f packets/s, %.1f Mb/s, lost %llu packets (%llu samples), "
-				       "board dropped %llu samples, kernel dropped %llu, overrange %llu, late %llu%s\n",
+				       "board dropped %llu samples, kernel dropped %llu, overrange %llu (false %llu, missed %llu), late %llu%s\n",
 				       (double)(s - prev_samples) / dt / 1e6, (double)(p - prev_packets) / dt,
 				       (double)(b - prev_bytes) * 8.0 / dt / 1e6,
 				       (unsigned long long)atomic_load(&st.pkts_lost),
@@ -916,6 +928,8 @@ int main(int argc, char **argv)
 				       (unsigned long long)atomic_load(&st.board_loss_samples),
 				       (unsigned long long)atomic_load(&st.kernel_drops),
 				       (unsigned long long)atomic_load(&st.overrange),
+				       (unsigned long long)atomic_load(&st.over_false),
+				       (unsigned long long)atomic_load(&st.over_missed),
 				       (unsigned long long)atomic_load(&st.late),
 				       atomic_load(&st.writer_drops) ? ", WRITER BEHIND" : "");
 			}
@@ -965,7 +979,7 @@ int main(int argc, char **argv)
 
 		eprint("vrt_udp: %llu packets, %llu samples; lost on the network: %llu packets / %llu samples; "
 		       "dropped by the board: %llu packets / %llu samples; restarts: %llu; kernel drops: %llu; "
-		       "writer: %llu, write errors %llu; bad: %llu; zeros written: %llu; overrange packets: %llu; "
+		       "writer: %llu, write errors %llu; bad: %llu; zeros written: %llu; overrange packets: %llu (false %llu, missed %llu); "
 		       "format: %u bit items%s\n",
 		       (unsigned long long)pk, (unsigned long long)atomic_load(&st.samples),
 		       (unsigned long long)atomic_load(&st.pkts_lost),
@@ -978,7 +992,9 @@ int main(int argc, char **argv)
 		       (unsigned long long)atomic_load(&st.write_err),
 		       (unsigned long long)atomic_load(&st.bad),
 		       (unsigned long long)atomic_load(&st.filled),
-		       (unsigned long long)atomic_load(&st.overrange), atomic_load(&item_bits),
+		       (unsigned long long)atomic_load(&st.overrange),
+		       (unsigned long long)atomic_load(&st.over_false), (unsigned long long)atomic_load(&st.over_missed),
+		       atomic_load(&item_bits),
 		       raw_out ? " (written as they are)" : atomic_load(&item_bits) == 4U ? " (written as int8 pairs)" : "");
 		if (why != NULL) {
 			eprint("vrt_udp: %s\n", why);

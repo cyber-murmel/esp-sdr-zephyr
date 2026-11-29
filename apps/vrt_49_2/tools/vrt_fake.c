@@ -3,7 +3,8 @@
  * vrt_fake: a stand-in for the board, to test vrt_udp on the loopback (127.0.0.1 only).
  *
  *   vrt_fake [-p port] [-r rate] [-n pairs per packet] [-d N] [-l N] [-t seconds]
- *            [-D seconds] [-R seconds] [-k N] [-c cookie-secret]
+ *            [-D seconds] [-R seconds] [-k N] [-K N] [-c cookie-secret]
+ *            [-O] [-x] [-X rate]
  *
  * Speaks the board's subscription protocol (VRTS, VRTC + cookie, VRTK, VRTB, VRTT, VRTX; commands
  * only from the subscriber, acknowledged; a silent subscriber is dropped after 5 s) and sends signal
@@ -15,6 +16,7 @@
  *   -R s  reboot after s seconds: the cookie secret changes and the subscription is forgotten
  *   -k N  ignore the first N command packets (a lost command)
  *   -K N  lose the first N VRTK answers
+ *   -O    8 bit items: the over-range flag and a 0x7f/0x80 byte by a cycle of 4 packets (flag+0x7f, flag, 0x80, neither)
  *   -x    refuse every setting (the acknowledge says: not executed, rate out of range)
  *   -X r  a run at rate r does not start (the board's ring gave up): no data, only its context once a second, with the Valid
  *         Data indicator enabled and clear in the state and event word (0x40000000 | epoch), until the rate is set to another
@@ -116,7 +118,7 @@ static double nowd(void)
 
 int main(int argc, char **argv)
 {
-	int port = 4992, pairs = 720, drop_every = 0, loss_every = 0, opt, skip_cmds = 0, skip_k = 0, refuse = 0;
+	int port = 4992, pairs = 720, drop_every = 0, loss_every = 0, opt, skip_cmds = 0, skip_k = 0, refuse = 0, over_cycle = 0;
 	uint32_t rate = 2000000, secret = 1;
 	double secs = 8, die = 0, reboot = 0;
 	struct sockaddr_in a = {.sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
@@ -134,7 +136,7 @@ int main(int argc, char **argv)
 	double pend_freq = 0, pend_gain = 0;
 	bool pend_has_freq = false, pend_has_gain = false;
 
-	while ((opt = getopt(argc, argv, "p:r:n:d:l:t:D:R:k:K:xX:")) != -1) {
+	while ((opt = getopt(argc, argv, "p:r:n:d:l:t:D:R:k:K:xX:O")) != -1) {
 		switch (opt) {
 		case 'p': port = atoi(optarg); break;
 		case 'r': rate = (uint32_t)atol(optarg); break;
@@ -147,6 +149,7 @@ int main(int argc, char **argv)
 		case 'k': skip_cmds = atoi(optarg); break;
 		case 'K': skip_k = atoi(optarg); break;
 		case 'x': refuse = 1; break;
+		case 'O': over_cycle = 1; break;
 		case 'X': fail_rate = (uint32_t)atol(optarg); break;
 		default: return 2;
 		}
@@ -362,7 +365,16 @@ int main(int argc, char **argv)
 			put32(buf + 16, (uint32_t)ps);
 		}
 		for (size_t k = 0; k < body; k++) {
-			buf[20 + k] = (uint8_t)(bytes + k);
+			buf[20 + k] = over_cycle ? (uint8_t)((bytes + k) & 0x3fU) : (uint8_t)(bytes + k);
+		}
+		if (over_cycle) {
+			/* -O: packet n mod 4 is: flag and a 0x7f byte, flag alone, a 0x80 byte alone, neither (8 bit items) */
+			switch (n % 4UL) {
+			case 0: buf[20] = 0x7f; trailer |= 1U << 13; break;
+			case 1: trailer |= 1U << 13; break;
+			case 2: buf[20] = 0x80; break;
+			default: break;
+			}
 		}
 		put32(buf + 20 + body, trailer);
 		if (!drop) {

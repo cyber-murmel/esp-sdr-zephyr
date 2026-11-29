@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # vrt_udp against vrt_fake on 127.0.0.1: a clean stream (exit 0, an unbroken ramp), packets lost on
 # the network (exit 1, zeros where they were, the file as long as the time), samples dropped by
-# the board (exit 1). Usage: loopback_rx.sh <vrt_udp> <vrt_fake>   (nothing leaves the machine)
+# the board (exit 1), the over-range flag against the samples (vrt_fake -O: exact false and
+# missed counts). Usage: loopback_rx.sh <vrt_udp> <vrt_fake>   (nothing leaves the machine)
 set -u
 UDP=$1
 FAKE=$2
@@ -72,6 +73,23 @@ w=$(grep -c 'does not start' "$dir/failed.log")
 sz=$(stat -c %s "$dir/failed.cs8")
 if [ "$w" = 1 ] && [ "$sz" = 0 ]; then echo "ok   failedrun: one warning in 4.5 s (3 failed contexts), no samples"; else echo "FAIL failedrun: $w warnings, $sz bytes"; cat "$dir/failed.log"; fail=1; fi
 run failedfix "-t 12 -r 80000000 -X 80000000" "-r 40000000 -f 2412000000 -t 0.4" 0
+# the over-range flag against the samples (vrt_fake -O: a cycle of 4 packets: flag+0x7f, flag alone, 0x80 alone, neither):
+# "false" and "missed" are each a quarter of the packets (a floor or ceiling of it), "overrange packets" half
+run overflag "-t 8 -r 2000000 -O" "-t 2.5" 0
+if sum=$(grep 'overrange packets' "$dir/overflag.log" | tail -1) && [ -n "$sum" ]; then
+	pk=$(echo "$sum" | sed -n 's/.*vrt_udp: \([0-9]*\) packets,.*/\1/p')
+	ov=$(echo "$sum" | sed -n 's/.*overrange packets: \([0-9]*\) (false.*/\1/p')
+	fa=$(echo "$sum" | sed -n 's/.*(false \([0-9]*\), missed.*/\1/p')
+	mi=$(echo "$sum" | sed -n 's/.*, missed \([0-9]*\)).*/\1/p')
+	if [ "${pk:-0}" -gt 100 ] && [ $((fa * 4)) -le $((pk + 3)) ] && [ $((fa * 4)) -ge $((pk - 3)) ] &&
+	   [ $((mi * 4)) -le $((pk + 3)) ] && [ $((mi * 4)) -ge $((pk - 3)) ] && [ $((ov * 2)) -le $((pk + 3)) ] && [ $((ov * 2)) -ge $((pk - 3)) ]; then
+		echo "ok   overflag: $pk packets, overrange $ov, false $fa, missed $mi"
+	else
+		echo "FAIL overflag: $pk packets, overrange $ov, false $fa, missed $mi"; fail=1
+	fi
+else
+	echo "FAIL overflag: no summary"; tail -3 "$dir/overflag.log"; fail=1
+fi
 # the file system is full
 if [ -w /dev/full ]; then
 	run diskfull "-t 8 -r 2000000" "-t 2.5" 1
