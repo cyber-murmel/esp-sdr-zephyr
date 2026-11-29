@@ -493,6 +493,103 @@ ZTEST(vrt_disp, test_stop_silence_and_address_end_what_runs)
 	zassert_equal(e.depth, 0U);
 }
 
+static void renew(const struct peer *p, const char *magic, size_t len, int64_t now, bool *adm)
+{
+	uint8_t m[13] = {0};
+	bool r;
+
+	memcpy(m, magic, 4);
+	cookie_of(p, now, m + 4);
+	r = vrt_disp_admit(&e.d, p, m, len, now);
+	if (adm != NULL) {
+		*adm = r;
+	}
+}
+
+ZTEST(vrt_disp, test_a_renewal_seen_only_by_admit_keeps_the_subscription)
+{
+	const struct peer a = mkpeer(5, 5000);
+
+	subscribe(&a, T0);
+	pump();
+	renew(&a, "VRTS", 12, T0 + 4000, NULL);
+	zassert_equal(e.d.proto.last_ms, T0 + 4000);
+	vrt_disp_tick(&e.d, &ops, NULL, T0 + 4000 + SILENT_MS, true);
+	zassert_true(e.m.sub, "five seconds exactly after the heard renewal are not yet silence");
+	vrt_disp_tick(&e.d, &ops, NULL, T0 + 4000 + SILENT_MS + 1, true);
+	zassert_false(e.m.sub);
+	zassert_str_equal(e.why, "silence");
+}
+
+ZTEST(vrt_disp, test_admit_credits_only_a_renewal_of_the_subscriber)
+{
+	const struct peer a = mkpeer(5, 5000), other_port = mkpeer(5, 5001);
+	uint8_t m[12];
+
+	subscribe(&a, T0);
+	pump();
+	/* a wrong cookie */
+	memcpy(m, "VRTS", 4);
+	cookie_of(&a, T0 + 3000, m + 4);
+	m[4] ^= 0xffU;
+	vrt_disp_admit(&e.d, &a, m, sizeof(m), T0 + 3000);
+	zassert_equal(e.d.proto.last_ms, T0);
+	/* another port */
+	renew(&other_port, "VRTS", 12, T0 + 3500, NULL);
+	zassert_equal(e.d.proto.last_ms, T0);
+	/* VRTX (stop) is not a renewal */
+	renew(&a, "VRTX", 12, T0 + 3600, NULL);
+	zassert_equal(e.d.proto.last_ms, T0);
+	/* a runt and a bare VRTS */
+	memcpy(m, "VRTS", 4);
+	vrt_disp_admit(&e.d, &a, m, 4, T0 + 3700);
+	zassert_equal(e.d.proto.last_ms, T0);
+	/* blocked: not extended */
+	e.d.proto.blocked = true;
+	renew(&a, "VRTS", 12, T0 + 3800, NULL);
+	zassert_equal(e.d.proto.last_ms, T0);
+	e.d.proto.blocked = false;
+	/* VRTT from the subscriber itself, and the 13-byte form, are credited */
+	renew(&a, "VRTT", 12, T0 + 3900, NULL);
+	zassert_equal(e.d.proto.last_ms, T0 + 3900);
+	renew(&a, "VRTS", 13, T0 + 4000, NULL);
+	zassert_equal(e.d.proto.last_ms, T0 + 4000);
+	/* the subscription expires and is not revived by a renewal seen at receipt */
+	vrt_disp_tick(&e.d, &ops, NULL, T0 + 4000 + SILENT_MS + 1, true);
+	zassert_false(e.d.proto.live);
+	renew(&a, "VRTS", 12, T0 + 4000 + SILENT_MS + 2, NULL);
+	zassert_false(e.d.proto.live);
+	zassert_equal(e.d.proto.last_ms, T0 + 4000);
+}
+
+ZTEST(vrt_disp, test_a_renewal_refused_by_the_budget_still_counts)
+{
+	const struct peer a = mkpeer(5, 5000);
+	uint8_t junk[8] = "VRTZ";
+	bool adm = true;
+
+	subscribe(&a, T0);
+	pump();
+	for (unsigned int i = 0; i < 100U; i++) {
+		vrt_disp_admit(&e.d, &a, junk, sizeof(junk), T0 + 4000);
+	}
+	renew(&a, "VRTS", 12, T0 + 4100, &adm);
+	zassert_false(adm, "the budget refuses it");
+	zassert_equal(e.d.proto.last_ms, T0 + 4100);
+}
+
+ZTEST(vrt_disp, test_last_ms_never_moves_backwards)
+{
+	const struct peer a = mkpeer(5, 5000);
+
+	subscribe(&a, T0);
+	pump();
+	renew(&a, "VRTS", 12, T0 + 4000, NULL);
+	zassert_equal(e.d.proto.last_ms, T0 + 4000);
+	vrt(&a, "VRTS", true, T0 + 3500);
+	zassert_equal(e.d.proto.last_ms, T0 + 4000);
+}
+
 ZTEST(vrt_disp, test_budgets)
 {
 	const struct peer a = mkpeer(5, 5000), b = mkpeer(6, 5001);

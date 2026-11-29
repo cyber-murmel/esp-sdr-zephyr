@@ -216,6 +216,7 @@ static struct {
 static struct {
 	struct vrt_disp disp;
 	uint32_t dropped, rejected, rf_stops, no_slot;
+	uint32_t drop_read, drop_budget, drop_full; /* dropped, by where */
 } cold ESP_SDR_DATA_F(BULK, cold, NOINIT);
 
 #if defined(CONFIG_APP_VRT_TX)
@@ -624,6 +625,7 @@ static void recv_cb(struct net_context *ctx, struct net_pkt *p, union net_ip_hea
 	len = net_pkt_remaining_data(p);
 	if (len < 4U || len > VRT_DISP_MSG_MAX || net_pkt_read(p, m.data, len) != 0) {
 		cold.dropped++;
+		cold.drop_read++;
 		goto out;
 	}
 	/* what is not worth queueing is dropped here: a source over its budget, a runt */
@@ -632,11 +634,13 @@ static void recv_cb(struct net_context *ctx, struct net_pkt *p, union net_ip_hea
 	k_mutex_unlock(&plk);
 	if (!ok) {
 		cold.dropped++;
+		cold.drop_budget++;
 		goto out;
 	}
 	m.len = (uint16_t)len;
 	if (k_msgq_put(&ctl_q, &m, K_NO_WAIT) != 0) {
 		cold.dropped++;
+		cold.drop_full++;
 	}
 out:
 	net_pkt_unref(p);
@@ -1085,8 +1089,17 @@ static void ctl_entry(void *a, void *b, void *c)
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
 	for (;;) {
-		if (k_msgq_get(&ctl_q, &m, K_MSEC(100)) == 0) {
-			vrt_disp_msg(&cold.disp, &dops, NULL, &m.p, m.data, m.len, m.ns, k_uptime_get());
+		k_timeout_t wait = K_MSEC(100);
+
+		/* Silence is credited at receipt (ctl_proto_heard()), so the drain only keeps the tick's view fresh.
+		 * It is bounded (the first message and what is queued behind it, at most CTL_Q_MSGS), so that
+		 * periodic() runs at least once per CTL_Q_MSGS messages however steady the inflow. */
+		if (k_msgq_get(&ctl_q, &m, wait) == 0) {
+			uint32_t left = MIN(k_msgq_num_used_get(&ctl_q), CTL_Q_MSGS - 1U);
+
+			do {
+				vrt_disp_msg(&cold.disp, &dops, NULL, &m.p, m.data, m.len, m.ns, k_uptime_get());
+			} while (left-- > 0U && k_msgq_get(&ctl_q, &m, K_NO_WAIT) == 0);
 		}
 		periodic();
 	}
@@ -1204,8 +1217,9 @@ void net_print(const struct shell *sh)
 	const struct vrt_disp_stats *s = &cold.disp.st;
 	size_t cu = 0U;
 
-	shell_print(sh, "net: control: %u messages (dropped %u, rejected %u, runts %u, not understood %u), VRT replies %u, "
-		    "VITA commands %u, no slot %u", s->msgs, cold.dropped, cold.rejected, s->runts, s->bad, s->vrt_reply,
+	shell_print(sh, "net: control: %u messages (dropped %u: %u unreadable, %u over the budget, %u queue full; rejected %u, "
+		    "runts %u, not understood %u), VRT replies %u, VITA commands %u, no slot %u", s->msgs, cold.dropped,
+		    cold.drop_read, cold.drop_budget, cold.drop_full, cold.rejected, s->runts, s->bad, s->vrt_reply,
 		    s->commands, cold.no_slot);
 	shell_print(sh, "net: TXGO %u (%u ok, %u refused, %u not the subscriber), TXEN %u, pings %u (no room %u), RF runs cut %u",
 		    s->tx_go, s->go_ok, s->go_refused, s->go_not_sub, s->tx_en, s->ping, s->ping_drop, cold.rf_stops);

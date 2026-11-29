@@ -45,7 +45,10 @@ bool vrt_disp_admit(struct vrt_disp *d, const struct peer *p, const uint8_t *dat
 		d->st.runts++;
 		return false;
 	}
-	if (vrt_disp_classify(data, len) != VRT_CLASS_PROTO && is_sub(d, p)) {
+	if (vrt_disp_classify(data, len) == VRT_CLASS_PROTO) {
+		/* a renewal counts as heard even if the budget refuses it or the queue is full */
+		ctl_proto_heard(&d->proto, p, data, len, now);
+	} else if (is_sub(d, p)) {
 		if (now - d->tb_win >= 1000) {
 			d->tb_win = now;
 			d->tb_cnt = 0U;

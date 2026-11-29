@@ -236,7 +236,9 @@ void ctl_proto_dgram(struct ctl_proto *c, const struct peer *p, const uint8_t *d
 			c->live = true;
 			o->nocsum = len == 13U && (d[12] & 1U) != 0U;
 			c->sub.nocsum = o->nocsum;
-			c->last_ms = now;
+			if (fresh || now > c->last_ms) {
+				c->last_ms = now;
+			}
 			if (fresh) {
 				memcpy(o->reply, "VRTK", 4);
 				o->reply_len = 4;
@@ -246,6 +248,19 @@ void ctl_proto_dgram(struct ctl_proto *c, const struct peer *p, const uint8_t *d
 	} else if (len >= 8U && (d[0] >> 4) == 6U && len % 4U == 0U) {
 		o->act = CTL_CMD;
 		o->is_sub = is_sub(c, p);
+	}
+}
+
+void ctl_proto_heard(struct ctl_proto *c, const struct peer *p, const uint8_t *d, size_t len, int64_t now_ms)
+{
+	if ((len != 12U && len != 13U) || (memcmp(d, "VRTS", 4) != 0 && memcmp(d, "VRTT", 4) != 0)) {
+		return;
+	}
+	if (!c->live || c->blocked || !ctl_peer_same(&c->sub, p) || !ctl_proto_cookie_ok(c, p, d + 4, now_ms)) {
+		return;
+	}
+	if (now_ms > c->last_ms) {
+		c->last_ms = now_ms;
 	}
 }
 

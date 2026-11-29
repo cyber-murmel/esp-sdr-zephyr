@@ -78,6 +78,13 @@ bool ctl_peer_same(const struct peer *a, const struct peer *b);
 bool ctl_proto_cookie_ok(const struct ctl_proto *c, const struct peer *p, const uint8_t *ck, int64_t now);
 void ctl_proto_dgram(struct ctl_proto *c, const struct peer *p, const uint8_t *d, size_t len,
 		     int64_t now_ms, struct ctl_out *o);
+/**
+ * A datagram as the receive path sees it, before it is queued: if it is a renewal ("VRTS" or "VRTT" with a
+ * valid cookie) of the live subscriber, the subscriber is heard now. Nothing else changes (no event, no
+ * reply, no new subscriber). Called under the same lock as the rest of ctl_proto, so that a renewal the
+ * control thread never gets to (full queue, starved thread) still keeps the subscription alive.
+ */
+void ctl_proto_heard(struct ctl_proto *c, const struct peer *p, const uint8_t *d, size_t len, int64_t now_ms);
 /** True once when the subscriber has been silent too long: it is gone. */
 bool ctl_proto_expire(struct ctl_proto *c, int64_t now_ms);
 /**

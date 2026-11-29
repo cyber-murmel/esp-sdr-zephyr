@@ -88,7 +88,8 @@ void vrt_disp_init(struct vrt_disp *d, const uint8_t key[16], uint32_t ifindex, 
 /**
  * Before a datagram is queued (under the lock): is its source within its budget? A runt, a TX message of
  * another host, a flood: no. The subscriber's TX messages have 3000 a second of their own, every other
- * datagram the protocol's budgets (ctl_proto_admit()).
+ * datagram the protocol's budgets (ctl_proto_admit()). A renewal of the subscriber counts as heard here
+ * (ctl_proto_heard()), also when refused or when the queue is full.
  */
 bool vrt_disp_admit(struct vrt_disp *d, const struct peer *p, const uint8_t *data, size_t len, int64_t now_ms);
 
