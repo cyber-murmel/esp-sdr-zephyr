@@ -490,13 +490,38 @@ static __noinline void dump_setup(void)
 #define DIAG_PROBE_CLEAR   (0xffU | BIT(30))
 #define DIAG_LATCH_SPINS   64U
 
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+/*
+ * Half duplex: group 3 holds the stacks and pools, so the engine never gets it. The group it latches the bus
+ * word with is chosen at build time: group 2 (DUMP_USAGE_DAC), where the ring is and nothing runs from,
+ * or none. Nothing of the image is in either, so no pause of the other CPU and no IRAM for this code: the
+ * ring is not running yet, the other CPU goes on.
+ */
+#if defined(CONFIG_ESP_SDR_S31_HDX_DIAG_OWNER_NONE)
+#define DIAG_USAGE 0U
+#else
+#define DIAG_USAGE DUMP_USAGE_DAC
+#endif
+BUILD_ASSERT(DIAG_USAGE != DUMP_USAGE_OWN, "the diag start must not give the engine group 3");
+#else
+#define DIAG_USAGE DUMP_USAGE_OWN
+#endif
+
 /* The engine running with its bank handed back: the bus still carries its word. */
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+ESP_SDR_CODE(COLD, esp_sdr_s31_diag_start) void esp_sdr_s31_diag_start(void)
+#else
 ESP_SDR_CODE(NOCACHE, esp_sdr_s31_diag_start) void esp_sdr_s31_diag_start(void)
+#endif
 {
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	unsigned int key = irq_lock();
+#else
 	unsigned int key = group_take();
+#endif
 	uint32_t ctrl;
 
-	REG_WRITE(DUMP_USAGE_REG, DUMP_USAGE_OWN);
+	REG_WRITE(DUMP_USAGE_REG, DIAG_USAGE);
 	__asm__ volatile("fence" ::: "memory");
 	dump_regs();
 	ctrl = dump_reset_ctrl | DIAG_RING_WORDS | DUMP_CTRL_CIRCULAR;
@@ -515,7 +540,11 @@ ESP_SDR_CODE(NOCACHE, esp_sdr_s31_diag_start) void esp_sdr_s31_diag_start(void)
 	}
 	REG_WRITE(DUMP_USAGE_REG, 0U);
 	__asm__ volatile("fence" ::: "memory");
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	irq_unlock(key);
+#else
 	group_give(key);
+#endif
 }
 
 void esp_sdr_s31_diag_stop(void)

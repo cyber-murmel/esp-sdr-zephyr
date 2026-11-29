@@ -99,7 +99,16 @@ static const int8_t default_pins[ESP_SDR_DIAG16_PINS] = {
 #endif
 
 extern uint8_t __esp_sdr_ring_start[];
-static dma_descriptor_align8_t desc[NODES];
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+BUILD_ASSERT(IS_ENABLED(CONFIG_ESP_SDR_S31_TXMEM), "ESP_SDR_S31_HDX is the transmit layout (ESP_SDR_S31_TXMEM) with the ring");
+BUILD_ASSERT(!IS_ENABLED(CONFIG_ESP_SDR_DIAG16_ZEROCOPY), "the slab pool is built again at each run in the half duplex layout");
+#endif
+/*
+ * Written at every start, in the receive mode's data (RXMODE: TCM group 1 in the half duplex layout, where
+ * a transmit run overwrites it). What the receive mode's stop and the switches to and from it touch stays in
+ * group 0: `st` below and its atomics.
+ */
+static dma_descriptor_align8_t desc[NODES] ESP_SDR_DATA_F(RXMODE, desc, NOINIT) __aligned(8);
 
 #if SPARES != 0
 #define SPARE_MEM (&spare_mem[0][0])
@@ -140,8 +149,11 @@ static bool mem_in_axi_window(const void *p, size_t len)
 	return a >= SRAMHP_ADDR && a + len <= SRAMHP_ADDR + SRAMHP_SIZE;
 }
 
-/* Set up with the first run, never again: it holds what a consumer has out. */
-static struct esdr_dma_ring pool;
+/*
+ * Set up with the first run, never again: it holds what a consumer has out. In the half duplex layout it is in the
+ * receive mode's data, built again at each run (no consumer holds a slab across runs without ZEROCOPY).
+ */
+static struct esdr_dma_ring pool ESP_SDR_DATA_F2(RXMODE, pool, NOINIT, ATOMIC);
 static bool pool_ready;
 
 static struct {
@@ -967,6 +979,10 @@ stop_dump:
 	esp_sdr_s31_diag_stop();
 	esp_sdr_s31_rx_on();
 	st.running = false;
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	/* pool and desc are not there after a transmit run */
+	pool_ready = false;
+#endif
 	k_mutex_unlock(&esp_sdr_lock);
 	if (stats != NULL) {
 		*stats = s;

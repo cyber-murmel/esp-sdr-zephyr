@@ -54,9 +54,44 @@ __esp_sdr_grp3_org = 0x2F060000;
 __esp_sdr_grp3_max = 0x2F07AFB0;
 __esp_sdr_grp0_max = 0x2F020000;
 
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+/*
+ * Half duplex (CONFIG_ESP_SDR_S31_HDX): the receive mode's data in TCM group 1, one of the two DAC banks
+ * (group 2 holds the diag16 ring, .esp_sdr_ring in esp_sdr_bank_s31.ld). Nothing in it lives across a
+ * transmit run, which zeroes both groups: the receive threads, their stacks, the staging cells and the ring's
+ * descriptors exist only while the receive mode does, and the code that starts it builds them afresh.
+ * The input sections are named .esp_sdr_hdx_rx.<n> (esp_sdr_place.h, the category RXMODE); no other pattern of
+ * the image matches them (.noinit.* below does not: the names differ).
+ */
+__esp_sdr_hdx_org = 0x2F020000;
+__esp_sdr_hdx_max = 0x2F040000;
+
+.esp_sdr_hdx_rx __esp_sdr_hdx_org (NOLOAD) :
+{
+	__esp_sdr_hdx_start = .;
+	*(.esp_sdr_hdx_rx)
+	*(.esp_sdr_hdx_rx.*)
+	. = ALIGN(64);
+	__esp_sdr_hdx_end = .;
+}
+
+ASSERT(__esp_sdr_hdx_end <= __esp_sdr_hdx_max, "esp-sdr hdx: the receive mode's data reach TCM group 2 (the ring)")
+ASSERT(__esp_sdr_ring_start == __esp_sdr_hdx_max, "esp-sdr hdx: the diag16 ring is not exactly TCM group 2 (ESP_SDR_DIAG16_RING_KB 128)")
+#endif
+
 .esp_sdr_grp3 __esp_sdr_grp3_org (NOLOAD) :
 {
 	__esp_sdr_grp3_start = .;
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+	/*
+	 * 64 bytes the library fills with a pattern and checks at every mode switch (esp_sdr_hdx.c): where the dump
+	 * engine would start writing if it ever owned group 3, or what runs over from below it. The group's own
+	 * stacks and pools follow.
+	 */
+	__esp_sdr_hdx_guard3 = .;
+	. += 64;
+	__esp_sdr_hdx_guard3_end = .;
+#endif
 	*(.noinit)
 	*(.noinit.*)
 	. = ALIGN(16);

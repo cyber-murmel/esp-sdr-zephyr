@@ -32,7 +32,7 @@ config ESP_SDR_S31_GROUP1
 config ESP_SDR_S31_TXMEM
 	bool "Transmit memory layout: group 0 the image, group 3 the buffers"
 	depends on SOC_SERIES_ESP32S31 && ESP_SIMPLE_BOOT
-	depends on !ESP_SDR_DUMPRING && !ESP_SDR_DIAG16 && \
+	depends on !ESP_SDR_DUMPRING && (!ESP_SDR_DIAG16 || ESP_SDR_S31_HDX) && \
 		   !ESP_SDR_AS_EXTENSION
 	depends on !USERSPACE && !LLEXT && !ESP32_WIFI_NET_ALLOC_SPIRAM
 	select ESP_SDR_S31_GROUP1
@@ -46,9 +46,54 @@ config ESP_SDR_S31_TXMEM
 	  captures return an error, and so does esp_sdr_s31_capture() (its bursts would land in the
 	  DAC bank, group 2). The dump engine's one-time setup in the first tune takes group 2
 	  instead of group 3. Features that give group 3 to the engine or build on the bank
-	  (DUMPRING and with it RING_STAGE, DIAG16, extensions) are excluded. Without
+	  (DUMPRING and with it RING_STAGE, extensions, and DIAG16 unless ESP_SDR_S31_HDX) are excluded. Without
 	  CONFIG_ESP_SDR it works as well (apps/rxbench txmem.conf). The linker asserts that group 0
 	  ends below group 1 and group 3 below the ROM stack.
+
+config ESP_SDR_S31_HDX
+	bool "Half duplex: the DIAG16 receive ring in the transmit layout"
+	depends on SOC_SERIES_ESP32S31 && ESP_SDR_DIAG16 && !ESP_SDR_DIAG16_ZEROCOPY
+	help
+	  The transmit layout (ESP_SDR_S31_TXMEM: the image in group 0, the stacks, pools and heaps in
+	  group 3) with the diag16 receive ring in TCM group 2, the DAC bank of the transmit stream,
+	  and the data that exists only while the receive mode runs in TCM group 1, the other DAC
+	  bank: the output section .esp_sdr_hdx_rx from 0x2F020000, reached through the usage category
+	  RXMODE of esp_sdr_place.h (ESP_SDR_DATA_F(RXMODE, name, NOINIT) and the buffer and stack
+	  forms). The ring's descriptors and slab pool are in it. Group 3 keeps the stacks and pools,
+	  with a guard of 64 bytes at its foot (esp_sdr_hdx.h).
+	  Set together with ESP_SDR_S31_TXMEM, which allows DIAG16 only with this option (neither can
+	  select the other without a Kconfig loop; the library stops the build when this is set without
+	  TXMEM). Without ESP_SDR_DIAG16_RING_KB 128 the linker stops: the ring is the whole group.
+	  Nothing may use groups 1 and 2 across a mode switch. The receive threads, the sender and the
+	  ring stop first; a transmit run zeroes both groups, and the receive mode builds its data again
+	  when it starts (RXMODE data is not zeroed at boot). What the switch reads afterwards stays in
+	  group 0: the library's ring state (`st`, its atomics) and the application's mode owner.
+	  Without ESP_SDR_DIAG16_ZEROCOPY: its spare slabs would have to survive a transmit run.
+	  scripts/tcm_groups.py --hdx checks the layout after the link.
+
+choice ESP_SDR_S31_HDX_DIAG_OWNER
+	prompt "Half duplex: the group the diag start gives the engine"
+	depends on ESP_SDR_S31_HDX
+	default ESP_SDR_S31_HDX_DIAG_OWNER_GROUP2
+	help
+	  The dump engine's ownership bits while the diag start latches the bus word (a few
+	  microseconds, with this core's interrupts off). Group 3 is not offered: it holds the
+	  image's stacks and pools, the engine would write over them.
+
+config ESP_SDR_S31_HDX_DIAG_OWNER_GROUP2
+	bool "Group 2 (the ring's, the DAC bank)"
+	help
+	  The group the ring lives in, which nothing runs from and which the ring does not use
+	  before the start is over: the engine's one-time setup does the same (dump_setup()). Needs
+	  no pause of the other CPU: no code or data of the image is in group 2.
+
+config ESP_SDR_S31_HDX_DIAG_OWNER_NONE
+	bool "None"
+	help
+	  The engine owns no group while the bus latches. The phase search finds samples with this
+	  as well as with group 2, at 20 and 40 MS/s.
+
+endchoice
 
 config ESP_SDR_S31_TXMEM_PSRAM
 	bool "Transmit layout: the stacks of the threads with slack in PSRAM"
