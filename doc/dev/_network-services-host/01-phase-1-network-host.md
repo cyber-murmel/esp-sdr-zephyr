@@ -31,6 +31,10 @@ Built and run on the CoreBoard (cb1, cb2). Shared fragments in `lib/app_common/n
   pings of 500 bytes and more are lost. With both internal: ping 56 to 1400 bytes without loss,
   1 Gbit link, SLAAC works. So the network data buffers and the MAC's descriptors stay internal
   (no option for PSRAM; `ESP_SDR_S31_TXMEM_NETTX_PSRAM` is documented as broken).
+  Correction (2026-12-04): the DMA does reach PSRAM. The failures came from the Zephyr driver's fixed
+  bursts without a BLEN bit (single-beat AXI reads, every frame over the 256 byte TX FIFO underflowed).
+  With mixed bursts, as ESP-IDF sets them, transmit buffers in PSRAM work (help of that option);
+  the receive loss is likely the same cause, not tested.
 - Stacks in PSRAM only for threads that never touch the flash: the flash driver turns the cache off
   during flash operations and such a thread stalls (the board hung after the banner: main scans the
   FAT volume). In PSRAM: the network threads, the log thread, esp_timer. See

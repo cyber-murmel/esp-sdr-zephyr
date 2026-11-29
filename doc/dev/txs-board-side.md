@@ -130,10 +130,11 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
     the system heap (`k_malloc`: the interrupt allocator's vector descriptors, `shared_intr_isr()` walks them in
     interrupts, and the PHY's calibration data); the network stack's transmit buffers (see below).
   - *Net transmit buffers*: the MAC driver writes them back before the DMA (`sys_cache_data_flush_range()` in
-    `eth_dwc_ether_1000_core.c`), the pool is aligned to 64 B. On the board (2026-11-26, multiapp, same MAC) the
-    EMAC's DMA does not reach PSRAM: every send from a PSRAM buffer failed, and receive buffers in PSRAM lost
-    frames of 500 bytes and more. They stay internal (4 x 1536 B and their records, 6.9 KB);
-    `CONFIG_ESP_SDR_S31_TXMEM_NETTX_PSRAM` is broken, keep it off.
+    `eth_dwc_ether_1000_core.c`), the pool is aligned to 64 B. The EMAC's DMA reaches PSRAM when the driver
+    sets mixed bursts (fixed bursts without a BLEN bit read single beats, and every frame over the 256 byte TX
+    FIFO underflows). By default they stay internal (4 x 1536 B and their records, 6.9 KB);
+    `CONFIG_ESP_SDR_S31_TXMEM_NETTX_PSRAM` moves them to PSRAM (see its help). Receive buffers stay
+    internal: in PSRAM they are not tested with mixed bursts.
   - *CPU 1 and PSRAM*: nothing CPU 1 runs touches PSRAM. The flip thread's code is in IRAM and its data in groups
     0 and 3 (`st`, `pub_stats`, the tables, the receive buffers it fills from), `txs_*` and the PIE kernels work on
     those and the banks, `tx_stream_put()` (the receive interrupt, CPU 0) touches `st` and the receive buffers.

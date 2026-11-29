@@ -3,7 +3,8 @@
  *
  * ESP32-S31 multiapp: the network stack's thread stacks in PSRAM, so that the internal RAM
  * stays for the radio's ring (image end below 0x2F040000). Data buffers of the MAC (TX and RX) stay
- * internal: its DMA does not reach PSRAM (seen on the board, doc/dev/network-services.md). A RAM_SECTIONS
+ * internal: they are DMA buffers. The EMAC's DMA does reach PSRAM once the driver sets mixed bursts
+ * (help of CONFIG_ESP_SDR_S31_TXMEM_NETTX_PSRAM); receive buffers in PSRAM are not tested. A RAM_SECTIONS
  * snippet: it comes ahead of the SoC script's .dram0.noinit, whose catch-all would take these
  * inputs first, and ahead of its .ext_ram.data. Same technique as lib/esp_sdr/esp_sdr_txmem_s31.ld.
  *

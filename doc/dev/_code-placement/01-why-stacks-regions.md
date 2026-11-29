@@ -26,7 +26,9 @@ hangs. Therefore: the stack of a thread that touches the flash itself (mounts or
 settings, MCUboot's image calls, USB mass storage, the shell when its commands do) must be in
 internal RAM or, on the S31, in LP RAM, which is not behind the cache. PSRAM stacks are for threads that never do (network, log, esp_timer).
 Seen on the S31 CoreBoard: the multiapp loader with main, shell and work queue stacks in PSRAM hung
-after the banner. DMA buffers never go to PSRAM on the S31 either (the EMAC's DMA does not reach it).
+after the banner. DMA buffers stay internal on the S31 as hot data. The EMAC's DMA does reach PSRAM
+with the driver's mixed bursts; the network stack's transmit buffers may go there
+(`CONFIG_ESP_SDR_S31_TXMEM_NETTX_PSRAM`).
 
 ## Regions
 
