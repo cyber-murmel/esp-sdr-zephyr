@@ -655,9 +655,19 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
     driver's code and data: 5.9 KB). Group 0 also lost 1.9 KB of network tables (`CONFIG_NET_MAX_ROUTES` and the
     neighbour, connection and context counts) and 512 B of log buffer. The nine buffers it bought (43
     instead of 34, 14,976 B) raised the hold from 16 to 25 and the credit depth from 10 to 19 packets.
-  - *Not done*: the code in group 0's IRAM that only runs at boot (about 10 KB of init, clock and PHY setup code
-    that the SoC's linker script keeps in IRAM) is the larger prize; it needs the fork's script and is planned
-    separately.
+  - *Boot-only code in flash* (2026-11-29; `CONFIG_ESP32S31_INIT_CODE_IN_FLASH` and
+    `CONFIG_ESP32S31_LOG_CODE_IN_FLASH` of the fork's `soc/espressif/esp32s31/default.ld`, both on in `prj.conf`):
+    the PSRAM driver's init (`esp_psram.c`) and the PMU init (3.8 KB), and the logging core, its formatter, the UART
+    backend and the cbprintf engine (4.2 KB) run from flash. Group 0: 130,680 to 122,616 of 131,072 B, the libc
+    arena 384 to 8,448 B; the image boots with PSRAM and Ethernet up, `tx boot` passes and a 10 s verify run at
+    20 MS/s is clean. An application's own linker snippet cannot do it: ld gives an input section to the first
+    statement that names it, and the SoC script's object patterns come before every snippet hook. What stays:
+    everything that runs before the loader has mapped the flash (`hardware_init()`: the clock, `periph_ctrl`,
+    `esp_clk_tree`, `rtc_*`, soc and hw init, the flash drivers; with the first two in flash too the image resets
+    before its first message), the PSRAM driver proper and the MSPI timing tuning, and what the HAL tags
+    `IRAM_ATTR` (the PHY clock code, for one). The 4.4 KB "boot strings" of `esp_psram.c` that a map shows are
+    the merged string pool of all code that stays in RAM, not that file's: its own strings are 0.3 KB. The logging
+    option is for an image that never erases or writes flash after boot, as this one.
 - **Half duplex layout** (`CONFIG_ESP_SDR_S31_HDX`, `apps/txstream_eth/hdx.conf` builds the layout without a
   receive mode). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
   receive mode in group 1, the other: the output section `.esp_sdr_hdx_rx` from 0x2F020000

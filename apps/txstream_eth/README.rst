@@ -24,6 +24,8 @@ DAC banks). The 16 MB PSRAM is on, 250 MHz from the MPLL at 500 MHz, and holds t
 LP RAM holds the control thread's state and counters. That freed group 3 for receive buffers: 43 of them, the stream
 holds 25 (``src/tx_hold.h``), the credit depth is 19 packets (13338 words 8+8 bit). Receive buffers and descriptors,
 interrupt stacks, the flip and status threads and everything CPU 1 touches stay internal; CPU 1 never touches PSRAM.
+The boot-only PSRAM and PMU init code and the logging code run from flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH`` and
+``CONFIG_ESP32S31_LOG_CODE_IN_FLASH`` of the fork's S31 linker script): 8 KB more of group 0 for the libc arena.
 ``main()`` logs once the PSRAM size, speed and init time and the PLL-derived clocks (MPLL, the EMAC reference,
 PLL_F80M, CPLL); ``tx boot`` prints them again. ``doc/dev/txs.md``, "Memory tiers".
 
