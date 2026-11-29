@@ -1,0 +1,26 @@
+tests:
+  # Regression test of the half duplex VITA 49.2 image over Ethernet (pytest/test_vrt_49_2.py): the S31
+  # CoreBoard runs apps/vrt_49_2 (RF off, always); the host receives from it with vrt_udp, sends to it with vrt_tx
+  # and with the SoapySDR module (soapy_tx, soapy_hdx, SoapySDRUtil), switches it between the modes over one socket
+  # (hdx_cycle.py) and tries a second host on it. Needs the board's UART on the PC (console and flash) and its
+  # Ethernet port on a cable to the PC. The board's entry in the hardware map has the fixture vrt_49_2, which this
+  # scenario asks for. What belongs to the desk is not in the repository: the environment gives the board's IPv6
+  # link-local address and the PC's interface (VRT_49_2_ADDR, VRT_49_2_IFACE) and the host tools (VRT_49_2_TOOLS,
+  # VRT_49_2_MODULE).
+  # Never `--fixture` on twister's command line: it tags every entry of the map. Run it with
+  # scripts/run-regression-tests.sh -s regression.esp_sdr.vrt_49_2; see doc/dev/testing.md.
+  regression.esp_sdr.vrt_49_2:
+    tags:
+      - esp-sdr
+      - hardware
+      - regression
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+    harness: pytest
+    # Flashing, about 12 minutes of runs and their pauses.
+    timeout: 1500
+    harness_config:
+      pytest_root:
+        - "pytest/test_vrt_49_2.py"
+      pytest_dut_scope: module
+      fixture: vrt_49_2
