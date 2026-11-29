@@ -9,7 +9,9 @@ board it flashes, with the build directory and the id of that board's hardware m
   board's USB serial number (esptool cannot reset such a board into the ROM bootloader:
   the app owns the USB OTG port); multiapp's FAT volume follows with `west dfu --storage`.
 - Anything else is flashed with `west flash`. The id is the serial number of the board's
-  USB-Serial-JTAG (as in /dev/serial/by-id) or a /dev path.
+  USB-Serial-JTAG (as in /dev/serial/by-id) or a /dev path. A sysbuild image on a /dev path
+  (apps/vrt_49_2 on the S31 CoreBoard's UART bridge, which has no USB device) goes on this
+  way too: west flash writes every image of the build, MCUboot and the signed application.
 
 After a successful flash, LINK_DIR/<id> points at the board's serial port. The hardware
 map names the S3's port by that link: its /dev/serial/by-id name carries the USB product
@@ -70,9 +72,13 @@ def main():
     ap.add_argument("--board-id", help="USB serial number or /dev path of the board")
     args = ap.parse_args()
 
+    dfu = False
     if signed_image(args.build_dir):
         if not args.board_id:
-            sys.exit("an MCUboot image needs --board-id, the USB serial number of the board")
+            sys.exit("an MCUboot image needs --board-id, the USB serial number of the board "
+                     "(or the /dev path of its UART)")
+        dfu = not args.board_id.startswith("/")
+    if dfu:
         cmd = ["west", "dfu", "-d", str(args.build_dir), "-s", args.board_id]
     else:
         cmd = ["west", "flash", "-d", str(args.build_dir), "--no-rebuild"]
@@ -81,7 +87,7 @@ def main():
 
     print("+", " ".join(cmd), flush=True)
     ret = subprocess.run(cmd).returncode
-    if ret == 0 and signed_image(args.build_dir) and fat_volume(args.build_dir):
+    if ret == 0 and dfu and fat_volume(args.build_dir):
         cmd = ["west", "dfu", "--storage", "-d", str(args.build_dir), "-s", args.board_id]
         print("+", " ".join(cmd), flush=True)
         ret = subprocess.run(cmd).returncode

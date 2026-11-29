@@ -70,7 +70,7 @@ The library runs on five chips. Their sample paths (bursts, rings, paced streams
 | ESP32-S31 | VIEWE 4.3 inch touch display board | | [Chip notes](../dev/chips.md) |
 | ESP32 (classic) | MCH2022 badge | | |
 
-- The Function CoreBoard builds as `esp32s31_function_coreboard/esp32s31/hpcore`, by simple boot.
+- The Function CoreBoard builds as `esp32s31_function_coreboard/esp32s31/hpcore`: `apps/multiapp` and `apps/vrt_49_2` boot through MCUboot (sysbuild), the other S31 apps by simple boot so far.
 - On it Zephyr holds CPU1 in reset unless the image has `CONFIG_SMP`.
 - The board files and per-chip build notes are in [Chip notes](../dev/chips.md).
 

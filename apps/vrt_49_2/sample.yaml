@@ -6,6 +6,8 @@ sample:
     whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber
 common:
   tags: esp-sdr
+  # MCUboot and the image, flashed as merged.bin at 0 (sysbuild.conf, sysbuild.cmake); extra_args name the app's image
+  sysbuild: true
   platform_allow:
     - esp32s31_function_coreboard/esp32s31/hpcore
   integration_platforms:
@@ -15,16 +17,16 @@ tests:
     build_only: true
   sample.esp_sdr.vrt_49_2.onecore:
     build_only: true
-    extra_args: EXTRA_CONF_FILE=onecore.conf
+    extra_args: vrt_49_2_EXTRA_CONF_FILE=onecore.conf
   sample.esp_sdr.vrt_49_2.product:
     build_only: true
-    extra_args: EXTRA_CONF_FILE=product.conf
+    extra_args: vrt_49_2_EXTRA_CONF_FILE=product.conf
   sample.esp_sdr.vrt_49_2.injector:
     build_only: true
-    extra_args: EXTRA_CONF_FILE=injector.conf
+    extra_args: vrt_49_2_EXTRA_CONF_FILE=injector.conf
   sample.esp_sdr.vrt_49_2.no_rx80:
     build_only: true
-    extra_args: CONFIG_APP_VRT_RX80=n
+    extra_args: vrt_49_2_CONFIG_APP_VRT_RX80=n
   sample.esp_sdr.vrt_49_2.no_verify:
     build_only: true
-    extra_args: CONFIG_APP_VRT_RX80_VERIFY=n
+    extra_args: vrt_49_2_CONFIG_APP_VRT_RX80_VERIFY=n

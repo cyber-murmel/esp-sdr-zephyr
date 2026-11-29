@@ -13,7 +13,7 @@ host tools are in ``../tools``. Measurements of the merged image are in ``../REA
 
 The S31 DAC streamed by whole-group ownership flips on CPU 1, fed over UDP by ``vrt_tx``
 (``tools/vrt_tx.c``; control on port 4992, samples on port 4994, ``../src/net.c``, protocol in
-``doc/dev/txs.md``) or, with ``CONFIG_APP_VRT_TX_INJECT`` (``-DEXTRA_CONF_FILE=injector.conf``), by a tone
+``doc/dev/txs.md``) or, with ``CONFIG_APP_VRT_TX_INJECT`` (``-Dvrt_49_2_EXTRA_CONF_FILE=injector.conf``), by a tone
 from an injector thread that stands in for the network, in the transmit memory layout
 (``CONFIG_ESP_SDR_S31_TXMEM``: TCM groups 1 and 2 the DAC banks, image in group 0, buffers, heaps
 and stacks in group 3), with the gigabit Ethernet up (DHCP, IPv6). The flip thread is in
@@ -24,8 +24,8 @@ turns the chain on and off (on one thread, the library's lock needs it) and prin
 
 Build (from the workspace root)::
 
-    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/vrt_49_2
-    # the injector variant: add  -- -DEXTRA_CONF_FILE=injector.conf
+    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/vrt_49_2
+    # the injector variant: add  -- -Dvrt_49_2_EXTRA_CONF_FILE=injector.conf
 
 The link runs ``scripts/tcm_groups.py --hdx`` itself (``../README.rst``).
 
@@ -35,20 +35,21 @@ DAC banks). The 16 MB PSRAM is on, 250 MHz from the MPLL at 500 MHz, and holds t
 the transmit-only image the LP RAM held the control thread's state and counters (in the merged image they are in PSRAM). That freed group 3 for receive buffers: 43 of them, the stream
 holds 25 (``src/tx_hold.h``), the credit depth is 19 packets (13338 words 8+8 bit). Receive buffers and descriptors,
 interrupt stacks, the flip and status threads and everything CPU 1 touches stay internal; CPU 1 never touches PSRAM.
-The boot-only PSRAM and PMU init code and the logging code run from flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH`` and
-``CONFIG_ESP32S31_LOG_CODE_IN_FLASH`` of the fork's S31 linker script): 8 KB more of group 0 for the libc arena.
+The boot-only PSRAM and PMU init code runs from flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH`` of the fork's S31 linker
+script: 3.8 KB more of group 0 for the libc arena). The logging code would too (``CONFIG_ESP32S31_LOG_CODE_IN_FLASH``, another
+4.2 KB), but that option does not apply to an image that boots through MCUboot (it depends on ``!BOOTLOADER_MCUBOOT``): the
+sysbuild image keeps the logging code in IRAM (an image built without MCUboot has both).
 ``main()`` logs once the PSRAM size, speed and init time and the PLL-derived clocks (MPLL, the EMAC reference,
 PLL_F80M, CPLL); ``tx boot`` prints them again. ``doc/dev/txs.md``, "Memory tiers".
 
-``-DEXTRA_CONF_FILE=hdx.conf`` builds the half duplex layout (``CONFIG_ESP_SDR_S31_HDX``, ``doc/dev/txs.md``,
-"Half duplex layout"): the same image with the diag16 ring in group 2 and the region of a receive mode's data in group
-1. This app has no receive mode, so the image holds the layout and the library's part of it (and the
-``scripts/tcm_groups.py --hdx`` check after the link, ``tx boot`` and ``tx init`` with the canary of the layout).
+The half duplex layout (``CONFIG_ESP_SDR_S31_HDX``, ``doc/dev/txs.md``, "Half duplex layout") is ``prj.conf``'s, not an option:
+the diag16 ring in group 2 and the region of a receive mode's data in group 1. The ``scripts/tcm_groups.py --hdx`` check runs
+after the link (``../README.rst``), and ``tx boot`` and ``tx init`` check the layout at run time with the canary of the groups.
 
 Shell on the UART
 =================
 
-``tx tone`` and ``tx inject`` need the injector build (``-DEXTRA_CONF_FILE=injector.conf``); the default image says
+``tx tone`` and ``tx inject`` need the injector build (``-Dvrt_49_2_EXTRA_CONF_FILE=injector.conf``); the default image says
 so and does nothing (it used to print ``start failed: -134``).
 
 ``tx boot``

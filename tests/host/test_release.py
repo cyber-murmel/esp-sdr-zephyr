@@ -380,7 +380,9 @@ def test_the_repository_signs_one_image_with_the_dev_key():
     assert {f"{i['board']}/{i['name']}" for i in listed if i["devKey"]} == {
         "esp32s31_function_coreboard/multiapp"}
     product = next(i for i in listed if i["name"] == "vrt_49_2-product")
-    assert product["extraArgs"] == ["EXTRA_CONF_FILE=product.conf"]
+    # Under sysbuild the app's options carry its name (apps/vrt_49_2/sample.yaml); not marked bench only
+    assert product["extraArgs"] == ["vrt_49_2_EXTRA_CONF_FILE=product.conf"]
+    assert not product["devKey"] and product["sysbuild"]
     names = {i["name"] for i in listed if i["board"] == "esp32s31_function_coreboard"}
     assert {"multiapp", "vrt_49_2", "vrt_49_2-onecore", "vrt_49_2-product", "vrt_49_2-injector",
             "rxbench", "ptp_chain"} <= names

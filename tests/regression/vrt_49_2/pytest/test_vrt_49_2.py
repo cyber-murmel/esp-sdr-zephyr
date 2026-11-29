@@ -53,8 +53,18 @@ What is asserted:
   skipped there, and test_rx_80_refused asserts what it does instead: vrt_udp's request for 80 MS/s is refused (out of
   range) and the module does not offer 80 MS/s (its dry run at open is refused).
 
+- the image comes back through MCUboot after a software reset (the cases marked `reboot`, last in this file, as they
+  reset the board): `kernel reboot cold` idle, while a vrt_udp receive run is going and while a vrt_tx transmit run is
+  going (RF off); each time the board's uptime restarts, the console shows the boot went through MCUboot (the
+  ROM's entry line is MCUboot's entry, or the application's loader log has the MCUboot form), the shell answers `vrt
+  status` with mode idle, `tx init` passes again (its canary: the TCM ownership is the CPU's after the reset) and a
+  vrt_udp run of 6 s is clean. Hardware only, like everything here: CI builds this test and runs none of it.
+
 Configurations:
 
+- The image is the app's with MCUboot (sysbuild: the scenarios have `sysbuild: true`, scripts/twister-flash.py flashes
+  the whole build with `west flash`). The `reboot` cases are skipped when its .config has no CONFIG_BOOTLOADER_MCUBOOT,
+  CONFIG_KERNEL_SHELL or CONFIG_REBOOT, and when VRT_49_2_NO_REBOOT is set in the environment.
 - The transmit cases are marked `tx`. They are skipped when the image has no transmit mode (CONFIG_APP_VRT_TX, read from
   the build's .config: the onecore case) and when VRT_49_2_NO_TX is set in the environment: then the test does not even
   type `tx init`, and drives nothing but the receiver.
@@ -62,7 +72,8 @@ Configurations:
   console has no wired link to it (the Wi-Fi carries 80 MS/s badly). The tools directory, the module directory and the
   interface (VRT_49_2_TOOLS, VRT_49_2_MODULE, VRT_49_2_IFACE) are those of that machine. hdx_cycle.py (a script of this
   tree, standard library only) is sent to that machine's Python on its standard input: VRT_49_2_PYTHON is the
-  interpreter there (default python3).
+  interpreter there (default python3). The command must end with the host (`ssh <host>`): the tools the test may end
+  early (start_tool()) get `ssh -tt`, so that killing the local ssh also hangs up the remote tool's terminal and ends it.
 - test_hdx_rx80, the receive 80 -> transmit 20 -> receive 80 switch (RF off like the other transmit cases), is skipped
   unless VRT_49_2_TX_AT_80 is set.
 
@@ -134,6 +145,24 @@ def kconfig(path: Path) -> dict:
     return out
 
 
+def app_config(build_dir: Path) -> Path:
+    """The DUT image's .config: with sysbuild (MCUboot) it is in the application's own directory, vrt_49_2."""
+    sysbuild = build_dir / "vrt_49_2" / "zephyr" / ".config"
+    return sysbuild if sysbuild.is_file() else build_dir / "zephyr" / ".config"
+
+
+def elf_entry(path: Path) -> int | None:
+    """The entry point of a 32 bit little endian ELF file (MCUboot's: what the ROM prints as "entry 0x..." when it
+    starts it), None when there is no such file."""
+    try:
+        head = path.read_bytes()[:28]
+    except OSError:
+        return None
+    if len(head) < 28 or head[:5] != b"\x7fELF\x01":
+        return None
+    return int.from_bytes(head[24:28], "little")
+
+
 def refuse_rf(args: list[str]) -> None:
     """Fails when an argument of a host tool could put RF on the air. The program and script paths (absolute) are
     not looked at: a directory called rf on the desk is no command."""
@@ -159,6 +188,11 @@ class Board:
         # the 80 MS/s mode is built in (CONFIG_APP_VRT_RX80; the one core image leaves it out)
         self.rx80 = self.config.get("CONFIG_APP_VRT_RX80") == "y" if self.config else True
         self.tx_ok = self.image_tx and not env_or("VRT_49_2_NO_TX")
+        # MCUboot (sysbuild) and the kernel shell's `kernel reboot`/`kernel uptime`: what the `reboot` cases need
+        self.mcuboot = self.config.get("CONFIG_BOOTLOADER_MCUBOOT") == "y" if self.config else False
+        self.kernel_shell = self.config.get("CONFIG_KERNEL_SHELL") == "y" if self.config else False
+        self.reboot_ok = self.config.get("CONFIG_REBOOT") == "y" if self.config else False  # sys_reboot(): `kernel reboot`
+        self.mcuboot_entry: int | None = None  # MCUboot's entry point, from its ELF file (the fixture)
         self.have_util = False
         self.text = ""
         self.init_text = ""
@@ -236,15 +270,65 @@ class Board:
         self.wait_for(pattern, mark, timeout)
         return self.since(mark)
 
-    def _launch(self, args: list[str], timeout: float, env_extra: dict | None) -> tuple[list[str], dict]:
+    def wait_app(self, mark: int, timeout: float = 60) -> None:
+        """Waits until the shell answers `vrt status` with the mode idle, from mark on (the app is up); the early log lines
+        may be dropped by the board's small log buffer, so this asks until it answers."""
+        deadline = time.monotonic() + timeout
+        while not re.search(r"^vrt: mode idle", self.since(mark), re.M):
+            failed = re.search(r"start failed: (.*)", self.since(mark))
+            if failed:
+                pytest.fail(f"the board's app did not start: {failed.group(1)}\n{self.since(mark)[-3000:]}")
+            if time.monotonic() > deadline:
+                pytest.fail(f"the board's shell did not answer `vrt status` in {timeout:.0f} s:\n{self.since(mark)[-3000:]}")
+            time.sleep(2)
+            self.send("vrt status")
+
+    def uptime_ms(self) -> int:
+        out = self.command("kernel uptime", r"^Uptime: \d+ ms")
+        return int(re.search(r"^Uptime: (\d+) ms", out, re.M).group(1))
+
+    def reboot(self, tool: subprocess.Popen | None = None, timeout: float = 90) -> str:
+        """`kernel reboot cold` (a software reset, sys_reboot() ends in sys_arch_reboot(): the path the app wraps) and wait
+        for the app to come back: the uptime starts again and the shell says mode idle. The host tool that was running
+        (start_tool()) is ended right after the command, so that it cannot subscribe to the new boot. Returns the console
+        text from the reset on (the ROM's lines, the loader's, the app's)."""
+        before = self.uptime_ms()
+        mark = self.mark()
+        self.send("kernel reboot cold")
+        if tool is not None:
+            self.kill_tool(tool)
+        deadline = time.monotonic() + timeout
+        while True:
+            # asked again and again: while the ROM and MCUboot run, the shell is not there and the line is lost
+            time.sleep(1.5)
+            self.send("kernel uptime")
+            now = [int(m.group(1)) for m in re.finditer(r"^Uptime: (\d+) ms", self.since(mark), re.M)]
+            if any(n < before for n in now):
+                break  # a smaller uptime than before the reset: the board has been through one
+            if time.monotonic() > deadline:
+                pytest.fail(f"the board did not come back from `kernel reboot cold` in {timeout:.0f} s (no uptime under "
+                            f"{before} ms); the console since then:\n{self.since(mark)[-3000:]}")
+        # the shell is up: `vrt status` from here on (an old session's lines before the reset must not answer it)
+        self.wait_app(self.mark(), max(deadline - time.monotonic(), 20))
+        return self.since(mark)
+
+    def _launch(self, args: list[str], timeout: float, env_extra: dict | None,
+                killable: bool = False) -> tuple[list[str], dict]:
         """The command line and the environment that run a host tool here, or through the ssh command on the other
-        machine (where `timeout` ends it: a killed ssh would leave the tool holding the board's stream)."""
+        machine (where `timeout` ends it: a tool left running there would hold the board's stream).
+
+        killable: the tool is one that kill_tool() may end early. Through ssh, a plain command would outlive the ssh
+        process that was killed (sshd closes the pipes, vrt_udp ignores SIGPIPE and keeps streaming, and when the board
+        comes back from a reset it subscribes again). `-tt` gives the remote command a terminal: when the connection
+        goes, the terminal hangs up and the kernel sends SIGHUP to timeout and the tool. The ssh command is expected to
+        end with the host, so that the options after it are ssh's (LogLevel=ERROR drops "Connection to ... closed.")."""
         extra = {"SOAPY_SDR_PLUGIN_PATH": str(self.module), **(env_extra or {})}
         if not self.ssh:
             return args, {**os.environ, **extra}
         remote = shlex.join(["env", *(f"{k}={v}" for k, v in extra.items()), "timeout", "-s", "KILL",
                              str(int(timeout)), *args])
-        return [*self.ssh, remote], dict(os.environ)
+        tty = ["-tt", "-o", "LogLevel=ERROR"] if killable else []
+        return [*self.ssh, *tty, remote], dict(os.environ)
 
     def is_file(self, path: Path) -> bool:
         if not self.ssh:
@@ -279,11 +363,15 @@ class Board:
         return self.run_tool([env_or("VRT_49_2_PYTHON", "python3"), "-", *args], timeout, stdin=script.read_text())
 
     def start_tool(self, args: list[str], max_s: float = 300) -> subprocess.Popen:
-        """Starts a host tool in the background (for the cases with two hosts); see finish_tool()."""
+        """Starts a host tool in the background (for the cases with two hosts); see finish_tool() and kill_tool(), which
+        also ends it on the other machine when it runs through ssh (see _launch())."""
         refuse_rf(args)
         logger.info("start: %s", " ".join(args))
-        argv, env = self._launch(args, max_s, None)
-        return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        argv, env = self._launch(args, max_s, None, killable=True)
+        # through ssh the standard input is not the test's terminal: ssh -tt would put that one in raw mode, and a killed
+        # ssh would leave it so
+        stdin = subprocess.DEVNULL if self.ssh else None
+        return subprocess.Popen(argv, stdin=stdin, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
 
     @staticmethod
     def finish_tool(proc: subprocess.Popen, timeout: float) -> tuple[int, str]:
@@ -299,7 +387,8 @@ class Board:
     @staticmethod
     def kill_tool(proc: subprocess.Popen) -> None:
         """Ends a tool started by start_tool() that is still running and reaps it (a test that failed in the middle
-        must not leave it holding the board for the next one)."""
+        must not leave it holding the board for the next one). Through ssh this kills the local ssh process, and the
+        remote tool ends with its terminal (_launch())."""
         if proc.poll() is None:
             proc.kill()
         try:
@@ -461,10 +550,12 @@ def board(dut):
     port = dut.device_config.serial_configs[0].port
     build_dir = Path(dut.device_config.build_dir)
     ssh = shlex.split(env_or("VRT_49_2_SSH") or "")
-    b = Board(port, address, iface, Path(tools), Path(module), ssh, kconfig(build_dir / "zephyr" / ".config"))
+    b = Board(port, address, iface, Path(tools), Path(module), ssh, kconfig(app_config(build_dir)))
     b.out_dir = build_dir
-    logger.info("image: SMP %s, transmit mode %s; transmit cases %s; host tools %s", b.smp, b.image_tx,
-                "run" if b.tx_ok else "skipped", "through " + " ".join(ssh) if ssh else "here")
+    b.mcuboot_entry = elf_entry(build_dir / "mcuboot" / "zephyr" / "zephyr.elf")
+    logger.info("image: SMP %s, transmit mode %s; transmit cases %s; MCUboot %s; host tools %s", b.smp, b.image_tx,
+                "run" if b.tx_ok else "skipped", f"entry {b.mcuboot_entry:#x}" if b.mcuboot_entry else b.mcuboot,
+                "through " + " ".join(ssh) if ssh else "here")
     for tool in ("vrt_udp", *(("vrt_tx", "soapy_tx", "soapy_hdx") if b.tx_ok else ())):
         b.require_tool(tool)
     assert b.is_file(Path(module) / "libEsdrSupport.so"), f"{Path(module) / 'libEsdrSupport.so'} does not exist"
@@ -476,17 +567,8 @@ def board(dut):
     b.open()
     try:
         b.reset()
-        # the shell answers once the app is up; the early log lines may be dropped by the board's small log buffer
-        deadline = time.monotonic() + 60
-        mark = b.mark()
-        while not re.search(r"^vrt: mode idle", b.since(mark), re.M):
-            failed = re.search(r"start failed: (.*)", b.since(mark))
-            if failed:
-                pytest.fail(f"the board's app did not start: {failed.group(1)}\n{b.since(0)[-3000:]}")
-            if time.monotonic() > deadline:
-                pytest.fail(f"the board's shell did not answer `vrt status` in 60 s:\n{b.since(0)[-3000:]}")
-            time.sleep(2)
-            b.send("vrt status")
+        # the shell answers once the app is up
+        b.wait_app(b.mark())
         time.sleep(2)
         if b.tx_ok:
             mark = b.mark()
@@ -508,6 +590,22 @@ def _tx_cases(request):
         pytest.skip("this image has no transmit mode (no SMP)")
     if not board.tx_ok:
         pytest.skip("VRT_49_2_NO_TX is set: the transmit mode is not driven")
+
+
+@pytest.fixture(autouse=True)
+def _reboot_cases(request):
+    """The cases marked `reboot` need an image with MCUboot and the kernel shell, and a test that may reset the board."""
+    if request.node.get_closest_marker("reboot") is None:
+        return
+    board = request.getfixturevalue("board")
+    if not board.mcuboot:
+        pytest.skip("this image has no MCUboot (built without sysbuild)")
+    if not board.kernel_shell:
+        pytest.skip("this image has no kernel shell (`kernel reboot`, `kernel uptime`)")
+    if not board.reboot_ok:
+        pytest.skip("this image has no CONFIG_REBOOT (the shell has no `kernel reboot`, nothing reaches sys_arch_reboot())")
+    if env_or("VRT_49_2_NO_REBOOT"):
+        pytest.skip("VRT_49_2_NO_REBOOT is set: the board is not reset")
 
 
 @pytest.mark.tx
@@ -959,3 +1057,75 @@ def test_board_end_state(board):
     for m in re.finditer(r"tx done: packets taken .*", whole):
         assert m.group(0).endswith("parse errors none"), m.group(0)
     assert not re.search(r"ZEPHYR FATAL ERROR|ASSERTION FAIL|Guru Meditation", whole), "the board crashed"
+
+
+# The ROM's line before it starts what it loaded ("entry 0x2f05ad94": MCUboot's second stage), and the loader of an image
+# that MCUboot started (soc/espressif/common/loader.c logs the segments it mapped, ending in "map"; without MCUboot the
+# lines end in the size alone). Either is a boot through MCUboot. Board-verified (cb1, 2026-12-01, after `kernel reboot
+# cold`): the ROM's `rst:0xc (SW_CPU_RESET)` ... `entry 0x2f05ad94` (MCUboot's zephyr.elf entry), then
+# `I (soc_init): MCUboot 2nd stage bootloader` and `I (boot): IROM : lma=... map`; both patterns match. If a later ROM
+# or loader changes the wording, this is the place to change.
+ROM_ENTRY = re.compile(r"\bentry (0x[0-9a-fA-F]+)")
+LOADER_MAP = re.compile(r"IROM\s*: lma=[0-9a-fA-F]+h vma=[0-9a-fA-F]+h size=[0-9a-fA-F]+h \(\s*\d+\) map")
+
+
+def check_through_mcuboot(board: "Board", text: str) -> None:
+    """The console text of a boot shows MCUboot ran: the ROM's entry is MCUboot's entry point (from its ELF file), or the
+    loader's log has the MCUboot form; a ROM entry that is not MCUboot's means the image was started directly."""
+    entries = [int(m.group(1), 16) for m in ROM_ENTRY.finditer(text)]
+    if board.mcuboot_entry is not None and board.mcuboot_entry in entries:
+        return
+    if LOADER_MAP.search(text):
+        return
+    pytest.fail(f"no sign of MCUboot in the boot (ROM entry lines {[hex(e) for e in entries]}, MCUboot's entry "
+                f"{board.mcuboot_entry and hex(board.mcuboot_entry)}):\n{text[-3000:]}")
+
+
+def after_reboot(board: "Board", text: str) -> None:
+    """What every reset case checks once the app is back: MCUboot ran, no fatal error, `tx init` passes again (the
+    ownership of the TCM is the CPU's), and a vrt_udp run of 6 s at 20 MS/s is clean (the ring and the MAC work)."""
+    check_through_mcuboot(board, text)
+    assert not re.search(r"ZEPHYR FATAL ERROR|ASSERTION FAIL|Guru Meditation|SHA-256 comparison failed", text), text[-3000:]
+    if board.tx_ok:
+        mark = board.mark()
+        board.send("tx init")
+        board.wait_for(r"tx init: total \d+ ms, ownership now 0x[0-9a-f]+: \w+", mark, 60)
+        init = board.since(mark)
+        assert re.search(r"^canary: .*: PASS$", init, re.M), init
+        assert re.search(r"tx init: total \d+ ms, ownership now 0x00000000: PASS", init), init
+    rc, out = board.vrt_udp(20, 6)
+    check_udp(board, "vrt_udp 20 MS/s 6 s after a reset", rc, out, 20, 6)
+    time.sleep(PAUSE_S)
+
+
+@pytest.mark.reboot
+def test_reboot_idle(board):
+    """`kernel reboot cold` with nothing running: the board comes back through MCUboot."""
+    after_reboot(board, board.reboot())
+
+
+@pytest.mark.reboot
+def test_reboot_while_receiving(board):
+    """`kernel reboot cold` in a receive run (the diag16 ring and the MAC's DMA run, the dump engine is on): the reset
+    must not leave them writing into the memory the ROM loads MCUboot into (apps/vrt_49_2/src/reboot_s31.c)."""
+    proc = board.start_tool(board.vrt_udp_args(20, 40), max_s=70)
+    try:
+        time.sleep(8)  # the stream is going
+        text = board.reboot(proc)
+    finally:
+        board.kill_tool(proc)
+    after_reboot(board, text)
+
+
+@pytest.mark.tx
+@pytest.mark.reboot
+def test_reboot_while_transmitting(board):
+    """`kernel reboot cold` in a transmit run at 20 MS/s (RF off): the DAC reader and the owner of two TCM groups are
+    stopped by the reset path, or MCUboot's data in group 1 and its code in groups 2 and 3 would not load."""
+    proc = board.start_tool(board.vrt_tx_args(20, 40), max_s=70)
+    try:
+        time.sleep(8)  # the run is going
+        text = board.reboot(proc)
+    finally:
+        board.kill_tool(proc)
+    after_reboot(board, text)

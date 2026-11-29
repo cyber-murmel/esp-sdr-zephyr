@@ -9,13 +9,36 @@ port (4992) with one subscriber. It replaces the two apps it was built from, the
 the transmit-only ``txstream_eth``: their host tools, their reference pages and their plain C files are here
 (``tools/``, ``doc/``, ``src/``), and "History" below says where each part went.
 
-Build (from the workspace root)::
+Build and flash (from the workspace root)::
 
-    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/vrt_49_2
+    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/vrt_49_2
+    west flash
+
+The image boots through MCUboot (sysbuild, ``sysbuild.conf``): ``west flash`` writes MCUboot at 0x2000 and the signed image
+into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write at 0x0). The flash layout and MCUboot's
+trimmed configuration are ``apps/multiapp``'s (``sysbuild.cmake``, ``boards/``): Espressif's 8 MB table, two 3840 KiB
+slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public development key (``root-ed25519.pem``
+in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another; any image signed with that key is
+accepted by this bootloader. The app has no update path of its own (no USB device, no MCUmgr, no image
+confirmation): a new image is flashed again, ``west dfu`` does not apply, and slot 1 stays empty. Before every software reset
+``src/reboot_s31.c`` (``sys_arch_reboot()`` wrapped at link time, ``sources.cmake``) stops what writes or owns memory,
+because the reset resets the two CPUs only and MCUboot's second stage is loaded by the ROM into TCM groups 1 to 3
+(data from 0x2F03F250, code from 0x2F05AB00 to 0x2F065142, loader code up to 0x2F0785B0): the receive ring's PARLIO and GDMA, the
+dump engine, the DAC reader and the group ownership register (``esp_sdr_s31_halt()``, which also stalls the other core), and the
+Ethernet MAC's DMA, whose descriptors and receive buffers are in group 3 (``net_buf_data_rx_bufs`` at 0x2F061A40,
+``dwmac_rx_descs`` at 0x2F0772B0 in the default image). Not run on a board yet. A hardware or watchdog reset runs no software and can
+still hit a running DMA. ``CONFIG_ESP32S31_LOG_CODE_IN_FLASH`` of ``prj.conf`` does not apply under MCUboot (the fork's S31 Kconfig
+depends on ``!BOOTLOADER_MCUBOOT``: Kconfig warns, the build goes on, and the logging code stays in IRAM, 4.2 KB of group 0);
+``CONFIG_ESP32S31_INIT_CODE_IN_FLASH`` does. The image still fits group 0 (120188 B of 131072, libc arena 10880 B; plain: 124028 B,
+arena 7040 B). The hardware
+regression test ``tests/regression/vrt_49_2`` builds this image the same way (sysbuild, MCUboot) and, besides the radio cases,
+resets the board with ``kernel reboot cold`` idle, while receiving and while transmitting and checks that it comes back
+through MCUboot. Without ``--sysbuild`` the image is built without MCUboot (the ROM starts it directly); no scenario does that now.
 
 The link runs ``scripts/tcm_groups.py --hdx`` (a post-link target of the app): it fails the build when groups 1
 and 2 hold anything but the receive mode's data and the ring, when the library's objects are not where they belong,
-or when the guard at the foot of group 3 is not there. Variants (``west build ... -- -DEXTRA_CONF_FILE=onecore.conf``, ``sample.yaml``):
+or when the guard at the foot of group 3 is not there. Variants (``west build ... -- -Dvrt_49_2_EXTRA_CONF_FILE=onecore.conf``,
+``sample.yaml``; under sysbuild the app's options carry its name as a prefix):
 
 ``onecore.conf``
     One core, receive only. The transmit mode needs two (the flip thread owns CPU 1, the network and the status
@@ -140,11 +163,12 @@ The network, one MAC for two jobs (``prj.conf``): 43 receive buffers (group 3: 1
 by a transmit run, 2 for the stack), 16 transmit descriptors (the receive-only image had 64: the receive stream was clean
 with 16 up to 40 MS/s, no descriptor waits, no MAC underflows), ``ETH_DWMAC_RX_FAST`` for the transmit mode's hook
 (UDP 4994 in the interrupt) and ``ETH_DWMAC_TX_FAST`` for the receive stream's prepared frames and the replies. The
-boot-only PSRAM, PMU and logging code is in flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH``,
-``CONFIG_ESP32S31_LOG_CODE_IN_FLASH``). Numbers of the default image, ``scripts/tcm_groups.py --hdx``: group 0
-122,868 of 131,072 B (libc arena 8,192 B), group 1 61,952 B, group 2 131,072 B, group 3 109,312 B (guard of 64 B at
-its foot, 1,200 B free tail), PSRAM 16,256 B of stacks and the 1 MiB heap region, LP RAM 548 B; onecore: group 0
-94,844 B, group 3 94,944 B.
+boot-only PSRAM and PMU code is in flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH``; the logging code too,
+``CONFIG_ESP32S31_LOG_CODE_IN_FLASH``, in an image without MCUboot only: it does not apply under MCUboot, see "Build and
+flash"). Numbers of the default image, ``scripts/tcm_groups.py --hdx``, without MCUboot: group 0 124,028 of 131,072 B
+(libc arena 7,040 B), group 1 76,352 B, group 2 131,072 B, group 3 109,872 B (guard of 64 B at its foot), PSRAM 1,119,504 B
+(stacks and the 1 MiB heap region), LP RAM 548 B; onecore: group 0 95,100 B, group 1 61,888 B, group 3 95,040 B. With MCUboot
+group 0 holds 120,188 B (libc arena 10,880 B) and the others are the same.
 
 Receive at 80 MS/s, 4+4 bit items
 =================================

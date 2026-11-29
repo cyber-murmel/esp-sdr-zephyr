@@ -660,6 +660,10 @@ int esp_sdr_s31_dc_calibrate(esp_sdr_s31_dc_measure_t measure, void *user,
 int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *t0);
 void esp_sdr_s31_dac_stop(void);
 bool esp_sdr_s31_dac_busy(void);
+/* Every group the CPU's again, the engine and the reader stopped, for a reset (esp_sdr_s31.c). */
+void esp_sdr_s31_halt(void);
+/* The radio is down, the engine's setup gone: the next tune does it again (esp_sdr_s31.c). */
+void esp_sdr_s31_radio_down(void);
 /*
  * The dump ring (esp_sdr_dumpring.c), lock held: the writer circular over the first words of the
  * owned group, group 2 first; captures, a replay and the bus's ring give -EBUSY meanwhile. The

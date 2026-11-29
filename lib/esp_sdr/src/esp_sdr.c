@@ -430,6 +430,7 @@ static int radio_up(void)
  */
 static void radio_down(void)
 {
+	esp_sdr_s31_radio_down();
 	phy_wifi_enable_set(0);
 	esp_phy_disable(PHY_MODEM_WIFI);
 	modem_clock_module_disable(PERIPH_WIFI_MODULE);

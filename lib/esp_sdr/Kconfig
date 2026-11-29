@@ -31,7 +31,7 @@ config ESP_SDR_S31_GROUP1
 
 config ESP_SDR_S31_TXMEM
 	bool "Transmit memory layout: group 0 the image, group 3 the buffers"
-	depends on SOC_SERIES_ESP32S31 && ESP_SIMPLE_BOOT
+	depends on SOC_SERIES_ESP32S31 && (ESP_SIMPLE_BOOT || BOOTLOADER_MCUBOOT)
 	depends on !ESP_SDR_DUMPRING && (!ESP_SDR_DIAG16 || ESP_SDR_S31_HDX) && \
 		   !ESP_SDR_AS_EXTENSION
 	depends on !USERSPACE && !LLEXT && !ESP32_WIFI_NET_ALLOC_SPIRAM
@@ -49,6 +49,9 @@ config ESP_SDR_S31_TXMEM
 	  (DUMPRING and with it RING_STAGE, extensions, and DIAG16 unless ESP_SDR_S31_HDX) are excluded. Without
 	  CONFIG_ESP_SDR it works as well (apps/rxbench txmem.conf). The linker asserts that group 0
 	  ends below group 1 and group 3 below the ROM stack.
+	  Under MCUboot (BOOTLOADER_MCUBOOT, apps/vrt_49_2 with sysbuild) the image is loaded into group 0
+	  only, the other groups are .noinit: MCUboot's second stage (TCM groups 1 to 3, from about
+	  0x2F03F000) is gone when the image runs. Built, not yet run on a board.
 
 config ESP_SDR_S31_HDX
 	bool "Half duplex: the DIAG16 receive ring in the transmit layout"

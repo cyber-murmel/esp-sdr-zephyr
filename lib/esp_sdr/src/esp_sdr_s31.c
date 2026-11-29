@@ -872,6 +872,15 @@ bool esp_sdr_s31_dac_busy(void)
 	return dac_on;
 }
 
+/*
+ * The radio went down (radio_down(): the modem clock is off, and the engine's and the reader's registers with it): their
+ * setup is gone, and the next tune does it again (dump_ready). Until then nothing may touch them, esp_sdr_s31_halt() included.
+ */
+void esp_sdr_s31_radio_down(void)
+{
+	dump_ready = false;
+}
+
 #if defined(CONFIG_ESP_SDR_S31_TXMEM)
 /* Whether the first tune has run the engine's one-time setup (apps/vrt_49_2's boot report). */
 bool esp_sdr_s31_dump_ready(void)
@@ -987,6 +996,41 @@ void esp_sdr_s31_dac_stop(void)
 	REG_WRITE(DUMP_USAGE_REG, 0U);
 	__asm__ volatile("fence" ::: "memory");
 	dac_on = false;
+}
+
+/*
+ * Before a software reset: the engine and the DAC reader stopped and every group the CPU's again. The reset
+ * (esp_restart_noos() on this chip) resets the CPUs only, so a run that goes on keeps its group: the DAC reader loops
+ * over the group the ownership register gives it (esp_sdr_s31_dac_start()), a burst (dump_run()) writes into
+ * group 1 or 2, and then the ROM and MCUboot load into memory the CPU may not write or the engine overwrites (MCUboot's
+ * data is at 0x2F03F250 in group 1, its code in groups 2 and 3). For the reboot wrapper of an image that has MCUboot
+ * (apps/vrt_49_2/src/reboot_s31.c): plain register writes, no locks, no flags (a fatal error may be the caller; an
+ * interrupt or the other core may be in the middle of a run). The other core is stalled first, as esp_restart_noos()
+ * does a little later (once: see below): a burst or a DAC start on it could set RUN again behind these writes. The ownership register
+ * is in the HP system block and always there; the engine's and the reader's registers only after the first tune
+ * (their clocks, dump_regs()), which dump_ready tells.
+ */
+void esp_sdr_s31_halt(void)
+{
+#if defined(CONFIG_SMP)
+	/*
+	 * Only the first core in stalls the other: two cores here at once (a reboot on each) would stall each other, before
+	 * esp_restart_noos() has armed the RTC watchdog, and the board would hang for good. The second one goes on to the
+	 * restart and is stalled and reset by the first.
+	 */
+	static atomic_t halt_taken;
+
+	if (atomic_cas(&halt_taken, 0, 1)) {
+		esp_cpu_stall(esp_cpu_get_core_id() == 0 ? 1 : 0);
+	}
+#endif
+	if (dump_ready) {
+		REG_WRITE(DAC_TRIG_REG, REG_READ(DAC_TRIG_REG) & ~DAC_TRIG_RUN);
+		REG_WRITE(DAC_TRIG_REG, 0U);
+		REG_WRITE(DUMP_CTRL_REG, REG_READ(DUMP_CTRL_REG) & ~DUMP_CTRL_RUN);
+	}
+	REG_WRITE(DUMP_USAGE_REG, 0U);
+	__asm__ volatile("fence" ::: "memory");
 }
 
 /*

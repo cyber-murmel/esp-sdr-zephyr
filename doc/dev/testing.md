@@ -811,9 +811,13 @@ The VCO window and the lock limits these checks rest on are in
 #### Setup
 
 - `tests/regression/vrt_49_2` builds `apps/vrt_49_2` from its own directory (the app's
-  `sources.cmake`), as `stream_gapless` does `apps/osmosdr_serial`. The image is the app's own, the default scenario.
+  `sources.cmake`), as `stream_gapless` does `apps/osmosdr_serial`. The image is the app's own, the default scenario, with
+  MCUboot as the app ships it: the scenarios have `sysbuild: true`, `sysbuild.cmake` includes the app's and `sysbuild.conf`
+  is a link to the app's. There is no plain (simple boot) scenario any more: no image of the app is released without
+  MCUboot, and the plain image differs from the shipped one in memory (group 0) and in the reset path.
 - One ESP32-S31 CoreBoard: its CP2102N UART on the PC (console, and `west flash --esp-device` through
-  `twister-flash.py`; its own entry in `hardware-map.yaml`, with the fixture `vrt_49_2` that the scenario asks
+  `twister-flash.py`, which writes MCUboot and the signed image; a sysbuild image goes by `west dfu` only for a board id that
+  is a USB serial number, not for this /dev path; its own entry in `hardware-map.yaml`, with the fixture `vrt_49_2` that the scenario asks
   for and `run_with_fixture_only` so that no other S31 scenario takes it), its Ethernet port on a cable to the PC.
 - **RF is off, always.** The test never types `tx arm`, never gives `vrt_tx` `--rf` and never sets
   `tx_rf`; the helpers refuse such a thing (and the word `rf` in a console command), and the last test reads `tx net` for "RF off, not armed".
@@ -827,7 +831,8 @@ The VCO window and the lock limits these checks rest on are in
   - Optional: `VRT_49_2_SSH`, a command that runs the host tools on another machine, `ssh <host>` for example, when the
     PC with the board's console has no wired link to it (80 MS/s is 680 Mbit/s: Wi-Fi does not carry it). The tools
     directory, the module directory and the interface are then those of that machine, which has the board on its LAN
-    (the tools run there under `timeout`); `hdx_cycle.py` is a script of this tree, standard library only: it goes to
+    (the tools run there under `timeout`; the ones the test ends early run under `ssh -tt`, so that the remote tool ends with
+    the local ssh process: the command must end with the host); `hdx_cycle.py` is a script of this tree, standard library only: it goes to
     the standard input of `VRT_49_2_PYTHON` there (an interpreter, default `python3`). `VRT_49_2_NO_TX=1` skips every case marked `tx` (the transmit mode is not
     driven, `tx init` is not typed: the receiver alone, `vrt_tx`, `soapy_tx` and `soapy_hdx` are not needed), and
     the image without the transmit mode (the `.onecore` scenario) skips them itself. `VRT_49_2_TX_AT_80=1` also
@@ -912,7 +917,17 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp
 - At the end the board is idle with the canaries intact (`vrt mode`: "words changed 0", "stray ends 0"; `vrt check`: 0
   words changed); `tx net`: "RF off, not armed", 0 RF runs cut; every `tx done` line of the whole run says "parse
   errors none"; no fatal error on the console.
-- About 12 minutes in all (the runs and their pauses, plus the flash).
+- **Reset through MCUboot** (the cases marked `reboot`, last in the file, after the end state: they reset the board; board only,
+  CI builds the test and runs none of it): `kernel reboot cold` with nothing running, in a `vrt_udp` receive run (20 MS/s) and in a
+  `vrt_tx` run (20 MS/s, RF off). Each time the uptime starts again, the shell answers `vrt status` with mode idle, the console of the
+  boot shows MCUboot ran (the ROM's `entry 0x...` is MCUboot's entry point, read from `mcuboot/zephyr/zephyr.elf`, or the loader's
+  segment lines end in `map`; board-verified on 2026-12-01: after `kernel reboot cold` the console has the ROM's `rst:0xc (SW_CPU_RESET)` and
+  `entry 0x2f05ad94`, MCUboot's entry point, then `I (soc_init): MCUboot 2nd stage bootloader` and `I (boot): IROM : lma=... map`, and
+  both patterns match), no fatal error or "SHA-256 comparison failed" appears, `tx init` passes again (the TCM ownership is the CPU's after the reset) and a `vrt_udp` run of 6 s at 20 MS/s is
+  clean. They are skipped without MCUboot, the kernel shell or `CONFIG_REBOOT` in the image's `.config`, and with `VRT_49_2_NO_REBOOT=1`. The
+  reset path is `apps/vrt_49_2/src/reboot_s31.c`, which stops the ring, the dump engine, the DAC reader and the MAC's DMA before
+  `sys_arch_reboot()`.
+- About 15 minutes in all (the runs and their pauses, the reset cases, plus the flash of two images).
 
 ## Smoke tests
 

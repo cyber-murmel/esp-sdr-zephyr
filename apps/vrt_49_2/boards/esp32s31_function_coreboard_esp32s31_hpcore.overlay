@@ -32,3 +32,9 @@
 		status = "okay";
 	};
 };
+
+/*
+ * The flash layout MCUboot and the image agree on (sysbuild.cmake), apps/multiapp's: Espressif's 8 MB
+ * table at 0x2000 (two 3840 KiB slots), the calibration and FAT partitions it adds are not used here.
+ */
+#include "../../multiapp/boards/partitions_s31.dtsi"

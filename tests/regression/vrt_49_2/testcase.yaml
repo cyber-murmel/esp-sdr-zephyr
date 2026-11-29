@@ -9,6 +9,8 @@ tests:
   # VRT_49_2_MODULE).
   # Without the transmit mode driven (VRT_49_2_NO_TX=1: the receiver only, the cases marked `tx` are skipped) and with the
   # host tools on another machine (VRT_49_2_SSH='ssh <host>', the PC's own link being Wi-Fi): doc/dev/testing.md, "vrt_49_2".
+  # The image is the app's with MCUboot (sysbuild: true); the cases marked `reboot` reset the board (`kernel reboot cold`) idle,
+  # while receiving and while transmitting and check it comes back through MCUboot (VRT_49_2_NO_REBOOT=1 skips them).
   # Never `--fixture` on twister's command line: it tags every entry of the map. Run it with
   # scripts/run-regression-tests.sh -s regression.esp_sdr.vrt_49_2; see doc/dev/testing.md.
   regression.esp_sdr.vrt_49_2:
@@ -18,9 +20,12 @@ tests:
       - regression
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
+    # MCUboot and the image, as the app ships them (sysbuild.cmake, sysbuild.conf): flashed by `west flash` of the whole
+    # build (scripts/twister-flash.py), and the reset cases (`kernel reboot`) come back through MCUboot.
+    sysbuild: true
     harness: pytest
-    # Flashing, about 17 minutes of runs and their pauses.
-    timeout: 2100
+    # Flashing (two images), about 17 minutes of runs and their pauses, and the reset cases.
+    timeout: 2400
     harness_config:
       pytest_root:
         - "pytest/test_vrt_49_2.py"
@@ -35,9 +40,10 @@ tests:
       - regression
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
-    extra_args: EXTRA_CONF_FILE=onecore.conf
+    sysbuild: true
+    extra_args: vrt_49_2_EXTRA_CONF_FILE=onecore.conf
     harness: pytest
-    timeout: 900
+    timeout: 1000
     harness_config:
       pytest_root:
         - "pytest/test_vrt_49_2.py"

@@ -46,13 +46,14 @@ Build
 
 .. code-block:: sh
 
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore apps/vrt_49_2
+   west build --sysbuild -b esp32s31_function_coreboard/esp32s31/hpcore apps/vrt_49_2
 
-Plain image, no MCUboot. The overlay turns on ``eth``, ``mdio`` and ``phy`` and turns off ``twai0``
+MCUboot (sysbuild) boots the image from slot 0: ``west flash`` writes both, ``merged.bin`` of a release is for
+offset 0 (``../README.rst``). The overlay turns on ``eth``, ``mdio`` and ``phy`` and turns off ``twai0``
 (it shares GPIO13 and 14 with RGMII TX_CLK and RX_CLK). The diag16 pads (GPIO 20 to 25, 36 to 40,
 42 to 44, 47, 48) are none of the Ethernet pins (GPIO 4 to 19).
 
-Build options, each a configuration file to add with ``-DEXTRA_CONF_FILE=...`` so that each lever
+Build options, each a configuration file to add with ``-Dvrt_49_2_EXTRA_CONF_FILE=...`` so that each lever
 can be measured on its own:
 
 SMP is the default (``prj.conf``): ring consumer on CPU 0, sender on CPU 1 (S31 SMP is

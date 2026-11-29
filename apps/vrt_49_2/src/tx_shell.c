@@ -362,7 +362,7 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 
 	if (!IS_ENABLED(CONFIG_APP_VRT_TX_INJECT)) {
 		shell_error(sh, "tx tone: this image has no injector (the network is the only source): build with "
-			    "-DEXTRA_CONF_FILE=injector.conf, see apps/vrt_49_2/README.rst");
+			    "-Dvrt_49_2_EXTRA_CONF_FILE=injector.conf (sysbuild), see apps/vrt_49_2/README.rst");
 		return -ENOTSUP;
 	}
 	/* before anything touches the tone's reference: a running stream is verified against it */
@@ -463,7 +463,7 @@ static int cmd_inject(const struct shell *sh, size_t argc, char **argv)
 
 	if (!IS_ENABLED(CONFIG_APP_VRT_TX_INJECT)) {
 		shell_error(sh, "tx inject: this image has no injector (the network is the only source): build with "
-			    "-DEXTRA_CONF_FILE=injector.conf, see apps/vrt_49_2/README.rst");
+			    "-Dvrt_49_2_EXTRA_CONF_FILE=injector.conf (sysbuild), see apps/vrt_49_2/README.rst");
 		return -ENOTSUP;
 	}
 	tx_inject_get(&c);

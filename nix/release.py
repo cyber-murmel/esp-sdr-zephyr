@@ -19,9 +19,12 @@ them, for one board (firmwareByBoard.<board>) or several. Per board, OUT_DIR get
 - firmware-<board>.json: one entry per image for the web flasher (doc/_extra/flasher), which
   lists a board's images per chip by rank: 0 multiapp, 1 the board's osmosdr image when its
   multiapp does not carry it already, 2 the rest. Which apps a multiapp image carries comes from
-  its llext files. "devKey" is set for an image signed with MCUboot's public development key
-  (nix/images.py): anybody can sign what its bootloader boots, so it is for the bench only. Such
+  its llext files. "devKey" is set for an image whose app opts into the project's own signing
+  key (nix/images.py) and is built here without that key, so MCUboot's public development key
+  signs it: anybody can sign what its bootloader boots, so it is marked for the bench only. Such
   an image is never recommended (rank 2), and the apps it carries still count as separate images.
+  An app that does not opt in (apps/vrt_49_2: the development key by decision) is signed with
+  the same key and is not marked.
   "bootloader" is {file, offset, sha256} of the image's MCUboot asset, null without sysbuild.
 """
 

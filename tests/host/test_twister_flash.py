@@ -59,6 +59,15 @@ def test_mcuboot_image_goes_over_dfu(tmp_path, run_main, calls, monkeypatch):
     assert os.readlink(link) == str(tmp_path / "ttyACM0")
 
 
+def test_mcuboot_image_on_a_uart_is_flashed_with_west_flash(tmp_path, run_main, calls):
+    # apps/vrt_49_2 (S31 CoreBoard, UART bridge, no USB device): west flash writes MCUboot and the image
+    b = sysbuild(tmp_path)
+    port = "/dev/serial/by-id/usb-Silicon_Labs_CP2102N-if00-port0"
+    assert exit_code(run_main, "--build-dir", b, "--board-id", port) == 0
+    assert calls == [["west", "flash", "-d", str(b), "--no-rebuild", "--esp-device", port]]
+    assert not (tmp_path / "links").exists()
+
+
 def test_mcuboot_needs_a_board_id(tmp_path, run_main, calls):
     assert "board-id" in str(exit_code(run_main, "--build-dir", sysbuild(tmp_path)))
     assert calls == []

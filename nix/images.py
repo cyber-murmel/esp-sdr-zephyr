@@ -8,10 +8,12 @@ One image per test and allowed platform, as twister builds them. A test with
 extra_args is a variant and gets its last name component as a suffix
 (osmosdr_serial-diag); pytest harness tests need a desk fixture and are left out.
 
-devKey marks an image whose sysbuild signs MCUboot's images with the project's own key
-(apps/common/sysbuild/Kconfig.signing, which an app opts into in its Kconfig.sysbuild, and which
-defaults on per board). A release build has no such key (no ESDR_SIGNING_KEY): these images
-are signed with MCUboot's public development key, so they are for the bench only.
+devKey marks an image that is for the bench only: its app opts into the project's own signing
+key (apps/common/sysbuild/Kconfig.signing, sourced by its Kconfig.sysbuild, which defaults on per
+board), and a release build has no such key (no ESDR_SIGNING_KEY), so MCUboot's public
+development key signs the image. An app that does not opt in is not marked, whatever key it is
+signed with (apps/vrt_49_2 selects ED25519 in its sysbuild.conf and leaves the key at MCUboot's
+default, its public development key: by decision).
 """
 
 import json

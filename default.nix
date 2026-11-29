@@ -449,10 +449,11 @@ let
   '';
   lvglArg = img: lib.optionalString (usesMicropython img) "\"-DZEPHYR_MODULES=$modules\"";
 
-  # An image whose sysbuild signs with the project's own key (img.devKey) builds with MCUboot's
-  # public development key: ESDR_SIGNING_KEY is not set here, as the release has no private key.
-  # Anybody can sign what that bootloader boots, so release.py marks these for the bench only
-  # (apps/common/sysbuild/Kconfig.signing).
+  # An image whose app opts into the project's own signing key (img.devKey, nix/images.py) builds
+  # with MCUboot's public development key: ESDR_SIGNING_KEY is not set here, as the release has no
+  # private key. Anybody can sign what that bootloader boots, so release.py marks these for the
+  # bench only (apps/common/sysbuild/Kconfig.signing). An app that does not opt in (apps/vrt_49_2)
+  # is signed with the same key and is not marked.
   mkImage = img: pkgs.stdenvNoCC.mkDerivation (env // lib.optionalAttrs (usesMicropython img) {
     MICROPY_MPYCROSS = "${mpy-cross}/bin/mpy-cross";
   } // {
