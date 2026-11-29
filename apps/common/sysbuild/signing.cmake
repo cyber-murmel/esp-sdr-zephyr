@@ -5,31 +5,45 @@
 # The key is never read here, and its content is never printed.
 
 if(SB_CONFIG_ESDR_SIGNING)
-  if("$ENV{ESDR_DEV_KEY}" STREQUAL "1")
+  # A .config of an earlier configure keeps its key file over the default of this one, so the
+  # environment and the build directory can disagree.
+  if(NOT "$ENV{ESDR_SIGNING_KEY}" STREQUAL ""
+     AND NOT "$ENV{ESDR_SIGNING_KEY}" STREQUAL "${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}")
+    message(FATAL_ERROR
+      "\nESDR_SIGNING_KEY is\n"
+      "  $ENV{ESDR_SIGNING_KEY}\n"
+      "but this build directory is set up for\n"
+      "  ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
+      "Remove the build directory (its .config remembers the old key).")
+  endif()
+
+  if(SB_CONFIG_BOOT_SIGNATURE_KEY_FILE MATCHES "/root-[^/]*$"
+     OR SB_CONFIG_BOOT_SIGNATURE_KEY_FILE MATCHES "/mcuboot/[^ ]*\\.pem$")
     message(WARNING
       "\n"
       "************************************************************************\n"
-      "* ESDR_DEV_KEY=1: MCUboot is built with the PUBLIC development key     *\n"
+      "* MCUboot is built with its PUBLIC development key                     *\n"
       "* ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
-      "* Anybody can sign an image this bootloader boots. Not for a product.  *\n"
+      "* Anybody can sign an image this bootloader boots.                     *\n"
+      "* For a product set ESDR_SIGNING_KEY to your own key file.             *\n"
       "************************************************************************\n")
-  elseif(SB_CONFIG_BOOT_SIGNATURE_KEY_FILE MATCHES "/root-[^/]*$"
-         OR SB_CONFIG_BOOT_SIGNATURE_KEY_FILE MATCHES "/mcuboot/[^ ]*\\.pem$")
-    # A stale .config (made with ESDR_DEV_KEY=1) or a typed-in path: independent of the environment
-    message(FATAL_ERROR
-      "\nThe MCUboot signing key is MCUboot's public development key:\n"
-      "  ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
-      "Anybody can sign an image this bootloader boots. Use ESDR_DEV_KEY=1 for it on purpose, else\n"
-      "remove the build directory (its .config remembers the old key) or point ESDR_SIGNING_KEY at your own key.")
   elseif(NOT EXISTS "${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}")
     message(FATAL_ERROR
       "\nThe MCUboot signing key file does not exist:\n"
       "  ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
-      "It is the file in the environment variable ESDR_SIGNING_KEY, by default\n"
-      "~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem. Make one (once, keep it safe, never commit it):\n"
+      "ESDR_SIGNING_KEY names the key file. Make one (once, keep it safe, never commit it):\n"
       "  mkdir -p ~/.config/esp-sdr/keys && chmod 700 ~/.config/esp-sdr/keys\n"
       "  nix-shell -p mcuboot-imgtool --run 'imgtool keygen -k ~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem -t ed25519'\n"
-      "or ESDR_DEV_KEY=1 for MCUboot's public development key (a bench build, anybody can sign for it).")
+      "and point ESDR_SIGNING_KEY at it. Unset, MCUboot is built with its public development key\n"
+      "(a bench build, anybody can sign for it).")
+  elseif("$ENV{ESDR_SIGNING_KEY}" STREQUAL "")
+    # Not the default of Kconfig.signing: a stale .config (made with ESDR_SIGNING_KEY) or a path
+    # typed in. Not fatal, the key is a real one.
+    message(WARNING
+      "\nMCUboot is built with the key\n"
+      "  ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
+      "but ESDR_SIGNING_KEY is not set: this build directory remembers it from an earlier configure,\n"
+      "or the path was set by hand. Remove the build directory for MCUboot's public development key.")
   endif()
 
   # The image version: VERSION's major.minor.patch, and the git short hash of the app's tree (the

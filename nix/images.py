@@ -10,8 +10,8 @@ extra_args is a variant and gets its last name component as a suffix
 
 devKey marks an image whose sysbuild signs MCUboot's images with the project's own key
 (apps/common/sysbuild/Kconfig.signing, which an app opts into in its Kconfig.sysbuild, and which
-defaults on per board). A release build has no such key: default.nix builds these with
-ESDR_DEV_KEY=1, MCUboot's public development key, so the images are for the bench only.
+defaults on per board). A release build has no such key (no ESDR_SIGNING_KEY): these images
+are signed with MCUboot's public development key, so they are for the bench only.
 """
 
 import json

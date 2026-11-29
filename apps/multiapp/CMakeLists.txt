@@ -502,7 +502,8 @@ if(CONFIG_MCUBOOT_SIGNATURE_KEY_FILE AND CONFIG_SOC_SERIES_ESP32S31)
     if(CONFIG_MULTIAPP_SIGNED_EXTENSIONS)
       # The image is signed with the own key (SB_CONFIG_ESDR_SIGNING=y): no unsigned extensions then
       message(FATAL_ERROR "multiapp: ${MULTIAPP_EXT_SIGN_KEY} is not a readable ED25519 key, so the extension "
-                          "files cannot be signed: use the project's key (ESDR_SIGNING_KEY) or ESDR_DEV_KEY=1")
+                          "files cannot be signed: ESDR_SIGNING_KEY must name an ED25519 key file (unset, "
+                          "MCUboot's development key signs)")
     endif()
     # Signing is off (SB_CONFIG_ESDR_SIGNING=n: an RSA or ECDSA key)
     message(WARNING "multiapp: ${MULTIAPP_EXT_SIGN_KEY} is not an ED25519 key: extension files are NOT "
@@ -531,7 +532,8 @@ if(CONFIG_SSH_USER_KEY_ED25519 AND NOT MULTIAPP_EXT_SIGN_KEY)
   # src/sshd.c checks the logins of Ed25519 keys with this verifier, built only with the signing key: without it every
   # such login would fail
   message(FATAL_ERROR "multiapp: SSH_USER_KEY_ED25519 needs the ED25519 verifier of the signed extensions, which "
-                      "is built with an ED25519 signing key (ESDR_SIGNING_KEY, or ESDR_DEV_KEY=1)")
+                      "is built with an ED25519 signing key (SB_CONFIG_ESDR_SIGNING, with ESDR_SIGNING_KEY or "
+                      "MCUboot's development key)")
 endif()
 target_sources(app PRIVATE src/extsig.c src/extsig_core.c)
 

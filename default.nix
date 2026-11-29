@@ -440,12 +440,11 @@ let
   lvglArg = img: lib.optionalString (usesMicropython img) "\"-DZEPHYR_MODULES=$modules\"";
 
   # An image whose sysbuild signs with the project's own key (img.devKey) builds with MCUboot's
-  # public development key: the release has no private key. Anybody can sign what that bootloader
-  # boots, so release.py marks these for the bench only (apps/common/sysbuild/Kconfig.signing).
+  # public development key: ESDR_SIGNING_KEY is not set here, as the release has no private key.
+  # Anybody can sign what that bootloader boots, so release.py marks these for the bench only
+  # (apps/common/sysbuild/Kconfig.signing).
   mkImage = img: pkgs.stdenvNoCC.mkDerivation (env // lib.optionalAttrs (usesMicropython img) {
     MICROPY_MPYCROSS = "${mpy-cross}/bin/mpy-cross";
-  } // lib.optionalAttrs img.devKey {
-    ESDR_DEV_KEY = "1";
   } // {
     name = "esp-sdr-${img.board}-${img.name}-${version}";
     # A host compiler for MicroPython images: LVGL's gen_json.py preprocesses lvgl.h with gcc and
