@@ -245,10 +245,14 @@ jobs:
           if-no-files-found: ignore
 
   # The host side of apps/osmosdr, as the release builds it, and its host tool esdr_usb, as
-  # default.nix does.
+  # default.nix does; then the module's loopback tests (the VRT link against vrt_sim, the transmit
+  # stream against tx_fake, nothing leaves the runner) and the transmit tools' own tests. The
+  # build takes about a minute, the loopback suite about 7 minutes (most of it fixed waits and
+  # run times, not CPU), the tools' tests another 2.
   soapy:
     name: SoapySDR module
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -266,3 +270,43 @@ jobs:
         run: |
           cc -O2 -Wall -Iinclude -Iapps/osmosdr/src $(pkg-config --cflags libusb-1.0) \
             apps/osmosdr/tools/esdr_usb.c $(pkg-config --libs libusb-1.0) -lm -o esdr_usb
+
+      # vrt_sim, the stand-in for the stream_eth board, compiles libvrt's codec in: the revision
+      # west.yml pins (a commit hash), fetched by it.
+      - name: libvrt
+        run: |
+          rev=$(awk '/name: libvrt/ {f = 1} f && /revision:/ {print $2; exit}' west.yml)
+          [[ $rev =~ ^[0-9a-f]{40}$ ]] || { echo "no libvrt revision in west.yml"; exit 1; }
+          git init -q libvrt
+          git -C libvrt fetch -q --depth 1 https://github.com/cyber-murmel/libvrt "$rev"
+          git -C libvrt checkout -q FETCH_HEAD
+
+      - name: Build the test tools
+        run: |
+          mkdir build-tx
+          make -C apps/txstream_eth/tools OUT="$PWD/build-tx" all
+          gcc -O2 -Wall -o build-tx/soapy_tx apps/osmosdr/soapy/tests/soapy_tx.c \
+            -Iapps/txstream_eth/src -lSoapySDR -lm -pthread
+          gcc -O2 -Wall -o build-tx/soapy_capture apps/osmosdr/soapy/tests/soapy_capture.c -lSoapySDR -lm
+          gcc -O2 -Wall -o build-tx/vrt_sim apps/osmosdr/soapy/tests/vrt_sim.c \
+            -Ilibvrt/include -Ilibvrt/src libvrt/src/vrt_*.c libvrt/src/timestamp_to_calendar.c -lm
+
+      # MS40=info: the 40 MS/s cases (receive and transmit) run and are reported, but never fail the
+      # step: a shared runner stalls a thread for milliseconds now and then, and such a case fails
+      # about one run in 30 even on a quiet machine. Everything else is strict, without retries.
+      - name: Loopback tests
+        env:
+          MS40: info
+        run: |
+          apps/osmosdr/soapy/tests/loopback_test.sh build-tx/vrt_sim build-tx/soapy_capture \
+            "$PWD/build-soapy" build-tx/soapy_tx build-tx/tx_fake
+
+      # The unit test of the sender's core runs under AddressSanitizer and UBSan (the runner's gcc
+      # ships both libraries); the entropy of the address space layout is lowered first, as
+      # the sanitizers of gcc 13 need on some runner kernels (a known failure at start-up).
+      - name: Transmit tool tests
+        env:
+          MS40: info
+        run: |
+          sudo sysctl -w vm.mmap_rnd_bits=28 || true
+          make -C apps/txstream_eth/tools OUT="$PWD/build-tx" test
