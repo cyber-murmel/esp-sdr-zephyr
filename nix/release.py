@@ -9,6 +9,11 @@ them, for one board (firmwareByBoard.<board>) or several. Per board, OUT_DIR get
 
 - esp-sdr-<name>-<tag>-<board>.bin: the image's merged.bin, written at 0x0 with esptool or
   the web flasher; for the RP2040 esp-sdr-<name>-<tag>-<board>.uf2 instead.
+- esp-sdr-mcuboot-<tag>-<board>.bin: the board's MCUboot (the image's mcuboot.bin), to write at
+  the offset firmware.json gives, to repair a bootloader or to pair it with a DFU-only update.
+  The images of a board can differ in their MCUboot (the partition overlays, the signing key):
+  one file per variant then, esp-sdr-mcuboot-<name>-<tag>-<board>.bin, <name> the first image
+  that uses it. Only sysbuild images have one.
 - esp-sdr-<tag>-<board>.zip: everything collect.py wrote for the board's images (ELF files, the
   signed USB DFU images, flash_args, configs, multiapp's llext files).
 - firmware-<board>.json: one entry per image for the web flasher (doc/_extra/flasher), which
@@ -17,6 +22,7 @@ them, for one board (firmwareByBoard.<board>) or several. Per board, OUT_DIR get
   its llext files. "devKey" is set for an image signed with MCUboot's public development key
   (nix/images.py): anybody can sign what its bootloader boots, so it is for the bench only. Such
   an image is never recommended (rank 2), and the apps it carries still count as separate images.
+  "bootloader" is {file, offset, sha256} of the image's MCUboot asset, null without sysbuild.
 """
 
 import hashlib
@@ -57,6 +63,18 @@ def sha256(path):
     return h.hexdigest()
 
 
+def mcuboot(image_dir):
+    """(sha256, flash offset) of the image's mcuboot.bin (nix/collect.py), None without sysbuild."""
+    if not (image_dir / "mcuboot.bin").exists():
+        return None
+    # The first line of flash_args has esptool's flash options, then "<offset> <file>" per segment.
+    for line in (image_dir / "flash_args").read_text().splitlines()[1:]:
+        offset, file = line.split()
+        if file == "mcuboot.bin":
+            return sha256(image_dir / "mcuboot.bin"), offset
+    sys.exit(f"{image_dir}: flash_args has no line for mcuboot.bin")
+
+
 def write_zip(board_dir, root, out):
     """The board's result tree under ROOT/, the same bytes for the same input."""
     # A store tree of symlinks: walked following them.
@@ -84,6 +102,20 @@ def release_board(board_dir, images, tag, out):
         if name == "multiapp" and not by_name[name]["devKey"]:
             carried[by_name[name]["chip"]] = multiapp_apps(board_dir / name)
 
+    # The board's MCUboot variants, named after the first image (sorted) that uses each.
+    own = {name: mcuboot(board_dir / name) for name in built}
+    first = {}
+    for name in built:
+        if own[name]:
+            first.setdefault(own[name], name)
+    bootloaders = {}
+    for variant, name in first.items():
+        digest, offset = variant
+        stem = "mcuboot" if len(first) == 1 else f"mcuboot-{name}"
+        asset = out / f"esp-sdr-{stem}-{tag}-{board}.bin"
+        asset.write_bytes((board_dir / name / "mcuboot.bin").read_bytes())
+        bootloaders[variant] = {"file": asset.name, "offset": offset, "sha256": digest}
+
     entries = []
     for name in built:
         img, src = by_name[name], board_dir / name
@@ -106,6 +138,7 @@ def release_board(board_dir, images, tag, out):
             "rank": rank(img, chip_carries),
             "inMultiapp": name == img["app"] and img["app"] in chip_carries,
             "devKey": img["devKey"],
+            "bootloader": bootloaders.get(own[name]),
         })
     entries.sort(key=lambda e: (e["chip"], e["rank"], e["name"]))
 

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """nix/release.py: the release assets and the web flasher's list from a nix result tree."""
 
+import hashlib
 import json
 import zipfile
 
@@ -100,8 +101,9 @@ tests:
 }
 
 
-def tree(tmp_path, built, llext):
-    """apps/<app>/sample.yaml and result/<board>/<name>/ as collect.py writes them."""
+def tree(tmp_path, built, llext, mcuboot=None):
+    """apps/<app>/sample.yaml and result/<board>/<name>/ as collect.py writes them. MCUBOOT maps
+    (board, name) to the (bytes, offset) of the image's mcuboot.bin."""
     apps, result = tmp_path / "apps", tmp_path / "result"
     for app, text in SAMPLES.items():
         (apps / app).mkdir(parents=True)
@@ -118,6 +120,12 @@ def tree(tmp_path, built, llext):
             else:
                 (d / "merged.bin").write_bytes(name.encode())
                 (d / f"{name}.elf").write_bytes(b"\x7fELF")
+            if mcuboot and (board, name) in mcuboot:
+                data, offset = mcuboot[board, name]
+                (d / "mcuboot.bin").write_bytes(data)
+                (d / "flash_args").write_text(
+                    "--flash-mode dio --flash-freq 80m --flash-size 8MB\n"
+                    f"{offset} mcuboot.bin\n0x10000 {name}.signed.confirmed.bin\n")
             if name == "multiapp":
                 (d / "llext").mkdir()
                 for app in llext.get(board, ()):
@@ -151,6 +159,75 @@ def test_multiapp_first_and_its_osmosdr_stays_down(tmp_path, run_main):
         names = set(z.namelist())
     assert "esp-sdr-v1.2.3-xiao_esp32s3/multiapp/llext/hello.llext" in names
     assert "esp-sdr-v1.2.3-xiao_esp32s3/osmosdr/osmosdr.elf" in names
+
+
+def test_one_mcuboot_is_one_bootloader_asset(tmp_path, run_main):
+    mcuboot = {("xiao_esp32s3", n): (b"mcuboot A", "0x0") for n in ("multiapp", "osmosdr")}
+    apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp", "osmosdr", "capture"]},
+                        {"xiao_esp32s3": ["osmosdr"]}, mcuboot)
+    out = tmp_path / "out"
+    run_main(release, result, apps, "v1.2.3", out)
+
+    got = entries(out, "xiao_esp32s3")
+    boot = got["multiapp"]["bootloader"]
+    assert boot == got["osmosdr"]["bootloader"]
+    assert boot["file"] == "esp-sdr-mcuboot-v1.2.3-xiao_esp32s3.bin"
+    assert boot["offset"] == "0x0"
+    assert (out / boot["file"]).read_bytes() == b"mcuboot A"
+    assert boot["sha256"] == hashlib.sha256(b"mcuboot A").hexdigest()
+    # An image without sysbuild has none.
+    assert got["capture"]["bootloader"] is None
+
+
+def test_mcuboots_that_differ_are_named_after_their_first_image(tmp_path, run_main):
+    mcuboot = {("xiao_esp32s3", "multiapp"): (b"mcuboot A", "0x0"),
+               ("xiao_esp32s3", "osmosdr"): (b"mcuboot B", "0x0"),
+               ("xiao_esp32s3", "capture"): (b"mcuboot A", "0x0"),
+               # The same bytes at another offset are another bootloader to write.
+               ("why2025_badge", "osmosdr_serial"): (b"mcuboot A", "0x0"),
+               ("why2025_badge", "osmosdr_bridge"): (b"mcuboot A", "0x2000")}
+    apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp", "osmosdr", "capture"],
+                                   "why2025_badge": ["osmosdr_serial", "osmosdr_bridge"]},
+                        {}, mcuboot)
+    out = tmp_path / "out"
+    run_main(release, result, apps, "v1.2.3", out)
+
+    got = entries(out, "xiao_esp32s3")
+    # Sorted, capture is the first image of the variant it shares with multiapp.
+    assert got["multiapp"]["bootloader"]["file"] == "esp-sdr-mcuboot-capture-v1.2.3-xiao_esp32s3.bin"
+    assert got["capture"]["bootloader"] == got["multiapp"]["bootloader"]
+    assert got["osmosdr"]["bootloader"]["file"] == (
+        "esp-sdr-mcuboot-osmosdr-v1.2.3-xiao_esp32s3.bin")
+    assert (out / got["osmosdr"]["bootloader"]["file"]).read_bytes() == b"mcuboot B"
+    assert not (out / "esp-sdr-mcuboot-v1.2.3-xiao_esp32s3.bin").exists()
+
+    badge = entries(out, "why2025_badge")
+    assert {n: (e["bootloader"]["file"], e["bootloader"]["offset"]) for n, e in badge.items()} == {
+        "osmosdr_bridge": ("esp-sdr-mcuboot-osmosdr_bridge-v1.2.3-why2025_badge.bin", "0x2000"),
+        "osmosdr_serial": ("esp-sdr-mcuboot-osmosdr_serial-v1.2.3-why2025_badge.bin", "0x0")}
+
+
+def test_a_dev_key_image_keeps_its_bootloader_and_flag(tmp_path, run_main):
+    apps, result = tree(tmp_path, {"esp32s31_function_coreboard": ["multiapp", "osmosdr_hs"]},
+                        {}, {("esp32s31_function_coreboard", "multiapp"): (b"S31 MCUboot", "0x2000")})
+    out = tmp_path / "out"
+    run_main(release, result, apps, "v1.2.3", out)
+
+    got = entries(out, "esp32s31_function_coreboard")
+    assert got["multiapp"]["devKey"] is True
+    assert got["multiapp"]["bootloader"]["offset"] == "0x2000"
+    assert got["multiapp"]["bootloader"]["file"] == (
+        "esp-sdr-mcuboot-v1.2.3-esp32s31_function_coreboard.bin")
+    assert got["osmosdr_hs"]["bootloader"] is None
+
+
+def test_a_flash_args_without_mcuboot_stops(tmp_path, run_main):
+    apps, result = tree(tmp_path, {"xiao_esp32s3": ["osmosdr"]}, {},
+                        {("xiao_esp32s3", "osmosdr"): (b"mcuboot A", "0x0")})
+    (result / "xiao_esp32s3/osmosdr/flash_args").write_text("--flash-mode dio\n0x10000 osmosdr.bin\n")
+    with pytest.raises(SystemExit) as stop:
+        run_main(release, result, apps, "v1", tmp_path / "out")
+    assert "mcuboot.bin" in str(stop.value)
 
 
 def test_osmosdr_second_when_multiapp_lacks_it(tmp_path, run_main):

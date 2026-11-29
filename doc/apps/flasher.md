@@ -37,6 +37,11 @@ a desktop; elsewhere, download the image and use esptool.
 - "Erase the whole flash first" also clears what the image does not cover, such as settings.
 - At the end it resets the board through RTS (or the USB-Serial-JTAG); press reset where that
   does not reach the chip.
+- The release also has the MCUboot of the sysbuild images on its own, `esp-sdr-mcuboot-<tag>-<board>.bin`
+  (a file per variant, `esp-sdr-mcuboot-<app>-<tag>-<board>.bin`, where a board's images differ in
+  their MCUboot). Its offset is the image's `bootloader` entry in `firmware.json` and in the release
+  notes. The page does not write it: `esptool --chip <chip> write-flash <offset> <file>` repairs a
+  bootloader, with the MCUboot of the image on the board (the slot layout is part of it).
 
 ## Download mode
 
