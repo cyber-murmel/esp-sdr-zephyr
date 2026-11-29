@@ -2,6 +2,8 @@
 
 mainmenu "ESP-SDR osmosdr bridge"
 
+rsource "../common/Kconfig.c6"
+
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 
 source "Kconfig.zephyr"

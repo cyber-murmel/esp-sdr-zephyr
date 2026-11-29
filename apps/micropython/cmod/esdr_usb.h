@@ -8,6 +8,7 @@
 #ifndef ESDR_USB_H_
 #define ESDR_USB_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #include <zephyr/devicetree.h>
@@ -20,5 +21,11 @@
  * back to this chip's USB device. 0, or -EBUSY while handed over already.
  */
 int esdr_usb_to_c6(uint32_t seconds);
+
+/*
+ * The C6 on the image this one carries, as at boot (esdr_c6_update(), esdr_c6_flash.h): the result
+ * of that, or -EBUSY while J8 is handed to the C6.
+ */
+int esdr_usb_c6_update(bool force);
 
 #endif /* ESDR_USB_H_ */

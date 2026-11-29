@@ -18,6 +18,9 @@
 #include "esdr_defs.h"
 #include "esdr_proto.h"
 
+/* True once esdr_remote_init() has opened the link: it owns the UART until reset. */
+bool esdr_remote_is_open(void);
+
 /* Opens the link and reads the radio's struct esdr_info; 0 or a negative errno. */
 int esdr_remote_init(const struct esdr_info **info);
 

@@ -934,6 +934,11 @@ static struct k_thread burst_thread;
 
 /* ---- setup ---- */
 
+bool esdr_remote_is_open(void)
+{
+	return opened;
+}
+
 int esdr_remote_init(const struct esdr_info **out)
 {
 	int ret;

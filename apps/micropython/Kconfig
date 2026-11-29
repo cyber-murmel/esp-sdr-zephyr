@@ -60,6 +60,7 @@ config APP_MP_PSRAM_HEAP_KB
 endmenu # ESP-SDR MicroPython
 
 rsource "../common/Kconfig"
+rsource "../common/Kconfig.c6"
 
 # USB device identity (VID, PID, strings) for the sample USB helper.
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

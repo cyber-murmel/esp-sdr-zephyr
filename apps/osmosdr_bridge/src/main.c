@@ -36,6 +36,7 @@
 #include <sample_usbd.h>
 
 #include "app_clock.h"
+#include "esdr_c6_flash.h"
 #include "esdr_c6_pins.h"
 #include "esdr_link_host.h"
 #include "esdr_pfbq.h"
@@ -589,8 +590,9 @@ int main(void)
 
 	(void)gpio_pin_configure_dt(&mux, GPIO_OUTPUT_INACTIVE);
 #endif
-	/* A reset, so that the C6 runs its image whatever state it was left in. */
-	(void)esdr_c6_restart();
+	/* The C6 on the image this one carries (CONFIG_ESDR_C6_IMAGE), else only a reset, so that it
+	 * runs its image whatever state it was left in. */
+	(void)esdr_c6_update(false);
 
 	for (uint8_t i = 0; i < POOL; i++) {
 		(void)k_msgq_put(&pool_free, &i, K_NO_WAIT);

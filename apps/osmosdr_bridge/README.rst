@@ -24,6 +24,9 @@ The WHY2025 badge's ESP32-P4 acts as an `osmosdr <../osmosdr/README.rst>`__ USB 
 USB 2.0 high-speed OTG port (USB-C port J8). The badge's ESP32-C6, running
 `osmosdr_serial <../osmosdr_serial/README.rst>`__ over SDIO, is the radio.
 
+- The image carries the C6's ``osmosdr_serial`` image (``CONFIG_ESDR_C6_IMAGE``): at boot the P4 checks the
+  C6's flash by MD5 and writes the image on a mismatch (`WHY2025 badge <../../doc/apps/why2025.md>`__);
+  ``CONFIG_ESDR_C6_UPDATE_AT_BOOT=n`` leaves a C6 with an image of its own alone.
 - The host sees the same vendor interface as the S3's osmosdr app (VID 0x2fe3, PID 0x0005),
   with 512-byte bulk packets.
 - The Soapy module and ``../osmosdr/tools/esdr_usb`` work unchanged.

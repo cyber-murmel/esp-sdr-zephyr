@@ -18,6 +18,8 @@
 		usb-mux-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
 		c6-enable-gpios = <&gpio0 12 GPIO_ACTIVE_HIGH>;
 		c6-download-gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
+		/* The C6's ROM loader (esdr_c6_flash.h): UART1 is wired to the C6's UART0. */
+		c6-rom-uart = <&uart1>;
 	};
 };
 

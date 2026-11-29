@@ -225,6 +225,12 @@ WHY2025 badge
 =============
 
 This section is on the page `Boards: ESP32-C5 coordinator and badges <../../doc/apps/micropython/boards-c5-badges.md>`__.
+The image carries the C6's ``osmosdr_serial`` image (``CONFIG_ESDR_C6_IMAGE``) and checks the C6's
+flash by MD5 at every boot, writing it on a mismatch: `WHY2025 badge <../../doc/apps/why2025.md>`__.
+``esdr.c6_update(force=False)`` does it again (``force=True`` writes anyway). It needs the radio
+link's UART: ``OSError(EBUSY)`` once the radio was used in this boot, so call it first or reset.
+It resets the badge keyboard controller with the C6's enable: reboot afterwards to use the keyboard.
+``CONFIG_ESDR_C6_UPDATE_AT_BOOT=n`` leaves a C6 with an image of its own alone.
 
 MCH2022 badge
 =============

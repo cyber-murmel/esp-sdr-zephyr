@@ -304,9 +304,16 @@ let
     fpga_demo = "top.bin";
     osmosdr_serial = "link.bin";
   };
+  # The WHY2025 badge's P4 images that use its C6 as the radio carry the C6's default image
+  # (osmosdr_serial, the one written at flash offset 0: its merged.bin) and write it to the C6 at
+  # boot when its MD5 differs (apps/common/esdr_c6_flash.h). One image of this evaluation embeds
+  # another of it.
+  c6Carriers = [ "micropython" "pcap" "osmosdr_bridge" ];
   imageArgs = img: img.extraArgs
     ++ lib.optional (img.board == "mch2022" && fpgaImages ? ${img.app})
-      "CONFIG_ESDR_FPGA_IMAGE=\"${gateware}/${fpgaImages.${img.app}}\"";
+      "CONFIG_ESDR_FPGA_IMAGE=\"${gateware}/${fpgaImages.${img.app}}\""
+    ++ lib.optional (img.board == "why2025_badge" && img.chip == "esp32p4" && lib.elem img.name c6Carriers)
+      "CONFIG_ESDR_C6_IMAGE=\"${firmware.why2025_badge.osmosdr_serial}/why2025_badge/osmosdr_serial/merged.bin\"";
   excludedApps = map (app: lib.fileset.maybeMissing (./apps + "/${app}")) excludeApps;
 
   # The images twister builds, from the sample.yaml files and the Kconfig files that say which

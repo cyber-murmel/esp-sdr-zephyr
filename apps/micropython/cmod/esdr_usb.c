@@ -17,6 +17,7 @@
 #include <zephyr/kernel.h>
 
 #include "app_usb.h"
+#include "esdr_c6_flash.h"
 #include "esdr_c6_pins.h"
 #include "esdr_usb.h"
 
@@ -63,6 +64,16 @@ int esdr_usb_to_c6(uint32_t seconds)
 }
 #endif /* ESDR_USB_TO_C6 */
 
+int esdr_usb_c6_update(bool force)
+{
+#if ESDR_USB_TO_C6
+	if (atomic_get(&handed_over) != 0) {
+		return -EBUSY;
+	}
+#endif
+	return esdr_c6_update(force);
+}
+
 /* The port's main() calls this at every soft reset; the USB device starts once. */
 int mp_usbd_init(void)
 {
@@ -89,9 +100,10 @@ static int esdr_usb_pins_init(void)
 	ret = gpio_pin_configure_dt(&mux, GPIO_OUTPUT_INACTIVE);
 #endif
 	if (ret == 0) {
-		ret = esdr_c6_restart();
+		/* On the image this one carries (CONFIG_ESDR_C6_IMAGE), else a restart. */
+		ret = esdr_c6_update(false);
 	}
-	return ret;
+	return ret < 0 ? ret : 0;
 }
 #if defined(CONFIG_INPUT_INIT_PRIORITY)
 BUILD_ASSERT(CONFIG_INPUT_INIT_PRIORITY > 0, "C6 restart must run before the input drivers");

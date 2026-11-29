@@ -42,6 +42,9 @@ The radio
   the badge (gapless receive in it).
 - Its width sorting (``ESDR_GAPLESS_F_WIDE``, the ``--c6-wide`` option) lets the C6 send a short
   record in place of a wide signal's samples.
+- The image carries that C6 image (``CONFIG_ESDR_C6_IMAGE``). ``radio_init`` checks the C6's flash by MD5
+  and writes the image on a mismatch before it starts the C6 (`WHY2025 badge <../../doc/apps/why2025.md>`__);
+  ``CONFIG_ESDR_C6_UPDATE_AT_BOOT=n`` leaves a C6 with an image of its own alone.
 - Width sorting is off by default: at the desk it found few wide windows and cost the C6 5 to
   12 % of its CPU.
 

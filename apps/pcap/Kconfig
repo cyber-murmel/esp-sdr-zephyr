@@ -45,6 +45,7 @@ config APP_PCAP_GEN_WORKERS
 endmenu
 
 rsource "../common/Kconfig"
+rsource "../common/Kconfig.c6"
 
 # The USB device's identity (sample_usbd).
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

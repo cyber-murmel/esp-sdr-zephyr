@@ -119,6 +119,7 @@
  *   crash() -> dict or None    P4: what ended the previous boot (esdr_crash.c, as on the S3)
  *   claim(mnt), release(mnt)   no-ops: the volumes are not USB drives here
  *   shell(cmd) -> str          a Zephyr shell command (mcuboot confirm, ...)
+ *   c6_update(force=False)     WHY2025 P4: the C6 on the image this one carries (esdr_c6_flash.h)
  *   usb_to_c6(seconds=60)      WHY2025 P4: USB-C port J8 to the ESP32-C6's USB-Serial-JTAG
  *                              (esptool) for that long, then back to this chip's REPL and DFU
  *                              (esdr_usb.c)
@@ -1071,6 +1072,38 @@ static mp_obj_t esdr_usb_to_c6_fn(size_t n_args, const mp_obj_t *args)
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_usb_to_c6_obj, 0, 1, esdr_usb_to_c6_fn);
 #endif
 
+#if RADIO_LINKED && ESDR_USB_TO_C6
+/*
+ * c6_update(force=False) -> "none", "matched" or "written": the C6 on the image this one carries,
+ * as at boot (esdr_usb.c): its flash checked by MD5, written on a mismatch (or always with force),
+ * the C6 restarted. Takes seconds when it writes. It uses the radio link's UART, so it raises
+ * OSError(EBUSY) once the radio was used in this boot (the link is open); call it first, or
+ * reset. The C6's enable also resets the badge's keyboard controller, and the input drivers are
+ * up by now: the keyboard needs a reboot afterwards (at boot it runs before them).
+ */
+static mp_obj_t esdr_c6_update_fn(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
+{
+	static const mp_arg_t allowed[] = {
+		{MP_QSTR_force, MP_ARG_BOOL, {.u_bool = false}},
+	};
+	mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
+	int ret;
+
+	mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, args);
+	if (esdr_remote_is_open()) {
+		mp_raise_OSError(EBUSY);
+	}
+	ret = esdr_usb_c6_update(args[0].u_bool);
+	took_hz = 0U;
+	if (ret < 0) {
+		mp_raise_OSError(-ret);
+	}
+	return MP_OBJ_NEW_QSTR(ret == 2 ? MP_QSTR_written : ret == 1 ? MP_QSTR_matched
+								     : MP_QSTR_none);
+}
+static MP_DEFINE_CONST_FUN_OBJ_KW(esdr_c6_update_obj, 0, esdr_c6_update_fn);
+#endif
+
 static mp_obj_t esdr_request_fn(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
 {
 	enum { ARG_req, ARG_value, ARG_data, ARG_n_in };
@@ -1151,6 +1184,7 @@ static const mp_rom_map_elem_t esdr_globals_table[] = {
 #endif
 #endif
 #if RADIO_LINKED && ESDR_USB_TO_C6
+	{MP_ROM_QSTR(MP_QSTR_c6_update), MP_ROM_PTR(&esdr_c6_update_obj)},
 	{MP_ROM_QSTR(MP_QSTR_usb_to_c6), MP_ROM_PTR(&esdr_usb_to_c6_obj)},
 #endif
 	{MP_ROM_QSTR(MP_QSTR_request), MP_ROM_PTR(&esdr_request_obj)},
