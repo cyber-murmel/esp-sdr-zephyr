@@ -353,21 +353,16 @@ static int tune(uint64_t hz)
 	set.lo_offset_hz = gl_retune_offset(hz);
 #endif
 	esdr_split_hz((double)hz - set.lo_offset_hz, &mhz, &khz);
-	/* Refused before the radio moves: esp_sdr_set_freq() would leave the PLL out of its window. */
+	/* Refused before the radio moves: esp_sdr_set_lo() would leave the PLL out of its window. */
 	if (mhz < LO_MIN_MHZ || mhz > LO_MAX_MHZ) {
 		set.lo_offset_hz = offset;
 		return -ERANGE;
 	}
-	ret = esp_sdr_set_freq(mhz);
-	/* The offset rides along with the new MHz: a second retune (8 to 14 ms on the S31) only when
-	 * it changes. */
-	if (ret == 0 && khz != esp_sdr_get_freq_offset()) {
-		ret = esp_sdr_set_freq_offset(khz);
-	}
+	/* MHz and offset in one retune (8 to 14 ms on the S31), the final LO checked. */
+	ret = esp_sdr_set_lo(mhz, khz);
 	if (ret != 0) {
 		/* The library refuses after moving (the VCO's window): back to the settings. */
-		(void)esp_sdr_set_freq(set.lo_mhz);
-		(void)esp_sdr_set_freq_offset(set.lo_khz);
+		(void)esp_sdr_set_lo(set.lo_mhz, set.lo_khz);
 		set.lo_offset_hz = offset;
 		return ret;
 	}
@@ -1780,14 +1775,9 @@ static int tx_tune(void)
 {
 	uint32_t mhz;
 	int32_t khz;
-	int ret;
 
 	esdr_split_hz((double)(set.freq_hz + tx.offset_hz), &mhz, &khz);
-	ret = esp_sdr_set_freq(mhz);
-	if (ret == 0) {
-		ret = esp_sdr_set_freq_offset(khz);
-	}
-	return ret;
+	return esp_sdr_set_lo(mhz, khz);
 }
 
 static int tx_on(void)

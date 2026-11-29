@@ -260,11 +260,8 @@ static mp_obj_t esdr_tune(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_
 
 	esdr_split_hz(lo, &mhz, &khz);
 
-	esdr_check(esp_sdr_set_freq(mhz));
-	/* The offset rides along with the new MHz: a second retune (3 ms) only when it changes. */
-	if (khz != esp_sdr_get_freq_offset()) {
-		esdr_check(esp_sdr_set_freq_offset(khz));
-	}
+	/* MHz and offset in one retune, and only the final LO is checked against the window. */
+	esdr_check(esp_sdr_set_lo(mhz, khz));
 	return mp_obj_new_float((mp_float_t)((double)mhz * 1e6 + (double)khz * 1e3 +
 					     (args[ARG_offset].u_bool ? (double)OFFSET_HZ : 0.0)));
 }

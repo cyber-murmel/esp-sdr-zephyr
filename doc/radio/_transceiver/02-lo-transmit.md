@@ -18,7 +18,7 @@ calibrated by the vendor's tuning call, and a sigma-delta divider in the feedbac
 
 The crystal has no register: the library's ppb correction scales the requested PLL frequency in kHz
 (`esp_sdr_pll_khz()`; [Crystal calibration](../crystal-calibration.md)). API: `esp_sdr_set_freq()`,
-`esp_sdr_set_freq_offset()`, `esp_sdr_set_freq_corr_ppb()`.
+`esp_sdr_set_freq_offset()`, `esp_sdr_set_lo()`, `esp_sdr_set_freq_corr_ppb()`.
 
 ## Transmit path
 

@@ -732,6 +732,24 @@ int esp_sdr_set_freq_offset(int32_t khz)
 	return ret;
 }
 
+int esp_sdr_set_lo(uint32_t mhz, int32_t khz)
+{
+	int ret;
+
+	if (!rx_frequency_valid(mhz)) {
+		return -EINVAL;
+	}
+	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
+	esp_sdr_freq_mhz = mhz;
+	esp_sdr_fofs_khz = khz;
+	ret = esp_sdr_retune();
+	if (ret == 0 && !pll_in_window()) {
+		ret = -ERANGE;
+	}
+	k_mutex_unlock(&esp_sdr_lock);
+	return ret;
+}
+
 int esp_sdr_set_freq_corr_ppb(int32_t ppb)
 {
 	int ret;

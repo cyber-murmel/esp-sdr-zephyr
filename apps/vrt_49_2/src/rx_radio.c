@@ -317,8 +317,7 @@ static int radio_apply(const struct radio_state *s)
 		int32_t khz = (rest + (rest < 0 ? -500 : 500)) / 1000;
 		k_spinlock_key_t key;
 
-		(void)esp_sdr_set_freq_offset(khz);
-		tune_ret = esp_sdr_set_freq(mhz);
+		tune_ret = esp_sdr_set_lo(mhz, khz);
 		if (tune_ret != 0) {
 			LOG_ERR("%u MHz: %d, no stream", mhz, tune_ret);
 		}

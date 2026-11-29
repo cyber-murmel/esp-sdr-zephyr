@@ -160,7 +160,9 @@ static void tx_run(void)
 	bool done = false;
 	int ret;
 
-	ret = esp_sdr_set_freq_offset(job.khz);
+	/* MHz and offset in one step (only the final LO is checked); esp_sdr_tx_start() then keeps
+	 * the offset and retunes to the same LO. */
+	ret = esp_sdr_set_lo(job.mhz, job.khz);
 	if (ret == 0) {
 		ret = esp_sdr_tx_set_gain(job.gain);
 	}
@@ -533,10 +535,7 @@ int esdr_tx_loop_start(uint32_t mhz, int32_t khz, uint32_t fs, int gain, const i
 	scale = scale_in;
 	memset(&stats, 0, sizeof(stats));
 	k_sem_reset(&done_sem);
-	ret = esp_sdr_set_freq(mhz);
-	if (ret == 0) {
-		ret = esp_sdr_set_freq_offset(khz);
-	}
+	ret = esp_sdr_set_lo(mhz, khz);
 	if (ret == 0) {
 		ret = esp_sdr_tx_set_gain(gain);
 	}

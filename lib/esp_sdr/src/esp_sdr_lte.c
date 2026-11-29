@@ -407,8 +407,7 @@ int esp_sdr_lte_calibrate(const struct esp_sdr_lte_scan *scan, struct esp_sdr_lt
 out:
 	esp_sdr_corr_frozen = false;
 	(void)esp_sdr_rx_set_gain(old_gain);
-	(void)esp_sdr_set_freq(old_mhz);
-	(void)esp_sdr_set_freq_offset(old_khz);
+	(void)esp_sdr_set_lo(old_mhz, old_khz);
 	k_free(order);
 	k_free(pw);
 #if !defined(LTE_STATIC_NFFT)

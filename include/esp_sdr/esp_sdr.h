@@ -187,6 +187,24 @@ int32_t esp_sdr_get_freq_offset(void);
  */
 int esp_sdr_set_freq_offset(int32_t khz);
 
+/**
+ * @brief Set the whole MHz and the offset in kHz together, with one retune.
+ *
+ * Only the final LO (@p mhz plus @p khz) is checked against the lock window, not the state in
+ * between that esp_sdr_set_freq() followed by esp_sdr_set_freq_offset() passes through (the old
+ * offset at the new MHz can be outside the window while the final LO is inside). Callers that
+ * move MHz and offset together should use this. Both values stay stored on -ERANGE, as for the
+ * single setters.
+ *
+ * @param mhz Frequency in MHz, ESP_SDR_FREQ_MIN_MHZ to ESP_SDR_FREQ_MAX_MHZ.
+ * @param khz Offset in kHz from @p mhz, as for esp_sdr_set_freq_offset().
+ * @retval 0 on success.
+ * @retval -EINVAL if @p mhz is out of range (nothing changed).
+ * @retval -ERANGE as for esp_sdr_set_freq().
+ * @retval -EAGAIN if esp_sdr_init() has not run.
+ */
+int esp_sdr_set_lo(uint32_t mhz, int32_t khz);
+
 /** Largest crystal correction esp_sdr_set_freq_corr_ppb() takes, 50 ppm. */
 #define ESP_SDR_FREQ_CORR_MAX_PPB 50000
 

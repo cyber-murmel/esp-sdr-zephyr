@@ -319,8 +319,7 @@ static int radio_apply(const struct settings *s)
 
 		/* A fast crystal puts the LO high: program the opposite offset. */
 		esdr_lo_split(s->freq_hz, s->corr_ppb, &lo);
-		(void)esp_sdr_set_freq_offset(lo.khz);
-		tune_ret = esp_sdr_set_freq(lo.mhz);
+		tune_ret = esp_sdr_set_lo(lo.mhz, lo.khz);
 		if (tune_ret != 0) {
 			LOG_ERR("%u MHz: %d, no stream", lo.mhz, tune_ret);
 			stats.ring_errors++;

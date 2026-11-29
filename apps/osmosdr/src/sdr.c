@@ -767,10 +767,7 @@ static int radio_apply(const struct sdr_settings *s, bool force)
 	int ret = 0;
 
 	if (force || mhz != cur_lo_mhz || khz != cur_lo_khz) {
-		ret = esp_sdr_set_freq(mhz);
-		if (ret == 0 && (force || khz != cur_lo_khz)) {
-			ret = esp_sdr_set_freq_offset(khz);
-		}
+		ret = esp_sdr_set_lo(mhz, khz);
 		if (ret != 0) {
 			LOG_ERR("tune %u MHz %+d kHz: %d", mhz, khz, ret);
 			return ret;
@@ -831,7 +828,9 @@ static void tx_session(const struct sdr_settings *s, uint32_t gen)
 	/* 50 ms ahead, beyond the DAC stream's 20 ms start buffer. */
 	tx_limit = s->rate_hz / 20U + ESDR_BLOCK_BYTES;
 
-	ret = esp_sdr_set_freq_offset(khz);
+	/* MHz and offset in one step: the offset alone would be checked at the RX LO still set.
+	 * esp_sdr_tx_start() keeps the offset and retunes to the same LO. */
+	ret = esp_sdr_set_lo(mhz, khz);
 	if (ret == 0) {
 		ret = esp_sdr_tx_set_gain(s->tx_gain);
 	}

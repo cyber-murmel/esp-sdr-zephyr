@@ -663,12 +663,8 @@ static int tune(void)
 	uint64_t lo = rs.plan.lo_hz;
 	uint32_t mhz = (uint32_t)((lo + 500000U) / 1000000U);
 	int32_t khz = (int32_t)((int64_t)lo - (int64_t)mhz * 1000000) / 1000;
-	int ret = esp_sdr_set_freq(mhz);
 
-	if (ret == 0) {
-		ret = esp_sdr_set_freq_offset(khz);
-	}
-	return ret;
+	return esp_sdr_set_lo(mhz, khz);
 }
 
 /* The kernels' tables from the bank's design (the fast path). */

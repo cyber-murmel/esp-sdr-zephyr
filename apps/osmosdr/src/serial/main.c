@@ -864,18 +864,15 @@ static int radio_apply(void)
 	/*
 	 * A fast crystal puts the LO high: program the opposite offset. The nearest MHz and the
 	 * rest in kHz (either sign): truncated, a correction just under a whole MHz made it
-	 * (MHz - 1) + 999 kHz. The offset goes in whenever it differs from the one the library
-	 * keeps, also back to 0: esp_sdr_set_freq() retunes with the kept one, so a whole MHz
-	 * after a fractional one would land off by it while centre_hz said otherwise.
+	 * (MHz - 1) + 999 kHz. MHz and offset go in together, also an offset of 0: the library
+	 * keeps the offset across esp_sdr_set_freq(), so a whole MHz after a fractional one would
+	 * land off by it while centre_hz said otherwise.
 	 */
 	esdr_lo_split(want.freq_hz, want.corr_ppb, &lo);
 	lo_mhz = lo.mhz;
 	lo_khz = lo.khz;
-	ret = esp_sdr_set_freq(lo_mhz);
-	/* -ERANGE: tuned, the VCO outside its window; the offset retune decides it anew. */
-	if ((ret == 0 || ret == -ERANGE) && lo_khz != esp_sdr_get_freq_offset()) {
-		ret = esp_sdr_set_freq_offset(lo_khz);
-	}
+	/* -ERANGE: tuned, the VCO outside its window. */
+	ret = esp_sdr_set_lo(lo_mhz, lo_khz);
 	/* Reported in ESDR_REQ_GET_STATE; the gain and the filter still go in. */
 	lo_unlocked = ret != 0;
 	if (ret == -ERANGE) {

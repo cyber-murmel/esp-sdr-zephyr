@@ -278,8 +278,7 @@ static void tune_to(double hz, uint32_t *mhz, int32_t *khz)
 		mp_raise_ValueError(MP_ERROR_TEXT("frequency out of range"));
 	}
 	esdr_split_hz(hz, mhz, khz);
-	esdr_check(esp_sdr_set_freq(*mhz));
-	esdr_check(esp_sdr_set_freq_offset(*khz));
+	esdr_check(esp_sdr_set_lo(*mhz, *khz));
 }
 
 /* ---- the module ---- */

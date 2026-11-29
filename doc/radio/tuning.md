@@ -71,7 +71,10 @@ The S3 figures disagree by some 40 MHz; the sources do not say whether the same 
 ## Tuning range
 
 `esp_sdr_set_freq()` takes 100 to 6000 MHz (`ESP_SDR_FREQ_MIN_MHZ`, `ESP_SDR_FREQ_MAX_MHZ`) and
-returns `-EINVAL` outside. The PLL locks over a much narrower range that differs between chips:
+returns `-EINVAL` outside. To move MHz and offset together, use `esp_sdr_set_lo(mhz, khz)`: one
+retune, and only the final LO is checked against the window (`esp_sdr_set_freq()` followed by
+`esp_sdr_set_freq_offset()` also checks the old offset at the new MHz, which can be outside).
+The PLL locks over a much narrower range that differs between chips:
 
 | Chip | PLL locks on air | LO without `-ERANGE` | LO on air | Below 2210 MHz |
 |---|---|---|---|---|
@@ -97,8 +100,8 @@ returns `-EINVAL` outside. The PLL locks over a much narrower range that differs
   2437, 5180 and 5220 MHz within one 0.31 MHz bin.
 - The PHY takes its 5 GHz path from 4500 MHz up.
 - Below about 1100 MHz the PLL's SDM word goes negative, so those requests tune nothing.
-- No PLL lock or VCO window flag is known on the C5. `esp_sdr_set_freq()` and
-  `esp_sdr_set_freq_offset()` instead compare the tuned LO (MHz plus offset) with a table of
+- No PLL lock or VCO window flag is known on the C5. `esp_sdr_set_freq()`,
+  `esp_sdr_set_freq_offset()` and `esp_sdr_set_lo()` instead compare the tuned LO (MHz plus offset) with a table of
   measured lock windows (`c5_lo_windows` in `lib/esp_sdr/src/esp_sdr.c`) and return `-ERANGE`
   outside: 2150 to 2716 MHz and 4734 to 5900 MHz. It is a measured table, not a lock flag, so
   another board may lock a little differently at the edges.

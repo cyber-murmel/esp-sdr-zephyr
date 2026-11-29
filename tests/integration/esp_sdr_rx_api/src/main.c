@@ -59,6 +59,20 @@ ZTEST(esp_sdr_rx_api, test_set_freq_bounds)
 	zassert_equal(esp_sdr_get_freq(), 2412);
 }
 
+ZTEST(esp_sdr_rx_api, test_set_lo)
+{
+	uint32_t prev = esp_sdr_get_freq();
+	int32_t prev_ofs = esp_sdr_get_freq_offset();
+
+	zassert_ok(esp_sdr_set_lo(2440, 123));
+	zassert_equal(esp_sdr_get_freq(), 2440);
+	zassert_equal(esp_sdr_get_freq_offset(), 123);
+	zassert_equal(esp_sdr_set_lo(ESP_SDR_FREQ_MAX_MHZ + 1, 0), -EINVAL);
+	zassert_equal(esp_sdr_get_freq(), 2440);
+
+	zassert_ok(esp_sdr_set_lo(prev, prev_ofs));
+}
+
 ZTEST(esp_sdr_rx_api, test_set_channel_bw_bounds)
 {
 	zassert_equal(esp_sdr_set_channel_bw(3), -EINVAL);
@@ -401,9 +415,21 @@ ZTEST(esp_sdr_rx_api, test_c5_lo_window)
 	zassert_ok(esp_sdr_set_freq_offset(0));
 	zassert_equal(esp_sdr_set_freq_offset(1), -ERANGE);
 
-	/* Back to where the suite was. */
-	zassert_ok(esp_sdr_set_freq_offset(prev_ofs));
-	zassert_ok(esp_sdr_set_freq(prev));
+	/* esp_sdr_set_lo() checks only the final LO: 5899.7 MHz is (5900, -300), although 5900 with
+	 * the +200 kHz offset stored before it is outside the window. */
+	zassert_ok(esp_sdr_set_freq(5000));
+	zassert_ok(esp_sdr_set_freq_offset(200));
+	zassert_equal(esp_sdr_set_freq(5900), -ERANGE);
+	zassert_ok(esp_sdr_set_freq(5000));
+	zassert_ok(esp_sdr_set_lo(5900, -300));
+	zassert_equal(esp_sdr_get_freq(), 5900);
+	zassert_equal(esp_sdr_get_freq_offset(), -300);
+	zassert_equal(esp_sdr_set_lo(5900, 1), -ERANGE);
+	zassert_ok(esp_sdr_set_lo(2150, 0));
+	zassert_equal(esp_sdr_set_lo(2149, 999), -ERANGE);
+
+	/* Back to where the suite was, in one step: 2149 MHz with the old offset is still outside. */
+	zassert_ok(esp_sdr_set_lo(prev, prev_ofs));
 }
 #else
 ZTEST(esp_sdr_rx_api, test_c5_lo_window)
