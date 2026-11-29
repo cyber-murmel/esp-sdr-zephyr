@@ -22,9 +22,14 @@
 		esdr,link-sdio = &sdhc1;
 	};
 
-	/* GPIO2 hands USB-C port J8 to the ESP32-C6 (cmod/esdr_usb.c). */
+	/*
+	 * GPIO2 hands USB-C port J8 to the ESP32-C6 (cmod/esdr_usb.c); GPIO12 is its enable,
+	 * GPIO13 its boot strap (low: the ROM's download mode), as the stock firmware drives them.
+	 */
 	zephyr,user {
 		usb-mux-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		c6-enable-gpios = <&gpio0 12 GPIO_ACTIVE_HIGH>;
+		c6-download-gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
 	};
 
 	/* The FAT volume "FLASH", mounted at /FLASH:, and the SD card at /SD:. */

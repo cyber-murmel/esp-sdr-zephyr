@@ -36,6 +36,7 @@
 #include <sample_usbd.h>
 
 #include "app_clock.h"
+#include "esdr_c6_pins.h"
 #include "esdr_link_host.h"
 #include "esdr_pfbq.h"
 #include "esdr_proto.h"
@@ -588,14 +589,8 @@ int main(void)
 
 	(void)gpio_pin_configure_dt(&mux, GPIO_OUTPUT_INACTIVE);
 #endif
-#if DT_NODE_HAS_PROP(USER_NODE, c6_enable_gpios)
 	/* A reset, so that the C6 runs its image whatever state it was left in. */
-	const struct gpio_dt_spec c6_en = GPIO_DT_SPEC_GET(USER_NODE, c6_enable_gpios);
-
-	(void)gpio_pin_configure_dt(&c6_en, GPIO_OUTPUT_INACTIVE);
-	k_msleep(10);
-	(void)gpio_pin_set_dt(&c6_en, 1);
-#endif
+	(void)esdr_c6_restart();
 
 	for (uint8_t i = 0; i < POOL; i++) {
 		(void)k_msgq_put(&pool_free, &i, K_NO_WAIT);

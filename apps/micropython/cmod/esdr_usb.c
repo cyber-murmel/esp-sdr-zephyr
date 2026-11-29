@@ -4,9 +4,9 @@
  * USB on a P4 (esdr_usb.h): the REPL and DFU on its OTG port. On the WHY2025 badge, a
  * multiplexer (zephyr,user usb-mux-gpios, GPIO2) selects what USB-C port J8 reaches: this
  * chip's OTG controller (inactive) or the ESP32-C6's USB-Serial-JTAG (active, also where the
- * multiplexer rests while nothing drives it). The ESP32-C6's enable (zephyr,user
- * c6-enable-gpios), where the board has one, is driven active at boot. Plain Zephyr code,
- * built as an app source.
+ * multiplexer rests while nothing drives it). At boot the ESP32-C6 restarts into its image
+ * (esdr_c6_restart(): its enable and boot strap, where the board names them). Plain Zephyr
+ * code, built as an app source.
  */
 
 #include <errno.h>
@@ -17,6 +17,7 @@
 #include <zephyr/kernel.h>
 
 #include "app_usb.h"
+#include "esdr_c6_pins.h"
 #include "esdr_usb.h"
 
 #define USER_NODE DT_PATH(zephyr_user)
@@ -72,7 +73,11 @@ int mp_usbd_init(void)
 	return app_usb_init();
 }
 
-/* The port to this chip and the C6 running, before USB starts. */
+/*
+ * The port to this chip and the C6 running, before USB starts. POST_KERNEL 0: the C6's enable
+ * also resets the WHY2025 badge's keyboard controller, so the restart comes before the input
+ * drivers set it up.
+ */
 static int esdr_usb_pins_init(void)
 {
 	int ret = 0;
@@ -83,14 +88,12 @@ static int esdr_usb_pins_init(void)
 	}
 	ret = gpio_pin_configure_dt(&mux, GPIO_OUTPUT_INACTIVE);
 #endif
-#if DT_NODE_HAS_PROP(USER_NODE, c6_enable_gpios)
-	const struct gpio_dt_spec c6_en = GPIO_DT_SPEC_GET(USER_NODE, c6_enable_gpios);
-
 	if (ret == 0) {
-		ret = gpio_is_ready_dt(&c6_en) ? gpio_pin_configure_dt(&c6_en, GPIO_OUTPUT_ACTIVE)
-					       : -ENODEV;
+		ret = esdr_c6_restart();
 	}
-#endif
 	return ret;
 }
-SYS_INIT(esdr_usb_pins_init, APPLICATION, 0);
+#if defined(CONFIG_INPUT_INIT_PRIORITY)
+BUILD_ASSERT(CONFIG_INPUT_INIT_PRIORITY > 0, "C6 restart must run before the input drivers");
+#endif
+SYS_INIT(esdr_usb_pins_init, POST_KERNEL, 0);
