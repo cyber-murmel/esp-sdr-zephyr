@@ -168,6 +168,73 @@ def test_file_pins_and_scopes(tmp_path):
     assert expand(tmp_path, src) == {"S1": "", "S2": ""}  # another scope: the SoC's rule
 
 
+HDX = ("CONFIG_SOC_FAMILY_ESPRESSIF_ESP32", "CONFIG_ESP_SDR_S31_HDX")
+
+
+def test_receive_mode_category_in_the_half_duplex_layout(tmp_path):
+    src = """
+        R1: ESP_SDR_DATA_F(RXMODE, cells, NOINIT)
+        R2: ESP_SDR_DATA_F2(RXMODE, rthread, NOINIT, ATOMIC)
+        R3: ESP_SDR_DATA_F2(RXMODE, descs, NOINIT, DMA)
+        R4: ESP_SDR_BUF_DEFINE(RXMODE, uint8_t, hdr_pool, [64], 64, NOINIT)
+        R5: ESP_SDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096)
+        R6: ESP_SDR_STACK_DEFINE(ring_stack, 1536)
+        R7: ESP_SDR_DATA(BULK, cap)
+        """
+    got = expand(tmp_path, src, defines=HDX)
+    sec = '__attribute__((section(".esp_sdr_hdx_rx."'
+    assert got["R1"].startswith(sec)
+    assert got["R2"].startswith(sec) and got["R3"].startswith(sec)
+    assert got["R4"].startswith("static uint8_t hdr_pool [64] ALIGNED(64) " + sec)
+    assert got["R5"].startswith("static Z_KERNEL_STACK_DEFINE_IN(radio_stack, 4096, " + sec)
+    # the other categories are where their rules put them
+    assert got["R6"] == "HIGHSTACK(ring_stack, 1536)"
+    assert got["R7"].startswith("EXTBSS(")
+    # one input section per object, named by the counter
+    assert got["R1"] != got["R2"]
+
+
+def test_receive_mode_category_elsewhere_is_ordinary_memory(tmp_path):
+    got = expand(tmp_path, """
+        R1: ESP_SDR_DATA_F(RXMODE, cells, NOINIT)
+        R2: ESP_SDR_DATA_F2(RXMODE, rthread, NOINIT, ATOMIC)
+        R4: ESP_SDR_BUF_DEFINE(RXMODE, uint8_t, hdr_pool, [64], 64, NOINIT)
+        R5: ESP_SDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096)
+        """)
+    assert got["R1"] == got["R2"] == ""
+    assert got["R4"] == "static uint8_t hdr_pool [64] ALIGNED(64)"
+    assert got["R5"] == "static K_KERNEL_STACK_DEFINE(radio_stack, 4096)"
+
+
+def test_receive_mode_rule_pin_and_override(tmp_path):
+    # an app can say otherwise: a rule for the category, a pin for one object, in either layout
+    rules = RULES + """
+    #define ESP_SDR_PIN_DATA_ring_stack ESP_SDR_RXMODE
+    """
+    got = expand(tmp_path, "P1: ESP_SDR_STACK_DEFINE(ring_stack, 1536)\nP2: ESP_SDR_DATA_F(RXMODE, x, NOINIT)\n",
+                 defines=HDX, rules=rules)
+    assert got["P1"].startswith("static Z_KERNEL_STACK_DEFINE_IN(ring_stack, 1536, __attribute__((section(")
+    assert got["P2"].startswith('__attribute__((section(".esp_sdr_hdx_rx."')
+    got = expand(tmp_path, "P2: ESP_SDR_DATA_F(RXMODE, x, NOINIT)\n", defines=HDX,
+                 rules=RULES + "#define ESP_SDR_PLACE_RXMODE ESP_SDR_DEFAULT\n")
+    assert got["P2"] == ""
+    got = expand(tmp_path, "P2: ESP_SDR_DATA_F(RXMODE, x, NOINIT)\n",
+                 rules=RULES + "#define ESP_SDR_PLACE_RXMODE ESP_SDR_RXMODE\n")
+    assert got["P2"].startswith('__attribute__((section(".esp_sdr_hdx_rx."'), "a rule beats the fallback"
+
+
+@pytest.mark.parametrize("line, message", [
+    ("X: ESP_SDR_DATA(RXMODE, x)", "needs NOINIT"),
+    ("X: ESP_SDR_DATA_F(RXMODE, x, DMA)", "needs NOINIT"),
+    ("X: ESP_SDR_DATA_F(RXMODE, x, ATOMIC)", "needs NOINIT"),
+    ("X: ESP_SDR_BUF_DEFINE(RXMODE, int, x, [4], 4, NONE)", "needs NOINIT"),
+    ("X: ESP_SDR_CODE(SAMPLE, rx_code)", "a data region for code"),
+])
+def test_receive_mode_clashes_stop_the_build(tmp_path, line, message):
+    got = expand(tmp_path, line + "\n", defines=HDX, rules=RULES + "#define ESP_SDR_PIN_CODE_rx_code ESP_SDR_RXMODE\n")
+    assert isinstance(got, str) and message in got
+
+
 @pytest.mark.parametrize("line, message", [
     ("X: ESP_SDR_DATA(SCRATCH, x)", "no ESP_SDR_PLACE_ rule"),
     ("X: ESP_SDR_DATA(STATE, x)", "needs NOINIT"),

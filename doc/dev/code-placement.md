@@ -62,6 +62,9 @@ loader's sections.
 | `ESP_SDR_PSRAM_FILE` | `.ext_ram.bss`, one per file | PSRAM on the P4 and the S31 |
 | `ESP_SDR_NOINIT`, `ESP_SDR_PSRAM_NOINIT` | `__noinit`, `.ext_ram_noinit.<n>` on the S31 (its `EXT_RAM_NOINIT_ATTR` is internal RAM; `ESP_SDR_PSRAM_NOINIT_ATTR`, also for `ESP_SDR_BUF_DEFINE()` and `ESP_SDR_STACK_DEFINE()`) | Not zeroed at boot |
 | `ESP_SDR_LPRAM` | `.rtc_noinit.<n>` (`ESP_SDR_LPRAM_ATTR`) | The S31's LP RAM, 0x2E000000, about 30 KB the image does not use: small cold data (nothing the USB drive touches while a stream runs: the mass storage thread's stack, the flash disk's cache and the FATFS object in it cost 567 gaps in 60 s at 20 MS/s). Not zeroed, no DMA, no atomics (the flags `DMA` and `ATOMIC` stop the build), slower than TCM from the HP core (not measured). `apps/txstream_eth` keeps its control thread's state there |
+| `ESP_SDR_RXMODE` | `.esp_sdr_hdx_rx.<n>` (`ESP_SDR_RXMODE_ATTR`) | The S31's half duplex layout: TCM group 1 from 0x2F020000, the receive mode's data, not zeroed, lost with a transmit run ([Receive mode data](#receive-mode-data)) |
+
+`ESP_SDR_RXMODE` (category `RXMODE`) is covered under [Receive mode data](#receive-mode-data).
 
 `IRAM_ATTR` has no `noinline`: a tagged function the compiler inlines runs where its caller does.
 [The report](#the-report) lists the tags that left no symbol.
@@ -196,6 +199,7 @@ static __attribute__((optimize("O3"))) void fir_feed(const uint32_t *p, uint32_t
 | `ESP_SDR_DATA_F(cat, name, flag)`, `ESP_SDR_DATA_F2(cat, name, flag, flag)` | the same, with constraints |
 | `ESP_SDR_BUF_DEFINE(cat, type, name, dims, align, flag)` | defines an aligned buffer |
 | `ESP_SDR_STACK_DEFINE(name, size)` | defines a kernel thread stack (category `STACK`) |
+| `ESP_SDR_STACK_DEFINE_C(cat, name, size)` | the same, for a stack of another category (`RXMODE`) |
 
 ```c
 static struct esp_sdr_iq16 burst[ESP_SDR_SAMPLES_MAX] ESP_SDR_DATA(BULK, burst);
@@ -210,6 +214,7 @@ ESP_SDR_STACK_DEFINE(esdr_rx_stack, 2560);
 | `BULK` | Captures, histories, profiler samples, data touched only now and then |
 | `SCRATCH` | Reused between calls |
 | `STACK` | Thread stacks |
+| `RXMODE` | Data that exists only while the receive mode of a half duplex image runs ([Receive mode data](#receive-mode-data)) |
 
 ### Flags and checks
 
@@ -217,7 +222,7 @@ ESP_SDR_STACK_DEFINE(esdr_rx_stack, 2560);
 | --- | --- |
 | `DMA` | Internal RAM only |
 | `ATOMIC` | Never PSRAM: kernel objects, spinlocks, atomics |
-| `NOINIT` | The code initializes the object itself; needed in a region not zeroed at boot (the high region, the noinit sections) |
+| `NOINIT` | The code initializes the object itself; needed in a region not zeroed at boot (the high region, the noinit sections, the receive mode's region) |
 
 - A clash stops the build with `esp_sdr_place: ...`, a `GCC error` pragma, so in assembler files
   too.
@@ -227,6 +232,29 @@ ESP_SDR_STACK_DEFINE(esdr_rx_stack, 2560);
 - Builds for other targets (native_sim) place nothing.
 - `tests/host/test_place_lint.py` fails on a placement attribute or section named anywhere else:
   outside `include/esp_sdr/esp_sdr_place.h` and these exceptions ([Testing](testing.md#host-tests)).
+
+### Receive mode data
+
+`CONFIG_ESP_SDR_S31_HDX` (the S31's half duplex layout: the transmit layout with the diag16 ring in TCM
+group 2) keeps what a receive mode needs in TCM group 1, the other DAC bank, between transmit runs.
+A transmit run overwrites both banks, so that data exists only while the receive mode runs, and the code that
+starts the mode builds it afresh.
+
+| | |
+| --- | --- |
+| Region `ESP_SDR_RXMODE` | `.esp_sdr_hdx_rx.<n>`, one input section per object; the output section `.esp_sdr_hdx_rx` starts at 0x2F020000 (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), not zeroed, and the linker stops when it reaches group 2 |
+| Category `RXMODE` | its rule is `ESP_SDR_RXMODE` in an HDX image and `ESP_SDR_DEFAULT` in any other, so the same source builds in both; a rule or pin can say otherwise |
+| Flags | `NOINIT` is required (the region is not zeroed, the category's `DEFAULT` form ignores it); `DMA` and `ATOMIC` are fine, it is internal RAM |
+
+```c
+static uint8_t cell_mem[CELLS][STRIDE] __aligned(64) ESP_SDR_DATA_F(RXMODE, cell_mem, NOINIT);
+static struct k_thread radio_thread ESP_SDR_DATA_F2(RXMODE, radio_thread, NOINIT, ATOMIC);
+ESP_SDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096);
+```
+
+Everything the mode switch itself relies on stays out of it (in group 0): the state that `radio_enable()`,
+replan and stop touch, the atomics and kernel objects the switch waits on. `tests/host/test_place_lint.py`
+also fails on a raw `.esp_sdr_hdx_rx` section name: use the category.
 
 ## Rules
 

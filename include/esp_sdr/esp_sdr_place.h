@@ -31,9 +31,12 @@
  * Data, `ESP_SDR_DATA(cat, name)` or `ESP_SDR_DATA_F(cat, name, flag)` on a definition, name the
  * object's name. cat: STATE (read and written per sample or chunk), TABLE (read-only, read per
  * sample), BULK (captures, histories, data touched only now and then), SCRATCH (reused between
- * calls). flag: DMA (internal RAM only), ATOMIC (never PSRAM: atomics, spinlocks, kernel objects),
- * NOINIT (the code initializes it itself; required in the high region, which is not zeroed at
- * boot). A clash between a flag and the region the rules chose stops the build.
+ * calls), RXMODE (data that exists only while a half duplex image's receive mode runs: TCM group 1
+ * of CONFIG_ESP_SDR_S31_HDX, where a transmit run overwrites it; ordinary memory in any other
+ * image). flag: DMA (internal RAM only), ATOMIC (never PSRAM: atomics, spinlocks, kernel
+ * objects), NOINIT (the code initializes it itself; required in the high and the receive mode's
+ * regions, which are not zeroed at boot). A clash between a flag and the region the rules chose
+ * stops the build.
  * `ESP_SDR_BUF_DEFINE()` and `ESP_SDR_STACK_DEFINE()` define a buffer or a thread stack the same
  * way.
  *
@@ -47,8 +50,10 @@
  * order: file pin, scope pin, pin, scope rule, rule.
  * Regions: ESP_SDR_IRAM, ESP_SDR_HOTBLOCK, ESP_SDR_FLASH for code; ESP_SDR_DRAM, ESP_SDR_DEFAULT,
  * ESP_SDR_HIGH, ESP_SDR_PSRAM, ESP_SDR_PSRAM_FILE, ESP_SDR_NOINIT, ESP_SDR_PSRAM_NOINIT,
- * ESP_SDR_LPRAM (the S31's LP RAM, cold small data: slow, no DMA, no atomics, not zeroed) for data;
- * a pin of ESP_SDR_RULE stands for no pin. Builds for other targets (native_sim) place nothing.
+ * ESP_SDR_LPRAM (the S31's LP RAM, cold small data: slow, no DMA, no atomics, not zeroed),
+ * ESP_SDR_RXMODE (the half duplex receive mode's part of TCM group 1, not zeroed: DMA and atomics
+ * allowed, NOINIT required) for data; a pin of ESP_SDR_RULE stands for no pin. Builds for other
+ * targets (native_sim) place nothing.
  */
 
 /**
@@ -70,6 +75,9 @@
  * @def ESP_SDR_STACK_DEFINE(nm, size)
  * @brief A static kernel thread stack in the region of category STACK.
  *
+ * @def ESP_SDR_STACK_DEFINE_C(cat, nm, size)
+ * @brief ESP_SDR_STACK_DEFINE() for a stack of category @p cat (RXMODE) instead of STACK.
+ *
  * @def ESP_SDR_ASM_SECTION(cat, fn)
  * @brief The `.section` line of assembler function @p fn, used as @p cat.
  *
@@ -88,6 +96,18 @@
 #endif
 
 #include <esp_sdr_place_rules.h>
+
+/*
+ * RXMODE has a region of its own only in the half duplex layout (esp_sdr_txmem_s31.ld); elsewhere
+ * it is ordinary memory, so that code written for the layout runs in any image. Rules come first.
+ */
+#ifndef ESP_SDR_PLACE_RXMODE
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+#define ESP_SDR_PLACE_RXMODE ESP_SDR_RXMODE
+#else
+#define ESP_SDR_PLACE_RXMODE ESP_SDR_DEFAULT
+#endif
+#endif
 
 #define Z_PL_CAT(a, b)       Z_PL_CAT_(a, b)
 #define Z_PL_CAT_(a, b)      a##b
@@ -109,6 +129,7 @@
 #define Z_PL_IS_ESP_SDR_NOINIT           ~, ESP_SDR_NOINIT
 #define Z_PL_IS_ESP_SDR_PSRAM_NOINIT     ~, ESP_SDR_PSRAM_NOINIT
 #define Z_PL_IS_ESP_SDR_LPRAM            ~, ESP_SDR_LPRAM
+#define Z_PL_IS_ESP_SDR_RXMODE           ~, ESP_SDR_RXMODE
 
 /*
  * The region of a function or object, the first of: its pin qualified by the file
@@ -183,6 +204,7 @@
 #define Z_PL_CA_ESP_SDR_NOINIT       Z_PL_ERR(Z_PL_KIND_MSG)
 #define Z_PL_CA_ESP_SDR_PSRAM_NOINIT Z_PL_ERR(Z_PL_KIND_MSG)
 #define Z_PL_CA_ESP_SDR_LPRAM        Z_PL_ERR(Z_PL_KIND_MSG)
+#define Z_PL_CA_ESP_SDR_RXMODE       Z_PL_ERR(Z_PL_KIND_MSG)
 
 /* Data: the region's attribute after the flags' checks. */
 #define ESP_SDR_DATA(cat, nm)                                                                      \
@@ -209,6 +231,7 @@
 #define Z_PL_DA_ESP_SDR_NOINIT       __noinit
 #define Z_PL_DA_ESP_SDR_PSRAM_NOINIT ESP_SDR_PSRAM_NOINIT_ATTR
 #define Z_PL_DA_ESP_SDR_LPRAM        ESP_SDR_LPRAM_ATTR
+#define Z_PL_DA_ESP_SDR_RXMODE       ESP_SDR_RXMODE_ATTR
 
 /*
  * The PSRAM sections by name, where the HAL's attributes place nothing in PSRAM. The S31's linker
@@ -228,6 +251,13 @@
 /* The S31's LP RAM (0x2E000000, 30 KB): the linker script's .rtc_noinit, which is not zeroed at boot. */
 #ifndef ESP_SDR_LPRAM_ATTR
 #define ESP_SDR_LPRAM_ATTR _SECTION_ATTR_IMPL(".rtc_noinit", __COUNTER__)
+#endif
+/*
+ * The half duplex receive mode's data (esp_sdr_txmem_s31.ld, .esp_sdr_hdx_rx): one input section each, so
+ * that the linker drops what is unused. The statement there takes .esp_sdr_hdx_rx.* before anything else.
+ */
+#ifndef ESP_SDR_RXMODE_ATTR
+#define ESP_SDR_RXMODE_ATTR __attribute__((section(".esp_sdr_hdx_rx." Z_PL_XSTR(__COUNTER__))))
 #endif
 #define Z_PL_DA_Z_PL_NORULE
 #define Z_PL_DA_ESP_SDR_IRAM
@@ -287,6 +317,10 @@
 #define Z_PL_CK_ESP_SDR_LPRAM__DMA              Z_PL_ERR(Z_PL_LPRAM_MSG)
 #define Z_PL_CK_ESP_SDR_LPRAM__ATOMIC           Z_PL_ERR(Z_PL_LPRAM_MSG)
 #define Z_PL_CK_ESP_SDR_LPRAM__NOINIT
+#define Z_PL_CK_ESP_SDR_RXMODE__NONE            Z_PL_ERR(Z_PL_NOINIT_MSG)
+#define Z_PL_CK_ESP_SDR_RXMODE__DMA             Z_PL_ERR(Z_PL_NOINIT_MSG)
+#define Z_PL_CK_ESP_SDR_RXMODE__ATOMIC          Z_PL_ERR(Z_PL_NOINIT_MSG)
+#define Z_PL_CK_ESP_SDR_RXMODE__NOINIT
 
 /* A second flag: checked as the first, without asking for NOINIT again. */
 #define Z_PL_CK2_ESP_SDR_DRAM__DMA
@@ -313,6 +347,9 @@
 #define Z_PL_CK2_ESP_SDR_LPRAM__DMA             Z_PL_ERR(Z_PL_LPRAM_MSG)
 #define Z_PL_CK2_ESP_SDR_LPRAM__ATOMIC          Z_PL_ERR(Z_PL_LPRAM_MSG)
 #define Z_PL_CK2_ESP_SDR_LPRAM__NOINIT
+#define Z_PL_CK2_ESP_SDR_RXMODE__DMA
+#define Z_PL_CK2_ESP_SDR_RXMODE__ATOMIC
+#define Z_PL_CK2_ESP_SDR_RXMODE__NOINIT
 
 /* `static type name dims __aligned(align)` in its category's region (ESP_SDR_*_BUF_DEFINE). */
 #define ESP_SDR_BUF_DEFINE(cat, type, nm, dims, align, f)                                          \
@@ -334,10 +371,16 @@
 	static type nm dims __aligned(align) ESP_SDR_PSRAM_NOINIT_ATTR
 #define Z_PL_BUF_ESP_SDR_LPRAM(type, nm, dims, align)                                              \
 	static type nm dims __aligned(align) ESP_SDR_LPRAM_ATTR
+#define Z_PL_BUF_ESP_SDR_RXMODE(type, nm, dims, align)                                             \
+	static type nm dims __aligned(align) ESP_SDR_RXMODE_ATTR
 
 /* A kernel thread stack, `static` like ESP_SDR_HIGH_STACK_DEFINE(). */
 #define ESP_SDR_STACK_DEFINE(nm, size)                                                             \
 	Z_PL_STACK_AT(Z_PL_DATA_REGION(ESP_SDR_PLACE_STACK, _STACK, ESP_SDR_PIN_DATA_##nm, _##nm), \
+		      nm, size)
+/* The same for a stack of category @p cat (RXMODE: a receive mode's thread). */
+#define ESP_SDR_STACK_DEFINE_C(cat, nm, size)                                                      \
+	Z_PL_STACK_AT(Z_PL_DATA_REGION(ESP_SDR_PLACE_##cat, _##cat, ESP_SDR_PIN_DATA_##nm, _##nm), \
 		      nm, size)
 #define Z_PL_STACK_AT(r, nm, size)     Z_PL_STACK_AT_(r, nm, size)
 #define Z_PL_STACK_AT_(r, nm, size)    Z_PL_CAT(Z_PL_STACK_, r)(nm, size)
@@ -350,6 +393,8 @@
 	static Z_KERNEL_STACK_DEFINE_IN(nm, size, Z_PL_DA_ESP_SDR_PSRAM_FILE)
 #define Z_PL_STACK_ESP_SDR_PSRAM_NOINIT(nm, size)                                                  \
 	static Z_KERNEL_STACK_DEFINE_IN(nm, size, ESP_SDR_PSRAM_NOINIT_ATTR)
+#define Z_PL_STACK_ESP_SDR_RXMODE(nm, size)                                                        \
+	static Z_KERNEL_STACK_DEFINE_IN(nm, size, ESP_SDR_RXMODE_ATTR)
 #define Z_PL_STACK_Z_PL_NORULE(nm, size) Z_PL_ERR(Z_PL_NORULE_MSG)
 
 #else /* __ASSEMBLER__ */
@@ -391,6 +436,7 @@
 #define ESP_SDR_DATA_F2(cat, nm, f1, f2)
 #define ESP_SDR_BUF_DEFINE(cat, type, nm, dims, align, f) static type nm dims __aligned(align)
 #define ESP_SDR_STACK_DEFINE(nm, size)                    static K_KERNEL_STACK_DEFINE(nm, size)
+#define ESP_SDR_STACK_DEFINE_C(cat, nm, size)             static K_KERNEL_STACK_DEFINE(nm, size)
 #define ESP_SDR_ASM_SECTION(cat, fn)                      .section .text, "ax"
 #define ESP_SDR_REGION_CODE(cat, fn)                      ESP_SDR_FLASH
 

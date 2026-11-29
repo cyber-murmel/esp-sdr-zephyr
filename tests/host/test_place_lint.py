@@ -27,7 +27,7 @@ EXEMPT_DIRS = ("tests/unit/",)
 RAW = re.compile(
     r"\b(IRAM_ATTR|DRAM_ATTR|EXT_RAM_BSS_ATTR|EXT_RAM_NOINIT_ATTR|ESP_SDR_HIGH_RAM"
     r"|ESP_SDR_HIGH_BUF_DEFINE|ESP_SDR_HIGH_STACK_DEFINE|ESP_SDR_PSRAM_BUF_DEFINE|__noinit)\b"
-    r"|section\s*\(\s*\"\.(iram|dram|ext_ram|esp_sdr_high|noinit|text)"
+    r"|section\s*\(\s*\"\.(iram|dram|ext_ram|esp_sdr_high|esp_sdr_hdx|hdx_|noinit|text)"
     r"|^\s*\.section\s+\"?\.(iram|text)"
 )
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
@@ -58,6 +58,16 @@ def test_raw_sites_match_their_own_pattern():
     assert list(raw_sites('\t.section .iram1.f, "ax"')) != []
     assert list(raw_sites("/* IRAM_ATTR in a comment */ int y;")) == []
     assert list(raw_sites("static ESP_SDR_DATA(BULK, z) int z[4];")) == []
+
+
+def test_the_receive_mode_region_is_reached_by_its_category_only():
+    # the half duplex layout's group 1 (esp_sdr_txmem_s31.ld): a raw section name is a raw placement ...
+    assert list(raw_sites('static char c[8] __attribute__((section(".esp_sdr_hdx_rx.4")));')) != []
+    assert list(raw_sites('#define HDX_RX __attribute__((section(".hdx_rx")))')) != []
+    # ... and the category, the buffer and the stack forms are the rule
+    assert list(raw_sites("static uint8_t cell_mem[8] ESP_SDR_DATA_F(RXMODE, cell_mem, NOINIT);")) == []
+    assert list(raw_sites("ESP_SDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096);")) == []
+    assert list(raw_sites("ESP_SDR_BUF_DEFINE(RXMODE, uint8_t, hdr_pool, [8], 64, NOINIT);")) == []
 
 
 def test_no_raw_placement_outside_the_regions():
