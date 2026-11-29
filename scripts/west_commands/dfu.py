@@ -53,6 +53,16 @@ def usb_boards():
     return boards
 
 
+def soc_series(build_dir):
+    """The SoC series (esp32s3, esp32s31, ...) of a sysbuild directory, from MCUboot's configuration, or None."""
+    try:
+        config = (Path(build_dir) / "mcuboot" / "zephyr" / ".config").read_text()
+    except OSError:
+        return None
+    m = re.search(r'^CONFIG_SOC_SERIES="(\w+)"', config, re.M)
+    return m.group(1) if m else None
+
+
 def port_id(port):
     """vid:pid of the device on a USB port, or None."""
     try:
@@ -135,8 +145,8 @@ class Dfu(WestCommand):
                        help="download the multiapp FAT volume (the build's "
                             "multiapp_fat.img, or IMAGE) instead of the firmware")
         p.add_argument("--esptool", action="store_true",
-                       help="write MCUboot and the image (and with --storage the FAT "
-                            "volume) with esptool over the USB-Serial-JTAG, which the "
+                       help="ESP32-S3 only: write MCUboot and the image (and with --storage the "
+                            "FAT volume) with esptool over the USB-Serial-JTAG, which the "
                             "running app hands over (its usj command): no button, no DFU")
         p.add_argument("--c6", action="store_true",
                        help="update a P4 board's ESP32-C6 with the build directory's image "
@@ -198,6 +208,21 @@ class Dfu(WestCommand):
         if not m:
             self.die(f"{dts}: no slot1_partition")
         return int(m.group(1), 16) + int(m.group(2), 16) - 4096
+
+    def check_esptool_chip(self, args):
+        """Refuses --esptool for a build with MCUboot that is not an ESP32-S3's: esptool_flash
+        writes that chip's offsets. Without MCUboot in the build esptool_flash says what is missing."""
+        b = Path(args.build_dir)
+        series = soc_series(b)
+        if series == "esp32s3" or not (b / "mcuboot" / "zephyr").is_dir():
+            return
+        hint = ("The ESP32-S31 has MCUboot at 0x2000 and its volume at 0x800000: write MCUboot and the image "
+                "with west flash and the volume with west dfu --storage, or the release's .bin file at 0x0 "
+                "with esptool (multiapp's erases the crystal calibration)."
+                if series == "esp32s31" else "Write it with west flash.")
+        self.die(f"{b}: --esptool is the ESP32-S3's (the app hands over its USB-Serial-JTAG with the shell "
+                 f"command usj, MCUboot goes to 0x0, the image to 0x20000, the volume to 0x400000), and this "
+                 f"build is {series or 'of an unknown chip'}. {hint}")
 
     def esptool_flash(self, args, sn):
         """Everything in one esptool run: its reset at the end starts the app, which takes the
@@ -425,6 +450,7 @@ class Dfu(WestCommand):
             self.c6_flash(args)
             return
         if args.esptool:
+            self.check_esptool_chip(args)  # before the board: the wrong build needs none
             sn, _ = self.find_board(args)
             self.esptool_flash(args, sn)
             return

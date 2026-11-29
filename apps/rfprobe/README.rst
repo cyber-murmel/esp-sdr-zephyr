@@ -93,7 +93,8 @@ image into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write 
 MCUboot's trimmed configuration are ``apps/multiapp``'s (``socs/esp32s31_hpcore.overlay`` includes the layout too):
 Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
 development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another.
-In that layout the storage partition (the crystal calibration of ``probe cal``) is at 0x7b0000.
+In that layout the storage partition (the crystal calibration of ``probe cal``) is at 0x7b0000. On v0.4.0-rc1 it was at
+0xfb0000: a calibration made then is not found, run ``probe cal`` again (there is no migration).
 
 - The image has no software reset: no ``CONFIG_REBOOT``, so the kernel shell has no ``kernel reboot``, and a fatal
   error halts. The ring's and the DAC engine's DMA, which a CPU reset does not stop, would meet MCUboot's second stage in

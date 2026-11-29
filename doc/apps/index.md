@@ -113,6 +113,23 @@ Each app's page has its build commands. What they have in common:
 ### Sysbuild and MCUboot
 
 - Every ESP32-S3 app except `apps/capture` needs `west build --sysbuild` (MCUboot, USB DFU).
+- Every ESP32-S31 app (the CoreBoard's and the VIEWE board's) is built with `west build --sysbuild` too.
+- On the ESP32-S31, MCUboot sits at 0x2000 and verifies ED25519. The image is signed with MCUboot's public
+  development key (`root-ed25519.pem` in its tree). `-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>` names another key.
+- On the ESP32-S31, `west flash` writes MCUboot at 0x2000 and the signed image at 0x20000.
+- The release's ESP32-S31 `merged.bin` holds both and goes to 0x0. `apps/multiapp`'s also holds the FAT volume,
+  and is padded with 0xFF over 0x7b0000 and 0x7e0000: it erases the crystal calibration, so calibrate again after it.
+- `osmosdr_hs` and `rfprobe` keep the calibration in `storage_partition` at 0x7b0000 (0xfb0000 until v0.4.0-rc1).
+- Most ESP32-S31 apps share one MCUboot binary and `apps/multiapp`'s flash layout
+  (`apps/common/sysbuild/mcuboot_s31.cmake`, `Kconfig.s31`, `apps/multiapp/boards/partitions_s31.dtsi`).
+- That layout is Espressif's 8 MB table with two 3840 KiB slots. It adds a 16 KiB `calibration` partition at
+  0x7e0000 and the FAT volume at 0x800000.
+- Two apps do not include `mcuboot_s31.cmake`, their own `sysbuild.cmake` sets MCUboot up: `apps/multiapp` and
+  `apps/micropython`.
+- `apps/multiapp` has its own signing key option (`apps/common/sysbuild/Kconfig.signing`).
+- `apps/micropython` on the VIEWE board uses `sysbuild/mcuboot_p4.overlay` and `boards/partitions_p4.dtsi`. That is the
+  same 8 MB table without the `calibration` partition, so its MCUboot binary differs from the others'.
+- A software reset of the ESP32-S31 resets the CPUs only (`apps/common/src/reboot_s31.c`).
 - A plain build of an existing sysbuild directory fails with a cached-source mismatch.
 - Kconfig values passed with `-D` stay in the CMake cache: an old override (for example
   `-Dlink_CONFIG_APP_SPS=8`) persists until set again.
@@ -211,10 +228,14 @@ Without DFU, esptool writes the images over the USB-Serial-JTAG.
 - One run matters: a sysbuild `west flash` runs esptool once per image, and the first one's reset
   leaves the second without a port.
 - It needs a running esp-sdr app to hand the port over.
+- It is the ESP32-S3's: it writes MCUboot at 0x0 and the volume at 0x400000, and refuses a build of another chip.
+  The ESP32-S31 has MCUboot at 0x2000 and the volume at 0x800000: write MCUboot and the image with `west flash`
+  and the volume with `west dfu --storage`, or the release's `.bin` at 0x0 with `esptool` (multiapp's erases the
+  crystal calibration).
 
 #### By hand
 
-- Write MCUboot at 0x0 and `zephyr.signed.confirmed.bin` at 0x20000 with `esptool`.
+- On an ESP32-S3, write MCUboot at 0x0 and `zephyr.signed.confirmed.bin` at 0x20000 with `esptool`.
 - That image is padded to its slot and ends in a confirmed trailer.
 - `zephyr.signed.bin` written plain leaves an earlier image's trailer at the slot's end, which
   MCUboot reads as bad magic; `mcuboot confirm` then fails with -5.

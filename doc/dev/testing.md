@@ -833,7 +833,9 @@ The VCO window and the lock limits these checks rest on are in
     directory, the module directory and the interface are then those of that machine, which has the board on its LAN
     (the tools run there under `timeout`; the ones the test ends early run under `ssh -tt`, so that the remote tool ends with
     the local ssh process: the command must end with the host); `hdx_cycle.py` is a script of this tree, standard library only: it goes to
-    the standard input of `VRT_49_2_PYTHON` there (an interpreter, default `python3`). `VRT_49_2_NO_TX=1` skips every case marked `tx` (the transmit mode is not
+    the standard input of `VRT_49_2_PYTHON` (an interpreter, default `python3`, on the remote host when `VRT_49_2_SSH`
+    is set, else local; set it to a full path when the remote machine has no `python3` on the PATH of a non-interactive ssh command, as on a NixOS host, or the
+    one-socket cycles fail to start). `VRT_49_2_NO_TX=1` skips every case marked `tx` (the transmit mode is not
     driven, `tx init` is not typed: the receiver alone, `vrt_tx`, `soapy_tx` and `soapy_hdx` are not needed), and
     the image without the transmit mode (the `.onecore` scenario) skips them itself. `VRT_49_2_TX_AT_80=1` also
     runs `test_hdx_rx80`, the receive 80 MS/s, transmit 20 MS/s (RF off), receive 80 MS/s cycle, skipped otherwise.

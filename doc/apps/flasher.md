@@ -25,6 +25,10 @@ a desktop; elsewhere, download the image and use esptool.
   and anybody can sign an image that its MCUboot boots. Such an image is never recommended or
   preselected, and the apps it carries are listed as images of their own. For a board that needs
   trust, build with your own key.
+- The other ESP32-S31 images (`vrt_49_2` and its variants, `osmosdr_hs`, `capture`, `rfprobe`,
+  `rxbench`, `ptp_chain`, the VIEWE board's `micropython`) boot through MCUboot too and are signed
+  with the same public development key, as the release v0.4.0-rc2 has decided; their sysbuild does
+  not use the project's own key, so they are not marked.
 - The MCH2022 badge's RP2040 image is a `.uf2`, download only.
 
 ## How it writes
@@ -35,6 +39,8 @@ a desktop; elsewhere, download the image and use esptool.
 - The page checks the file's SHA-256 against `firmware.json`, the chip against the image's, and
   the written flash against the file's MD5.
 - "Erase the whole flash first" also clears what the image does not cover, such as settings.
+  The ESP32-S31 `multiapp` image erases the crystal calibration in any case (it is padded with 0xFF over
+  0x7b0000 and 0x7e0000): run the calibration again.
 - At the end it resets the board through RTS (or the USB-Serial-JTAG); press reset where that
   does not reach the chip.
 - The release also has the MCUboot of the sysbuild images on its own, `esp-sdr-mcuboot-<tag>-<board>.bin`
