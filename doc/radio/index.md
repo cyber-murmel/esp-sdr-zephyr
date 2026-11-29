@@ -1,12 +1,15 @@
 # The radio
 
 <!-- nav-start -->
-Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Transceiver](transceiver.md)
+Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Radio comparison](comparison.md)
 <!-- nav-end -->
 
 This part follows the signal through the analog radio of each chip: from the antenna to the ADC on
 receive, and from the DAC back to the antenna on transmit. Part 2,
 [Samples in and out](../samples/index.md), starts where the samples leave the ADC.
+
+[Radio comparison](comparison.md) puts the five chips side by side: acquisition modes, pre-processing
+and app types, with the rates, formats and switch times of each.
 
 Each page takes one property of that chain (the blocks, the LO, the gain, the filters, the
 impairments, the crystal), explains it, and shows the registers and library calls that act on it.
@@ -104,25 +107,28 @@ the Function CoreBoard, while the carrier, paced and loop transmit entries name 
 
 ## This part
 
-1. [Transceiver](transceiver.md): the analog chain block by block, with the registers and calls of
+1. [Radio comparison](comparison.md): the chips side by side in three tab sets, acquisition modes,
+   pre-processing and app types, each cell with its tag and source.
+2. [Transceiver](transceiver.md): the analog chain block by block, with the registers and calls of
    each block, the analog I2C access and the vendor PHY functions.
-2. [Tuning](tuning.md): the RF PLL and the 5/6 divider, the lock ranges and `-ERANGE`, the retune
+3. [Tuning](tuning.md): the RF PLL and the 5/6 divider, the lock ranges and `-ERANGE`, the retune
    time and where the LO sits.
-3. [Gain](gain.md): the receive gain index and the AGC, the clip guard, the transmit gain and the
+4. [Gain](gain.md): the receive gain index and the AGC, the clip guard, the transmit gain and the
    transmitter's compression.
-4. [Filters](filters.md): the receive and transmit low-pass filters, the channel bandwidth mode,
+5. [Filters](filters.md): the receive and transmit low-pass filters, the channel bandwidth mode,
    the 40 MS/s decimation filter and aliasing.
-5. [Impairments](impairments.md): DC offset, LO leakage and image, spurs, ADC clipping products,
+6. [Impairments](impairments.md): DC offset, LO leakage and image, spurs, ADC clipping products,
    the clock offset between boards and phase noise.
-6. [Crystal calibration](crystal-calibration.md): the crystal's error measured against LTE, its
+7. [Crystal calibration](crystal-calibration.md): the crystal's error measured against LTE, its
    temperature model and storage.
-7. [Coexistence](coexistence.md): what the SDR, Wi-Fi and ESP-NOW share, the time-sharing modes, the
+8. [Coexistence](coexistence.md): what the SDR, Wi-Fi and ESP-NOW share, the time-sharing modes, the
    S3's PHY power-down windows and runtime loading per chip.
 
 ```{toctree}
 :maxdepth: 1
 :hidden:
 
+comparison
 transceiver
 tuning
 gain
@@ -133,5 +139,5 @@ coexistence
 ```
 
 <!-- nav-start -->
-Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Transceiver](transceiver.md)
+Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Radio comparison](comparison.md)
 <!-- nav-end -->

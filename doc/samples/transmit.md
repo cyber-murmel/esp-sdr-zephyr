@@ -123,7 +123,7 @@ the library. The engine owns its memory while it plays
 - The level follows the samples times the DAC scale register; the register and the compression
   are in [Gain](../radio/gain.md#level-per-chip).
 
-### ESP32-S31
+### ESP32-S31 loop transmit
 
 The S31 has a DAC reader at `0x2010900c`, the dump block's third word as the C5's trigger. No
 vendor code, ROM or upstream program writes it (upstream only clears bit 31 before receive), so all

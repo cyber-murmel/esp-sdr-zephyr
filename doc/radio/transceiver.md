@@ -1,7 +1,7 @@
 # Transceiver
 
 <!-- nav-start -->
-Previous: [The radio](index.md) · Up: [The radio](index.md) · Next: [Tuning](tuning.md)
+Previous: [Radio comparison](comparison.md) · Up: [The radio](index.md) · Next: [Tuning](tuning.md)
 <!-- nav-end -->
 
 This page walks the radio's analog chain block by block, in the order the signal passes: the
@@ -25,5 +25,5 @@ on the concepts of [The radio](index.md); the following pages go deeper into [Tu
 ```
 
 <!-- nav-start -->
-Previous: [The radio](index.md) · Up: [The radio](index.md) · Next: [Tuning](tuning.md)
+Previous: [Radio comparison](comparison.md) · Up: [The radio](index.md) · Next: [Tuning](tuning.md)
 <!-- nav-end -->
