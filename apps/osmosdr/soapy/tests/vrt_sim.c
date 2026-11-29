@@ -38,7 +38,11 @@
  * host is answered TXAK code 6 and starts nothing, its VRTS gets VRTB (the board is busy both ways). State queries are
  * answered in every mode; settings in a run get an acknowledge that says "not executed". -O: a one core build, a TXGO
  * of the subscriber is answered TXAK code 8 ("this image does not transmit"); -T n: the board model's credit depth in
- * packets (default the real one, TX_DEPTH_PKTS). At the end of a run it prints one line of tx_fake's kind.
+ * packets (default the real one, TX_DEPTH_PKTS); -W ms: the board's switch of the mode takes this long (the receive mode is
+ * stopped at the TXGO, the TXAK comes after it, the TXGO's retries are not answered meanwhile). State queries of a host
+ * that is not the subscriber are answered two a second from a source and ten in all, as the board does (-Q: none; -q n:
+ * the first n are lost).
+ * At the end of a run it prints one line of tx_fake's kind.
  *
  * Build (from the workspace root, libvrt's sources are the codec under test's counterpart; the transmit side is the
  * header of the sender's tools and the board's own wire parser):
@@ -109,6 +113,7 @@ static bool subscribed, running, held_by_other;
 static double stolen_at = -1, max_freq = 2900e6, ctx_freq_off;
 static bool err_f, err_g, err_r;
 static int lose_cmds, lose_acks, lose_refusals;
+static int lose_queries; /* -q n: the first n state queries of a host that is not the subscriber are lost */
 static bool no_queries; /* -Q: no state query of a non-subscriber is answered (the board over its rate limit) */
 static bool junk;
 static uint64_t last_ctx_freq, last_ctx_rate;
@@ -138,6 +143,11 @@ static unsigned dport;
 static bool hdx_mode, onecore;
 static bool tx_run, tx_ended;
 static int depth_pkts = TX_DEPTH_PKTS;
+static double go_delay_s;                  /* -W ms: the board's mode switch takes this long before the TXAK */
+static bool go_pending;                    /* the receive mode is stopped, the TXAK is not sent yet */
+static double go_at;
+static struct txp_go go_saved;
+static struct sockaddr_storage go_from;
 static struct tbm tb;
 static struct txck ck;
 static struct txs_wire_cfg wcfg;
@@ -343,6 +353,7 @@ static void drop_sub(void)
 {
 	subscribed = running = false;
 	restart_at = -1;
+	go_pending = false;
 	if (tx_run) {
 		tx_finish(tx_ended ? "TXEN" : "the subscriber left");
 	}
@@ -484,16 +495,43 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 		return;
 	}
 	if (!is_sub(from)) {
-		/* only the subscriber's commands execute; anyone may ask for the state */
+		/* only the subscriber's commands execute; anyone may ask for the state: two a second from a source, ten in all
+		 * (the board's budget: doc of apps/vrt_49_2) */
 		static double qwin;
 		static int qn;
+		static struct {
+			struct sockaddr_storage a;
+			double win;
+			int n;
+		} src[16];
+		static unsigned nsrc;
 		double t = now_s();
+		unsigned k;
 
 		if (t - qwin >= 1.0) {
 			qwin = t;
 			qn = 0;
 		}
-		if (c.cam.query_state && !settings && !c.cam.execution && qn++ < 10 && !no_queries) {
+		for (k = 0; k < nsrc && k < 16U; k++) {
+			if (ss_len(&src[k].a) == ss_len(from) && memcmp(&src[k].a, from, ss_len(from)) == 0) {
+				break;
+			}
+		}
+		if (k == nsrc || k >= 16U) {
+			k = nsrc < 16U ? nsrc++ : (unsigned)(t * 1000) % 16U;
+			memset(&src[k], 0, sizeof(src[k]));
+			memcpy(&src[k].a, from, ss_len(from));
+		}
+		if (t - src[k].win >= 1.0) {
+			src[k].win = t;
+			src[k].n = 0;
+		}
+		if (c.cam.query_state && !settings && !c.cam.execution && lose_queries > 0) {
+			lose_queries--;
+			fprintf(stderr, "vrt_sim: query lost\n");
+			return;
+		}
+		if (c.cam.query_state && !settings && !c.cam.execution && src[k].n++ < 2 && qn++ < 10 && !no_queries) {
 			send_ack(&c, p.fields.stream_id, true, false, from);
 		}
 		return;
@@ -601,6 +639,26 @@ static void tx_finish(const char *why)
 
 static void drain_data(void);
 
+/* The run starts (the mode is switched): the board model, the checks, the counts. */
+static void tx_begin(const struct txp_go *go)
+{
+	tx_run = true;
+	tx_ended = false;
+	tx_runs++;
+	tx_rate = go->rate_msps;
+	tx_fmt = go->fmt;
+	tbm_init(&tb, tx_rate, 32768, (uint32_t)depth_pkts * 702U, 3510, 2000000);
+	tb.session = 0x5d5d1234U ^ go->nonce;
+	wcfg.stream_id = tb.session;
+	wcfg.port = (uint16_t)dport;
+	wcfg.fmt = tx_fmt == TXP_FMT_IQ8 ? TXS_FMT_IQ8 : TXS_FMT_WORD32;
+	wcfg.max_words = tx_fmt == TXP_FMT_IQ8 ? 702 : 351;
+	memset(&ck, 0, sizeof(ck)); /* the counts are the run's */
+	tx_pkts = tx_words = tx_bad = 0;
+	tx_next_status = mono_ns();
+	fprintf(stderr, "vrt_sim: tx run %llu: %u MS/s, fmt %u\n", (unsigned long long)tx_runs, tx_rate, tx_fmt);
+}
+
 static void handle_tx(const uint8_t *buf, size_t len, const struct sockaddr_storage *from)
 {
 	const char kind = txp_kind(buf, len);
@@ -623,6 +681,9 @@ static void handle_tx(const uint8_t *buf, size_t len, const struct sockaddr_stor
 			send_txak(from, go.nonce, &ak);
 			return;
 		}
+		if (go_pending) {
+			return; /* the switch of the mode is under way: the board answers when it is done (the retries queue) */
+		}
 		if (!tx_run) {
 			ak.code = txp_go_valid(&go);
 			if (ak.code == TXP_OK && (go.flags & TXP_GO_RF) != 0U) {
@@ -631,22 +692,14 @@ static void handle_tx(const uint8_t *buf, size_t len, const struct sockaddr_stor
 			if (ak.code == TXP_OK) {
 				running = false; /* the receive mode stops */
 				restart_at = -1;
-				tx_run = true;
-				tx_ended = false;
-				tx_runs++;
-				tx_rate = go.rate_msps;
-				tx_fmt = go.fmt;
-				tbm_init(&tb, tx_rate, 32768, (uint32_t)depth_pkts * 702U, 3510, 2000000);
-				tb.session = 0x5d5d1234U ^ go.nonce;
-				wcfg.stream_id = tb.session;
-				wcfg.port = (uint16_t)dport;
-				wcfg.fmt = tx_fmt == TXP_FMT_IQ8 ? TXS_FMT_IQ8 : TXS_FMT_WORD32;
-				wcfg.max_words = tx_fmt == TXP_FMT_IQ8 ? 702 : 351;
-				memset(&ck, 0, sizeof(ck)); /* the counts are the run's */
-				tx_pkts = tx_words = tx_bad = 0;
-				tx_next_status = now;
-				fprintf(stderr, "vrt_sim: tx run %llu: %u MS/s, fmt %u\n", (unsigned long long)tx_runs, tx_rate,
-					tx_fmt);
+				if (go_delay_s > 0) {
+					go_pending = true;
+					go_at = now_s() + go_delay_s;
+					go_saved = go;
+					go_from = *from;
+					return;
+				}
+				tx_begin(&go);
 			}
 		}
 		/* a retry of the same TXGO while the run goes on is answered again */
@@ -719,6 +772,17 @@ static void tx_tick(void)
 	uint8_t out[TXP_ST_BYTES];
 	struct txp_st m;
 
+	if (go_pending && now_s() >= go_at) {
+		struct txp_ak ak = {0};
+
+		go_pending = false;
+		tx_begin(&go_saved);
+		ak.stream_id = tb.session;
+		ak.max_words = tx_fmt == TXP_FMT_IQ8 ? 702 : 351;
+		ak.depth = tb.depth;
+		ak.group = tb.group;
+		send_txak(&go_from, go_saved.nonce, &ak);
+	}
 	if (!tx_run) {
 		return;
 	}
@@ -847,7 +911,7 @@ int main(int argc, char **argv)
 	struct iovec iov[64];
 	double last_ctx = 0;
 
-	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:QH:OT:")) != -1) {
+	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:QH:OT:W:q:")) != -1) {
 		switch (opt) {
 		case 'p': port = atoi(optarg); break;
 		case 'P': pairs = atoi(optarg); break;
@@ -863,6 +927,8 @@ int main(int argc, char **argv)
 		case 'Q': no_queries = true; break;
 		case 'H': hdx_mode = true; dport = (unsigned)atoi(optarg); break;
 		case 'O': onecore = true; break;
+		case 'W': go_delay_s = atof(optarg) / 1000.0; break;
+		case 'q': lose_queries = atoi(optarg); break;
 		case 'T': depth_pkts = atoi(optarg) > 1 ? atoi(optarg) : 2; break;
 		case 'A': lose_acks = atoi(optarg); break;
 		case 'N': lose_refusals = atoi(optarg); break;
@@ -937,7 +1003,7 @@ int main(int argc, char **argv)
 			drain_data();
 			tx_tick();
 		}
-		if (restart_at >= 0 && now_s() >= restart_at && subscribed && !tx_run) {
+		if (restart_at >= 0 && now_s() >= restart_at && subscribed && !tx_run && !go_pending) {
 			restart_at = -1;
 			start_run();
 		}

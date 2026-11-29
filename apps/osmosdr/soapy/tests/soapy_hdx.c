@@ -20,6 +20,21 @@
  * while it is active (it starts when the transmit stream is deactivated: no samples meanwhile), then TX
  * is deactivated and the receive stream is read for s seconds.
  *
+ * Other flows, in place of the above (one each):
+ *
+ *   -X n   n times: the receive stream and the transmit stream are activated by two threads at once (the order and
+ *          a stagger of up to 60 ms change from round to round: a flowgraph starts its source and its sink in their own
+ *          threads), a short burst is sent, the receive stream must deliver again after it, both are deactivated. Every
+ *          round must end with both activations returning 0, the burst through and the receive stream resumed.
+ *   -G n   a flowgraph with a burst sink: the receive stream is active all the time and the transmit stream stays
+ *          activated while n short bursts, each ended by END_BURST, are sent with a pause between; the receive stream
+ *          must deliver in each pause and be told END_BURST after each burst.
+ *   -O m   the subscription is let go of in the end: m = 1 deactivates the receive stream between two bursts (the
+ *          transmit stream still active), then the transmit stream; m = 2 the transmit stream first. The program exits
+ *          with both streams closed, and the board must have no subscriber (the test starts another client at once).
+ *   -H     the board is held by another application: both activations (two threads at once, -X's rounds) must end
+ *          busy: -EBUSY, or the receive stream armed and then failing with SOAPY_SDR_STREAM_ERROR.
+ *
  * Build: gcc -O2 -Wall -o soapy_hdx soapy_hdx.c -I../../../txstream_eth/src -lSoapySDR -lm -pthread
  * Exits 1 on a failure to open, activate or write, or when a stream does not do what it should.
  */
@@ -184,25 +199,237 @@ static double wait_resume(double limit)
 	return -1.0;
 }
 
+
+/* ---- the flows of -X, -G, -O, -H ---- */
+
+struct act {
+	int stream_tx;     /* which stream this thread activates */
+	unsigned delay_us; /* its stagger */
+	int ret;
+	double took;
+};
+
+static void *act_thread(void *arg)
+{
+	struct act *a = arg;
+	double t0 = now_s();
+
+	usleep(a->delay_us);
+	a->ret = SoapySDRDevice_activateStream(dev, a->stream_tx ? tx : rx, 0, 0, 0);
+	a->took = now_s() - t0;
+	return NULL;
+}
+
+/* Both streams are activated at once, the order and the stagger from the round number. */
+static void activate_both(int round, struct act *r, struct act *t)
+{
+	pthread_t th[2];
+
+	*r = (struct act){.stream_tx = 0};
+	*t = (struct act){.stream_tx = 1};
+	if (round % 2 == 0) {
+		r->delay_us = (unsigned)((round * 53) % 400); /* TX first, RX a few hundred us behind it */
+	} else {
+		/* RX first, TX 0.5 to 60 ms behind it: inside the receive stream's subscription and its settings (50 ms and more) */
+		t->delay_us = 500U + (unsigned)((round * 7919) % 60000);
+	}
+	pthread_create(&th[0], NULL, act_thread, r);
+	pthread_create(&th[1], NULL, act_thread, t);
+	pthread_join(th[0], NULL);
+	pthread_join(th[1], NULL);
+}
+
+static int deactivate_both(void)
+{
+	atomic_store(&rx_active, 0);
+	usleep(250000); /* the reader leaves its read */
+	SoapySDRDevice_deactivateStream(dev, tx, 0, 0);
+	SoapySDRDevice_deactivateStream(dev, rx, 0, 0);
+	return 0;
+}
+
+static int flow_conc(int n, double rate, const uint8_t *tbl)
+{
+	int bad = 0;
+
+	for (int i = 0; i < n; i++) {
+		struct act r, t;
+		unsigned long long w = 0, rs0;
+		int ok = 1, acks = 0;
+		double res;
+
+		atomic_store(&rx_active, 0);
+		activate_both(i, &r, &t);
+		if (r.ret != 0 || t.ret != 0) {
+			printf("hdx: conc %d: activation RX %d TX %d (%s first)\n", i, r.ret, t.ret, i % 2 == 0 ? "TX" : "RX");
+			bad++;
+			deactivate_both();
+			continue;
+		}
+		atomic_store(&rx_active, 1);
+		rs0 = atomic_load(&rx_samples);
+		if (write_tone(rate, 0.1, 2, tbl, &w) != 0) {
+			ok = 0;
+		}
+		acks = wait_burst_end();
+		res = wait_resume(3.0);
+		if (!ok || acks != 1 || res < 0 || w == 0) {
+			bad++;
+		}
+		printf("hdx: conc %d: %s first, RX %d TX %d (%.2f s, %.2f s), wrote %llu, burst ack %d, RX resumed after %.2f s, RX samples %llu\n",
+		       i, i % 2 == 0 ? "TX" : "RX", r.ret, t.ret, r.took, t.took, w, acks, res,
+		       (unsigned long long)(atomic_load(&rx_samples) - rs0));
+		deactivate_both();
+	}
+	printf("hdx: concurrency: %d rounds, %d bad\n", n, bad);
+	return bad != 0;
+}
+
+static int flow_gaps(int n, double rate, const uint8_t *tbl)
+{
+	unsigned long long b0 = atomic_load(&rx_resumes), f0 = atomic_load(&rx_resumes_flagged);
+	int bad = 0;
+
+	if (SoapySDRDevice_activateStream(dev, rx, 0, 0, 0) != 0) {
+		printf("hdx: RX activateStream failed: %s\n", SoapySDRDevice_lastError());
+		return 1;
+	}
+	atomic_store(&rx_active, 1);
+	usleep(500000);
+	if (SoapySDRDevice_activateStream(dev, tx, 0, 0, 0) != 0) {
+		printf("hdx: TX activateStream failed: %s\n", SoapySDRDevice_lastError());
+		return 1;
+	}
+	for (int i = 0; i < n; i++) {
+		unsigned long long w, s0;
+		int acks;
+
+		if (write_tone(rate, 0.05, 2, tbl, &w) != 0) {
+			bad++;
+		}
+		acks = wait_burst_end();
+		s0 = atomic_load(&rx_samples);
+		usleep(900000); /* the pause between bursts: the receive stream is the board's again */
+		printf("hdx: burst %d: wrote %llu, ack %d, RX samples in the pause %llu, resumes so far %llu, flagged %llu\n", i, w,
+		       acks, atomic_load(&rx_samples) - s0, atomic_load(&rx_resumes) - b0, atomic_load(&rx_resumes_flagged) - f0);
+		if (acks != 1 || atomic_load(&rx_samples) - s0 < 1000000ULL) {
+			bad++;
+		}
+	}
+	atomic_store(&rx_active, 0);
+	usleep(250000);
+	SoapySDRDevice_deactivateStream(dev, tx, 0, 0);
+	SoapySDRDevice_deactivateStream(dev, rx, 0, 0);
+	if (atomic_load(&rx_resumes) - b0 != (unsigned long long)n || atomic_load(&rx_resumes_flagged) - f0 != (unsigned long long)n) {
+		bad++;
+	}
+	printf("hdx: bursts: %d, resumes %llu, flagged END_BURST %llu, bad %d\n", n, atomic_load(&rx_resumes) - b0,
+	       atomic_load(&rx_resumes_flagged) - f0, bad);
+	return bad != 0;
+}
+
+static int flow_owed(int mode, double rate, const uint8_t *tbl)
+{
+	unsigned long long w;
+	int bad = 0;
+
+	if (SoapySDRDevice_activateStream(dev, rx, 0, 0, 0) != 0 || SoapySDRDevice_activateStream(dev, tx, 0, 0, 0) != 0) {
+		printf("hdx: activateStream failed: %s\n", SoapySDRDevice_lastError());
+		return 1;
+	}
+	atomic_store(&rx_active, 1);
+	if (write_tone(rate, 0.05, 2, tbl, &w) != 0 || !wait_burst_end()) {
+		bad++;
+	}
+	usleep(300000); /* between bursts: the session is over, the receive stream has the board */
+	atomic_store(&rx_active, 0);
+	usleep(250000);
+	if (mode == 1) {
+		SoapySDRDevice_deactivateStream(dev, rx, 0, 0);
+		usleep(100000);
+		SoapySDRDevice_deactivateStream(dev, tx, 0, 0);
+	} else {
+		SoapySDRDevice_deactivateStream(dev, tx, 0, 0);
+		usleep(100000);
+		SoapySDRDevice_deactivateStream(dev, rx, 0, 0);
+	}
+	printf("hdx: owed %d: both streams deactivated, burst wrote %llu\n", mode, w);
+	return bad != 0;
+}
+
+static int flow_held(int n)
+{
+	int bad = 0;
+
+	for (int i = 0; i < n; i++) {
+		struct act r, t;
+		int how = 0;
+
+		atomic_store(&rx_active, 0);
+		activate_both(i, &r, &t);
+		if (t.ret != -16) {
+			bad++;
+		}
+		if (r.ret == -16) {
+			how = 1; /* refused at once */
+		} else if (r.ret == 0) {
+			/* armed behind the transmit activation: a read must say busy */
+			double t0 = now_s();
+			static int8_t buf[2 * 4096];
+
+			how = 2;
+			for (;;) {
+				void *bufs[1] = {buf};
+				int flags = 0;
+				long long ts;
+				int k = SoapySDRDevice_readStream(dev, rx, bufs, 4096, &flags, &ts, 100000);
+
+				if (k == SOAPY_SDR_STREAM_ERROR) {
+					break;
+				}
+				if (k > 0 || now_s() - t0 > 4.0) {
+					how = 3;
+					break;
+				}
+			}
+		} else {
+			bad++;
+		}
+		if (how == 3 || how == 0) {
+			bad++;
+		}
+		printf("hdx: held %d: TX %d, RX %d, %s\n", i, t.ret, r.ret,
+		       how == 1 ? "RX busy at activation" : how == 2 ? "RX armed, then STREAM_ERROR" : "RX did not report busy");
+		SoapySDRDevice_deactivateStream(dev, tx, 0, 0);
+		SoapySDRDevice_deactivateStream(dev, rx, 0, 0);
+	}
+	printf("hdx: held: %d rounds, %d bad\n", n, bad);
+	return bad != 0;
+}
+
 int main(int argc, char **argv)
 {
 	double rate = 20e6, rx_s = 1.0, tx_s = 1.0;
-	int opt, round2 = 0, rc = 0;
+	int opt, round2 = 0, rc = 0, conc = 0, gaps = 0, owed = 0, held = 0;
 	pthread_t th;
 	uint8_t *tbl;
 	const size_t item = 2;
 
 	if (argc < 2) {
-		fprintf(stderr, "usage: soapy_hdx <device args> [-r rate] [-s seconds] [-t seconds] [-Q]\n");
+		fprintf(stderr, "usage: soapy_hdx <device args> [-r rate] [-s seconds] [-t seconds] [-Q] [-X n | -G n | -O 1|2 | -H]\n");
 		return 2;
 	}
 	optind = 2;
-	while ((opt = getopt(argc, argv, "r:s:t:Q")) != -1) {
+	while ((opt = getopt(argc, argv, "r:s:t:QX:G:O:H")) != -1) {
 		switch (opt) {
 		case 'r': rate = atof(optarg); break;
 		case 's': rx_s = atof(optarg); break;
 		case 't': tx_s = atof(optarg); break;
 		case 'Q': round2 = 1; break;
+		case 'X': conc = atoi(optarg); break;
+		case 'G': gaps = atoi(optarg); break;
+		case 'O': owed = atoi(optarg); break;
+		case 'H': held = 1; break;
 		default: return 2;
 		}
 	}
@@ -239,6 +466,18 @@ int main(int argc, char **argv)
 		tbl[2 * j + 1] = (uint8_t)txtg_q8[j];
 	}
 	pthread_create(&th, NULL, reader, NULL);
+	if (conc > 0 || gaps > 0 || owed > 0 || held) {
+		rc = conc > 0 ? flow_conc(conc, rate, tbl) : gaps > 0 ? flow_gaps(gaps, rate, tbl)
+		     : owed > 0 ? flow_owed(owed, rate, tbl) : flow_held(6);
+		atomic_store(&rx_active, 0);
+		atomic_store(&quit, true);
+		pthread_join(th, NULL);
+		SoapySDRDevice_closeStream(dev, rx);
+		SoapySDRDevice_closeStream(dev, tx);
+		SoapySDRDevice_unmake(dev);
+		printf("hdx: %s (RX errors %llu)\n", rc ? "FAILED" : "done", atomic_load(&rx_errors));
+		return rc;
+	}
 
 	/* 1. receive alone */
 	if (SoapySDRDevice_activateStream(dev, rx, 0, 0, 0) != 0) {

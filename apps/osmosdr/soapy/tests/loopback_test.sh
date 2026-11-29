@@ -531,6 +531,60 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	expect 'hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1'
 	expect 'hdx: phase 4: RX again: [1-9][0-9]* samples'
 	expect 'hdx: done \(RX errors 0\)'
+	# a flowgraph starts its source and its sink in their own threads: both activations at once, in both orders and with
+	# staggers inside the receive stream's start (the transmit stream waits for it): both succeed, the burst goes through,
+	# the receive stream delivers again after it; none of the runs is killed
+	hrun hdx-conc -- "$HDX" "" -r 20e6 -X 12
+	expect 'hdx: concurrency: 12 rounds, 0 bad'
+	expect_not 'conc [0-9]+: activation'
+	expect_not 'WRITE ERROR'
+	sim_count 'tx run [0-9]+: 20 MS/s' 12
+	sim_count "$HDXRUN" 12
+	# a flowgraph with a burst sink: the transmit stream stays activated, the receive stream delivers in the pauses between
+	# the bursts (the board is back to receiving after each END_BURST) and is told END_BURST on each resume
+	hrun hdx-bursts -- "$HDX" "" -r 20e6 -G 4
+	expect 'hdx: bursts: 4, resumes 4, flagged END_BURST 4, bad 0'
+	sim_count 'tx run [0-9]+: 20 MS/s' 4
+	sim_count "$HDXRUN" 4
+	# the subscription is let go of when both streams are gone, whatever the order: another application subscribes at once
+	# (the sim says VRTB to a second subscriber while the first one is there: 5 s, or until its VRTX)
+	howed() {
+		local name=$1 mode=$2 port o1 o2
+		cur=$name
+		skip=0
+		if [ -n "${ONLY:-}" ] && [ "$ONLY" != "$name" ]; then skip=1; return; fi
+		port=$((${PORTBASE:-20000} + RANDOM % 5000))
+		"$SIM" -p "$port" -H $((port + 1)) -t 60 2>"$simlog" &
+		local sp=$!
+		sleep 0.3
+		local d="driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))"
+		o1=$(timeout 60 "$HDX" "$d" -r 20e6 -O "$mode" 2>&1)
+		out=$(timeout 60 "$CAP" "$d" -r 20e6 -t 1 2>&1)
+		kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
+		[ "$skip" = 1 ] || { echo "$o1" | grep -q "hdx: owed $mode: both streams deactivated" && echo "ok   $cur: both streams were gone" || { echo "FAIL $cur: first client: $o1"; bad; }; }
+	}
+	howed hdx-owed-1 1
+	expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (19\\.[5-9]|20\\.[0-4])[0-9]* MS/s, $CLEAN"
+	expect_not 'busy'
+	howed hdx-owed-2 2
+	expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (19\\.[5-9]|20\\.[0-4])[0-9]* MS/s, $CLEAN"
+	expect_not 'busy'
+	# the board is held by another application: both activations at once end busy (-EBUSY), or the receive stream armed
+	# behind the transmit activation is told by its first read
+	hrun hdx-conc-held -b -- "$HDX" "" -r 20e6 -H
+	expect 'hdx: held: 6 rounds, 0 bad'
+	# the board's switch of the mode is slow (1.5 s from the TXGO to the TXAK, the retries are not answered meanwhile)
+	hrun hdx-slowgo -W 1500 -- "$HDX" "" -r 20e6 -s 1 -t 1
+	expect 'hdx: phase 2: TX activated after [12]\.[0-9]{2} s'
+	expect 'hdx: phase 2: TX wrote [0-9]+ samples; RX meanwhile: 0 samples'
+	expect 'hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1'
+	expect 'hdx: done \(RX errors 0\)'
+	sim "$HDXRUN"
+	# the state query is lost or over its budget but the TXGO is answered: not the transmit image (it answers the query too):
+	# the query is tried again before the module decides (-q 4 loses the first four, three at the open and one more)
+	hrun hdx-lostquery -q 4 -- "$STX" "" -r 20e6 -t 1
+	expect 'is the half duplex image \(apps/vrt_49_2\)'
+	expect 'TX channels 1, RX channels 1'
 	# a second application never pauses the first: B asks for the board while A has it, A is not disturbed and B is
 	# refused as busy (-EBUSY), whichever direction each of them has. A: a receive stream (5 s) ...
 	hbusy() {
