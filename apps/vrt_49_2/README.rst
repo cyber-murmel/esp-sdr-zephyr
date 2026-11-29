@@ -26,7 +26,8 @@ because the reset resets the two CPUs only and MCUboot's second stage is loaded 
 (data from 0x2F03F250, code from 0x2F05AB00 to 0x2F065142, the code that loads the image up to 0x2F0785B0): the receive ring's PARLIO and GDMA, the
 dump engine, the DAC reader and the group ownership register (``esp_sdr_s31_halt()``, which also stalls the other core), and the
 Ethernet MAC's DMA, whose descriptors and receive buffers are in group 3 (``net_buf_data_rx_bufs`` at 0x2F061A40,
-``dwmac_rx_descs`` at 0x2F0772B0 in the default image). Not run on a board yet. A hardware or watchdog reset runs no software and can
+``dwmac_rx_descs`` at 0x2F0772B0 in the default image). Board-verified on 2026-12-01: ``kernel reboot cold`` runs MCUboot again
+(``doc/dev/testing-regression.md``, "Reset through MCUboot"). A hardware or watchdog reset runs no software and can
 still hit a running DMA. ``CONFIG_ESP32S31_LOG_CODE_IN_FLASH`` of ``prj.conf`` does not apply under MCUboot (the fork's S31 Kconfig
 depends on ``!BOOTLOADER_MCUBOOT``: Kconfig warns, the build goes on, and the logging code stays in IRAM, 4.2 KB of group 0);
 ``CONFIG_ESP32S31_INIT_CODE_IN_FLASH`` does. The image still fits group 0 (120188 B of 131072, libc arena 10880 B; without MCUboot: 124028 B,
@@ -164,8 +165,8 @@ by a transmit run, 2 for the stack), 16 transmit descriptors (the receive-only i
 with 16 up to 40 MS/s, no descriptor waits, no MAC underflows), ``ETH_DWMAC_RX_FAST`` for the transmit mode's hook
 (UDP 4994 in the interrupt) and ``ETH_DWMAC_TX_FAST`` for the receive stream's prepared frames and the replies. The
 boot-only PSRAM and PMU code is in flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH``; the logging code too,
-``CONFIG_ESP32S31_LOG_CODE_IN_FLASH``, in an image without MCUboot only: it does not apply under MCUboot, see "Build and
-flash"). Numbers of the default image, ``scripts/tcm_groups.py --hdx``, without MCUboot: group 0 124,028 of 131,072 B
+``CONFIG_ESP32S31_LOG_CODE_IN_FLASH``, in an image without MCUboot only: it does not apply under MCUboot, see the build and flash
+commands at the top of this page). Numbers of the default image, ``scripts/tcm_groups.py --hdx``, without MCUboot: group 0 124,028 of 131,072 B
 (libc arena 7,040 B), group 1 76,352 B, group 2 131,072 B, group 3 109,872 B (guard of 64 B at its foot), PSRAM 1,119,504 B
 (stacks and the 1 MiB heap region), LP RAM 548 B; onecore: group 0 95,100 B, group 1 61,888 B, group 3 95,040 B. With MCUboot
 group 0 holds 120,188 B (libc arena 10,880 B) and the others are the same.

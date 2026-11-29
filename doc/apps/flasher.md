@@ -18,8 +18,9 @@ a desktop; elsewhere, download the image and use esptool.
   for this purpose.
 - A board with two chips (the WHY2025 badge, the ESP32-P4-Function-EV-Board) lists each chip's
   images apart.
-- An image signed with MCUboot's public development key is marked **bench only**, in the list and
-  again beside the flash button. That is the ESP32-S31 CoreBoard's `multiapp`: its sysbuild signs
+- An image that the release signs with MCUboot's public development key because the project's own
+  key stays with the maintainer is marked **bench only**, in the list and again beside the flash
+  button. That is the ESP32-S31 CoreBoard's `multiapp`: its sysbuild signs
   with the project's own key (`apps/common/sysbuild/Kconfig.signing`), which stays with the
   maintainer, so the release builds it without `ESDR_SIGNING_KEY`, with MCUboot's development key,
   and anybody can sign an image that its MCUboot boots. Such an image is never recommended or
