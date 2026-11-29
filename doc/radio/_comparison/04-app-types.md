@@ -56,7 +56,7 @@ A {term}`host-assisted` app demodulates or decodes on the chip and the host comp
 :::{tab-item} Radio interface
 
 A {term}`radio interface` moves raw sample streams to or from the host, with at most decimation
-or interpolation. The apps are [stream](../../../apps/stream/README.rst),
+or interpolation. The apps are [vrt_49_2 on the ESP32-S3](../../../apps/vrt_49_2/doc/s3.rst),
 [osmosdr](../../../apps/osmosdr/README.rst), [osmosdr serial](../../../apps/osmosdr/doc/serial.rst),
 [osmosdr on the P4](../../../apps/osmosdr/doc/p4.rst), [osmosdr](../../../apps/osmosdr/doc/s31.rst)
 and [vrt_49_2](../../../apps/vrt_49_2/README.rst). Links to the host are in
@@ -69,7 +69,7 @@ and [vrt_49_2](../../../apps/vrt_49_2/README.rst). Links to the host are in
 | ESP32 (MCH2022) | USB high speed, USB network, USB-Serial-JTAG, SDIO, Gigabit Ethernet | N/A | N/A |
 | ESP32 (MCH2022) | Wi-Fi | TBD | N/A |
 | ESP32-S3 | USB full speed bulk (osmosdr) | 500 kS/s of 8 or 4-bit I/Q gapless in 5 s runs; 250 kS/s of 16 bit for 60 s (M) [osmosdr](../../../apps/osmosdr/README.rst); capacity 1.16 MB/s in (S) | 250 kS/s for 66 s without an underrun (M); capacity 1.18 MB/s out (S) [Host transports](../../samples/transports.md#osmosdr-vendor-bulk); format TBD |
-| ESP32-S3 | USB network, CDC-NCM (stream) | raw snapshots 0.204 MS/s, not gapless (M); 0.24, 0.32, 0.48 MS/s at 16, 12, 8 bit (S); about 1 MB/s (S) [stream](../../../apps/stream/README.rst) | 8-bit 400 kS/s, 100 % on air (M); format 8-bit items |
+| ESP32-S3 | USB network, CDC-NCM (vrt_49_2) | raw snapshots 0.204 MS/s, not gapless (M); 0.24, 0.32, 0.48 MS/s at 16, 12, 8 bit (S); about 1 MB/s (S) [vrt_49_2 on the ESP32-S3](../../../apps/vrt_49_2/doc/s3.rst) | 8-bit 400 kS/s, 100 % on air (M); format 8-bit items |
 | ESP32-S3 | Wi-Fi | TBD | TBD |
 | ESP32-S3 | USB high speed, USB-Serial-JTAG, UART, SDIO, Gigabit Ethernet | N/A: the apps own the full speed OTG port; no Ethernet [Sample rates per board](../../samples/rates.md) | N/A |
 | ESP32-C5 | USB-Serial-JTAG | 250 kS/s of 8-bit I/Q for 60 s without an index jump (M) [Host transports](../../samples/transports.md#usb-serial-jtag) | 125 kS/s is reliable (M); 250 kS/s conflicts, about 239 kS/s delivered; CS8 (S) [details](#cmp-app-radio-interface-esp32-c5-usb-serial-jtag) |

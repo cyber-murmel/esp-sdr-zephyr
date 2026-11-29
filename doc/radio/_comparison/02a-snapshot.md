@@ -24,7 +24,7 @@ A {term}`snapshot` is one capture into a bank, 256 to 16380 samples.
 
 - Receive: `esp_sdr_rx_capture()`: 80, 40 or 16 MS/s, 256 to 16380 samples / snapshot cycle nm (S) [Snapshots](../../samples/snapshots.md#lengths-and-rates)
 - Receive: Scan app (8192 samples at 80 MS/s and a retune a hop): 80 MS/s / 0.97 MS/s, 0.81 MS/s with the display (D)
-- Receive: `apps/stream` raw snapshots of 1404 samples: 16 MS/s / 0.204 MS/s at the host over CDC-NCM (M); 0.24, 0.32, 0.48 MS/s at 16, 12, 8 bit (S) [stream](../../../apps/stream/README.rst)
+- Receive: `apps/vrt_49_2` (S3 variant) raw snapshots of 1404 samples: 16 MS/s / 0.204 MS/s at the host over CDC-NCM (M); 0.24, 0.32, 0.48 MS/s at 16, 12, 8 bit (S) [vrt_49_2 on the ESP32-S3](../../../apps/vrt_49_2/doc/s3.rst)
 - Receive: `esp_sdr_rx_capture_decimated()`: 16/m MS/s / about 30 % coverage at 200 kS/s, so 60 kS/s (D)
 - Transmit: Snapshot play: `esp_sdr_tx_play()`: 80 or 40 MS/s, up to 16380 words / nm
 - Transmit: `esp_sdr_tx_play_for()`: 80 or 40 MS/s / 79.5 or 39.87 MS/s (D)

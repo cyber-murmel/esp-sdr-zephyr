@@ -16,8 +16,8 @@ import struct
 import sys
 import time
 
-sys.path.insert(0, __import__("os").path.join(__import__("os").path.dirname(__file__), "..", "..", "stream", "tools"))
-from vrt_rx import parse  # noqa: E402  (the stream app's packet parser)
+sys.path.insert(0, __import__("os").path.dirname(__import__("os").path.abspath(__file__)))
+from vrt_rx import parse  # noqa: E402  (the S3 variant's packet parser)
 
 _I = bytes(b & 0xF0 for b in range(256))          # a 4 bit sample byte: I, the high nibble, as an int8 (times 16)
 _Q = bytes((b << 4) & 0xFF for b in range(256))   # and Q, the low nibble

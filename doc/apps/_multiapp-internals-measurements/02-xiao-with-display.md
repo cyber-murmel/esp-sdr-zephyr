@@ -61,7 +61,7 @@ measurable here: 12.99 to 13.02 cycles per pair, against 13.00 to 13.02, so it s
 
 #### The other apps
 
-- `capture`, `rfprobe` and `link` run; `stream` 780 kB/s.
+- `capture`, `rfprobe` and `link` run; `vrt_49_2` 780 kB/s.
 - `osmosdr`: `test-in` 890 kB/s with 0 gaps at 250 kS/s 8 bit and 125 kS/s 16 bit, and none dropped
   on transmit.
 - 28 app switches, and both desk checks pass.
@@ -149,7 +149,7 @@ A fresh interpreter against standalone, in milliseconds:
 #### The other apps
 
 - `capture`, `rfprobe` and `link` run.
-- `stream` 1027 kB/s.
+- `vrt_49_2` 1027 kB/s.
 - 28 app switches, and both desk checks pass.
 
 `osmosdr`:
@@ -167,7 +167,7 @@ At their peak over all of that, keys pressed included, in bytes:
 | `mp_stack` | 13680 of 16384 (83 %, `receiver`; 13664 standalone) |
 | drive thread | 944 of 1152 (81 %) |
 | main | 1808 of 2432 |
-| `sysworkq` | 896 of 1152 (77 %, in `stream`; 752 with the keyboard) |
+| `sysworkq` | 896 of 1152 (77 %, in `vrt_49_2`; 752 with the keyboard) |
 | `IRQ 01` | 512 of 768 |
 | kernel heap | 2392 of 3072 |
 
@@ -182,7 +182,7 @@ Against the C6 (`interop.py`, 100 frames of 100 bytes), on channels 11, 15, 20 a
 - 100 of 100 frames each way.
 - 50 of 50 ACKs.
 
-#### stream
+#### vrt_49_2
 
 - 947 kB/s of VITA 49.2 over NCM (standalone 968 kB/s).
 - `vrt_tx.py` passes as standalone.

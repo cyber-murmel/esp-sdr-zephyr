@@ -262,12 +262,12 @@ bank the app reserves.
 | rfprobe | 67 KB | 189 KB | 106 KB | 0 | 408 KB | 528 KB | 0 |
 | wpan | 89 KB | 164 KB | 0.2 KB | 37 KB | 430 KB | 532 KB | 2.6 MB |
 | osmosdr | 87 KB | 163 KB | 0.4 KB | 37 KB | 413 KB | 530 KB | 2.6 MB |
-| stream | 84 KB | 228 KB | 1.7 KB | 20 KB | 491 KB | 628 KB | 2.6 MB |
+| vrt_49_2 | 84 KB | 228 KB | 1.7 KB | 20 KB | 491 KB | 628 KB | 2.6 MB |
 | link | 92 KB | 228 KB | 1.0 KB | 39 KB | 460 KB | 599 KB | 1.7 MB |
 
 - The part every app has (kernel, drivers, Wi-Fi and PHY blobs) is 60 to 75 KB of IRAM and 60 to
   90 KB of DRAM; the apps' own DRAM is mostly buffers.
-- Imports per app from the loader: capture 17, rfprobe 56, wpan 60, osmosdr 68, stream 108, link 92;
+- Imports per app from the loader: capture 17, rfprobe 56, wpan 60, osmosdr 68, vrt_49_2 108, link 92;
   197 symbols in the union.
 
 <!-- nav-start -->

@@ -8,6 +8,8 @@
  * (the receive mode's data is group 1's, RXMODE in the sources).
  */
 
+/* The ESP32-S31 variant's; the ESP32-S3 variant (src/s3/) has no rules of its own. */
+#if defined(CONFIG_VRT_49_2_S31)
 #define ESP_SDR_PIN_CODE_tx_deadman ESP_SDR_IRAM
 #define ESP_SDR_PIN_CODE_tx_hook ESP_SDR_IRAM
 /* what the hook calls per packet, and the completion of a frame the MAC sent (interrupt); the rest of
@@ -71,3 +73,5 @@
 /* the check of an 80 MS/s run (rx_verify.c): its thread runs on CPU 0, and the stack and the 36 KB of scratch are touched by it alone */
 #define ESP_SDR_PIN_DATA_vfy_stack ESP_SDR_PSRAM_NOINIT
 #endif
+
+#endif /* CONFIG_VRT_49_2_S31 */

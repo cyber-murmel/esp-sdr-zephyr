@@ -1,0 +1,6 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Per-scenario image descriptions (nix/images.py): the longest dot-component prefix of an image's
+# scenario id wins, else sample.description of sample.yaml.
+sample.esp_sdr.vrt_49_2.s3: >-
+  Burst I/Q capture on both cores, VITA 49.2 packets as UDP over IPv6 on a
+  USB CDC-NCM link, USB DFU through MCUboot, Zephyr shell on USB CDC-ACM

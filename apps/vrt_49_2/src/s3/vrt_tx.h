@@ -5,7 +5,10 @@
 #ifndef STREAM_VRT_TX_H_
 #define STREAM_VRT_TX_H_
 
+#include <stddef.h>
 #include <stdint.h>
+
+#include <zephyr/net/socket.h>
 
 struct vrt_tx_stats {
 	uint32_t data;      /* signal data packets */
@@ -20,6 +23,11 @@ struct vrt_tx_stats {
 
 /* Open the UDP port and start the receive thread. */
 int vrt_tx_init(void);
+/*
+ * Handle one received datagram of len bytes in buf (network order, swapped in place): drop it if
+ * not whole words or undecodable, else take its samples or answer its command to from.
+ */
+void vrt_tx_datagram(uint32_t *buf, size_t len, const struct sockaddr *from, socklen_t from_len);
 /* Packet and sample counters. */
 void vrt_tx_get_stats(struct vrt_tx_stats *stats);
 /* The transmit frequency and sample rate in use. */

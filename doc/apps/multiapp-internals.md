@@ -10,7 +10,7 @@ app, the S31 board. This page follows it in [Apps](index.md).
 
 Status:
 
-- All six apps (`capture`, `rfprobe`, `wpan`, `stream`, `osmosdr`, `link`) run as llext extensions
+- All six apps (`capture`, `rfprobe`, `wpan`, `vrt_49_2`, `osmosdr`, `link`) run as llext extensions
   from PSRAM, built from their unchanged sources, one app per boot, on the image of
   `apps/multiapp/` ("the loader").
 - The radio is extensions as well: the PHY, `lib/esp_sdr` and `lib/ieee802154` are modules a boot

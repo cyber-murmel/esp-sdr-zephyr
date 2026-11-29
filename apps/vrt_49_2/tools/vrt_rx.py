@@ -5,8 +5,10 @@
 Usage: vrt_rx.py [--iface esdr0] [--port 4991] [--seconds N] [--out file.cs16]
                  [--expect-freq MHZ] [--expect-rate HZ]
 
-Exit status is 0 when data and context packets arrived without counter gaps
+Exit status is 0 when data and context packets arrived with no bad packets
 (and the expectations, if given, hold), so the script doubles as a HIL check.
+Packet count gaps are counted but do not fail the check: they are losses on the
+network (UDP), the board marks its own sample loss in the trailer.
 """
 
 import argparse

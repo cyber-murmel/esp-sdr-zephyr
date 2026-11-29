@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# MCUboot's signature type on the ESP32-S31 boards (ED25519, the development key) as the app ships it
+# (apps/vrt_49_2/Kconfig.sysbuild, which sysbuild does not find here: it reads the application directory's).
+rsource "../../../lib/app_common/sysbuild/Kconfig.s31"
+
+source "share/sysbuild/Kconfig"

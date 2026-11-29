@@ -13,7 +13,7 @@ with its remarks on the code of that time:
 
 ### Transport choice
 
-- On the S3 the chip keeps sending VITA 49.2, the transport `apps/stream` already uses (UDP
+- On the S3 the chip keeps sending VITA 49.2, the transport `apps/vrt_49_2` (S3 variant) already uses (UDP
   over IPv6 on a USB CDC-NCM link).
 - The C5 and C6 stream the osmosdr protocol over USB-Serial-JTAG instead
   (`apps/osmosdr (serial variant)`); VRT there would be new.
@@ -21,7 +21,7 @@ with its remarks on the code of that time:
 ### Streams
 
 - The chip side was to reuse `vrt_rx.c`.
-- `apps/stream` had one stream with a build-time ID (`CONFIG_APP_RX_STREAM_ID`).
+- `apps/vrt_49_2` (S3 variant) had one stream with a build-time ID (`CONFIG_APP_RX_STREAM_ID`).
 - It routed commands for any other ID to the transmitter.
 - It kept its packet counter and context state in single variables.
 - So the per-channel streams needed a new ID range and per-stream state.

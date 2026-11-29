@@ -322,4 +322,4 @@ jobs:
           MS40: info
         run: |
           sudo sysctl -w vm.mmap_rnd_bits=28 || true
-          make -C apps/vrt_49_2/tools OUT="$PWD/build-tx" test
+          make -C tests/host/vrt_49_2 OUT="$PWD/build-tx" test

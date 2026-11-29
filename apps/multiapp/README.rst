@@ -21,7 +21,7 @@ One image runs the other apps as Zephyr loadable extensions (llext), with the US
 need living in the image itself. How it does that is in
 `multiapp internals <../../doc/apps/multiapp-internals.md>`__.
 
-- ``capture``, ``rfprobe``, ``wpan``, ``stream``, ``osmosdr``, ``link`` and ``micropython`` run
+- ``capture``, ``rfprobe``, ``wpan``, ``vrt_49_2``, ``osmosdr``, ``link`` and ``micropython`` run
   as extensions, built from their own sources.
 - They load from their files on a FAT volume in the flash, with copies built into the image as
   the fallback (`Apps as files <../../doc/apps/multiapp/hot-swap-and-files.md>`__).
@@ -161,7 +161,7 @@ On the CDC-ACM shell:
    capture        5124 bytes, file 5124 bytes
    rfprobe        8596 bytes, file 8596 bytes
    wpan          18216 bytes, file 18216 bytes
-   stream    30264 bytes, file 30264 bytes
+   vrt_49_2      30264 bytes, file 30264 bytes
    osmosdr       17900 bytes, file 17900 bytes
    link          81320 bytes, file 81320 bytes
    uart:~$ multiapp run rfprobe
@@ -193,7 +193,7 @@ Commands
    * - ``multiapp run <name>``
      - starts the app. With another app loaded it stops and unloads that one and the modules the new
        app leaves out, then loads the new one, without a reboot, if both have the same USB profile
-       (the drive is in all but ``stream``'s), neither takes the console, and the running app ends
+       (the drive is in all but ``vrt_49_2``'s), neither takes the console, and the running app ends
        (its ``main()`` returns or its ``multiapp_app_stop()`` makes it). Otherwise it reboots into
        the app. An error after the unload began reboots too. The shell stays up for an in-place
        switch.

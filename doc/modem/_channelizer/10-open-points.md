@@ -11,7 +11,7 @@ These are the design note's open questions and plan. The compute and USB questio
   - The options: a trailer bit, a capture sequence number in a context field, or the host
     inferring it from timestamp gaps.
   - `vrt_rx.c` already sets the trailer's sample-loss bit on each burst's first packet.
-  - `bursts()` in `apps/stream/tools/esp_sdr_lab.py` merges packets into bursts by timestamp.
+  - `bursts()` in `apps/vrt_49_2/tools/esp_sdr_lab.py` merges packets into bursts by timestamp.
   - Answered since: [chancap](../../../apps/chancap/README.rst) marks first, last, truncated and
     chunk with trailer bits.
 - **Mixed grids.** BLE and 802.15.4 together need two instances or a finer common grid (1 MHz).

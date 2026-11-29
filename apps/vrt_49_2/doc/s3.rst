@@ -1,18 +1,18 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_stream:
+.. _esp_sdr_vrt_49_2_s3:
 
-######
-stream
-######
+########################
+vrt_49_2 on the ESP32-S3
+########################
 
 .. nav-start
 
-Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
+Previous: `Shell benches <../../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
 
 .. nav-end
 
-App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+App type: radio interface (see `Operating modes <../../../doc/samples/modes.md>`__ and the `glossary <../../../doc/glossary.md>`__).
 
 A XIAO ESP32S3 as a small SDR on a USB network link: VITA 49.2 over UDP and IPv6, receive and
 transmit.
@@ -35,7 +35,7 @@ transmitted through the Wi-Fi DAC.
   40 MS/s and played gapless by the DAC in loop mode (see `Transmitting`_).
 - **USB** on the OTG port: CDC-NCM network, CDC-ACM console and shell, DFU.
 
-`Samples in and out <../../doc/samples/index.md>`__ follows this app's receive and transmit
+`Samples in and out <../../../doc/samples/index.md>`__ follows this app's receive and transmit
 paths from the antenna to the host sample.
 
 Hardware
@@ -56,7 +56,7 @@ Hardware
 Host requirements
 =================
 
-- Access to the USB device (VID 0x2fe3) for DFU: `Apps <../../doc/apps/index.md>`__ has
+- Access to the USB device (VID 0x2fe3) for DFU: `Apps <../../../doc/apps/index.md>`__ has
   the udev rules.
 - An IPv6 link-local address on the board's network interface.
 - UDP port 4991 open on it.
@@ -83,10 +83,10 @@ The app needs MCUboot (sysbuild) and the manual gain blob:
 .. code-block:: console
 
    west blobs fetch esp-sdr-zephyr
-   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/stream
+   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/vrt_49_2
    west flash
 
-Later updates: ``west dfu -s <usb serial>`` (see `Apps <../../doc/apps/index.md>`__).
+Later updates: ``west dfu -s <usb serial>`` (see `Apps <../../../doc/apps/index.md>`__).
 
 Transmit needs ``CONFIG_APP_TX``, which needs PSRAM and ``librftest.a``
 (``CONFIG_ESP_SDR_TX``); without it the port serves the receiver's commands only.
@@ -99,7 +99,7 @@ Receiving
 
 .. code-block:: console
 
-   python3 esp-sdr-zephyr/apps/stream/tools/vrt_rx.py --iface esdr0 --seconds 10 --out iq.cs16
+   python3 esp-sdr-zephyr/apps/vrt_49_2/tools/vrt_rx.py --iface esdr0 --seconds 10 --out iq.cs16
 
 The script prints rates, decoded context and counter gaps, writes the samples as little endian
 complex int16, and exits 0 when the stream is valid.
@@ -125,7 +125,7 @@ return the settings:
      - 16, 12 or 8 bit items
 
 USB full speed limits the raw receive stream to 0.24 MS/s at 16 bit, 0.32 MS/s at 12 bit and
-0.48 MS/s at 8 bit (`Host transports <../../doc/samples/transports.md>`__ has the link's
+0.48 MS/s at 8 bit (`Host transports <../../../doc/samples/transports.md>`__ has the link's
 capacity). Decimated streams are limited by the CIC on the capture CPU (about 30 % of the time
 covered at 200 kS/s).
 
@@ -154,7 +154,7 @@ set the transmitter:
 - TX starts with the first data packet and stops 500 ms after the last.
 
 Measured on air (``sdr status``): 100 % at 16 bit / 200 kS/s, 12 bit / 250 kS/s and 8 bit /
-400 kS/s, which is also where USB full speed tops out. `Transmit <../../doc/samples/transmit.md>`__
+400 kS/s, which is also where USB full speed tops out. `Transmit <../../../doc/samples/transmit.md>`__
 describes the DAC stream behind it.
 
 Host tools
@@ -220,14 +220,14 @@ Sample output
 See also
 ********
 
-- `Samples in and out <../../doc/samples/index.md>`__: the receive and transmit chain of this app.
-- `Host transports <../../doc/samples/transports.md>`__: VITA 49.2 over CDC-NCM among the other
+- `Samples in and out <../../../doc/samples/index.md>`__: the receive and transmit chain of this app.
+- `Host transports <../../../doc/samples/transports.md>`__: VITA 49.2 over CDC-NCM among the other
   links.
-- `Transmit <../../doc/samples/transmit.md>`__: the DAC stream.
-- `osmosdr <../osmosdr/README.rst>`__: the same radio as a USB SDR for GNU Radio hosts.
+- `Transmit <../../../doc/samples/transmit.md>`__: the DAC stream.
+- `osmosdr <../../osmosdr/README.rst>`__: the same radio as a USB SDR for GNU Radio hosts.
 
 .. nav-start
 
-Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
+Previous: `Shell benches <../../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
 
 .. nav-end

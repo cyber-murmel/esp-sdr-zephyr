@@ -35,10 +35,10 @@ point; without it gain commands were refused at random when another thread had t
 Why a new app, and not ``stream``
 *********************************
 
-``apps/stream`` is an S3 app (Wi-Fi capture snapshots, CDC-NCM, the DAC), and the S3 build must stay
-byte for byte as it is. Nothing here changes it. The receive path shares nothing with it at build time: its
-command handling is ``stream``'s (libvrt, the same acknowledges and error words), its radio setup
-is ``osmosdr``'s (frequency with a kHz offset, gain, bandwidth, the ring), written again against
+``stream`` is an S3 app (Wi-Fi capture snapshots, CDC-NCM, the DAC; now this directory's S3 variant, ``src/s3/``), and
+the S3 build answers commands through the same ``src/vrt_cmd.c`` (libvrt, the same acknowledges and error words), with its
+own ops and options; ``tests/unit/vrt_49_2_s3`` pins what it answers. The receive path shares nothing else with it at build
+time: its radio setup is ``osmosdr``'s (frequency with a kHz offset, gain, bandwidth, the ring), written again against
 what this app needs.
 
 Build

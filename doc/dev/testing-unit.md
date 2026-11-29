@@ -16,7 +16,8 @@ Each table lists the ztest suites of one area and what they check.
 
 | Suite | Covers |
 |---|---|
-| `iq_pack` | the `stream` app's I/Q packing |
+| `iq_pack` | the `vrt_49_2` S3 app's I/Q packing |
+| `vrt_49_2_s3` | the `vrt_49_2` S3 build (`src/s3/`): the replies and esp_sdr calls for command packets of the receive and transmit stream, the ignored input, and the receive stream's context and data packets, against golden bytes (`golden.h`) |
 | `diag_dsp` | the diagnostic-bus ring's box16 and CIC decimator, bit-exact against naive references |
 | `dsp` | the shared signal processing helpers of `esp_sdr_dsp.h`: windows, sinc, the Kaiser window's I0 and beta, the FFT against a direct DFT, whole-cycle tones |
 | `lte` | the LTE crystal calibration's estimator and temperature model (below) |

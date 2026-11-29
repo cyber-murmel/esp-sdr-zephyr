@@ -79,6 +79,11 @@ def parse_ack(data):
         if cif0 & CIF0_RF:
             a["rf"] = from_q44_20(w[i], w[i + 1])
             i += 2
+        # Fields between the RF reference and the sample rate, in CIF0 order: RF offset (bit 26)
+        # and IF band offset (25) of two words, reference level (24), gain (23), over-range (22).
+        for bit, words in ((26, 2), (25, 2), (24, 1), (23, 1), (22, 1)):
+            if cif0 >> bit & 1:
+                i += words
         if cif0 & CIF0_RATE:
             a["rate"] = from_q44_20(w[i], w[i + 1])
             i += 2

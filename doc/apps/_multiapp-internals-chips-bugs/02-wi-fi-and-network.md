@@ -10,7 +10,7 @@
 
 #### The network receive stack
 
-- The network receive stack overflowed on real traffic. 1024 bytes were enough for `stream`, and the
+- The network receive stack overflowed on real traffic. 1024 bytes were enough for `vrt_49_2`, and the
   first router advertisement over Wi-Fi used all of them.
 - It lies directly above `net_mgmt`'s stack in PSRAM, which an overflow would corrupt.
 - One update failed while such an image was connected, and none has since.

@@ -10,7 +10,7 @@ the same bench. The XIAO has built this loader, not run it (its runs:
 
 | Test | Modules | Standalone with driver |
 | --- | --- | --- |
-| `stream` over NCM (bytes on the host's interface) | 780, 796, 788 kB/s | 788 kB/s |
+| `vrt_49_2` over NCM (bytes on the host's interface) | 780, 796, 788 kB/s | 788 kB/s |
 | `wpan` C6 to S3, 800 frames on channels 11, 15, 20, 25 | 799, 798, 799 | 799 |
 | `wpan` S3 to C6, 800 frames | 794, 799, 800 | 799 |
 | `wpan` S3 sends, ACK requested, 200 frames | 197, 196, 197 | 196 |
@@ -189,7 +189,7 @@ On this image the other apps match the numbers above.
 
 The rest:
 
-- `stream` 779 kB/s.
+- `vrt_49_2` 779 kB/s.
 - `osmosdr` with the same ring cycles and 0 gaps.
 - `capture`, `rfprobe` and `link` as well.
 - 28 app switches, all reset reason 12.

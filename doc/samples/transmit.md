@@ -72,7 +72,7 @@ The ESP32-S3 plays words out of its banks ([SRAM bank ownership](index.md#sram-b
 ## Gapless streaming
 
 `CONFIG_ESP_SDR_TX` (which needs `librftest.a` and PSRAM) streams samples to the DAC gapless,
-at 40 MS/s / n. [stream](../../apps/stream/README.rst) and [osmosdr](../../apps/osmosdr/README.rst)
+at 40 MS/s / n. [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) and [osmosdr](../../apps/osmosdr/README.rst)
 feed it from a host; their READMEs have the measured rates.
 
 ### PSRAM ring and bank fill

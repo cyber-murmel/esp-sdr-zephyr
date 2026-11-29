@@ -26,7 +26,7 @@ ZTEST_SUITE(vrt_eth, NULL, NULL, NULL, NULL, NULL);
 
 #define STREAM_ID 0x5d5d0001U
 
-/* libvrt's packet for the same samples, as apps/stream makes its data packets. */
+/* libvrt's packet for the same samples, as apps/vrt_49_2 (S3 variant) makes its data packets. */
 static int32_t libvrt_packet(uint8_t *out, size_t out_max, const int8_t *iq, size_t pairs,
 			     uint8_t count, uint32_t sec, uint64_t ps, bool agc, bool over, bool loss)
 {

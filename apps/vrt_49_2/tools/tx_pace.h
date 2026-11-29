@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * vrt_tx: the pacing and credit logic of the sender, without sockets or clocks of its own (the
- * caller passes CLOCK_MONOTONIC in ns), so that the unit test (test_tx.c) can drive it against a
+ * caller passes CLOCK_MONOTONIC in ns), so that the unit test (tests/host/vrt_49_2/test_tx.c) can drive it against a
  * simulated board. Not thread safe: vrt_tx holds a mutex around every call.
  *
  * The board plays at a fixed rate; the sender never sees its clock, only TXST records (play

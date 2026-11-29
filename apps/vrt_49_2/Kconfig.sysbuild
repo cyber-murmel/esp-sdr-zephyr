@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# MCUboot's signature type on the ESP32-S31 boards (ED25519, as apps/multiapp's, signed with MCUboot's
+# public development key unless -DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key> names another), ahead of
+# sysbuild's defaults. The ESP32-S3 boards keep MCUboot's own.
+rsource "../../lib/app_common/sysbuild/Kconfig.s31"
+
+source "share/sysbuild/Kconfig"

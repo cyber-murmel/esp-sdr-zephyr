@@ -4,7 +4,7 @@ The host feeds the board over UDP; the host tool is `apps/vrt_49_2/tools/vrt_tx.
 are defined once in `apps/vrt_49_2/src/tx_proto.h` (plain C, big endian, `txp_*_put()` returns
 the length or -1 for a buffer that is too small, `txp_*_get()` returns 0 or -1 for a wrong length or
 magic; the values are checked by `txp_go_valid()`). The header is shared by the board, the tool,
-the fake board (`tools/tx_fake.c`) and the test (`tools/test_tx.c`; `make -C apps/vrt_49_2/tools
+the fake board (`tools/tx_fake.c`) and the test (`tests/host/vrt_49_2/test_tx.c`; `make -C tests/host/vrt_49_2
 test`).
 
 **Ports.** Control UDP 4992 on the stack, the cookie protocol of `apps/vrt_49_2/src/ctlproto.h`
@@ -85,7 +85,7 @@ delay alone; the TXST records give the spread of the other direction.
   the whole backlog, 57 packets at 20 MS/s, 133 at 40 MS/s, in the queue: the ring overflows and
   the credit rule cannot prevent it).
 - A run that starts after a wait for the arming (`--rf`, TXGO refused with code 5 until `tx arm`) is the run of a
-  start without it: the refusals and the pings leave nothing in the pacing (`test_wait()` in `test_tx.c` checks
+  start without it: the refusals and the pings leave nothing in the pacing (`test_wait()` in `tests/host/vrt_49_2/test_tx.c` checks
   the state; `loopback_test.sh` runs it against `tx_fake -R 3`). Two things of that wait were not: the control
   loop's once a second report was timed from the program's start, so after the wait it printed the wait's seconds
   at once (three lines of "sent 0 words": no stalled run, only lines) and, worse, woke the loop at once, every pass,
@@ -125,7 +125,7 @@ delay alone; the TXST records give the spread of the other direction.
   contact, 2 usage or amplitude refused, 3 another host has the stream or the board is busy, 4 the
   board refused TXGO (RF, rate, flags).
 
-**Tests.** `make -C apps/vrt_49_2/tools test`: `test_tx` (address and undefined behaviour
+**Tests.** `make -C tests/host/vrt_49_2 test`: `test_tx` (address and undefined behaviour
 sanitizers: messages and bounds, status layout against `txs_status_put()`, header against
 `txs_wire_parse()`, the tone, the sliding minimum, 14 simulations of the pacing at 20 and 40 MS/s)
 and `loopback_test.sh` (vrt_tx against `tx_fake`, which parses the packets with the board's

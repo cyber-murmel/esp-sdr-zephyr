@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The half duplex VITA 49.2 radio over Ethernet (receive and transmit in one image, one at a time). The sources
-# and the post-link layout check are in sources.cmake, for this file and for tests/regression/vrt_49_2, which
-# builds the app unmodified as its DUT. See README.rst.
+# The VITA 49.2 radio: on the ESP32-S31 over Ethernet (receive and transmit in one image, one at a time), on the
+# ESP32-S3 as the burst stream over USB CDC-NCM (Kconfig, VRT_49_2_VARIANT). The sources of the variant the SoC
+# selects and the post-link layout check are in sources.cmake, for this file and for tests/regression/vrt_49_2,
+# which builds the S31 variant unmodified as its DUT. See README.rst and doc/s3.rst.
 
 cmake_minimum_required(VERSION 3.20.0)
 

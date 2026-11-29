@@ -20,6 +20,7 @@ This page belongs to [Testing](testing.md); the other pages are [Testing: unit t
 | `twister-flash.py`, `coverage-summary.py` | |
 | `test_place_lint.py` | the placement lint ([Flags and checks](code-placement.md#flags-and-checks)) |
 | `test_place_macros.py` | runs the placement macros through the host preprocessor with stub headers |
+| `test_vrt_49_2_c.py` | builds the C tests of the half duplex VITA 49.2 image's host tools (`tests/host/vrt_49_2/`: `test_unpack`, `test_tx`) under the sanitizers and runs them; the loopback scripts (a minute each) run with `VRT_49_2_LOOPBACK=1` |
 
 #### MicroPython app
 

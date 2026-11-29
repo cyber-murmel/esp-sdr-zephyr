@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * A model of the board for the sender's tests (test_tx.c on a virtual clock, tx_fake.c on a real
+ * A model of the board for the sender's tests (tests/host/vrt_49_2/test_tx.c on a virtual clock, tx_fake.c on a real
  * one): a play index advancing at the sample rate, two windows of `group` words, the credit rule
  * of doc/dev/txs.md (credit = end of the open window + depth; before the first packet only the
  * first window's end), packets placed into the open window by index, underruns when a window is

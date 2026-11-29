@@ -19,7 +19,7 @@ devKey marks an image that is for the bench only: its app opts into the project'
 key (lib/app_common/sysbuild/Kconfig.signing, sourced by its Kconfig.sysbuild, which defaults on per
 board), and a release build has no such key (no ESDR_SIGNING_KEY), so MCUboot's public
 development key signs the image. An app that does not opt in is not marked, whatever key it is
-signed with (apps/vrt_49_2 selects ED25519 in its sysbuild.conf and leaves the key at MCUboot's
+signed with (apps/vrt_49_2 gets ED25519 from lib/app_common/sysbuild/Kconfig.s31 and leaves the key at MCUboot's
 default, its public development key: by decision).
 """
 

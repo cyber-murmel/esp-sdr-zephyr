@@ -47,7 +47,7 @@ repos:
         files: ^doc/registers/
         pass_filenames: false
 
-      # build.yml "Host tools": tests/host (pytest) under coverage, about a second
+      # build.yml "Host tools": tests/host (pytest) under coverage, about 2.5 minutes (the C tests of vrt_49_2 add about 4 s)
       - id: host-tests
         name: host tests of the Python tools (pytest)
         entry: scripts/run-host-tests.sh

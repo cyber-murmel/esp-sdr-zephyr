@@ -191,13 +191,13 @@ The host tools are plain C (gcc, libc, libm, pthreads; ``vrt_udp`` and ``vrt_fak
 
 - ``vrt_udp.c``: the receiver (settings, the 5 s renewals, gaps filled with zeros, loss counted; build line in its
   header, usage in ``doc/receive-tools.rst``), ``vrt_udp.py`` for a few MS/s, ``vrt_fake.c``, a stand-in board on the loopback
-  for ``loopback_rx.sh``.
+  for ``tests/host/vrt_49_2/loopback_rx.sh``.
 - ``vrt_tx.c``: the sender (credit paced, ``--source board`` plays the board's own tone, ``--verify``), ``tx_fake.c``,
-  a stand-in board, ``test_tx.c``, the unit test of the protocol and the pacing against a simulated board;
+  a stand-in board (its unit test ``test_tx.c`` is in ``tests/host/vrt_49_2/``);
   ``tx_core.h``, ``tx_pace.h``, ``tx_src.h``, ``tx_board.h``, ``tx_check.h`` are the shared core (the Soapy module
   includes ``tx_core.h``). ``make -C apps/vrt_49_2/tools OUT=<dir> all`` builds ``vrt_tx`` and ``tx_fake``,
-  ``make ... test`` runs ``test_tx`` under the sanitizers and ``loopback_tx.sh``; ``make ... rx`` builds ``vrt_udp`` and
-  ``vrt_fake`` (``LIBVRT=<libvrt directory>``).
+  ``make -C tests/host/vrt_49_2 OUT=<dir> test`` runs ``test_tx`` under the sanitizers and ``loopback_tx.sh``;
+  ``make -C apps/vrt_49_2/tools ... rx`` builds ``vrt_udp`` and ``vrt_fake`` (``LIBVRT=<libvrt directory>``).
 - ``hdx_cycle.py``: the one-socket test of the switch: it subscribes, counts the data packets and their continuity (the
   4 bit packet count), asks for a transmit run (``TXGO``, RF off, no sample packets, ended by ``TXEN`` or by itself) and
   sees the stream come back on the same subscription, N times.

@@ -38,5 +38,5 @@ repository around them and work only in a checkout.
 
 Left out, in the source tree (apps/<app>/tools/ of the repository): the Python scripts under
 apps/micropython/tools/bench/, the launcher osmosdr/tools/esdr_scope.sh, pcap/tools/esdr_burst.lua
-(a Wireshark dissector), the loopback_rx.sh and loopback_tx.sh scripts of vrt_49_2, the C
-sources and the vrt_49_2 Makefile (which also builds the unit test test_tx).
+(a Wireshark dissector), the C sources and the vrt_49_2 Makefile of the host tools; the tests of
+vrt_49_2 (test_tx, the loopback scripts) are in tests/host/vrt_49_2/.

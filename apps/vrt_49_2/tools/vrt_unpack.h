@@ -2,7 +2,7 @@
 /*
  * The sample layouts of the board's data packets (apps/vrt_49_2/doc/receive.rst), for the host tools: which one the
  * payload format of a context packet announces, how many samples a body holds, and the unpacking of 4 bit items.
- * Plain C, no libvrt: vrt_udp.c, vrt_fake.c and test_unpack.c include it.
+ * Plain C, no libvrt: vrt_udp.c, vrt_fake.c and tests/host/vrt_49_2/test_unpack.c include it.
  *
  * Two layouts, both link efficient, complex cartesian, signed fixed point (the payload format words 0xa00001c7 and
  * 0xa00000c3, item packing field size = data item size, written minus 1):

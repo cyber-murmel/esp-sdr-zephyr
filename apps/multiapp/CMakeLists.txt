@@ -606,11 +606,12 @@ multiapp_extension(capture STACK 4096 REQUIRES sdr SOURCES ${samples_dir}/captur
 multiapp_extension(rfprobe STACK 2048 REQUIRES sdr
   SOURCES ${bench_dir}/rfprobe/src/main.c ${bench_dir}/rfprobe/src/i2sbench.c)
 multiapp_extension(wpan STACK 1536 REQUIRES ieee154 SOURCES ${bench_dir}/wpan/src/main.c)
-set(stream ${apps_dir}/stream/src)
-multiapp_extension(stream APP ${apps_dir}/stream STACK 2048 USB 1 REQUIRES sdr # MULTIAPP_USB_NCM
-  SOURCES ${stream}/main.c ${stream}/vrt_rx.c ${stream}/iq_pack.c
-          ${stream}/shell.c ${stream}/vrt_tx.c ${stream}/transport_udp.c)
-set_source_files_properties(${stream}/iq_pack.c PROPERTIES COMPILE_OPTIONS -O3)
+set(vrt_49_2 ${apps_dir}/vrt_49_2/src/s3)
+multiapp_extension(vrt_49_2 APP ${apps_dir}/vrt_49_2 APP_KCONFIG ${apps_dir}/vrt_49_2/Kconfig.s3 STACK 2048 USB 1 REQUIRES sdr # MULTIAPP_USB_NCM
+  SOURCES ${vrt_49_2}/main.c ${vrt_49_2}/vrt_rx.c ${vrt_49_2}/iq_pack.c
+          ${vrt_49_2}/shell.c ${vrt_49_2}/vrt_tx.c ${vrt_49_2}/transport_udp.c
+          ${apps_dir}/vrt_49_2/src/vrt_cmd.c)
+set_source_files_properties(${vrt_49_2}/iq_pack.c PROPERTIES COMPILE_OPTIONS -O3)
 
 # osmosdr: its vendor USB class is in the host (src/osmosdr.c), the rest an
 # extension whose USB blocks and ring and USB thread stacks are in the area.

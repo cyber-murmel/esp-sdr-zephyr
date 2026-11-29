@@ -965,9 +965,9 @@ def test_the_drive_is_in_every_profile_where_it_fits(harness):
             assert bool(profile & MSC) == (with_drive is not None), (soc, name)
 
 
-def test_stream_has_no_endpoint_left_for_the_drive(harness):
+def test_vrt_49_2_has_no_endpoint_left_for_the_drive(harness):
     c = s3()
-    assert S3_APPS["stream"] == NCM
+    assert S3_APPS["vrt_49_2"] == NCM
     assert effective(harness, NCM) == NCM
     assert c.assign(NCM) is not None
     # The shell's two and NCM's two are the controller's four; a fifth would not exist.

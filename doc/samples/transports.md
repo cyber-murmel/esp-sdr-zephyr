@@ -12,7 +12,7 @@ carries and which chip uses which. It builds on the paths of [Samples in and out
 
 | Link | Chips and boards | Apps | Capacity | Best measured stream |
 |---|---|---|---|---|
-| USB full speed, CDC-NCM (VITA 49.2) | ESP32-S3 | [stream](../../apps/stream/README.rst) | about 1 MB/s receive | 8 bit / 400 kS/s transmit, 100 % ([stream](../../apps/stream/README.rst)) |
+| USB full speed, CDC-NCM (VITA 49.2) | ESP32-S3 | [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) | about 1 MB/s receive | 8 bit / 400 kS/s transmit, 100 % ([vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst)) |
 | USB full speed, vendor bulk | ESP32-S3 | [osmosdr](../../apps/osmosdr/README.rst) | 1.16 MB/s in, 1.18 MB/s out | 500 kS/s 8 or 4-bit receive, gapless ([osmosdr](../../apps/osmosdr/README.rst)) |
 | USB-Serial-JTAG | ESP32-C6, ESP32-C5 | [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | about 500 kB/s each way | 250 kS/s 8-bit receive |
 | UART | WHY2025 badge, C6 to P4 | [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | 5 Mbaud | the same rates as USB-Serial-JTAG |
@@ -29,12 +29,12 @@ The ESP32-S3 apps use the S3's OTG port at full speed.
 
 ### VITA 49.2 over CDC-NCM
 
-- The USB transport of [stream](../../apps/stream/README.rst) is CDC-NCM, an Ethernet-like network
+- The USB transport of [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) is CDC-NCM, an Ethernet-like network
   device over USB.
 - Both the receive VITA 49.2 stream and the transmit VITA 49.2 command and data channel ride over UDP/IPv6
   inside that virtual link, on different UDP ports.
 - USB full speed limits the receive stream to about 1 MB/s. The rates this gives per item width,
-  and the packet format, are in [stream](../../apps/stream/README.rst).
+  and the packet format, are in [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst).
 
 ### osmosdr vendor bulk
 

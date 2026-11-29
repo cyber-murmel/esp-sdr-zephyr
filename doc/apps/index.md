@@ -41,7 +41,7 @@ The Wi-Fi, ESP-NOW and SDR coexistence bench is the multiapp `coex` extension; r
 
 | App | What it does |
 | --- | --- |
-| [stream](../../apps/stream/README.rst) | VITA 49.2 RX and TX over USB (CDC-NCM) |
+| [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) | VITA 49.2 RX and TX over USB (CDC-NCM) |
 | [osmosdr](../../apps/osmosdr/README.rst) | HackRF-style USB SDR for GNU Radio and gqrx |
 | [osmosdr serial](../../apps/osmosdr/doc/serial.rst) | The same over USB-Serial-JTAG, UART or SDIO; on the WHY2025 badge's C6 gapless 80 MS/s receive |
 | [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst) | The WHY2025 badge's P4 as a USB high-speed osmosdr device, its C6 running `osmosdr-serial` behind it |
@@ -84,12 +84,12 @@ is in [Samples in and out](../samples/index.md).
 | rfprobe | {term}`standalone` | yes, m | yes | yes | | yes, m | | |
 | rxbench | N/A | | | | | yes | | |
 | ptp_chain | N/A | | | | | yes | | |
-| stream | {term}`radio interface` | yes, m | | | | | | |
+| vrt_49_2 | {term}`radio interface` | yes, m | | | | | | |
 | osmosdr | {term}`radio interface` | yes, m | | | | | | |
 | osmosdr serial | {term}`radio interface` | | yes, also WHY2025 | yes | MCH2022 | | | |
 | osmosdr (ESP32-P4) | {term}`radio interface` | | | | | | WHY2025 | |
 | osmosdr (ESP32-S31) | {term}`radio interface` | | | | | yes, m | | |
-| vrt_49_2 | {term}`radio interface` | | | | | yes | | |
+| vrt_49_2 (ESP32-S31) | {term}`radio interface` | | | | | yes | | |
 | chancap | {term}`host-assisted` | yes | | | | | | |
 | link | {term}`standalone` | yes, m | | | | | | |
 | wpan | {term}`standalone` | yes, m | yes | | | | | |
@@ -205,7 +205,7 @@ opening it, and a change of DTR and RTS there resets the chip, so an S3 handed o
 can restart into its app, which takes the port back.
 
 On NixOS the same lines go into `services.udev.extraRules = '' ... '';`.
-[stream](../../apps/stream/README.rst) has the network settings for its CDC-NCM link.
+[vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) has the network settings for its CDC-NCM link.
 
 ```{include} _index/02-shell-conventions.md
 ```
@@ -218,7 +218,7 @@ flasher
 capture
 rfprobe
 rfprobe/index
-stream
+vrt_49_2/s3
 osmosdr
 osmosdr/index
 osmosdr/serial

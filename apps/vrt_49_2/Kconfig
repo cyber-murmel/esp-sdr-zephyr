@@ -1,158 +1,34 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-mainmenu "ESP-SDR half duplex VITA 49.2 over Ethernet"
+mainmenu "ESP-SDR VITA 49.2"
 
-config APP_VRT_STREAM_ID
-	hex "VITA 49 stream identifier of the receive stream"
-	default 0x5d5d0001
+# One app, one variant per SoC series. The symbols of a variant are in its Kconfig.<variant>, which
+# apps/multiapp/appconfig.py reads for the multiapp extension of the same variant.
+choice VRT_49_2_VARIANT
+	prompt "Variant"
+	default VRT_49_2_S3 if SOC_SERIES_ESP32S3
+	default VRT_49_2_S31
 
-config APP_VRT_PORT
-	int "UDP port for commands and transmit control, and the source port of every packet the board sends"
-	default 4992
+config VRT_49_2_S3
+	bool "Burst I/Q stream over USB CDC-NCM, both cores (ESP32-S3)"
+	depends on SOC_SERIES_ESP32S3
 
-config APP_VRT_RATE_HZ
-	int "Receive sample rate at boot, S/s (160 MHz over an even number)"
-	default 20000000
+config VRT_49_2_S31
+	bool "Half duplex receive and transmit over Ethernet (ESP32-S31)"
+	depends on SOC_SERIES_ESP32S31
 
-config APP_VRT_RX80
-	bool "Receive at 80 MS/s, 4+4 bit items"
-	default y
-	depends on ESP_SDR_DIAG16 && SOC_SERIES_ESP32S31 && ESP_SDR_S31_HDX
-	select ESP_SDR_DIAG16_WIDE4
-	help
-	  Offers 80 MS/s as a receive rate: one byte a sample (I in the high nibble, Q in the low one, four of the
-	  ten bits), sent as VITA 49.2 4 bit items (payload format word 0xa00000c3, item sizes 3/3), and answers a
-	  host's dry run for it (a probe for 80e6 with that format, from any host). Every other rate keeps 8+8 bit
-	  items. The data rate is that of 40 MS/s at 8+8: the ring, the cells and the packets rate are the same.
-	  Every start of the ring at 80 MS/s first looks for the clean edge of the GPIO synchroniser (27 ms, 135 ms when the
-	  first edge tried is the other one), checks the run against the engine (APP_VRT_RX80_VERIFY, 27 to 37 ms more), and after
-	  a refusal tries again, see APP_VRT_RX80_TRIES; see the README for the measurements.
+endchoice
 
-config APP_VRT_RX80_TRIES
-	int "Starts of the 80 MS/s ring before it gives up"
-	range 1 100
-	default 12
-	depends on APP_VRT_RX80
-	help
-	  On some boots the start finds no clean synchroniser edge (the library refuses it with -EIO) several times in
-	  a row, and then finds one. The radio thread tries again this many times in all, APP_VRT_RX80_RETRY_MS
-	  apart; then it gives up until a setting, the subscriber or the mode changes, and the status says so.
+if VRT_49_2_S3
 
-config APP_VRT_RX80_RETRY_MS
-	int "Milliseconds between the starts of the 80 MS/s ring after a refusal"
-	range 0 1000
-	default 100
-	depends on APP_VRT_RX80
+rsource "Kconfig.s3"
 
-config APP_VRT_RX80_LSB_AGC
-	int "Window of the 4 bit items with the automatic gain: bits [lsb+3:lsb] of the 10"
-	range 2 6
-	default 5
-	depends on APP_VRT_RX80
-	help
-	  With the automatic gain (the default) the window is this fixed value at every 80 MS/s start, no estimate (the AGC
-	  holds the level where it is; the I and Q spread measured with it is 35 to 40 counts, and 10 to 170 over a run in the
-	  bursty 2.4 GHz band). A value above the window wraps, it does not saturate, so a window that is too small spoils the
-	  samples that matter and one that is too large costs resolution: 5 is 16 steps of 32 counts, -256 to 224. With a fixed
-	  gain the start takes the library's estimate from a burst and one step more; `vrt lsb` pins a window by hand.
+endif # VRT_49_2_S3
 
-config APP_VRT_RX80_VERIFY
-	bool "Check every 80 MS/s start of the ring against a burst of the engine"
-	default y
-	depends on APP_VRT_RX80 && ESP_SPIRAM
-	select ESP_SDR_DIAG16_RING_BURST
-	help
-	  The half duplex layout has no capture bank, so the library's start of the ring takes a clean edge of the GPIO
-	  synchroniser by its windows alone: on marginal boots (about 6 of 90) that accepted an edge with 402 of 768
-	  samples wrong. With this, a thread of the application (its stack and scratch of 36 KB in PSRAM, on CPU 0)
-	  calls esp_sdr_diag16_ring_verify() at the first node of every 80 MS/s run, before a sample goes to the host: a burst
-	  of the engine beside the ring, taken with the MAC held still (rxs_hold()), looked for in the stream bit for bit.
-	  A run that is not the engine's is stopped, counted as a refused start and started again with the other edge first
-	  (APP_VRT_RX80_TRIES applies); one that cannot be checked (the timing spoils every try) goes on, says so in the log
-	  and the status. Costs 27 to 37 ms at the start with the automatic gain (60 to 240 ms with a quiet input at a fixed gain; a
-	  wrong edge takes 140 to 210 ms a try, 3 tries) and 36 KB of PSRAM.
+if VRT_49_2_S31
 
-config APP_VRT_MTU_CAP
-	int "Largest IP packet the receive stream makes, in bytes"
-	range 576 1500
-	default 1492
-	help
-	  The packets fill the interface's MTU or this, whichever is smaller. 1492 is what the
-	  router of the lab LAN announces; "vrt mtu 1500" raises it on a direct cable.
+rsource "Kconfig.s31"
 
-config APP_VRT_CELLS
-	int "Packets of staging between the ring and the MAC"
-	range 8 256
-	default 32
-	help
-	  One cell is 1472 bytes of TCM group 1, the receive mode's memory (62 KB of it with this default,
-	  out of 128 KB). The consumer drops whole nodes when the MAC is this far behind: 32 cells are 0.6 ms
-	  at 40 MS/s.
-
-config APP_VRT_BATCH
-	int "Frames the sender hands to the MAC at once"
-	range 1 32
-	default 8
-
-config APP_VRT_CLIP_STRIDE
-	int "Over-range check: one 32-bit word in this many"
-	range 1 64
-	default 4
-	help
-	  1 looks at every sample byte (about 3 cycles a byte), 4 at a quarter of them. A clipped
-	  run shorter than 8 samples can slip by.
-
-config APP_VRT_RX_IRAM
-	bool "The receive hot path (the cells' copy) in IRAM, not flash"
-	help
-	  vrt_cells_push() and its copy loop are 1 KB of group 0, which the transmit layout has none to spare for:
-	  they run from the flash cache with this off (the default), measured clean at 40 MS/s.
-
-config APP_VRT_SENDER_CPU
-	int "CPU of the sender thread with SMP (-1: not pinned)"
-	default 1
-	range -1 1
-
-config APP_VRT_RX_CPU
-	int "CPU of the ring consumer thread with SMP (-1: not pinned)"
-	default 0
-	range -1 1
-
-config APP_VRT_SILENT_S
-	int "Seconds without a renewal after which the subscriber is dropped"
-	default 5
-
-config APP_VRT_V6_ZERO_CSUM
-	bool "Zero UDP checksum over IPv6 for a host that asks for it"
-	help
-	  A subscriber that sets bit 0 of the byte after its cookie (and UDP_NO_CHECK6_RX on its
-	  socket) gets IPv6 packets with the UDP checksum 0 (RFC 6935/6936, on-link only), which
-	  saves the checksum's cycles. Risk: nothing then checks the payload end to end; the
-	  Ethernet FCS covers each hop. Off by default.
-
-config APP_VRT_ALLOW_OFFLINK
-	bool "Take subscriptions from hosts beyond the connected prefixes"
-	help
-	  By default only unicast hosts on a connected prefix or link-local may subscribe or ask.
-	  There is no authentication: do not expose the port.
-
-config APP_VRT_TX
-	bool "The transmit mode: the DAC streamed by whole-group ownership flips on CPU 1, fed from the host"
-	default y
-	depends on SMP
-	help
-	  The flip thread runs on CPU 1 alone (k_thread_cpu_pin) and the receive hook, the status thread and the
-	  control path on CPU 0: a transmit run needs two cores, SMP and the CPU mask. Without it (onecore.conf) the
-	  image receives only, and a TXGO is answered with the TXAK code 8 (unsupported).
-
-config APP_VRT_TX_INJECT
-	bool "The injector: sample packets made on the board (tx tone, tx inject)"
-	depends on APP_VRT_TX
-	help
-	  A thread on CPU 0 that makes the packets the sender would, for tests without a host. It costs
-	  about 2.4 KB of group 3 (its stack, thread and ring) and a few hundred bytes of group 0, which
-	  the network side leaves no room for: injector.conf builds it with two receive buffers less. With
-	  it off (the default), the network is the only source and `tx tone` and `tx inject` answer "not
-	  supported".
+endif # VRT_49_2_S31
 
 source "Kconfig.zephyr"

@@ -36,10 +36,10 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("pyusb is needed (python3-usb)")
 
-# The VRT parser of apps/stream/tools/vrt_rx.py.
+# The VRT parser of apps/vrt_49_2/tools/vrt_rx.py.
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _spec = importlib.util.spec_from_file_location(
-    "vrt_rx", os.path.join(_HERE, "..", "..", "stream", "tools", "vrt_rx.py"))
+    "vrt_rx", os.path.join(_HERE, "..", "..", "vrt_49_2", "tools", "vrt_rx.py"))
 vrt_rx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(vrt_rx)
 

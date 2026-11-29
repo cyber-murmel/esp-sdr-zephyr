@@ -188,9 +188,9 @@ sections, so:
 | Class | In the profile of | IN endpoints |
 | --- | --- | --- |
 | CDC-ACM (shell) | every boot | 2 |
-| CDC-NCM | stream | 2 |
+| CDC-NCM | vrt_49_2 | 2 |
 | vendor bulk (`usb_sdr.c`) | osmosdr (S3 and S31) | 1 |
-| MSC (the volume as a drive) | every boot but stream's, and the boots without an app | 1 |
+| MSC (the volume as a drive) | every boot but vrt_49_2's, and the boots without an app | 1 |
 | DFU | every boot | 0 |
 
 The classes take IN endpoints first fit, in registration order (the classes sort by name:
@@ -201,7 +201,7 @@ controller is high-speed capable). The endpoints each profile ends up with:
 | Chip, profile | EP1 | EP2 | EP3 | EP4 |
 | --- | --- | --- | --- | --- |
 | S3, 0x4 (hello, capture, rfprobe, wpan, link, ...) | CDC notification | CDC data | MSC | free |
-| S3, 0x1 (stream) | CDC notification | CDC data | NCM notification | NCM data: no MSC, no endpoint left |
+| S3, 0x1 (vrt_49_2) | CDC notification | CDC data | NCM notification | NCM data: no MSC, no endpoint left |
 | S3, 0x6 (osmosdr) | CDC notification | CDC data | vendor stream | MSC |
 | S3, 0xc (micropython) | CDC notification | CDC data | MSC (its own disks) | free |
 | S31, 0x4 (hello, capture, rfprobe) | CDC notification | CDC data | MSC | |
@@ -215,7 +215,7 @@ controller is high-speed capable). The endpoints each profile ends up with:
   256 words it needs; EP4's 128 are one 512-byte packet, the least a bulk IN endpoint has. The
   table was `<16 128 400 16 16 16 16>`, which left MSC no bulk endpoint next to the stream.
 - `tests/host/test_multiapp_drive.py` does this arithmetic from the devicetree's FIFO tables
-  and the apps' masks, and also shows that `stream` has no room for the drive.
+  and the apps' masks, and also shows that `vrt_49_2` has no room for the drive.
 
 osmosdr's vendor class is built in the loader. Its calls into the app go through forwarders in
 `src/osmosdr.c` that look the app's functions up by name, so the boot's app is loaded before USB

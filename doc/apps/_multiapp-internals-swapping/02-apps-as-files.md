@@ -47,7 +47,7 @@
 ### The drive
 
 - Every boot whose profile has MSC registers it on the volume next to the shell and DFU
-  ([USB profiles](../multiapp-internals-mechanism.md#usb-profiles): every boot but `stream`'s), so the host can copy files, kernels
+  ([USB profiles](../multiapp-internals-mechanism.md#usb-profiles): every boot but `vrt_49_2`'s), so the host can copy files, kernels
   and apps, while an app runs, and a boot without an app has it too.
 - `multiapp run` from a boot without an app starts the app in place when the profiles match (the
   drive is in both), so it no longer reboots for the sake of the drive; a reboot (another profile,

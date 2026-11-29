@@ -1,8 +1,8 @@
 ## The digital chain
 
-The flowchart follows `apps/stream`: receive from the ADC to a host sample, transmit from a host
+The flowchart follows `apps/vrt_49_2` (S3 variant): receive from the ADC to a host sample, transmit from a host
 sample to the DAC. Its labels name that app's path (`vrt_rx.c`, `transport_udp.c`, USB CDC-NCM);
-the packet types and sample formats are in [stream](../../../apps/stream/README.rst). The analog
+the packet types and sample formats are in [vrt_49_2 on the ESP32-S3](../../../apps/vrt_49_2/doc/s3.rst). The analog
 blocks before the ADC and after the DAC are in [Transceiver](../../radio/transceiver.md).
 
 ```mermaid

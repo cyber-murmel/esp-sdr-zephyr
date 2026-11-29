@@ -15,7 +15,7 @@
 
 /*
  * The classes of a boot with an app declaring @p declared: its own, and the host's drive, so that the
- * PC can reach the volume while the app runs. CDC-NCM (stream) leaves it out: with the shell's two IN
+ * PC can reach the volume while the app runs. CDC-NCM (vrt_49_2) leaves it out: with the shell's two IN
  * endpoints it takes all four of the ESP32-S3's OTG controller. Endpoints go to the classes in
  * registration order, first fit: CDC-ACM, DFU, the vendor class, the drive; tests/host checks, from
  * the FIFO tables, that every profile built here fits and that a profile that leaves the drive out

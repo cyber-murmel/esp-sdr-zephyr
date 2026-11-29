@@ -2,7 +2,7 @@
 
 #### NCM's buffers in bank 0
 
-NCM's DMA buffers are in bank 0 (`multiapp_bank0.ld`): USB DMA needs internal RAM, and `stream`
+NCM's DMA buffers are in bank 0 (`multiapp_bank0.ld`): USB DMA needs internal RAM, and `vrt_49_2`
 never runs the ring, so bank 0 is free in its boots.
 
 #### The area
@@ -53,7 +53,7 @@ follow the loaded app: osmosdr's buffers and the Wi-Fi heap take turns). Bank 2 
 heap (`BANK2`, `coex`) changes what the SDR module learns when it loads, so a switch that adds or
 drops `BANK2` unloads every module and re-initializes the heap first (it logs what a leak left in
 it). Still a reboot: console apps (`micropython`), a changed USB profile (osmosdr with its vendor
-class, stream with NCM, against the rest), and any app whose `main()` does not return and that has
+class, vrt_49_2 with NCM, against the rest), and any app whose `main()` does not return and that has
 no stop hook (`capture` has one, between two steps of its survey: `rfprobe` is the app of the soak).
 
 #### The order

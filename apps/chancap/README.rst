@@ -178,7 +178,7 @@ Transport
 =========
 
 - The packets go in 4 KiB blocks on a vendor bulk IN endpoint.
-- Vendor bulk, because no app with the CDC-NCM stack has room for the ring: ``stream``'s image
+- Vendor bulk, because no app with the CDC-NCM stack has room for the ring: ``vrt_49_2``'s S3 image
   ends 1.5 KiB below bank 1, and the ring needs it below bank 0.
 
 GNU Radio PDUs
@@ -255,7 +255,7 @@ See also
 
 - `Channelizer <../../doc/modem/channelizer.md>`__: the pipeline, gating, sizing and the C API.
 - `GFSK and Bluetooth LE <../../doc/modem/gfsk.md>`__: Bluetooth LE from the captures.
-- `stream <../stream/README.rst>`__: VITA 49.2 over CDC-NCM.
+- `vrt_49_2 on the ESP32-S3 <../vrt_49_2/doc/s3.rst>`__: VITA 49.2 over CDC-NCM.
 - `Apps <../../doc/apps/index.md>`__: DFU updates and USB access.
 
 .. nav-start

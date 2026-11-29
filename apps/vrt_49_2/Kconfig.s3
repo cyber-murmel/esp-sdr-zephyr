@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-mainmenu "ESP-SDR stream"
+# The ESP32-S3 variant (VRT_49_2_S3, src/s3/), once the stream app. Read by apps/multiapp/appconfig.py for the
+# multiapp extension of the same variant.
 
 config APP_FREQ_MHZ
 	int "LO frequency in MHz at boot (shared by RX and TX)"
@@ -96,5 +97,3 @@ rsource "../../lib/app_common/Kconfig"
 
 # USB device helpers shared with the in-tree USB samples.
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
-
-source "Kconfig.zephyr"

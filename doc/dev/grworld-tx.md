@@ -64,7 +64,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 
 1. Commit the worktree state as it is, rebase on main, resolve against the multiapp changes in
    `apps/vrt_49_2`.
-2. Build the module and run `make -C apps/vrt_49_2/tools test` and the transmit cases of
+2. Build the module and run `make -C tests/host/vrt_49_2 OUT=<dir> test` and the transmit cases of
    `apps/osmosdr/soapy/tests/loopback_test.sh` (bursts, short writes, quick restart,
    deactivation). Fix what fails, including the open 40 MS/s retries.
 3. Let `findEsdr` also list VRT devices from an environment variable
@@ -128,7 +128,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 
 ## Verification
 
-- Soapy and image: `make -C apps/vrt_49_2/tools test`, the loopback transmit cases,
+- Soapy and image: `make -C tests/host/vrt_49_2 OUT=<dir> test`, the loopback transmit cases,
   `tests/unit/txs` on native_sim, the pre-commit hooks.
 - GRWire: `cargo test` with new tests (transmit refused without `--allow-tx`, credit flow,
   interpolator against a reference, the fake transmit sink).
