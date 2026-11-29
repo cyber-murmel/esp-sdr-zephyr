@@ -36,7 +36,7 @@ try:
     import esdr
 
     if esdr.first_start():
-        print("rfswitch: A{}-B{}".format(*rfswitch.boot()))
+        print("rfswitch: dut {} load {}".format(*rfswitch.boot()))
     del rfswitch, esdr
 except ImportError:
     pass

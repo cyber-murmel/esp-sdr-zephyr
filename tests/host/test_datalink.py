@@ -545,15 +545,21 @@ def test_rfswitch(monkeypatch, tmp_path):
     machine.Pin = Pin
     monkeypatch.setitem(sys.modules, "machine", machine)
     rf = load("apps/micropython/modules_c5/rfswitch.py", "rfswitch_test")
-    assert rf.select(a=4, b=1) == (4, 1)
+    assert rf.select(dut="s31", load="50") == (4, 1)
     # Port n is n - 1 on bits A, B, C.
     assert [levels[n] for n in (0, 1, 2)] == [1, 1, 0]
     assert [levels[n] for n in (8, 9, 10)] == [0, 0, 0]
-    assert rf.select(b=7) == (4, 7)
+    assert rf.select(load=7) == (4, 7)
     assert [levels[n] for n in (8, 9, 10)] == [0, 1, 1]
+    assert rf.select(dut="lora", load="coord") == (6, 4)
     with pytest.raises(ValueError):
-        rf.select(a=9)
-    assert rf.boot() == (4, 1)
+        rf.select(dut=9)
+    with pytest.raises(ValueError):
+        rf.select(load="s31")
+    assert rf.idle() == (1, 1)
+    # No /FLASH:/rfswitch here: the boot default is idle.
+    rf.select(4, 8)
+    assert rf.boot() == (1, 1)
 
 
 def test_mac_metadata_none(sim, monkeypatch):

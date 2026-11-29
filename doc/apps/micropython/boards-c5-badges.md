@@ -65,21 +65,30 @@ Ctrl-C ends it. A Qt GUI flowgraph's controls are on the console ([Without a dis
 
 ### The RF switch
 
-`rfswitch` (`modules_c5/rfswitch.py`) drives the bench's 8x8 RF switch on `machine.Pin`:
-side A on GPIO 0, 1, 2 and side B on GPIO 8, 9, 10, bits A, B, C of the port number minus one.
+`rfswitch` (`modules_c5/rfswitch.py`) drives the bench's two 8-port RF switch boards on
+`machine.Pin`. Their common ports are joined, so the selected DUT port meets the selected load
+port; load port 4 leads through 30 dB to the C5's own antenna. The DUT board is on GPIO 0, 1, 2, the load board on GPIO 8, 9, 10, bits A, B, C of
+the port number minus one; port 1 of both is a 50 ohm load (idle).
 
 ```pycon
 >>> import rfswitch
->>> rfswitch.select(a=4, b=1)   # the C5 (A4) to the S3 (B1)
-(4, 1)
->>> rfswitch.select(b=5)        # side B to the 50 ohm load, side A stays
-(4, 5)
+>>> rfswitch.select(dut="s31", load="ant")   # the S31 to the antenna
+(4, 8)
+>>> rfswitch.select(load="short")            # the load board to the short, the DUT stays
+(4, 3)
 >>> rfswitch.path()
-(4, 5)
+(4, 3)
+>>> rfswitch.select(dut="lora", load="coord")  # the C5 receives the LoRa board
+(6, 4)
+>>> rfswitch.idle()
+(1, 1)
 ```
 
-At the board's first start `_boot.py` selects A4-B1, or the path a file `/FLASH:/rfswitch`
-holds ("4 1"); soft resets keep the pins as they are.
+DUT ports: `50`, `s31` (4), `s3` (5), `lora` (6), `c6` (7), `c5` (8). Load ports: `50`, `open`
+(2), `short` (3), `coord` (4), `ant` (8). Transmitters next to the bench reach the C5 past the
+switches too: at its highest receive gain it overloads, a gain near 30 keeps the switched path
+about 30 dB above the rest. At the board's first start `_boot.py` selects idle, or the path a
+file `/FLASH:/rfswitch` holds ("4 8"); soft resets keep the pins as they are.
 
 ## WHY2025 badge
 
