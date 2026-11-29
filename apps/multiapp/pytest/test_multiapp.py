@@ -26,10 +26,10 @@ def shell(dut: DeviceAdapter) -> Shell:
 def test_files(shell: Shell):
     out = shell.exec_command("multiapp list")
     apps = [line for line in out if re.match(r"\w+\s+(\d+ bytes|-)", line)]
-    # The nine apps, the radio's and Wi-Fi's modules and, with hil.conf, the test modules hello
-    # needs.
-    assert len(apps) == 15, out
-    assert sum(", module" in line for line in apps) == 6, out
+    # The eleven apps, the radio's, Wi-Fi's and ESP-NOW's modules and, with hil.conf, the test
+    # modules hello needs.
+    assert len(apps) == 18, out
+    assert sum(", module" in line for line in apps) == 7, out
     # Too big for a built-in copy.
     assert any(re.match(r"wifi\s+-, file \d+ bytes, module", line) for line in apps), out
     assert any(re.match(r"micropython\s+-, file \d+ bytes", line) for line in apps), out

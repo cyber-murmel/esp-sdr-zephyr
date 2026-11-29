@@ -43,7 +43,8 @@ LOG_MODULE_DECLARE(multiapp, LOG_LEVEL_INF);
 /* The flash disk's name, behind the proxy the PC's drive uses. */
 #define DISK_NAME   "FLASH"
 #define READ_CHUNK  256U
-#define MAX_APPS    16U
+/* The built-in apps and modules the boot's scan covers (the S3 image has 18). */
+#define MAX_APPS    32U
 /* How long the device waits to have the volume, the PC's command in flight included. */
 #define CLAIM_MS    2000
 
@@ -178,6 +179,10 @@ int multiapp_drive_scan(void)
 		drive_ret = ret;
 		LOG_WRN("no FAT volume (%d)", ret);
 		return ret;
+	}
+	if (multiapp_embedded_count > MAX_APPS) {
+		LOG_WRN("%u apps, only the first %u have their files checked",
+			(unsigned int)multiapp_embedded_count, MAX_APPS);
 	}
 	for (size_t i = 0; i < multiapp_embedded_count && i < MAX_APPS; i++) {
 		const struct multiapp_embedded *app = &multiapp_embedded[i];
