@@ -70,6 +70,7 @@ int main(void)
 #endif
 	if (iface == NULL) {
 		LOG_ERR("no Ethernet interface");
+		vrt_app_failed("no Ethernet interface");
 #if defined(CONFIG_APP_VRT_TX)
 		tx_stream_ctl_run();
 #endif
@@ -81,6 +82,8 @@ int main(void)
 	/* what the control path reports to is there before it opens the port: the receive path, the command handler, the
 	 * mode owner (a subscriber's first datagram is a request to it) */
 	if (rxs_init(iface) != 0) {
+		LOG_ERR("the receive path did not initialize");
+		vrt_app_failed("the receive path did not initialize");
 		return 0;
 	}
 	rx_ctl_init();

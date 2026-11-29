@@ -31,10 +31,13 @@
 
 /**
  * The shell is up before main() has made what its commands read (the receive path, the mode owner, the network): a
- * command typed in the first seconds of the boot is refused ("not started") by this, true once main() is done.
+ * command typed in the first seconds of the boot is refused ("not started yet") by this, true once main() is done.
+ * When main() gave up instead (no Ethernet interface, the receive path did not initialize), it said why with
+ * vrt_app_failed() and the refusal is "start failed: <reason>" for good.
  */
 bool vrt_app_up(const struct shell *sh);
 void vrt_app_set_up(void);
+void vrt_app_failed(const char *reason);
 
 /* rx_radio.c */
 struct radio_state {

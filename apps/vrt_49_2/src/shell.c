@@ -23,18 +23,31 @@
 #include "vrt_cmd.h"
 
 static atomic_t app_up;
+static atomic_ptr_t app_failed; /* a string literal: why main() gave up */
 
 void vrt_app_set_up(void)
 {
 	atomic_set(&app_up, 1);
 }
 
+void vrt_app_failed(const char *reason)
+{
+	atomic_ptr_set(&app_failed, (void *)reason);
+}
+
 bool vrt_app_up(const struct shell *sh)
 {
+	const char *why;
+
 	if (atomic_get(&app_up) != 0) {
 		return true;
 	}
-	shell_error(sh, "not started yet");
+	why = atomic_ptr_get(&app_failed);
+	if (why != NULL) {
+		shell_error(sh, "start failed: %s", why);
+	} else {
+		shell_error(sh, "not started yet");
+	}
 	return false;
 }
 
