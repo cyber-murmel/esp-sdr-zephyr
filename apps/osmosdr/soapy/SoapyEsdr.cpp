@@ -8,7 +8,7 @@
  * with port=/dev/...: the same requests as frames on a byte stream). Half
  * duplex: activating one direction stops the other.
  *
- * A third link, VRT, is the ESP32-S31 apps/stream_eth board's VITA 49.2 receive stream over UDP
+ * A third link, VRT, is the ESP32-S31 receive-only image's VITA 49.2 receive stream over UDP
  * (vrt=<address>[:port], see VrtLink below): the vendor requests become VITA command packets and the
  * data packets are repacked as receive blocks, so everything after the link is shared.
  *
@@ -65,7 +65,7 @@
 #include "vrt_wire.h"
 #include <esp_sdr/esdr_link.h>
 
-/* The transmit stream's session, credit and pacing core, plain C (apps/txstream_eth/tools). */
+/* The transmit stream's session, credit and pacing core, plain C (apps/vrt_49_2/tools). */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "tx_core.h"
@@ -1070,7 +1070,7 @@ private:
 };
 
 /*
- * Transmit over the VRT link: the board runs apps/txstream_eth (doc/dev/txs.md "Network protocol").
+ * Transmit over the VRT link: the board runs the transmit-only image (doc/dev/txs.md "Network protocol").
  *
  * The session, credit and pacing logic is tools/tx_core.h, the same as vrt_tx (the command line sender)
  * uses; this class is its threads and sockets. The VrtLink's receive thread owns the socket and passes
@@ -1681,7 +1681,7 @@ private:
 			if (core_.t_go != 0) {
 				snprintf(b, sizeof(b),
 					 "esdr: tx: %s answers the subscription but not TXGO: it does not run "
-					 "apps/txstream_eth (a stream_eth board does not know TXGO)", label_.c_str());
+					 "the transmit side of apps/vrt_49_2 (a receive-only board does not know TXGO)", label_.c_str());
 			} else {
 				snprintf(b, sizeof(b), "esdr: tx: no answer from %s to the subscription (the transmit "
 					 "image listens on UDP port 4992)", label_.c_str());
@@ -2131,7 +2131,7 @@ private:
 
 /*
  * The VRT link: the ESP32-S31's VITA 49.2 stream over UDP (vrt=<address>). Three images answer on the port, told
- * apart when the device opens (see the constructor): apps/stream_eth (receives), apps/txstream_eth (transmits, VrtTx
+ * apart when the device opens (see the constructor): the receive-only image (receives), the transmit-only image (transmits, VrtTx
  * above) and apps/vrt_49_2, the half duplex image that does both, one at a time, for one subscriber.
  *
  * The half duplex image in one device (hdx_): the receive stream and the transmit stream share this link's socket
@@ -2147,7 +2147,7 @@ private:
  * The board takes no USB requests, so the link answers the module's requests itself:
  *  - GET_INFO, GET_RATES and GET_STATE are made up. The board cannot be asked for its ranges, so
  *    these are the fixed values of the app (radio.c, README): 2200 to 2900 MHz, gain index 0 to 71
- *    (or automatic), the diag16 rates 40 down to 0.64 MS/s, no transmit (the transmit image, apps/txstream_eth, is VrtTx above). Only the current frequency,
+ *    (or automatic), the diag16 rates 40 down to 0.64 MS/s, no transmit (the transmit side is VrtTx above). Only the current frequency,
  *    gain and rate are asked of the board (a VITA query-state command, which needs no subscription).
  *  - SET_FREQ, SET_SAMPLE_RATE and SET_RX_GAIN set the want. SET_MODE RX subscribes (VRTS, VRTC +
  *    cookie, VRTS + cookie, VRTK) and sends the want in one command packet (execute and query
@@ -2268,13 +2268,13 @@ public:
 				got = command(vrtwire::Settings{}, a, qa, 500, false);
 			}
 			/*
-			 * What the board is, from two answers: a VITA state query (stream_eth and the half duplex
+			 * What the board is, from two answers: a VITA state query (receive-only image and the half duplex
 			 * image answer it, the transmit image does not) and the transmit side (probeTx(): a TXAK to a
 			 * TXGO, or a TXPO to a TXPG). Silence proves nothing (a board under its rate limit, or a lost
 			 * datagram, is silent too), so a side that does not answer is not assumed.
 			 *
-			 *   query, no transmit side   apps/stream_eth: receives only (as before)
-			 *   transmit side, no query   apps/txstream_eth: transmits only
+			 *   query, no transmit side   the receive-only image: receives only (as before)
+			 *   transmit side, no query   the transmit-only image: transmits only
 			 *   both                      apps/vrt_49_2: half duplex, one at a time, one subscriber
 			 */
 			bool query = got == 0;
@@ -2301,7 +2301,7 @@ public:
 				} else if (txOnly_) {
 					SoapySDR_logf(SOAPY_SDR_INFO,
 						      "esdr: vrt using IPv%d; %s answers TXPG: the transmit image "
-						      "(apps/txstream_eth), transmit only",
+						      "(the transmit-only image), transmit only",
 						      c.v6 ? 6 : 4, label_.c_str());
 				} else {
 					SoapySDR_logf(SOAPY_SDR_INFO, "esdr: vrt using IPv%d", c.v6 ? 6 : 4);
@@ -2317,7 +2317,7 @@ public:
 		if (!up) {
 			throw std::runtime_error("esdr: no answer from " + label_ + " (" +
 						 std::to_string(cands.size()) + " address(es) tried, IPv6 first; " +
-						 lastFail + "; the stream_eth app listens on UDP port 4992)");
+						 lastFail + "; the board listens on UDP port 4992)");
 		}
 		/*
 		 * The queried centre includes the crystal correction's residual (under 500 Hz of the
@@ -2383,7 +2383,7 @@ public:
 			i.magic = ESDR_INFO_MAGIC;
 			i.proto_version = ESDR_PROTO_VERSION;
 			i.info_size = sizeof(i);
-			snprintf(i.firmware, sizeof(i.firmware), hdx_ ? "vrt_49_2 vrt %s" : "stream_eth vrt %s", label_.c_str());
+			snprintf(i.firmware, sizeof(i.firmware), hdx_ ? "vrt_49_2 vrt %s" : "receive-only vrt %s", label_.c_str());
 			i.freq_min_hz = FREQ_MIN;
 			i.freq_max_hz = FREQ_MAX;
 			i.rx_rate_max_hz = RATES[0];
@@ -2481,7 +2481,7 @@ public:
 
 	int writeSamples(const uint8_t *, size_t, long) override { return -1; }
 
-	/* Transmit (apps/txstream_eth): the stream's own calls, not the Link's. */
+	/* Transmit (the transmit-only image): the stream's own calls, not the Link's. */
 	VrtTx &tx() { return *tx_; }
 	/* The board answers the cookie handshake but takes no commands: the transmit image. */
 	bool txOnly() const { return txOnly_; }
@@ -2620,7 +2620,7 @@ public:
 	}
 
 private:
-	/* The app's fixed values (apps/stream_eth/src/radio.c and README). */
+	/* The app's fixed values (apps/vrt_49_2/src/radio.c and README). */
 	static constexpr uint64_t FREQ_MIN = 2200000000ULL, FREQ_MAX = 2900000000ULL;
 	static constexpr unsigned GAIN_MAX = 71;
 	static constexpr uint32_t RATES[15] = {40000000, 20000000, 16000000, 10000000, 8000000,
@@ -2683,7 +2683,7 @@ private:
 	}
 
 	/*
-	 * True when the board has the transmit side (apps/txstream_eth, apps/vrt_49_2). Two ways to know, both
+	 * True when the board has the transmit side (the transmit-only image, apps/vrt_49_2). Two ways to know, both
 	 * positive answers:
 	 *
 	 *  - A TXAK to a TXGO sent with the cookie of this socket but before subscribing: such a host is not the
@@ -2691,7 +2691,7 @@ private:
 	 *    another host has it. This also works for a board another application is using.
 	 *  - A TXPO to a TXPG after the subscription (the transmit image only: its subscription starts nothing).
 	 *    Not tried when the board answered a state query, whose subscription would start a receive stream, and
-	 *    that is what stream_eth and the half duplex image do.
+	 *    that is what the receive-only image and the half duplex image do.
 	 */
 	bool probeTx(bool queryAnswered)
 	{
@@ -3222,7 +3222,7 @@ private:
 		rxFail_ = 0;
 		if (txOnly_) {
 			SoapySDR_logf(SOAPY_SDR_ERROR,
-				      "esdr: %s runs the transmit image (apps/txstream_eth): it does not receive",
+				      "esdr: %s runs the transmit-only image: it does not receive",
 				      label_.c_str());
 			return -ENOTSUP;
 		}
@@ -3843,7 +3843,7 @@ private:
 	std::string label_;
 	sockaddr_storage peer_{};
 	socklen_t peerLen_ = 0;
-	bool txOnly_ = false; /* the board only transmits: apps/txstream_eth */
+	bool txOnly_ = false; /* the board only transmits: the transmit-only image */
 	bool hdx_ = false;    /* the board receives and transmits, one at a time: apps/vrt_49_2 */
 	std::atomic<bool> txpoSeen_{false}; /* a TXPO arrived (the receive thread sets it) */
 	std::atomic<bool> txakSeen_{false}; /* a TXAK arrived (the same, in the probe: before there is a VrtTx) */
@@ -3934,7 +3934,7 @@ public:
 							  args.count("vrt_takeover") && args.at("vrt_takeover") != "0");
 			vrtLink_ = vl.get();
 			link_ = std::move(vl);
-			/* int8 items only; no 4-bit wire format. Transmit only to apps/txstream_eth. */
+			/* int8 items only; no 4-bit wire format. Transmit only to the transmit-only image. */
 			narrow_ = true;
 			vrt_ = true;
 			vrtLink_->tx().configure(parseTxArgs(args));
@@ -4051,8 +4051,8 @@ public:
 	{
 		if (vrt_) {
 			return vrtLink_->hdx() ? "ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)"
-			       : vrtLink_->txOnly() ? "ESP-SDR txstream_eth (DAC stream over UDP)"
-						    : "ESP-SDR stream_eth (VITA 49.2 over UDP)";
+			       : vrtLink_->txOnly() ? "ESP-SDR transmit-only (DAC stream over UDP)"
+						    : "ESP-SDR receive-only (VITA 49.2 over UDP)";
 		}
 		return "ESP-SDR osmosdr";
 	}
@@ -4070,7 +4070,7 @@ public:
 	size_t getNumChannels(const int direction) const override
 	{
 		if (vrt_) {
-			/* the transmit image (apps/txstream_eth) only transmits, apps/stream_eth only receives, the half
+			/* the transmit image (the transmit-only image) only transmits, the receive-only image only receives, the half
 			 * duplex image (apps/vrt_49_2) does both, one at a time */
 			return vrtLink_->hdx() || (direction == SOAPY_SDR_TX) == vrtLink_->txOnly() ? 1 : 0;
 		}
@@ -4105,8 +4105,8 @@ public:
 
 		if (direction == SOAPY_SDR_TX) {
 			if (vrt_ && !vrtLink_->txOnly() && !vrtLink_->hdx()) {
-				throw std::runtime_error("esdr: this board runs apps/stream_eth: it receives only "
-							 "(the images that transmit are apps/vrt_49_2 and apps/txstream_eth)");
+				throw std::runtime_error("esdr: this board runs the receive-only image: it receives only "
+							 "(the image that transmits is apps/vrt_49_2)");
 			}
 			txKind_ = format == SOAPY_SDR_CS8 ? TxIn::I8 : format == SOAPY_SDR_CS16 ? TxIn::I16
 												   : TxIn::F32;
@@ -4552,7 +4552,7 @@ public:
 		}
 	}
 
-	/* The transmit stream's rates (apps/txstream_eth): 20 and 40 MS/s. */
+	/* The transmit stream's rates (the transmit-only image): 20 and 40 MS/s. */
 	static double vrtTxRate(double rate) { return rate * rate >= 20e6 * 40e6 ? 40e6 : 20e6; }
 
 	/* The device's rate nearest to @p rate on a log scale (its own rounding, esdr_dev.h). */
@@ -5042,7 +5042,7 @@ static SoapySDR::KwargsList findEsdr(const SoapySDR::Kwargs &args)
 				dev[k] = args.at(k);
 			}
 		}
-		dev["label"] = "ESP-SDR stream_eth, VITA 49.2 over UDP (" + args.at("vrt") + ")";
+		dev["label"] = "ESP-SDR VITA 49.2 over UDP (" + args.at("vrt") + ")";
 		result.push_back(dev);
 		return result;
 	}

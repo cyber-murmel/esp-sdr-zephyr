@@ -1,13 +1,13 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The VITA 49.2 words of apps/stream_eth that the SoapySDR module needs, without libvrt: the
+ * The VITA 49.2 words of the receive-only image that the SoapySDR module needs, without libvrt: the
  * command packet that sets frequency, gain and sample rate (or only asks for the state), the
  * acknowledges and context packets that come back, and the header and trailer of a signal data
  * packet. Header only, plain C++17, no SoapySDR and no libusb, so tests/vrt_wire_test.cpp can
  * check every word against libvrt's encoder and decoder.
  *
- * Layout (big endian words), as libvrt writes them for the board (apps/stream_eth/src/ctl.c):
+ * Layout (big endian words), as libvrt writes them for the board (apps/vrt_49_2/src/ctl.c):
  *
  *   command:  0x6<size> | stream ID | CAM | message ID | CIF0 | fields
  *             CAM execute, query state and errors 0x010d0000 (two acknowledges come back: the

@@ -104,7 +104,7 @@ jobs:
       - name: Build mpy-cross
         run: make -C modules/micropython/mpy-cross USER_C_MODULES= FROZEN_MANIFEST=
 
-      # Espressif's assembler for the PIE kernels (txstream_eth's CONFIG_ESP_SDR_TXS_PIE on the
+      # Espressif's assembler for the PIE kernels (vrt_49_2's CONFIG_ESP_SDR_TXS_PIE on the
       # ESP32-S31): the release default.nix pins (riscv32-esp-binutils), checked against its hash.
       # Only as and the per-PIE-version assemblers it runs (hard links into the inner bin/).
       - name: Espressif assembler (cache)
@@ -271,7 +271,7 @@ jobs:
           cc -O2 -Wall -Iinclude -Iapps/osmosdr/src $(pkg-config --cflags libusb-1.0) \
             apps/osmosdr/tools/esdr_usb.c $(pkg-config --libs libusb-1.0) -lm -o esdr_usb
 
-      # vrt_sim, the stand-in for the stream_eth board, compiles libvrt's codec in: the revision
+      # vrt_sim, the stand-in for the vrt_49_2 board, compiles libvrt's codec in: the revision
       # west.yml pins (a commit hash), fetched by it.
       - name: libvrt
         run: |
@@ -284,16 +284,16 @@ jobs:
       - name: Build the test tools
         run: |
           mkdir build-tx
-          make -C apps/txstream_eth/tools OUT="$PWD/build-tx" all
+          make -C apps/vrt_49_2/tools OUT="$PWD/build-tx" all
           gcc -O2 -Wall -o build-tx/soapy_tx apps/osmosdr/soapy/tests/soapy_tx.c \
-            -Iapps/txstream_eth/src -lSoapySDR -lm -pthread
+            -Iapps/vrt_49_2/src -lSoapySDR -lm -pthread
           gcc -O2 -Wall -o build-tx/soapy_capture apps/osmosdr/soapy/tests/soapy_capture.c -lSoapySDR -lm
           gcc -O2 -Wall -o build-tx/soapy_hdx apps/osmosdr/soapy/tests/soapy_hdx.c \
-            -Iapps/txstream_eth/src -lSoapySDR -lm -pthread
+            -Iapps/vrt_49_2/src -lSoapySDR -lm -pthread
           # vrt_sim has the half duplex image's transmit side too (-H): the sender's board model and wire parser
           gcc -O2 -Wall -o build-tx/vrt_sim apps/osmosdr/soapy/tests/vrt_sim.c \
-            -Ilibvrt/include -Ilibvrt/src -Iapps/txstream_eth/src -Iapps/txstream_eth/tools \
-            -Iapps/txstream_eth/tools/stub -Ilib/esp_sdr/src/txs libvrt/src/vrt_*.c \
+            -Ilibvrt/include -Ilibvrt/src -Iapps/vrt_49_2/src -Iapps/vrt_49_2/tools \
+            -Iapps/vrt_49_2/tools/stub -Ilib/esp_sdr/src/txs libvrt/src/vrt_*.c \
             libvrt/src/timestamp_to_calendar.c lib/esp_sdr/src/txs/txs_wire.c -lm
 
       # MS40=info: the 40 MS/s cases (receive and transmit) run and are reported, but never fail the
@@ -314,4 +314,4 @@ jobs:
           MS40: info
         run: |
           sudo sysctl -w vm.mmap_rnd_bits=28 || true
-          make -C apps/txstream_eth/tools OUT="$PWD/build-tx" test
+          make -C apps/vrt_49_2/tools OUT="$PWD/build-tx" test

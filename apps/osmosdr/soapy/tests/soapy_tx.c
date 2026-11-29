@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
  * soapy_tx: a SoapySDR C API client to test the esdr module's transmit stream over the VRT link
- * (driver=esdr,vrt=<address>) against apps/txstream_eth/tools/tx_fake.
+ * (driver=esdr,vrt=<address>) against apps/vrt_49_2/tools/tx_fake.
  *
  *   soapy_tx <device args> [-r rate] [-t seconds] [-F CS8|CS16|CF32] [-A scale] [-b bursts] [-E]
  *                       [-P ms] [-W] [-n samples] [-Q] [-D] [-X ms]
  *
  * Opens the device, sets the TX rate (default 20e6) and frequency, activates a TX stream and writes the
- * board's own test tone (the tables of apps/txstream_eth/src/tx_tone_gen.h: sample k is entry k mod 351,
+ * board's own test tone (the tables of apps/vrt_49_2/src/tx_tone_gen.h: sample k is entry k mod 351,
  * amplitude 1) for t seconds, rounded to whole packets (a multiple of 702 samples, so that the last packet
  * has no zero padding and tx_fake -B can check every payload word), then writes END_BURST with the last
  * chunk. With -b N it sends N bursts (END_BURST each; the module starts a new session for each).
@@ -28,7 +28,7 @@
  * burst it waits up to 4 s for the END_BURST event. Prints a summary line and the sensors, exits 1 on a
  * failure to open, activate or write.
  *
- * Build: gcc -O2 -Wall -o soapy_tx soapy_tx.c -I../../../txstream_eth/src -lSoapySDR -lm -pthread
+ * Build: gcc -O2 -Wall -o soapy_tx soapy_tx.c -I../../../vrt_49_2/src -lSoapySDR -lm -pthread
  */
 #define _GNU_SOURCE
 #include <math.h>

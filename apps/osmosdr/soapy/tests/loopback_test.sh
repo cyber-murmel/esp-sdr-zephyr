@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The esdr module's VRT link against vrt_sim on 127.0.0.1 / ::1 (nothing leaves the machine).
 # Usage: loopback_test.sh <vrt_sim> <soapy_capture> <dir with libEsdrSupport.so> [<soapy_tx> <tx_fake> [<soapy_hdx>]]
-# With soapy_tx and tx_fake (apps/txstream_eth/tools) the transmit stream is tested too (no RF, nothing leaves the machine);
+# With soapy_tx and tx_fake (apps/vrt_49_2/tools) the transmit stream is tested too (no RF, nothing leaves the machine);
 # with soapy_hdx also the half duplex image (vrt_sim -H, apps/vrt_49_2): one device that receives and transmits, one
 # application at a time.
 # Needs SoapySDR's libraries on the path (nix-shell -p soapysdr). Prints ok/FAIL per check. Build the module and the tools
@@ -247,13 +247,13 @@ run gainmode -r 8000000 -t 20 -- -r 8e6 -f 2412e6 -t 4 -M
 sim_last 'run: freq' 'gain 40'
 run nobody -t 0.1 -- -r 8e6 -t 1
 expect 'no answer from'
-# a stream_eth board that answers the handshake but no state query (over its 10 a second, or a lost datagram) is not taken for
+# a receive-only board that answers the handshake but no state query (over its 10 a second, or a lost datagram) is not taken for
 # the transmit image: that one is told by a TXPO to a TXPG, which this board does not send
 run silentboard -t 15 -Q -- -r 8e6 -t 1
 expect 'no answer from'
 expect_not 'transmit image'
 
-# ---- the transmit stream against tx_fake (apps/txstream_eth/tools), when given ----
+# ---- the transmit stream against tx_fake (apps/vrt_49_2/tools), when given ----
 # trun <name> <tx_fake args> -- <extra device args> -- <soapy_tx args>: module output in $out, the fake's log in $simlog,
 # the fake's exit status in $fakerc. One run, no retries: a check that is not clean is a failure.
 trun() {
@@ -301,7 +301,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 			if [ "$rate" = 40 ]; then hot_on; trun "tx-$fmt-$rate" -B -H 100 -- ",tx_max_mbps=3000" -- -r ${rate}e6 -t 3 -F $fmt
 			else trun "tx-$fmt-$rate" -B -- "" -- -r ${rate}e6 -t 3 -F $fmt; fi
 			expect "TX channels 1, RX channels 0"
-			expect 'hardware ESP-SDR txstream_eth \(DAC stream over UDP\), full duplex 0'
+			expect 'hardware ESP-SDR transmit-only \(DAC stream over UDP\), full duplex 0'
 			expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
 			expect 'sensor vrt_tx_resyncs = 0'
 			expect 'sensor vrt_tx_clipped = 0'
@@ -428,19 +428,19 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	trun tx-drain -B -- "" -- -r 20e6 -t 2 -E
 	expect 'tx stopped: 39999960 samples written'
 	sim "$OKRUN"
-	# a board that does not run the transmit image (stream_eth: vrt_sim answers commands, not TXGO)
+	# a board that does not run the transmit image (receive-only: vrt_sim answers commands, not TXGO)
 	port=$((${PORTBASE:-20000} + RANDOM % 5000))
 	"$SIM" -p "$port" -t 15 2>"$simlog" &
 	sp=$!
 	sleep 0.3
-	cur=tx-stream_eth
+	cur=tx-receive-only
 	out=$(timeout 40 "$STX" "driver=esdr,vrt=127.0.0.1,vrt_port=$port" -t 1 2>&1)
 	kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
 	skip=0
 	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
 		expect 'TX channels 0, RX channels 1'
-		expect 'hardware ESP-SDR stream_eth \(VITA 49.2 over UDP\), full duplex 0'
-		expect 'this board runs apps/stream_eth: it receives only'
+		expect 'hardware ESP-SDR receive-only \(VITA 49.2 over UDP\), full duplex 0'
+		expect 'this board runs the receive-only image: it receives only'
 	fi
 	# receive from the transmit image: refused with the reason
 	port=$((${PORTBASE:-20000} + RANDOM % 5000))
@@ -451,7 +451,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	out=$("$CAP" "driver=esdr,vrt=127.0.0.1,vrt_port=$port" -r 20e6 -t 1 2>&1)
 	kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null
 	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
-		expect 'runs the transmit image \(apps/txstream_eth\): it does not receive'
+		expect 'runs the transmit-only image: it does not receive'
 	fi
 	# nobody there
 	cur=tx-nobody
@@ -483,7 +483,7 @@ hrun() {
 HDXRUN='over \(TXEN\): .* 0 bad headers, 0 wrong payloads, 0 dropped; [0-9]+ nonzero words, 0 gaps, 0 dups, 0 slips, 0 padded words, [0-9]+ zero packets, peak 1; board: underruns 0, lost 0, late 0, far 0'
 if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	# the image is told by what it answers: a state query and a TXAK to a TXGO (before it subscribes): both is the half
-	# duplex image, with a receive and a transmit channel; it transmits like txstream_eth
+	# duplex image, with a receive and a transmit channel; it transmits like the transmit-only image
 	hrun hdx-detect -- "$STX" "" -r 20e6 -t 2
 	expect 'vrt using IPv4; 127\.0\.0\.1:[0-9]+ is the half duplex image \(apps/vrt_49_2\)'
 	expect 'TX channels 1, RX channels 1'
@@ -492,7 +492,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	sim "$HDXRUN"
 	sim 'nonzero words, 0 gaps, 0 dups, 0 slips'
 	nz
-	# it receives like stream_eth
+	# it receives like the receive-only image
 	hrun hdx-rx -- "$CAP" "" -r 20e6 -t 2
 	expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (19\\.[5-9]|20\\.[0-4])[0-9]* MS/s, $CLEAN"
 	# one device, both streams: the transmit stream pauses the receive stream (no samples, timeouts), which resumes by itself

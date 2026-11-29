@@ -128,10 +128,10 @@ let
         ./apps/osmosdr/src/esdr_proto.h
         ./include/esp_sdr/esdr_link.h
         # the transmit stream's core, shared with vrt_tx
-        ./apps/txstream_eth/tools/tx_core.h
-        ./apps/txstream_eth/tools/tx_pace.h
-        ./apps/txstream_eth/src/tx_proto.h
-        ./apps/txstream_eth/src/tx_hold.h
+        ./apps/vrt_49_2/tools/tx_core.h
+        ./apps/vrt_49_2/tools/tx_pace.h
+        ./apps/vrt_49_2/src/tx_proto.h
+        ./apps/vrt_49_2/src/tx_hold.h
       ];
     };
     cmakeDir = "../apps/osmosdr/soapy";
@@ -352,7 +352,7 @@ let
         ./include
         ./lib
         # lib/esp_sdr/place.cmake runs place_report.py after each link, and the S31 apps
-        # (multiapp, txstream_eth) check their memory layout with tcm_groups.py.
+        # (multiapp, vrt_49_2) check their memory layout with tcm_groups.py.
         ./scripts/place
         ./scripts/tcm_groups.py
         ./scripts/west-commands.yml
@@ -503,8 +503,8 @@ let
   libvrt = fetchProject (lib.findFirst (p: p.name == "libvrt") null lock.manifest.projects);
 
   # The C programs of the host tools: esdr_usb (osmosdr's USB link), the link simulators, and the
-  # VITA 49.2 tools of the Ethernet apps: vrt_udp and vrt_fake (stream_eth, a stand-in board on
-  # the loopback), vrt_tx and tx_fake (txstream_eth, built by its Makefile) and udp_tx (rxbench).
+  # VITA 49.2 tools of the Ethernet app (vrt_49_2): vrt_udp and vrt_fake (a stand-in board on
+  # the loopback), vrt_tx and tx_fake (built by its Makefile) and udp_tx (rxbench).
   # `portable` makes the programs of the release's tools tarball, which runs on a Linux PC
   # without Nix: libusb is linked in (without udev), the interpreter is the usual loader's and no
   # store path is left. Their libc symbols stay within glibc portableGlibc: Ubuntu 24.04's is
@@ -520,8 +520,8 @@ let
         (lib.fileset.unions ([ ./include ./apps/link/src ./apps/osmosdr/src/esdr_proto.h
           ./apps/osmosdr/src/esdr_seg.h
           # The sources the transmit tools share with the board.
-          ./apps/txstream_eth/src/tx_hold.h ./apps/txstream_eth/src/tx_proto.h
-          ./apps/txstream_eth/src/tx_tone_gen.h ./lib/esp_sdr/src/txs/txs_wire.c
+          ./apps/vrt_49_2/src/tx_hold.h ./apps/vrt_49_2/src/tx_proto.h
+          ./apps/vrt_49_2/src/tx_tone_gen.h ./lib/esp_sdr/src/txs/txs_wire.c
           ./lib/esp_sdr/src/txs/txs_wire.h ./apps/rxbench/src/rxb_proto.h
           ./apps/rxbench/src/rxb_seq.h ] ++ toolDirs))
         (pycFiles ./apps);
@@ -536,15 +536,13 @@ let
          -lm -o ../../qam_sim
        cc -O2 -Wall -Isrc -I../../include src/ofdm.c src/ofdm_frame.c src/qam.c src/rs.c \
          src/bch.c src/hamming.c tools/ofdm_sim.c -lm -o ../../ofdm_sim)
-      ${lib.optionalString (withApp "stream_eth") ''
+      ${lib.optionalString (withApp "vrt_49_2") ''
         for tool in vrt_udp vrt_fake; do
           cc -O2 -Wall -pthread -I${libvrt}/include -I${libvrt}/src \
-            apps/stream_eth/tools/$tool.c ${libvrt}/src/vrt_*.c ${libvrt}/src/timestamp_to_calendar.c \
+            apps/vrt_49_2/tools/$tool.c ${libvrt}/src/vrt_*.c ${libvrt}/src/timestamp_to_calendar.c \
             -lm -o $tool
         done
-      ''}
-      ${lib.optionalString (withApp "txstream_eth") ''
-        make -C apps/txstream_eth/tools OUT=$PWD all
+        make -C apps/vrt_49_2/tools OUT=$PWD all
       ''}
       ${lib.optionalString (withApp "rxbench") ''
         cc -O2 -Wall -Wextra -pthread apps/rxbench/tools/udp_tx.c -lm -o udp_tx
@@ -583,8 +581,7 @@ let
     portable = true;
   };
   hostPrograms = [ "esdr_usb" "qam_sim" "ofdm_sim" ]
-    ++ lib.optionals (withApp "stream_eth") [ "vrt_udp" "vrt_fake" ]
-    ++ lib.optionals (withApp "txstream_eth") [ "vrt_tx" "tx_fake" ]
+    ++ lib.optionals (withApp "vrt_49_2") [ "vrt_udp" "vrt_fake" "vrt_tx" "tx_fake" ]
     ++ lib.optional (withApp "rxbench") "udp_tx";
 
   # The apps' tools/*.py with GNU Radio's Python, the C programs above. The tools keep the tree's

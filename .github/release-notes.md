@@ -80,20 +80,20 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   250000. J4's VBUS is always driven: use a cable with VBUS cut (a plain A-to-A cable ties the
   board's 5 V to the PC's) and power the board from a USB-C port
   ([osmosdr_hs](https://software.defined.rodeo/apps/osmosdr_hs.html)).
-- `stream_eth`: the gapless receive, 8 bit I and Q up to 40 MS/s, as VITA 49.2 signal data
-  over UDP on the gigabit Ethernet (`stream_eth-onecore` and `stream_eth-product` are the build
-  variants). The board takes an address by DHCP or IPv6 autoconfiguration and logs it on its
-  UART; a host subscribes with a short handshake, there is no authentication, so use it on a LAN
-  only ([stream_eth](https://github.com/cyber-murmel/esp-sdr-zephyr/blob/main/apps/stream_eth/README.rst)). Receive it with
-  `vrt_udp <address> -f <Hz> -r <S/s> -o file.cs8` from the tools tarball, or with the SoapySDR
-  module above: `SoapySDRUtil --probe="driver=esdr,vrt=<address>"`, and in gqrx the device
+- `vrt_49_2`: the receive and the transmit side in one image (it replaces `stream_eth` and `txstream_eth` of
+  the earlier releases), **one at a time** on one UDP port with one subscriber. Receive: the gapless I/Q, 8 bit I and Q
+  up to 40 MS/s, as VITA 49.2 signal data over UDP on the gigabit Ethernet; transmit: 20 or 40 MS/s from the PC to the
+  DAC. `vrt_49_2-onecore` (receive only, one core), `vrt_49_2-product` and `vrt_49_2-injector` (plays a tone made
+  on the board) are the build variants. The board takes an address by DHCP or IPv6 autoconfiguration and logs it on
+  its UART; a host subscribes with a short handshake, there is no authentication, so use it on a LAN
+  only ([vrt_49_2](https://github.com/cyber-murmel/esp-sdr-zephyr/blob/main/apps/vrt_49_2/README.rst)). Receive with
+  `vrt_udp <address> -f <Hz> -r <S/s> -o file.cs8` from the tools tarball, transmit with
+  `vrt_tx --to <address> --rate 20 --fmt iq8 --source file:<file>`; the radio stays off unless the run asks for
+  `--rf` and `tx arm` on the board's shell allows it. A host that holds the board (receiving or transmitting) makes
+  every other one wait: the second gets "busy". With the SoapySDR module above one device has a receive and a
+  transmit stream: `SoapySDRUtil --probe="driver=esdr,vrt=<address>"`, and in gqrx the device
   string `soapy=0,driver=esdr,vrt=fe80::1234%eth0` (the board's address, link-local with the
   PC's interface). From 20 MS/s on raise `net.core.rmem_max`, or the kernel drops datagrams.
-- `txstream_eth`: the transmit side, 20 or 40 MS/s from the PC to the DAC with
-  `vrt_tx --to <address> --rate 20 --fmt iq8 --source file:<file>` (tools tarball). The radio stays
-  off unless the run asks for `--rf` and `tx arm` on the board's shell allows it
-  ([txstream_eth](https://github.com/cyber-murmel/esp-sdr-zephyr/blob/main/apps/txstream_eth/README.rst));
-  `txstream_eth-injector` plays a tone made on the board.
 - `rxbench` (UDP to port 4993, `udp_tx` from the tools tarball) and `ptp_chain` (the IEEE 1588
   clock offset of two boards on one cable) are benches.
 - `multiapp` is **bench only**: its MCUboot is built with MCUboot's public development key, not

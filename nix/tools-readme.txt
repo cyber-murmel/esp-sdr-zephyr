@@ -7,9 +7,9 @@ at https://software.defined.rodeo) for a Linux PC without Nix: x86_64 and glibc 
 bin/: C programs, ready to run. libusb is linked in, nothing else is needed.
 
   esdr_usb    the osmosdr app's USB link: info, throughput tests, receive to a file, transmit
-  vrt_udp     receive the ESP32-S31's VITA 49.2 stream (apps/stream_eth) over UDP as raw cs8
+  vrt_udp     receive the ESP32-S31's VITA 49.2 stream (apps/vrt_49_2) over UDP as raw cs8
   vrt_fake    a stand-in for that board on the loopback, to try vrt_udp without one
-  vrt_tx      send a sample stream to the ESP32-S31's transmit stream (apps/txstream_eth)
+  vrt_tx      send a sample stream to the ESP32-S31's transmit stream (apps/vrt_49_2)
   tx_fake     a stand-in for that board on the loopback, to try vrt_tx without one
   udp_tx      paced UDP packets for apps/rxbench
   qam_sim     host check of the link PHY (apps/link)
@@ -38,5 +38,5 @@ repository around them and work only in a checkout.
 
 Left out, in the source tree (apps/<app>/tools/ of the repository): the Python scripts under
 apps/micropython/tools/bench/, the launcher osmosdr/tools/esdr_scope.sh, pcap/tools/esdr_burst.lua
-(a Wireshark dissector), the loopback_test.sh scripts of stream_eth and txstream_eth, the C
-sources and the txstream_eth Makefile (which also builds the unit test test_tx).
+(a Wireshark dissector), the loopback_rx.sh and loopback_tx.sh scripts of vrt_49_2, the C
+sources and the vrt_49_2 Makefile (which also builds the unit test test_tx).

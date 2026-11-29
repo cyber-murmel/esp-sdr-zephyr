@@ -10,7 +10,7 @@
  * END_BURST flags; the main thread runs the phases and prints one line each:
  *
  *   1. RX alone for s seconds (default 1).
- *   2. TX on the same device for t seconds (default 1), the board's own tone (apps/txstream_eth/src/tx_tone_gen.h,
+ *   2. TX on the same device for t seconds (default 1), the board's own tone (apps/vrt_49_2/src/tx_tone_gen.h,
  *      a whole number of packets) with END_BURST on the last chunk: the reader gets no samples meanwhile (timeouts);
  *      then the transmit stream is deactivated.
  *   3. The receive stream resumes by itself: samples again, the first ones flagged END_BURST (the gap).
@@ -35,7 +35,7 @@
  *   -H     the board is held by another application: both activations (two threads at once, -X's rounds) must end
  *          busy: -EBUSY, or the receive stream armed and then failing with SOAPY_SDR_STREAM_ERROR.
  *
- * Build: gcc -O2 -Wall -o soapy_hdx soapy_hdx.c -I../../../txstream_eth/src -lSoapySDR -lm -pthread
+ * Build: gcc -O2 -Wall -o soapy_hdx soapy_hdx.c -I../../../vrt_49_2/src -lSoapySDR -lm -pthread
  * Exits 1 on a failure to open, activate or write, or when a stream does not do what it should.
  */
 #define _GNU_SOURCE

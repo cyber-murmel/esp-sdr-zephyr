@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * vrt_sim: a stand-in for the apps/stream_eth board on the loopback, for testing the SoapySDR
+ * vrt_sim: a stand-in for the receive-only board (and, with -H, the half duplex one) on the loopback, for testing the SoapySDR
  * module's VRT link (127.0.0.1 or ::1 only). It speaks the board's protocol as ctl.c does:
  *
- *  - the board's subscription protocol (apps/stream_eth README): "VRTS" is answered "VRTC" + 8 byte
+ *  - the board's subscription protocol (apps/vrt_49_2/doc/receive.rst): "VRTS" is answered "VRTC" + 8 byte
  *    cookie (of the source address, port and a 30 s epoch under a key made at start); "VRTS" +
  *    cookie subscribes ("VRTK") or renews (no answer), "VRTB" if another host has the stream;
  *    "VRTT" + cookie takes it over ("VRTK"); "VRTX" + cookie stops (subscriber only). A stale
@@ -31,7 +31,7 @@
  *
  * -H <data port> makes it the half duplex image (apps/vrt_49_2) instead: the same board that also transmits, one at a
  * time, on one control port with one subscriber. The subscription starts the stream as above. A TXGO of the
- * subscriber (with its cookie) stops it, answers TXAK and runs the transmit stream of apps/txstream_eth (the board
+ * subscriber (with its cookie) stops it, answers TXAK and runs the transmit stream of the transmit-only image (the board
  * model of tx_board.h: samples on the data port, TXST statuses every 250 us, the credit rule, TXPG answered with a TXPO,
  * the payload checked against the board's own tone as tx_fake -B does); the run ends by TXEN or by the subscriber's
  * VRTX, and the stream starts again by itself while the subscriber is there (as the board does). A TXGO of another
@@ -47,7 +47,7 @@
  * Build (from the workspace root, libvrt's sources are the codec under test's counterpart; the transmit side is the
  * header of the sender's tools and the board's own wire parser):
  *   gcc -O2 -Wall -o vrt_sim vrt_sim.c -Imodules/lib/libvrt/include -Imodules/lib/libvrt/src \
- *       -IWS/apps/txstream_eth/src -IWS/apps/txstream_eth/tools -IWS/apps/txstream_eth/tools/stub \
+ *       -IWS/apps/vrt_49_2/src -IWS/apps/vrt_49_2/tools -IWS/apps/vrt_49_2/tools/stub \
  *       -IWS/lib/esp_sdr/src/txs \
  *       modules/lib/libvrt/src/vrt_*.c modules/lib/libvrt/src/timestamp_to_calendar.c \
  *       WS/lib/esp_sdr/src/txs/txs_wire.c -lm

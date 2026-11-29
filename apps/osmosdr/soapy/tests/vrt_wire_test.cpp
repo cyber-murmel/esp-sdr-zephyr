@@ -2,7 +2,7 @@
 /*
  * vrt_wire_test: ../vrt_wire.h against libvrt (the codec the board uses): the command packets the
  * module builds are decoded by libvrt and must say what was asked, and the acknowledges, query
- * states and context packets libvrt writes (as apps/stream_eth/src/ctl.c does) must be understood.
+ * states and context packets libvrt writes (as apps/vrt_49_2/src/ctl.c does) must be understood.
  * Prints "ok" lines, exits 1 on the first difference.
  *
  *   L=modules/lib/libvrt; for f in $L/src/vrt_*.c $L/src/timestamp_to_calendar.c; do
