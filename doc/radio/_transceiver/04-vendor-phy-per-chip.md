@@ -69,7 +69,7 @@ The table sums up where the five diagrams differ:
 |---|---|---|---|---|
 | ESP32-S3 | CKGEN_R0 0x65:0[4] | RFPLL_R12 0x62:12[3:2] | 0x67:4, 0x67:5 | [ESP32-S3 registers](../../dev/registers-esp32s3.md) |
 | ESP32-C6 | RFPLL_R16 0x62:16[3] | RFPLL_R12 0x62:12[3:2] | 0x67:4, 0x67:5 | [ESP32-C6 registers](../../dev/registers-esp32c6.md) |
-| ESP32-C5 | none | none known: never `-ERANGE` | 0x67:6, 0x67:7 | tunes 2.4 and 5 GHz ([Tuning](../tuning.md)); a board antenna switch (above); its *decompile* entries are on the C6 register page; [Chip notes](../../dev/chips.md) |
+| ESP32-C5 | none | none; a table of measured lock windows gives `-ERANGE` outside 2150 to 2716 and 4734 to 5900 MHz | 0x67:6, 0x67:7 | tunes 2.4 and 5 GHz ([Tuning](../tuning.md)); a board antenna switch (above); its *decompile* entries are on the C6 register page; [Chip notes](../../dev/chips.md) |
 | ESP32-S31 | none | 0x62:12[3:2]; lock window recovery below 2400 MHz ([Tuning](../tuning.md#esp32-s31)) | 0x67:4, 0x67:5 | the receiver enable (below); a tone generator for transmit; [Chip notes](../../dev/chips.md) |
 | ESP32 | 0x65:0[4] | none: the PLL status is not mapped | 0x67:1, 0x67:2, seven bits | the ROM's `rom_set_rf_freq_offset()` takes the offset in 1/1024 MHz; capacitor hold 0x62:0[7], released after `set_chanfreq()` so the PLL relocks at the offset frequency; no transmit |
 

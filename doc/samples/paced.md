@@ -90,7 +90,7 @@ it missed an equal share of its sums:
 | Chip | DAC rate | Tuning range | Power steps |
 |---|---|---|---|
 | ESP32-C6 | up to 250 kS/s (125 kS/s x 2) | 2400 to 2500 MHz | 0 to 15, 2 dB each ([osmosdr serial](../../apps/osmosdr/doc/serial.rst)) |
-| ESP32-C5 | 500 kS/s (125 kS/s x 4) | 2400 to 5900 MHz | 0 to 15, 2 dB each ([osmosdr serial](../../apps/osmosdr/doc/serial.rst)); on the C5-Zero bench the vendor tone's power step changed nothing on either C5 path ([Gain](../radio/gain.md#level-per-chip)) |
+| ESP32-C5 | 500 kS/s (125 kS/s x 4) | 2150 to 2716 and 4734 to 5900 MHz (below 2400 [through the PLL offset](../radio/tuning.md#esp32-c5)) | 0 to 15, 2 dB each ([osmosdr serial](../../apps/osmosdr/doc/serial.rst)); on the C5-Zero bench the vendor tone's power step changed nothing on either C5 path ([Gain](../radio/gain.md#level-per-chip)) |
 | ESP32-S31 | DAC writes up to 1 MHz per-word, 2 MHz with the SMP block path (option, below): the rate times the interpolation factor (8, 4, 2 or 1, the largest that fits) must divide 320 MHz | the S31's range ([Tuning](../radio/tuning.md)) | the samples carry the level (below) |
 
 ### Store cost and rate ceilings

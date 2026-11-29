@@ -140,9 +140,11 @@ int esp_sdr_release_radio(void);
 /**
  * @brief Tune the LO, shared by receive and transmit.
  *
- * Below 2210 MHz the PLL runs at 6/5 of @p mhz behind the 5/6 LO divider.
+ * Below 2210 MHz the PLL runs at 6/5 of @p mhz behind the 5/6 LO divider (not on the
+ * ESP32-C5 and S31, which have none).
  * After tuning, the PLL calibration's VCO window check decides the return
- * value. It errs on the safe side: on the chips measured, the PLL still
+ * value (on the ESP32-C5, a table of measured lock windows: 2150 to 2716 and
+ * 4734 to 5900 MHz including the offset). It errs on the safe side: on the chips measured, the PLL still
  * locked about 12 MHz beyond either end of the window.
  *
  * @param mhz Frequency in MHz, ESP_SDR_FREQ_MIN_MHZ to ESP_SDR_FREQ_MAX_MHZ.
@@ -155,9 +157,10 @@ int esp_sdr_release_radio(void);
 int esp_sdr_set_freq(uint32_t mhz);
 
 /**
- * @return Whether the tuning calls check the VCO's window on this chip (and return -ERANGE
- *         outside it); false on the ESP32-C5 and the classic ESP32, whose PLL status is not
- *         mapped: there they return 0 wherever the PLL ends up.
+ * @return Whether the tuning calls check the LO's lock window on this chip (and return -ERANGE
+ *         outside it): the VCO status, or on the ESP32-C5 a table of measured windows; false on
+ *         the classic ESP32, whose PLL status is not mapped: there they return 0 wherever the
+ *         PLL ends up.
  */
 bool esp_sdr_freq_window_checked(void);
 

@@ -54,8 +54,8 @@ Attach an antenna to see more than the receiver noise floor. The survey adapts t
        bandwidths to its 12 to 54 MHz range
    * - ``waveshare_esp32c5_zero/esp32c5/hpcore``
      - ESP32-C5
-     - skips the 16 MS/s step; clamps to 11 to 48 MHz; no divided LO, so its 1900 MHz step
-       tunes the PLL directly
+     - skips the 16 MS/s step; clamps to 11 to 48 MHz; no divided LO and no lock below 2150 MHz,
+       so it skips the 1900 MHz step
    * - ``esp32s31_function_coreboard/esp32s31/hpcore``
      - ESP32-S31
      - skips the 16 MS/s step; no divided LO, so no 1900 MHz step

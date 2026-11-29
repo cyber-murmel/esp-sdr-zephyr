@@ -611,6 +611,10 @@ extern bool esp_sdr_corr_frozen;
 void esp_sdr_cal_apply_stored(void);
 /* Tune the LO to esp_sdr_freq_mhz (plus offset). */
 void esp_sdr_tune(void);
+#if defined(CONFIG_SOC_SERIES_ESP32C5)
+/* Whether the tuned LO (esp_sdr_freq_mhz plus the offset) is inside a measured lock window. */
+bool esp_sdr_c5_lo_in_window(void);
+#endif
 /* The LO plan puts esp_sdr_freq_mhz behind the 5/6 divider (below 2210 MHz). */
 bool esp_sdr_lo_divided(void);
 #if defined(CONFIG_SOC_SERIES_ESP32S31)

@@ -435,30 +435,35 @@ unsigned int esp_sdr_tx_paced_power_max(void)
 }
 
 #if !defined(CONFIG_SOC_SERIES_ESP32S31)
-/* Transmit range in MHz: what the vendor tone path tunes (C6 2.4 GHz, C5 also 5 GHz). */
+#if !defined(CONFIG_SOC_SERIES_ESP32C5)
+/* Transmit range in MHz: what the vendor tone path tunes (C6 2.4 GHz). */
 static void tx_range(uint32_t *min_mhz, uint32_t *max_mhz)
 {
-#if defined(CONFIG_SOC_SERIES_ESP32C5)
-	/* The C5's tone path takes any MHz, 2.4 and 5 GHz. */
-	*min_mhz = 2400U;
-	*max_mhz = 5900U;
-#else
 	*min_mhz = 2400U;
 	*max_mhz = 2500U;
-#endif
 }
+#endif
 
 int esp_sdr_tx_chain_on(unsigned int power)
 {
+#if !defined(CONFIG_SOC_SERIES_ESP32C5)
 	uint32_t min_mhz, max_mhz;
 
 	tx_range(&min_mhz, &max_mhz);
+#endif
 	if (power > TX_POWER_MAX) {
 		return -EINVAL;
 	}
+#if defined(CONFIG_SOC_SERIES_ESP32C5)
+	/* The same measured lock windows as receive (frequency plus offset), 2.4 and 5 GHz. */
+	if (!esp_sdr_c5_lo_in_window()) {
+		return -ERANGE;
+	}
+#else
 	if (esp_sdr_freq_mhz < min_mhz || esp_sdr_freq_mhz > max_mhz) {
 		return -ERANGE;
 	}
+#endif
 	/*
 	 * The vendor CW turns the transmit chain on (pbus debug mode, TX clock,
 	 * calibrated DC) on the channel holding the frequency; stopping its tone
@@ -468,17 +473,25 @@ int esp_sdr_tx_chain_on(unsigned int power)
 	 */
 	txp.mhz = esp_sdr_freq_mhz;
 	txp.power = power;
+#if defined(CONFIG_SOC_SERIES_ESP32C5)
+	/* Below 2400 MHz the channel setup wraps (index (f - 2400) & 0x7f): set up at 2400. */
+	esp_phy_wifi_tx_tone(1, MAX(txp.mhz, 2400U), (TX_POWER_MAX - power) * TX_BACKOFF_STEP);
+#else
 	esp_phy_wifi_tx_tone(1, txp.mhz, (TX_POWER_MAX - power) * TX_BACKOFF_STEP);
+#endif
 	phy_stop_tx_tone(1);
 	esp_sdr_corr_refresh();
 #if defined(CONFIG_SOC_SERIES_ESP32C5)
-	/* The tone path tuned the exact MHz; the kHz offset as esp_sdr_tune() applies it. */
+	/*
+	 * The tone path set up the channel at the MHz, or at 2400 below it: the PLL then moves to the
+	 * exact frequency, always below 2400, else only for a kHz offset (as esp_sdr_tune()).
+	 */
 	uint64_t want = (uint64_t)txp.mhz * 1000000U + (int64_t)esp_sdr_fofs_khz * 1000;
 	int64_t exact;
 	int32_t khz = esp_sdr_pll_khz(want, txp.mhz * 1000U, &exact);
 
 	esp_sdr_tuned((int64_t)txp.mhz * 1000000 + (int64_t)khz * 1000 - exact, false);
-	if (khz != 0) {
+	if (khz != 0 || txp.mhz < 2400U) {
 		phy_set_rf_freq_offset(phy_param[PHY_PARAM_XTAL], txp.mhz, khz);
 	}
 #else

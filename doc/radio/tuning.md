@@ -77,7 +77,7 @@ returns `-EINVAL` outside. The PLL locks over a much narrower range that differs
 |---|---|---|---|---|
 | ESP32-S3 | 2180 to 2793 MHz | 1828 to 2781 MHz | 1817 to 2793 MHz | through the divider |
 | ESP32-C6 | 2128 to at least 2856 MHz | 1784 to 2884 MHz | 1774 to at least 2856 MHz | through the divider |
-| ESP32-C5 | no lock flag known | never `-ERANGE` | the PHY takes any MHz above 14, but nothing tunes below about 1100 MHz; edges not measured | no divider |
+| ESP32-C5 | no lock flag, measured windows | `-ERANGE` outside 2150 to 2716 and 4734 to 5900 MHz | locks 2140 to 2716 and 4734 to 5900 MHz (board A) | no divider, see [ESP32-C5](#esp32-c5) |
 | ESP32-S31 | not measured apart | `-ERANGE` below 2200 MHz | tunes 2200 to some 2900 MHz | no divider |
 | ESP32 | not measured | never `-ERANGE` (PLL status not mapped) | not measured | through the divider |
 
@@ -97,8 +97,26 @@ returns `-EINVAL` outside. The PLL locks over a much narrower range that differs
   2437, 5180 and 5220 MHz within one 0.31 MHz bin.
 - The PHY takes its 5 GHz path from 4500 MHz up.
 - Below about 1100 MHz the PLL's SDM word goes negative, so those requests tune nothing.
-- No PLL lock or VCO window flag is known on the C5, so `esp_sdr_set_freq()` never returns
-  `-ERANGE` there.
+- No PLL lock or VCO window flag is known on the C5. `esp_sdr_set_freq()` and
+  `esp_sdr_set_freq_offset()` instead compare the tuned LO (MHz plus offset) with a table of
+  measured lock windows (`c5_lo_windows` in `lib/esp_sdr/src/esp_sdr.c`) and return `-ERANGE`
+  outside: 2150 to 2716 MHz and 4734 to 5900 MHz. It is a measured table, not a lock flag, so
+  another board may lock a little differently at the edges.
+- The normal path locks 2400 to 2716 MHz and 4734 to 5900 MHz. 2717 to 4733 MHz does not lock,
+  and above 5900 MHz the full channel setup fails.
+- Below 2400 MHz the full setup never locks: the PHY writes the channel index `(f - 2400) & 0x7f`,
+  which wraps. `esp_sdr_tune()` therefore does the full setup at 2400 MHz and then always calls
+  `phy_set_rf_freq_offset()` with the real frequency. That keeps the VCO locked down to 2140 MHz
+  (the lowest measured; 2130 failed, possibly the receiver's limit). The table's floor
+  `C5_LO_MIN_MHZ` is 2150 MHz. Transmit (`esp_sdr_tx_chain_on()`) checks the same windows, with the offset, so
+  it returns `-ERANGE` in the 2717 to 4733 MHz hole. Below 2400 MHz it sets the vendor tone up at
+  2400 MHz and then always calls `phy_set_rf_freq_offset()` with the real frequency, so the
+  carrier reaches down to 2150 MHz.
+- Board A, 2026-12-04: a carrier tuned with `esp_sdr_set_freq()` was seen by a C6 at 2150 to
+  2400 MHz, 22 to 39 dB above the noise. Below about 2250 MHz, spurs 7 to 19 MHz off are
+  stronger than the tone. At exactly 2250 MHz the tone was weaker (about 20 dB) and 50 kHz off;
+  the old raw-PLL method gives the same, so this is not the new code.
+- Only board A was measured below 2400 MHz so far; board B is pending.
 
 ### ESP32-S31
 
@@ -119,8 +137,9 @@ with the VCO's tuning window: 0 inside it, 1 below it (capacitor code at its max
 
 - `esp_sdr_set_freq()` and `esp_sdr_set_freq_offset()` read it after every tune and return
   `-ERANGE` when it is not 0: tuned, but the PLL may not lock there.
-- `esp_sdr_freq_window_checked()` tells whether a chip checks it: false on the C5 and the classic
-  ESP32, which return 0 wherever the PLL ends up.
+- `esp_sdr_freq_window_checked()` tells whether a chip checks it: false on the classic
+  ESP32, which returns 0 wherever the PLL ends up. The C5 checks a measured table instead
+  ([ESP32-C5](#esp32-c5)), so it reports true.
 
 The tables below are bench 2026-10-09. Frequencies are the PLL's (the LO is PLL / 1.2 behind the
 divider). Code is the capacitor code (`0x62:5` plus 256 times `0x62:7[2]`), reg 12 the raw

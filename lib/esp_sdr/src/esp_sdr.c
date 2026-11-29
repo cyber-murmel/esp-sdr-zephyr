@@ -135,8 +135,41 @@ bool esp_sdr_lo_divided(void)
 
 bool esp_sdr_freq_window_checked(void)
 {
-	return !IS_ENABLED(CONFIG_SOC_SERIES_ESP32C5) && !IS_ENABLED(CONFIG_SOC_SERIES_ESP32);
+	return !IS_ENABLED(CONFIG_SOC_SERIES_ESP32);
 }
+
+#if defined(CONFIG_SOC_SERIES_ESP32C5)
+/*
+ * The C5 has no usable PLL lock flag. These are the LO windows (MHz) measured
+ * to lock on the bench: the normal path locks 2400 to 2716 MHz and 4734 to
+ * 5900 MHz, 2717 to 4733 MHz does not lock, and above 5900 MHz the full channel
+ * setup fails. Below 2400 MHz only the offset path works (esp_sdr_tune()).
+ * 2140 MHz was the lowest measured lock (2130 failed); C5_LO_MIN_MHZ keeps a
+ * 10 MHz margin above it.
+ */
+#define C5_LO_MIN_MHZ 2150
+static const struct {
+	int32_t min_mhz;
+	int32_t max_mhz;
+} c5_lo_windows[] = {
+	{C5_LO_MIN_MHZ, 2716},
+	{4734, 5900},
+};
+
+bool esp_sdr_c5_lo_in_window(void)
+{
+	/* The tuned LO in kHz: the MHz plus the offset (the crystal correction is ppm). */
+	int64_t khz = (int64_t)esp_sdr_freq_mhz * 1000 + esp_sdr_fofs_khz;
+
+	for (size_t i = 0; i < ARRAY_SIZE(c5_lo_windows); i++) {
+		if (khz >= (int64_t)c5_lo_windows[i].min_mhz * 1000 &&
+		    khz <= (int64_t)c5_lo_windows[i].max_mhz * 1000) {
+			return true;
+		}
+	}
+	return false;
+}
+#endif
 
 static bool pll_in_window(void)
 {
@@ -144,8 +177,10 @@ static bool pll_in_window(void)
 	if (esp_sdr_arb_gate(esp_sdr_rx_is_passive()) != 0) {
 		return true;
 	}
-#if defined(CONFIG_SOC_SERIES_ESP32C5) || defined(CONFIG_SOC_SERIES_ESP32)
-	/* The PLL status bits of the C5 and the ESP32 are not mapped yet. */
+#if defined(CONFIG_SOC_SERIES_ESP32C5)
+	return esp_sdr_c5_lo_in_window();
+#elif defined(CONFIG_SOC_SERIES_ESP32)
+	/* The PLL status bits of the ESP32 are not mapped yet. */
 	return true;
 #elif defined(CONFIG_SOC_SERIES_ESP32S31)
 	unsigned int status;
@@ -258,9 +293,15 @@ void esp_sdr_tune(void)
 	int32_t khz = esp_sdr_pll_khz(want, esp_sdr_freq_mhz * 1000U, &exact);
 
 	esp_sdr_tuned((int64_t)esp_sdr_freq_mhz * 1000000 + (int64_t)khz * 1000 - exact, false);
-	/* A full channel setup at any MHz: the PHY takes values above 14 as MHz. */
-	phy_set_chanfreq(esp_sdr_freq_mhz, sdr_cbw);
-	if (khz != 0) {
+	/*
+	 * A full channel setup at any MHz from 2400: the PHY takes values above 14 as MHz.
+	 * Below 2400 it writes the channel index (f - 2400) & 0x7f, which wraps and never locks:
+	 * set up at 2400, then move the PLL with the offset call, which locks down to 2140 MHz.
+	 */
+	bool low = esp_sdr_freq_mhz < 2400U;
+
+	phy_set_chanfreq(low ? 2400U : esp_sdr_freq_mhz, sdr_cbw);
+	if (khz != 0 || low) {
 		phy_set_rf_freq_offset(phy_param[PHY_PARAM_XTAL], esp_sdr_freq_mhz, khz);
 	}
 }

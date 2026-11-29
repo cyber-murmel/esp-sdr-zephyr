@@ -280,8 +280,8 @@ struct esdr_state {
 
 /*
  * esdr_state.status: the device checks where its PLL's VCO ends up after a tune (every chip but
- * the C5 and the classic ESP32 can: esp_sdr_freq_window_checked()); the last tune put the VCO
- * outside its window (where checked) or the radio refused the frequency: the LO may not be where
+ * the classic ESP32 can, the C5 by a table of measured windows: esp_sdr_freq_window_checked());
+ * the last tune put the VCO outside its window (where checked) or the radio refused the frequency: the LO may not be where
  * lo_mhz says, and the frequency is best left (the PLL may still lock about 12 MHz past the
  * window: this errs on the safe side). Without ESDR_STATUS_LO_CHECKED, a clear
  * ESDR_STATUS_LO_UNLOCKED says nothing about the lock. So far apps/osmosdr (serial variant) sets them;

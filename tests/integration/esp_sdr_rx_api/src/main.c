@@ -362,3 +362,52 @@ ZTEST(esp_sdr_rx_api, test_bandwidth_bounds)
 	zassert_ok(esp_sdr_rx_set_bandwidth(0)); /* 0: the PHY's own setting, always valid */
 	zassert_ok(esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO)); /* restore */
 }
+
+/*
+ * The C5 returns -ERANGE outside its measured LO table 2150..2716 and 4734..5900 MHz (kHz
+ * resolution: MHz * 1000 + offset). The paced transmit gate (esp_sdr_tx_chain_on) is private to
+ * the library and is not reachable from this test.
+ */
+#if defined(CONFIG_SOC_SERIES_ESP32C5)
+ZTEST(esp_sdr_rx_api, test_c5_lo_window)
+{
+	static const uint32_t good[] = {2150, 2300, 2400, 2716, 4734, 5900};
+	static const uint32_t bad[] = {2149, 2717, 3000, 4733, 5901};
+	uint32_t prev = esp_sdr_get_freq();
+	int32_t prev_ofs = esp_sdr_get_freq_offset();
+
+	zassert_true(esp_sdr_freq_window_checked());
+	zassert_ok(esp_sdr_set_freq_offset(0));
+	ARRAY_FOR_EACH(good, k) {
+		int ret = esp_sdr_set_freq(good[k]);
+
+		zassert_ok(ret, "set_freq(%u) = %d, want 0", good[k], ret);
+	}
+	ARRAY_FOR_EACH(bad, k) {
+		int ret = esp_sdr_set_freq(bad[k]);
+
+		zassert_equal(ret, -ERANGE, "set_freq(%u) = %d, want -ERANGE", bad[k], ret);
+	}
+
+	/* Edges in kHz. */
+	zassert_ok(esp_sdr_set_freq(2150));
+	zassert_equal(esp_sdr_set_freq_offset(-1), -ERANGE);
+	zassert_ok(esp_sdr_set_freq_offset(0));
+	zassert_ok(esp_sdr_set_freq(2716));
+	zassert_equal(esp_sdr_set_freq_offset(1), -ERANGE);
+	/* A refused offset stays stored: clear it before the next tune. */
+	zassert_ok(esp_sdr_set_freq_offset(0));
+	zassert_ok(esp_sdr_set_freq(5900));
+	zassert_ok(esp_sdr_set_freq_offset(0));
+	zassert_equal(esp_sdr_set_freq_offset(1), -ERANGE);
+
+	/* Back to where the suite was. */
+	zassert_ok(esp_sdr_set_freq_offset(prev_ofs));
+	zassert_ok(esp_sdr_set_freq(prev));
+}
+#else
+ZTEST(esp_sdr_rx_api, test_c5_lo_window)
+{
+	ztest_test_skip();
+}
+#endif

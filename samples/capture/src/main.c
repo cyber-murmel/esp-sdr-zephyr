@@ -115,8 +115,9 @@ static int capture_step(const struct survey_step *step)
 		return 0;
 	}
 	ret = esp_sdr_set_freq(step->mhz);
-	/* The S31 has no divided LO: its PLL does not come down this far. */
-	if (ret == -ERANGE && IS_ENABLED(CONFIG_SOC_SERIES_ESP32S31) && step->mhz < 2200U) {
+	/* The S31 and the C5 have no divided LO: their PLL does not come down this far. */
+	if (ret == -ERANGE && (IS_ENABLED(CONFIG_SOC_SERIES_ESP32S31) ||
+			       IS_ENABLED(CONFIG_SOC_SERIES_ESP32C5)) && step->mhz < 2200U) {
 		printf("esp-sdr rx: %u MHz out of this chip's reach, skipped\n", step->mhz);
 		return 0;
 	}
