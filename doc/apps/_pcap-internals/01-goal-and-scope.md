@@ -89,7 +89,7 @@ The C6's side of the 40 MS/s survey (2026-10-27: spare staging, admission, the r
 31 MHz low-pass, [Filters](../../radio/filters.md)) is in [Gapless receive](../../samples/rings.md). On
 the P4:
 
-- The P4 runs half the channels (M = 20 for 40, [Burst detection](../../modem/bursts.md)), so that
+- The P4 runs half the channels (M = 20 for 40, [Burst gating and detection](../../modem/burst-gating.md)), so that
   they keep their 2 MHz spacing and 4 MS/s.
 - 16 channels would be M = 8, which the bank does not have: the start is refused.
 - The survey decoded Bluetooth LE for the first time: 139 to 241 packets in 15 to 20 s, every CRC
@@ -102,7 +102,7 @@ the P4:
 
 The follow mode (`PCAP_MODE_F_FOLLOW`, `src/follow.c`, the survey's decoder in `src/decoder.c`)
 takes the capture to the channels where the survey sights 802.15.4 preambles. How preamble symbols
-make a sighting, and how often noise makes one, is in [Burst detection](../../modem/bursts.md).
+make a sighting, and how often noise makes one, is in [Burst gating and detection](../../modem/burst-gating.md).
 
 ### Stays
 

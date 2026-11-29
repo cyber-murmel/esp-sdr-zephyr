@@ -21,14 +21,14 @@ are its only view of the band, and they see power, not frequency.
 - Marker words in the next block prove that each unit starts where the last one ended.
 - The ring takes two blocks, so the image must fit block 0: the radio comes up without the Wi-Fi
   driver ([Radio without the Wi-Fi driver](index.md#radio-without-the-wi-fi-driver)).
-- The other modes (paced receive and transmit, triggered snapshots, bursts) stay in the image.
+- The other modes (paced receive and transmit, triggered snapshots, snapshots) stay in the image.
 - The run keeps the PHY in its 20 MHz mode with the widest low-pass, unless the host set a
   bandwidth ([Filters](../radio/filters.md)).
 - `lib/esp_sdr/src/esp_sdr_gapless.c` runs with interrupts off. Everything on its path must be in
   IRAM (paced code, `esp_sdr_place.h`), since a flash cache miss of thousands of cycles made
   switches late.
 
-## Pruning by the IQ estimator
+## Burst gating by the IQ estimator
 
 - The IQ estimator's 10 us windows over the full band decide what is kept: windows past a threshold
   over the quiet baseline, with one before and one after.
@@ -146,7 +146,7 @@ full level. So the run sets the low-pass to 31 MHz ([Filters](../radio/filters.m
 ## Width sorting
 
 The C6 can replace wide signals by short records in place of their samples. That is described in
-[Burst detection](../modem/bursts.md#width-sorting-on-the-c6).
+[Burst gating and detection](../modem/burst-gating.md#width-sorting-on-the-c6).
 
 ## Measured
 

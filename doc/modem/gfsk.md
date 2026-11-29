@@ -1,7 +1,7 @@
 # GFSK and Bluetooth LE
 
 <!-- nav-start -->
-Previous: [IEEE 802.15.4](ieee802154.md) · Up: [Modulation and coding](index.md) · Next: [Burst detection](bursts.md)
+Previous: [IEEE 802.15.4](ieee802154.md) · Up: [Modulation and coding](index.md) · Next: [Burst gating and detection](burst-gating.md)
 <!-- nav-end -->
 
 This page covers three of the tree's GFSK receivers in turn:
@@ -13,7 +13,7 @@ This page covers three of the tree's GFSK receivers in turn:
 
 This page follows [IEEE 802.15.4](ieee802154.md): the Ubertooth demodulator's discriminator is
 the same phase-difference idea as that PHY's. The decoders of the pcap app, with their Bluetooth
-LE gates, are in [Burst detection](bursts.md), the next page.
+LE gates, are in [Burst gating and detection](burst-gating.md), the next page.
 
 The 2-GFSK parameters and the frame of the MicroPython data link are in
 [micropython](../../apps/micropython/README.rst).
@@ -34,5 +34,5 @@ The 2-GFSK parameters and the frame of the MicroPython data link are in
 ```
 
 <!-- nav-start -->
-Previous: [IEEE 802.15.4](ieee802154.md) · Up: [Modulation and coding](index.md) · Next: [Burst detection](bursts.md)
+Previous: [IEEE 802.15.4](ieee802154.md) · Up: [Modulation and coding](index.md) · Next: [Burst gating and detection](burst-gating.md)
 <!-- nav-end -->

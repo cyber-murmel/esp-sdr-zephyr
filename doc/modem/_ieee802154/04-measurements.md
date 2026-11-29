@@ -30,7 +30,7 @@ to:
 
 | Decimation | Lowest SNR over 16 MHz |
 | --- | --- |
-| burst FIR | -2 dB |
+| snapshot FIR | -2 dB |
 | boxcar (sum of four) | 0 dB (2 dB more) |
 | every fourth sample (the driver's) | 6 dB |
 

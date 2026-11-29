@@ -116,7 +116,7 @@ not hold both, and at 1 MHz or less the single-core block path was no better tha
 (worst lateness 76 to 111 cycles against 27). See [Hot loops](../dev/hot-loops.md), item 6.
 
 - **Cores.** `esp_sdr_tx_paced_start()` creates the fill thread (cooperative, no kernel call in its
-  loop) pinned to the core the caller is not on: CPU 1 for a caller on CPU 0 (a micropython burst
+  loop) pinned to the core the caller is not on: CPU 1 for a caller on CPU 0 (a micropython snapshot
   runs on the interpreter thread, CPU 0, so its fill is on CPU 1), CPU 0 for one on CPU 1. It spins
   there until `esp_sdr_tx_paced_stop()`, which waits for it to end; a start after a stop is clean, a
   start while one runs gives `-EBUSY`. It outranks every thread on its core: those are frozen for the
@@ -128,7 +128,7 @@ not hold both, and at 1 MHz or less the single-core block path was no better tha
 - **Sync can fail.** `esp_sdr_paced_sync()` returns `-ETIMEDOUT` when the blocks do not come within
   1 s (an input callback that blocks, a held fill core). Stop the stream then: until a successful
   (second) sync the poll resends the idle word, counts `starved`, and `esp_sdr_tx_paced_samples()`
-  stays 0, so a loop that waits on it needs its own bound (esdr_local's burst has one).
+  stays 0, so a loop that waits on it needs its own bound (esdr_local's snapshot has one).
 - **No fall back.** If there is no second core, the pin is refused or the core does not run the
   thread within 200 ms, start returns `-ENODEV` and touches no hardware. The per-word path is
   another build (the option off), not a silent degradation.
@@ -179,7 +179,7 @@ The I/Q image, the LO leakage and the third order of the same tone are in
 [Impairments](../radio/impairments.md#transmit-per-chip); where the transmitter compresses is in
 [Gain](../radio/gain.md#transmitter-compression).
 
-#### Buffered bursts
+#### Buffered snapshots
 
 MicroPython's `esdr.tx_start(buf=...)` plays a buffer once through this path, as the C5 does. Its
 limits (buffer size, interrupt lock, statistics, cost per call) are in
@@ -192,9 +192,9 @@ value.
 
 #### Panel coexistence
 
-- The panel takes interrupts locked for a burst's length: 50 bursts of 50 ms beside the waterfall
+- The panel takes interrupts locked for a snapshot's length: 50 snapshots of 50 ms beside the waterfall
   app left no underrun, and the stream it shows went on after each.
-- Its frame counter (an interrupt) misses the VSYNCs meanwhile, about 1.9 of the 2.9 a burst spans.
+- Its frame counter (an interrupt) misses the VSYNCs meanwhile, about 1.9 of the 2.9 a snapshot spans.
 - The DMA keeps scanning out the picture (MicroPython, `tmp/s31/tx/mp9.py` in the workspace).
 
 ## Registers per chip

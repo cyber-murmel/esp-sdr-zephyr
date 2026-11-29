@@ -110,7 +110,7 @@ Against the standalone builds on the same board (2026-11-13 and 14):
 | osmosdr_hs, 300 s at 20 MS/s | 5,993 M samples, 0 gaps, 0 bad blocks | 5,986 M samples, 0 gaps |
 | osmosdr_hs, free CPU at 20 MS/s (loadlog) | 83 %, idle reads 102 to 107 % | 79 %, idle reads 96 to 101 % |
 | osmosdr_hs, overflows the device counts | 0 while streaming, 3 to 4 at the stop (0 since, below) | 0 while streaming, 4 at the stop |
-| rfprobe, bursts at the six rates | duration 1.000 of the rate's | 1.000 |
+| rfprobe, snapshots at the six rates | duration 1.000 of the rate's | 1.000 |
 | rfprobe, ring at 20 and 40 MS/s, 3 s | 0 gaps | 0 gaps |
 
 - The overflows at the stop were `esdr_usb`'s: it cancelled its transfers before it turned the

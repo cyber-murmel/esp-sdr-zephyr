@@ -98,7 +98,7 @@ With `CONFIG_ESP_SDR_IEEE802154_AUTO_ACK` (default y) the driver reports
 
 The ring (`esp_sdr_ring_cfg::spare_bank`, `esp_sdr_ring_burst_*()`) keeps bank 2 for the ACK
 waveform, plays it once at a unit boundary after the frame's end and restarts the capture. It is
-described in [Spare bank and bursts from a run](../../samples/rings-s3.md#spare-bank-and-bursts-from-a-run).
+described in [Spare bank and snapshot play from a run](../../samples/rings-s3.md#spare-bank-and-snapshot-play-from-a-run).
 
 #### PHY
 

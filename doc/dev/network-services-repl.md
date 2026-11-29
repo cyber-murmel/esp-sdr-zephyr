@@ -30,7 +30,7 @@ What differs from the S3's build (`micropython.cmake`, `ext/mp/`):
 | USB | the app's own disks (`usb_disks.c`, profile 0xc) | the loader's drive (profile 0x4); no disks of the app |
 | setjmp | wrapped by `src/setjmp.S` (windowed ABI) | the C library's |
 | esp-dsp FFT, `esdr_scan_vec.S`, `esdr_scan_pie.c` | Xtensa assembly (PIE vector unit) | not built: `esdr_scan.c`, `esdr_gui.c` and `esdr_wf.c` use their portable code |
-| `esdr` module | `modesdr.c` with the ring, TX DAC, Pcap engine | the chip's list in `cmod/micropython.cmake`: `esdr_radio.c` and `esdr_local.c` (bursts from the radio on the chip), `esdr_board.c`, `esdr_chan.c`, `esdr_fsk.c`, `esdr_link.c`, `esdr_lte.c`, `esdr_gui.c`, `esdr_scan.c`, `esdr_wf.c`, `esdr_pcap.c` and its decoders (no engine: the ring stage is not in the host), `esdr_cal.c` for the crystal requests |
+| `esdr` module | `modesdr.c` with the ring, TX DAC, Pcap engine | the chip's list in `cmod/micropython.cmake`: `esdr_radio.c` and `esdr_local.c` (snapshots from the radio on the chip), `esdr_board.c`, `esdr_chan.c`, `esdr_fsk.c`, `esdr_link.c`, `esdr_lte.c`, `esdr_gui.c`, `esdr_scan.c`, `esdr_wf.c`, `esdr_pcap.c` and its decoders (no engine: the ring stage is not in the host), `esdr_cal.c` for the crystal requests |
 | exported symbols | `micropython.ver` | none (a RISC-V relocatable object: `-r`, the partial link of the other S31 extensions) |
 | display, LVGL, SD | on the XIAO and the Communicator | none: the headless manifest (`manifest_headless.py`, eggs: `datalink`) |
 
@@ -39,8 +39,8 @@ loader's link would fail otherwise: `exports.py`). What the S31 loses against th
 local path needs `CONFIG_ESP_SDR_DUMPRING` and two CPUs, `esdr_local.c`: this loader has neither; osmosdr_hs has the diagnostic-bus ring
 in the same `sdr` module, but MicroPython's `esdr` does not use it), the Pcap engine (needs the ring stage), the PIE FFT and frame
 passes (the portable code runs instead and is slower; the S31's PIE could do them, `lib/esp_sdr` has no such kernel for them yet), and
-the display apps. What is there: bursts through the library, transmit bursts (`CONFIG_ESP_SDR_REPLAY` is on in the loader), the packet
-modem, `esdr.shell()`. Of the radio parts only the crystal calibration requests run in the HIL suite on this loader; `esdr_local.c`'s bursts
+the display apps. What is there: snapshots through the library, snapshot play (`CONFIG_ESP_SDR_REPLAY` is on in the loader), the packet
+modem, `esdr.shell()`. Of the radio parts only the crystal calibration requests run in the HIL suite on this loader; `esdr_local.c`'s snapshots
 ran standalone on the VIEWE board only.
 
 ### Memory
@@ -98,8 +98,8 @@ ran standalone on the VIEWE board only.
   without). On RISC-V Zephyr saves the FP state lazily at the first FP instruction of a thread (`arch/riscv/core/fpu.c` sets `K_FP_REGS`
   itself): no thread has to be created with `K_FP_REGS`; the flag the MicroPython thread passes is harmless. The cost is internal RAM:
   the arena fell by 4.6 KB, 28544 B to 23936 B at the time (the save area in every thread); 23808 B in the product build now.
-- **Extension**: `.text` 307 KB, `.rodata` 185 KB, `.bss` 317 KB (the esdr buffers, the FFT and burst arrays), all in the
-  extension heap in PSRAM; 1.0 MB file; `.module_fast` is 1.4 KB (the burst decoders), which a non-INTERNAL extension runs from PSRAM.
+- **Extension**: `.text` 307 KB, `.rodata` 185 KB, `.bss` 317 KB (the esdr buffers, the FFT and snapshot arrays), all in the
+  extension heap in PSRAM; 1.0 MB file; `.module_fast` is 1.4 KB (the snapshot decoders), which a non-INTERNAL extension runs from PSRAM.
 - **The loader grew by 0.9 KB of internal RAM** (the symbols the extension imports: 256 B of IRAM, 640 B of bss, 40 B of data):
   libc arena 29440 B to 28544 B (UART variant 32000 to 30720; before FPU sharing), LP RAM unchanged (30116 of 32768 B, about 830 B left: nothing of
   MicroPython is there), module heap 6592 B free after `sdr` (the radio module is the only one MicroPython needs; MicroPython has no
@@ -135,7 +135,7 @@ ran standalone on the VIEWE board only.
 ### Switching from and to osmosdr_hs
 
 osmosdr_hs has the `BANK2` flag: its code and data are in TCM group 3 (the loader's `bank2_heap`), the bank of the dump
-engine. MicroPython has not: group 3 is the bank in its boot, which `esdr_local.c` uses for bursts. A switch that changes the
+engine. MicroPython has not: group 3 is the bank in its boot, which `esdr_local.c` uses for snapshots. A switch that changes the
 flag is a reboot (`switch_ok()`), and so is every switch to or from a console app, so `multiapp run micropython` from osmosdr_hs
 (over SSH exec or the CDC-ACM shell) stops the ring through the warm reset path (`reboot_s31.c`: the PARLIO/GDMA of the diagnostic bus
 are stopped before the reset), and the new boot starts without bank 2. Going back is the same.
@@ -183,7 +183,7 @@ flash access from Python being an error and not a hang, a calibration request on
 ### Not checked on a board (phase 4)
 
 The boot of `micropython.llext` (1.0 MB in the extension heap), the REPL on CDC-ACM and over SSH, Ctrl-C and Ctrl-D, the stack sizes, `esdr.shell()`
-and the flash guard are run and measured (above) or tests of the suite. Not checked: `import esdr` beyond the calibration requests (bursts,
+and the flash guard are run and measured (above) or tests of the suite. Not checked: `import esdr` beyond the calibration requests (snapshots,
 the packet modem), the output throughput over the channel, two clients in a row beyond the suite's alternation of SSH and the local port,
 the CPU use of the REPL's wait with no stream running, and the UART variant's log switch-off on a board.
 

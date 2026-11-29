@@ -131,7 +131,7 @@ long" a few minutes into the build. The configure step now stops at once, naming
    west twister -p esp32s31_function_coreboard/esp32s31/hpcore -T esp-sdr-zephyr/apps/multiapp \
        -s sample.esp_sdr.multiapp --short-build-path --build-only
 
-The S31 multiapp has no 80 MS/s mode (``cfg.wide4``, ``CONFIG_ESP_SDR_DIAG16_WIDE4``): its start-up test takes bursts of the
+The S31 multiapp has no 80 MS/s mode (``cfg.wide4``, ``CONFIG_ESP_SDR_DIAG16_WIDE4``): its start-up test takes snapshots of the
 dump engine into the bank, and in this image the bank is TCM group 2, which is also the diag16 ring and the DAC
 reader's (``ESP_SDR_S31_GROUP2`` without the half duplex layout), so Kconfig keeps the option off (forced on, it warns
 and the image is the same). Its apps that use diag16, ``rfprobe`` and ``osmosdr_hs``, receive 8+8 bit at up to 40 MS/s.

@@ -12,6 +12,8 @@ Previous: `link <../link/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`_
 
 .. nav-end
 
+App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 An IEEE 802.15.4 test shell for the ESP32-C6 and the ESP32-S3: it sends and receives test frames
 through any Zephyr 802.15.4 radio driver.
 

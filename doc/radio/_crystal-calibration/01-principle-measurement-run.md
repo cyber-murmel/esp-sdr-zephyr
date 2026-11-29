@@ -128,6 +128,6 @@ Two details cost a day each:
 | ESP32-C5 | 4 MS/s, CIC by 2 | as the S3 at 2048 points, longer at 4096 | as the S3; the C5-Zero's SRAM has no room, rfprobe leaves it out there |
 | ESP32-C6 | 80 MS/s, CIC by 40 | 0.2 ms: about 1.3 % of captures | 1024 points static, above the bank |
 
-The C6 captures 80 MS/s bursts only, so it needs many more captures. On the WHY2025 badge its
+The C6 captures 80 MS/s snapshots only, so it needs many more captures. On the WHY2025 badge its
 stream (2 MS/s through the P4) is the source, and the P4 does the measuring
 ([On the WHY2025 badge](#on-the-why2025-badge)).

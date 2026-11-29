@@ -12,6 +12,8 @@ Previous: `Protocol <../../doc/apps/osmosdr/protocol.md>`__ · Up: `Apps <../../
 
 .. nav-end
 
+App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 The osmosdr protocol over a serial link, for the ESP32-C6 and the ESP32-C5, whose only USB port
 is USB-Serial-JTAG, and for the MCH2022 badge's ESP32.
 
@@ -46,13 +48,13 @@ badge's C6, and UART0 through the RP2040 on the MCH2022 badge.
      - 80 MS/s snapshots around bursts (`Triggered snapshots <../../doc/apps/osmosdr_serial/receive-modes.md>`__)
    * - Gapless receive
      - C6 on SDIO
-     - the whole 80 MHz gapless, pruned to what the link carries (`Gapless 80 MS/s <../../doc/apps/osmosdr_serial/receive-modes.md>`__)
-   * - Bursts at the native rates
+     - the whole 80 MHz gapless, burst-gated to what the link carries (`Gapless 80 MS/s <../../doc/apps/osmosdr_serial/receive-modes.md>`__)
+   * - Snapshots at the native rates
      - all
      - ``ESDR_REQ_CAPTURE_BURST``
-   * - Decimated bursts
+   * - Decimated snapshots
      - the MCH2022 badge's ESP32
-     - 16 MS/s bursts decimated to 2 MS/s down to 125 kS/s (`MCH2022 badge`_)
+     - 16 MS/s snapshots decimated to 2 MS/s down to 125 kS/s (`MCH2022 badge`_)
 
 Hardware
 ********
@@ -191,11 +193,11 @@ MCH2022 badge
 
 The badge's ESP32 (``mch2022/esp32/procpu``) has no paced receiver:
 
-- It streams 16 MS/s bursts decimated by the library (``esp_sdr_rx_capture_decimated()``) at
+- It streams 16 MS/s snapshots decimated by the library (``esp_sdr_rx_capture_decimated()``) at
   2 MS/s to 125 kS/s, each about 1 ms contiguous.
-- The gap to the next burst moves the block index and flags the block ``ESDR_BLK_GAP``, as many
-  bursts as the link carries.
-- Bursts at the native rates (``ESDR_REQ_CAPTURE_BURST``) are as on the others.
+- The gap to the next snapshot moves the block index and flags the block ``ESDR_BLK_GAP``, as many
+  snapshots as the link carries.
+- Snapshots at the native rates (``ESDR_REQ_CAPTURE_BURST``) are as on the others.
 - No transmit. No console.
 
 The link is UART0, which the badge's RP2040 bridges to USB without flow control wires, in one of
@@ -278,7 +280,7 @@ See also
 - `micropython <../micropython/README.rst>`__: the WHY2025 badge's P4 using this app as its
   radio.
 - `Paced streams <../../doc/samples/paced.md>`__, `Gapless receive <../../doc/samples/rings.md>`__
-  and `Burst capture <../../doc/samples/bursts.md>`__: the receive and transmit paths.
+  and `Snapshots <../../doc/samples/snapshots.md>`__: the receive and transmit paths.
 - `Host transports <../../doc/samples/transports.md>`__: the serial links and their throughput.
 - `MCH2022 badge <../../doc/apps/mch2022.md>`__: the RP2040's links and the rates through them.
 

@@ -20,7 +20,7 @@ Measured on the badge (N = 512, 30 MHz):
 |---|---|
 | frames per second | about 1860 (950 kS/s) |
 | a full-scale tone at +fs/8 | column 200 of 320, 0.1 dB |
-| radio bursts of 16380 at 40 MS/s, WORD32 | 73 per second: capture 0.43 ms, send 13.3 ms |
+| radio snapshots of 16380 at 40 MS/s, WORD32 | 73 per second: capture 0.43 ms, send 13.3 ms |
 | the same, IQ10P / IQ8 | 102 / 127 per second (packing 1.1 / 0.8 ms) |
 
 - With interrupt-driven SPI (`CONFIG_SPI_ESP32_INTERRUPT`, which the driver implies) the CPU is
@@ -41,7 +41,7 @@ Measured on the badge (N = 512, 30 MHz):
 
 ### Sample formats
 
-`gateware/tools/bfp_eval.py` compares formats on real bursts (`fpga dump`): eight bursts at 16, 40
+`gateware/tools/bfp_eval.py` compares formats on real snapshots (`fpga dump`): eight snapshots at 16, 40
 and 80 MS/s, spectra at N = 512 against the lossless 10 bits, worst case: <!-- term-ok -->
 
 | Format | Bits per pair | Floor shift | Worst error, top 40 dB | Weak tone's margin lost |
@@ -147,7 +147,7 @@ a lost byte costs that frame, not the stream.
 - The host grants wire bytes (16 KiB at hello, more as it reads), and the ESP32 sends a block only
   with credit for it.
 - So a host that stops reading stops the sender, instead of the RP2040's 16 KiB ring overrunning.
-- A new burst simply waits: its gap to the last is flagged, as ever.
+- A new snapshot simply waits: its gap to the last is flagged, as ever.
 
 #### Rate
 
@@ -168,9 +168,9 @@ a lost byte costs that frame, not the stream.
 
 - With the FPGA's link bitstream loaded, as osmosdr_serial's badge image has it, blocks go through
   the FPGA ([The fast line](#the-fast-line)); else at up to 5 Mbaud on the UART.
-- On the UART the limit is the ESP32's time. A burst takes 2 to 3 ms to capture and decimate, in
+- On the UART the limit is the ESP32's time. A snapshot takes 2 to 3 ms to capture and decimate, in
   which the UART's FIFO runs dry, and its 4 KiB take 8 ms at 5 Mbaud.
-- That is some 80 bursts a second of the 330 (2 MS/s) to 525 (125 kS/s) the library could make,
+- That is some 80 snapshots a second of the 330 (2 MS/s) to 525 (125 kS/s) the library could make,
   so blocks also have a way that needs no CPU.
 
 ### The fast line

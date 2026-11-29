@@ -12,6 +12,8 @@ Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ub
 
 .. nav-end
 
+App type: host-assisted (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__); it can also log without a host.
+
 On the WHY2025 badge, the ESP32-P4 demodulates and decodes what its ESP32-C6 radio receives and
 sends it to the host over USB as a pcapng stream for Wireshark.
 
@@ -94,7 +96,7 @@ A capture runs one mode, alternates between two, or follows 802.15.4:
 Survey
 ------
 
-- The C6's gapless 80 MS/s receive, pruned to the 10 us windows that stand out, goes through the
+- The C6's gapless 80 MS/s receive, burst-gated to the 10 us windows that stand out, goes through the
   P4's fixed-point polyphase filterbank (``apps/common/esdr_pfbq.h``, PIE SIMD) at M = 40.
 - That makes 2 MHz channels at 4 MS/s, the widest of the decoded protocols, with a burst detector
   per channel.
@@ -150,7 +152,7 @@ Following 802.15.4
    first.
 
 This gets whole frames of the networks in range without knowing their channels. The sighting
-rule is in `Burst detection <../../doc/modem/bursts.md>`__, the rest and the measurements in
+rule is in `Burst gating and detection <../../doc/modem/burst-gating.md>`__, the rest and the measurements in
 `pcap internals <../../doc/apps/pcap-internals.md>`__.
 
 Wireshark
@@ -229,7 +231,7 @@ Burst records
   occupied bandwidth, duration, modulation, symbol rate, deviation, power, floor and peak, and
   the bits sliced at the estimated rate, all best effort.
 - The modulation is one of CW, OOK, 2FSK, 4FSK, MSK, BPSK, QPSK and wideband; the classification
-  is in `Burst detection <../../doc/modem/bursts.md>`__.
+  is in `Burst gating and detection <../../doc/modem/burst-gating.md>`__.
 - Wireshark shows it through the dissector (`Capturing <../../doc/apps/pcap/wireshark.md>`__).
 - Signals wider than several channels (Wi-Fi) come as a record each, without bits.
 - The analysis runs in the time the decoders leave: a burst filling its channel comes as wideband
@@ -278,7 +280,7 @@ See also
 
 - `pcap internals <../../doc/apps/pcap-internals.md>`__: the P4 pipeline, the follow mode, USB and
   the badge measurements.
-- `Burst detection <../../doc/modem/bursts.md>`__: detectors, classification and decoders.
+- `Burst gating and detection <../../doc/modem/burst-gating.md>`__: detectors, classification and decoders.
 - `Gapless receive <../../doc/samples/rings.md>`__: the C6's gapless 80 MS/s receive.
 - `osmosdr_serial <../osmosdr_serial/README.rst>`__, `osmosdr_hs <../osmosdr_hs/README.rst>`__,
   `micropython <../micropython/README.rst>`__.

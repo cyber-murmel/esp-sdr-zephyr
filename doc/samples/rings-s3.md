@@ -56,7 +56,7 @@ decimation 64:
   the Wi-Fi receiver decodes at the tuned frequency, hundreds of times a second on busy air, and its
   handler is far longer than a window.
 - **Symptom.** The ring abandoned units until the run failed. The receive path then lost whole
-  frames, in bursts that came and went with the neighbours' traffic and flipped with unrelated code
+  frames, in snapshots that came and went with the neighbours' traffic and flipped with unrelated code
   changes.
 - **Fix.** `esp_sdr_ring_run()` disables line 0 on its CPU for the run and serves the interrupt
   afterwards.
@@ -159,7 +159,7 @@ cycles a pair unchanged (osmosdr 14.28 and 13.32, wpan 8.65), so the default sta
   about 1 KiB of IRAM).
 - The [Channelizer](../modem/channelizer.md) takes this input.
 
-## Spare bank and bursts from a run
+## Spare bank and snapshot play from a run
 
 With `esp_sdr_ring_cfg::spare_bank` and `esp_sdr_ring_burst_*()` a run can transmit without
 stopping for long. The 802.15.4 ACK is the example ([IEEE 802.15.4](../modem/ieee802154.md)):

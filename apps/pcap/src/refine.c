@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Refinement of a narrow burst (refine.h, doc/modem/bursts.md "Recursive refinement"): a mixer from
+ * Refinement of a narrow burst (refine.h, doc/modem/burst-gating.md "Recursive refinement"): a mixer from
  * a 32-bit phase accumulator and a cascade of half-band decimators in float, block by block: each
  * stage keeps its last inputs as history before a linear block, so that the scratch is the stages'
  * blocks whatever the burst's length and the output may overwrite the input. Each stage is an

@@ -14,11 +14,12 @@ Previous: `capture <../capture/README.rst>`__ · Up: `Apps <../../doc/apps/index
 
 A radio bench probe for the ESP32-S3, the ESP32-C6, the ESP32-C5 and the ESP32-S31.
 
+App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 Overview
 ********
 
-A bench tool for the radio itself. The image only moves data; ``tools/rfprobe.py`` does the
-analysis on the host.
+A bench tool for the radio itself. The image only moves data; ``tools/rfprobe.py`` does the analysis on the host.
 
 .. list-table::
    :header-rows: 1
@@ -146,8 +147,7 @@ Host tool
    # receive level with nothing transmitted (rms about 2 at gain 40 on a clean C6)
    tools/rfprobe.py floor --port $C6 --freqs 2412,2413,1900
 
-When a sweep passes a pair, and why it also tests cross pairs, is in
-`Testing <../../doc/dev/testing.md>`__ (``lo_tuning``).
+When a sweep passes a pair, and why it also tests cross pairs, is in `Testing <../../doc/dev/testing.md>`__ (``lo_tuning``).
 
 Shell
 =====

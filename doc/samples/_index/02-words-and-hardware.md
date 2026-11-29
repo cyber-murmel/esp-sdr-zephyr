@@ -31,7 +31,7 @@ paragraph here; the pages of this part have the details.
 
 The capture and the DAC loop transmit use the Wi-Fi MAC's undocumented dump engine (layout from
 upstream esp-sdr, see `lib/esp_sdr/src/esp_sdr_priv.h`). In one-shot mode it fills a bank with a
-burst and stops ([Burst capture](../bursts.md)). In circular mode it writes a ring without a stop
+snapshot and stops ([Snapshots](../snapshots.md)). In circular mode it writes a ring without a stop
 while the CPU follows its write index ([Gapless receive](../rings.md)).
 
 On the DAC side it plays words out of memory once, in a loop, or (C5 and S31) a number of times
@@ -45,7 +45,7 @@ The modem's IQ estimator sums the 80 MHz baseband samples in hardware, and the C
 sums and takes their differences. Three paths use it:
 
 - paced receive, for its samples ([Paced streams](../paced.md));
-- the C6 trigger, for its power windows ([Triggered snapshots](../bursts.md#triggered-snapshots));
+- the C6 trigger, for its power windows ([Triggered snapshots](../snapshots.md#triggered-snapshots));
 - the C6 gapless ring, to choose what it keeps ([Gapless receive](../rings.md)).
 
 ### TX DC value register

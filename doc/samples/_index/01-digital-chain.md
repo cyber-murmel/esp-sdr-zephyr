@@ -60,7 +60,7 @@ The radio, Part 1`"]
 ### Receive chain
 
 The dump engine writes raw I/Q words straight into the selected DRAM bank, and the CPU touches
-no sample until the burst is complete ([Burst capture](../bursts.md)). `esp_sdr_rx` then reads the
+no sample until the snapshot is complete ([Snapshots](../snapshots.md)). `esp_sdr_rx` then reads the
 words raw, CIC-decimated or folded, and `iq_pack` packs them into 8, 12 or 16-bit items.
 
 `vrt_rx.c` puts the items into VITA 49.2 packets, and `transport_udp.c` sends them over UDP/IPv6

@@ -58,7 +58,7 @@ ATTENUATION = [
                                    (16, 28), (20, None)]),
     ("line", "ESP32-S31, AUTO", [(6, 0), (7, 1), (8, 1), (9, 1), (10, 2), (12, 8), (14, 18),
                                  (16, 28), (20, 31)]),
-    # The widest setting: "within some 3 dB out to 25 MHz, some 7 dB down at 30" (one burst each).
+    # The widest setting: "within some 3 dB out to 25 MHz, some 7 dB down at 30" (one snapshot each).
     ("range", "ESP32-S31, 54 MHz", [(25, 3), (30, 7)]),
     # The WHY2025 survey: "16 to 21 dB down at +-25 MHz and some 35 dB at +-35 MHz".
     ("range", "ESP32-C6, 40 MHz mode", [(25, 16, 21), (35, 35)]),

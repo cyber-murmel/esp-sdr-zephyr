@@ -49,8 +49,8 @@ The menu lists the folders in `apps/` on the FLASH and SD drives (copy an app's 
 over USB) and the apps bundled with the image, `eggs/`:
 
 - **Spectrum** and **Waterfall**: 125 kS/s to 5 MS/s in 13 steps (the nearest the radio has
-  where it lacks one), gapless where the radio streams them, else from bursts; or 20, 40 and
-  80 MS/s: the bursts in the gapless stream where the radio has it, else bursts.
+  where it lacks one), gapless where the radio streams them, else from snapshots; or 20, 40 and
+  80 MS/s: the snapshots in the gapless stream where the radio has it, else snapshots.
 - **Constellation**.
 - **Receiver**: tabs, radio buttons, a check box.
 - **Tone**: transmits.

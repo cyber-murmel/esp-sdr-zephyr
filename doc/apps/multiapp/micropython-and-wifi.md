@@ -34,8 +34,8 @@ uart:~$ multiapp run micropython
 - `multiapp run micropython` gives the REPL to the CDC-ACM port. With an SSH key added (`ssh key add`), a plain
   `ssh <host>` is the REPL (Ctrl-C and Ctrl-D work), `ssh <host> shell` is the Zephyr shell, and when the session ends the REPL is
   on the port again.
-- `import esdr` is built (bursts through the radio module; no ring stream, no Pcap engine, no PIE FFT). The REPL, `esdr.shell()` and
-  the calibration requests run on a board (HIL suite); the radio bursts of `esdr` have not run on this loader.
+- `import esdr` is built (snapshots through the radio module; no ring stream, no Pcap engine, no PIE FFT). The REPL, `esdr.shell()` and
+  the calibration requests run on a board (HIL suite); the radio snapshots of `esdr` have not run on this loader.
 
 ### Boards
 
@@ -78,7 +78,7 @@ uart:~$ net ping <address>
 `coex` is `wifitest`'s commands plus the SDR in the windows of Wi-Fi's sleep
 ([Coexistence](../../radio/coexistence.md)). It needs `wifi` and `sdr`, which together
 want about 43 KB of internal RAM: `sdr` loads into bank 2 (`BANK2`), so the ring runs on
-banks 0 and 1 and there are no burst captures ([multiapp internals](../multiapp-internals.md)). `wifi` has no
+banks 0 and 1 and there are no snapshots ([multiapp internals](../multiapp-internals.md)). `wifi` has no
 built-in copy, so `wifi.llext` must be on the volume.
 
 ```console

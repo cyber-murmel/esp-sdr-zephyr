@@ -210,7 +210,7 @@ loader and the modules.
   says so (`multiapp_bank2_reserved()`), and the library:
   - runs every ring on banks 0 and 1 (`spare_bank_app`, unit 0 becomes 2048 pairs; a longer unit
     is `-EINVAL`), whatever the caller's configuration;
-  - gives no burst buffer (`esp_sdr_ring_burst_buf()`), and `burst_arm()` refuses already;
+  - gives no snapshot buffer (`esp_sdr_ring_burst_buf()`), and `burst_arm()` refuses already;
   - makes `esp_sdr_bank_usage()` fail with `-EBUSY`, which every user of the bank checks first:
     `esp_sdr_rx_capture()`, `_capture_with()` and the other captures into it, transmit
     (`esp_sdr_tx.c`, DAC), the trigger snapshot and loop transmit (not built here). `esp_sdr_init()`

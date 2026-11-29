@@ -146,37 +146,37 @@ With the DMA stopped and the clocks running (PLL_F160M, default drive) the floor
 
 #### Stopping the controller
 
-Stopping the controller for every burst, at a frame's start, and restarting it after gave back up
+Stopping the controller for every snapshot, at a frame's start, and restarting it after gave back up
 to 3.5 dB of floor (0 to 3.5 between 2337 and 2687 MHz) and took 2400 and 2600 MHz down 6 to 7 dB.
 But the panel glitched and faded in and out while it ran: not usable.
 
-#### Bursts in the vertical blanking
+#### Snapshots in the vertical blanking
 
-What `apps/micropython` does instead: a burst with a multiple of the PSRAM's clock
+What `apps/micropython` does instead: a snapshot with a multiple of the PSRAM's clock
 (`CONFIG_SPIRAM_SPEED`) in or near its band, or in its image, waits for the panel's vertical
 blanking (`display_esp32_lcd_rgb_wait_blanking()`, just before the capture in
 `cmod/esdr_local.c`).
 
 - The board's vertical back porch is 32 lines, the vendor's 8. With the VSYNC pulse that gives
-  1.18 ms from the wait's return to the first line, room for a burst at 20 MS/s.
+  1.18 ms from the wait's return to the first line, room for a snapshot at 20 MS/s.
 - The panel runs at 58.5 Hz.
 - The panel's DMA is idle in the blanking; its clocks are not.
 
 With the PSRAM at 200 MHz:
 
-| dBFS, gain 48 | Bursts anywhere | In the blanking |
+| dBFS, gain 48 | Snapshots anywhere | In the blanking |
 |---|---|---|
 | 2400 MHz, the line's bin | -48 to -56 | -54 to -57, the chip's own line |
 | 2600 MHz, the line's bin | -56 to -60 | -64 to -80, varying between runs |
 | 2800 MHz, the line's bin | -56 to -66 | -69 to -71 |
-| 2200 MHz, in a 20 MS/s burst at 2205 | -46 to -47 | -72 to -75 |
+| 2200 MHz, in a 20 MS/s snapshot at 2205 | -46 to -47 | -72 to -75 |
 | Floor between lines, 250 kHz | -63 to -67 | the same, within 1 dB |
 
 #### Blanking with the PSRAM at 250 MHz
 
-Each line 5 MHz from the center of a 20 MS/s burst, the floor 3 MHz from the line in brackets:
+Each line 5 MHz from the center of a 20 MS/s snapshot, the floor 3 MHz from the line in brackets:
 
-| dBFS, gain 48 | Bursts anywhere | In the blanking |
+| dBFS, gain 48 | Snapshots anywhere | In the blanking |
 |---|---|---|
 | 2250 MHz | -50.9 (-68) | -77.7 (-76) |
 | 2500 MHz | -59.9 (-75) | -72.7 (-80) |
@@ -184,9 +184,9 @@ Each line 5 MHz from the center of a 20 MS/s burst, the floor 3 MHz from the lin
 | 2200, 2600, 2800 MHz | -69, -65, -75 | -67, -68, -74: no longer the panel's |
 | 2400 MHz | -53 | -54, the chip's own line |
 
-- Near those lines the wait allows one burst a frame: at 250 kS/s 177 reads in 3 s against 1063
+- Near those lines the wait allows one snapshot a frame: at 250 kS/s 177 reads in 3 s against 1063
   (with the PSRAM at 250 MHz, 176 at 2500 MHz, 1075 to 1079 at 2337 and 2600 MHz).
-- Elsewhere bursts run as before.
+- Elsewhere snapshots run as before.
 - `esdr.panel_quiet(False)` turns it off until the next app.
 - `apps/osmosdr_hs` has no panel running.
 

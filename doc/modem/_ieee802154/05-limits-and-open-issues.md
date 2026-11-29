@@ -81,7 +81,7 @@ A reference radio is planned in [ZigBit reference](../../dev/zigbit.md).
 - Wider coverage: [pcap](../../../apps/pcap/README.rst) turns the WHY2025 badge's P4 into a burst
   sniffer. Its channel mode streams one 802.15.4 channel and writes each frame as pcapng with the
   same link type, with channel, frequency and LQI as TAP fields. How it finds and decodes the
-  frames is in [Burst detection](../bursts.md).
+  frames is in [Burst gating and detection](../burst-gating.md).
 - Zigbee decoding is then a Wireshark setting (network key).
 
 #### Zephyr L2 and OpenThread

@@ -78,7 +78,7 @@ starts the mode builds it afresh.
 | --- | --- |
 | Region `ESP_SDR_RXMODE` | `.esp_sdr_hdx_rx.<n>`, one input section per object; the output section `.esp_sdr_hdx_rx` starts at 0x2F020000 (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), not zeroed, and the linker stops when it reaches group 2 |
 | Category `RXMODE` | its rule is `ESP_SDR_RXMODE` in an HDX image and `ESP_SDR_DEFAULT` in any other, so the same source builds in both; a rule or pin can say otherwise |
-| Category `RXMODE_FIRST` | the same region and rules, for the object that must be at the start of group 1: the input section has the exact name `.esp_sdr_hdx_rx` (`ESP_SDR_RXMODE_FIRST_ATTR`), which the linker script takes before the numbered ones, whatever order the objects are linked in. `lib/esp_sdr/src/esp_sdr_diag16.c` uses it for `w4_mem_buf` (an engine burst beside the running 80 MS/s ring lands there; `scripts/tcm_groups.py --hdx` checks it); one object in an image, no stack form |
+| Category `RXMODE_FIRST` | the same region and rules, for the object that must be at the start of group 1: the input section has the exact name `.esp_sdr_hdx_rx` (`ESP_SDR_RXMODE_FIRST_ATTR`), which the linker script takes before the numbered ones, whatever order the objects are linked in. `lib/esp_sdr/src/esp_sdr_diag16.c` uses it for `w4_mem_buf` (an engine snapshot beside the running 80 MS/s ring lands there; `scripts/tcm_groups.py --hdx` checks it); one object in an image, no stack form |
 | Flags | `NOINIT` is required (the region is not zeroed, the category's `DEFAULT` form ignores it); `DMA` and `ATOMIC` are fine, it is internal RAM |
 
 ```c

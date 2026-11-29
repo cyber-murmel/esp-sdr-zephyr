@@ -188,7 +188,7 @@
 <text x="406" y="743" font-size="13" text-anchor="end" fill="#1565c0">TX gain</text>
 <polygon points="308,750 308,790 262,770" fill="#ffffff" stroke="#000000" stroke-width="1.4" stroke-dasharray="5 3"/>
 <text x="285" y="743" font-size="13" text-anchor="middle" fill="#1565c0">PA</text>
-<text x="1238" y="289" font-size="12" fill="#c62828">to samples (bursts)</text>
+<text x="1238" y="289" font-size="12" fill="#c62828">to samples (snapshots)</text>
 <text x="1238" y="359" font-size="12" fill="#c62828">to samples (gapless)</text>
 <text x="1308" y="844" font-size="12" fill="#1565c0">from samples</text>
 <text x="1308" y="774" font-size="12" fill="#1565c0">from CPU</text>

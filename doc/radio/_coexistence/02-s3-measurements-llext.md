@@ -135,6 +135,6 @@ of internal code, data and bss (everything but `sdr`'s high-region bss) is about
 allow more (the XIAO's was about 1.2 KB at 38.4 KB of heap). `coex` therefore takes SRAM bank 2
 as a second module heap (`BANK2`): `sdr` does not fit `module_heap` and loads into the bank, and the
 SDR's rings in that boot run on banks 0 and 1 only (`spare_bank_app`, unit 2048 samples), with no
-bursts. See [multiapp internals](../../apps/multiapp-internals.md), "Bank 2 as a module heap".
+snapshots. See [multiapp internals](../../apps/multiapp-internals.md), "Bank 2 as a module heap".
 `osmosdr` and Wi-Fi both want the "area" (24064 of 24128 bytes taken by `osmosdr` and
 `micropython`), so the two together need the driver's heap in PSRAM or a bigger area.

@@ -12,6 +12,8 @@ Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `
 
 .. nav-end
 
+App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 A packet radio link between two ESP32-S3 boards on the raw Wi-Fi I/Q paths of the ``esp-sdr``
 module, at the native 80 MS/s, with an iperf style throughput test on the USB shell.
 

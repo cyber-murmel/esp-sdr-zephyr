@@ -8,7 +8,7 @@ Built 2026-10-16: `lib/esp_sdr/src/esp_sdr_chancap.c`, the portable signal proce
 The ring's raw mode (`ESP_SDR_RING_DECIM_RAW`) feeds the undecimated 16 MS/s stream to the sink,
 and `spare_bank_app` leaves SRAM bank 2 to the capture: see
 [Raw mode](../../samples/rings-s3.md#raw-mode) and
-[Spare bank and bursts from a run](../../samples/rings-s3.md#spare-bank-and-bursts-from-a-run).
+[Spare bank and snapshot play from a run](../../samples/rings-s3.md#spare-bank-and-snapshot-play-from-a-run).
 
 ### The 8-channel bank on two CPUs
 

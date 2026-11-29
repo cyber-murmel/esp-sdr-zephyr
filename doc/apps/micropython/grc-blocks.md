@@ -21,7 +21,7 @@ Not yet: other signal processing blocks (filters, demodulators, ...), the other 
 
 - gapless at `esdr.RATES` (the S3: 500 kS/s and its halvings to 15.625 kS/s; offset
   tuning);
-- or at the native 80, 40 or 16 MS/s in bursts of 16380 samples, contiguous within a burst
+- or at the native 80, 40 or 16 MS/s in snapshots of 16380 samples, contiguous within a snapshot
   (wideband displays, short captures);
 - 40 and 80 MS/s open the analog filters to +-18 MHz; displays there stream gapless where
   the radio can (see [WHY2025 badge](boards-c5-badges.md#why2025-badge));
@@ -45,7 +45,7 @@ Not yet: other signal processing blocks (filters, demodulators, ...), the other 
 - A center within 500 Hz of the frequency asked for.
 - Transmitting holds the radio: no receive flowgraph meanwhile.
 
-[Burst capture](../../samples/bursts.md), [Gapless receive](../../samples/rings.md)
+[Snapshots](../../samples/snapshots.md), [Gapless receive](../../samples/rings.md)
 and [Transmit](../../samples/transmit.md) describe the sample paths behind these blocks.
 
 ### Signal and file blocks

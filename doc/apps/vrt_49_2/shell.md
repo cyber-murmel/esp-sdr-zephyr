@@ -27,8 +27,8 @@ Part of the reference of [vrt_49_2](../../../apps/vrt_49_2/README.rst); the 80 M
   clean one again, so this shows the check at work more than the stream of a wrong edge.
 - `vrt level 0|1`: Diagnosis only: at every 80 MS/s start log what the first node of the run looks like in the window the library
   chose (`lsb`): the mean (the DC) and the spread of the I/Q nibbles in the window's steps, and the share at its
-  ends. The window is chosen from a burst of the engine before the ring starts; the app reads the run's own
-  first node instead of taking a second burst (the check's thread could, but the MAC would have to be held for it too).
+  ends. The window is chosen from a snapshot of the engine before the ring starts; the app reads the run's own
+  first node instead of taking a second snapshot (the check's thread could, but the MAC would have to be held for it too).
 - `vrt lsb auto|2..6`: The window of the 80 MS/s items: pinned to bits `[N+3:N]` of the receiver's 10 bits at the next start (a ring at 80 MS/s starts
   again at once), or `auto`, the policy above (fixed 5 with the automatic gain, the level's estimate plus one with a
   fixed gain).

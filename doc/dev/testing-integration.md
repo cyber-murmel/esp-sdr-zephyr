@@ -13,12 +13,12 @@ This page belongs to [Testing](testing.md); the other pages are [Testing: unit t
 | Suite | Boards | Checks | On the air |
 |---|---|---|---|
 | `esp_sdr_rx_api` | S3, C6, C5, S31 | the receive API's contract: error codes, bounds, one real capture per supported rate | none: needs no antenna, peer or host tool, never transmits |
-| `esp_sdr_diag16_api` | S31 | the gapless ring: rates, sampling phase, stops, a sink too slow for the DMA; at 80 MS/s (4+4 bit) the start-up test of the synchroniser edge, the run against a burst of the dump engine at its start and beside it, a refused start (no clean edge) and what it reports, the edge across a transmit run without RF (half duplex), a slab a consumer holds, the other core busy; the retries of the suite are counted and capped (a board with no clean edge for a while fails there) | none, as above |
+| `esp_sdr_diag16_api` | S31 | the gapless ring: rates, sampling phase, stops, a sink too slow for the DMA; at 80 MS/s (4+4 bit) the start-up test of the synchroniser edge, the run against a snapshot of the dump engine at its start and beside it, a refused start (no clean edge) and what it reports, the edge across a transmit run without RF (half duplex), a slab a consumer holds, the other core busy; the retries of the suite are counted and capped (a board with no clean edge for a while fails there) | none, as above |
 | `esp_sdr_dumpring_api` | S31 | the ring through the dump engine alone, below | none, as above |
 | `esp_sdr_diag_api` | C5 | the gapless diagnostic-bus ring: argument contract, a 10 s run's byte rate and integrity, every step of the decimation ladder, stop and restart | none, as above |
 | `esp_sdr_replay_api` | C5, S31 | the loop transmit of the dump engine, below | plays all-zero words, so only the LO leaks out: keep the board on its coax link |
 | `esp_sdr_tx_paced_api` | S31 | the CPU-paced transmit, below | transmits a tone at an eighth of full scale |
-| `esp_sdr_chancap_api` | S3 | the channelized burst capture, below | receives whatever is on the air |
+| `esp_sdr_chancap_api` | S3 | channelized + burst gating, below | receives whatever is on the air |
 | `display_transpose` | WHY2025 badge | the turned panel, below | |
 | `esdr_fpga` | MCH2022 badge | the FPGA with a bitstream from `gateware/`: loaded at boot, the SPI link, the panel behind it, the DSP chain on a tone | |
 
@@ -196,7 +196,7 @@ It runs about 2 s (about 12 s with the block path).
 
 #### esp_sdr_chancap_api
 
-It checks the S3's channelized burst capture:
+It checks the S3's channelized + burst-gated capture:
 
 - the start contract;
 - the LO plan;

@@ -30,14 +30,14 @@ home.
 The radio is the chip's own, as on the MCH2022 badge, and transmits too (Tone and Data link are
 in its list).
 
-- The native rates 80, 40 and 20 MS/s come as bursts.
+- The native rates 80, 40 and 20 MS/s come as snapshots.
 - A display's stream (`esdr.RATES`: every rate 10 MHz / m reaches exactly from 5 MS/s to
-  125 kS/s, `cmod/esdr_rates.h`) is 20 MS/s bursts, 0.8 ms each, taken back to back with gaps
+  125 kS/s, `cmod/esdr_rates.h`) is 20 MS/s snapshots, 0.8 ms each, taken back to back with gaps
   between them, each finished while the next is captured: at 2 MS/s 42 % of the stream, from
   1.25 MS/s down some 49 %.
 - A stream into a buffer at 312.5 kS/s and below runs through the dump ring
   (`esp_sdr_dumpring.h`). At 250 kS/s and below it has no gaps (30 to 60 s measured); at
-  312.5 kS/s the ring restarts some 1.3 times a second, a gap each, against the bursts' 44 %.
+  312.5 kS/s the ring restarts some 1.3 times a second, a gap each, against the snapshots' 44 %.
 - A stream into a buffer at 2 MS/s goes through the dump ring too, gapless while CPU 0
   idles.
 - A request that needs the radio (a gain, a tuning) pauses the run for its few milliseconds, a
@@ -48,11 +48,11 @@ the PSRAM stalls that break it.
 
 ### Front end and panel
 
-- For the bursts the LO sits 5 MHz below the center ([Tuning](../../radio/tuning.md)),
-  and the analog filter stands at 13 MHz (a burst's as wide as its rate) unless the app sets a
+- For the snapshots the LO sits 5 MHz below the center ([Tuning](../../radio/tuning.md)),
+  and the analog filter stands at 13 MHz (a snapshot's as wide as its rate) unless the app sets a
   bandwidth ([Filters](../../radio/filters.md)).
-- A signal exactly at the center goes with the burst's mean.
-- A burst near a line of the PSRAM's clock waits for the panel's vertical blanking, one a frame,
+- A signal exactly at the center goes with the snapshot's mean.
+- A snapshot near a line of the PSRAM's clock waits for the panel's vertical blanking, one a frame,
   unless `esdr.panel_quiet(False)` ([Impairments](../../radio/impairments.md) has the
   panel's and the PSRAM's lines).
 - Two framebuffers keep LVGL's frames whole, so a waterfall scrolls without tearing.
@@ -70,9 +70,9 @@ the PSRAM stalls that break it.
 | `buf` with `repeat=True` | the Dump engine loops the buffer instead (`esp_sdr_replay.h`) while the CPU runs on, until `tx_stop()` or `count` samples: at most 409 pairs at 250 kS/s. `tx_scale()` refills it, a pause of some milliseconds |
 
 - For buffers the power steps scale the samples, 1.4 dB a step.
-- A burst locks interrupts for its length: the panel keeps its picture (no underrun; its frame
+- A snapshot locks interrupts for its length: the panel keeps its picture (no underrun; its frame
   counter misses the frames meanwhile), LVGL, touch and the console wait.
-- `tx_stats()` adds the last burst's `late`, `late_max` (CPU cycles), `missing` and `starved` (blocks the other core's fill did
+- `tx_stats()` adds the last snapshot's `late`, `late_max` (CPU cycles), `missing` and `starved` (blocks the other core's fill did
   not have ready, 0 without `CONFIG_ESP_SDR_PACED_TX_BLOCK`).
 - A call costs some 36 ms beyond its samples: three retunes and the chain's start and stop.
 

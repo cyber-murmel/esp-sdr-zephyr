@@ -8,12 +8,12 @@ A channelizer splits one wideband sample stream into a grid of narrow channels, 
 receiver can watch many channels of a band at once.
 
 This page is the first of [Modulation and coding](index.md): the Bluetooth LE captures in
-[GFSK and Bluetooth LE](gfsk.md) and the survey in [Burst detection](bursts.md) start from its
+[GFSK and Bluetooth LE](gfsk.md) and the survey in [Burst gating and detection](burst-gating.md) start from its
 channels.
 
 Two implementations exist:
 
-- **ESP32-S3:** a channelized burst capture, `esp_sdr_chancap.h` (`CONFIG_ESP_SDR_CHANCAP`),
+- **ESP32-S3:** a channelized + burst-gated capture, `esp_sdr_chancap.h` (`CONFIG_ESP_SDR_CHANCAP`),
   used by [chancap](../../apps/chancap/README.rst). It started as a design note dated 2026-10-15
   and was built on the ESP32-S3 on 2026-10-16. Its input is the raw mode of the ESP32-S3 ring in
   [Gapless receive](../samples/rings.md).

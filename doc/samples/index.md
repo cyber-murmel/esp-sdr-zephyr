@@ -1,7 +1,7 @@
 # Samples in and out
 
 <!-- nav-start -->
-Previous: [Coexistence](../radio/coexistence.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Burst capture](bursts.md)
+Previous: [Coexistence](../radio/coexistence.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Operating modes](modes.md)
 <!-- nav-end -->
 
 Part 2 takes the samples from the ADC and the DAC of [The radio](../radio/index.md) to the host
@@ -23,10 +23,12 @@ baseband samples this part delivers.
 
 ## Pages in this part
 
-The pages run from the engine's paths (bursts, rings and loop transmit) to the CPU-paced paths
+The pages run from the engine's paths (snapshots, rings and loop transmit) to the CPU-paced paths
 and then to the links that carry samples to a host.
 
-- [Burst capture](bursts.md): one-shot captures, their lengths, rates and modes, and the C6's
+- [Operating modes](modes.md): the three axes of how a radio runs (acquisition mode,
+  pre-processing, app type) and the chips that have each value.
+- [Snapshots](snapshots.md): snapshots, their lengths, rates and modes, and the C6's
   triggered snapshots.
 - [Gapless receive](rings.md): the rings that stream gapless on each chip.
 - [Transmit](transmit.md): loop transmit, gapless streaming, the carrier and the turnaround.
@@ -38,7 +40,8 @@ and then to the links that carry samples to a host.
 :maxdepth: 1
 :hidden:
 
-bursts
+modes
+snapshots
 rings
 transmit
 paced
@@ -47,5 +50,5 @@ transports
 ```
 
 <!-- nav-start -->
-Previous: [Coexistence](../radio/coexistence.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Burst capture](bursts.md)
+Previous: [Coexistence](../radio/coexistence.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Operating modes](modes.md)
 <!-- nav-end -->

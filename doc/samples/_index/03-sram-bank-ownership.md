@@ -52,7 +52,7 @@ and the bank.
 
 | Path | Group it takes | When | What it means for the CPU |
 |---|---|---|---|
-| Bursts ([Burst capture](../bursts.md)) | the whole upper group, ROM data at the top included | while the engine writes | interrupts off, code and stack below the group, no ROM or PHY calls |
+| Snapshots ([Snapshots](../snapshots.md)) | the whole upper group, ROM data at the top included | while the engine writes | interrupts off, code and stack below the group, no ROM or PHY calls |
 | Dump-engine ring ([Gapless receive](../rings.md)) | group 2 for its units; group 3 only while it copies a unit out of group 2 | group 2 for the whole run but for the turns; group 3 during a turn, up to 21 us | in group 2 CPU reads give the engine's words and CPU writes are lost; the other core waits in its stall interrupt during a turn |
 | Loop transmit ([Transmit](../transmit.md)) | the group at 0x2F040000 (`0x00ff0000` in `HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG`) | while it plays | the image must end below 0x2F040000 (`esp_sdr_bank_s31.ld` checks); a capture or the ring returns -EBUSY |
 | diag16 ring ([Gapless receive](../rings.md)) | shares the loop transmit's group | while it runs | as for loop transmit |

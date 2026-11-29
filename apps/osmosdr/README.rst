@@ -12,6 +12,8 @@ Previous: `stream <../stream/README.rst>`__ · Up: `Apps <../../doc/apps/index.m
 
 .. nav-end
 
+App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 A USB SDR after HackRF's model, for osmosdr and GNU Radio hosts, on the XIAO ESP32S3.
 
 Overview
@@ -169,7 +171,7 @@ Stream arguments
        after another, and the sample rate does not apply
 
 With GNU Radio's ``soapy.source(..., "trigger=4", ...)`` and the Communicator sending bursts, 58
-snapshots arrived in 8 s, none lost. `Burst capture <../../doc/samples/bursts.md>`__ explains
+snapshots arrived in 8 s, none lost. `Snapshots <../../doc/samples/snapshots.md>`__ explains
 the triggered snapshots.
 
 Spectrum viewer

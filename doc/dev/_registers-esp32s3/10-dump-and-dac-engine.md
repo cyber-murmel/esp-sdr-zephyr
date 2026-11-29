@@ -27,7 +27,7 @@ Receive side: run, trigger and count of a capture
 
 **DUMP_SRC** The vendor's third argument; upstream calls it the source. Seen 0. (R/W)
 
-**DUMP_TRIGGER** Write 1, then 0, to start a one-shot capture. (WO)
+**DUMP_TRIGGER** Write 1, then 0, to start a snapshot. (WO)
 
 **DUMP_DONE** Reads 1 once DUMP_COUNT words are written; the library gives up after 20 ms. (RO)
 
@@ -43,7 +43,7 @@ With neither DUMP_RATE_16M nor DUMP_RATE_40M the engine captures at 80 MS/s (409
 samples in 51 to 60 us). One-shot sequence: DUMP_CTRL_REG = 0, DUMP_CONFIG_REG, bank
 select, `DUMP_RUN | rate | count`, the same with DUMP_TRIGGER, the same without,
 poll DUMP_DONE, DUMP_CTRL_REG = 0, restore the bank select. The engine can stop
-early without any error flag ([Burst capture](../../samples/bursts.md#short-captures)).
+early without any error flag ([Snapshots](../../samples/snapshots.md#short-captures)).
 
 Evidence:
 

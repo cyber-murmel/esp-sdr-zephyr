@@ -33,7 +33,7 @@
  * @brief Gain, analog low-pass filter, burst and decimated capture (esp_sdr_rx.h).
  *
  * Guides: [Gain](../radio/gain.html), [Filters](../radio/filters.html),
- * [Burst capture](../samples/bursts.html).
+ * [Snapshots](../samples/snapshots.html).
  */
 
 /**
@@ -86,7 +86,7 @@
  * @brief The full 80 MS/s kept from before a burst, ESP32-C6 (esp_sdr_trig.h,
  * CONFIG_ESP_SDR_TRIG).
  *
- * Guide: [Burst capture](../samples/bursts.html).
+ * Guide: [Snapshots](../samples/snapshots.html).
  */
 
 /**
@@ -100,7 +100,7 @@
 /**
  * @defgroup esp_sdr_gapless Gapless receive
  * @ingroup esp_sdr
- * @brief The whole 80 MS/s through a ring in SRAM blocks 1 and 2, pruned to the windows above
+ * @brief The whole 80 MS/s through a ring in SRAM blocks 1 and 2, burst-gated to the windows above
  * the noise, ESP32-C6 (esp_sdr_gapless.h, CONFIG_ESP_SDR_GAPLESS).
  *
  * Guide: [Gapless receive](../samples/rings.html).

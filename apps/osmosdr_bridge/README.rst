@@ -12,6 +12,8 @@ Previous: `Receive modes <../../doc/apps/osmosdr_serial/receive-modes.md>`__ · 
 
 .. nav-end
 
+App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 The WHY2025 badge's ESP32-P4 as an osmosdr USB device on USB high speed, with the badge's
 ESP32-C6 as the radio.
 
@@ -81,7 +83,7 @@ Triggered snapshots
 The C6's triggered snapshots (``ESDR_MODE_TRIGGER``, see
 `osmosdr_serial <../osmosdr_serial/README.rst>`__) pass through as they are:
 ``esdr_usb trig`` writes 80 MS/s snapshots around each burst.
-`Burst capture <../../doc/samples/bursts.md>`__ explains the trigger.
+`Snapshots <../../doc/samples/snapshots.md>`__ explains the trigger.
 
 Channelizer
 ===========

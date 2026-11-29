@@ -90,17 +90,17 @@ Best rate per board, on the chip itself and to or from a host. All values, how t
 and their sources are in `Sample rates per board <doc/samples/rates.md>`__; the words are in the
 `Glossary <doc/glossary.md>`__. Each chip's boards and radio are in `The radio <doc/radio/index.md>`__.
 
-=========================  ===============================  =================================
-Board (chip)               Receive: on chip / to the host   Transmit: on chip / from the host
-=========================  ===============================  =================================
-XIAO ESP32S3 (S3)          16 MS/s / 500 kS/s (USB)         80 MS/s loop / 400 kS/s (USB)
-XIAO ESP32C6 (C6)          80 MS/s pruned / 250 kS/s (USB)  250 kS/s paced / 125 kS/s (USB)
-ESP32-C5-Zero (C5)         40 MS/s / 250 kS/s (USB)         80 MS/s loop / 125 kS/s (USB)
-S31 CoreBoard (S31)        80 MS/s / 80 MS/s (Ethernet)     80 MS/s loop / 40 MS/s (Ethernet)
-VIEWE ES31S (S31)          20 MS/s / 20 MS/s (USB)          as the CoreBoard, not measured
-MCH2022 badge (ESP32)      bursts only / 449.6 kS/s         none
-WHY2025 badge (P4, C6)     80 MS/s pruned / 2 MS/s (USB)    250 kS/s paced / 250 kS/s
-=========================  ===============================  =================================
+=========================  =====================================  =================================
+Board (chip)               Receive: on chip / to the host         Transmit: on chip / from the host
+=========================  =====================================  =================================
+XIAO ESP32S3 (S3)          16 MS/s / 500 kS/s (USB)               80 MS/s loop / 400 kS/s (USB)
+XIAO ESP32C6 (C6)          80 MS/s burst gating / 250 kS/s (USB)  250 kS/s paced / 125 kS/s (USB)
+ESP32-C5-Zero (C5)         40 MS/s / 250 kS/s (USB)               80 MS/s loop / 125 kS/s (USB)
+S31 CoreBoard (S31)        80 MS/s / 80 MS/s (Ethernet)           80 MS/s loop / 40 MS/s (Ethernet)
+VIEWE ES31S (S31)          20 MS/s / 20 MS/s (USB)                as the CoreBoard, not measured
+MCH2022 badge (ESP32)      snapshots only / 449.6 kS/s            none
+WHY2025 badge (P4, C6)     80 MS/s burst gating / 2 MS/s (USB)    250 kS/s paced / 250 kS/s
+=========================  =====================================  =================================
 
 Transmit over Ethernet at 40 MS/s is marginal and over the regression test's margin (a desktop host
 measured 30 underruns and 7 resyncs for ``vrt_tx`` in 30 s, 5 and 2 for Soapy CS8 in 20 s, 9 and 3 for
@@ -115,12 +115,12 @@ Capabilities
   (`Sample rates per board <doc/samples/rates.md>`__); ``-ERANGE`` when the VCO is out of range. `Tuning <doc/radio/tuning.md>`__
 - **Gain:** AGC or a fixed index; the fixed gain and the transmit power steps use ``librftest.a``.
   `Gain <doc/radio/gain.md>`__
-- **Capture:** bursts of 256 to 16380 samples through the analog low-pass filter, with optional
-  CIC decimation. `Burst capture <doc/samples/bursts.md>`__
+- **Capture:** snapshots of 256 to 16380 samples through the analog low-pass filter, with optional
+  CIC decimation. `Snapshots <doc/samples/snapshots.md>`__
 - **Gapless receive:** gapless rings; on the S3 ring, a grid of channels with one capture
   per packet (``esp_sdr_chancap.h``, ``CONFIG_ESP_SDR_CHANCAP``).
   `Gapless receive <doc/samples/rings.md>`__, `Channelizer <doc/modem/channelizer.md>`__
-- **Transmit:** one-shot play, loop transmit and gapless streaming at 40 MS/s / n
+- **Transmit:** snapshot play, loop transmit and gapless streaming at 40 MS/s / n
   (``CONFIG_ESP_SDR_TX``, needs ``librftest.a`` and PSRAM), 18 power steps.
   `Transmit <doc/samples/transmit.md>`__
 - **Paced transmit:** CPU-paced transmit on the C6, C5 and S31.
@@ -151,8 +151,8 @@ building on the one before:
 
 - `The radio <doc/radio/index.md>`__: the analog receive and transmit paths, tuning, gain,
   filters, impairments and crystal calibration.
-- `Samples in and out <doc/samples/index.md>`__: how samples enter and leave the radio: burst
-  capture, gapless receive, transmit, paced streams and host transports.
+- `Samples in and out <doc/samples/index.md>`__: how samples enter and leave the radio: snapshots,
+  gapless receive, transmit, paced streams and host transports.
 - `Modulation and coding <doc/modem/index.md>`__: the channelizer, IEEE 802.15.4, GFSK and
   Bluetooth LE, burst detection, QAM and OFDM, error correction.
 - `Apps <doc/apps/index.md>`__: the apps, their internals and the MCH2022 badge.

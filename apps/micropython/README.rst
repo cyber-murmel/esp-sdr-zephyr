@@ -12,6 +12,8 @@ Previous: `multiapp internals: other chips, bugs, Zephyr changes and risks <../.
 
 .. nav-end
 
+App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 MicroPython with a GNU Radio stand-in that runs GRC exports unmodified, on ESP32-S3, ESP32-C5,
 ESP32-P4, ESP32 and ESP32-S31 boards.
 

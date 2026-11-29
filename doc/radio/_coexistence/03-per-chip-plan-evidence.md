@@ -2,7 +2,7 @@
 
 | Chip | Concurrent (A) | Time-shared (B) | Swap (C) | llext | Recommendation |
 |---|---|---|---|---|---|
-| ESP32-S3 | Plausible for bursts and the 16 MS/s ring on the Wi-Fi channel; Wi-Fi on CPU 1 | Yes: arbiter in `esp_adapter.c`; STA modem sleep or ESP-NOW time slots | Yes | Yes; multiapp loads `phy`, `sdr`, `ieee154` and `wifi` | Main target. Build B here first. |
+| ESP32-S3 | Plausible for snapshots and the 16 MS/s ring on the Wi-Fi channel; Wi-Fi on CPU 1 | Yes: arbiter in `esp_adapter.c`; STA modem sleep or ESP-NOW time slots | Yes | Yes; multiapp loads `phy`, `sdr`, `ieee154` and `wifi` | Main target. Build B here first. |
 | ESP32-C5 | Already co-resident: the SDR needs the started driver | Yes, same arbiter; one LO | Yes | The chip supports PSRAM (`psram0` in `esp32c5_common.dtsi`; Zephyr's `esp32c5_devkitc` has 4 MB). The C5-Zero (C5HF4) has none. | Zero: keep resident, add the arbiter and ESP-NOW (+11 KB). A board with PSRAM could take the S31 recipe. |
 | ESP32-C6 | Paced and trig: yes. Gapless: no. | Paced and trig: yes. Gapless: no. | Gapless: the only option | 512 KB HP SRAM, no PSRAM: RAM for code is the limit | Resident Wi-Fi, heap over the gapless ring region so it exists only while gapless is off. MCUboot image switch stays the heavy fallback. |
 | ESP32-S31 | Unknown: no Zephyr Wi-Fi driver | Same design once a driver exists | Yes | Yes, RISC-V `ld -r` modules in PSRAM, already used by multiapp | The missing piece is blobs plus driver glue, not llext (below). Split `phy` from `sdr` first. |
@@ -56,7 +56,7 @@
 - `apps/coexbench/` (the bench), `apps/multiapp/wifi.cmake`, `ext/phy.ver`,
   [multiapp internals](../../apps/multiapp-internals.md).
 - `lib/esp_sdr/src/esp_sdr.c` `radio_up()`, [Transceiver](../transceiver.md) (front-end forcing,
-  regi2c locking), [Tuning](../tuning.md) (retune time), [Bursts](../../samples/bursts.md) (the 139 ms
+  regi2c locking), [Tuning](../tuning.md) (retune time), [Snapshots](../../samples/snapshots.md) (the 139 ms
   glitch).
 - Blob symbol tables: libespnow imports and sizes; the blobs import 11 (C6), 14 (S3) and 18 (C5)
   libphy symbols directly; no supplicant imports; libcoexist `coex_schm_*`.

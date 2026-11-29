@@ -99,7 +99,7 @@ The sources disagree about transmit at 250 kS/s from a host over USB-Serial-JTAG
 - SDIO blocks of 512 to 2048 bytes give the same too; larger ones corrupt data.
 - That places the limit in the C6's slave.
 - So the C6 sends triggered snapshots rather than a gapless stream
-  ([Burst capture](bursts.md#triggered-snapshots)).
+  ([Snapshots](snapshots.md#triggered-snapshots)).
 
 ## Ethernet
 

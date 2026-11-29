@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The generic analysis of a burst no decoder claimed (decode.h, doc/modem/bursts.md "Decoders"):
+ * The generic analysis of a burst no decoder claimed (decode.h, doc/modem/burst-gating.md "Decoders"):
  * its centre, bandwidth, modulation class, symbol rate and bits, best effort. Plain C, no Zephyr:
  * tests/unit/pcap_generic runs it on native_sim.
  *

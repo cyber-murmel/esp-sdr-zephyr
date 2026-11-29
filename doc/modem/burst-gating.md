@@ -1,4 +1,4 @@
-# Burst detection
+# Burst gating and detection
 
 <!-- nav-start -->
 Previous: [GFSK and Bluetooth LE](gfsk.md) · Up: [Modulation and coding](index.md) · Next: [QAM and OFDM](qam-ofdm.md)
@@ -30,7 +30,7 @@ and on [GFSK and Bluetooth LE](gfsk.md). It comes before the wideband link of
 
 The C6 can sort what it keeps by width before it reaches the link (the user's choice for the C6,
 `lib/esp_sdr/src/esp_sdr_gapless_sort.h`). It is opt-in, `ESDR_GAPLESS_F_WIDE`, off by default.
-The C6's gapless receive and its pruning by the IQ estimator are in
+The C6's gapless receive and its burst gating by the IQ estimator are in
 [Gapless receive](../samples/rings-c6.md#esp32-c6-gapless-80-mss).
 
 #### The rule

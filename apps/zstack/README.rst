@@ -12,6 +12,8 @@ Previous: `wpan <../wpan/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`_
 
 .. nav-end
 
+App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 A Zigbee coordinator with the Z-Stack ZNP serial protocol: a Zigbee USB stick for the XIAO
 ESP32-C6.
 

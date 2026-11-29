@@ -47,20 +47,20 @@ On the ESP32-S31, `esp_sdr_tx_tone_start()` runs the vendor's carrier test (libr
 - The attenuation and the levels it gives are in [Gain](../radio/gain.md#level-per-chip), the
   carriers' frequency error in [Impairments](../radio/impairments.md#clock-offset-between-boards).
 
-## One-shot play and loop transmit on the ESP32-S3
+## Snapshot play and loop transmit on the ESP32-S3
 
 The ESP32-S3 plays words out of its banks ([SRAM bank ownership](index.md#sram-bank-ownership)).
 
-### One-shot and loop
+### Snapshot and loop
 
-- One-shot calls (`esp_sdr_tx_play()`, `esp_sdr_tx_sweep()`) play prepared words from the bank.
+- Snapshot play calls (`esp_sdr_tx_play()`, `esp_sdr_tx_sweep()`) play prepared words from the bank.
 - `esp_sdr_tx_sweep()` synthesizes each segment of up to 16380 samples while the DAC is idle, so
   it pauses between segments; the chirp's phase follows absolute time and stays unbroken across
   them. Within a segment the amplitude is flat to 1e-5 and the phase within 4.3e-4 rad of the
   exact chirp for any sweep the call accepts (unit test `tests/unit/tx_sweep`, host float32).
 - Loop transmit (`esp_sdr_tx_loop_*()`) holds the trigger bit and wraps only while it is held;
   pulsing the bit plays one pass.
-- Retriggered bursts (`esp_sdr_tx_play_for()`) leave a hole of about 1.35 us each.
+- Retriggered snapshot play (`esp_sdr_tx_play_for()`) leave a hole of about 1.35 us each.
 
 ### Rates
 
@@ -235,10 +235,10 @@ and the 50 us settle: RX to TX 143 to 156 us, TX to RX 140 to 158 us. Per call, 
 - The 802.15.4 ACK's switch to TX leaves out the settle wait
   ([IEEE 802.15.4](../modem/ieee802154.md)).
 
-### Bursts from a ring run
+### Snapshot play from a ring run
 
-A ring run can send one burst and go on receiving, with a spare bank for the waveform:
-[Gapless receive](rings-s3.md#spare-bank-and-bursts-from-a-run).
+A ring run can play one snapshot and go on receiving, with a spare bank for the waveform:
+[Gapless receive](rings-s3.md#spare-bank-and-snapshot-play-from-a-run).
 
 ### ESP32-C5 half duplex
 

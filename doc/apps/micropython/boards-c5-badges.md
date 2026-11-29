@@ -36,7 +36,7 @@ The C5's `esdr` module is `cmod/esdr_c5.c`.
   [Paced streams](../../samples/paced.md)); half duplex.
 - The packet receiver runs inside the ring's consumer, so the samples need no buffer in RAM:
   `rx_start(rate, fsk=state)` and `fsk_frames()`.
-- A burst plays inside `tx_start()` with interrupts locked.
+- A snapshot plays inside `tx_start()` with interrupts locked.
 - The C5's level follows the samples only: the transmit gain steps 0 to 17 scale them, 1 dB a
   step.
 - `rx_lsb()` picks the bus's 4-bit window (a signal above 8 << n of the ADC's 512 counts
@@ -139,7 +139,7 @@ builds it by default), `esdr.gapless_start()` streams the whole 80 MHz gapless.
   ([Gapless receive](../../samples/rings.md) has what folds in).
 - The C6 keeps the 10 us windows that stand out, as many as the budget it is given (2 MB/s by
   default) holds.
-- Their samples go to the monitor (full scale 16384, as bursts), so the spectrum and waterfall
+- Their samples go to the monitor (full scale 16384, as snapshots), so the spectrum and waterfall
   sinks show them; `soapy.source` at 80 and 40 MS/s takes this for displays.
 
 ### Channels and bursts
@@ -171,17 +171,17 @@ On the MCH2022 badge (`mch2022/esp32/procpu`) the app runs on its ESP32:
   select, B goes back, HOME held 1.5 s goes to the launcher;
 - the SD card at `/SD:`, a 3 MiB Python heap in PSRAM.
 
-### Burst-only radio
+### Snapshot-only radio
 
-The radio is the chip's own, which captures bursts only (`cmod/esdr_local.c` behind the
+The radio is the chip's own, which captures snapshots only (`cmod/esdr_local.c` behind the
 interface `cmod/esdr_remote.c` has on the P4).
 
-- The burst rates come as captured.
+- The snapshot rates come as captured.
 - The stream rates (`esdr.RATES`: every rate 16 MHz / m reaches exactly from 2 MS/s to
-  125 kS/s, `cmod/esdr_rates.h`) are 16 MS/s bursts decimated by the library, about 1 ms each
+  125 kS/s, `cmod/esdr_rates.h`) are 16 MS/s snapshots decimated by the library, about 1 ms each
   with gaps between them (`esdr.rx_stats()`): good for displays, not for demodulators.
   [MCH2022 badge](../mch2022.md) has the rates measured over the badge's links.
-- A display-only run captures a burst whenever the display has taken the last one.
+- A display-only run captures a snapshot whenever the display has taken the last one.
 - No transmit: the launcher hides the apps that need it.
 - The Wi-Fi driver takes its heap from PSRAM and runs with a few buffers: the DRAM the image
   leaves is the libc heap, and the radio only listens.

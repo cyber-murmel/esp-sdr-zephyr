@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The stream thread and the survey (doc/modem/bursts.md, "Survey assembler"). The radio's blocks
+ * The stream thread and the survey (doc/modem/burst-gating.md, "Survey assembler"). The radio's blocks
  * come here: in the survey the C6's gapless segment blocks go through the fixed-point channelizer
  * and burst detector (../../common/include/esdr_pfbq.h, PIE on the P4: this is the one thread that
  * uses it, pinned to its core), each channel's opening is assembled into a burst (burst.h) until it

@@ -64,7 +64,7 @@
           decimates without filtering, so the analog low-pass has to be narrowed first.
 
           Probed 2026-10-19 (`tmp/scratch/c6diag`, not in the tree: the dump engine
-          set up by a burst capture and left running circular, all lines enabled,
+          set up by a snapshot and left running circular, all lines enabled,
           two lanes at a time looped back through GPIO5 and GPIO11 and read by the
           CPU at some 20 MHz; GPIO5 is MTDI and needs its pad function set to GPIO
           first). With a strong tone, selector values sel0 = 4n (sel1 = 0) drive lanes
@@ -113,7 +113,7 @@
             <field>
               <name>TRIGGER</name>
               <description>
-                As on the S3, write 1, then 0, to start a one-shot capture.
+                As on the S3, write 1, then 0, to start a snapshot.
               </description>
               <bitRange>[19:19]</bitRange>
               <access>write-only</access>

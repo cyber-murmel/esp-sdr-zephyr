@@ -18,7 +18,7 @@ impairments, the crystal), explains it, and shows the registers and library call
 The radio delivers its signal as complex samples, I/Q, centered on the local oscillator (LO):
 frequency 0 in the samples is the LO's frequency on air.
 
-A complex stream shows a band as wide as its sample rate, centered on the LO: a burst is as wide as
+A complex stream shows a band as wide as its sample rate, centered on the LO: a snapshot is as wide as
 its rate ([micropython](../../apps/micropython/README.rst)). What lies further out folds into that
 band unless a filter keeps it out ([Filters](filters.md)). Which rates each chip delivers, and how,
 is the subject of [Samples in and out](../samples/index.md).
@@ -56,7 +56,7 @@ two apart and the turnaround between them.
 
 ## Chip lineup
 
-The library runs on five chips. Their sample paths (bursts, rings, paced streams, loop transmit) are in
+The library runs on five chips. Their sample paths (snapshots, rings, paced streams, loop transmit) are in
 [Samples in and out](../samples/index.md); the apps per chip in [Apps](../apps/index.md).
 
 ### Chips and boards

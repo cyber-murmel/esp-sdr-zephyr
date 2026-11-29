@@ -13,8 +13,8 @@ ways back to the stock firmware. <!-- term-ok -->
 - The stock firmware polls both UARTs from one main loop, without DMA, with their 32-byte FIFOs <!-- term-ok -->
   and 256-byte USB buffers.
 - 2 Mbaud worked, at 200 kB/s; 3 Mbaud got no answer.
-- At 2 MS/s the ESP32's library makes some 676 kS/s on average (2044 samples a 3.025 ms burst,
-  [Burst timing on the ESP32](#burst-timing-on-the-esp32)), 1.35 MB/s even as 8-bit pairs.
+- At 2 MS/s the ESP32's library makes some 676 kS/s on average (2044 samples a 3.025 ms snapshot,
+  [Snapshot timing on the ESP32](#snapshot-timing-on-the-esp32)), 1.35 MB/s even as 8-bit pairs.
 
 ### Compatibility with the stock firmware <!-- term-ok -->
 
@@ -181,7 +181,7 @@ the badge's display controller and spectrum engine:
 | | ESP32 | FPGA |
 |---|---|---|
 | Panel | Zephyr's ILI9341 driver and LVGL, through `esdr,mch2022-fpga-dbi` | 8080 bus, passthrough, its own regions |
-| Samples | bursts from `lib/esp_sdr`, sent as they are (WORD32) or packed | 8192-sample ring |
+| Samples | snapshots from `lib/esp_sdr`, sent as they are (WORD32) or packed | 8192-sample ring |
 | Spectrum | settings in dB (`esdr_fpga_dsp_config()`) | window, FFT 16..512, power, log2, average, columns |
 | Graphics | palette, region placement | waterfall ring (64 KiB), trace, rendering per TE |
 

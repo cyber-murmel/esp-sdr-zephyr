@@ -39,7 +39,7 @@
             samples in 51 to 60 us). One-shot sequence: DUMP_CTRL_REG = 0, DUMP_CONFIG_REG, bank
             select, `DUMP_RUN | rate | count`, the same with DUMP_TRIGGER, the same without,
             poll DUMP_DONE, DUMP_CTRL_REG = 0, restore the bank select. The engine can stop
-            early without any error flag ([Burst capture](../samples/bursts.md#short-captures)).
+            early without any error flag ([Snapshots](../samples/snapshots.md#short-captures)).
             Evidence: `lib/esp_sdr/src/esp_sdr_rx.c:246-326` (sequence),
             `lib/esp_sdr/src/esp_sdr_rx.c:287-293, 321-323` (early stop)
           </description>
@@ -79,7 +79,7 @@
             <field>
               <name>TRIGGER</name>
               <description>
-                Write 1, then 0, to start a one-shot capture.
+                Write 1, then 0, to start a snapshot.
                 Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:308-310`
               </description>
               <bitRange>[19:19]</bitRange>

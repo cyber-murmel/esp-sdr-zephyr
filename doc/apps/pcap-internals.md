@@ -13,9 +13,9 @@ The README has the usage, the modes and the output formats; this page follows it
 
 The signal chain is told in the guides:
 
-- the C6's gapless 80 MS/s receive, pruned to the bursts, in [Gapless receive](../samples/rings.md);
+- the C6's gapless 80 MS/s receive, burst-gated to the bursts, in [Gapless receive](../samples/rings.md);
 - the channel mode's paced receive in [Paced streams](../samples/paced.md);
-- the detectors, decoders and the generic analysis in [Burst detection](../modem/bursts.md).
+- the detectors, decoders and the generic analysis in [Burst gating and detection](../modem/burst-gating.md).
 
 This page has the P4's pipeline, the follow mode, USB, the measurements on the badge, and the same
 engine on MicroPython boards.

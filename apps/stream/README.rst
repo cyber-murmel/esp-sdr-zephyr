@@ -12,6 +12,8 @@ Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Apps <..
 
 .. nav-end
 
+App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 A XIAO ESP32S3 as a small SDR on a USB network link: VITA 49.2 over UDP and IPv6, receive and
 transmit.
 
@@ -22,10 +24,10 @@ The app turns a XIAO ESP32S3 into a small SDR on a USB network link. Raw I/Q fro
 receiver goes to the host as VITA 49.2 over UDP and IPv6, and VITA 49.2 from the host is
 transmitted through the Wi-Fi DAC.
 
-- **Receive**: CPU 0 captures bursts with the ``esp-sdr`` library, CPU 1 packs them with
+- **Receive**: CPU 0 captures snapshots with the ``esp-sdr`` library, CPU 1 packs them with
   ``libvrt`` and sends them (SMP).
 
-  - Raw bursts of 1404 samples at 16 MS/s.
+  - Raw snapshots of 1404 samples at 16 MS/s.
   - Or a 3rd order CIC decimated stream at 16 MS/s / m (m 16 to 160), for a gapless low rate
     view of the band.
 
@@ -191,7 +193,7 @@ Packets
 =======
 
 - **Signal data, receive**: stream ID 0x5D5D0001, timestamps (seconds since boot plus
-  picoseconds), a trailer with sample loss at each burst start and over-range.
+  picoseconds), a trailer with sample loss at each snapshot start and over-range.
 - **Context** (VITA 49.2, CIF1 compliance field): RF frequency, sample rate, bandwidth and
   payload format, at start, on change and once per second.
 - **Signal data, transmit**: stream ID 0x5D5D0101 (see `Transmitting`_).

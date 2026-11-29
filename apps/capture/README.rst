@@ -12,13 +12,15 @@ Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Apps <../../doc/ap
 
 .. nav-end
 
-A fixed survey of raw I/Q bursts from the Wi-Fi receiver, printed as numbers and a text
+App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
+A fixed survey of raw I/Q snapshots from the Wi-Fi receiver, printed as numbers and a text
 spectrum, on ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and ESP32 boards.
 
 Overview
 ********
 
-The app captures bursts of raw baseband I/Q samples from the Wi-Fi receiver of an ESP32 chip
+The app captures snapshots of raw baseband I/Q samples from the Wi-Fi receiver of an ESP32 chip
 (see Hardware) with the ``esp-sdr`` module. For each step of a fixed survey it prints what
 Output format lists.
 
@@ -29,7 +31,7 @@ The survey covers:
 - 1900 MHz through the 5/6 LO mode (`Tuning <../../doc/radio/tuning.md>`__ explains the
   divider).
 
-The survey repeats every 10 seconds. `Burst capture <../../doc/samples/bursts.md>`__ describes
+The survey repeats every 10 seconds. `Snapshots <../../doc/samples/snapshots.md>`__ describes
 the capture behind it.
 
 Hardware
@@ -103,7 +105,7 @@ Each survey step prints:
 - a 64-column spectrum from -fs/2 to +fs/2 (Welch average of 256-point FFTs), scaled between
   its lowest and highest column in dBFS per bin.
 
-The capture time includes arming and polling, a few microseconds on top of the burst length.
+The capture time includes arming and polling, a few microseconds on top of the snapshot length.
 
 Sample output
 =============
@@ -137,7 +139,7 @@ From a XIAO ESP32S3 without antenna: receiver noise shaped by the analog low-pas
 See also
 ********
 
-- `Burst capture <../../doc/samples/bursts.md>`__: the one-shot capture the survey uses.
+- `Snapshots <../../doc/samples/snapshots.md>`__: the snapshot the survey uses.
 - `Filters <../../doc/radio/filters.md>`__: the analog low-pass filter and its codes.
 - `Impairments <../../doc/radio/impairments.md>`__: the DC offset, as at 1900 MHz above.
 - `rfprobe <../rfprobe/README.rst>`__: the radio bench probe.

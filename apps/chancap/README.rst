@@ -12,7 +12,9 @@ Previous: `Shell on the UART <../../doc/apps/vrt_49_2/shell.md>`__ · Up: `Apps 
 
 .. nav-end
 
-Channelized burst capture on the XIAO ESP32S3: one I/Q capture per packet per channel of a
+App type: host-assisted (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
+Channelized + burst-gated capture on the XIAO ESP32S3: one I/Q capture per packet per channel of a
 uniform grid, sent to the host as VITA 49.2 over a vendor bulk endpoint.
 
 Overview

@@ -1,10 +1,10 @@
 # Gapless receive
 
 <!-- nav-start -->
-Previous: [Burst capture](bursts.md) · Up: [Samples in and out](index.md) · Next: [ESP32-S3 ring](rings-s3.md)
+Previous: [Snapshots](snapshots.md) · Up: [Samples in and out](index.md) · Next: [ESP32-S3 ring](rings-s3.md)
 <!-- nav-end -->
 
-A burst ([Burst capture](bursts.md)) leaves a gap between one capture and the next. Two pieces of hardware give a
+A snapshot ([Snapshots](snapshots.md)) leaves a gap between one capture and the next. Two pieces of hardware give a
 stream without gaps: the dump engine in its circular mode, which a CPU turns between banks, and
 the modem diagnostic bus looped into a GDMA ring.
 
@@ -39,5 +39,5 @@ rings-s31-diag
 ```
 
 <!-- nav-start -->
-Previous: [Burst capture](bursts.md) · Up: [Samples in and out](index.md) · Next: [ESP32-S3 ring](rings-s3.md)
+Previous: [Snapshots](snapshots.md) · Up: [Samples in and out](index.md) · Next: [ESP32-S3 ring](rings-s3.md)
 <!-- nav-end -->

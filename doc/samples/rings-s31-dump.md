@@ -47,7 +47,7 @@ On the VIEWE board, MicroPython streams into a buffer through this ring
 
 - The dump ring runs on CPU 1, the image built for both cores with only the radio worker there.
 - Its decimator in `cmod/esdr_local.c` carries its state from one call to the next.
-- It captures at 20 MS/s as the bursts do, with PIE copies in the ring's turns. The decimator takes
+- It captures at 20 MS/s as the snapshots do, with PIE copies in the ring's turns. The decimator takes
   12 of the 14.6 CPU cycles a word it has at 250 kS/s.
 - 250 kS/s and below ran 30 to 60 s gapless. 312.5 kS/s restarts some 1.3 times a second,
   a gap each.

@@ -32,7 +32,7 @@ One line per app, in the reading order of this part.
 | --- | --- |
 | [capture](../../apps/capture/README.rst) | Capture survey on the console |
 | [rfprobe](../../apps/rfprobe/README.rst) | Bench probe: tuning, tones, registers |
-| [coexbench](../../apps/coexbench/README.rst) | The ESP32-S3's Wi-Fi driver, ESP-NOW and the radio library on one radio: what burst captures cost a Wi-Fi link; results in [Coexistence](../radio/coexistence.md) |
+| [coexbench](../../apps/coexbench/README.rst) | The ESP32-S3's Wi-Fi driver, ESP-NOW and the radio library on one radio: what snapshots cost a Wi-Fi link; results in [Coexistence](../radio/coexistence.md) |
 | [rxbench](../../apps/rxbench/README.rst) | How fast UDP reaches the ESP32-S31 CoreBoard's gigabit Ethernet through the MAC driver's receive hook, past the network stack |
 | [ptp_chain](../../apps/ptp_chain/README.rst) | The offset between the IEEE 1588 hardware clocks of two ESP32-S31 CoreBoards on a direct gigabit link, from MAC timestamps |
 
@@ -77,31 +77,37 @@ and the `usj` shell command.
 inside multiapp there. A board name says where the chip sits. What each chip can do with samples
 is in [Samples in and out](../samples/index.md).
 
-| App | ESP32-S3 | ESP32-C6 | ESP32-C5 | ESP32 | ESP32-S31 | ESP32-P4 | RP2040 |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| capture | yes, m | yes | yes | MCH2022 | yes, m | | |
-| rfprobe | yes, m | yes | yes | | yes, m | | |
-| stream | yes, m | | | | | | |
-| osmosdr | yes, m | | | | | | |
-| osmosdr_serial | | yes, also WHY2025 | yes | MCH2022 | | | |
-| osmosdr_bridge | | | | | | WHY2025 | |
-| osmosdr_hs | | | | | yes, m | | |
-| vrt_49_2 | | | | | yes | | |
-| chancap | yes | | | | | | |
-| link | yes, m | | | | | | |
-| wpan | yes, m | yes | | | | | |
-| zstack | | yes | | | | | |
-| ubertooth | yes | | | | | | |
-| pcap | | | | | | WHY2025 | |
-| multiapp | yes | | | | yes | | |
-| micropython | yes, m | | yes | MCH2022 | VIEWE | WHY2025 | |
-| mch2022_coproc | | | | | | | MCH2022 |
-| fpga_demo | | | | MCH2022 | | | |
-| c6_bootstrap | | | | | | EV board | |
+| App | App type | ESP32-S3 | ESP32-C6 | ESP32-C5 | ESP32 | ESP32-S31 | ESP32-P4 | RP2040 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| capture | {term}`standalone` | yes, m | yes | yes | MCH2022 | yes, m | | |
+| rfprobe | {term}`standalone` | yes, m | yes | yes | | yes, m | | |
+| coexbench | {term}`standalone` | yes | | | | | | |
+| rxbench | N/A | | | | | yes | | |
+| ptp_chain | N/A | | | | | yes | | |
+| stream | {term}`radio interface` | yes, m | | | | | | |
+| osmosdr | {term}`radio interface` | yes, m | | | | | | |
+| osmosdr_serial | {term}`radio interface` | | yes, also WHY2025 | yes | MCH2022 | | | |
+| osmosdr_bridge | {term}`radio interface` | | | | | | WHY2025 | |
+| osmosdr_hs | {term}`radio interface` | | | | | yes, m | | |
+| vrt_49_2 | {term}`radio interface` | | | | | yes | | |
+| chancap | {term}`host-assisted` | yes | | | | | | |
+| link | {term}`standalone` | yes, m | | | | | | |
+| wpan | {term}`standalone` | yes, m | yes | | | | | |
+| zstack | {term}`standalone` | | yes | | | | | |
+| ubertooth | {term}`host-assisted` | yes | | | | | | |
+| pcap | {term}`host-assisted` | | | | | | WHY2025 | |
+| multiapp | N/A | yes | | | | yes | | |
+| micropython | {term}`standalone` | yes, m | | yes | MCH2022 | VIEWE | WHY2025 | |
+| mch2022_coproc | N/A | | | | | | | MCH2022 |
+| fpga_demo | N/A | | | | MCH2022 | | | |
+| c6_bootstrap | N/A | | | | | | EV board | |
 
+- The app type ({term}`standalone`, {term}`host-assisted` or {term}`radio interface`) is set by what the
+  app's main use needs; see [Operating modes](../samples/modes.md). N/A: the app is no radio app.
+  `pcap` can also log without a host.
 - The WHY2025 badge's C6 builds `osmosdr_serial` with its gapless 80 MS/s receive by default; on
   that badge `pcap` and `osmosdr_bridge` use it as their radio.
-- The ESP32 of the MCH2022 badge takes bursts only.
+- The ESP32 of the MCH2022 badge takes snapshots only.
 - On the ESP32-S31, `micropython` runs on the VIEWE board's display.
 
 ## Building and flashing

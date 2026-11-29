@@ -12,6 +12,8 @@ Previous: `zstack <../zstack/README.rst>`__ · Up: `Apps <../../doc/apps/index.m
 
 .. nav-end
 
+App type: host-assisted (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 The device image of an `Ubertooth One <https://github.com/greatscottgadgets/ubertooth>`__ on
 the ESP32-S3 software radio, for the unmodified upstream host tools.
 

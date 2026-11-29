@@ -53,7 +53,7 @@ Leads for a gapless C6 receive below 80 MS/s (the first one probed):
   decimates without filtering, so the analog low-pass has to be narrowed first.
 
   Probed 2026-10-19 (`tmp/scratch/c6diag`, not in the tree: the dump engine
-  set up by a burst capture and left running circular, all lines enabled,
+  set up by a snapshot and left running circular, all lines enabled,
   two lanes at a time looped back through GPIO5 and GPIO11 and read by the
   CPU at some 20 MHz; GPIO5 is MTDI and needs its pad function set to GPIO
   first). With a strong tone, selector values sel0 = 4n (sel1 = 0) drive lanes
@@ -82,7 +82,7 @@ Receive side: run, trigger and count of a capture
 
 **DUMP_RUN** Enables the engine, as on the S3. (R/W)
 
-**DUMP_TRIGGER** As on the S3, write 1, then 0, to start a one-shot capture. (WO)
+**DUMP_TRIGGER** As on the S3, write 1, then 0, to start a snapshot. (WO)
 
 **DUMP_DONE** As on the S3, reads 1 once DUMP_COUNT words are written. Write DUMP_COUNT with DUMP_DONE first to clear a stale DUMP_DONE, as the stock sequence does. (R/W)
 

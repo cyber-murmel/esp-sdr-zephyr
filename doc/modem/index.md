@@ -5,7 +5,7 @@ Previous: [Host transports](../samples/transports.md) · Up: [esp-sdr-zephyr](..
 <!-- nav-end -->
 
 This is the third part of the docs. [The radio](../radio/index.md) ends with complex baseband
-I/Q samples, and [Samples in and out](../samples/index.md) brings them into memory as bursts,
+I/Q samples, and [Samples in and out](../samples/index.md) brings them into memory as snapshots,
 gapless rings and paced streams. This part turns those samples into packets and packets back into
 samples.
 
@@ -45,9 +45,9 @@ Every receiver in this part solves the same tasks. The pages name them as follow
 Finding when, and on which channel, a signal is on the air:
 
 - the wideband and per-channel power gates of the [Channelizer](channelizer.md);
-- the survey assembler and the channel detector of [Burst detection](bursts.md);
+- the survey assembler and the channel detector of [Burst gating and detection](burst-gating.md);
 - the preamble hunt of [IEEE 802.15.4](ieee802154.md#receive-chain), and its preamble sightings in
-  [Burst detection](bursts.md#802154-preamble-sightings);
+  [Burst gating and detection](burst-gating.md#802154-preamble-sightings);
 - the squelch and burst edge of the Ubertooth demodulator, and the access code search of the
   MicroPython receiver ([GFSK and Bluetooth LE](gfsk.md));
 - the Schmidl-Cox preamble search of [QAM and OFDM](qam-ofdm.md).
@@ -58,7 +58,7 @@ The two ends' crystals differ, so every receiver meets a carrier offset:
 
 - the 802.15.4 discriminator is only biased by it
   ([IEEE 802.15.4](ieee802154.md#o-qpsk-as-msk)); the pcap decoder estimates it from the decoded
-  chips ([Burst detection](bursts.md#at-2-mss));
+  chips ([Burst gating and detection](burst-gating.md#at-2-mss));
 - the MicroPython receiver takes it from the access code ([GFSK and Bluetooth LE](gfsk.md));
 - QAM estimates it from the preamble and derives the sample clock offset from it; OFDM takes it
   from the preamble's phase and tracks the residual from its pilots
@@ -85,7 +85,7 @@ Finding where a frame's bits start and what they mean:
 ### Unknown signals
 
 Describing what no decoder knows: center, bandwidth, modulation and symbol rate, in the generic
-analysis of [Burst detection](bursts.md#generic-analysis).
+analysis of [Burst gating and detection](burst-gating.md#generic-analysis).
 
 ### Error correction
 
@@ -102,7 +102,7 @@ Recovering from bit errors, or at least detecting them: the codes of
 | [GFSK and Bluetooth LE](gfsk.md) | GFSK demodulator | `gfsk_demod` ([ubertooth](../../apps/ubertooth/README.rst)) | ESP32-S3 |
 | | LE 1M from channel captures | `tools/ble_pcap.py` ([chancap](../../apps/chancap/README.rst)) | host |
 | | GFSK burst receiver | `cmod/esdr_fsk.c` ([micropython](../../apps/micropython/README.rst)) | MicroPython boards |
-| [Burst detection](bursts.md) | burst detectors, Bluetooth LE and 802.15.4 decoders, generic analysis | [pcap](../../apps/pcap/README.rst) | ESP32-P4 with the ESP32-C6 as radio |
+| [Burst gating and detection](burst-gating.md) | burst detectors, Bluetooth LE and 802.15.4 decoders, generic analysis | [pcap](../../apps/pcap/README.rst) | ESP32-P4 with the ESP32-C6 as radio |
 | | the same detector and decoders | `cmod/esdr_pcap_core.c` ([micropython](../../apps/micropython/README.rst)) | MicroPython boards |
 | | the same, every channel of a wideband stream | `tools/esdr_gr_pcap.py` ([pcap](../../apps/pcap/README.rst)) | host |
 | [QAM and OFDM](qam-ofdm.md) | single-carrier QAM, OFDM, CSMA/CA with ARQ | `src/qam.c`, `src/ofdm.c`, `src/mac.c` ([link](../../apps/link/README.rst)) | ESP32-S3 |
@@ -115,7 +115,7 @@ Recovering from bit errors, or at least detecting them: the codes of
 2. [IEEE 802.15.4](ieee802154.md): a software O-QPSK radio, its driver and its ACKs.
 3. [GFSK and Bluetooth LE](gfsk.md): the Ubertooth demodulator, LE 1M from channel captures, and
    the MicroPython GFSK receiver.
-4. [Burst detection](bursts.md): detectors, decoders and the generic analysis that turn a stream
+4. [Burst gating and detection](burst-gating.md): detectors, decoders and the generic analysis that turn a stream
    into classified bursts.
 5. [QAM and OFDM](qam-ofdm.md): a packet link with two PHYs and a MAC, and where its time goes.
 6. [Error correction](fec.md): the link's codes, their decoders, and how to choose one.
@@ -129,7 +129,7 @@ Part 4, [Apps](../apps/index.md), describes the apps that use these pages.
 channelizer
 ieee802154
 gfsk
-bursts
+burst-gating
 qam-ofdm
 fec
 ```

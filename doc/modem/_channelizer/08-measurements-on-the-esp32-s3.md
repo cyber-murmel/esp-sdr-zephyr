@@ -8,7 +8,7 @@ Measured with the test's bench, in cycles per input sample; 15 are available per
 | 3 x 5 MHz at 4 MS/s (802.15.4, decimators) | 6.5 (copy, power) | 56 (13.7 per channel: mixer and 32-tap FIR on the vector unit) |
 
 - **BLE grid.** It runs in real time on average. On the air with the gates on, a few percent of
-  the bursts still end in an overrun: the channelizer falls up to 620 µs behind the sink, against
+  the ring captures still end in an overrun: the channelizer falls up to 620 µs behind the sink, against
   416 µs of hand-over ring, from a single long event on CPU 0 that is still being hunted.
 - **Gapless mode.** With both gates off and all eight channels streaming into PSRAM it needs
   about 25 to 33 cycles per sample, so gapless mode is a debugging mode.

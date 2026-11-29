@@ -265,7 +265,7 @@ The common placement puts the LO 4 MHz below the channel:
 | IEEE 802.15.4 driver | 4 MHz below the channel | its leakage and the DC offset stay out of the band | [IEEE 802.15.4](../modem/ieee802154.md) |
 | osmosdr, offset tuning (default, `SET_OPTIONS` bit 0) | 4 MHz below the center, the ring mixes the stream down | the LO leakage and the 1/f noise stay out of the band; the center exact to the Hz | [osmosdr](../../apps/osmosdr/README.rst) |
 | ubertooth | 4 MHz below the wanted channel | the channel at DC in the stream | [ubertooth internals](../apps/ubertooth-internals.md) |
-| micropython bursts on the VIEWE S31 board | 5 MHz below the center | out of the band with the receiver's DC and its noise | [micropython](../../apps/micropython/README.rst) |
+| micropython snapshots on the VIEWE S31 board | 5 MHz below the center | out of the band with the receiver's DC and its noise | [micropython](../../apps/micropython/README.rst) |
 | osmosdr_serial (paced receive) | on the center: no offset tuning | the LO leakage stays at the center | [osmosdr_serial](../../apps/osmosdr_serial/README.rst) |
 | chancap | between two channels (filter bank) or off the grid's center (decimator bank) | the leakage falls on a channel edge | [Channelizer](../modem/channelizer.md) |
 

@@ -79,7 +79,7 @@ The table sums up where the five diagrams differ:
 
 - Without it the ADC gives only its own noise, rms 1 to 2 counts at any gain.
 - Nothing else looks wrong: the PHY calibrates, the AGC register reads back the forced index,
-  bursts have the right length.
+  snapshots have the right length.
 - Upstream never writes it, because its Wi-Fi driver's start does. Without the driver it must be
   set.
 - librftest's `mac_init()` sets it, among much that the receive path does not need. The last thing

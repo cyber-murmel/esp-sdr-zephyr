@@ -9,6 +9,8 @@ port (4992) with one subscriber. It replaces the two apps it was built from, the
 the transmit-only ``txstream_eth``: their host tools, their reference pages and their plain C files are here
 (``tools/``, ``doc/``, ``src/``), and "History" below says where each part went.
 
+App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 Build and flash (from the workspace root)::
 
     west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/vrt_49_2

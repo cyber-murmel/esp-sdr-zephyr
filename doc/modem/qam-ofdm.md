@@ -1,7 +1,7 @@
 # QAM and OFDM
 
 <!-- nav-start -->
-Previous: [Burst detection](bursts.md) · Up: [Modulation and coding](index.md) · Next: [Error correction](fec.md)
+Previous: [Burst gating and detection](burst-gating.md) · Up: [Modulation and coding](index.md) · Next: [Error correction](fec.md)
 <!-- nav-end -->
 
 [link](../../apps/link/README.rst) is a packet radio link between two ESP32-S3 boards on the raw
@@ -14,9 +14,9 @@ Wi-Fi I/Q paths of the `esp-sdr` module, at the native 80 MS/s. It has two PHYs 
 The rate is set by the CPUs, not the air: a frame is on air for 0.2 ms of each 10 ms exchange.
 Most of this page is therefore about receiver and sender work per frame.
 
-The PHYs loop-transmit their frames in the DAC and capture them in bursts, the paths of
-[Transmit](../samples/transmit.md) and [Burst capture](../samples/bursts.md). In
-[Modulation and coding](index.md) this page comes after [Burst detection](bursts.md); the codes
+The PHYs loop-transmit their frames in the DAC and capture them in snapshots, the paths of
+[Transmit](../samples/transmit.md) and [Snapshots](../samples/snapshots.md). In
+[Modulation and coding](index.md) this page comes after [Burst gating and detection](burst-gating.md); the codes
 the frames carry are on the next page, [Error correction](fec.md).
 
 ```{include} _qam-ofdm/01-single-carrier-qam.md
@@ -35,5 +35,5 @@ the frames carry are on the next page, [Error correction](fec.md).
 ```
 
 <!-- nav-start -->
-Previous: [Burst detection](bursts.md) · Up: [Modulation and coding](index.md) · Next: [Error correction](fec.md)
+Previous: [Burst gating and detection](burst-gating.md) · Up: [Modulation and coding](index.md) · Next: [Error correction](fec.md)
 <!-- nav-end -->

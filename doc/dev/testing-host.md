@@ -31,7 +31,7 @@ This page belongs to [Testing](testing.md); the other pages are [Testing: unit t
 | `test_datalink.py` | its Data link egg | the unmodified export on the gnuradio stand-ins against a simulated peer, also 24 kHz off (the receiver follows it) and with a receive ring that loses input |
 | `test_bursts.py` | its hand-written Bursts egg on a fake radio | the gapless source first, the triggered snapshots where the radio refuses or lacks it, the chooser between them |
 | `test_pcap_egg.py` | its Pcap egg: the packet capture, the table and the app | [Pcap egg](#pcap-egg) |
-| `test_scan_core.py` | its Scan egg: the spectrum of a burst in fixed point | [Scan egg](#scan-egg) |
+| `test_scan_core.py` | its Scan egg: the spectrum of a snapshot in fixed point | [Scan egg](#scan-egg) |
 | `test_scan_egg.py` | its Scan egg: the hop plans, the edges and the app | [Scan egg](#scan-egg) |
 
 #### Pcap egg
@@ -56,7 +56,7 @@ built with the host compiler. It checks:
 
 #### Scan egg
 
-`test_scan_core.py` tests the spectrum of a burst in fixed point: `cmod/esdr_scan.c`, built with
+`test_scan_core.py` tests the spectrum of a snapshot in fixed point: `cmod/esdr_scan.c`, built with
 the host compiler both ways. It checks:
 
 - the int32 FFT against numpy;

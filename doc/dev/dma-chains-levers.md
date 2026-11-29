@@ -47,8 +47,8 @@ documented and the CPU build stays.
 | --- | --- | --- | --- | --- | --- |
 | S3 | Ring, 16 MS/s into 3 banks (`esp_sdr_ring.c`) | Dump engine, circular, banks switched by CPU 1 | FIR or box4 reads the bank in place; chancap's raw sink unpacks to int16 | CPU 1 filter budget, unit overhead | none for the data |
 | S3 | TX stream and generator (`esp_sdr_tx_dac.c`) | Dump engine plays bank 0 or 1; CPU flips banks on a cycle (`LOOP_LEAD`, `LOOP_STEP` at line 290) | Interpolation or the generator fills the idle bank | Fill time | none for interpolation; gather for precomputed waveforms |
-| S3 | Burst from a ring run (`burst_run()`, `esp_sdr_ring.c:1285`) and the 802.15.4 ACK | Dump engine plays bank 2 | `ieee154_dsp.h` copies 20-word slots: about 85 cycles a slot, 105 us for the part after slot 416 ([IEEE 802.15.4](../modem/ieee802154.md)) | CPU 0 time before the verdict | **3** |
-| C6 | Gapless 80 MS/s (`esp_sdr_gapless.c`) | Dump engine, circular over blocks 1 and 2, units of 12288 samples (154 us) | Kept windows copied raw into staging at 2.5 to 3.6 cycles a sample, then packed to int8 (9 to 20 cycles) | About 4000 samples a unit can be copied before the block is reused ([Rings](../samples/rings.md), "What limits a burst") | **1** |
+| S3 | Snapshot from a ring run (`burst_run()`, `esp_sdr_ring.c:1285`) and the 802.15.4 ACK | Dump engine plays bank 2 | `ieee154_dsp.h` copies 20-word slots: about 85 cycles a slot, 105 us for the part after slot 416 ([IEEE 802.15.4](../modem/ieee802154.md)) | CPU 0 time before the verdict | **3** |
+| C6 | Gapless 80 MS/s (`esp_sdr_gapless.c`) | Dump engine, circular over blocks 1 and 2, units of 12288 samples (154 us) | Kept windows copied raw into staging at 2.5 to 3.6 cycles a sample, then packed to int8 (9 to 20 cycles) | About 4000 samples a unit can be copied before the block is reused ([Rings](../samples/rings.md), "What limits a snapshot") | **1** |
 | C6 | Triggered snapshots (`esp_sdr_trig.c`) | Dump engine ring in block 2, stopped on a trigger | Read after the stop, packed | 4 ms dead time | gather into SDIO blocks **(minor)** |
 | C6, C5 | Paced RX (`esp_sdr_paced.c`) | CPU reads the IQ estimator sums every sample | 59 of 80 cycles a sample at 2 MS/s ([Paced](../samples/paced.md)) | CPU | **4** |
 | C6, C5, S31 | Paced TX | CPU stores the TX DC value register every sample | 15 to 48 cycles a store plus the FIR; the C6 stops at 250 kS/s | CPU; "ETM has no task that writes a register value" (`doc/samples/paced.md:138`) | **4** |
@@ -133,12 +133,12 @@ main CPU cost (**check** with `esp_sdr_prof`).
 - Zephyr's DWC2 driver already does buffer DMA from TCM ([Transports](../samples/transports.md)),
   so USB reads the nodes in place.
 - The same swap gives the C5 diag ring a zero-copy path for a raw dump into PSRAM or RAM. Its USB
-  is full speed only, so that would be bursts, not a stream.
+  is full speed only, so that would be snapshots, not a stream.
 
 ### 3. S3: TX waveforms as a gather of precomputed slots
 
 **Today.** The 802.15.4 ACK is built from 18 half-sine slot templates of 20 words
-(`IEEE154_DSP_SLOT`, `lib/ieee802154/ieee154_dsp.h:29`), copied by the CPU into the burst bank by
+(`IEEE154_DSP_SLOT`, `lib/ieee802154/ieee154_dsp.h:29`), copied by the CPU into the snapshot bank by
 `ieee154_dsp_tx_gen()` (`ieee154_dsp.h:109`): about 85 cycles a slot, 105 us for the part that
 depends on the sequence number and FCS, 251 us for a whole ACK ([IEEE 802.15.4](../modem/ieee802154.md)).
 

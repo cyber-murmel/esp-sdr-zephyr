@@ -20,7 +20,7 @@ the library at a glance. Five parts follow, each building on the one before:
 #. `The radio <radio/index.md>`__ follows the signal through the analog radio: the receive and
    transmit paths, tuning, gain, filters, impairments and crystal calibration.
 #. `Samples in and out <samples/index.md>`__ starts where the samples leave the ADC and enter the
-   DAC: burst capture, gapless receive, transmit, paced streams and host transports.
+   DAC: snapshot, gapless receive, transmit, paced streams and host transports.
 #. `Modulation and coding <modem/index.md>`__ turns those samples into packets and back: the
    channelizer, IEEE 802.15.4, GFSK and Bluetooth LE, burst detection, QAM and OFDM, error
    correction.

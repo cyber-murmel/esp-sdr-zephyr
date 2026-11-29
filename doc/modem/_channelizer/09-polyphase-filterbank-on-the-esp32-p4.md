@@ -2,7 +2,7 @@
 
 The WHY2025 badge's ESP32-P4 channelizes the gapless stream of its ESP32-C6 radio in
 [osmosdr_bridge](../../../apps/osmosdr_bridge/README.rst). The same bank feeds the survey of
-[Burst detection](../bursts.md).
+[Burst gating and detection](../burst-gating.md).
 
 ### Requests and channel blocks
 

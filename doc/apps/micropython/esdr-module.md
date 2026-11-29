@@ -49,7 +49,7 @@ The C side of the `esdr` module, used by the stand-ins and useful on its own.
 | Port | Module | Calls of its own |
 | --- | --- | --- |
 | ESP32-C5 | `cmod/esdr_c5.c`; its docstring lists it | the radio part for packet flowgraphs, `rx_lsb()`, `fsk_frames()` and `first_start()` |
-| WHY2025 and MCH2022 badges | `cmod/esdr_radio.c`; its docstring lists it | the same calls for a radio behind a link or capturing bursts, `radio_state()`, the triggered snapshots (`trig_start()`, `trig_get()`, `channelize()`, `fb_image()`) |
+| WHY2025 and MCH2022 badges | `cmod/esdr_radio.c`; its docstring lists it | the same calls for a radio behind a link or capturing snapshots, `radio_state()`, the triggered snapshots (`trig_start()`, `trig_get()`, `channelize()`, `fb_image()`) |
 | The WHY2025 badge's P4 | `cmod/esdr_radio.c` | the gapless stream and its channelizer (`gapless_start()`, `chan_power()`, `chan_bursts()`, `chan_spectrum()`) and `usb_to_c6()` |
 
 ## Bench scripts

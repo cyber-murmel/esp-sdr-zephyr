@@ -33,7 +33,7 @@
 | libcoexist | `coex_schm_*` phases and callbacks | none | Fallback lever: the SDR could pose as the 802.15.4 client of the scheduler. It is more opaque than the sleep callbacks. |
 
 The driver also puts a 1.75 us glitch into the receiver every 139 ms in some states
-([Bursts](../../samples/bursts.md)). Every concurrent mode inherits it.
+([Snapshots](../../samples/snapshots.md)). Every concurrent mode inherits it.
 
 ## The modes
 
@@ -91,8 +91,8 @@ holding calls the SDR's stop hook (`esp_sdr_arb_set_stop_hook()`, optional), wai
 `CONFIG_ESP_SDR_ARB_PREEMPT_WAIT_US` (default 5 ms) for `esp_sdr_arb_release()`, and goes on. It
 counts the preemption, the longest wait and the timeouts. Every poll of `esp_sdr_arb_window_over()`
 (a compare of the systimer microseconds, usable with interrupts masked) is also true once Wi-Fi asked, so a
-ring or a burst loop needs no hook. A ring that masks CPU 0 would keep the `wifi` thread from
-running at all: a ring has to run on CPU 1 (SMP), as in osmosdr; the standalone coexbench has no ring (its DRAM image does not leave room for the three banks), so its time slots are bursts. The multiapp `coex` app has the ring.
+ring or a snapshot loop needs no hook. A ring that masks CPU 0 would keep the `wifi` thread from
+running at all: a ring has to run on CPU 1 (SMP), as in osmosdr; the standalone coexbench has no ring (its DRAM image does not leave room for the three banks), so its time slots are snapshots. The multiapp `coex` app has the ring.
 
 **What release restores.** All with the PHY powered, before the client drops:
 
@@ -112,7 +112,7 @@ running at all: a ring has to run on CPU 1 (SMP), as in osmosdr; the standalone 
 already awake (it resets what the explicit restore might miss, at the cost of the power-up time in
 Wi-Fi's wake); off by default.
 
-**The library under the arbiter.** Bursts, ring runs and TX (`esp_sdr_dac_begin()`) return `-EBUSY`
+**The library under the arbiter.** Snapshots, ring runs and TX (`esp_sdr_dac_begin()`) return `-EBUSY`
 without a claim; a passive capture needs Wi-Fi's PHY on (`-EAGAIN` otherwise). Setting frequency,
 gain or filter without a claim stores the setting; the claim applies it (`esp_sdr_rx_prepare()`).
 Without `CONFIG_ESP_SDR_ARB` every path is as before.
@@ -145,7 +145,7 @@ keeps a standing claim with no deadline) and `esp_sdr_arb_wifi_attached()`.
 Bench: `coex sdr <seconds> [ring|burst] [freq_mhz]` claims, runs to the deadline and releases in a
 loop, and prints time slots, SDR time and duty, samples, preemptions, deadline misses, ring window
 ends and index gaps (ring only); `coex arb` prints the arbiter's counters. coexbench has no ring:
-Wi-Fi, USB and the net shell leave no room for the three banks, so it runs bursts on CPU 1.
+Wi-Fi, USB and the net shell leave no room for the three banks, so it runs snapshots on CPU 1.
 See [coexbench](../../../apps/coexbench/README.rst).
 
 - Each switch costs one retune, about 3.2 to 3.8 ms on the S3 ([Tuning](../tuning.md)).
@@ -159,7 +159,7 @@ See [coexbench](../../../apps/coexbench/README.rst).
 
 #### T5: Wi-Fi under SDR time slots
 
-2026-11-24, the same bench as T1 to T4, station in `MIN` modem sleep, `coex sdr` taking bursts at
+2026-11-24, the same bench as T1 to T4, station in `MIN` modem sleep, `coex sdr` taking snapshots at
 2412 MHz in every time slot (so each handback has to put channel 11 back).
 
 | Case | SDR duty | Time slots | Preemptions | Wi-Fi side |

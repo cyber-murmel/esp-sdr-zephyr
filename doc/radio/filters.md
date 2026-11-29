@@ -58,9 +58,9 @@ and setting the sources measured, in one plot.
 ![Receive low-pass attenuation](filters-attenuation.svg)
 
 - ESP32-S31, one curve per low-pass setting: a line at a fixed gain and 80 MS/s. AUTO, the PHY's
-  own setting, therefore cuts the outer parts of a 40 or 80 MS/s burst.
+  own setting, therefore cuts the outer parts of a 40 or 80 MS/s snapshot.
 - ESP32-S31, the widest setting (54 MHz): a line within some 3 dB out to 25 MHz and some 7 dB down
-  at 30 (one burst each, with a few dB of scatter).
+  at 30 (one snapshot each, with a few dB of scatter).
 - ESP32-C6 and ESP32-S3: the channel bandwidth modes, [below](#channel-bandwidth-mode).
 
 `doc/radio/filters.py` holds the data and draws both plots; finer measurements go into its tables.
@@ -142,19 +142,19 @@ before the lower rate, the analog low-pass is the only one.
 - **Downsampled rings:** the C5's diagnostic-bus ring and the S31's rings take every n-th sample
   with no filter before the sampling. Narrow the low-pass for them
   ([Gapless receive](../samples/rings.md)).
-- **S31 bursts:** what a display shows comes from bursts, and the analog filter is all that stands
+- **S31 snapshots:** what a display shows comes from snapshots, and the analog filter is all that stands
   before their rate. So the band's image at the input rate's distance arrives at full level.
 
-### ESP32-S31 display bursts
+### ESP32-S31 display snapshots
 
 At 8 MS/s with the LO 2 MHz off, the line at 2400 MHz showed at 2408 and at 2392 as strong as at
 2400 (-45 dBFS, floor -83). LO - 6 MHz is inside the filter's narrowest setting. So the
-MicroPython app's bursts run at 20 MS/s, the LO 5 MHz below the center, the filter at 13 MHz:
+MicroPython app's snapshots run at 20 MS/s, the LO 5 MHz below the center, the filter at 13 MHz:
 
 - The filter is what keeps out the band's image, 20 MHz off: a bandwidth set wider lets it in.
 - The app's own decimator (`stream_decimate()` in `cmod/esdr_local.c`) leaves the noise floor flat
   within 2 dB over the band's middle 3/4 and 3 to 5 dB down at its edges.
-- A signal exactly at the center goes with the burst's mean.
+- A signal exactly at the center goes with the snapshot's mean.
 
 The app's settings are in [micropython](../../apps/micropython/README.rst).
 

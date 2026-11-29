@@ -205,7 +205,7 @@ TX_SOURCE_WIRES = [
     {"p": [(902, TQ), "dacq.r"]},
 ]
 
-# Capture engine with two outputs: bursts into memory and the diagnostic bus
+# Capture engine with two outputs: snapshots into memory and the diagnostic bus
 # ring (ESP32-C5, S31).
 RX_TWO_WAY = [
     {"id": "cap", "kind": "box", "at": (980, YM), "path": RX,
@@ -563,7 +563,7 @@ ESP32C5 = {
         {"p": ["rfpll.l", "lon.c"], "arrow": False},
     ] + FEED_WIRES + TX_SOURCE_WIRES + TX_WIRES,
     "texts": [
-        (1238, 289, "to samples (bursts)", RX, "start"),
+        (1238, 289, "to samples (snapshots)", RX, "start"),
         (1238, 359, "to samples (gapless)", RX, "start"),
         (1308, 844, "from samples", TX, "start"),
         (1308, 774, "from CPU", TX, "start"),
@@ -697,7 +697,7 @@ ESP32S31 = {
     "wires": FRONT_WIRES + RX_TWO_WAY_WIRES + PLL_UNDIVIDED_WIRES + FEED_WIRES
     + TX_SOURCE_WIRES + TX_WIRES,
     "texts": [
-        (1238, 289, "to samples (bursts, ring)", RX, "start"),
+        (1238, 289, "to samples (snapshots, ring)", RX, "start"),
         (1238, 359, "to samples (gapless)", RX, "start"),
         (1308, 844, "from samples", TX, "start"),
         (1308, 774, "from CPU", TX, "start"),
@@ -734,7 +734,7 @@ ESP32S31 = {
          "api": "esp_sdr_rx_capture(rate, ..)"},
         {"b": "rxmem", "at": "t", "box": (1000, 66),
          "lines": ["HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG",
-                   "0xff000000: group 3 (bursts)",
+                   "0xff000000: group 3 (snapshots)",
                    "0x00ff0000: group 2 (ring, DAC)"],
          "api": "esp_sdr_dumpring_run()"},
         {"b": "ring", "at": "b", "box": (1100, 401),

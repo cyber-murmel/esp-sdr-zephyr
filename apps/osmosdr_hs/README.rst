@@ -12,6 +12,8 @@ Previous: `osmosdr_bridge <../osmosdr_bridge/README.rst>`__ · Up: `Apps <../../
 
 .. nav-end
 
+App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
+
 The ESP32-S31 as an osmosdr device over USB high speed: receive only, 8-bit items, up to
 20 MS/s.
 

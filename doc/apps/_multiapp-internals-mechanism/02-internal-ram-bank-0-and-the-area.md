@@ -115,7 +115,7 @@ Symmetric to `multiapp_module_up()`, exported by name. A nonzero return keeps th
   gateway removed, the loader's idle device back, `NO_AUTO_START`), `esp_sdr_arb_wifi_detach()`. It
   prints what the private heap still holds (a leak) and any clock reference left.
 - **sdr** (`ext/sdr_up.c`): `esp_sdr_release_radio()` stops a ring run (`esp_sdr_ring_stop()`, waits)
-  and a burst, ends the DAC's player and filler threads (`esp_sdr_tx_dac_release()`: quit flag,
+  and a snapshot, ends the DAC's player and filler threads (`esp_sdr_tx_dac_release()`: quit flag,
   semaphores, `k_thread_join()`), releases the arbiter's claim (standing or window: the PHY powers
   down unless Wi-Fi holds it) and clears the arbiter's hooks into the library (`set_ops(NULL)`,
   stop hook).

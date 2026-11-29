@@ -13,7 +13,7 @@ export: a sweep retunes in a loop.
 
 ### Hops and spectra
 
-- The radio hops its LO over the whole range its PLL locks in, an 80 MS/s burst of 8192 samples
+- The radio hops its LO over the whole range its PLL locks in, an 80 MS/s snapshot of 8192 samples
   at each LO.
 - `esdr.scan_hop()` (`cmod/esdr_scan.c`) makes its spectrum: 32 frames of 256 points, each
   frame's own center (the LO's DC) taken out, Blackman-Harris, a fixed-point FFT, so 312.5 kHz
@@ -81,7 +81,7 @@ was found. [Tuning](../../radio/tuning.md) explains the lock and the VCO window.
 - A hop the radio refuses twice, or that does not finish in time, is marked over the plot.
 - On the Communicator's short panel the panorama, the history and the controls have a tab each;
   without a display a summary line every 10 s.
-- Not on the C5 (no bursts) nor the ESP32 (no lock flag, its fixed gain unverified): the
+- Not on the C5 (no snapshots) nor the ESP32 (no lock flag, its fixed gain unverified): the
   launcher hides it there (`esdr.scan_hop`).
 
 ### Scan measurements
@@ -90,7 +90,7 @@ Measured 2026-11-10, gain 48, in the office:
 
 | Board | Range | Sweep | With the display | Notes |
 | --- | --- | --- | --- | --- |
-| XIAO ESP32S3 | 1840 to 2780 MHz of LO (panorama 1822 to 2797 MHz), 64 hops a plan | 0.54 s | 0.65 s | a hop: tune 4.1 ms, the burst 1.5 ms, the spectrum 2.1 ms on the second CPU meanwhile; inline 0.66 s; with the int32 FFT 9 ms a hop, 1.2 and 1.37 s a sweep |
+| XIAO ESP32S3 | 1840 to 2780 MHz of LO (panorama 1822 to 2797 MHz), 64 hops a plan | 0.54 s | 0.65 s | a hop: tune 4.1 ms, the snapshot 1.5 ms, the spectrum 2.1 ms on the second CPU meanwhile; inline 0.66 s; with the int32 FFT 9 ms a hop, 1.2 and 1.37 s a sweep |
 | VIEWE ESP32-S31 | 2205 to 2870 MHz | 0.74 s | 0.79 s | 0.90 and about 1 s before: its 5.6 ms spectrum on the second CPU, and `rx_wait()` looking every 1 ms instead of 10 |
 | WHY2025 badge | 1800 to 2890 MHz, bisected since its C6 reports the lock, 56 hops | 1.41 s | 2.27 s | 1.52 and 2.43 s before: its 7 ms spectrum, 4.9 on the second CPU, mostly within its 17 ms capture already. On the table: 1795 to 2845 MHz, 54 hops, 1.5 s |
 

@@ -37,9 +37,9 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
 - Why idle exists: `probe ring` runs on the shell's thread, and a swap is asked for on the shell's
   thread too. A stage that is quiescent only inside the app's own call could never ack a swap that the
   shell is waiting for.
-- The S31 multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up bursts to land in a
+- The S31 multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up snapshots to land in a
   group the ring is not in, and with `ESP_SDR_S31_GROUP2` (this loader: TCM group 2 is the diag16 ring, the DAC reader's
-  bank and the burst bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
+  bank and the snapshot bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
   `osmosdr_hs`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
   ([rings](../../samples/rings-s31-diag.md#diag16-at-80-mss-44-bit)).
 - `ring_sink` of `apps/rfprobe` is the first stage, on the ESP32-S31: the sink runs on the diag16
@@ -180,9 +180,9 @@ function pointer is used, whichever app drives the radio.
   so the stage has one owner at a time, handed on through that mutex: the ring thread syncs in
   `ack_prefix()` (each run's start) and idles when `esp_sdr_ring_run()` returns, before it unlocks; the
   transmitting thread syncs after `radio_take()` and idles when the DAC has played the frame; the
-  bench the same. The ring's burst is armed (by the PHY thread, or `wpan bench acktx` on the shell) with
+  bench the same. The ring's snapshot is armed (by the PHY thread, or `wpan bench acktx` on the shell) with
   a trampoline of the module (`tx_gen_burst()`), which calls what the radio holder synced: the ring
-  CPU calls it inside the run, a swap cannot land during a run, and a burst armed as a run ends can
+  CPU calls it inside the run, a swap cannot land during a run, and a snapshot armed as a run ends can
   only reach the built-in function (`tx_gen_give()` puts it back before the idle call), never a
   kernel that a swap just unloaded.
 - **A swap needs the radio idle.** With the ring running (`wpan on`) the ring thread is inside the

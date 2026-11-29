@@ -1,18 +1,18 @@
-# Burst capture
+# Snapshots
 
 <!-- nav-start -->
-Previous: [Samples in and out](index.md) · Up: [Samples in and out](index.md) · Next: [Gapless receive](rings.md)
+Previous: [Operating modes](modes.md) · Up: [Samples in and out](index.md) · Next: [Gapless receive](rings.md)
 <!-- nav-end -->
 
-A burst is a one-shot capture: the dump engine fills a bank at its rate, and the CPU reads the bank
+A snapshot is taken in one shot: the dump engine fills a bank at its rate, and the CPU reads the bank
 afterwards. It is the first and simplest path out of the radio. The engine and its banks are
-introduced in [Samples in and out](index.md); [Gapless receive](rings.md) continues where a burst
+introduced in [Samples in and out](index.md); [Gapless receive](rings.md) continues where a snapshot
 ends.
 
-## How a burst is captured
+## How a snapshot is captured
 
 - The dump engine writes raw I/Q words directly into the selected DRAM bank.
-- The CPU does not touch samples until `esp_sdr_rx_capture_iq()` reads that bank after the burst
+- The CPU does not touch samples until `esp_sdr_rx_capture_iq()` reads that bank after the snapshot
   completes.
 
 ### Short captures
@@ -24,7 +24,7 @@ ends.
 
 ## Lengths and rates
 
-- A burst holds 256 to 16380 samples. The upper limit is `ESP_SDR_SAMPLES_MAX`, a 14-bit count.
+- A snapshot holds 256 to 16380 samples. The upper limit is `ESP_SDR_SAMPLES_MAX`, a 14-bit count.
 - A looped frame must fit twice into one window, so that a whole copy is always present. That caps
   the bytes per received window: what matters is the payload bits per captured sample.
 - The analog low-pass filter limits the band before the engine ([Filters](../radio/filters.md)).
@@ -32,7 +32,7 @@ ends.
 - The gapless ring and the channelized capture built on it are in [Gapless receive](rings.md) and
   [Channelizer](../modem/channelizer.md).
 
-| Chip | Burst rates (MS/s) | Rate field |
+| Chip | Snapshot rates (MS/s) | Rate field |
 |---|---|---|
 | ESP32-S3 | 80, 40, 16 | DUMP rate fields on [ESP32-S3 registers](../dev/registers-esp32s3.md); 40 MS/s passes the decimation filter ([Filters](../radio/filters.md)) |
 | ESP32-C6 | 80 only | `DUMP_CTRL_REG` on [ESP32-C6 registers](../dev/registers-esp32c6.md) |
@@ -42,20 +42,20 @@ ends.
 
 ## Capture modes
 
-`rx_mode` selects the mode per burst.
+`rx_mode` selects the mode per snapshot.
 
 | Mode | Function | Kconfig | What the CPU does |
 |---|---|---|---|
-| Raw | `esp_sdr_rx_capture_iq()` | `CONFIG_ESP_SDR` | reads the bank after the burst |
-| Decimated | `esp_sdr_rx_capture_decimated()` | `CONFIG_ESP_SDR_RX_DECIM` | filters the burst with a CIC and decimates it |
-| Folded | `esp_sdr_rx_capture_folded()` | `CONFIG_ESP_SDR_RX_DECIM` | folds the burst instead of filtering it |
+| Raw | `esp_sdr_rx_capture_iq()` | `CONFIG_ESP_SDR` | reads the bank after the snapshot |
+| Decimated | `esp_sdr_rx_capture_decimated()` | `CONFIG_ESP_SDR_RX_DECIM` | filters the snapshot with a CIC and decimates it |
+| Folded | `esp_sdr_rx_capture_folded()` | `CONFIG_ESP_SDR_RX_DECIM` | folds the snapshot instead of filtering it |
 | Callback | `esp_sdr_rx_capture_with()` | `CONFIG_ESP_SDR` | hands the raw words to the caller's function, still under the lock (the S31 MicroPython's stream decimator) |
 
 ## Per chip
 
 ### ESP32-C6
 
-The library captures C6 bursts at 80 MS/s only. The gapless ring uses the engine's rate bit for
+The library captures C6 snapshots at 80 MS/s only. The gapless ring uses the engine's rate bit for
 40 MS/s ([Gapless receive](rings-c6.md#half-rate)).
 
 ### ESP32-C5
@@ -85,8 +85,8 @@ The dump engine is the C6's with a rate field. Measured on one ESP32-C5-Zero
 
 ### ESP32-S31
 
-The S31's finite mode writes at TCM offset 0, over the image, so a burst runs in the circular mode
-and stops before it wraps. `esp_sdr_rx_api` checks the code's CRC around bursts.
+The S31's finite mode writes at TCM offset 0, over the image, so a snapshot runs in the circular mode
+and stops before it wraps. `esp_sdr_rx_api` checks the code's CRC around snapshots.
 
 - The engine owns the TCM's upper group while it writes
   ([SRAM bank ownership](index.md#sram-bank-ownership)): hence interrupts off, code and stack below
@@ -107,11 +107,11 @@ and stops before it wraps. `esp_sdr_rx_api` checks the code's CRC around bursts.
 | 7 | 8 MS/s |
 | 9 | 4 MS/s |
 
-The burst durations match these rates to the microsecond.
+The snapshot durations match these rates to the microsecond.
 
 ### ESP32
 
-The MCH2022 badge's ESP32 chip streams 16 MS/s bursts decimated by the library, as
+The MCH2022 badge's ESP32 chip streams 16 MS/s snapshots decimated by the library, as
 [osmosdr_serial](../../apps/osmosdr_serial/README.rst) and the [MCH2022 badge](../apps/mch2022.md)
 describe.
 
@@ -151,5 +151,5 @@ keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/RE
   ([SDIO ceiling](transports.md#sdio-ceiling)).
 
 <!-- nav-start -->
-Previous: [Samples in and out](index.md) · Up: [Samples in and out](index.md) · Next: [Gapless receive](rings.md)
+Previous: [Operating modes](modes.md) · Up: [Samples in and out](index.md) · Next: [Gapless receive](rings.md)
 <!-- nav-end -->

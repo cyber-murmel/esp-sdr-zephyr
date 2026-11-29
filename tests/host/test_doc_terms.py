@@ -15,7 +15,7 @@ code blocks are not skipped: a list item's continuation is indented the same way
 Mode: any hit fails. With DOC_TERMS_STRICT=0 the counts per term are only reported (a warning). Not checked by regex (identifiers and table headers use them,
 so they need a human, or the sense matters): RX and TX, device, target, pair, bin (a DFT output,
 not a histogram class: that is a bucket), a bare "loop", a bare
-"pruned", "window" (only a window function; not an interval or address range) and "decimat" (only
+"pruned" (only receive that keeps the intervals with a signal is burst gating), "burst" (a signal on air is a burst; a one-shot capture into memory is a snapshot, and one from memory is snapshot play), "window" (only a window function; not an interval or address range) and "decimat" (only
 low-pass filter then keep every M-th sample; otherwise downsampling)."""
 
 import os
@@ -55,6 +55,11 @@ TERMS = [
     ("Wi-Fi", r"\b(?!Wi-Fi\b)(?i:wi-?fi)\b", "Wi-Fi"),
     ("chip / board", r"\bSoCs?\b|\bMCUs?\b|(?i:\bdevkits?\b)", "chip, board (SoC, MCU, devkit)"),
     ("chip", r"(?i)\bprocessors?\b|\bclassic ESP32\b", "chip (not processor, classic ESP32)"),
+    ("burst gating", r"(?i)\bprun(?:ed|ing)\b", "burst gating (not pruned receive, pruned, pruning)"),
+    ("standalone / host-assisted", r"(?i)\b(?:self|semi)-hosted\b",
+     "standalone, host-assisted (self-hosted and semi-hosted clash with ARM semihosting)"),
+    ("snapshot", r"(?i)\b(?:burst|one-shot) captures?\b", "snapshot (not burst capture, one-shot capture)"),
+    ("snapshot play", r"(?i)\bone-shot play\b", "snapshot play"),
     ("image", r"(?i)\b(?:binar(?:y|ies)|firmwares?)\b",
      "image (firmware only for RP2040 and a vendor's ROM: mark with term-ok)"),
 ]
@@ -212,3 +217,14 @@ def test_spelling_terms(tmp_path):
     assert hit_words(tmp_path, "a.md", text) == [
         "analyse", "analysing", "normalised", "quantised", "subsampling", "unanalysed",
         "unnormalised"]
+
+
+def test_snapshot_terms(tmp_path):
+    old = ("Pruned receive, a pruned stream, pruning, self-hosted, semi-hosted, a burst capture, "
+           "one-shot captures, one-shot play.\n")
+    assert hit_words(tmp_path, "a.md", old) == [
+        "Pruned", "burst capture", "one-shot captures", "one-shot play", "pruned", "pruning", "self-hosted",
+        "semi-hosted"]
+    new = ("Burst gating, a burst-gated stream, a snapshot, snapshot play, a radio burst, standalone, "
+           "host-assisted.\n")
+    assert hit_words(tmp_path, "a.md", new) == []

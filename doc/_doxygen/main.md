@@ -18,7 +18,7 @@ The library's groups are subgroups of @ref esp_sdr; the IEEE 802.15.4 groups are
 | Group | Header | Guide |
 | --- | --- | --- |
 | @ref esp_sdr_radio | `esp_sdr.h` | [Transceiver](../radio/transceiver.html), [Tuning](../radio/tuning.html) |
-| @ref esp_sdr_rx | `esp_sdr_rx.h` | [Gain](../radio/gain.html), [Filters](../radio/filters.html), [Burst capture](../samples/bursts.html) |
+| @ref esp_sdr_rx | `esp_sdr_rx.h` | [Gain](../radio/gain.html), [Filters](../radio/filters.html), [Snapshots](../samples/snapshots.html) |
 | @ref esp_sdr_gain_guard | `esp_sdr_gain_guard.h` | [Gain](../radio/gain.html) |
 | @ref esp_sdr_tx, with @ref esp_sdr_tx_loop | `esp_sdr_tx.h` | [Transmit](../samples/transmit.html) |
 | @ref esp_sdr_cal | `esp_sdr_cal.h` | [Crystal calibration](../radio/crystal-calibration.html) |
@@ -29,7 +29,7 @@ The library's groups are subgroups of @ref esp_sdr; the IEEE 802.15.4 groups are
 
 | Group | Header | Guide |
 | --- | --- | --- |
-| @ref esp_sdr_trig | `esp_sdr_trig.h` | [Burst capture](../samples/bursts.html) |
+| @ref esp_sdr_trig | `esp_sdr_trig.h` | [Snapshots](../samples/snapshots.html) |
 | @ref esp_sdr_ring, with @ref esp_sdr_ring_burst | `esp_sdr_ring.h` | [Gapless receive](../samples/rings.html) |
 | @ref esp_sdr_gapless | `esp_sdr_gapless.h` | [Gapless receive](../samples/rings.html) |
 | @ref esp_sdr_diag | `esp_sdr_diag.h` | [Gapless receive](../samples/rings.html) |

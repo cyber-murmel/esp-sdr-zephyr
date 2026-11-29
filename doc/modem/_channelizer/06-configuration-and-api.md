@@ -66,7 +66,7 @@ int  esp_sdr_chancap_bench(const struct esp_sdr_chancap_cfg *cfg, uint32_t pairs
   can then transmit it without copying.
 - Captures come from a fixed memory slab; when the slab is empty, new packets are dropped and
   counted.
-- `apps/stream` already hands bursts between threads through a `K_MEM_SLAB` and a message queue.
+- `apps/stream` already hands snapshots between threads through a `K_MEM_SLAB` and a message queue.
 
 #### Callback context
 

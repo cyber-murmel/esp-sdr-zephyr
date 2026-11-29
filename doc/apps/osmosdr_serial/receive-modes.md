@@ -20,7 +20,7 @@ On the ESP32-C6 (`CONFIG_ESP_SDR_TRIG`, `include/esp_sdr/esp_sdr_trig.h`),
 - In the office's 2.4 GHz Wi-Fi the WHY badge's P4 received 52 a second with none broken.
 
 On the host: `esdr_usb trig` and the Soapy stream argument `trigger=` (see
-[osmosdr](../../../apps/osmosdr/README.rst)). [Burst capture](../../samples/bursts.md) describes
+[osmosdr](../../../apps/osmosdr/README.rst)). [Snapshots](../../samples/snapshots.md) describes
 the detection and the dead time.
 
 ### Gapless 80 MS/s
@@ -38,7 +38,7 @@ h0m3us3r's eSpDR) receives the whole 80 MHz gapless and keeps what stands out, a
 carrier on air, its phase across the gaps proves every segment's index.
 
 [Gapless receive](../../samples/rings.md) describes the ring, the window selection, the
-servos and the measurements; [Burst detection](../../modem/bursts.md) the width sorting.
+servos and the measurements; [Burst gating and detection](../../modem/burst-gating.md) the width sorting.
 
 ### Gapless settings
 
