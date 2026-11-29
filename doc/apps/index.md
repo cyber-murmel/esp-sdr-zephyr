@@ -14,8 +14,10 @@ format, Measurements, Limitations and See also, each where the app has content f
 
 Three apps have a page with their design and measurement log, right after the app:
 [multiapp internals](multiapp-internals.md), [ubertooth internals](ubertooth-internals.md) and
-[pcap internals](pcap-internals.md). [MCH2022 badge](mch2022.md) follows mch2022_coproc and covers
-the badge's RP2040 firmware and its FPGA accelerator.
+[pcap internals](pcap-internals.md). [WHY2025 badge](why2025.md) follows micropython and takes a
+badge with its stock firmware to MicroPython from the release images and back.
+[MCH2022 badge](mch2022.md) follows mch2022_coproc and covers the badge's RP2040 firmware and its
+FPGA accelerator.
 
 This page lists the apps and holds what they share: building, DFU updates, USB access, the shell
 conventions and debugging.
@@ -140,6 +142,8 @@ The ESP32-S3 apps put their shell on a USB CDC-ACM port with
 
 #### WHY2025 badge's ESP32-C6
 
+- From the stock firmware to MicroPython with the release images, with backups of both chips and
+  the way back: [WHY2025 badge](why2025.md).
 - The ESP32-C6 (`why2025_badge/esp32c6/hpcore`) reaches USB-C port J8 only while the ESP32-P4
   drives its GPIO2 high.
 - With `apps/micropython` on the P4, `west dfu --c6` hands the port over for a while
