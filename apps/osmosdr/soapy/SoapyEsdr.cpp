@@ -1136,7 +1136,28 @@ public:
 	 * does not send VRTX (it would end the receive stream as well): the board goes back to receiving by itself,
 	 * the receive stream's renewals keep the subscription.
 	 */
-	void setKeepSub(bool keep) { keepSub_ = keep; }
+	void setKeepSub(bool keep)
+	{
+		std::lock_guard<std::mutex> g(m_);
+
+		keepSub_ = keep;
+		if (!keep && vrtxOwed_) {
+			/* the session ended while the receive stream held the subscription, and it has let go: the VRTX is due now */
+			vrtxOwed_ = false;
+			sendVrtxNow();
+		}
+	}
+	/*
+	 * Half duplex image: what the receive stream of the same device needs of the sessions (atomics only, set with m_ held
+	 * and read by the receive thread): live while a session is under way (it starts and until the board has said
+	 * ended, or failed), gate closed by each new session, quiet since when the last one ended.
+	 */
+	void attachGate(std::atomic<bool> *live, std::atomic<bool> *gate, std::atomic<int64_t> *quietNs)
+	{
+		gLive_ = live;
+		gGate_ = gate;
+		gQuiet_ = quietNs;
+	}
 	bool forwarding() const { return fwd_; }
 
 	/*
@@ -1320,6 +1341,10 @@ public:
 
 		if (!vrtxSent_ && core_.have_cookie) {
 			sendVrtx();
+		}
+		if (vrtxOwed_ && !keepSub_) {
+			vrtxOwed_ = false;
+			sendVrtxNow();
 		}
 		fwd_ = false;
 		running_ = false;
@@ -1589,9 +1614,14 @@ private:
 		txc_init(&core_, rate_, fmt_, cfg_.rf ? TXP_GO_RF : 0U, 0U, (uint32_t)rng_(), 0U, cfg_.maxMbps);
 		core_.arm_wait_ns = (int64_t)(cfg_.armWaitS * 1e9);
 		started_ = stopSent_ = vrtxSent_ = sessionOver_ = armLogged_ = starving_ = false;
+		vrtxOwed_ = false; /* this session's handshake renews the subscription */
 		restart_ = false;
 		tRun_ = 0;
 		lastSt_ = TXC_HELLO;
+		if (gLive_ != nullptr) {
+			*gLive_ = true;
+			*gGate_ = true; /* the receive stream pauses again for this session */
+		}
 		pcv_.notify_all();
 	}
 
@@ -1723,18 +1753,34 @@ private:
 		return true;
 	}
 
-	/* m_ held. Not sent while the receive stream of the same device uses the subscription (half duplex image). */
-	void sendVrtx()
+	/* m_ held: VRTX + cookie, if the session got a cookie. */
+	void sendVrtxNow()
 	{
 		uint8_t m[12];
 		int len;
 
-		vrtxSent_ = true;
 		txc_vrts(&core_, m, &len);
 		std::memcpy(m, "VRTX", 4);
-		if (core_.have_cookie && !keepSub_) {
+		if (core_.have_cookie) {
 			sendCtl(m, 12);
 		}
+	}
+
+	/*
+	 * m_ held: the session's end. Not sent while the receive stream of the same device uses the subscription (half
+	 * duplex image): it is owed, and goes out when the receive stream lets go (setKeepSub(false)) or at stop().
+	 */
+	void sendVrtx()
+	{
+		vrtxSent_ = true;
+		if (!core_.have_cookie) {
+			return;
+		}
+		if (keepSub_) {
+			vrtxOwed_ = true;
+			return;
+		}
+		sendVrtxNow();
 	}
 
 	void ctlLoop()
@@ -1763,6 +1809,12 @@ private:
 			if (st == TXC_DONE || st == TXC_FAILED) {
 				if (!vrtxSent_) {
 					sendVrtx();
+					if (gLive_ != nullptr) {
+						/* the board is going back to receiving (or is gone): the receive stream's silence counts from here, and
+						 * its gate opens at the first packet */
+						*gQuiet_ = nowNs();
+						*gLive_ = false;
+					}
 					sessionOver_ = true;
 					endPending_ = false; /* the burst, or the stop's drain, is over with its session */
 					if (burstReq_) {
@@ -2051,6 +2103,9 @@ private:
 	int lim_ = 4;
 
 	std::atomic<bool> active_{false}, fwd_{false}, running_{false}, abortReq_{false}, keepSub_{false};
+	bool vrtxOwed_ = false; /* under m_: a VRTX the receive stream's hold on the subscription kept back */
+	std::atomic<bool> *gLive_ = nullptr, *gGate_ = nullptr; /* half duplex image: the receive stream's view of the sessions */
+	std::atomic<int64_t> *gQuiet_ = nullptr;
 	std::thread ctl_, snd_;
 	mutable std::mutex m_;
 	std::mutex lifeM_; /* the threads' creation and join (start, stop); never taken with m_ held */
@@ -2222,8 +2277,18 @@ public:
 			 *   transmit side, no query   apps/txstream_eth: transmits only
 			 *   both                      apps/vrt_49_2: half duplex, one at a time, one subscriber
 			 */
-			const bool query = got == 0;
+			bool query = got == 0;
 			const bool xmit = probeTx(query);
+
+			/*
+			 * A transmit side that answers and a query that did not: the half duplex image answers both, and its
+			 * query may only have been lost or over its budget (2 a second from a host that is not the subscriber).
+			 * Silence is no proof: three more tries, 0.6 s apart, before this is the transmit image.
+			 */
+			for (int k = 0; xmit && !query && k < 3; k++) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+				query = command(vrtwire::Settings{}, a, qa, 500, false) == 0;
+			}
 
 			if (query || xmit) {
 				hdx_ = query && xmit;
@@ -2283,6 +2348,9 @@ public:
 		}
 		worker_ = std::thread(&VrtLink::workerLoop, this);
 		tx_ = std::make_unique<VrtTx>(fd_, peer_, peerLen_, label_);
+		if (hdx_) {
+			tx_->attachGate(&txLive_, &txGate_, &txQuietNs_);
+		}
 		txFwd_ = tx_.get();
 	}
 
@@ -2432,10 +2500,15 @@ public:
 		if (!hdx_) {
 			return;
 		}
+		/* With the start of a receive stream (modeM_ is held there for all of it), so that one of the two decides first:
+		 * the receive stream is running when this closes the gate (and has the subscription), or it finds the transmit
+		 * stream in use and is armed. */
+		std::lock_guard<std::mutex> m(modeM_);
 		const bool rx = streaming_;
 
 		tx_->setKeepSub(rx);
 		txUse_ = true;
+		txLive_ = true;
 		txGate_ = true;
 		if (rx) {
 			SoapySDR_logf(SOAPY_SDR_INFO,
@@ -2444,6 +2517,7 @@ public:
 		}
 	}
 
+	/* No lock but rxm_: also the path of an activation that is abandoned. */
 	void txEnd()
 	{
 		if (!hdx_) {
@@ -2452,9 +2526,14 @@ public:
 		std::lock_guard<std::mutex> g(rxm_);
 
 		txUse_ = false;
+		txLive_ = false;
+		txQuietNs_ = nowNs();
 		lastRx_ = Clock::now(); /* the silence of the board counts from here */
 		gone_ = false;
 	}
+
+	/* A receive stream that was armed behind a transmit activation that failed busy has no board: a read says so. */
+	int rxFailure() const { return rxFail_; }
 
 	void startRx(RxFn fn) override
 	{
@@ -2635,7 +2714,8 @@ private:
 
 			ck = cookie_;
 			std::memcpy(go.cookie, &ck, 8);
-			go.rate_msps = 20;
+			/* rate 0: even a subscriber's TXGO would be refused (code 2), nothing can start; a stranger's is code 6 */
+			go.rate_msps = 0;
 			go.fmt = TXP_FMT_IQ8;
 			go.nonce = 0x7e570000U + (uint32_t)k;
 			int n = txp_go_put(b, sizeof(b), &go);
@@ -2804,12 +2884,23 @@ private:
 		kickWorker();
 	}
 
+	void setHold(bool on)
+	{
+		std::lock_guard<std::mutex> g(cfgm_);
+
+		holdUntilGood_ = on;
+	}
+
 	/* inForce_ from good and the last context (rxm_ held). */
 	void recomputeInForceR()
 	{
 		std::lock_guard<std::mutex> g(cfgm_);
 
-		inForce_ = goodValid_ && ctxHaveEpoch_ && ctxEpoch_ == goodEpoch_;
+		/* After a pause the samples are those of the settings that were asked for meanwhile: not before the board took them */
+		if (holdUntilGood_ && getWantL() == getGoodL()) {
+			holdUntilGood_ = false;
+		}
+		inForce_ = goodValid_ && ctxHaveEpoch_ && ctxEpoch_ == goodEpoch_ && !holdUntilGood_;
 	}
 
 	static std::string wefText(uint32_t code)
@@ -3118,8 +3209,17 @@ private:
 		}
 	}
 
+	/* Half duplex image: the decision between the two streams is made under modeM_ (txBegin() takes it too). */
 	int startStreaming()
 	{
+		std::lock_guard<std::mutex> m(modeM_);
+
+		return startStreamingL();
+	}
+
+	int startStreamingL()
+	{
+		rxFail_ = 0;
 		if (txOnly_) {
 			SoapySDR_logf(SOAPY_SDR_ERROR,
 				      "esdr: %s runs the transmit image (apps/txstream_eth): it does not receive",
@@ -3136,6 +3236,8 @@ private:
 			return -EBUSY;
 		}
 		txGate_ = false;
+		setHold(false);
+		armedPending_ = false;
 		/* Subscribe: VRTS (-> VRTC), VRTS + cookie (-> VRTK, or VRTB when another host has it). */
 		{
 			std::lock_guard<std::mutex> g(rxm_);
@@ -3271,6 +3373,9 @@ private:
 		busy_ = false;
 		subscribing_ = true;
 		txGate_ = true;
+		armedPending_ = true;
+		rxFail_ = 0;
+		setHold(false);
 		std::lock_guard<std::mutex> lk(rxm_);
 		std::lock_guard<std::mutex> lc(cfgm_);
 
@@ -3286,8 +3391,14 @@ private:
 
 	void stopStreaming()
 	{
+		std::lock_guard<std::mutex> m(modeM_);
+
 		streaming_ = false;
-		/* The transmit stream of this device (half duplex image) has the subscription too: a VRTX would end its run. */
+		armedPending_ = false;
+		rxFail_ = 0;
+		setHold(false);
+		/* The transmit stream of this device (half duplex image) has the subscription too: a VRTX would end its run. If
+		 * a session of it ended meanwhile, its VRTX is owed: setKeepSub(false) sends it. */
 		const bool txOn = hdx_ && txUse_;
 
 		if (hdx_ && tx_) {
@@ -3537,6 +3648,14 @@ private:
 				recomputeInForceR();
 			}
 		} else if (b[3] == 'B') {
+			if (streaming_ && armedPending_ && hdx_) {
+				/* armed behind a transmit stream whose activation was refused busy: there is no board for it */
+				if (rxFail_.exchange(-EBUSY) == 0) {
+					SoapySDR_logf(SOAPY_SDR_ERROR,
+						      "esdr: busy: another application has the board (VRTB): the receive stream "
+						      "cannot start");
+				}
+			}
 			if (streaming_ && !busy_) {
 				SoapySDR_logf(SOAPY_SDR_WARNING,
 					      "esdr: another host has the board's stream (VRTB); not taking it back");
@@ -3576,29 +3695,20 @@ private:
 			}
 			return;
 		}
-		if (txGate_) {
-			if (txUse_) {
-				return; /* the receive stream is paused: the board sends no samples that count now */
-			}
-			/* the transmit stream is over and the board is heard in its receive mode: the stream resumes */
-			txGate_ = false;
-			lastRx_ = Clock::now();
-			if (haveBase_) {
-				/* The board's receive mode began again, whatever time the transmit run took: a discontinuity
-				 * the reader is told of (END_BURST), and the sample axis goes on from where it was. */
-				flushBlock();
-				rebase_ = true;
-			}
-			SoapySDR_logf(SOAPY_SDR_INFO, "esdr: the receive stream resumes (the board receives again)");
-			kickWorker();
+		const vrtwire::Kind kind = vrtwire::classify(b, len);
+
+		if ((kind == vrtwire::Kind::Data || kind == vrtwire::Kind::Context) && txGate_ && !gateOpens()) {
+			return; /* the receive stream is paused: the board sends no samples that count now */
 		}
-		switch (vrtwire::classify(b, len)) {
+		switch (kind) {
 		case vrtwire::Kind::Data:
 			alive_ = true;
+			armedPending_ = false;
 			onData(b, len);
 			break;
 		case vrtwire::Kind::Context:
 			alive_ = true;
+			armedPending_ = false;
 			onContext(b, len);
 			break;
 		case vrtwire::Kind::Ack:
@@ -3607,6 +3717,36 @@ private:
 		default:
 			bad_++;
 		}
+	}
+
+	/*
+	 * A data or context packet arrives while the gate is closed (rxm_ held). While a transmit session is under way
+	 * it is the board's last of the receive mode, not to be taken; with none, the board is heard receiving again
+	 * (after the run, or between two bursts): the stream resumes.
+	 */
+	bool gateOpens()
+	{
+		if (txLive_) {
+			return false;
+		}
+		txGate_ = false;
+		lastRx_ = Clock::now();
+		{
+			std::lock_guard<std::mutex> g(cfgm_);
+
+			/* the settings asked for in the pause are not the ones this run has: no samples before the board has taken them */
+			holdUntilGood_ = getWantL() != getGoodL();
+		}
+		if (haveBase_) {
+			/* The board's receive mode began again, whatever time the transmit run took: a discontinuity
+			 * the reader is told of (END_BURST), and the sample axis goes on from where it was. */
+			flushBlock();
+			rebase_ = true;
+		}
+		recomputeInForceR();
+		SoapySDR_logf(SOAPY_SDR_INFO, "esdr: the receive stream resumes (the board receives again)");
+		kickWorker();
+		return true;
 	}
 
 	void rxLoop()
@@ -3683,8 +3823,9 @@ private:
 							recomputeInForceR();
 						}
 					}
-				} else if (streaming_ && !gone_ && !txUse_ &&
-					   std::chrono::duration<double>(now - lastRx_).count() > SILENT_S) {
+				} else if (streaming_ && !gone_ && !txLive_ &&
+					   std::chrono::duration<double>(now - std::max(lastRx_, Clock::time_point(std::chrono::nanoseconds(
+										 txQuietNs_.load())))).count() > SILENT_S) {
 					gone_ = true;
 					linkLost_++;
 					SoapySDR_logf(SOAPY_SDR_WARNING,
@@ -3711,6 +3852,13 @@ private:
 	std::atomic<bool> txGate_{false};
 	/* Half duplex: the transmit stream of this device is activating or active (txBegin() to txEnd(), by the device). */
 	std::atomic<bool> txUse_{false};
+	/* Half duplex: a transmit session is under way (VrtTx::attachGate()): the board does not receive, silence is no loss. */
+	std::atomic<bool> txLive_{false};
+	std::atomic<int64_t> txQuietNs_{0}; /* the last session's end (or the stream's): the silence counts from here */
+	std::mutex modeM_; /* the half duplex decisions: txBegin(), startStreaming(), stopStreaming() */
+	std::atomic<bool> armedPending_{false}; /* the receive stream was armed behind a transmit stream and has not been heard yet */
+	std::atomic<int> rxFail_{0};            /* its failure: -EBUSY, said by readStream() */
+	bool holdUntilGood_ = false;            /* cfgm_: after a pause, no samples until the board has the settings asked for */
 	std::unique_ptr<VrtTx> tx_;
 	std::atomic<VrtTx *> txFwd_{nullptr};
 	int64_t rxNow_ = 0; /* the receive thread's clock for the batch it handles */
@@ -4147,6 +4295,12 @@ public:
 		bool overflow = false;
 		size_t n;
 
+		if (vrt_ && vrtLink_->rxFailure() != 0) {
+			/* armed behind a transmit stream that was refused busy: there is no board for this stream (the log says why) */
+			flags = 0;
+			timeNs = 0;
+			return SOAPY_SDR_STREAM_ERROR;
+		}
 		if (float_) {
 			size_t want = std::min(numElems, conv_.size() / 2);
 			float *out = reinterpret_cast<float *>(buffs[0]);
