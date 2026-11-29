@@ -218,9 +218,31 @@ def test_receive_mode_rule_pin_and_override(tmp_path):
     got = expand(tmp_path, "P2: ESP_SDR_DATA_F(RXMODE, x, NOINIT)\n", defines=HDX,
                  rules=RULES + "#define ESP_SDR_PLACE_RXMODE ESP_SDR_DEFAULT\n")
     assert got["P2"] == ""
-    got = expand(tmp_path, "P2: ESP_SDR_DATA_F(RXMODE, x, NOINIT)\n",
-                 rules=RULES + "#define ESP_SDR_PLACE_RXMODE ESP_SDR_RXMODE\n")
-    assert got["P2"].startswith('__attribute__((section(".esp_sdr_hdx_rx."'), "a rule beats the fallback"
+    got = expand(tmp_path, "P2: ESP_SDR_DATA_F(RXMODE, x, NOINIT)\n", defines=HDX,
+                 rules=RULES + "#define ESP_SDR_PLACE_RXMODE ESP_SDR_DEFAULT\n#define ESP_SDR_PIN_DATA_x ESP_SDR_RXMODE\n")
+    assert got["P2"].startswith('__attribute__((section(".esp_sdr_hdx_rx."'), "a pin beats the rule"
+
+
+@pytest.mark.parametrize("line", [
+    "X: ESP_SDR_DATA_F(RXMODE, x, NOINIT)",
+    "X: ESP_SDR_DATA_F2(RXMODE, x, NOINIT, ATOMIC)",
+    "X: ESP_SDR_BUF_DEFINE(RXMODE, uint8_t, x, [4], 4, NOINIT)",
+    "X: ESP_SDR_STACK_DEFINE_C(RXMODE, x, 1024)",
+    "X: ESP_SDR_DATA_F(STATE, x, NOINIT)",
+    "X: ESP_SDR_STACK_DEFINE(x, 1024)",
+])
+def test_the_receive_mode_region_without_the_layout_is_refused(tmp_path, line):
+    # a rule or a pin that names the region in an image that does not have it would leave orphan sections
+    rules = RULES + """
+    #define ESP_SDR_PLACE_RXMODE ESP_SDR_RXMODE
+    #define ESP_SDR_PLACE_STATE ESP_SDR_RXMODE
+    #define ESP_SDR_PLACE_STACK ESP_SDR_RXMODE
+    """
+    got = expand(tmp_path, line + "\n", rules=rules)
+    assert isinstance(got, str) and "without CONFIG_ESP_SDR_S31_HDX" in got, line
+    # with the layout it is placed
+    got = expand(tmp_path, line + "\n", defines=HDX, rules=rules)
+    assert isinstance(got, dict) and ".esp_sdr_hdx_rx." in got["X"]
 
 
 @pytest.mark.parametrize("line, message", [

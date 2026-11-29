@@ -52,7 +52,7 @@
  * ESP_SDR_HIGH, ESP_SDR_PSRAM, ESP_SDR_PSRAM_FILE, ESP_SDR_NOINIT, ESP_SDR_PSRAM_NOINIT,
  * ESP_SDR_LPRAM (the S31's LP RAM, cold small data: slow, no DMA, no atomics, not zeroed),
  * ESP_SDR_RXMODE (the half duplex receive mode's part of TCM group 1, not zeroed: DMA and atomics
- * allowed, NOINIT required) for data; a pin of ESP_SDR_RULE stands for no pin. Builds for other
+ * allowed, NOINIT required; only with CONFIG_ESP_SDR_S31_HDX, else the build stops) for data; a pin of ESP_SDR_RULE stands for no pin. Builds for other
  * targets (native_sim) place nothing.
  */
 
@@ -317,10 +317,19 @@
 #define Z_PL_CK_ESP_SDR_LPRAM__DMA              Z_PL_ERR(Z_PL_LPRAM_MSG)
 #define Z_PL_CK_ESP_SDR_LPRAM__ATOMIC           Z_PL_ERR(Z_PL_LPRAM_MSG)
 #define Z_PL_CK_ESP_SDR_LPRAM__NOINIT
+/* The region exists in the half duplex layout only: elsewhere its sections would be orphans, after .bss */
+#define Z_PL_RXMODE_MSG   "esp_sdr_place: ESP_SDR_RXMODE without CONFIG_ESP_SDR_S31_HDX: there is no such region"
+#if defined(CONFIG_ESP_SDR_S31_HDX)
 #define Z_PL_CK_ESP_SDR_RXMODE__NONE            Z_PL_ERR(Z_PL_NOINIT_MSG)
 #define Z_PL_CK_ESP_SDR_RXMODE__DMA             Z_PL_ERR(Z_PL_NOINIT_MSG)
 #define Z_PL_CK_ESP_SDR_RXMODE__ATOMIC          Z_PL_ERR(Z_PL_NOINIT_MSG)
 #define Z_PL_CK_ESP_SDR_RXMODE__NOINIT
+#else
+#define Z_PL_CK_ESP_SDR_RXMODE__NONE            Z_PL_ERR(Z_PL_RXMODE_MSG)
+#define Z_PL_CK_ESP_SDR_RXMODE__DMA             Z_PL_ERR(Z_PL_RXMODE_MSG)
+#define Z_PL_CK_ESP_SDR_RXMODE__ATOMIC          Z_PL_ERR(Z_PL_RXMODE_MSG)
+#define Z_PL_CK_ESP_SDR_RXMODE__NOINIT          Z_PL_ERR(Z_PL_RXMODE_MSG)
+#endif
 
 /* A second flag: checked as the first, without asking for NOINIT again. */
 #define Z_PL_CK2_ESP_SDR_DRAM__DMA
@@ -393,8 +402,12 @@
 	static Z_KERNEL_STACK_DEFINE_IN(nm, size, Z_PL_DA_ESP_SDR_PSRAM_FILE)
 #define Z_PL_STACK_ESP_SDR_PSRAM_NOINIT(nm, size)                                                  \
 	static Z_KERNEL_STACK_DEFINE_IN(nm, size, ESP_SDR_PSRAM_NOINIT_ATTR)
+#if defined(CONFIG_ESP_SDR_S31_HDX)
 #define Z_PL_STACK_ESP_SDR_RXMODE(nm, size)                                                        \
 	static Z_KERNEL_STACK_DEFINE_IN(nm, size, ESP_SDR_RXMODE_ATTR)
+#else
+#define Z_PL_STACK_ESP_SDR_RXMODE(nm, size) Z_PL_ERR(Z_PL_RXMODE_MSG)
+#endif
 #define Z_PL_STACK_Z_PL_NORULE(nm, size) Z_PL_ERR(Z_PL_NORULE_MSG)
 
 #else /* __ASSEMBLER__ */

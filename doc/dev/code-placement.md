@@ -252,9 +252,21 @@ static struct k_thread radio_thread ESP_SDR_DATA_F2(RXMODE, radio_thread, NOINIT
 ESP_SDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096);
 ```
 
-Everything the mode switch itself relies on stays out of it (in group 0): the state that `radio_enable()`,
-replan and stop touch, the atomics and kernel objects the switch waits on. `tests/host/test_place_lint.py`
-also fails on a raw `.esp_sdr_hdx_rx` section name: use the category.
+The contract of the receive mode's data, which the placement cannot check:
+
+- It has no initializer: the section is NOLOAD, an `=` is dropped without a sign
+  (`tests/host/test_place_lint.py` fails on one after an RXMODE or `ESP_SDR_HIGH_*` placement).
+- Nothing touches it between the end of the receive mode and the start of the next one, whatever a transmit
+  run left there. A thread object (`struct k_thread`, like `radio_thread` above) is in the data only if the
+  thread is joined (or aborted and joined) before a transmit run starts and the object is touched again
+  only by `k_thread_create()`; no thread, queue, semaphore or poll event in it is waited on or linked into a
+  kernel list after the switch. No `k_timer` or `k_work` in it may be pending, and nothing points into it
+  from group 0 or from an interrupt that stays enabled.
+- Anything the switch itself reads or writes (state, atomics, locks, kernel objects it waits on) is not RXMODE
+  data: it is in group 0.
+
+`tests/host/test_place_lint.py` also fails on a raw `.esp_sdr_hdx_rx` section name: use the category. The
+category refuses to build in an image without the layout when a rule or a pin names the region itself.
 
 ## Rules
 
