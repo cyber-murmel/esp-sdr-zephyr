@@ -921,7 +921,7 @@ static void rx_sub(const struct ctl_out *o, const struct peer *p, bool fresh)
 	if (rxs_subscribe(&sp) && fresh) {
 		/* the packets fill the MTU of this kind of address: a different size restarts the ring */
 		if (cells.pl != 0U && (rxs_payload_bytes() != cells.pl ||
-				       cells.sum_on != (rxs_v6() && !rxs_zero_csum()))) {
+				       cells.sum_on != rx_cells_sum_wanted())) {
 			radio_replan();
 		}
 	}

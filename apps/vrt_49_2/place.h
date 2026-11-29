@@ -23,6 +23,9 @@
 #define ESP_SDR_PIN_CODE_data_done ESP_SDR_FLASH
 #define ESP_SDR_PIN_CODE_build_frame ESP_SDR_FLASH
 #define ESP_SDR_PIN_CODE_send_data ESP_SDR_FLASH
+#define ESP_SDR_PIN_CODE_vrt_sum_pie ESP_SDR_FLASH
+#define ESP_SDR_PIN_CODE_vrt_sum_pie_enable ESP_SDR_FLASH
+#define ESP_SDR_PIN_CODE_vrt_sum_pie_bytes ESP_SDR_FLASH
 #if !defined(CONFIG_APP_VRT_RX_IRAM)
 /* the consumer's copy of a node into the cells: 1 KB of group 0 otherwise */
 #define ESP_SDR_PIN_CODE_vrt_cells_push ESP_SDR_FLASH

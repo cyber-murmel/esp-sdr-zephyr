@@ -31,6 +31,7 @@
 
 #include "mode.h"
 #include "netframe.h"
+#include "sum_pie.h"
 #include "vrt_app.h"
 #include "vrt_pkt.h"
 
@@ -232,6 +233,7 @@ void rxs_unsubscribe(void)
 void rxs_get_stats(struct rx_stats *s)
 {
 	*s = stats;
+	s->pie_frames = vrt_sum_pie_frames();
 	stats.build_cycles = stats.build_n = stats.send_cycles = stats.send_n = 0U;
 }
 
@@ -388,7 +390,28 @@ static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_f
 	size_t bytes = m->bytes;
 	const unsigned int bps = vrt_bytes_per_sample(m->rate);
 	/* never at 80 MS/s: a 4 bit item wraps, nothing in the nibbles says that the value was over range (vrt_pkt.h) */
-	bool clip = vrt_over_range(body, bytes, CONFIG_APP_VRT_CLIP_STRIDE, m->rate);
+	const bool need_sum = tmpl.v6 && !tmpl.zero_csum && !m->sum_valid;
+	const bool need_clip = bps == 2U;
+	uint64_t pre_sum = m->sum;
+	size_t pre_len = tmpl.v6 && m->sum_valid ? bytes : 0U;
+	bool clip;
+
+	if (vrt_sum_pie_ok() && (need_sum || need_clip) && ((uintptr_t)body & 15U) == 0U) {
+		/* self-check passed, CPU 1: one PIE pass gives the sum (IPv6 checksum) and the over-range flag of every byte */
+		size_t sum_len;
+		bool clip_pie;
+		uint64_t sum = vrt_sum_pie_bytes(body, bytes, &sum_len, &clip_pie);
+
+		if (need_sum) {
+			pre_sum = sum;
+			pre_len = sum_len;
+		}
+		clip = need_clip && clip_pie;
+		vrt_sum_pie_count();
+	} else {
+		/* the cells summed the payload while they copied it (IPv6), and a strided look for the clip */
+		clip = vrt_over_range(body, bytes, CONFIG_APP_VRT_CLIP_STRIDE, m->rate);
+	}
 
 	if (!clk_valid || clk.index != m->index || clk.rate != m->rate) {
 		/* the first packet, or after a loss: the time is the sample index's */
@@ -400,9 +423,7 @@ static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_f
 	vrt_data_header(h + tmpl.len, CONFIG_APP_VRT_STREAM_ID, vcount++, vrt_packet_words(bytes),
 			clk.sec, vrt_clock_ps(&clk));
 	vrt_clock_advance(&clk, (uint32_t)(bytes / bps));
-	/* IPv6: the cells summed the payload while they copied it */
-	nf_seal2(&tmpl, h, VRT_DATA_HDR_BYTES, body, bytes + VRT_TRAILER_BYTES, m->sum,
-		 tmpl.v6 && m->sum_valid ? bytes : 0U);
+	nf_seal2(&tmpl, h, VRT_DATA_HDR_BYTES, body, bytes + VRT_TRAILER_BYTES, pre_sum, pre_len);
 	*f = (struct dwmac_tx_frame){.b1 = h,
 				     .l1 = (uint16_t)(tmpl.len + VRT_DATA_HDR_BYTES),
 				     .b2 = body,
@@ -561,6 +582,7 @@ static void sender(void *a, void *b, void *c)
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
+	vrt_sum_pie_start();
 	for (;;) {
 		if (atomic_get(&vrt_rx_quit) != 0) {
 			/* the mode ends: what the MAC holds is sent (each completion frees a cell), what is built is dropped */

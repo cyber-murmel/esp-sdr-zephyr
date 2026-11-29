@@ -100,7 +100,8 @@ config APP_VRT_CLIP_STRIDE
 	default 4
 	help
 	  1 looks at every sample byte (about 3 cycles a byte), 4 at a quarter of them. A clipped
-	  run shorter than 8 samples can slip by.
+	  run shorter than 8 samples can slip by. Applies only without PIE (APP_VRT_SUM_PIE, self-check
+	  passed): the PIE pass checks every byte whatever the stride.
 
 config APP_VRT_RX_IRAM
 	bool "The receive hot path (the cells' copy) in IRAM, not flash"
@@ -112,6 +113,19 @@ config APP_VRT_SENDER_CPU
 	int "CPU of the sender thread with SMP (-1: not pinned)"
 	default 1
 	range -1 1
+
+config APP_VRT_SUM_PIE
+	bool "The UDP checksum's payload sum with PIE in the sender on CPU 1"
+	default y
+	depends on ESP_SDR_TXS_PIE && APP_VRT_SENDER_CPU = 1 && SCHED_CPU_MASK
+	help
+	  At 40 MS/s CPU 0 spends about 16 points of its time on the sum of the payload for the IPv6 UDP checksum, which
+	  it makes while it copies the node into the cell. The S31's PIE vector unit exists on CPU 1 only (an illegal
+	  instruction on CPU 0), so the sender thread, pinned to CPU 1, sums the cell with it (sum_pie.S) and CPU 0 only
+	  copies. The same pass also gives the over-range flag of 8 bit items, checking every byte (signed byte max/min
+	  accumulators), so the strided C check is skipped. A self-check of the kernel (sum and flag) against C runs once
+	  per boot in the sender; until it has passed, and if it fails, CPU 0 sums and the C check runs as without this
+	  option.
 
 config APP_VRT_RX_CPU
 	int "CPU of the ring consumer thread with SMP (-1: not pinned)"

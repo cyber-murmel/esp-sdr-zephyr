@@ -100,8 +100,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 		radio_prof_take(&rp);
 		radio_errors(&te, &re);
 		shell_print(sh, "  cycles since the last status: sink %u a node (max %u, %u nodes); build %u a frame; "
-				"submit %u a frame", rp.node_n ? rp.node_total / rp.node_n : 0U, rp.node_max, rp.node_n,
-			    ts.build_n ? ts.build_cycles / ts.build_n : 0U, ts.send_n ? ts.send_cycles / ts.send_n : 0U);
+				"submit %u a frame; frames through PIE %u (self-check %s)", rp.node_n ? rp.node_total / rp.node_n : 0U,
+			    rp.node_max, rp.node_n, ts.build_n ? ts.build_cycles / ts.build_n : 0U,
+			    ts.send_n ? ts.send_cycles / ts.send_n : 0U, ts.pie_frames, vrt_sum_pie_state_name());
 		shell_print(sh, "  last tune error %d, last ring error %d; VITA commands: %u, %u bad, %u errors, %u refused "
 				"(not a subscriber's), %u settings not executed (not in the receive mode), %u state answers "
 				"(%u beyond the budget), %u dry runs answered (%u beyond theirs)", te, re, cs.commands, cs.bad, cs.errors,

@@ -78,6 +78,25 @@ elseif(CONFIG_VRT_49_2_S31)
     set_source_files_properties(${pie_o} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
   endif()
 
+  # The payload sum of the UDP checksum with PIE in the sender on CPU 1, assembled like txs_pie.S
+  if(CONFIG_APP_VRT_SUM_PIE)
+    find_program(ESP_AS riscv32-esp-elf-as)
+    if(NOT ESP_AS)
+      message(FATAL_ERROR "CONFIG_APP_VRT_SUM_PIE needs riscv32-esp-elf-as (the dev shell has it)")
+    endif()
+    set(sum_s ${CMAKE_CURRENT_BINARY_DIR}/sum_pie.s)
+    set(sum_o ${CMAKE_CURRENT_BINARY_DIR}/sum_pie.o)
+    add_custom_command(OUTPUT ${sum_o}
+      COMMAND ${CMAKE_C_COMPILER} -E -P -x assembler-with-cpp -imacros ${AUTOCONF_H}
+              -I${ZEPHYR_BINARY_DIR}/include/generated -I${CMAKE_CURRENT_LIST_DIR}/../../include
+              -o ${sum_s} ${CMAKE_CURRENT_LIST_DIR}/src/sum_pie.S
+      COMMAND ${ESP_AS} -march=rv32imafc_zicsr_zifencei_xespv2p2 -mabi=ilp32f -o ${sum_o} ${sum_s}
+      DEPENDS ${CMAKE_CURRENT_LIST_DIR}/src/sum_pie.S ${ZEPHYR_BINARY_DIR}/include/generated/esp_sdr_place_rules.h
+      VERBATIM)
+    target_sources(app PRIVATE ${sum_o} ${CMAKE_CURRENT_LIST_DIR}/src/sum_pie.c)
+    set_source_files_properties(${sum_o} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
+  endif()
+
   # net_buf_unref() and what it calls run on CPU 1, per packet in a transmit run: IRAM, not the flash cache
   if(CONFIG_APP_VRT_TX)
     zephyr_linker_sources(RAMFUNC_SECTION ${CMAKE_CURRENT_LIST_DIR}/ram_netbuf.ld)

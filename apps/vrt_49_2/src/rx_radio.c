@@ -24,6 +24,7 @@
 #include <esp_sdr/esp_sdr_rx.h>
 
 #include "mode.h"
+#include "sum_pie.h"
 #include "vrt_app.h"
 #include "vrt_pkt.h"
 
@@ -122,6 +123,7 @@ static struct radio_start st;
 static atomic_val_t refused_gen = -1, failed_gen = -1;
 
 #define CELL_STRIDE 1472U
+BUILD_ASSERT(CELL_STRIDE % 16U == 0U, "PIE loads 16 byte blocks of a cell (sum_pie.S)");
 BUILD_ASSERT(IS_POWER_OF_TWO(CONFIG_APP_VRT_CELLS), "the cell counters wrap at 2^32");
 /* the receive mode's data (esp_sdr_place.h, RXMODE): group 1 in this layout, made afresh at each start */
 static uint8_t cell_mem[CONFIG_APP_VRT_CELLS][CELL_STRIDE] __aligned(64) ESP_SDR_DATA_F(RXMODE, cell_mem, NOINIT);
@@ -522,7 +524,7 @@ static void ring_sink(void *user, uint8_t *node, uint64_t index)
 		/* the time of the first sample, now that the phase search (the edge test) is over */
 		index_base = boot_index(run_rate) - (index >> run_shift);
 		vrt_cells_start(&cells, rxs_payload_bytes(), run_rate, run_freq, (int)run_gain_idx, run_epoch,
-				rxs_v6() && !rxs_zero_csum(), atomic_get(&sub_epoch) == last_run_epoch);
+				rx_cells_sum_wanted(), atomic_get(&sub_epoch) == last_run_epoch);
 		last_run_epoch = atomic_get(&sub_epoch);
 		start_flowing(node + ESP_SDR_DIAG16_HOLE);
 	}

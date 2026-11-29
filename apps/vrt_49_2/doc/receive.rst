@@ -237,7 +237,9 @@ on the board.
    dropped, counted, and the next packet carries the sample loss.
 2. The sender thread takes finished cells in order and per packet: copies the 62 or 82 byte header
    template, writes the VRT header, the IPv4 header checksum (IPv6: the UDP checksum over the
-   cell, the payload checksum being the largest single cost; IPv4 uses 0; the checksum of the payload is summed by the sink while it copies into the cell), the trailer; then
+   cell, the payload checksum being the largest single cost; IPv4 uses 0; the payload is summed by the sink while it copies into the cell, or, with
+   ``APP_VRT_SUM_PIE`` and a passed self-check, by one PIE pass on CPU 1 that also checks every byte for 0x7f and 0x80 (8 bit over-range
+   flag); S31, 40 MS/s, status ticks per frame: 145 with it, 184 with PIE sum and strided C check, 156 with CPU 0 summing), the trailer; then
    ``dwmac_send_frames()`` takes a batch of frames, each **one descriptor with two DMA buffers**
    (header buffer, cell in place: no copy, no ``net_pkt``, no IP stack) and one poll demand.
 3. The MAC says when a frame is sent; the cell is the ring consumer's again. The control traffic of

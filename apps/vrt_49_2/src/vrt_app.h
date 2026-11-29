@@ -21,6 +21,7 @@
 #include <esp_sdr/esp_sdr_place.h>
 
 #include "peer.h"
+#include "sum_pie.h"
 #include "vrt_cells.h"
 #include "vrt_pkt.h"
 
@@ -228,6 +229,8 @@ struct rx_stats {
 	uint32_t underflow_base;
 	/** cycles, summed since the last status: building frames, handing them to the MAC */
 	uint32_t build_cycles, build_n, send_cycles, send_n;
+	/** frames the sender passed through the PIE kernel (sum, over-range flag or both; CONFIG_APP_VRT_SUM_PIE), since boot */
+	uint32_t pie_frames;
 };
 int rxs_init(struct net_if *iface);
 /** The receive mode's start and end (mode.c): the sender's state and the control frames' slots afresh, the thread. */
@@ -248,6 +251,11 @@ void rxs_set_mtu(unsigned int mtu);
 unsigned int rxs_mtu(void);
 bool rxs_v6(void);
 bool rxs_zero_csum(void);
+/** The cells (CPU 0's copy) sum the payload for the IPv6 UDP checksum: not with zero checksum, not when PIE does it. */
+static inline bool rx_cells_sum_wanted(void)
+{
+	return rxs_v6() && !rxs_zero_csum() && !vrt_sum_pie_ok();
+}
 /** The payload size packets get (for the subscriber). */
 uint32_t rxs_payload_bytes(void);
 /** Wake the sender: new cells. */
