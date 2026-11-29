@@ -5,6 +5,14 @@ Every app for every board it runs on, built with Nix. Flash them from Chrome or 
   app, multiapp's FAT volume), written at 0x0:
   `esptool --chip <chip> write-flash 0x0 esp-sdr-<app>-@TAG@-<board>.bin`.
   The MCH2022 badge's RP2040 gets a `.uf2` instead.
+- `esp-sdr-mcuboot-@TAG@-<board>.bin`: MCUboot alone, for the images that have one (the list of
+  bootloaders at the end names them and the offset). Write it with
+  `esptool --chip <chip> write-flash <offset> esp-sdr-mcuboot-@TAG@-<board>.bin` to repair a
+  bootloader that no longer boots, or to bring a board that was updated over USB DFU (`west dfu`
+  writes the app's slot only) to this release's bootloader. It must be the MCUboot of the image on
+  the board: the slot layout and the public key are part of it, and a bootloader of another
+  layout does not find the app. Where a board's images differ in their MCUboot, there is one file
+  per variant, `esp-sdr-mcuboot-<app>-@TAG@-<board>.bin`, <app> the first image that uses it.
 - `esp-sdr-@TAG@-<board>.zip`: the board's images one by one, with their ELF files, the signed
   images for USB DFU (`west dfu`) and `flash_args`.
 - `firmware.json`: the list of images, as the web flasher reads it.
@@ -17,7 +25,7 @@ Every app for every board it runs on, built with Nix. Flash them from Chrome or 
   link (osmosdr_serial). The images of these apps carry them already; the files are for loading
   them by other means.
 
-The list of every image is at the end. The rest of these notes is for the Seeed XIAO ESP32S3
+The lists of every image and of the bootloaders are at the end. The rest of these notes is for the Seeed XIAO ESP32S3
 (8 MB flash) and an x86_64 Linux PC:
 
 - `esp-sdr-multiapp-@TAG@-xiao_esp32s3.bin`: multiapp, with MCUboot and every app on its FAT
