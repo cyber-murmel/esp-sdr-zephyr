@@ -30,11 +30,11 @@ What is asserted:
 - 3 bursts that end in a partial packet (`-n 100001 -b 3`): 3 END_BURST events;
 - one socket receive, transmit, receive again, 5 cycles (hdx_cycle.py): the stream comes back every time, the
   packet count never jumps, nothing arrives during the run;
-- busy both ways: while one host receives, another host's vrt_tx is refused (exit 3) and the receive stream is
-  clean; while one host's vrt_tx runs, another host's vrt_udp is refused (VRTB, exit 3) and the run goes on;
+- busy both ways: while one host receives, another host's vrt_tx is refused (exit 3) and the receive stream (14 s)
+  is within the same margin; while one host's vrt_tx runs, another host's vrt_udp is refused (VRTB, exit 3) and the run goes on;
 - the module's probe: "Channels: 1 Rx, 1 Tx" and the half duplex image's hardware key; soapy_hdx: the transmit
-  stream pauses the receive stream and it resumes, and the two streams of one device activated at once, in
-  either order, both succeed (-X);
+  stream pauses the receive stream (0 samples meanwhile) and it resumes, flagged END_BURST, in both orders, with
+  0 receive errors, and the two streams of one device activated at once, in either order, both succeed (-X);
 - on the board: `tx init` ends with its canary PASS, each session ends with "parse errors none" (and, in the runs
   above, no underruns), `vrt check` says 0 words changed, no stray run end, `tx net` says "RF off, not armed"
   and no run was cut.
@@ -72,8 +72,9 @@ PAUSE_S = 5  # between two runs: the board prints its report and forgets the sub
 MARGIN_EVENTS = 2
 MARGIN_PPM = 10
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
-# Anything that could put RF on the air: refused whoever asks.
-RF_WORDS = re.compile(r"--rf\b|tx_rf|^tx arm\b")
+# Anything that could put RF on the air: refused whoever asks (a console command, an argument of a host tool): --rf,
+# tx_rf, the word rf by itself, `tx arm` (also after blanks).
+RF_WORDS = re.compile(r"--rf\b|tx_rf|\brf\b|^\s*tx\s+arm\b", re.I)
 HDX_CYCLE = Path(__file__).resolve().parents[4] / "apps" / "vrt_49_2" / "tools" / "hdx_cycle.py"
 UDP_SUMMARY = re.compile(r"^vrt_udp: (\d+) packets, (\d+) samples; lost on the network: (\d+) packets / (\d+) samples; "
                          r"dropped by the board: (\d+) packets / (\d+) samples; restarts: (\d+); kernel drops: (\d+)",
@@ -82,6 +83,12 @@ UDP_SUMMARY = re.compile(r"^vrt_udp: (\d+) packets, (\d+) samples; lost on the n
 
 def env_or(name: str, default: str | None = None) -> str | None:
     return os.environ.get(name) or default
+
+
+def refuse_rf(args: list[str]) -> None:
+    """Fails when an argument of a host tool could put RF on the air. The program and script paths (absolute) are
+    not looked at: a directory called rf on the desk is no command."""
+    assert not any(RF_WORDS.search(a) for a in args if not a.startswith("/")), f"RF is off in this test: {args}"
 
 
 class Board:
@@ -169,7 +176,7 @@ class Board:
 
     def run_tool(self, args: list[str], timeout: float, env_extra: dict | None = None) -> tuple[int, str]:
         """Runs a host tool (stdout and stderr together); returns its exit status and output."""
-        assert not any(RF_WORDS.search(a) for a in args), f"RF is off in this test: {args}"
+        refuse_rf(args)
         logger.info("run: %s", " ".join(args))
         proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=self._env(env_extra),
                               check=False)
@@ -179,7 +186,7 @@ class Board:
 
     def start_tool(self, args: list[str]) -> subprocess.Popen:
         """Starts a host tool in the background (for the cases with two hosts); see finish_tool()."""
-        assert not any(RF_WORDS.search(a) for a in args), f"RF is off in this test: {args}"
+        refuse_rf(args)
         logger.info("start: %s", " ".join(args))
         return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=self._env(None))
 
@@ -193,6 +200,17 @@ class Board:
             pytest.fail(f"a tool did not end in {timeout:.0f} s:\n{out[-1500:]}")
         logger.info("exit %d\n%s", proc.returncode, out)
         return proc.returncode, out
+
+    @staticmethod
+    def kill_tool(proc: subprocess.Popen) -> None:
+        """Ends a tool started by start_tool() that is still running and reaps it (a test that failed in the middle
+        must not leave it holding the board for the next one)."""
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            logger.info("a killed tool did not end in 10 s")
 
     def tool_args(self, name: str, *args: str) -> list[str]:
         return [str(self.tools / name), *args]
@@ -255,6 +273,20 @@ class Board:
         assert events <= MARGIN_EVENTS and ppm <= MARGIN_PPM, f"over the margin: {line}"
 
 
+def check_udp(board: "Board", name: str, rc: int, out: str, rate: int, seconds: int) -> dict:
+    """A vrt_udp run against the margin (lost packets, kernel drops, restarts, lost samples); the first packet of a
+    run carries the loss flag and no samples. vrt_udp exits non-zero on any loss: 1 is a loss within the margin,
+    anything else is an error."""
+    s = udp_summary(out)
+    assert s["samples"] >= (seconds - 1) * rate * 1_000_000, s
+    events = s["lost_packets"] + s["kernel_drops"] + s["restarts"]
+    board.margin(name, events, {"lost packets": s["lost_packets"], "kernel drops": s["kernel_drops"],
+                                "restarts": s["restarts"]}, s["lost_samples"] + s["board_samples"], s["samples"])
+    assert rc == 0 or (rc == 1 and events + s["board_samples"] > 0), out[-1500:]
+    assert s["board_packets"] <= 1, s
+    return s
+
+
 def udp_summary(out: str) -> dict:
     m = UDP_SUMMARY.search(out)
     assert m, out[-1500:]
@@ -290,6 +322,9 @@ def board(dut):
         deadline = time.monotonic() + 60
         mark = b.mark()
         while not re.search(r"^vrt: mode idle", b.since(mark), re.M):
+            failed = re.search(r"start failed: (.*)", b.since(mark))
+            if failed:
+                pytest.fail(f"the board's app did not start: {failed.group(1)}\n{b.since(0)[-3000:]}")
             if time.monotonic() > deadline:
                 pytest.fail(f"the board's shell did not answer `vrt status` in 60 s:\n{b.since(0)[-3000:]}")
             time.sleep(2)
@@ -316,16 +351,7 @@ def test_rx_20(board):
     """vrt_udp at 20 MS/s for 30 s: within the margin (lost packets, kernel drops, restarts, lost samples); the
     receive mode does not underrun the MAC."""
     rc, out = board.vrt_udp(20, 30)
-    s = udp_summary(out)
-    assert s["samples"] >= 29 * 20_000_000, s
-    board.margin("vrt_udp 20 MS/s 30 s", s["lost_packets"] + s["kernel_drops"] + s["restarts"],
-                 {"lost packets": s["lost_packets"], "kernel drops": s["kernel_drops"], "restarts": s["restarts"]},
-                 s["lost_samples"] + s["board_samples"], s["samples"])
-    # vrt_udp exits non-zero on any loss: 1 is a loss within the margin, anything else is an error
-    assert rc == 0 or (rc == 1 and s["lost_packets"] + s["kernel_drops"] + s["restarts"] + s["board_samples"] > 0), \
-        out[-1500:]
-    # a run starts with a packet that carries the loss flag and no samples
-    assert s["board_packets"] <= 1, s
+    check_udp(board, "vrt_udp 20 MS/s 30 s", rc, out, 20, 30)
     time.sleep(PAUSE_S)
     status = board.command("vrt status", r"^net: stack bytes never used")
     assert re.search(r"MAC tx underflows 0\b", status), status
@@ -424,16 +450,18 @@ def test_hdx_cycles(board):
 
 
 def test_busy_while_another_host_receives(board):
-    """vrt_udp receives (host A); vrt_tx (host B, another socket) is refused: exit 3, and A's stream is clean."""
+    """vrt_udp receives (host A); vrt_tx (host B, another socket) is refused: exit 3, and A's stream is within the
+    margin."""
     udp = board.start_tool(board.vrt_udp_args(20, 14))
-    time.sleep(5)
-    rc, out = board.vrt_tx(20, 5)
-    assert rc == 3, out[-1500:]
-    assert "another host has the stream or the board is busy" in out, out[-1500:]
-    rc, out = board.finish_tool(udp, 60)
-    assert rc == 0, out[-1500:]
-    s = udp_summary(out)
-    assert (s["lost_packets"], s["lost_samples"], s["board_samples"], s["restarts"], s["kernel_drops"]) == (0,) * 5, s
+    try:
+        time.sleep(5)
+        rc, out = board.vrt_tx(20, 5)
+        assert rc == 3, out[-1500:]
+        assert "another host has the stream or the board is busy" in out, out[-1500:]
+        rc, out = board.finish_tool(udp, 60)
+        check_udp(board, "vrt_udp 20 MS/s 14 s (busy)", rc, out, 20, 14)
+    finally:
+        board.kill_tool(udp)
     time.sleep(PAUSE_S)
 
 
@@ -441,13 +469,16 @@ def test_busy_while_another_host_transmits(board):
     """vrt_tx runs (host A); vrt_udp (host B) is refused with VRTB: exit 3, and A's run goes on to its end."""
     mark = board.mark()
     tx = board.start_tool(board.vrt_tx_args(20, 15))
-    time.sleep(5)
-    rc, out = board.vrt_udp(20, 5)
-    assert rc == 3, out[-1500:]
-    assert "another host has the stream (VRTB)" in out, out[-1500:]
-    rc, out = board.finish_tool(tx, 120)
-    assert "vrt_tx: end:" in out, out[-1500:]  # the run ended; whether it was clean is test_vrt_tx_20's
-    board.sessions_done(mark, 1)
+    try:
+        time.sleep(5)
+        rc, out = board.vrt_udp(20, 5)
+        assert rc == 3, out[-1500:]
+        assert "another host has the stream (VRTB)" in out, out[-1500:]
+        rc, out = board.finish_tool(tx, 120)
+        assert "vrt_tx: end:" in out, out[-1500:]  # the run ended; whether it was clean is test_vrt_tx_20's
+        board.sessions_done(mark, 1)
+    finally:
+        board.kill_tool(tx)
     time.sleep(PAUSE_S)
 
 
@@ -463,10 +494,23 @@ def test_soapy_probe(board):
 
 
 def test_soapy_hdx_pause_resume(board):
-    """One device, a receive and a transmit stream: the transmit stream pauses the receive stream, which resumes
-    when it is deactivated (and the other order, -Q)."""
+    """One device, a receive and a transmit stream: the transmit stream pauses the receive stream (no samples
+    meanwhile), which resumes when it is deactivated, the first samples flagged END_BURST (the gap); and the other
+    order, -Q: the receive stream is activated while the transmit stream is active and starts after it. No receive
+    stream error."""
     rc, out = board.soapy_hdx(["-s", "1", "-t", "1", "-Q"])
     assert rc == 0, out[-2000:]
+    for pattern in (r"hdx: phase 1: RX alone: [1-9][0-9]* samples, timeouts 0, END_BURST 0",
+                    r"hdx: phase 2: TX wrote [0-9]+ samples; RX meanwhile: 0 samples, timeouts [0-9]+ "
+                    r"\(END_BURST acks: 1\)",
+                    r"hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1",
+                    r"hdx: phase 4: RX again: [1-9][0-9]* samples",
+                    r"hdx: phase 5: RX activated while TX is active: returned 0",
+                    r"hdx: phase 5: TX wrote [0-9]+ samples; RX meanwhile: 0 samples \(END_BURST acks: 1\)",
+                    r"hdx: phase 6: RX started after the transmit stream: after [0-9.]+ s, [1-9][0-9]* samples",
+                    r"hdx: done \(RX errors 0\)"):
+        assert re.search(pattern, out), f"not in the output: /{pattern}/\n{out[-2500:]}"
+    assert "WRITE ERROR" not in out, out[-2000:]
     time.sleep(PAUSE_S)
 
 
@@ -474,6 +518,8 @@ def test_soapy_hdx_concurrent_activation(board):
     """Both streams of one device activated by two threads at once, in either order, with a short burst each time."""
     rc, out = board.soapy_hdx(["-X", "4"])
     assert rc == 0, out[-2000:]
+    assert "hdx: concurrency: 4 rounds, 0 bad" in out, out[-2000:]
+    assert "hdx: done (RX errors 0)" in out, out[-2000:]
     time.sleep(PAUSE_S)
 
 

@@ -816,7 +816,7 @@ The VCO window and the lock limits these checks rest on are in
   `twister-flash.py`; its own entry in `hardware-map.yaml`, with the fixture `vrt_49_2` that the scenario asks
   for and `run_with_fixture_only` so that no other S31 scenario takes it), its Ethernet port on a cable to the PC.
 - **RF is off, always.** The test never types `tx arm`, never gives `vrt_tx` `--rf` and never sets
-  `tx_rf`; the helpers refuse such a thing, and the last test reads `tx net` for "RF off, not armed".
+  `tx_rf`; the helpers refuse such a thing (and the word `rf` in a console command), and the last test reads `tx net` for "RF off, not armed".
 - What belongs to the desk and not to the repository comes from the environment, and only from there. Without
   these the first test fails at once and says which is missing:
   - `VRT_49_2_ADDR`, the board's IPv6 link-local address (it is in the board's console after `vrt status`, or
@@ -824,6 +824,10 @@ The VCO window and the lock limits these checks rest on are in
   - `VRT_49_2_TOOLS`, a directory with `vrt_udp`, `vrt_tx`, `soapy_tx` and `soapy_hdx` (and `SoapySDRUtil`, unless
     it is on the `PATH`);
   - `VRT_49_2_MODULE`, the directory with `libEsdrSupport.so`.
+- The PC's UDP receive buffers: the runs ask for 8 MiB (`hdx_cycle.py` says "warning: the socket's receive buffer is ..."
+  when the kernel gives less), and the kernel stops at `net.core.rmem_max` (often 208 KB). Raise it for the run
+  (`sysctl -w net.core.rmem_max=16777216` as root, or the NixOS option `boot.kernel.sysctl."net.core.rmem_max"`); a
+  small buffer shows as lost packets and kernel drops at 20 MS/s that are the host's, not the board's.
 - **Do not give twister `--fixture vrt_49_2` (or any `--fixture`)**: the command line tags every entry of the map
   with it, and twister then takes the first S31 entry (the USB port of multiapp's `s31.hil`, which is not
   attached) and fails to flash it. The fixture is in the map entry already.
@@ -872,12 +876,12 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp
 - One socket, five cycles (`apps/vrt_49_2/tools/hdx_cycle.py`): subscribe and receive, `TXGO` (a run without
   sample packets, ended by `TXEN` or by itself), the stream back on the same subscription: no data packet during the
   run, the packet count of the stream never jumps.
-- Busy, both ways: while `vrt_udp` receives, `vrt_tx` (another socket) is refused (exit 3) and the receive stream is
-  clean; while `vrt_tx` runs, `vrt_udp` is refused with VRTB (exit 3) and the run goes on to its end.
+- Busy, both ways: while `vrt_udp` receives (14 s), `vrt_tx` (another socket) is refused (exit 3) and the receive stream is
+  within the same margin as the long runs; while `vrt_tx` runs, `vrt_udp` is refused with VRTB (exit 3) and the run goes on to its end.
 - The module's probe (`SoapySDRUtil --probe`): "Channels: 1 Rx, 1 Tx", hardware "ESP-SDR vrt_49_2 (half duplex
   VITA 49.2 over UDP)", "Full-duplex: NO". `soapy_hdx -s 1 -t 1 -Q`: the transmit stream pauses the receive stream of the
-  same device and it resumes (and the other order); `soapy_hdx -X 4`: both streams activated by two threads at once,
-  four rounds in either order, with a short burst each.
+  same device (0 samples meanwhile) and it resumes, flagged END_BURST (and the other order), with "done (RX errors 0)"; `soapy_hdx -X 4`: both streams activated by two threads at once,
+  four rounds in either order, with a short burst each ("4 rounds, 0 bad", 0 receive errors).
 - 40 MS/s (`vrt_udp` 30 s, `vrt_tx` 30 s, the module with CS8 and CF32 20 s each) is run and logged (the counts go to the
   log and to `ms40.txt` in the test's build directory), never asserted: the case cannot fail: it underruns now and then on a desktop host
   ("Measured on the board" in [txs.md](txs.md)).
