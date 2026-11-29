@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Coverage of the host tests (scripts/run-host-tests.sh): the Python tools that run in builds
 # and CI, and the MicroPython modules and app tools the tests load. Files no test imports count
-# too, at 0 %. The other bench tools under apps/*/tools talk to boards and stay out.
+# too, at 0 %. The other bench tools under apps/*/tools and tests/bench/*/tools talk to boards and stay out.
 [run]
 branch = True
 source =

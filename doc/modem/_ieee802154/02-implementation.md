@@ -7,11 +7,11 @@
 | `lib/ieee802154/ieee154_phy.c`, `include/esp_sdr/ieee154_phy.h` | Portable PHY: RX discriminator, despreader, frame state machine; reference TX modulator; CRC-16. No Zephyr dependencies. |
 | `lib/ieee802154/ieee154_dsp.h` | The driver's signal processing as portable inline C, shared with the unit test: DAC words from slot templates, the receive mix and decimation, and the measurement helpers. |
 | `lib/ieee802154/ieee154_esp_sdr.c`, `include/esp_sdr/ieee154_esp_sdr.h` | The `ieee802154_radio_api` driver (device `esp_sdr_154`, `CONFIG_ESP_SDR_IEEE802154`) and its diagnostics. |
-| `apps/wpan/` | The `wpan` shell: test frames and counters on the software radio (S3) or a native radio (C6). |
+| `tests/bench/wpan/` | The `wpan` shell: test frames and counters on the software radio (S3) or a native radio (C6). |
 | `tests/unit/ieee154_phy/`, `tests/unit/ieee154_dsp/` | Unit tests (twister, native_sim) of the PHY and of the driver's chain. With `IEEE154_TABLES` set they also print the PHY's error rate table and the driver chain's decimator table (`scripts/unit-tables.sh`). |
 
-[wpan](../../../apps/wpan/README.rst) runs the same `wpan` shell on the S3 software radio and on the
-C6 native radio. `apps/wpan/tools/interop.py` runs frames both ways between them; the regression
+[wpan](../../../tests/bench/wpan/README.rst) runs the same `wpan` shell on the S3 software radio and on the
+C6 native radio. `tests/bench/wpan/tools/interop.py` runs frames both ways between them; the regression
 test is in [Testing](../../dev/testing-regression.md#ieee802154_link).
 
 ### PHY API
@@ -52,7 +52,7 @@ The LO sits 4 MHz below the channel; why is in [Tuning](../../radio/tuning.md#lo
   `CONFIG_ESP_SDR_RING_BOX4`, selected by the driver, builds both.
 - **PHY cost.** About 40 cycles per sample (53 before its hunting loop of its own, which takes
   99.8 % of the samples), against a budget of 60, some 70 % of CPU 0.
-- **IRAM.** In the S3 wpan image the PHY's per-sample code runs from IRAM (`apps/wpan/place.h`,
+- **IRAM.** In the S3 wpan image the PHY's per-sample code runs from IRAM (`tests/bench/wpan/place.h`,
   which the build without the Wi-Fi driver had room for).
 - **Units.** The ring runs in units of 1024 samples (64 us): the PHY decides a frame about 120 us
   after its end. With ACKs on it rotates through two banks and keeps the third for the ACK

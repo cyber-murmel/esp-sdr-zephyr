@@ -152,7 +152,7 @@ jobs:
         env:
           NSI_OPT: -O2
         run: |
-          west twister -T esp-sdr-zephyr/apps -T esp-sdr-zephyr/tests \
+          west twister -T esp-sdr-zephyr/apps -T esp-sdr-zephyr/samples -T esp-sdr-zephyr/tests \
             ${{ matrix.platforms }} ${{ matrix.twister-args }} \
             -v --inline-logs
 

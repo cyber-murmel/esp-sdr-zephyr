@@ -22,6 +22,8 @@ target_compile_definitions(app PRIVATE ESP_SDR_PLACE_SCOPE=multiapp)
 list(REMOVE_ITEM LLEXT_REMOVE_FLAGS -Os)
 
 set(apps_dir ${CMAKE_CURRENT_LIST_DIR}/..)
+set(bench_dir ${CMAKE_CURRENT_LIST_DIR}/../../tests/bench)
+set(samples_dir ${CMAKE_CURRENT_LIST_DIR}/../../samples)
 set(ext_dir ${PROJECT_BINARY_DIR}/llext)
 set(ext_names)
 set(ext_modules)
@@ -486,7 +488,7 @@ endfunction()
 
 # The stages' ABI hashes: the headers an app shares with its kernels (include/multiapp/stage.h).
 multiapp_stage_abi(hello_op HEADERS ${CMAKE_CURRENT_LIST_DIR}/ext/hello_stage.h)
-multiapp_stage_abi(ring_sink HEADERS ${apps_dir}/rfprobe/src/ring_stage.h
+multiapp_stage_abi(ring_sink HEADERS ${bench_dir}/rfprobe/src/ring_stage.h
                    ${apps_dir}/../include/esp_sdr/esp_sdr_diag16.h INTERNAL)
 
 # Signed extensions (src/extsig.c): the MCUboot signing key signs each file, the host holds its public
@@ -578,10 +580,10 @@ multiapp_stage_abi(tx_gen HEADERS ${apps_dir}/../lib/ieee802154/ieee154_dsp.h
 llext_compile_definitions(ieee154_ext MULTIAPP_STAGE_ABI_tx_gen=${stage_abi_tx_gen})
 multiapp_kernel(tx_gen_ref STAGE tx_gen APP ieee154 INTERNAL
   INCLUDES ${apps_dir}/../lib/ieee802154
-  SOURCES ${apps_dir}/wpan/kernels/tx_gen_ref.c)
+  SOURCES ${bench_dir}/wpan/kernels/tx_gen_ref.c)
 multiapp_kernel(tx_gen_alt STAGE tx_gen APP ieee154 INTERNAL
   INCLUDES ${apps_dir}/../lib/ieee802154
-  SOURCES ${apps_dir}/wpan/kernels/tx_gen_alt.c)
+  SOURCES ${bench_dir}/wpan/kernels/tx_gen_alt.c)
 
 set(hello_requires REQUIRES sdr)
 if(CONFIG_MULTIAPP_MODULE_TESTS)
@@ -593,11 +595,11 @@ endif()
 
 multiapp_extension(hello ${hello_requires} DEFINES MULTIAPP_STAGE_ABI_hello_op=${stage_abi_hello_op}
   SOURCES ${CMAKE_CURRENT_LIST_DIR}/ext/hello.c)
-multiapp_extension(capture STACK 4096 REQUIRES sdr SOURCES ${apps_dir}/capture/src/main.c)
+multiapp_extension(capture STACK 4096 REQUIRES sdr SOURCES ${samples_dir}/capture/src/main.c)
 # probe i2s (the S3's I2S bit clock bench) is in its own source.
 multiapp_extension(rfprobe STACK 2048 REQUIRES sdr
-  SOURCES ${apps_dir}/rfprobe/src/main.c ${apps_dir}/rfprobe/src/i2sbench.c)
-multiapp_extension(wpan STACK 1536 REQUIRES ieee154 SOURCES ${apps_dir}/wpan/src/main.c)
+  SOURCES ${bench_dir}/rfprobe/src/main.c ${bench_dir}/rfprobe/src/i2sbench.c)
+multiapp_extension(wpan STACK 1536 REQUIRES ieee154 SOURCES ${bench_dir}/wpan/src/main.c)
 set(stream ${apps_dir}/stream/src)
 multiapp_extension(stream APP ${apps_dir}/stream STACK 2048 USB 1 REQUIRES sdr # MULTIAPP_USB_NCM
   SOURCES ${stream}/main.c ${stream}/vrt_rx.c ${stream}/iq_pack.c
@@ -665,10 +667,10 @@ zephyr_link_libraries(
 
 multiapp_extension(hello REQUIRES sdr DEFINES MULTIAPP_STAGE_ABI_hello_op=${stage_abi_hello_op}
   SOURCES ${CMAKE_CURRENT_LIST_DIR}/ext/hello.c)
-multiapp_extension(capture STACK 4096 REQUIRES sdr SOURCES ${apps_dir}/capture/src/main.c)
+multiapp_extension(capture STACK 4096 REQUIRES sdr SOURCES ${samples_dir}/capture/src/main.c)
 multiapp_extension(rfprobe STACK 2048 REQUIRES sdr
   DEFINES MULTIAPP_STAGE_ABI_ring_sink=${stage_abi_ring_sink}
-  SOURCES ${apps_dir}/rfprobe/src/main.c)
+  SOURCES ${bench_dir}/rfprobe/src/main.c)
 
 # osmosdr_hs: its vendor USB class, osmosdr's, is in the host (src/osmosdr.c), and the host's USB
 # device stands in for the one it brings up standalone (ext/usbd_prelude.h). Internal RAM for its
@@ -708,8 +710,8 @@ multiapp_kernel(hello_x4 STAGE hello_op APP hello INTERNAL INCLUDES ${CMAKE_CURR
   SOURCES ${CMAKE_CURRENT_LIST_DIR}/kernels/hello_x4.c)
 if(CONFIG_SOC_SERIES_ESP32S31)
   multiapp_kernel(sink_scan16 STAGE ring_sink APP rfprobe INTERNAL
-    INCLUDES ${apps_dir}/rfprobe/src
-    SOURCES ${apps_dir}/rfprobe/kernels/sink_scan16.c)
+    INCLUDES ${bench_dir}/rfprobe/src
+    SOURCES ${bench_dir}/rfprobe/kernels/sink_scan16.c)
 endif()
 
 # The stock Wi-Fi driver, and a small app to try it. The boot's interface is the host's.

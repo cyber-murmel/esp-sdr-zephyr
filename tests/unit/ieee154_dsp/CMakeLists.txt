@@ -4,7 +4,7 @@
 # processing: DAC waveform generation and the receive mix/decimate) on
 # native_sim. Header-only, but its inline functions call into
 # ieee154_phy.c (ieee154_phy_chips()), so that is compiled in too. The driver's
-# hot-swap kernels for its waveform generator (apps/wpan/kernels) are linked in.
+# hot-swap kernels for its waveform generator (tests/bench/wpan/kernels) are linked in.
 
 cmake_minimum_required(VERSION 3.20.0)
 
@@ -21,10 +21,10 @@ target_include_directories(app PRIVATE
   ${IEEE154_DIR}
   ${CMAKE_CURRENT_LIST_DIR}/../../common/include)
 
-# The driver's hot-swap kernels (apps/wpan/kernels, stage tx_gen), linked in as they are: the test
+# The driver's hot-swap kernels (tests/bench/wpan/kernels, stage tx_gen), linked in as they are: the test
 # calls their functions through the descriptors they export, the way the multiapp host does. Both
 # export "multiapp_kernel", so each gets a name of its own here.
-set(WPAN_KERNELS ${CMAKE_CURRENT_LIST_DIR}/../../../apps/wpan/kernels)
+set(WPAN_KERNELS ${CMAKE_CURRENT_LIST_DIR}/../../../tests/bench/wpan/kernels)
 target_sources(app PRIVATE ${WPAN_KERNELS}/tx_gen_ref.c ${WPAN_KERNELS}/tx_gen_alt.c)
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../apps/multiapp/include)
 set_source_files_properties(${WPAN_KERNELS}/tx_gen_ref.c PROPERTIES COMPILE_DEFINITIONS

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of sniffer_line() (apps/wpan/src/sniffer_line.c): the line the upstream Wireshark
+ * Unit test of sniffer_line() (tests/bench/wpan/src/sniffer_line.c): the line the upstream Wireshark
  * extcap parses, byte for byte. Runs on native_sim.
  */
 #include <stdio.h>

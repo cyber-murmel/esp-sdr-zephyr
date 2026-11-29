@@ -40,7 +40,7 @@ interpolation. The type of every app is in the table of [Apps](../apps/index.md#
 | Pre-processing | burst gating | keeps only the intervals with a signal, found with the IQ estimator | [Gapless 80 MS/s on the C6](rings-c6.md#burst-gating-by-the-iq-estimator), [Burst gating and detection](../modem/burst-gating.md) | C6 |
 | Pre-processing | channelized | the band split into channels on the chip | [Channelizer](../modem/channelizer.md) | S3 (channelized + burst gating), P4 (filterbank over the C6 stream) |
 | Pre-processing | demodulated | symbols or bits instead of samples | [IEEE 802.15.4](../modem/ieee802154.md), [GFSK and Bluetooth LE](../modem/gfsk.md) | S3 (Ubertooth demodulator, 802.15.4), P4 (pcap decoders) |
-| App type | standalone | needs no host | [Apps](../apps/index.md#apps-per-chip) | micropython, capture, rfprobe, coexbench, link, wpan, zstack |
+| App type | standalone | needs no host | [Apps](../apps/index.md#apps-per-chip) | micropython, capture, rfprobe, link, wpan, zstack |
 | App type | host-assisted | demodulates or decodes on the chip, the host completes it | [Apps](../apps/index.md#apps-per-chip) | ubertooth, pcap, chancap |
 | App type | radio interface | moves raw sample streams to or from the host, at most decimation or interpolation | [Apps](../apps/index.md#apps-per-chip) | vrt_49_2, stream, osmosdr, osmosdr_serial, osmosdr_bridge, osmosdr_hs |
 

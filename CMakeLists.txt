@@ -7,7 +7,7 @@ endif()
 add_subdirectory(drivers)
 add_subdirectory(lib)
 
-# The apps here take their version from VERSION (a link in each app directory). As in
+# The apps and samples here take their version from VERSION (a link in each app directory). As in
 # Zephyr's example-application, app_version.h depends on the git index too, so its
 # APP_BUILD_VERSION (git describe) follows new commits.
 cmake_path(IS_PREFIX CMAKE_CURRENT_LIST_DIR "${APPLICATION_SOURCE_DIR}" NORMALIZE in_repo)

@@ -1,7 +1,7 @@
 # Web flasher
 
 <!-- nav-start -->
-Previous: [Apps](index.md) · Up: [Apps](index.md) · Next: [capture](../../apps/capture/README.rst)
+Previous: [Apps](index.md) · Up: [Apps](index.md) · Next: [capture](../../samples/capture/README.rst)
 <!-- nav-end -->
 
 The [web flasher](https://software.defined.rodeo/flasher/) writes an image of the
@@ -24,10 +24,10 @@ a desktop; elsewhere, download the image and use esptool.
   with the project's own key (`lib/app_common/sysbuild/Kconfig.signing`), which stays with the
   maintainer, so the release builds it without `ESDR_SIGNING_KEY`, with MCUboot's development key,
   and anybody can sign an image that its MCUboot boots. Such an image is never recommended or
-  preselected, and the apps it carries are listed as images of their own. For a board that needs
+  preselected, and the release apps it carries are listed as images of their own. For a board that needs
   trust, build with your own key.
-- The other ESP32-S31 images (`vrt_49_2` and its variants, `osmosdr_hs`, `capture`, `rfprobe`,
-  `rxbench`, `ptp_chain`, the VIEWE board's `micropython`) boot through MCUboot too and are signed
+- The other ESP32-S31 images (`vrt_49_2` and its variants, `osmosdr_hs` and its variants,
+  the VIEWE board's `micropython`) boot through MCUboot too and are signed
   with the same public development key, as the release v0.4.0-rc2 has decided; their sysbuild does
   not use the project's own key, so they are not marked.
 - The MCH2022 badge's RP2040 image is a `.uf2`, download only.
@@ -83,5 +83,5 @@ site, at `flasher/firmware/`. `release.yml` deploys the documentation again afte
 The page is `doc/_extra/flasher/`; esptool-js comes from jsDelivr at a pinned version.
 
 <!-- nav-start -->
-Previous: [Apps](index.md) · Up: [Apps](index.md) · Next: [capture](../../apps/capture/README.rst)
+Previous: [Apps](index.md) · Up: [Apps](index.md) · Next: [capture](../../samples/capture/README.rst)
 <!-- nav-end -->

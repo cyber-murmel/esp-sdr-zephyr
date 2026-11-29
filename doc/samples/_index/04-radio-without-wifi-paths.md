@@ -14,7 +14,7 @@ Unlike on the C6, the level does not drop. Against the same builds with the driv
 | Noise floor on the AGC (`wpan measure`) | about -33 dBFS | the same within 0.7 dB |
 | Noise floor at a forced gain | about -55 dBFS | the same within 0.7 dB |
 | `apps/osmosdr` at 250 kS/s | no overflows | no overflows; filter cycles and 1.25 M samples transmitted the same |
-| `apps/wpan` | frames and ACKs both ways | the same |
+| `tests/bench/wpan` | frames and ACKs both ways | the same |
 | DRAM image end below bank 0, before shrinking the heap | `osmosdr` 1.7 KB, `wpan` 56 B | `osmosdr` 31.8 KB, `wpan` 23 KB (about 30 KB lower) |
 | Signed image | | about 300 KB smaller |
 | Kernel heap peak in `osmosdr` | about 12 KB | 2184 bytes |

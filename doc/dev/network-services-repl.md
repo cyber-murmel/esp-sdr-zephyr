@@ -201,7 +201,7 @@ link-time hook: the driver keeps `rx_hook`, `rx_batch` and `rx_user` in its per-
 receive interrupt reads them once per interrupt. One hook per device (`-EBUSY` for a second).
 Removal (`hook == NULL`) waits, with `rx_busy`, until an interrupt on the other CPU that holds a
 snapshot has finished, so the owner may free what the hook uses. `apps/vrt_49_2` and
-`apps/rxbench` call it from their own `main`. What stays link-time is the code: with
+`tests/bench/rxbench` call it from their own `main`. What stays link-time is the code: with
 `ETH_DWMAC_TX_RAMFUNC` the receive path runs from IRAM, and `ETH_DWMAC_RX_FAST` must be built into
 the loader.
 

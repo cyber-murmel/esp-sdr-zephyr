@@ -41,7 +41,7 @@ unless noted.
 The tools for them stay in the tree: the ring's unit length as a run parameter
 (`esp_sdr_ring_cfg::unit_pairs`), `esp_sdr_ring_now()`, `ieee154_phy_rx_position()`, the
 driver's verdict counters, `wpan set unit` and `wpan bench ack` (see
-[wpan](../../../apps/wpan/README.rst)).
+[wpan](../../../tests/bench/wpan/README.rst)).
 
 #### Verdict latency
 
@@ -121,7 +121,7 @@ byte ([PHY API](#phy-api)).
 #### wpan
 
 The ACK commands (`wpan set ack`, `wpan bench acktx`) and the counters in `wpan status` are in
-[wpan](../../../apps/wpan/README.rst).
+[wpan](../../../tests/bench/wpan/README.rst).
 
 ### Results
 

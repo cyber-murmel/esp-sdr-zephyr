@@ -33,7 +33,7 @@ uart:~$ multiapp stage revert ring_sink                # the app's own sink agai
   drive is hidden meanwhile, [Copying over USB](#copying-over-usb)).
 - `CONFIG_MULTIAPP_KERNELS_IN_VOLUME` also puts the kernels in the FAT image.
 - On the ESP32-S3 the 802.15.4 driver's waveform generator `tx_gen` is a stage too, of the
-  `ieee154` module (`apps/wpan/kernels`: `tx_gen_ref`, the same algorithm, and `tx_gen_alt`,
+  `ieee154` module (`tests/bench/wpan/kernels`: `tx_gen_ref`, the same algorithm, and `tx_gen_alt`,
   one chip inverted on purpose). Swap with the radio off (`wpan off`); `wpan bench ack` then
   prints how many words differ from the built-in generator (0 for `tx_gen_ref`).
 - Details, the protocol and what it guarantees:

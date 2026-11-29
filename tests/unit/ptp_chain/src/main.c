@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * apps/ptp_chain/src/chain_math.c: stamps to ps, exchange pairing (lost frames, non-reply
+ * tests/bench/ptp_chain/src/chain_math.c: stamps to ps, exchange pairing (lost frames, non-reply
  * frames, sequence wrap, second rollover), offset and delay signs, and the line fit. A simulated
  * pair of nodes X and Y (clock of Y = clock of X + offset, one-way delays d_xy and d_yx) runs the
  * chain; the test feeds the real stamps through chain_rx().

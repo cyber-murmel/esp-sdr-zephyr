@@ -84,7 +84,7 @@ for all tests, and the flashing counts against the timeout.
 
 #### Build
 
-`tests/regression/ieee802154_link` builds `apps/wpan` from its own directory.
+`tests/regression/ieee802154_link` builds `tests/bench/wpan` from its own directory.
 
 - `src/main.c` is built by path, and `APPLICATION_CONFIG_DIR` and `KCONFIG_ROOT` point Zephyr's
   config lookup there. So `prj.conf`, `socs/`, `boards/`, `Kconfig` and the placement rules
@@ -108,11 +108,11 @@ for all tests, and the flashing counts against the timeout.
 #### Other desks: DevKitC and chip antenna
 
 - `regression.esp_sdr.ieee802154_link.devkit` runs the same tests with an ESP32-S3-DevKitC
-  (N16R8) in place of the XIAO S3 (`.s3_devkit` builds its image, `apps/wpan/boards/` gives it
+  (N16R8) in place of the XIAO S3 (`.s3_devkit` builds its image, `tests/bench/wpan/boards/` gives it
   the 8 MB PSRAM overlay) and the C6 on its chip antenna (`.c6_chip`).
 - The XIAO C6's RF switch is driven only by the board's `board.c` with
   `CONFIG_XIAO_ESP32C6_EXT_ANTENNA`; without it the radio is nearly deaf (LQI 5-7). `.c6_chip` sets
-  `CONFIG_XIAO_ESP32C6_EXT_ANTENNA=n` and `CONFIG_WPAN_C6_CHIP_ANTENNA=y`, so that `apps/wpan`
+  `CONFIG_XIAO_ESP32C6_EXT_ANTENNA=n` and `CONFIG_WPAN_C6_CHIP_ANTENNA=y`, so that `tests/bench/wpan`
   powers the switch and selects the chip antenna itself.
 - First run, 2026-11-23, the two boards side by side on the desk: the sniffer cases, the ACK case
   and every C6 to DevKitC direction passed; DevKitC to C6 lost 7, 1, 0 and 2 of 100 frames on
@@ -134,7 +134,7 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> \
 - On channel 15 one board sniffs (`sniffer start`) while the other sends 100 frames of 20 bytes,
   10 ms apart; then the roles swap.
 - Every capture line must parse with the Wireshark extcap's own code
-  (`apps/wpan/tools/wpan_sniffer.py`), which also builds a pcap in pytest's tmp dir; with `tshark`
+  (`tests/bench/wpan/tools/wpan_sniffer.py`), which also builds a pcap in pytest's tmp dir; with `tshark`
   installed every frame's FCS must be ok.
 - The capture holds every test frame the sniffer's `wpan status` counted, and `sniffer stats` has
   `drop=0` and `enq` equal to the frames captured.
@@ -152,6 +152,6 @@ frames the sender had sent that never arrived:
 
 #### interop.py by hand
 
-`apps/wpan/tools/interop.py --native <C6> --sdr <S3> --channels 11,15,20,25` runs a similar
+`tests/bench/wpan/tools/interop.py --native <C6> --sdr <S3> --channels 11,15,20,25` runs a similar
 exchange by hand. It has its own defaults (200 frames of 16 bytes, 10 ms apart) and, when a
 direction fails completely, the I/Q inversion fallbacks.

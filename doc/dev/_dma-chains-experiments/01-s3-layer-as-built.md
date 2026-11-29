@@ -1,7 +1,7 @@
 ## The S3 layer as built
 
 `include/esp_sdr/esp_sdr_dma.h` and `lib/esp_sdr/src/esp_sdr_dma.c` (Kconfig `ESP_SDR_DMA`, S3
-only, off by default in `apps/wpan`, on in `apps/rfprobe`, see "Open crash"). It is the S3 backend of the layer above: `gdma_ll.h` calls, a pair of
+only, off by default in `tests/bench/wpan`, on in `tests/bench/rfprobe`, see "Open crash"). It is the S3 backend of the layer above: `gdma_ll.h` calls, a pair of
 GDMA channels in memory-to-memory mode (`mem_trans_en`), polled, no interrupt. The code is in
 flash; an IRAM start and wait is a later step if a caller needs it.
 
@@ -33,14 +33,14 @@ Decisions:
   state, so it cannot serve as a check.
 - **Descriptors** are refused in any bank, flag or not. In the image they cannot be there: the
   S3 snippet already asserts that the DRAM image ends below the lowest bank, so descriptor arrays
-  in `.bss` need no linker change (`apps/wpan` keeps 300 + 8, 3696 B of DRAM).
+  in `.bss` need no linker change (`tests/bench/wpan` keeps 300 + 8, 3696 B of DRAM).
 - **Source and destination** words: destination 4-byte aligned and the total a multiple of 4;
   bursts need multiples of 16.
 
 ### The bench
 
-`probe dma sram|reg` in `apps/rfprobe` (`src/dmabench.c`, shell commands of the S3 build), and
-`wpan bench dma ack` in `apps/wpan` (radio off, one `wpan on` since boot: the ACK code needs the
+`probe dma sram|reg` in `tests/bench/rfprobe` (`src/dmabench.c`, shell commands of the S3 build), and
+`wpan bench dma ack` in `tests/bench/wpan` (radio off, one `wpan on` since boot: the ACK code needs the
 802.15.4 driver):
 
 - `probe dma sram`: the bank (the CPUs' while nothing captures or loops) as source and
@@ -131,7 +131,7 @@ the channel to go idle, `release` stops and resets it; the ring rewrites the ACK
 `sram` does that `ack` does not (16 KiB random fill of bank 1, chains into bank 2 from word 0, the
 overlap rows with interrupts off, the shell stack, 2560 B with `cmd_bench` 240 B and `dma_row` 144
 B added). The bench now prints the address ranges and checks canary words after both buffers on
-every row. So the option is off by default in `apps/wpan` (`-DCONFIG_ESP_SDR_DMA=y` builds `bench dma ack`
+every row. So the option is off by default in `tests/bench/wpan` (`-DCONFIG_ESP_SDR_DMA=y` builds `bench dma ack`
 only); the layer and its numbers stay. In rfprobe, which has the option on, `probe dma sram`
 followed by `probe f 2440`, `probe rx 4096` and an 8 s `probe tone on` did not reset the DevKitC
 (2026-11-24, uptime kept counting): the radio alone does not bring it back, so it needs something

@@ -6,7 +6,7 @@ Previous: [Crystal calibration](crystal-calibration.md) · Up: [The radio](index
 
 This page explains how the SDR, Wi-Fi and ESP-NOW can live on one radio: what they share, the
 modes that work, how the S3's PHY power-down was measured, and what runtime loading of the
-radio stacks (llext) needs per chip. The bench is [coexbench](../../apps/coexbench/README.rst).
+radio stacks (llext) needs per chip. The bench is the multiapp `coex` extension (`apps/multiapp/ext/coex.c`).
 
 ```{include} _coexistence/01-answer-shared-modes.md
 ```

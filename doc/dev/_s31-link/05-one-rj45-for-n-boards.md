@@ -86,7 +86,7 @@ slave and comes back to the same port. Its slaves forward in hardware while the 
 4. **Distributed clocks.** In EtherCAT the first slave is the reference, every slave timestamps the
    frame at its ports (which gives the delay of every hop) and corrects its local clock, to well
    under a microsecond. The S31 GMAC timestamps RX and TX in hardware, which
-   [apps/ptp_chain](../../../apps/ptp_chain/README.rst) already uses. Plain PTP with the host as master
+   [tests/bench/ptp_chain](../../../tests/bench/ptp_chain/README.rst) already uses. Plain PTP with the host as master
    does not work here: the path from the host to node k has k software hops, the way back N-1-k, and
    PTP assumes both directions equal (the error is half the difference, tens of microseconds).
    Either every node acts as a PTP transparent clock and adds its residence time (RX to TX

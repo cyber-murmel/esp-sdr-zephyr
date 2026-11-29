@@ -7,7 +7,7 @@
  * (doc/dev/code-placement.md).
  */
 
-#include "../capture/place.h"
+#include "../../samples/capture/place.h"
 #include "../link/place.h"
 #include "../micropython/place.h"
 #include "../osmosdr/place.h"

@@ -30,6 +30,10 @@ def doc_sources():
     files = [REPO / "README.rst"]
     files += sorted(REPO.glob("apps/*/README.rst"))
     files += sorted(REPO.glob("apps/*/doc/*.rst"))
+    files += sorted(REPO.glob("samples/*/README.rst"))
+    files += sorted(REPO.glob("samples/*/doc/*.rst"))
+    files += sorted(REPO.glob("tests/bench/*/README.rst"))
+    files += sorted(REPO.glob("tests/bench/*/doc/*.rst"))
     files += sorted(REPO.glob("hw/*/README.md"))
     for path in sorted((REPO / "doc").rglob("*")):
         rel = path.relative_to(REPO / "doc").parts

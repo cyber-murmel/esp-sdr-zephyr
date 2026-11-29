@@ -30,7 +30,7 @@ a full scale tone, ambient signals present.
 | 82 | -40.4 | -34.0 | -39.6 | -235 / -360 |
 
 On a busy channel (2426 MHz, BLE advertising channel 38) the in-channel band stood 7 dB above the
-floor. The [capture](../../apps/capture/README.rst) app's sample output shows the DC offset at
+floor. The [capture](../../samples/capture/README.rst) app's sample output shows the DC offset at
 1900 MHz, through the 5/6 divider.
 
 ### ESP32-C5
@@ -59,7 +59,7 @@ The library and the apps take the DC off in several places:
 - **S31 rings:** the DC servo of the rings is in [Gapless receive](../samples/rings.md);
   [osmosdr_hs](../../apps/osmosdr_hs/README.rst) runs it at each start at a fixed gain (not
   under automatic gain), and
-  [rfprobe](../../apps/rfprobe/README.rst) has `probe dc`.
+  [rfprobe](../../tests/bench/rfprobe/README.rst) has `probe dc`.
 - **Offset tuning:** the apps that need a clean channel keep the LO off it
   ([Tuning](tuning.md#lo-placement)).
 

@@ -130,7 +130,7 @@ repack in [its section](dma-chains-experiments.md#the-s31-bitscrambler-repack) t
 - `esp_sdr_replay_start()` leaves `esp_sdr_lock` (a mutex) owned by the caller until
   `esp_sdr_replay_stop()`: both run on the control thread. A stop from another thread fails to
   unlock (-EPERM, now logged) and leaves the lock with the starter. Outside this app the same pair
-  is used by `apps/rfprobe` and `apps/micropython/cmod/esdr_local.c` (and the loop transmit API test).
+  is used by `tests/bench/rfprobe` and `apps/micropython/cmod/esdr_local.c` (and the loop transmit API test).
 - A buffer is on the ring, or on the ring and the flip thread's list for the instructions of a hand
   over, or on the list; `tx_drop()` takes it out of the list before it is released, so the abort at
   any instruction leaks at most one buffer and never releases one twice (the flush at the end

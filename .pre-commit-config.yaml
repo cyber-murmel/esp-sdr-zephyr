@@ -29,7 +29,7 @@ repos:
         name: diagrams, filter plots and page links up to date
         entry: sh -c 'python3 doc/radio/transceiver.py --check && python3 doc/radio/filters.py --check && python3 doc/nav.py --check'
         language: system
-        files: ^(doc/|README\.rst$|apps/[^/]+/README\.rst$)
+        files: ^(doc/|README\.rst$|(apps|samples|tests/bench)/[^/]+/README\.rst$)
         pass_filenames: false
 
       # docs.yml "Documentation limits and terms"
@@ -37,7 +37,7 @@ repos:
         name: documentation size limits and terms (pytest)
         entry: python3 -m pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py
         language: system
-        files: ^(doc/|README\.rst$|apps/[^/]+/(README\.rst|doc/)|hw/[^/]+/README\.md$|tests/host/(conftest|test_doc_))
+        files: ^(doc/|README\.rst$|(apps|samples|tests/bench)/[^/]+/(README\.rst|doc/)|hw/[^/]+/README\.md$|tests/host/(conftest|test_doc_))
         pass_filenames: false
 
       - id: svdmerge
@@ -55,7 +55,7 @@ repos:
         files: |
           (?x)^(
             apps/multiapp/[^/]+\.py$|
-            (apps|lib|include|tests|drivers|modules|subsys)/.+\.(c|h|S)$|
+            (apps|samples|lib|include|tests|drivers|modules|subsys)/.+\.(c|h|S)$|
             apps/micropython/(tools|eggs|modules|modules_c5)/|
             apps/micropython/cmod/(esdr_fsk|esdr_pcap_core|esdr_pcap_dissect)\.[ch]$|
             apps/micropython/cmod/(esdr_scan|esdr_wf|esdr_hb)\.[ch]$|
@@ -101,16 +101,16 @@ repos:
         name: documentation builds (doxygen, sphinx -W)
         entry: scripts/pre-commit/docs.sh
         language: system
-        files: ^(doc/|include/|README\.rst$|VERSION$|apps/[^/]+/README\.rst$)
+        files: ^(doc/|include/|README\.rst$|VERSION$|(apps|samples|tests/bench)/[^/]+/README\.rst$)
         pass_filenames: false
         stages: [pre-push, manual]
 
       # build.yml "Unit tests", without the 32-bit native_sim (no multilib glibc in the nix shell)
       - id: unit-tests
         name: unit tests (twister, native_sim)
-        entry: scripts/pre-commit/twister.sh -p native_sim/native/64 -T apps -T tests
+        entry: scripts/pre-commit/twister.sh -p native_sim/native/64 -T apps -T samples -T tests
         language: system
-        files: ^(apps/|include/|lib/|tests/|CMakeLists\.txt$|Kconfig$|zephyr/)
+        files: ^(apps/|samples/|include/|lib/|tests/|CMakeLists\.txt$|Kconfig$|zephyr/)
         pass_filenames: false
         stages: [pre-push, manual]
 
@@ -118,7 +118,7 @@ repos:
       - id: build-boards
         name: apps and tests build for the boards (twister --build-only)
         entry: >-
-          scripts/pre-commit/twister.sh --build-only -T apps -T tests
+          scripts/pre-commit/twister.sh --build-only -T apps -T samples -T tests
           -p xiao_esp32s3/esp32s3/procpu -p communicator_badge/esp32s3/procpu
           -p xiao_esp32c6/esp32c6/hpcore -p why2025_badge/esp32c6/hpcore
           -p why2025_badge/esp32p4/hpcore

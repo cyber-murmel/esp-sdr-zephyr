@@ -71,4 +71,4 @@ Without DFU, esptool writes the images over the USB-Serial-JTAG.
 - `mcuboot` reports -5 for the secondary slot's header too while that slot holds no image, which
   is harmless.
 - A generic ESP32-S3 board's first install goes this way, followed by `mcuboot confirm` on the
-  shell within 30 s ([rfprobe](../../../apps/rfprobe/README.rst)).
+  shell within 30 s ([rfprobe](../../../tests/bench/rfprobe/README.rst)).

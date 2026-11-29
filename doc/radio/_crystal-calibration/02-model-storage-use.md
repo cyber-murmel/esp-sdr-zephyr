@@ -59,7 +59,7 @@ whenever an app starts the radio (`ltecal.restore()` from the GNU Radio shim).
 
 ### rfprobe
 
-[rfprobe](../../../apps/rfprobe/README.rst) takes the calibration and the temperature: `probe cal lte`
+[rfprobe](../../../tests/bench/rfprobe/README.rst) takes the calibration and the temperature: `probe cal lte`
 measures, applies and stores; `probe cal show`, `probe cal set`, `probe cal clear` and `probe temp`
 complete it. Its "Shell" section lists the arguments.
 

@@ -92,7 +92,7 @@ holding calls the SDR's stop hook (`esp_sdr_arb_set_stop_hook()`, optional), wai
 counts the preemption, the longest wait and the timeouts. Every poll of `esp_sdr_arb_window_over()`
 (a compare of the systimer microseconds, usable with interrupts masked) is also true once Wi-Fi asked, so a
 ring or a snapshot loop needs no hook. A ring that masks CPU 0 would keep the `wifi` thread from
-running at all: a ring has to run on CPU 1 (SMP), as in osmosdr; the standalone coexbench has no ring (its DRAM image does not leave room for the three banks), so its time slots are snapshots. The multiapp `coex` app has the ring.
+running at all: a ring has to run on CPU 1 (SMP), as in osmosdr; the former standalone coexbench app (removed) had no ring (its DRAM image did not leave room for the three banks), so its time slots were snapshots. The multiapp `coex` app has the ring.
 
 **What release restores.** All with the PHY powered, before the client drops:
 
@@ -132,7 +132,7 @@ API, in `esp_sdr_arb.h` (group `esp_sdr_arb`):
 | `esp_sdr_arb_window_over()` | deadline passed or Wi-Fi asked; IRAM, interrupt safe |
 | `esp_sdr_arb_set_stop_hook(fn, user)` | what Wi-Fi's wake calls (cleared by the release) |
 | `esp_sdr_arb_get_stats()` | time slots, SDR time, preemptions, timeouts, wait max, deadline misses, Wi-Fi on and off counts, learned period, interval error |
-| `esp_sdr_arb_trace()` | weak hook, called for every event; coexbench logs it |
+| `esp_sdr_arb_trace()` | weak hook, called for every event; no in-tree user logs it |
 
 Kconfig: `ESP_SDR_ARB` (needs `ESP_SDR_WIFI_SHARED`), `ESP_SDR_ARB_MARGIN_US` 3000,
 `ESP_SDR_ARB_MIN_WINDOW_US` 8000, `ESP_SDR_ARB_PREEMPT_WAIT_US` 5000, `ESP_SDR_ARB_MIN_WAKE_US` 1000, `ESP_SDR_ARB_WIFI_FLAG` (y: the SDR's power calls also set `phy_wifi_enable_set`), `ESP_SDR_ARB_PHY_CYCLE`.
@@ -142,11 +142,12 @@ split: `esp_sdr_arb_set_ops()` (the SDR's prepare and restore, since `phy` canno
 `esp_sdr_arb_wifi_attach()` (the driver's channel getter; without Wi-Fi attached `esp_sdr_init()`
 keeps a standing claim with no deadline) and `esp_sdr_arb_wifi_attached()`.
 
-Bench: `coex sdr <seconds> [ring|burst] [freq_mhz]` claims, runs to the deadline and releases in a
+Bench: `coex sdr <seconds> [ring] [freq_mhz]` claims, runs to the deadline and releases in a
 loop, and prints time slots, SDR time and duty, samples, preemptions, deadline misses, ring window
-ends and index gaps (ring only); `coex arb` prints the arbiter's counters. coexbench has no ring:
-Wi-Fi, USB and the net shell leave no room for the three banks, so it runs snapshots on CPU 1.
-See [coexbench](../../../apps/coexbench/README.rst).
+ends and index gaps (ring only); `coex arb` prints the arbiter's counters. The former coexbench app had no ring:
+Wi-Fi, USB and the net shell left no room for the three banks, so it ran bursts (snapshots) on CPU 1;
+`coex sdr N burst` is not ported (`-ENOTSUP`). Most of its commands live on in the multiapp `coex` and
+`espnow` extensions; `coex cap`, `coex log` and the PHY event log were not ported.
 
 - Each switch costs one retune, about 3.2 to 3.8 ms on the S3 ([Tuning](../tuning.md)).
 - The time slots depend on the Wi-Fi side:

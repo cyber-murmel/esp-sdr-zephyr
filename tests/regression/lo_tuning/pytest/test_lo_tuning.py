@@ -15,7 +15,7 @@ What it guards:
 - esp_sdr_set_freq()'s -ERANGE: reported far outside the tuning range, and never
   missing where the PLL does not lock (checked at the S3's window edges).
 
-Both boards run apps/rfprobe: its `probe` shell tunes, loops the tone on the S3 and
+Both boards run tests/bench/rfprobe: its `probe` shell tunes, loops the tone on the S3 and
 dumps a raw capture from the C6, which is analysed here (analyse()). Needs two
 connected boards and a hardware map with required_devices (see doc/dev/testing.md);
 twister flashes and resets both. The levels depend on the RF path

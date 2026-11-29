@@ -55,7 +55,7 @@ is never called, and the IDF's one user, the Bluetooth controller, is the C3's. 
 is therefore the whole exclusion. Anything that later brings in the IDF's light sleep with CPU
 retention must go through the claim (the hook would be the place to take the same lock).
 
-**Benches** (`apps/rfprobe`, `src/dmabench.c`). The register block is RMT RAM (0x60016800, 384
+**Benches** (`tests/bench/rfprobe`, `src/dmabench.c`). The register block is RMT RAM (0x60016800, 384
 words of plain read/write memory, no side effects, `SENSITIVE_BACKUP_BUS_PMS_CONSTRAIN_RMT`), with
 the RMT clock on only while a row runs; its words, `SYS_CONF`, clock and reset are saved and put
 back.

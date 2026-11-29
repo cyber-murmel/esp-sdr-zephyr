@@ -10,7 +10,7 @@ The apps' shells follow one pattern:
 The S3 apps' shell is on a USB CDC-ACM port
 ([Chip and board configuration](#chip-and-board-configuration)), and `usj` from `lib/app_common` hands
 the USB port to the USB-Serial-JTAG ([Recovery with esptool](#recovery-with-esptool)).
-[wpan](../../../apps/wpan/README.rst) shows the pattern in full.
+[wpan](../../../tests/bench/wpan/README.rst) shows the pattern in full.
 
 ## Debugging
 

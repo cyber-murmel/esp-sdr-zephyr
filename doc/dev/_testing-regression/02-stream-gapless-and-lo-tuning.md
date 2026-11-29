@@ -3,7 +3,7 @@
 #### Setup
 
 - `tests/regression/stream_gapless` builds `apps/osmosdr_serial` from its own directory, as
-  `ieee802154_link` does `apps/wpan`. `diag.conf` of the app selects the ring for the `.c5_diag`
+  `ieee802154_link` does `tests/bench/wpan`. `diag.conf` of the app selects the ring for the `.c5_diag`
   image.
 - It needs the C6 and a C5 on a coax link with a 30 dB attenuator between their U.FL ports, at
   2437 MHz.
@@ -60,8 +60,8 @@ gapcheck.py x.npy --rate 250000
 
 #### Setup and analysis
 
-`tests/regression/lo_tuning` builds `apps/rfprobe` from its own directory for both boards, as
-`ieee802154_link` does `apps/wpan`, and drives its `probe` shell:
+`tests/regression/lo_tuning` builds `tests/bench/rfprobe` from its own directory for both boards, as
+`ieee802154_link` does `tests/bench/wpan`, and drives its `probe` shell:
 
 | Command | Board | What it does |
 |---|---|---|
@@ -87,7 +87,7 @@ gapcheck.py x.npy --rate 250000
   within 150 kHz (the two crystals plus an FFT bin).
 - Equal LOs alone would miss two PLLs that both land on the same wrong frequency. So each
   frequency is also checked with the boards 10 MHz apart, both ways round (the cross pairs).
-- The sweeps of `tools/rfprobe.py` ([rfprobe](../../../apps/rfprobe/README.rst)) pass a pair by the
+- The sweeps of `tools/rfprobe.py` ([rfprobe](../../../tests/bench/rfprobe/README.rst)) pass a pair by the
   same rule.
 
 #### Checks

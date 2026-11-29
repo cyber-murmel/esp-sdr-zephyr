@@ -13,7 +13,7 @@ Part of the reference of [multiapp](../../../apps/multiapp/README.rst); the othe
 One line in `CMakeLists.txt`:
 
 ```cmake
-multiapp_extension(rfprobe STACK 2048 SOURCES ${apps_dir}/rfprobe/src/main.c)
+multiapp_extension(rfprobe STACK 2048 SOURCES ${bench_dir}/rfprobe/src/main.c)
 ```
 
 - The build puts `include/multiapp/ext.h` in front of every source: shell commands,
@@ -30,7 +30,7 @@ A replacement for one stage of an app, loaded into it while it runs ([Hot-swappi
 
 ```cmake
 multiapp_kernel(sink_scan16 STAGE ring_sink APP rfprobe INTERNAL
-  INCLUDES ${apps_dir}/rfprobe/src SOURCES ${apps_dir}/rfprobe/kernels/sink_scan16.c)
+  INCLUDES ${bench_dir}/rfprobe/src SOURCES ${bench_dir}/rfprobe/kernels/sink_scan16.c)
 ```
 
 - `APP` is the name of the `multiapp_extension()`, `INTERNAL` puts its IRAM code in

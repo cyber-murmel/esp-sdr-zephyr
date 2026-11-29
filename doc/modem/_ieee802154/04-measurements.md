@@ -71,7 +71,7 @@ In 1024-sample units the ring abandons every unit with the sums.
   channels 11, 15 and 20, over a coax cable, and 50 of 50 ACKs received by the S3 for frames that
   asked for one (before the ring ran 1024-sample units; since then see
   [ACKs, receiving and sending](#acks-receiving-and-sending)).
-- `apps/wpan` selects the C6's U.FL port (`CONFIG_XIAO_ESP32C6_EXT_ANTENNA=y`).
+- `tests/bench/wpan` selects the C6's U.FL port (`CONFIG_XIAO_ESP32C6_EXT_ANTENNA=y`).
 - **ACKs sent by the S3:** see [Results](#results).
 - **Channel 26** from the C6 does not decode: see [Channel 26 from the C6](#channel-26-from-the-c6).
 

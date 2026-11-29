@@ -13,10 +13,10 @@ REGISTER = re.compile(r"SHELL_CMD(?:_ARG)?_REGISTER\(\s*(\w+)")
 
 
 def extension_sources():
-    """The .c files multiapp_extension() lists: by ${apps_dir}/dir/..., ${var}/file.c for a
+    """The .c files multiapp_extension() lists: by ${apps_dir}/dir/... (or ${bench_dir}/dir/..., ${samples_dir}/dir/...), ${var}/file.c for a
     variable set to such a directory, ext/, and link's sources.cmake."""
     cmake = (MULTIAPP / "CMakeLists.txt").read_text() + (MULTIAPP / "wifi.cmake").read_text()
-    variables = {"apps_dir": "apps", "CMAKE_CURRENT_LIST_DIR": "apps/multiapp"}
+    variables = {"apps_dir": "apps", "bench_dir": "tests/bench", "samples_dir": "samples", "CMAKE_CURRENT_LIST_DIR": "apps/multiapp"}
     for name, path in re.findall(r"^\s*set\((\w+) \$\{(?:apps_dir)\}/([\w/]+)\)", cmake, re.M):
         variables[name] = "apps/" + path
     files = set()
@@ -40,7 +40,7 @@ def test_sources_are_found():
     sources = extension_sources()
     assert "apps/multiapp/ext/coex.c" in sources
     assert "apps/multiapp/ext/espnow.c" in sources
-    assert "apps/rfprobe/src/main.c" in sources
+    assert "tests/bench/rfprobe/src/main.c" in sources
     assert "apps/link/src/ofdm_test.c" in sources
 
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# nix-build: every image of apps/*/sample.yaml by board (result/<board>/<app>/, see
+# nix-build: every released image of apps/*/sample.yaml by board (result/<board>/<app>/, see
 # nix/collect.py) and the host tools (result/bin, the esdr SoapySDR module in result/lib).
 #
 # The firmware builds from this repo as it is on disk and the other west projects at the
@@ -37,7 +37,8 @@ in
     ];
   }),
   zephyr-src-ref ? "v4.4.0",
-  # Apps left out of the firmware and the host tools.
+  # Apps left out of the firmware and the host tools. A name under tests/bench only drops its
+  # tools: its sources stay in firmwareSrc, as multiapp and the C6 apps compile rfprobe and wpan.
   excludeApps ? [ ],
 }:
 
@@ -301,7 +302,6 @@ let
   # The MCH2022 images that drive the FPGA (its node in their overlay) embed a bitstream.
   fpgaImages = {
     micropython = "top.bin";
-    fpga_demo = "top.bin";
     osmosdr_serial = "link.bin";
   };
   # The WHY2025 badge's P4 images that use its C6 as the radio carry the C6's default image
@@ -358,6 +358,10 @@ let
         ./VERSION
         ./west.yml
         ./apps
+        # multiapp and osmosdr_serial's C6 apps compile rfprobe and wpan from here.
+        ./tests/bench
+        # multiapp and osmosdr_serial's C6 apps compile capture from here.
+        ./samples
         ./boards
         # The module's own drivers and their bindings (the MCH2022 FPGA).
         ./drivers
@@ -372,7 +376,7 @@ let
         ./scripts/west_commands
         ./zephyr
       ])
-      (lib.fileset.unions ([ (pycFiles ./apps) (pycFiles ./scripts) (lib.fileset.maybeMissing ./zephyr/blobs/lib) ] ++ excludedApps));
+      (lib.fileset.unions ([ (pycFiles ./apps) (pycFiles ./tests/bench) (pycFiles ./scripts) (lib.fileset.maybeMissing ./zephyr/blobs/lib) ] ++ excludedApps));
   };
 
   # The west workspace, made in $out: this repo at its path, the west2nix hook copies the other
@@ -502,7 +506,9 @@ let
   # Host tools
 
   apps = lib.filter (app: !(lib.elem app excludeApps)) (lib.attrNames (lib.filterAttrs (n: t: t == "directory") (builtins.readDir ./apps)));
-  toolDirs = lib.filter builtins.pathExists (map (app: ./apps + "/${app}/tools") apps);
+  benchApps = lib.filter (app: !(lib.elem app excludeApps)) (lib.attrNames (lib.filterAttrs (n: t: t == "directory") (builtins.readDir ./tests/bench)));
+  toolDirs = lib.filter builtins.pathExists
+    (map (app: ./apps + "/${app}/tools") apps ++ map (app: ./tests/bench + "/${app}/tools") benchApps);
 
   qt = gnuradio.unwrapped.qt;
   toolWrapperArgs = lib.escapeShellArgs [
@@ -534,9 +540,9 @@ let
           # The sources the transmit tools share with the board.
           ./apps/vrt_49_2/src/tx_hold.h ./apps/vrt_49_2/src/tx_proto.h
           ./apps/vrt_49_2/src/tx_tone_gen.h ./lib/esp_sdr/src/txs/txs_wire.c
-          ./lib/esp_sdr/src/txs/txs_wire.h ./apps/rxbench/src/rxb_proto.h
-          ./apps/rxbench/src/rxb_seq.h ] ++ toolDirs))
-        (pycFiles ./apps);
+          ./lib/esp_sdr/src/txs/txs_wire.h ./tests/bench/rxbench/src/rxb_proto.h
+          ./tests/bench/rxbench/src/rxb_seq.h ] ++ toolDirs))
+        (lib.fileset.union (pycFiles ./apps) (pycFiles ./tests/bench));
     };
     buildInputs = [ usb ];
     buildPhase = ''
@@ -557,7 +563,7 @@ let
         make -C apps/vrt_49_2/tools OUT=$PWD all
       ''}
       ${lib.optionalString (withApp "rxbench") ''
-        cc -O2 -Wall -Wextra -pthread apps/rxbench/tools/udp_tx.c -lm -o udp_tx
+        cc -O2 -Wall -Wextra -pthread tests/bench/rxbench/tools/udp_tx.c -lm -o udp_tx
       ''}
       runHook postBuild
     '';
@@ -597,21 +603,22 @@ let
     ++ lib.optional (withApp "rxbench") "udp_tx";
 
   # The apps' tools/*.py with GNU Radio's Python, the C programs above. The tools keep the tree's
-  # layout (libexec/esp-sdr/apps/<app>/tools/), as some import their siblings and some another
+  # layout (libexec/esp-sdr/apps/<app>/tools/ and tests/bench/<app>/tools/), as some import their siblings and some another
   # app's tools; modules named _*.py only serve the tools next to them.
   host-tools = pkgs.stdenv.mkDerivation {
     pname = "esp-sdr-host-tools";
     inherit version;
     src = lib.fileset.toSource {
       root = ./.;
-      fileset = lib.fileset.difference (lib.fileset.unions toolDirs) (pycFiles ./apps);
+      fileset = lib.fileset.difference (lib.fileset.unions toolDirs) (lib.fileset.union (pycFiles ./apps) (pycFiles ./tests/bench));
     };
     nativeBuildInputs = [ pkgs.makeWrapper ];
     dontBuild = true;
     installPhase = ''
       runHook preInstall
       install -Dm755 -t $out/bin ${host-programs}/bin/*
-      for tool in apps/*/tools/*.py; do
+      for tool in apps/*/tools/*.py tests/bench/*/tools/*.py; do
+        [ -e "$tool" ] || continue
         name=$(basename $tool)
         install -Dm644 $tool $out/libexec/esp-sdr/$tool
         case $name in _*) continue ;; esac
@@ -626,20 +633,26 @@ let
   # the host tools for a Linux PC without Nix, and the MCH2022 badge's FPGA bitstreams. The files
   # carry the release's tag, which release.yml checks against VERSION: v<major>.<minor>.<patch>.
   #   esp-sdr-tools-<tag>-x86_64-linux.tar.gz: bin/ the C programs (host-programs-portable),
-  #     apps/<app>/tools/ the Python tools as plain files (host-tools' wrappers would pull GNU
-  #     Radio's closure into the build), README.txt (nix/tools-readme.txt)
-  #   esp-sdr-gateware-<tag>-mch2022-top.bin: the DSP chain's bitstream (micropython, fpga_demo)
+  #     apps/<app>/tools/ and tests/bench/<app>/tools/ the Python tools as plain files
+  #     (host-tools' wrappers would pull GNU Radio's closure into the build), README.txt
+  #     (nix/tools-readme.txt)
+  #   esp-sdr-gateware-<tag>-mch2022-top.bin: the DSP chain's bitstream (micropython)
   #   esp-sdr-gateware-<tag>-mch2022-link.bin: the link bitstream (osmosdr_serial)
   pythonTools = lib.fileset.toSource {
     root = ./.;
-    fileset = lib.fileset.intersection (lib.fileset.fileFilter (f: f.hasExt "py") ./apps)
+    fileset = lib.fileset.intersection
+      (lib.fileset.union (lib.fileset.fileFilter (f: f.hasExt "py") ./apps)
+                         (lib.fileset.fileFilter (f: f.hasExt "py") ./tests/bench))
       (lib.fileset.unions toolDirs);
   };
   releaseExtras = pkgs.runCommand "esp-sdr-release-extras-${version}" { } ''
     root=$TMPDIR/esp-sdr-tools-v${version}-x86_64-linux
     mkdir -p $root/bin $out
     install -Dm755 -t $root/bin ${host-programs-portable}/bin/*
-    (cd ${pythonTools}; for tool in apps/*/tools/*.py; do install -Dm644 $tool $root/$tool; done)
+    (cd ${pythonTools}; for tool in apps/*/tools/*.py tests/bench/*/tools/*.py; do
+      [ -e "$tool" ] || continue
+      install -Dm644 $tool $root/$tool
+    done)
     sed s/@VERSION@/v${version}/ ${./nix/tools-readme.txt} > $root/README.txt
     install -m644 ${./LICENSE} $root/LICENSE
     # The same bytes for the same input.

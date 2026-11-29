@@ -74,7 +74,7 @@ Internal RAM is the scarce resource.
 #### Three banks for the ring
 
 - Three banks for the ring move the DRAM limit to 0x3fcb0000.
-- [osmosdr](../../../apps/osmosdr/README.rst) and [wpan](../../../apps/wpan/README.rst) fit by trimming
+- [osmosdr](../../../apps/osmosdr/README.rst) and [wpan](../../../tests/bench/wpan/README.rst) fit by trimming
   the network stack and moving buffers and stacks into the high region.
 - The Wi-Fi driver peaks at about 15.5 KiB of kernel heap with its default receive buffers,
   12 KiB with 2 ([multiapp internals](../../apps/multiapp-internals-micropython.md#memory-budget)).
@@ -144,8 +144,8 @@ Margins with the Wi-Fi driver's defaults:
 
 | App | Left in block 0 | libc heap in block 2 |
 |---|---|---|
-| `apps/capture` | 8.3 KiB | 21 KiB |
-| `apps/rfprobe` | 4.9 KiB | 20 KiB |
+| `samples/capture` | 8.3 KiB | 21 KiB |
+| `tests/bench/rfprobe` | 4.9 KiB | 20 KiB |
 
 | Link error | Meaning |
 |---|---|

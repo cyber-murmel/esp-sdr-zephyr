@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Unit test of apps/wpan/src/sniffer_line.c, the text line of the wpan sniffer (the format of
+# Unit test of tests/bench/wpan/src/sniffer_line.c, the text line of the wpan sniffer (the format of
 # Zephyr's samples/net/ieee802154/sniffer). Pure C, compiled in as an extra source.
 
 cmake_minimum_required(VERSION 3.20.0)
@@ -12,5 +12,5 @@ set(REPO ${CMAKE_CURRENT_LIST_DIR}/../../..)
 
 target_sources(app PRIVATE
   src/main.c
-  ${REPO}/apps/wpan/src/sniffer_line.c)
-target_include_directories(app PRIVATE ${REPO}/apps/wpan/src)
+  ${REPO}/tests/bench/wpan/src/sniffer_line.c)
+target_include_directories(app PRIVATE ${REPO}/tests/bench/wpan/src)

@@ -244,7 +244,7 @@ behaviour:
   `fence rw, rw` and a read-back follow each write.
 - Block 3 ends in the ROM's .bss and .data (0x4087e610 to 0x40880000), which
   ROM functions use at any time: it is never the engine's. A Zephyr image with
-  Wi-Fi fills blocks 0 and 1 (the C6 build of `apps/rfprobe` has `_end` at
+  Wi-Fi fills blocks 0 and 1 (the C6 build of `tests/bench/rfprobe` has `_end` at
   0x408366b0 and its libc heap above that up to block 2), so with Wi-Fi only
   block 2 can be the engine's. Without the Wi-Fi driver (the PHY brought up
   alone, `CONFIG_ESP_SDR_PHY_ONLY`) an image fits block 0 and block 1 works as

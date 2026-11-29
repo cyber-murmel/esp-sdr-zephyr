@@ -1,10 +1,10 @@
 # rfprobe reference
 
 <!-- nav-start -->
-Previous: [rfprobe](../../../apps/rfprobe/README.rst) · Up: [Apps](../index.md) · Next: [Shell benches](benches.md)
+Previous: [rfprobe](../../../tests/bench/rfprobe/README.rst) · Up: [Apps](../index.md) · Next: [Shell benches](benches.md)
 <!-- nav-end -->
 
-The reference sections of the [rfprobe](../../../apps/rfprobe/README.rst) README, one page per topic.
+The reference sections of the [rfprobe](../../../tests/bench/rfprobe/README.rst) README, one page per topic.
 
 ```{toctree}
 :maxdepth: 1
@@ -14,5 +14,5 @@ benches
 ```
 
 <!-- nav-start -->
-Previous: [rfprobe](../../../apps/rfprobe/README.rst) · Up: [Apps](../index.md) · Next: [Shell benches](benches.md)
+Previous: [rfprobe](../../../tests/bench/rfprobe/README.rst) · Up: [Apps](../index.md) · Next: [Shell benches](benches.md)
 <!-- nav-end -->

@@ -9,7 +9,7 @@ import pytest
 
 from conftest import REPO
 
-DIRS = ("apps", "lib", "include", "tests", "drivers", "modules", "subsys")
+DIRS = ("apps", "samples", "lib", "include", "tests", "drivers", "modules", "subsys")
 SUFFIXES = (".c", ".h", ".S", ".cpp")
 
 # The regions' own definitions, and what may name them directly.

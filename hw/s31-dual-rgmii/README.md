@@ -9,7 +9,7 @@ from the 74LVC1G34 datasheet; the timing is a plan, not a result.
 A small board with two ESP32-S31-WROOM-3 modules (A and B) whose GMACs are wired to each other in
 RGMII, with no PHY between them. It gives a gigabit-class Ethernet link between two S31 chips for
 tests that need no cable, no switch and no PHY: the Zephyr MAC driver, the PTP chain
-(`apps/ptp_chain`) and frame-rate limits. The goal is a 125 MHz RGMII clock (1000 Mbit/s); the
+(`tests/bench/ptp_chain`) and frame-rate limits. The goal is a 125 MHz RGMII clock (1000 Mbit/s); the
 driver makes it from the APLL today. Planned for bring-up: a 62.5 MHz clock (MPLL 500 MHz / 8,
 500 Mbit/s), and the MPLL (500 MHz / 4) as the 125 MHz source. Both need a driver change, which is
 not done.
@@ -97,7 +97,7 @@ B to A: 311 to 318).
 - EN: 10 kOhm to 3V3 and 1 uF to GND (the datasheet RC), `SWX01` to GND as reset. Boot: `SWX02`
   from IO61 (pin 71) to GND with a 10 kOhm pull-up; IO61 low at reset starts the download mode.
 - `JX02` UART0 (TX0 pin 68, RX0 pin 69, GND) and `JX03` (IO2 pin 6, the PPS output of
-  `apps/ptp_chain`; IO3 pin 7; GND), both 1x3 headers.
+  `tests/bench/ptp_chain`; IO3 pin 7; GND), both 1x3 headers.
 
 **RGMII, first pad set** (IO_MUX, fixed; the second set on GPIO36 to 47 is unusable because its
 RXD0 is GPIO41, which the module does not bond out):
@@ -167,7 +167,7 @@ The delay budget (Nexperia 74LVC1G34, 3.0 to 3.6 V: 0.5 ns minimum, 2.0 typical,
    module with a scope: the clock edge belongs in the middle of the data eye.
 5. Move to 125 MHz. If the window is missed, fit the bypass and meander, or change the series
    resistors.
-6. Run `apps/ptp_chain` between the two modules; the PPS output is IO2 on the `JX03` headers.
+6. Run `tests/bench/ptp_chain` between the two modules; the PPS output is IO2 on the `JX03` headers.
 
 ## Zephyr side
 

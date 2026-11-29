@@ -72,7 +72,7 @@ A reference radio is planned in [ZigBit reference](../../dev/zigbit.md).
 
 #### Wireshark sniffer
 
-- One channel on any radio: `wpan`'s sniffer mode ([wpan](../../../apps/wpan/README.rst), "Sniffer")
+- One channel on any radio: `wpan`'s sniffer mode ([wpan](../../../tests/bench/wpan/README.rst), "Sniffer")
   on the S3's software radio, the XIAO C6 or the WHY2025 badge's C6. It speaks the protocol of
   Zephyr's `samples/net/ieee802154/sniffer`, and its extcap writes pcap with
   `LINKTYPE_IEEE802_15_4_TAP` (283).

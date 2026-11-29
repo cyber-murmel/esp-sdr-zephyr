@@ -6,7 +6,7 @@
     image_identity.py compare OLD.json NEW.json [--require T1|T2|T3] [--allow-config SYMBOL ...]
                                                 [--rename-image OLD=NEW ...]
     image_identity.py snapshot OUT_DIR [--board B ...] [--name N ...] [--app A ...] [--list]
-                                       [--keep-going]
+                                       [--keep-going] [--root DIR]
     image_identity.py compare-dir OLD_DIR NEW_DIR [--require T1|T2|T3] [--allow-config SYMBOL ...]
                                                   [--map OLDFILE=NEWFILE ...]
 
@@ -66,7 +66,7 @@ REPO = Path(__file__).resolve().parent.parent
 # <workspace>/wt/<stream>/esp-sdr-zephyr, or <workspace>/esp-sdr-zephyr.
 WS = REPO.parents[2] if REPO.parent.parent.name == "wt" else REPO.parent
 BUILD_VERSION = "snapshot"
-FPGA_APPS = {"micropython", "fpga_demo", "osmosdr_serial"}  # default.nix fpgaImages
+FPGA_APPS = {"micropython", "fpga_demo", "osmosdr_serial"}  # need a gateware bitstream (default.nix fpgaImages)
 C6_CARRIERS = {"micropython", "pcap", "osmosdr_bridge"}  # default.nix c6Carriers
 
 LEVELS = {"DIFFERENT": 0, "T3": 1, "T2": 2, "T1": 3}
@@ -198,11 +198,11 @@ def needs_nix_artifact(img):
         (img["board"] == "why2025_badge" and img["chip"] == "esp32p4" and img["name"] in C6_CARRIERS)
 
 
-def list_images():
+def list_images(root="apps"):
     sys.dont_write_bytecode = True  # do not leave __pycache__ in nix/
     sys.path.insert(0, str(REPO / "nix"))
     import images
-    return images.list_images(REPO / "apps")
+    return images.list_images(REPO / root)
 
 
 def uses_micropython(img):
@@ -227,11 +227,11 @@ def mpy_cross():
     return build / "mpy-cross"
 
 
-def build_command(img, build_dir, modules=None):
+def build_command(img, build_dir, modules=None, root="apps"):
     """The west build command line of default.nix's mkImage (buildCommand), run from the workspace."""
     cmd = ["west", "build", "-d", str(build_dir), "-b", img["platform"]]
     cmd.append("--sysbuild" if img["sysbuild"] else "--no-sysbuild")
-    cmd += [str(REPO / "apps" / img["app"]), "-o=-j4", "--", f"-DBUILD_VERSION={BUILD_VERSION}",
+    cmd += [str(REPO / root / img["app"]), "-o=-j4", "--", f"-DBUILD_VERSION={BUILD_VERSION}",
             f"-DAPP_BUILD_VERSION={BUILD_VERSION}"]
     cmd += [f"-D{a}" for a in img["extraArgs"]]
     if modules:
@@ -258,7 +258,7 @@ def run_build(cmd, log, env=None):
                               env={**os.environ, **(env or {})}).returncode
 
 
-def snapshot(out, selection, keep_going=False, build=run_build):
+def snapshot(out, selection, keep_going=False, build=run_build, root="apps"):
     """Build, digest and delete each image of SELECTION; returns the number of failures."""
     out = Path(out)
     (out / "logs").mkdir(parents=True, exist_ok=True)
@@ -283,9 +283,9 @@ def snapshot(out, selection, keep_going=False, build=run_build):
                     real = os.path.realpath(WS / "modules/lib/gui/lvgl")
                     shutil.copytree(real, lvgl, symlinks=True,
                                     ignore=shutil.ignore_patterns(".git"))
-                    for root, dirs, files in os.walk(lvgl):
+                    for top, dirs, files in os.walk(lvgl):
                         for n in dirs + files:
-                            path = os.path.join(root, n)
+                            path = os.path.join(top, n)
                             if not os.path.islink(path):
                                 os.chmod(path, 0o755 if os.path.isdir(path) else 0o644)
                     mods = [m for m in os.environ["ZEPHYR_MODULES"].split(";") if m] \
@@ -298,7 +298,7 @@ def snapshot(out, selection, keep_going=False, build=run_build):
                                        for m in mods)
                     mpy = Path(mpy_cross())
                     env = {"MICROPY_MPYCROSS": str(mpy)}
-                if build(build_command(img, build_dir, modules), log, env) != 0:
+                if build(build_command(img, build_dir, modules, root), log, env) != 0:
                     raise RuntimeError("west build failed")
                 data = digest(build_dir)
                 if mpy:
@@ -365,6 +365,7 @@ def main(argv=None):
         sn.add_argument(f"--{kind}", action="append", default=[])
     sn.add_argument("--list", action="store_true")
     sn.add_argument("--keep-going", action="store_true")
+    sn.add_argument("--root", default="apps", help="image source dir relative to the repo")
     cd = sub.add_parser("compare-dir")
     cd.add_argument("old_dir")
     cd.add_argument("new_dir")
@@ -373,7 +374,7 @@ def main(argv=None):
     cd.add_argument("--map", action="extend", nargs="+", default=[], metavar="OLDFILE=NEWFILE")
     args = ap.parse_args(argv)
     if args.cmd == "snapshot":
-        sel = select_images(list_images(), args.board, args.name, args.app)
+        sel = select_images(list_images(args.root), args.board, args.name, args.app)
         if not sel:
             print("no image selected")
             return 1
@@ -382,7 +383,7 @@ def main(argv=None):
                 print(f"{i['board']} {i['name']} app={i['app']} sysbuild={i['sysbuild']} "
                       f"args={i['extraArgs']}")
             return 0
-        return 1 if snapshot(args.out_dir, sel, args.keep_going) else 0
+        return 1 if snapshot(args.out_dir, sel, args.keep_going, root=args.root) else 0
     if args.cmd == "compare-dir":
         if any("=" not in m for m in args.map):
             ap.error("--map takes OLDFILE=NEWFILE")

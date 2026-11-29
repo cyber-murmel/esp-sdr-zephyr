@@ -12,6 +12,7 @@ build:
     dts_root: .
 samples:
   - apps
+  - samples
 blobs:
   - path: lib/esp32s3/librftest.a
     sha256: d3e3b808dd21f62c94841c4fffc0e33b6a04a0c0e5357b9a6e8675a1cd107324

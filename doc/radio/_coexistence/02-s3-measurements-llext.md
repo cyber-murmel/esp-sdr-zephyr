@@ -2,7 +2,8 @@
 
 Bench: ESP32-S3 DevKitC N16R8 as the device under test (DUT), a XIAO ESP32S3 as the ESP-NOW peer,
 an access point on channel 11 with beacon interval 100 TU and DTIM 1, DUT RSSI -55 to -62 dBm.
-The app is [coexbench](../../../apps/coexbench/README.rst) (2026-11-23).
+The measurements were taken with the former coexbench app (removed; `coex cap`, `coex log` and the
+PHY event log were not ported to the multiapp `coex` extension) (2026-11-23).
 
 ### When the blob powers the PHY down (T3)
 

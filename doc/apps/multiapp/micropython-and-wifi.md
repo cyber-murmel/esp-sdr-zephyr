@@ -102,7 +102,7 @@ uart:~$ net ping <gateway>
 ### ESP-NOW: espnow
 
 The module `espnow` (`espnow.o` of the Wi-Fi blobs, an API in `include/esp_sdr/espnow.h` and
-the `espnow` shell, the same commands as `apps/coexbench`) needs `wifi`, and is in PSRAM
+the `espnow` shell, the commands of the former coexbench app) needs `wifi`, and is in PSRAM
 only. It has no built-in copy, so `espnow.llext` must be on the volume. `coex` loads it, and
 `espnowtest` loads it alone, without joining an access point:
 

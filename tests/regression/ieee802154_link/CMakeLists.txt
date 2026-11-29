@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Two-board hardware regression test (pytest/test_interop.py, see
-# doc/dev/testing.md). The DUT image is the apps/wpan application, unmodified:
+# doc/dev/testing.md). The DUT image is the tests/bench/wpan application, unmodified:
 # this test's whole job is to regress what that application actually ships,
 # not a rebuilt stand-in. src/main.c is built from there by path, and
 # APPLICATION_CONFIG_DIR points Zephyr's own board-aware config lookup at
@@ -13,7 +13,7 @@
 
 cmake_minimum_required(VERSION 3.20.0)
 
-set(WPAN_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../apps/wpan)
+set(WPAN_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../tests/bench/wpan)
 set(APPLICATION_CONFIG_DIR ${WPAN_DIR})
 set(KCONFIG_ROOT ${WPAN_DIR}/Kconfig)
 
@@ -28,4 +28,4 @@ endif()
 target_sources(app PRIVATE ${WPAN_DIR}/src/main.c)
 target_sources_ifdef(CONFIG_WPAN_SNIFFER app PRIVATE ${WPAN_DIR}/src/sniffer.c
                      ${WPAN_DIR}/src/sniffer_line.c)
-target_include_directories(app PRIVATE ${WPAN_DIR}/../../lib/app_common/include)
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../../lib/app_common/include)

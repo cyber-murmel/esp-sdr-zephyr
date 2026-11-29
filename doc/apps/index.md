@@ -28,13 +28,14 @@ One line per app, in the reading order of this part.
 
 ### Bench
 
+The Wi-Fi, ESP-NOW and SDR coexistence bench is the multiapp `coex` extension; results in [Coexistence](../radio/coexistence.md).
+
 | App | What it does |
 | --- | --- |
-| [capture](../../apps/capture/README.rst) | Capture survey on the console |
-| [rfprobe](../../apps/rfprobe/README.rst) | Bench probe: tuning, tones, registers |
-| [coexbench](../../apps/coexbench/README.rst) | The ESP32-S3's Wi-Fi driver, ESP-NOW and the radio library on one radio: what snapshots cost a Wi-Fi link; results in [Coexistence](../radio/coexistence.md) |
-| [rxbench](../../apps/rxbench/README.rst) | How fast UDP reaches the ESP32-S31 CoreBoard's gigabit Ethernet through the MAC driver's receive hook, past the network stack |
-| [ptp_chain](../../apps/ptp_chain/README.rst) | The offset between the IEEE 1588 hardware clocks of two ESP32-S31 CoreBoards on a direct gigabit link, from MAC timestamps |
+| [capture](../../samples/capture/README.rst) | Capture survey on the console |
+| [rfprobe](../../tests/bench/rfprobe/README.rst) | Bench probe: tuning, tones, registers |
+| [rxbench](../../tests/bench/rxbench/README.rst) | How fast UDP reaches the ESP32-S31 CoreBoard's gigabit Ethernet through the MAC driver's receive hook, past the network stack |
+| [ptp_chain](../../tests/bench/ptp_chain/README.rst) | The offset between the IEEE 1588 hardware clocks of two ESP32-S31 CoreBoards on a direct gigabit link, from MAC timestamps |
 
 ### Streaming
 
@@ -53,7 +54,7 @@ One line per app, in the reading order of this part.
 | App | What it does |
 | --- | --- |
 | [link](../../apps/link/README.rst) | QAM or OFDM packet link |
-| [wpan](../../apps/wpan/README.rst) | 802.15.4 test shell |
+| [wpan](../../tests/bench/wpan/README.rst) | 802.15.4 test shell |
 | [zstack](../../apps/zstack/README.rst) | Zigbee coordinator with the Z-Stack ZNP serial protocol |
 | [ubertooth](../../apps/ubertooth/README.rst) | Ubertooth One image for the upstream host tools; design in [ubertooth internals](ubertooth-internals.md) |
 | [pcap](../../apps/pcap/README.rst) | The WHY2025 badge's P4 decodes its C6's bursts into pcapng for Wireshark; design in [pcap internals](pcap-internals.md) |
@@ -65,7 +66,7 @@ One line per app, in the reading order of this part.
 | [multiapp](../../apps/multiapp/README.rst) | One image that runs the others; design in [multiapp internals](multiapp-internals.md) |
 | [micropython](../../apps/micropython/README.rst) | MicroPython REPL on USB, toward GNU Radio flowgraphs |
 | [mch2022_coproc](../../apps/mch2022_coproc/README.rst) | Firmware for the MCH2022 badge's RP2040: all the stock one does, with its UARTs on DMA and a bulk link to the ESP32; design in [MCH2022 badge](mch2022.md) <!-- term-ok --> |
-| `apps/fpga_demo` | Shell commands for the MCH2022 badge's FPGA (the link, graphics, the DSP chain, the badge's radio); no README, see [MCH2022 badge](mch2022.md) |
+| `samples/fpga_demo` | Shell commands for the MCH2022 badge's FPGA (the link, graphics, the DSP chain, the badge's radio); no README, see [MCH2022 badge](mch2022.md) |
 | `apps/c6_bootstrap` | The ESP32-P4-Function-EV-Board's P4 installs an ESP32-C6 image through the C6's esp-hosted-mcu firmware (its OTA requests over SDIO); no README <!-- term-ok --> |
 
 `lib/app_common` is not an app: it holds what the apps share, USB with DFU, watchdogs, crash records
@@ -81,7 +82,6 @@ is in [Samples in and out](../samples/index.md).
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | capture | {term}`standalone` | yes, m | yes | yes | MCH2022 | yes, m | | |
 | rfprobe | {term}`standalone` | yes, m | yes | yes | | yes, m | | |
-| coexbench | {term}`standalone` | yes | | | | | | |
 | rxbench | N/A | | | | | yes | | |
 | ptp_chain | N/A | | | | | yes | | |
 | stream | {term}`radio interface` | yes, m | | | | | | |
@@ -118,7 +118,7 @@ Each app's page has its build commands. What they have in common:
 
 ### Sysbuild and MCUboot
 
-- Every ESP32-S3 app except `apps/capture` needs `west build --sysbuild` (MCUboot, USB DFU).
+- Every ESP32-S3 app needs `west build --sysbuild` (MCUboot, USB DFU); the sample `samples/capture` does not.
 - Every ESP32-S31 app (the CoreBoard's and the VIEWE board's) is built with `west build --sysbuild` too.
 - On the ESP32-S31, MCUboot sits at 0x2000 and verifies ED25519. The image is signed with MCUboot's public
   development key (`root-ed25519.pem` in its tree). `-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>` names another key.

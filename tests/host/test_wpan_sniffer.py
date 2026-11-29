@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""apps/wpan/tools/wpan_sniffer.py (Wireshark extcap of the wpan app's sniffer mode).
+"""tests/bench/wpan/tools/wpan_sniffer.py (Wireshark extcap of the wpan app's sniffer mode).
 
 The FCS against a frame with its real checksum, the TAP header's layout, the parser on shell
 output (prompt and VT100 codes ahead of the line), the extcap listing on a faked port list (CI
@@ -22,8 +22,8 @@ import pytest
 
 from conftest import REPO, load
 
-TOOL = REPO / "apps/wpan/tools/wpan_sniffer.py"
-ws = load("apps/wpan/tools/wpan_sniffer.py")
+TOOL = REPO / "tests/bench/wpan/tools/wpan_sniffer.py"
+ws = load("tests/bench/wpan/tools/wpan_sniffer.py")
 
 linux_only = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="pty and termios")
 

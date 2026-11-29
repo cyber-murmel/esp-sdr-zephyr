@@ -125,7 +125,7 @@ tx_gen(void *user, uint32_t *dst, uint64_t index, uint32_t n)
 
 /*
  * tx_gen is a stage a kernel can replace while the radio runs (include/multiapp/stage.h, "Hot-swapping a
- * stage" in doc/apps/multiapp-internals.md; the kernels are apps/wpan/kernels). The stage is this
+ * stage" in doc/apps/multiapp-internals.md; the kernels are tests/bench/wpan/kernels). The stage is this
  * module's, not the app's: the generator is called by this driver's threads (the ring thread's runs, the
  * DAC filler, the bench), whichever app uses the radio.
  *

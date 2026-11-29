@@ -20,7 +20,7 @@ tools that the lints and the build report check.
 | [Host](testing-host.md#host-tests) | `tests/host/` | host (CPython), no board | the Python tools that run in builds and CI, and the host tools of the apps |
 | [Integration](testing-integration.md#integration-tests) | `tests/integration/` | one real board | ztest on the radio itself |
 | [Regression](testing-regression.md#regression-tests) | `tests/regression/` | two real boards, or one board and the host | pytest through twister's harness |
-| [Smoke](testing-ci.md#smoke-tests) | `apps/*/sample.yaml` | build, and one board | every app builds; boot checks on the board |
+| [Smoke](testing-ci.md#smoke-tests) | `apps/*/sample.yaml`, `samples/*/sample.yaml` | build, and one board | every app builds; boot checks on the board |
 
 The MCH2022 badge's FPGA gateware has simulations of its own, run with pytest in `gateware/`
 ([MCH2022 badge](../apps/mch2022.md#building-and-loading)).

@@ -47,7 +47,7 @@ config ESP_SDR_S31_TXMEM
 	  DAC bank, group 2). The dump engine's one-time setup in the first tune takes group 2
 	  instead of group 3. Features that give group 3 to the engine or build on the bank
 	  (DUMPRING and with it RING_STAGE, extensions, and DIAG16 unless ESP_SDR_S31_HDX) are excluded. Without
-	  CONFIG_ESP_SDR it works as well (apps/rxbench txmem.conf). The linker asserts that group 0
+	  CONFIG_ESP_SDR it works as well (tests/bench/rxbench txmem.conf). The linker asserts that group 0
 	  ends below group 1 and group 3 below the ROM stack.
 	  Under MCUboot (BOOTLOADER_MCUBOOT, apps/vrt_49_2 with sysbuild) the image is loaded into group 0
 	  only, the other groups are .noinit: MCUboot's second stage (TCM groups 1 to 3, from about

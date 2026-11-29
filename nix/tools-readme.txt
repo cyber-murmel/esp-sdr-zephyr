@@ -11,16 +11,16 @@ bin/: C programs, ready to run. libusb is linked in, nothing else is needed.
   vrt_fake    a stand-in for that board on the loopback, to try vrt_udp without one
   vrt_tx      send a sample stream to the ESP32-S31's transmit stream (apps/vrt_49_2)
   tx_fake     a stand-in for that board on the loopback, to try vrt_tx without one
-  udp_tx      paced UDP packets for apps/rxbench
+  udp_tx      paced UDP packets for tests/bench/rxbench
   qam_sim     host check of the link PHY (apps/link)
   ofdm_sim    host check of the OFDM link (apps/link)
 
 esdr_usb, vrt_udp, vrt_tx and udp_tx print their usage with -h. The options of all of them are
-in the header of their source (apps/<app>/tools/*.c in the repository). qam_sim and ofdm_sim run
-their simulation without arguments.
+in the header of their source (apps/<app>/tools/*.c and tests/bench/<app>/tools/*.c in the
+repository). qam_sim and ofdm_sim run their simulation without arguments.
 
-apps/<app>/tools/: the Python tools, as in the repository, where some import their siblings
-and some another app's tools. Run them with python3, for example
+apps/<app>/tools/ and tests/bench/<app>/tools/: the Python tools, as in the repository, where
+some import their siblings and some another app's tools. Run them with python3, for example
 python3 apps/osmosdr/tools/esdr_scope.py. Their Python packages (pip, or your distribution's):
 
   numpy and pyserial   most of them: serial links, captures and checks

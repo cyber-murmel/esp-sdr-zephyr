@@ -78,7 +78,7 @@ second pin through the GPIO matrix.
   the GPIO matrix (no wire), and checks that the pair is complementary. The result decides
   whether the lolra and PWM bitstream ideas below get a spike.
 
-**The bench as built:** `probe i2s <bck_div> [pattern hex] [slot bits] [src MHz]` in `apps/rfprobe`
+**The bench as built:** `probe i2s <bck_div> [pattern hex] [slot bits] [src MHz]` in `tests/bench/rfprobe`
 (`src/i2sbench.c`, ESP32-S3 only; rfprobe already has the shell and builds for `esp32s3_devkitc`
 with no overlay: `build-clanker/esp32s3_devkitc/rfprobe-i2s`). The hal LL programs I2S0 TX: source
 PLL_F160M (or 240 or XTAL by the last argument), mclk divider 2, `i2s_ll_tx_set_bck_div_num()`,

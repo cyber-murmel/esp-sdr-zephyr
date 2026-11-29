@@ -4,7 +4,7 @@
 Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [stream](../../../apps/stream/README.rst)
 <!-- nav-end -->
 
-Part of the reference of [rfprobe](../../../apps/rfprobe/README.rst).
+Part of the reference of [rfprobe](../../../tests/bench/rfprobe/README.rst).
 
 ## I2S divider bench (S3)
 

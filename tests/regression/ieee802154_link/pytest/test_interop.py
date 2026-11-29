@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
 Two-board regression test: a real xiao_esp32c6 (native radio) and a real
-xiao_esp32s3 (esp_sdr software radio) exchanging apps/wpan's test frames,
+xiao_esp32s3 (esp_sdr software radio) exchanging tests/bench/wpan's test frames,
 both ways, on every channel the software radio is expected to handle
 cleanly.
 
-This is the twister-driven version of apps/wpan/tools/interop.py,
+This is the twister-driven version of tests/bench/wpan/tools/interop.py,
 run here instead of by hand so it keeps gating regressions in two bugs found
 and fixed while developing the software radio, both of which showed up only
 as lost or corrupted frames between two real boards (never on native_sim,

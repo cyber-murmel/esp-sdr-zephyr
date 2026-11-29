@@ -10,8 +10,8 @@ This page belongs to [Testing](testing.md); the other pages are [Testing: unit t
 
 ### Builds and console boot
 
-- Every app builds for its boards (`apps/*/sample.yaml`); `apps/pcap` builds for both P4 boards.
-- `apps/capture` also boots on the S3 and the C6 and must print `esp-sdr rx: ready` (console
+- Every app and sample builds for its boards (`apps/*/sample.yaml`, `samples/*/sample.yaml`); `apps/pcap` builds for both P4 boards.
+- `samples/capture` also boots on the S3 and the C6 and must print `esp-sdr rx: ready` (console
   harness).
 - `apps/multiapp` boots into an app from its file on the FAT volume (pytest,
   `sample.esp_sdr.multiapp.hil`, below).
@@ -169,11 +169,11 @@ Measuring tools, not pass/fail gates; the sweep tables are under [Sweep tables](
 
 - `scripts/place/`: where code and data went and how hot it is: the build report, `place_diff.py`,
   `prof_map.py`, `hot_text.py` and `icache.py` ([Code placement](code-placement.md#tools)).
-- `apps/rfprobe` and its `tools/rfprobe.py`: LO pair sweeps with a tone between two boards, raw
+- `tests/bench/rfprobe` and its `tools/rfprobe.py`: LO pair sweeps with a tone between two boards, raw
   PLL sweeps, PLL register scans, analog register dumps and diffs, the receive noise floor.
-- `apps/wpan/tools/interop.py` and `iq_dump.py`: two-board interop runs and raw captures.
+- `tests/bench/wpan/tools/interop.py` and `iq_dump.py`: two-board interop runs and raw captures.
 - The pcap bench check: `apps/pcap/tools/esdr_pcap.py -w` on the badge, then tshark, with 802.15.4 from
-  `apps/wpan` on an S3 (`wpan on`, `wpan set chan 25`, `wpan tx 400 20 20`). The test frames'
+  `tests/bench/wpan` on an S3 (`wpan on`, `wpan set chan 25`, `wpan tx 400 20 20`). The test frames'
   bytes follow from their counter, so every wrong symbol shows.
 
 <!-- nav-start -->

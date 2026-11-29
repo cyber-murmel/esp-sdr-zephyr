@@ -55,8 +55,8 @@ Evidence:
 - DUMP_TRIGGER: *working* `lib/esp_sdr/src/esp_sdr_rx.c:308-310`
 - DUMP_DONE: *working* `lib/esp_sdr/src/esp_sdr_rx.c:311-314`
 - DUMP_CIRCULAR: *working* `lib/esp_sdr/src/esp_sdr_priv.h:290-294`, `lib/esp_sdr/src/esp_sdr_ring.c:1287`; *decompile* S3 `mac_common.o`
-- DUMP_RATE_16M: *measured* [capture](../../../apps/capture/README.rst), "Sample output"; *upstream* (USRP B210) `modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:161-163`; *decompile* S3 `mac_common.o`
-- DUMP_RATE_40M: *measured* [capture](../../../apps/capture/README.rst), "Sample output"; [Filters](../../radio/filters.md#decimation-filter-at-40-mss)
+- DUMP_RATE_16M: *measured* [capture](../../../samples/capture/README.rst), "Sample output"; *upstream* (USRP B210) `modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:161-163`; *decompile* S3 `mac_common.o`
+- DUMP_RATE_40M: *measured* [capture](../../../samples/capture/README.rst), "Sample output"; [Filters](../../radio/filters.md#decimation-filter-at-40-mss)
 - DUMP_COUNT: *working* `lib/esp_sdr/src/esp_sdr_priv.h:34`; *decompile* S3 `mac_common.o`
 
 #### Register DUMP_WRITE_INDEX_REG (0x60033d60)

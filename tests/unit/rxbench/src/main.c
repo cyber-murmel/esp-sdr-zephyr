@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of apps/rxbench: the frame filter of the receive hook, the SPSC ring, the payload
+ * Unit test of tests/bench/rxbench: the frame filter of the receive hook, the SPSC ring, the payload
  * check and the sequence accounting.
  */
 

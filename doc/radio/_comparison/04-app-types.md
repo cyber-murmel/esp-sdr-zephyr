@@ -10,11 +10,11 @@ A {term}`standalone` app needs no host.
 
 | Chip | Apps | Headline performance |
 |---|---|---|
-| ESP32 (MCH2022) | [capture](../../../apps/capture/README.rst), [micropython](../../../apps/micropython/README.rst) | snapshots at 80, 40 or 16 MS/s (S) [Snapshots](../../samples/snapshots.md#lengths-and-rates); MicroPython figures TBD |
-| ESP32-S3 | [capture](../../../apps/capture/README.rst), [rfprobe](../../../apps/rfprobe/README.rst), [coexbench](../../../apps/coexbench/README.rst), [link](../../../apps/link/README.rst), [wpan](../../../apps/wpan/README.rst), [micropython](../../../apps/micropython/README.rst) | Scan 80 MS/s snapshots, 0.97 MS/s average (D) [details](#cmp-app-standalone-esp32-s3) |
-| ESP32-C5 | [capture](../../../apps/capture/README.rst), [rfprobe](../../../apps/rfprobe/README.rst), [micropython](../../../apps/micropython/README.rst) | snapshots at 80 to 4 MS/s, 16380 samples in 208 to 4098 us (M) [Snapshots](../../samples/snapshots.md#esp32-c5) |
-| ESP32-C6 | [capture](../../../apps/capture/README.rst), [rfprobe](../../../apps/rfprobe/README.rst), [wpan](../../../apps/wpan/README.rst), [zstack](../../../apps/zstack/README.rst) | snapshots at 80 MS/s only (S) [Snapshots](../../samples/snapshots.md#esp32-c6); `wpan` and `zstack` figures TBD |
-| ESP32-S31 | [capture](../../../apps/capture/README.rst), [rfprobe](../../../apps/rfprobe/README.rst), [micropython](../../../apps/micropython/README.rst) (VIEWE) | snapshots at 80 to 4 MS/s; VIEWE display stream 8.4 to 9.8 MS/s (D) [Sample rates per board](../../samples/rates.md#derived-values) |
+| ESP32 (MCH2022) | [capture](../../../samples/capture/README.rst), [micropython](../../../apps/micropython/README.rst) | snapshots at 80, 40 or 16 MS/s (S) [Snapshots](../../samples/snapshots.md#lengths-and-rates); MicroPython figures TBD |
+| ESP32-S3 | [capture](../../../samples/capture/README.rst), [rfprobe](../../../tests/bench/rfprobe/README.rst), [link](../../../apps/link/README.rst), [wpan](../../../tests/bench/wpan/README.rst), [micropython](../../../apps/micropython/README.rst) | Scan 80 MS/s snapshots, 0.97 MS/s average (D) [details](#cmp-app-standalone-esp32-s3) |
+| ESP32-C5 | [capture](../../../samples/capture/README.rst), [rfprobe](../../../tests/bench/rfprobe/README.rst), [micropython](../../../apps/micropython/README.rst) | snapshots at 80 to 4 MS/s, 16380 samples in 208 to 4098 us (M) [Snapshots](../../samples/snapshots.md#esp32-c5) |
+| ESP32-C6 | [capture](../../../samples/capture/README.rst), [rfprobe](../../../tests/bench/rfprobe/README.rst), [wpan](../../../tests/bench/wpan/README.rst), [zstack](../../../apps/zstack/README.rst) | snapshots at 80 MS/s only (S) [Snapshots](../../samples/snapshots.md#esp32-c6); `wpan` and `zstack` figures TBD |
+| ESP32-S31 | [capture](../../../samples/capture/README.rst), [rfprobe](../../../tests/bench/rfprobe/README.rst), [micropython](../../../apps/micropython/README.rst) (VIEWE) | snapshots at 80 to 4 MS/s; VIEWE display stream 8.4 to 9.8 MS/s (D) [Sample rates per board](../../samples/rates.md#derived-values) |
 | ESP32-C6 behind P4 (WHY2025) | [micropython](../../../apps/micropython/README.rst) on the P4 | TBD |
 
 **Details**

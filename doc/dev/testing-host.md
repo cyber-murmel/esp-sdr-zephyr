@@ -131,7 +131,7 @@ esp-sdr-zephyr/scripts/run-host-tests.sh -k mkfat     # some (pytest arguments)
   (`apps/micropython/cmod/esdr_fsk.c`, through ctypes).
 - `tests/host/coveragerc` sets what counts: the build and CI tools under `apps/multiapp/`,
   `apps/micropython/tools/`, `scripts/` and `doc/registers/`, files no test imports included.
-- The bench tools under `apps/*/tools` need boards and stay out.
+- The bench tools under `apps/*/tools` and `tests/bench/*/tools` need boards and stay out.
 
 <!-- nav-start -->
 Previous: [Testing: unit tests](testing-unit.md) · Up: [Testing](testing.md) · Next: [Testing: integration tests](testing-integration.md)

@@ -53,7 +53,8 @@
 
 ## Evidence
 
-- `apps/coexbench/` (the bench), `apps/multiapp/wifi.cmake`, `ext/phy.ver`,
+- the former coexbench app (the bench for these measurements; its ported commands are in
+  `apps/multiapp/ext/coex.c`), `apps/multiapp/wifi.cmake`, `ext/phy.ver`,
   [multiapp internals](../../apps/multiapp-internals.md).
 - `lib/esp_sdr/src/esp_sdr.c` `radio_up()`, [Transceiver](../transceiver.md) (front-end forcing,
   regi2c locking), [Tuning](../tuning.md) (retune time), [Snapshots](../../samples/snapshots.md) (the 139 ms

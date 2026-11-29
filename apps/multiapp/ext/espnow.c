@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The espnow module: libespnow's esp_now_ API (espnow.o) with a Zephyr-side API
- * (include/esp_sdr/espnow.h) and a shell, as the "espnow" commands of apps/coexbench:
+ * (include/esp_sdr/espnow.h) and a shell, as the "espnow" commands of the former coexbench app:
  *
  *   espnow init                               station mode if needed, ESP-NOW up, own MAC
  *   espnow peer <aa:bb:cc:dd:ee:ff>           the unicast peer, current channel

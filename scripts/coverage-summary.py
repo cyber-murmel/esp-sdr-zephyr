@@ -4,9 +4,10 @@
 
 Reads the summary gcovr writes for `west twister --coverage` (twister-out/
 coverage_summary.json, paths relative to --coverage-basedir) and prints the total and one row
-per source file. A firmware C source (lib/, apps/*/src, cmod, ext) that no unit test compiles has
-no gcov data at all; those are listed apart, so that the total is not read as the share of
-the whole firmware. The host programs under apps/*/tools are left out.
+per source file. A firmware C source (lib/, apps/*/src, tests/bench/*/src, cmod, ext) that no
+unit test compiles has no gcov data at all; those are listed apart, so that the total is not read
+as the share of the whole firmware. The host programs under apps/*/tools and
+tests/bench/*/tools are left out.
 
     scripts/coverage-summary.py twister-out/coverage_summary.json >> "$GITHUB_STEP_SUMMARY"
 """
@@ -30,7 +31,8 @@ def cell(entry, kind):
 
 def unbuilt(measured):
     """Firmware C sources that no unit test compiles."""
-    globs = ("lib/**/*.c", "apps/*/src/**/*.c", "apps/*/cmod/**/*.c", "apps/*/ext/**/*.c")
+    globs = ("lib/**/*.c", "apps/*/src/**/*.c", "apps/*/cmod/**/*.c", "apps/*/ext/**/*.c", "samples/*/src/**/*.c",
+             "tests/bench/*/src/**/*.c")
     sources = sorted(p.relative_to(REPO).as_posix() for g in globs for p in REPO.glob(g))
     return [s for s in sources if s not in measured]
 

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Sniffer regression: apps/wpan's `sniffer` mode on both radios (doc: apps/wpan/README.rst,
+Sniffer regression: tests/bench/wpan's `sniffer` mode on both radios (doc: tests/bench/wpan/README.rst,
 section Sniffer). One board sniffs while the other sends test frames, then the roles swap.
 
 Checked per direction:
 
-- every capture line parses with the Wireshark extcap's own code (apps/wpan/tools/wpan_sniffer.py),
+- every capture line parses with the Wireshark extcap's own code (tests/bench/wpan/tools/wpan_sniffer.py),
   and the pcap that code builds has a valid FCS on every frame (tshark, when installed);
 - the capture holds every test frame the sniffing board's `wpan status` counted;
 - the firmware queued every frame it was handed (`drop=0`, `enq` == frames in the capture);
@@ -38,11 +38,11 @@ INTERVAL_MS = 10
 PAYLOAD = 20
 SETTLE_S = 1.0  # the software radio retunes and restarts its receive ring on a channel change
 IDLE_S = 1.5  # no capture line for this long: the sniffer's queue has drained
-MAGIC_OFFSET = 9  # "X154" in apps/wpan's test frames, then the counter, both LE32
+MAGIC_OFFSET = 9  # "X154" in tests/bench/wpan's test frames, then the counter, both LE32
 COUNTER_OFFSET = 13
 STATS_RE = re.compile(r"enq=(\d+) drop=(\d+) tx_rec=(\d+)")
 
-EXTCAP = Path(__file__).resolve().parents[4] / "apps" / "wpan" / "tools" / "wpan_sniffer.py"
+EXTCAP = Path(__file__).resolve().parents[4] / "tests" / "bench" / "wpan" / "tools" / "wpan_sniffer.py"
 
 
 def load_extcap():
@@ -94,7 +94,7 @@ def collect(dut: DeviceAdapter, min_s: float, max_s: float) -> list[str]:
 
 
 def frame_counter(psdu: bytes) -> int | None:
-    """The counter of one of apps/wpan's test frames, None for any other frame."""
+    """The counter of one of tests/bench/wpan's test frames, None for any other frame."""
     if len(psdu) < COUNTER_OFFSET + 4:
         return None
     if psdu[MAGIC_OFFSET:MAGIC_OFFSET + 4] != b"X154":

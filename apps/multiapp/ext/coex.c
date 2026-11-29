@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The coex app: Wi-Fi (wifitest.c's "wifi" commands and the host's "net" shell) beside the SDR
- * under the radio arbiter, on one S3 radio (doc/radio/coexistence.md). Ported from apps/coexbench
- * (sdrwin.c, main.c), whose ring did not fit there:
+ * under the radio arbiter, on one S3 radio (doc/radio/coexistence.md). Ported from the former coexbench
+ * app (sdrwin.c, main.c), whose ring did not fit there:
  *
  *   coex sdr <seconds> [ring] [freq_mhz] [bg [delay_s]]  the SDR in the windows of Wi-Fi's sleep; bg returns
  *                                               at once, "coex sdr result" reports (the ring

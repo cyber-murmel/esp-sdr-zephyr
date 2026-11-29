@@ -42,7 +42,7 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
   bank and the snapshot bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
   `osmosdr_hs`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
   ([rings](../../samples/rings-s31-diag.md#diag16-at-80-mss-44-bit)).
-- `ring_sink` of `apps/rfprobe` is the first stage, on the ESP32-S31: the sink runs on the diag16
+- `ring_sink` of `tests/bench/rfprobe` is the first stage, on the ESP32-S31: the sink runs on the diag16
   thread during a `probe ring` run, and the quiescent points are the shell thread's, around the run
   (sync before it starts, idle after it returns). `hello_op` of `hello` is the loader check on both
   chips: `hello stage` calls it once from the shell, `hello stage run <ms>` from a thread on the
@@ -69,7 +69,7 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
   loader checks that the stage exists in the running app, that the spelling and the ABI hash match,
   and that the function lies inside the kernel's own regions.
 - **The ABI hash:** the loader's build id says nothing of what an app and its kernels share (the
-  `struct ring_check` of `apps/rfprobe/src/ring_stage.h`, a global like `hello_stage_bias`).
+  `struct ring_check` of `tests/bench/rfprobe/src/ring_stage.h`, a global like `hello_stage_bias`).
   `multiapp_stage_abi(<stage> HEADERS ...)` hashes the contents of the headers that declare it
   (SHA-256, 32 bits kept) once per configure, and the app's extension and every kernel of the stage
   are compiled with `MULTIAPP_STAGE_ABI_<stage>`, which goes into the stage's object and the kernel's
@@ -155,7 +155,7 @@ commands), `src/apps.c` (`multiapp_kernel_load()` and `_unload()`).
 
 ### A stage of a module: the 802.15.4 driver's `tx_gen`
 
-The ESP32-S3's second stage (`lib/ieee802154/ieee154_esp_sdr.c`, kernels in `apps/wpan/kernels`) is
+The ESP32-S3's second stage (`lib/ieee802154/ieee154_esp_sdr.c`, kernels in `tests/bench/wpan/kernels`) is
 the driver's waveform generator, the function the ring's ACK burst and the DAC filler call to fill
 DAC words. It is defined in the `ieee154` module, not in the `wpan` app: the stage lives where the
 function pointer is used, whichever app drives the radio.

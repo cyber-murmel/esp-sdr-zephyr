@@ -553,7 +553,7 @@ ZTEST(ieee154_dsp, test_golden_words_ack)
 /* ------------------------------------------------- the hot-swap kernels */
 
 /*
- * apps/wpan/kernels, linked in: the driver's stage tx_gen (lib/ieee802154/ieee154_esp_sdr.c) can run
+ * tests/bench/wpan/kernels, linked in: the driver's stage tx_gen (lib/ieee802154/ieee154_esp_sdr.c) can run
  * tx_gen_ref in place of its built-in generator, and tx_gen_alt, which is wrong on purpose. Both are
  * called through the descriptors they export, as the host does.
  */

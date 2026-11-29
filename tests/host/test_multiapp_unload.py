@@ -363,7 +363,7 @@ def test_osmosdr_hs_stop_hook_exists_only_in_the_multiapp_build():
 
 def test_capture_ends_on_request_in_the_multiapp_build_only():
     # Its survey loop never ends by itself: without a hook the 5 s join fails and a switch reboots.
-    src = (REPO / "apps/capture/src/main.c").read_text()
+    src = (REPO / "samples/capture/src/main.c").read_text()
     lines = src.splitlines()
     marks = guarded(src)
     hits = [i for i, line in enumerate(lines)
@@ -578,7 +578,7 @@ def test_the_drivers_kernels_import_nothing_and_share_the_dsp_headers_with_the_m
     assert "llext_compile_definitions(ieee154_ext MULTIAPP_STAGE_ABI_tx_gen=${stage_abi_tx_gen})" in CMAKE
     for kernel in ("tx_gen_ref", "tx_gen_alt"):
         assert f"multiapp_kernel({kernel} STAGE tx_gen APP ieee154 INTERNAL" in CMAKE
-        source = (REPO / f"apps/wpan/kernels/{kernel}.c").read_text()
+        source = (REPO / f"tests/bench/wpan/kernels/{kernel}.c").read_text()
         assert "MULTIAPP_KERNEL_DEFINE(tx_gen, ieee154_dsp_tx_gen_fn_t, " in source
         # The state comes through the user argument: no symbol of the module (the loader would take
         # it, as the stage's owner, but the driver's own state is static and would not link).
@@ -590,7 +590,7 @@ def test_the_drivers_kernels_import_nothing_and_share_the_dsp_headers_with_the_m
 def test_wpan_stops_the_radio_before_the_host_drops_the_drivers_kernels():
     # The kernels go before the app does (app_unload()), and the ring thread of the module may be
     # inside one: wpan's stop hook ends the radio, as the DFU download's does.
-    main = (REPO / "apps/wpan/src/main.c").read_text()
+    main = (REPO / "tests/bench/wpan/src/main.c").read_text()
     hook = function_body(main, "int multiapp_app_stop(void)")
     assert "app_usb_dfu_prepare()" in hook
     dfu = function_body(main, "void app_usb_dfu_prepare(void)")
@@ -602,7 +602,7 @@ def test_wpan_stops_the_radio_before_the_host_drops_the_drivers_kernels():
 STAGE_OWNERS = {
     # stage: (the extension multiapp_kernel(... APP <it>) names, the source that defines the stage)
     "tx_gen": ("ieee154", "lib/ieee802154/ieee154_esp_sdr.c"),
-    "ring_sink": ("rfprobe", "apps/rfprobe/src/main.c"),
+    "ring_sink": ("rfprobe", "tests/bench/rfprobe/src/main.c"),
     "hello_op": ("hello", "apps/multiapp/ext/hello.c"),
 }
 
@@ -637,7 +637,7 @@ def test_the_load_check_takes_the_app_and_the_stages_owner_and_no_other_extensio
 def test_a_stage_in_internal_ram_takes_only_internal_kernels():
     # The driver's generator runs with interrupts off and the ring's sink at the ring's rate: a
     # PSRAM kernel stalls on the cache whenever the flash is written. hello_op may be anywhere.
-    assert "MULTIAPP_STAGE_DEFINE_INTERNAL(ring_sink," in (REPO / "apps/rfprobe/src/main.c").read_text()
+    assert "MULTIAPP_STAGE_DEFINE_INTERNAL(ring_sink," in (REPO / "tests/bench/rfprobe/src/main.c").read_text()
     assert "MULTIAPP_STAGE_DEFINE(hello_op," in (MULTIAPP / "ext/hello.c").read_text()
     for stage in ("tx_gen", "ring_sink"):
         abi = CMAKE[CMAKE.index(f"multiapp_stage_abi({stage} HEADERS"):]

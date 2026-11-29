@@ -96,7 +96,7 @@ flowchart LR
 ### Notes
 
 - Leave J2 pins 9, 11 and 12 (GPIO0, 49 and 1) unconnected as guards.
-- J2 pin 7 (GPIO2) is the PPS output of [apps/ptp_chain](../../../apps/ptp_chain/README.rst); keep
+- J2 pin 7 (GPIO2) is the PPS output of [tests/bench/ptp_chain](../../../tests/bench/ptp_chain/README.rst); keep
   it free.
 - Do not connect J2 3V3 (pins 35, 36) or 5V (pins 39, 40), the console pins 3 and 4, or the strap
   pins 5, 6, 23 and 24.

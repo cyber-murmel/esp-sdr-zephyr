@@ -160,6 +160,29 @@ def test_build_command_mirrors_release():
     assert "-DBUILD_VERSION=snapshot" in cmd and "-DAPP_BUILD_VERSION=snapshot" in cmd
 
 
+def test_build_command_root():
+    cmd = ii.build_command(IMGS[0], "/d", root="tests/bench")
+    assert str(ii.REPO / "tests/bench" / IMGS[0]["app"]) in cmd
+    assert str(ii.REPO / "apps" / IMGS[0]["app"]) not in cmd
+
+
+def test_main_snapshot_root(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(ii, "list_images", lambda root="apps": seen.append(root) or IMGS)
+    assert ii.main(["snapshot", str(tmp_path / "o"), "--list", "--root", "tests/bench"]) == 0
+    assert ii.main(["snapshot", str(tmp_path / "o"), "--list"]) == 0
+    assert seen == ["tests/bench", "apps"]
+
+
+def test_main_snapshot_passes_root_to_snapshot(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(ii, "list_images", lambda root="apps": IMGS)
+    monkeypatch.setattr(ii, "snapshot", lambda out, sel, kg, **kw: calls.append(kw) or 0)
+    assert ii.main(["snapshot", str(tmp_path / "o"), "--root", "tests/bench"]) == 0
+    assert ii.main(["snapshot", str(tmp_path / "o")]) == 0
+    assert calls == [{"root": "tests/bench"}, {"root": "apps"}]
+
+
 def test_snapshot_naming_and_cleanup(tmp_path, monkeypatch):
     monkeypatch.setattr(ii, "WS", tmp_path / "ws")
     monkeypatch.setattr(ii, "digest", lambda d: {".": image()})
@@ -231,7 +254,7 @@ def test_main_compare_dir(tmp_path, capsys):
 
 
 def test_main_snapshot_list_and_exit(tmp_path, monkeypatch, capsys):
-    monkeypatch.setattr(ii, "list_images", lambda: IMGS)
+    monkeypatch.setattr(ii, "list_images", lambda root="apps": IMGS)
     assert ii.main(["snapshot", str(tmp_path / "o"), "--list", "--board", "b1"]) == 0
     out = capsys.readouterr().out
     assert "b1 n1" in out and "b1 n2" in out and "b2" not in out
@@ -240,10 +263,10 @@ def test_main_snapshot_list_and_exit(tmp_path, monkeypatch, capsys):
     assert "no image selected" in capsys.readouterr().out
     assert ii.main(["snapshot", str(tmp_path / "o"), "--board", "zzz", "--list"]) == 1
     calls = []
-    monkeypatch.setattr(ii, "snapshot", lambda out, sel, kg: calls.append((len(sel), kg)) or 2)
+    monkeypatch.setattr(ii, "snapshot", lambda out, sel, kg, **kw: calls.append((len(sel), kg)) or 2)
     assert ii.main(["snapshot", str(tmp_path / "o"), "--app", "a1", "--keep-going"]) == 1
     assert calls == [(2, True)]
-    monkeypatch.setattr(ii, "snapshot", lambda out, sel, kg: 0)
+    monkeypatch.setattr(ii, "snapshot", lambda out, sel, kg, **kw: 0)
     assert ii.main(["snapshot", str(tmp_path / "o"), "--app", "a1"]) == 0
 
 

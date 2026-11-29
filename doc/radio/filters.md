@@ -21,7 +21,7 @@ The filter has one capacitor code per branch, I/Q, in the analog block BBTOP.
   calibrated setting.
 - `esp_sdr_rx_set_bandwidth()` picks a code for a two-sided bandwidth in MHz; 0 selects the widest
   setting, and a bandwidth outside the characterized range returns `-EINVAL`.
-- `probe lpf <rx> [txa [txb]]` in [rfprobe](../../apps/rfprobe/README.rst) sets the codes on the
+- `probe lpf <rx> [txa [txb]]` in [rfprobe](../../tests/bench/rfprobe/README.rst) sets the codes on the
   bench: -1 the PHY's, 0 the widest.
 - An access to the analog block costs tens of microseconds, so the library writes the codes at
   front-end setup and on a change, not around every capture
@@ -29,7 +29,7 @@ The filter has one capacitor code per branch, I/Q, in the analog block BBTOP.
 - The vendor's scaling from a bandwidth to a code is on the register page
   ([BBTOP_R4, BBTOP_R5](../dev/registers-esp32s3.md#register-bbtop_r4-bbtop_r5-0x674-0x675)).
 
-The [capture](../../apps/capture/README.rst) app's sample output shows the receiver's noise shaped
+The [capture](../../samples/capture/README.rst) app's sample output shows the receiver's noise shaped
 by the filter, at code 0 against code 60.
 
 ### Code against bandwidth
@@ -43,7 +43,7 @@ noise spectra.
 
 - ESP32-S3: the PHY's default is about 22 MHz
   ([ESP32-S3 registers](../dev/registers-esp32s3.md#register-bbtop_r4-bbtop_r5-0x674-0x675)).
-- ESP32-C6 and ESP32-C5: the survey of [capture](../../apps/capture/README.rst) clamps to their
+- ESP32-C6 and ESP32-C5: the survey of [capture](../../samples/capture/README.rst) clamps to their
   range ([ESP32-C6 registers](../dev/registers-esp32c6.md#register-bbtop_r4-bbtop_r5-0x674-0x675)).
 - ESP32: seven-bit codes; code 0 is wider than the measured span, so the widest point is code 8.
 - On the C5 the range spans two PHY channel modes: mode 0, and mode 1, the PHY's wide path. Above
@@ -81,7 +81,7 @@ The PHY's channel bandwidth mode (`esp_sdr_set_channel_bw()`, the second argumen
 - The library passes it to the PHY's channel setup. 0, the default, is the 20 MHz configuration the
   receiver was characterized with.
 - Above 2 the call returns `-EINVAL`.
-- `probe cbw <0..2>` in [rfprobe](../../apps/rfprobe/README.rst) applies it by retuning.
+- `probe cbw <0..2>` in [rfprobe](../../tests/bench/rfprobe/README.rst) applies it by retuning.
 
 ### ESP32-S3
 

@@ -15,7 +15,7 @@ README.rst, the overview, carries no links in the file: it is the repository's f
 GitHub. doc/conf.py adds them to the overview page of the docs (overview()).
 
 Links are relative paths, so they work on GitHub; doc/conf.py turns them into page links. The link
-text is the target's title. App pages are their READMEs (apps/<app>/README.rst), the overview is
+text is the target's title. App pages are their READMEs (apps/<app>/README.rst, samples/<app>/README.rst, tests/bench/<app>/README.rst), the overview is
 README.rst.
 
 Run: python3 doc/nav.py rewrites the links. --check: exit 1 if a page's links are out of date.
@@ -93,9 +93,10 @@ def source(docname):
     if docname == "overview":
         return REPO / "README.rst"
     if docname.startswith("apps/"):
-        readme = REPO / "apps" / docname[len("apps/"):] / "README.rst"
-        if readme.is_file():
-            return readme
+        for base in ("apps", "samples", "tests/bench"):
+            readme = REPO / base / docname[len("apps/"):] / "README.rst"
+            if readme.is_file():
+                return readme
     for suffix in (".md", ".rst"):
         if (DOC / (docname + suffix)).is_file():
             return DOC / (docname + suffix)

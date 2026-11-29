@@ -101,7 +101,7 @@ python3 -m esdr_fpga.regs > ../include/esp_sdr/esdr_fpga_regs.h
 
 #### fpga_demo
 
-`apps/fpga_demo` has shell commands for:
+`samples/fpga_demo` has shell commands for:
 
 - the link (`fpga test`);
 - graphics from software (`fpga gfx`);

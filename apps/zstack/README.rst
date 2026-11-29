@@ -8,7 +8,7 @@ zstack
 
 .. nav-start
 
-Previous: `wpan <../wpan/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
+Previous: `wpan <../../tests/bench/wpan/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
 
 .. nav-end
 
@@ -156,11 +156,11 @@ See also
 ********
 
 - `IEEE 802.15.4 <../../doc/modem/ieee802154.md>`__: the software radio's PHY and driver.
-- `wpan <../wpan/README.rst>`__: the 802.15.4 test shell.
+- `wpan <../../tests/bench/wpan/README.rst>`__: the 802.15.4 test shell.
 - `Testing <../../doc/dev/testing.md>`__: the unit tests.
 
 .. nav-start
 
-Previous: `wpan <../wpan/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
+Previous: `wpan <../../tests/bench/wpan/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ubertooth <../ubertooth/README.rst>`__
 
 .. nav-end

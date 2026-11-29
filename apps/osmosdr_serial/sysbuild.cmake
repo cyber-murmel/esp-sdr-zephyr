@@ -9,7 +9,15 @@ if(SB_CONFIG_ESDR_C6_APPS)
   set(slot 1)
   foreach(app capture rfprobe wpan zstack)
     set(${app}_EXTRA_DTC_OVERLAY_FILE ${c6apps}/slot${slot}.overlay CACHE INTERNAL "")
-    ExternalZephyrProject_Add(APPLICATION ${app} SOURCE_DIR ${APP_DIR}/../${app})
+    # rfprobe and wpan are bench firmware: they live in tests/bench; capture is a sample.
+    if(app STREQUAL rfprobe OR app STREQUAL wpan)
+      set(src_dir ${APP_DIR}/../../tests/bench/${app})
+    elseif(app STREQUAL capture)
+      set(src_dir ${APP_DIR}/../../samples/capture)
+    else()
+      set(src_dir ${APP_DIR}/../${app})
+    endif()
+    ExternalZephyrProject_Add(APPLICATION ${app} SOURCE_DIR ${src_dir})
     # Booted by MCUboot as the main image is. Only one image can have the type: it owns menuconfig.
     set_property(TARGET ${app} APPEND PROPERTY IMAGE_CONF_SCRIPT
                  ${CMAKE_SOURCE_DIR}/image_configurations/MAIN_image_default.cmake)

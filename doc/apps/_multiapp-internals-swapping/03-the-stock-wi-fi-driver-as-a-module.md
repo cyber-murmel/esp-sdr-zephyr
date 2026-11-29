@@ -47,7 +47,7 @@ changes.
 - `ext/espnow.c` is the module's code: `include/esp_sdr/espnow.h` (init in station mode if the
   driver left none, peers, `esp_sdr_espnow_send()` with a counted send status, receive into a
   `k_msgq` or a callback, wake window, statistics) and the `espnow` shell (`init`, `peer`, `send`,
-  `stats`, `window`, `rx`), the commands of `coexbench`. `espnow.ver` exports that API and
+  `stats`, `window`, `chan`, `rx`), the commands of the former `coexbench` app, plus `rx`. `espnow.ver` exports that API and
   `esp_now_*`; a root command needs a `PROXY(espnow)` in `src/apps.c`.
 - Nothing is in internal RAM (not `INTERNAL`, no `IRAM` sections in `espnow.o`): 6806 bytes of code,
   1261 of blob data and 2380 of bss, a 19 KB file, so `coex`'s boot, whose `module_heap` the `phy` and
@@ -64,10 +64,11 @@ changes.
 
 - `ext/coex.c` and `ext/wifitest.c` (the `wifi` commands, the AP password only from the shell) on
   `REQUIRES wifi sdr espnow`, no `AREA`: ESP-NOW under the ring windows.
-- `coex sdr`, `coex arb`, `coex ps` are `coexbench`'s on CPU 1 with ring windows
-  (`ESP_SDR_RING_WINDOW` ends, sink gaps counted), plus `coex listen` and `coex chan`. The driver
+- `coex ps`, `coex listen`, `coex chan`, `coex sdr` and `coex arb` are the former `coexbench` app's;
+  `coex sdr` now runs on CPU 1 with ring windows (`ESP_SDR_RING_WINDOW` ends, sink gaps counted),
+  not bursts (`burst` returns `-ENOTSUP`). `coex cap` was not ported. The driver
   calls it makes (`esp_wifi_set_ps()` and a few more) are exported by `wifi.ver`. The PHY event
-  log stays in `coexbench`.
+  log (`coex log`) was not ported (it needs `--wrap` of Wi-Fi blob symbols).
 - Its ring sink runs from PSRAM (`place.h`), as osmosdr's.
 
 ### Its Kconfig

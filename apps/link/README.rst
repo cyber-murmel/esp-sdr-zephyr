@@ -8,7 +8,7 @@ link
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `wpan <../wpan/README.rst>`__
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `wpan <../../tests/bench/wpan/README.rst>`__
 
 .. nav-end
 
@@ -166,6 +166,6 @@ See also
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `wpan <../wpan/README.rst>`__
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `wpan <../../tests/bench/wpan/README.rst>`__
 
 .. nav-end

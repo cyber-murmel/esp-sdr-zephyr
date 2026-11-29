@@ -112,7 +112,7 @@
               <description>
                 Separate 16 MS/s path: 4096 samples in 256 us. `adctrig()` sets it unless
                 bit 0 of its fourth argument is set.
-                Evidence: *measured* [capture](../../apps/capture/README.rst), "Sample output"; *upstream* (USRP B210)
+                Evidence: *measured* [capture](../../samples/capture/README.rst), "Sample output"; *upstream* (USRP B210)
                 `modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:161-163`; *decompile*
                 S3 `mac_common.o`
               </description>
@@ -124,7 +124,7 @@
               <description>
                 80 MS/s halved, through the radio's decimation filter (each symbol spread
                 over about +-8 samples, same MER as 80 MS/s): 4096 samples in 102 us.
-                Evidence: *measured* [capture](../../apps/capture/README.rst), "Sample output";
+                Evidence: *measured* [capture](../../samples/capture/README.rst), "Sample output";
                 [Filters](../radio/filters.md#decimation-filter-at-40-mss)
               </description>
               <bitRange>[15:15]</bitRange>

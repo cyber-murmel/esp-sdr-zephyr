@@ -386,22 +386,23 @@ def test_the_repository_signs_one_image_with_the_dev_key():
     assert product["extraArgs"] == ["vrt_49_2_EXTRA_CONF_FILE=product.conf"]
     assert not product["devKey"] and product["sysbuild"]
     names = {i["name"] for i in listed if i["board"] == "esp32s31_function_coreboard"}
-    assert {"multiapp", "vrt_49_2", "vrt_49_2-onecore", "vrt_49_2-product", "vrt_49_2-injector",
-            "rxbench", "ptp_chain"} <= names
-    assert "coexbench" in {i["name"] for i in listed if i["board"] == "xiao_esp32s3"}
+    assert {"multiapp", "vrt_49_2", "vrt_49_2-onecore", "vrt_49_2-product", "vrt_49_2-injector"} <= names
+    assert not names & {"rxbench", "ptp_chain", "rfprobe"}  # bench firmware, tests/bench: not a release image
+    assert "link" in {i["name"] for i in listed if i["board"] == "xiao_esp32s3"}
 
 
 S31_BOARDS = {"esp32s31_function_coreboard", "ues31s043h800v480c_u"}
 
-# What the release has for the S31 boards (release v0.4.0-rc2): a new S31 image has to be listed here
+# What the release has for the S31 boards (release v0.4.0-rc2, less the images that moved to tests/bench
+# and samples): a new S31 image has to be listed here
 # on purpose, with MCUboot (sysbuild: true in its sample.yaml) like the others.
 S31_IMAGES = {
     "esp32s31_function_coreboard": {
         "multiapp", "vrt_49_2", "vrt_49_2-onecore", "vrt_49_2-product", "vrt_49_2-injector",
         "vrt_49_2-no_rx80", "vrt_49_2-no_verify", "osmosdr_hs", "osmosdr_hs-loadlog",
-        "osmosdr_hs-selftest", "capture", "rfprobe", "rxbench", "ptp_chain"},
+        "osmosdr_hs-selftest"},
     "ues31s043h800v480c_u": {
-        "capture", "micropython", "osmosdr_hs", "osmosdr_hs-loadlog", "osmosdr_hs-selftest", "rfprobe"},
+        "micropython", "osmosdr_hs", "osmosdr_hs-loadlog", "osmosdr_hs-selftest"},
 }
 
 
@@ -417,15 +418,15 @@ def test_every_s31_image_boots_through_mcuboot():
     for i in listed:
         for arg in i["extraArgs"]:
             assert arg.startswith(i["app"] + "_"), (i["name"], arg)
-    # Other boards stay as they were: capture on the XIAO ESP32S3 is no sysbuild image; rfprobe and
-    # micropython have the S3 boards' sysbuild images (their Kconfig.sysbuild, which now has the S31 default,
-    # is read there too) and no other: rfprobe's C6 and C5, micropython's C5, P4 and MCH2022 are not
-    everything = images.list_images(REPO / "apps")
-    capture = [i for i in everything if i["app"] == "capture"]
+    # The sample samples/capture (not a release image) keeps MCUboot on the S31 boards only
+    capture = images.list_images(REPO / "samples")
+    capture = [i for i in capture if i["app"] == "capture"]
     assert {i["board"] for i in capture if not i["sysbuild"]} >= {"xiao_esp32s3", "xiao_esp32c6"}
-    assert not {i["board"] for i in everything if i["app"] == "capture" and i["sysbuild"]} - S31_BOARDS
-    assert {i["board"] for i in everything if i["app"] == "rfprobe" and i["sysbuild"]} == (
-        S31_BOARDS | {"xiao_esp32s3", "communicator_badge"})
+    assert {i["board"] for i in capture if i["sysbuild"]} == S31_BOARDS
+    # Other boards stay as they were: micropython has the
+    # S3 boards' sysbuild images (its Kconfig.sysbuild, which now has the S31 default, is read there too) and
+    # no other: micropython's C5, P4 and MCH2022 are not
+    everything = images.list_images(REPO / "apps")
     assert {i["board"] for i in everything if i["app"] == "micropython" and i["sysbuild"]} == (
         {"xiao_esp32s3", "communicator_badge"} | {"ues31s043h800v480c_u"})
     assert {i["board"] for i in everything if i["app"] == "micropython" and not i["sysbuild"]} >= {
@@ -433,14 +434,22 @@ def test_every_s31_image_boots_through_mcuboot():
 
 
 APPS = REPO / "apps"
+BENCH = REPO / "tests/bench"
+SAMPLES_DIR = REPO / "samples"
 # The apps whose sysbuild.cmake sets MCUboot's overlay and configuration itself (their layout is another
 # one's, or they hold the project's own key) instead of including lib/app_common/sysbuild/mcuboot_s31.cmake.
 OWN_MCUBOOT = {"micropython", "multiapp"}
 
 
 def s31_apps():
-    listed = [i for i in images.list_images(APPS) if i["board"] in S31_BOARDS and i["sysbuild"]]
+    """The S31 sysbuild apps of apps/, samples/ and tests/bench (no release images), by name."""
+    listed = [i for root in (APPS, SAMPLES_DIR, BENCH) for i in images.list_images(root)
+              if i["board"] in S31_BOARDS and i["sysbuild"]]
     return sorted({i["app"] for i in listed}), {(i["app"], i["board"]) for i in listed}
+
+
+def app_dir(app):
+    return next(root / app for root in (APPS, SAMPLES_DIR, BENCH) if (root / app).is_dir())
 
 
 def code(path):
@@ -455,11 +464,11 @@ def resolved_includes(path):
 
 def mcuboot_overlay(app):
     """The devicetree overlay with which MCUboot of the app's S31 images is built."""
-    cmake = code(APPS / app / "sysbuild.cmake")
+    cmake = code(app_dir(app) / "sysbuild.cmake")
     if app not in OWN_MCUBOOT:
         return REPO / "lib/app_common/sysbuild/mcuboot_s31.overlay"
     branch = cmake.split('MATCHES "esp32s31")', 1)[1]
-    return APPS / app / re.search(r"mcuboot_DTC_OVERLAY_FILE \$\{CMAKE_CURRENT_LIST_DIR\}/(\S+)", branch).group(1)
+    return app_dir(app) / re.search(r"mcuboot_DTC_OVERLAY_FILE \$\{CMAKE_CURRENT_LIST_DIR\}/(\S+)", branch).group(1)
 
 
 def test_s31_apps_have_the_same_mcuboot_signature_and_layout():
@@ -468,18 +477,21 @@ def test_s31_apps_have_the_same_mcuboot_signature_and_layout():
     configuration (mcuboot_s31.cmake, or its own), and the application's partitions as MCUboot's overlay has them."""
     apps, pairs = s31_apps()
     assert apps == ["capture", "micropython", "multiapp", "osmosdr_hs", "ptp_chain", "rfprobe", "rxbench", "vrt_49_2"]
+    assert [a for a in apps if (BENCH / a).is_dir()] == ["ptp_chain", "rfprobe", "rxbench"]
+    assert [a for a in apps if (SAMPLES_DIR / a).is_dir()] == ["capture"]
     for app in apps:
-        d = APPS / app
+        d = app_dir(app)
+        up = "../.." + ("/.." if d.parent == BENCH else "")  # from the app dir to the repository root
         kconfig = code(d / "Kconfig.sysbuild") if (d / "Kconfig.sysbuild").exists() else ""
         conf = code(d / "sysbuild.conf") if (d / "sysbuild.conf").exists() else ""
         # The default of the choice has to come before sysbuild's own (share/sysbuild/images/bootloader/Kconfig)
         sourced = [m.group(1) for m in re.finditer(r'^r?source "(.*)"', kconfig, re.M)]
-        own_key = "../../lib/app_common/sysbuild/Kconfig.signing" in sourced and app == "multiapp"
-        assert (sourced[:2] == ["../../lib/app_common/sysbuild/Kconfig.s31", "share/sysbuild/Kconfig"] or own_key
+        own_key = f"{up}/lib/app_common/sysbuild/Kconfig.signing" in sourced and app == "multiapp"
+        assert (sourced[:2] == [f"{up}/lib/app_common/sysbuild/Kconfig.s31", "share/sysbuild/Kconfig"] or own_key
                 or "SB_CONFIG_BOOT_SIGNATURE_TYPE_ED25519=y" in conf), app
 
         cmake = code(d / "sysbuild.cmake")
-        shared = "include(${CMAKE_CURRENT_LIST_DIR}/../../lib/app_common/sysbuild/mcuboot_s31.cmake)" in cmake
+        shared = f"include(${{CMAKE_CURRENT_LIST_DIR}}/{up}/lib/app_common/sysbuild/mcuboot_s31.cmake)" in cmake
         assert shared != (app in OWN_MCUBOOT), app
         if app in OWN_MCUBOOT:
             branch = cmake.split('MATCHES "esp32s31")', 1)[1]
