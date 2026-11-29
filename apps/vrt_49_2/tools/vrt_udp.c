@@ -24,7 +24,7 @@
  * asked for, the board never silent for 5 s.
  *
  * Build, from the workspace root (gcc and libvrt's sources, no root, no other library):
- *   gcc -O2 -Wall -pthread -o vrt_udp esp-sdr-zephyr/apps/stream_eth/tools/vrt_udp.c \
+ *   gcc -O2 -Wall -pthread -o vrt_udp esp-sdr-zephyr/apps/vrt_49_2/tools/vrt_udp.c \
  *       -Imodules/lib/libvrt/include -Imodules/lib/libvrt/src modules/lib/libvrt/src/vrt_*.c \
  *       modules/lib/libvrt/src/timestamp_to_calendar.c
  */

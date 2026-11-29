@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The VITA 49.2 command packets of UDP port 4992, without the board under them (so they run on the host): from
- * apps/stream_eth/src/ctl.c. Settings come as command packets to the stream ID (frequency in Hz, gain stage 1 as
+ * the receive-only predecessor of this app (ctl.c). Settings come as command packets to the stream ID (frequency in Hz, gain stage 1 as
  * the PHY's gain index or -1 for automatic, sample rate, 8 bit payload format), acknowledged as in apps/stream,
  * and only from the live subscriber. Any other host may ask for the state (query-state, no settings: rate
  * limited by the application), in every mode, and so may the subscriber.

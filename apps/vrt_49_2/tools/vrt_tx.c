@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * vrt_tx: send a sample stream to the ESP32-S31's transmit stream (apps/txstream_eth) as VITA 49.2
+ * vrt_tx: send a sample stream to the ESP32-S31's transmit stream (apps/vrt_49_2) as VITA 49.2
  * signal data packets over UDP, paced to the sample rate by the board's own status.
  *
  *   vrt_tx --to <addr> --rate 20|40 --fmt iq8|w32 --source tone:kHz[:amp]|file:PATH|stdin|board
  *          [--seconds N] [--rf] [--verify] [--loop] [--iface NAME] [--port 4992] [--dport 4994]
  *          [--max-amp 4] [--allow-amp] [--gso] [--rt] [--spin-us 30] [--pkt-words N] [--max-mbps 900] [-q]
  *
- * Protocol: doc/dev/txs.md "Network protocol", apps/txstream_eth/src/tx_proto.h. The cookie
+ * Protocol: doc/dev/txs.md "Network protocol", apps/vrt_49_2/src/tx_proto.h. The cookie
  * handshake of the control port is the one of vrt_udp (VRTS, VRTC + cookie, VRTK), then TXGO
  * (answered by TXAK), TXST records from the board every 250 us, TXEN to drain. Control and data go
  * from one socket (the board's hook filter accepts data from the subscriber's address and port).
@@ -28,7 +28,7 @@
  * Exit: 0 clean (no underrun, loss, late word, resync), 1 not clean or no contact, 2 usage,
  * 3 another host has the stream or the board is busy, 4 the board refused the run.
  *
- * Build: make -C apps/txstream_eth/tools   (gcc, no other library)
+ * Build: make -C apps/vrt_49_2/tools   (gcc, no other library)
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>

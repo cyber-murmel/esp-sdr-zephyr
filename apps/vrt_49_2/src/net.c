@@ -1,8 +1,8 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The network side of the half duplex image: UDP port 4992 for both directions, from apps/txstream_eth/src/tx_net.c
- * and apps/stream_eth/src/ctl.c. Four parts:
+ * The network side of the half duplex image: UDP port 4992 for both directions, from the transmit-only predecessor of this app (tx_net.c)
+ * and the receive-only one (ctl.c). Four parts:
  *
  * - The control port (CONFIG_APP_VRT_PORT, the control thread vrt_ctl, CPU 0, flash): one bind, one receive
  *   path through the stack (net_context, the source MAC from the frame), one cookie protocol, one subscriber for

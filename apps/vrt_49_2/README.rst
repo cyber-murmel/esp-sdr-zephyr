@@ -2,10 +2,11 @@ ESP-SDR half duplex VITA 49.2 over Ethernet
 ###########################################
 
 The ESP32-S31-Function-CoreBoard-1 as one VITA 49.2 radio on the gigabit Ethernet: gapless I/Q from the diag16 ring to
-a host (the receive mode, what ``apps/stream_eth`` does: up to 40 MS/s, ``vrt_udp``, GNU Radio, gqrx) and the DAC
-streamed by whole-group ownership flips from the host (the transmit mode, what ``apps/txstream_eth`` does: 20 or 40
-MS/s, ``vrt_tx``), one at a time, in one image, on one UDP port (4992) with one subscriber. The two old apps stay
-until the host side moves over; this one is built from them (the file map below).
+a host (the receive mode: up to 40 MS/s, ``vrt_udp``, GNU Radio, gqrx) and the DAC streamed by whole-group
+ownership flips from the host (the transmit mode: 20 or 40 MS/s, ``vrt_tx``), one at a time, in one image, on one UDP
+port (4992) with one subscriber. It replaces the two apps it was built from, the receive-only ``stream_eth`` and
+the transmit-only ``txstream_eth``: their host tools, their reference pages and their plain C files are here
+(``tools/``, ``doc/``, ``src/``), and "History" below says where each part went.
 
 Build (from the workspace root)::
 
@@ -23,7 +24,7 @@ or when the guard at the foot of group 3 is not there. Variants (``-DEXTRA_CONF_
     mode is built and a TXGO is answered with the TXAK code 8 (``TXP_UNSUPPORTED``, "this image does not
     transmit"; ``vrt_tx`` prints "the board refused TXGO (code 8)"). The ring consumer and the sender share CPU 0.
 ``product.conf``
-    No statistics, no net shell, no kernel shell (apps/stream_eth's idea; its ``CONFIG_APP_VRT_RAMFUNC`` (the
+    No statistics, no net shell, no kernel shell (the receive-only image's idea; its ``CONFIG_APP_VRT_RAMFUNC`` (the
     sender in IRAM) is gone: group 0 is the transmit layout's 128 KiB and has none to spare).
 ``injector.conf``
     The transmit mode's injector (``tx tone``, ``tx inject``: packets made on the board, no host), with two
@@ -38,7 +39,7 @@ The control port is UDP 4992 (``CONFIG_APP_VRT_PORT``), one bind per address fam
 - ``VRTS`` and the cookie (the handshake of ``vrt_udp``, ``vrt_tx``, the GNU Radio source, the Soapy module): the
   host is the subscriber, the receive mode starts and streams to it (``VRTK``). Nothing else needs to be sent.
 - ``TXGO`` from the subscriber (with its cookie): the receive mode stops (the ring, the receive threads, the MAC
-  has sent what it held), then the transmit run starts as in ``apps/txstream_eth``: ``TXAK``, the samples to UDP
+  has sent what it held), then the transmit run starts as the transmit-only image did: ``TXAK``, the samples to UDP
   4994 through the receive hook, ``TXST`` statuses, ``TXEN``. The wire is unchanged (``doc/dev/txs.md``).
 - The transmit run ends by ``TXEN``, by the deadman or by an error, by 150 ms with no sample packet at all after
   the start (``PRE_WAIT_MS``, ``tx_stream.c``), or, once it plays, by 200 ms without data (the hang rule, drained to
@@ -47,15 +48,15 @@ The control port is UDP 4992 (``CONFIG_APP_VRT_PORT``), one bind per address fam
 - ``VRTX``, five seconds without a renewal, or the loss of the address it was sent to end whatever runs (a
   transmit run drains first), and the board is idle.
 - Another host: **busy, both ways** (user decision, 2026-11-29). While A is subscribed (receiving, or running its
-  transmit run) a second socket B gets ``VRTB`` to its ``VRTS`` (as ``apps/stream_eth`` does), and the TXAK code 6
+  transmit run) a second socket B gets ``VRTB`` to its ``VRTS`` (as the receive-only image did), and the TXAK code 6
   ("not the subscriber", with a valid cookie) to its ``TXGO`` or ``TXEN``; its pings are ignored and its
   VITA commands may only ask for the state (ten answers a second in all). The explicit takeover ``VRTT`` keeps
   its meaning: a deliberate replacement of the subscriber, whatever it runs (a transmit run drains and the new
   subscriber's receive mode follows). ``vrt_tx`` subscribes (which starts the receive mode: it ignores the data
   packets that arrive until its ``TXGO`` stops them) and sends ``TXGO``; ``vrt_udp`` and ``vrt_tx`` are two
   sockets, so one cannot take the board while the other has it (``vrt_udp`` and ``vrt_tx`` say "busy" and exit 3).
-- Arming (``tx arm``), the deadman, the RF limits and the budgets of the TX messages are as in ``txstream_eth``
-  (``tx_net`` there, ``net.c`` and ``vrt_disp.c`` here). RF stays off unless ``vrt_tx --rf`` is armed by ``tx arm``.
+- Arming (``tx arm``), the deadman, the RF limits and the budgets of the TX messages are those of the transmit-only image
+  (``net.c`` and ``vrt_disp.c`` here). RF stays off unless ``vrt_tx --rf`` is armed by ``tx arm``.
 
 The decisions of the port are plain C (``vrt_disp.c``: what a datagram is, who may do what), tested on the host
 with fake effects (``tests/unit/vrt_49_2``); ``net.c`` is the effects.
@@ -108,7 +109,7 @@ only the sender's context packets (up to 320 bytes) and exist in the receive mod
 
 VITA 49.2 command packets (``src/vrt_cmd.c``, plain C): a query of the state (what the Soapy module's open probe
 sends: query-state alone, no settings) is answered in every mode, from any host, within its budget of two a
-second per source and ten in all (the subscriber's are not counted), as ``apps/stream_eth`` does. The
+second per source and ten in all (the subscriber's are not counted), as the receive-only image did. The
 subscriber's settings are changed in the receive mode only (``mode_rx_enter()``, which the owner waits for before a
 switch); at any other time, in a transmit run or with the receive mode off, the execution acknowledge says "field
 not executed" (``VRT_WEF_FIELD_NOT_EXECUTED``) for each field of the command, if it asked for an answer. The
@@ -133,7 +134,7 @@ The network, the control, the status and the owner threads are on CPU 0 only (``
 ``IPI_OPTIMIZE``: a wakeup never sends CPU 1 an interrupt).
 
 The network, one MAC for two jobs (``prj.conf``): 43 receive buffers (group 3: 16 for the MAC's descriptors, 25 held
-by a transmit run, 2 for the stack), 16 transmit descriptors (apps/stream_eth has 64: the receive stream was clean
+by a transmit run, 2 for the stack), 16 transmit descriptors (the receive-only image had 64: the receive stream was clean
 with 16 up to 40 MS/s, no descriptor waits, no MAC underflows), ``ETH_DWMAC_RX_FAST`` for the transmit mode's hook
 (UDP 4994 in the interrupt) and ``ETH_DWMAC_TX_FAST`` for the receive stream's prepared frames and the replies. The
 boot-only PSRAM, PMU and logging code is in flash (``CONFIG_ESP32S31_INIT_CODE_IN_FLASH``,
@@ -160,31 +161,47 @@ Shell on the UART
     The IP packet size of the receive stream (default 1492, ``CONFIG_APP_VRT_MTU_CAP``).
 ``tx ...``
     The transmit mode's commands (``tx boot``, ``tx init``, ``tx net``, ``tx arm``, ``tx stat``, ``tx stop``,
-    ``tx tone`` in the injector build, ...) as in ``apps/txstream_eth/README.rst``. ``tx tone`` goes through the
+    ``tx tone`` in the injector build, ...) as in ``doc/transmit.rst``. ``tx tone`` goes through the
     mode owner too. ``tx init`` holds the owner off while it runs and is refused unless the board is idle (it
     retunes the radio).
 
-Not carried over from ``apps/stream_eth``: the CPU load measurement (``stream status``'s "CPU free", two
+Not carried over from the receive-only image: the CPU load measurement (``stream status``'s "CPU free", two
 spinning threads: group 3 has no room for their stacks and they would starve the idle thread the receive interrupt
 rides on) and ``stream bench``.
 
-Switch times and tests
-======================
-
-See "Measured" below for the numbers. ``apps/vrt_49_2/tools/hdx_cycle.py`` is the one-socket test: it subscribes,
-counts the data packets and their continuity (the 4 bit packet count), asks for a transmit run (``TXGO``, RF off, no
-sample packets, ended by ``TXEN`` or by itself) and sees the stream come back on the same subscription, N times.
-The old host tools are the other tests: ``vrt_udp`` (``apps/stream_eth/tools``) and ``vrt_tx``
-(``apps/txstream_eth/tools``) work unchanged against this image.
-
-Unit tests (native_sim): ``tests/unit/vrt_49_2`` (the mode machine and the dispatcher with two hosts), and the suites
-``tests/unit/vrt_eth`` and ``tests/unit/txs`` have a scenario each (``.vrt_49_2``) that runs them against this app's
-copies of the plain C files.
-
-What came from where
+Host tools and tests
 ====================
 
-New file <- old file (the old apps stay; nothing was moved):
+The host tools are plain C (gcc, libc, libm, pthreads; ``vrt_udp`` and ``vrt_fake`` compile libvrt's sources in), in
+``tools/``, with the same wire as before:
+
+- ``vrt_udp.c``: the receiver (settings, the 5 s renewals, gaps filled with zeros, loss counted; build line in its
+  header, usage in ``doc/receive.rst``), ``vrt_udp.py`` for a few MS/s, ``vrt_fake.c``, a stand-in board on the loopback
+  for ``loopback_rx.sh``.
+- ``vrt_tx.c``: the sender (credit paced, ``--source board`` plays the board's own tone, ``--verify``), ``tx_fake.c``,
+  a stand-in board, ``test_tx.c``, the unit test of the protocol and the pacing against a simulated board;
+  ``tx_core.h``, ``tx_pace.h``, ``tx_src.h``, ``tx_board.h``, ``tx_check.h`` are the shared core (the Soapy module
+  includes ``tx_core.h``). ``make -C apps/vrt_49_2/tools OUT=<dir> all`` builds ``vrt_tx`` and ``tx_fake``,
+  ``make ... test`` runs ``test_tx`` under the sanitizers and ``loopback_tx.sh``; ``make ... rx`` builds ``vrt_udp`` and
+  ``vrt_fake`` (``LIBVRT=<libvrt directory>``).
+- ``hdx_cycle.py``: the one-socket test of the switch: it subscribes, counts the data packets and their continuity (the
+  4 bit packet count), asks for a transmit run (``TXGO``, RF off, no sample packets, ended by ``TXEN`` or by itself) and
+  sees the stream come back on the same subscription, N times.
+- ``gen_tone_table.py`` makes ``src/tx_tone_gen.h``; ``gnuradio/`` has the GNU Radio source of the receive stream and
+  its self tests.
+- The SoapySDR module (``apps/osmosdr/soapy``) drives this image as one device with a receive and a transmit stream.
+
+Tests: ``tests/unit/vrt_49_2`` (the mode machine, the dispatcher with two hosts and the command packets, native_sim),
+the suites ``tests/unit/vrt_eth`` and ``tests/unit/txs`` (this app's plain C files), the loopback suite of the Soapy
+module (``apps/osmosdr/soapy/tests/loopback_test.sh``, no board), and ``tests/regression/vrt_49_2`` on the board
+(``doc/dev/testing.md``, "vrt_49_2"): receive 20 MS/s, the transmit cases of ``vrt_tx`` and of the Soapy module, the one
+socket receive/transmit/receive cycles, the busy cases both ways, the probe and the half duplex flows of the module.
+
+History: what came from where
+==============================
+
+The receive-only ``apps/stream_eth`` and the transmit-only ``apps/txstream_eth`` were replaced by this app on
+2026-11-29 (they are in the git history before it); their files, new <- old:
 
 - ``ctlproto.c/.h``, ``peer.h``, ``netframe.c/.h``, ``vrt_pkt.c/.h``, ``vrt_cells.c/.h`` <- ``apps/stream_eth/src``
   (``ctl_proto_cookie_ok()`` of ``ctlproto.c`` is exported: it was a second copy in ``tx_net.c``).
@@ -200,16 +217,15 @@ New file <- old file (the old apps stay; nothing was moved):
   the subscriber's effects): one receive path.
 - ``vrt_disp.c/.h``: new, the dispatcher of both old ``handle()`` functions as plain C.
 - ``vrt_mode.c/.h``: new, the mode machine. ``mode.c/.h`` <- the spike's ``hdx.c``: the one mode owner thread.
-- ``main.c``, ``Kconfig`` (``APP_VRT_*``), ``prj.conf`` (the spike's), ``place.h`` (``txstream_eth``'s plus the receive
+- ``main.c``, ``Kconfig`` (``APP_VRT_*``), ``prj.conf`` (the spike's), ``place.h`` (the transmit-only image's plus the receive
   mode's), the overlay, ``ram_netbuf.ld``, ``hdx_lpram.ld``, ``product.conf``, ``onecore.conf``, ``injector.conf``
   <- both apps and the spike.
 
 Not here yet
 ============
 
-The host side is unchanged (Soapy module detection of the half duplex board, a regression test on the board, the
-removal of ``apps/stream_eth`` and ``apps/txstream_eth``) and so is RF: no transmit run with ``--rf`` was made
-with this image (the radio chain after an RF run and the retune of the next receive start are by reading only).
+RF: no transmit run with ``--rf`` was made with this image (RF is off in every test), so the radio chain after
+an RF run and the retune of the next receive start are by reading only.
 
 Measured
 ========
@@ -219,12 +235,12 @@ boot with the default image, the console captured, ``vrt status``/``vrt mode``/`
 
 - Receive alone, 30 s, ``vrt_udp``: 20 MS/s 845,686 packets, 600,437,060 samples, 0 lost on the network, 0 dropped
   by the board; 40 MS/s 1,692,376 packets, 1,201,586,960 samples, 0 lost, one packet flagged by the board (the first of
-  a run, 0 samples), as ``apps/stream_eth`` has it. Descriptor waits 0, MAC underflows 0 with 16 transmit descriptors.
+  a run, 0 samples), as the receive-only image had it. Descriptor waits 0, MAC underflows 0 with 16 transmit descriptors.
 - Transmit, ``vrt_tx --source board --fmt iq8 --rate 20 --seconds 20 --verify``, five runs each followed by a
   10 s receive run of ``vrt_udp`` (20 MS/s, 0 lost in all five): three runs clean, two with 2 underruns, 702 words late
   and 1 resync (one packet, mid-run at 11 s and 19 s: not at a switch); the bank read back 0 wrong words in every
   run (11 runs in the boot). A control of eight ``vrt_tx`` runs back to back on the same image: 8 clean. An
-  occasional mid-run underrun is also in the phase 0 numbers of the plain ``txstream_eth`` (2 of 8 runs unclean).
+  occasional mid-run underrun is also in the phase 0 numbers of the plain transmit-only image (2 of 8 runs unclean).
 - One socket, ``tools/hdx_cycle.py``, five cycles (subscribe, receive, ``TXGO`` without samples, ended by ``TXEN`` or
   by 150 ms without packets, the stream back on the same subscription): every cycle clean, 0 data packets while the
   run goes on, the stream back 346 to 377 ms after the ``TXGO`` (the run is about 330 ms), about 85,000 packets of each

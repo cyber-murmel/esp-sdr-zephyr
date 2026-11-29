@@ -1,16 +1,16 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_stream_eth:
+#####################################################
+The receive path of apps/vrt_49_2 (former stream_eth)
+#####################################################
 
-##########
-stream_eth
-##########
-
-.. nav-start
-
-Previous: `osmosdr_hs <../osmosdr_hs/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__
-
-.. nav-end
+This is the README of the receive-only app ``apps/stream_eth``, which ``apps/vrt_49_2`` replaced on 2026-11-29, kept as
+the reference of the receive path: the packets, the MTU table, the send path, the changes in the Zephyr fork,
+the host tool ``vrt_udp``. What changed: the ``stream`` shell command is ``vrt`` (``vrt status``, ``vrt rx start|stop``,
+``vrt mtu``; ``stream bench`` and the CPU load measurement are gone), the build and the images are those of
+``../README.rst``, the control port is shared with the transmit mode, and the figures below are those of the
+receive-only image (the measurements of this one are in ``../README.rst``). The sources are in ``../src`` (``rx_*.c``,
+``vrt_cmd.c``, ``net.c``), the host tools in ``../tools``.
 
 The ESP32-S31-Function-CoreBoard's gapless receive (the diag16 ring, 8 bit I and Q) as VITA 49.2
 signal data over UDP on its gigabit Ethernet. Target 40 MS/s (80 MB/s of samples, 640 Mb/s, about
@@ -31,7 +31,7 @@ Why a new app, and not ``stream``
 *********************************
 
 ``apps/stream`` is an S3 app (Wi-Fi capture bursts, CDC-NCM, the DAC), and the S3 build must stay
-byte for byte as it is. Nothing here changes it. ``stream_eth`` shares nothing at build time: its
+byte for byte as it is. Nothing here changes it. The receive path shares nothing with it at build time: its
 command handling is ``stream``'s (libvrt, the same acknowledges and error words), its radio setup
 is ``osmosdr_hs``'s (frequency with a kHz offset, gain, bandwidth, the ring), written again against
 what this app needs.
@@ -41,7 +41,7 @@ Build
 
 .. code-block:: sh
 
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore apps/stream_eth
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore apps/vrt_49_2
 
 Plain image, no MCUboot. The overlay turns on ``eth``, ``mdio`` and ``phy`` and turns off ``twai0``
 (it shares GPIO13 and 14 with RGMII TX_CLK and RX_CLK). The diag16 pads (GPIO 20 to 25, 36 to 40,
@@ -295,7 +295,7 @@ board without it).
 
 Build the tools::
 
-   L=modules/lib/libvrt; T=esp-sdr-zephyr/apps/stream_eth/tools
+   L=modules/lib/libvrt; T=esp-sdr-zephyr/apps/vrt_49_2/tools
    nix-shell -p gcc --run "gcc -O2 -Wall -pthread -o build-clanker/host/vrt_udp $T/vrt_udp.c -I$L/include -I$L/src $L/src/vrt_*.c $L/src/timestamp_to_calendar.c"
 
 At 80 MB/s raise ``net.core.rmem_max`` (``sysctl``, root) or the kernel drops datagrams; vrt_udp

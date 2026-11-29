@@ -3,7 +3,7 @@
 """A pure Python VITA 49.2 source block for the S31 stream, as a teaching example.
 
 vrt_source subscribes to the board over unicast UDP (IPv6 preferred; the cookie handshake of
-apps/stream_eth: VRTS, VRTC + cookie, VRTS + cookie, VRTK; VRTB means another host has the stream,
+apps/vrt_49_2: VRTS, VRTC + cookie, VRTS + cookie, VRTK; VRTB means another host has the stream,
 takeover=True sends VRTT instead), parses every packet with struct and outputs complex floats (the
 cs8 payload scaled to +-1).
 

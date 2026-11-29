@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The half duplex VITA 49.2 radio over Ethernet of the ESP32-S31-Function-CoreBoard-1: gapless I/Q from the diag16
- * ring to a host (receive mode, what apps/stream_eth did) and a DAC stream from the host (transmit mode, what
- * apps/txstream_eth did), one at a time, one subscriber, one control port (UDP 4992). See ../README.rst.
+ * ring to a host (receive mode, what the receive-only predecessor did) and a DAC stream from the host (transmit mode, what
+ * the transmit-only predecessor did), one at a time, one subscriber, one control port (UDP 4992). See ../README.rst.
  *
  * The threads: the mode owner (mode.c) brings the library up and owns every switch between the modes, the
  * control thread (net.c) handles the one port, and this one, the main thread, is the transmit stream's control

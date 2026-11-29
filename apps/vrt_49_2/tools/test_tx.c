@@ -6,7 +6,7 @@
  * (tx_board.h) on a virtual clock: a play index at 20 or 40 MS/s, a status every 250 us and on
  * every flip, a one way delay of 100 to 600 us with jitter in both directions, the credit rule
  * of doc/dev/txs.md, a board stall of 5 ms and a stall of the sender of 50 ms.
- * Build and run: make -C apps/txstream_eth/tools test
+ * Build and run: make -C apps/vrt_49_2/tools test
  */
 #include <stdbool.h>
 #include <stdint.h>

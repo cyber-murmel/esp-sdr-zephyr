@@ -58,23 +58,20 @@ tests:
     platform_allow: [ues31s043h800v480c_u/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=loadlog.conf
 """,
-    "stream_eth": """
-sample: {name: stream_eth, description: VITA 49.2 over gigabit Ethernet}
+    "vrt_49_2": """
+sample: {name: vrt_49_2, description: Half duplex VITA 49.2 over gigabit Ethernet}
 tests:
-  sample.esp_sdr.stream_eth:
+  sample.esp_sdr.vrt_49_2:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
-  sample.esp_sdr.stream_eth.onecore:
+  sample.esp_sdr.vrt_49_2.onecore:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=onecore.conf
-  sample.esp_sdr.stream_eth.product:
+  sample.esp_sdr.vrt_49_2.product:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
-    extra_args: EXTRA_CONF_FILE="ramfunc.conf;product.conf" CONFIG_X=y
-""",
-    "txstream_eth": """
-sample: {name: txstream_eth, description: VITA 49.2 transmit over gigabit Ethernet}
-tests:
-  sample.esp_sdr.txstream_eth:
+    extra_args: EXTRA_CONF_FILE="onecore.conf;product.conf" CONFIG_X=y
+  sample.esp_sdr.vrt_49_2.injector:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
+    extra_args: EXTRA_CONF_FILE=injector.conf
 """,
     "capture": """
 sample: {name: capture, description: Bursts}
@@ -199,8 +196,8 @@ def test_an_image_without_a_test_stops(tmp_path, run_main):
 
 def test_dev_key_multiapp_is_bench_only_and_never_recommended(tmp_path, run_main):
     apps, result = tree(tmp_path, {
-        "esp32s31_function_coreboard": ["multiapp", "osmosdr_hs", "stream_eth",
-                                        "stream_eth-onecore", "txstream_eth"],
+        "esp32s31_function_coreboard": ["multiapp", "osmosdr_hs", "vrt_49_2",
+                                        "vrt_49_2-onecore", "vrt_49_2-injector"],
         "xiao_esp32s3": ["multiapp", "osmosdr"]},
         {"esp32s31_function_coreboard": ["osmosdr_hs"], "xiao_esp32s3": ["osmosdr"]})
     out = tmp_path / "out"
@@ -208,15 +205,15 @@ def test_dev_key_multiapp_is_bench_only_and_never_recommended(tmp_path, run_main
 
     got = entries(out, "esp32s31_function_coreboard")
     assert {n: e["devKey"] for n, e in got.items()} == {
-        "multiapp": True, "osmosdr_hs": False, "stream_eth": False,
-        "stream_eth-onecore": False, "txstream_eth": False}
+        "multiapp": True, "osmosdr_hs": False, "vrt_49_2": False,
+        "vrt_49_2-onecore": False, "vrt_49_2-injector": False}
     # The bench only multiapp is no recommendation, and what it carries stands on its own.
     assert {n: (e["rank"], e["inMultiapp"]) for n, e in got.items()} == {
-        "multiapp": (2, False), "osmosdr_hs": (1, False), "stream_eth": (2, False),
-        "stream_eth-onecore": (2, False), "txstream_eth": (2, False)}
-    assert got["stream_eth"]["description"] == "VITA 49.2 over gigabit Ethernet"
-    assert got["stream_eth-onecore"]["file"] == (
-        "esp-sdr-stream_eth-onecore-v1.2.3-esp32s31_function_coreboard.bin")
+        "multiapp": (2, False), "osmosdr_hs": (1, False), "vrt_49_2": (2, False),
+        "vrt_49_2-onecore": (2, False), "vrt_49_2-injector": (2, False)}
+    assert got["vrt_49_2"]["description"] == "Half duplex VITA 49.2 over gigabit Ethernet"
+    assert got["vrt_49_2-onecore"]["file"] == (
+        "esp-sdr-vrt_49_2-onecore-v1.2.3-esp32s31_function_coreboard.bin")
     listed = json.loads((out / "firmware-esp32s31_function_coreboard.json").read_text())
     assert [e["name"] for e in listed][0] == "osmosdr_hs"
 
@@ -229,11 +226,12 @@ def test_dev_key_multiapp_is_bench_only_and_never_recommended(tmp_path, run_main
 def test_extra_args_are_read_as_a_shell_does(tmp_path):
     apps, _ = tree(tmp_path, {}, {})
     got = {i["name"]: i["extraArgs"] for i in images.list_images(apps)
-           if i["board"] == "esp32s31_function_coreboard" and i["app"] == "stream_eth"}
-    assert got == {"stream_eth": [],
-                   "stream_eth-onecore": ["EXTRA_CONF_FILE=onecore.conf"],
-                   "stream_eth-product": ["EXTRA_CONF_FILE=ramfunc.conf;product.conf",
-                                          "CONFIG_X=y"]}
+           if i["board"] == "esp32s31_function_coreboard" and i["app"] == "vrt_49_2"}
+    assert got == {"vrt_49_2": [],
+                   "vrt_49_2-onecore": ["EXTRA_CONF_FILE=onecore.conf"],
+                   "vrt_49_2-product": ["EXTRA_CONF_FILE=onecore.conf;product.conf",
+                                        "CONFIG_X=y"],
+                   "vrt_49_2-injector": ["EXTRA_CONF_FILE=injector.conf"]}
 
 
 def kconfig_tree(tmp_path, signing, sysbuild_kconfig):
@@ -304,9 +302,9 @@ def test_the_repository_signs_one_image_with_the_dev_key():
     listed = images.list_images(REPO / "apps")
     assert {f"{i['board']}/{i['name']}" for i in listed if i["devKey"]} == {
         "esp32s31_function_coreboard/multiapp"}
-    product = next(i for i in listed if i["name"] == "stream_eth-product")
-    assert product["extraArgs"] == ["EXTRA_CONF_FILE=ramfunc.conf;coalesce.conf;product.conf"]
+    product = next(i for i in listed if i["name"] == "vrt_49_2-product")
+    assert product["extraArgs"] == ["EXTRA_CONF_FILE=product.conf"]
     names = {i["name"] for i in listed if i["board"] == "esp32s31_function_coreboard"}
-    assert {"multiapp", "stream_eth", "stream_eth-onecore", "stream_eth-product", "txstream_eth",
-            "txstream_eth-injector", "rxbench", "ptp_chain"} <= names
+    assert {"multiapp", "vrt_49_2", "vrt_49_2-onecore", "vrt_49_2-product", "vrt_49_2-injector",
+            "rxbench", "ptp_chain"} <= names
     assert "coexbench" in {i["name"] for i in listed if i["board"] == "xiao_esp32s3"}

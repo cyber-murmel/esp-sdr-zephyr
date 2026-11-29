@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The placement rules of the half duplex image (esp_sdr_place.h), ahead of the SoC's: apps/txstream_eth's, then
+ * The placement rules of the half duplex image (esp_sdr_place.h), ahead of the SoC's: the transmit mode's, then
  * the receive mode's and the mode owner's. What runs on CPU 1 in a transmit run's window, the deadman's
  * interrupt and the receive hook stay out of the flash cache. What the receive mode has in group 0 is the least
  * that must be: the sender's and the control frames' completions and the ring's interrupt, and little else
@@ -16,7 +16,7 @@
 #define ESP_SDR_PIN_CODE_tx_stream_inflight_add ESP_SDR_IRAM
 #define ESP_SDR_PIN_CODE_slot_done ESP_SDR_IRAM
 
-/* flash, as in apps/stream_eth without its CONFIG_APP_VRT_RAMFUNC: there is no room in group 0 for the sender */
+/* flash (the receive-only image's CONFIG_APP_VRT_RAMFUNC, the sender in IRAM, is gone): there is no room in group 0 for the sender */
 #define ESP_SDR_PIN_CODE_ctl_done ESP_SDR_FLASH
 #define ESP_SDR_PIN_CODE_data_done ESP_SDR_FLASH
 #define ESP_SDR_PIN_CODE_build_frame ESP_SDR_FLASH

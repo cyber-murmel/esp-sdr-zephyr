@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The mode owner of the half duplex image: one thread that owns every transition between the receive mode
- * (the diag16 ring in TCM group 2, the staging cells and the sender in group 1, apps/stream_eth's work), the
- * transmit mode (the DAC engine plays groups 1 and 2, apps/txstream_eth's work) and neither. The control
+ * (the diag16 ring in TCM group 2, the staging cells and the sender in group 1, the receive-only predecessor's work), the
+ * transmit mode (the DAC engine plays groups 1 and 2, the transmit-only predecessor's work) and neither. The control
  * code (net.c, the shell) only reports facts and asks; this thread does it, one step at a time, in the order
  * the machine of vrt_mode.h gives:
  *

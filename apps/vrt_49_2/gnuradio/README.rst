@@ -1,7 +1,7 @@
 GNU Radio examples for the S31 VITA 49.2 stream
 ###############################################
 
-Receive the stream of the ESP32-S31 (``apps/stream_eth``: cs8, signed 8 bit complex items in network
+Receive the stream of the ESP32-S31 (``apps/vrt_49_2``: cs8, signed 8 bit complex items in network
 order, one unicast UDP stream subscribed by the host, up to 40 MS/s or 80 MB/s) in GNU Radio on the PC.
 Run everything inside ``nix-shell -p gnuradio.pythonEnv`` (its ``python3`` has gnuradio, PyQt5 and
 numpy; GNU Radio 3.10.12 here). The flowgraphs are hand-written Python, not ``.grc``: they need a

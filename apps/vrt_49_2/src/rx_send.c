@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * From apps/stream_eth/src/txpath.c (via the phase 0 spike): the sender is a thread that exists only while
+ * From the receive-only predecessor of this app (txpath.c, via the phase 0 spike): the sender is a thread that exists only while
  * the receive mode does, its header pool, the VITA command frames' slots and its stack are in TCM group 1
  * (the receive mode's data, esp_sdr_place.h RXMODE), and the benchmark is gone.
  *

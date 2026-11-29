@@ -4,7 +4,7 @@
 # in both formats (exit 0, every payload right), a file and stdin source, GSO, the amplitude
 # refusal, RF refused by the board, RF refused three times and then accepted, packets lost (exit 1), a stall of the board (exit 1, the stream
 # recovers and the payloads stay right), a dead board, a second host.
-# Usage: loopback_test.sh <vrt_tx> <tx_fake>   (MS40=info: the cases at 40 MS/s are run and reported but never fail it)
+# Usage: loopback_tx.sh <vrt_tx> <tx_fake>   (MS40=info: the cases at 40 MS/s are run and reported but never fail it)
 set -u
 TX=$1
 FAKE=$2

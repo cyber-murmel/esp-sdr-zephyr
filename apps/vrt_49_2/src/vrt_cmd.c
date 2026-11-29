@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The VITA 49.2 command packets of UDP port 4992: see vrt_cmd.h. From apps/stream_eth/src/ctl.c.
+ * The VITA 49.2 command packets of UDP port 4992: see vrt_cmd.h. From the receive-only predecessor of this app (ctl.c).
  */
 
 #include <errno.h>

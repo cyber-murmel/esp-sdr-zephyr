@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # vrt_udp against vrt_fake on 127.0.0.1: a clean stream (exit 0, an unbroken ramp), packets lost on
 # the network (exit 1, zeros where they were, the file as long as the time), samples dropped by
-# the board (exit 1). Usage: loopback_test.sh <vrt_udp> <vrt_fake>   (nothing leaves the machine)
+# the board (exit 1). Usage: loopback_rx.sh <vrt_udp> <vrt_fake>   (nothing leaves the machine)
 set -u
 UDP=$1
 FAKE=$2

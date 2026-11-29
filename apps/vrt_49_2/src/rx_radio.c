@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * From apps/stream_eth/src/radio.c (via the phase 0 spike): the ring consumer is a thread that exists only
+ * From the receive-only predecessor of this app (radio.c, via the phase 0 spike): the ring consumer is a thread that exists only
  * while the receive mode does (its stack and the staging cells are in TCM group 1, which a transmit run
  * zeroes), started and ended by the mode owner (mode.c). The rest is as there.
  *

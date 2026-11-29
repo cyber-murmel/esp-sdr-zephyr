@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The VITA 49.2 command packets of the receive mode, the board's side: the radio behind vrt_cmd.c's ops, the
- * memory its state needs, and the mode gate. From apps/stream_eth/src/ctl.c (the decisions are vrt_cmd.c's,
+ * memory its state needs, and the mode gate. From the receive-only predecessor of this app (ctl.c; the decisions are vrt_cmd.c's,
  * plain C, tested on the host).
  *
  * The port, the cookie protocol and the subscriber are net.c's (one port for both directions); this file gets

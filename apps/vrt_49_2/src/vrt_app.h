@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The receive mode of the half duplex image (what apps/stream_eth was): the radio and its ring consumer
+ * The receive mode of the half duplex image (what the receive-only predecessor was): the radio and its ring consumer
  * (rx_radio.c), the sender and the MAC path (rx_send.c), the VITA 49.2 commands and the context packet
  * (rx_ctl.c). The transmit mode is tx_*.c; mode.c owns the switch between them (mode.h).
  */

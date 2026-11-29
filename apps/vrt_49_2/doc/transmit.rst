@@ -1,9 +1,18 @@
-ESP-SDR transmit stream over Ethernet
-#####################################
+.. SPDX-License-Identifier: GPL-3.0-or-later
+
+########################################################
+The transmit path of apps/vrt_49_2 (former txstream_eth)
+########################################################
+
+This is the README of the transmit-only app ``apps/txstream_eth``, which ``apps/vrt_49_2`` replaced on 2026-11-29, kept
+as the reference of the transmit path and of the ``tx`` shell commands, which are unchanged (``tx tone`` and ``tx init``
+go through the mode owner: see ``../README.rst``). The build, the variants and the one control port are in
+``../README.rst``; here ``../src/net.c`` is ``../src/net.c``, ``CONFIG_APP_VRT_TX_INJECT`` is ``CONFIG_APP_VRT_TX_INJECT``
+and the host tools are in ``../tools``. Measurements of the merged image are in ``../README.rst``.
 
 The S31 DAC streamed by whole-group ownership flips on CPU 1, fed over UDP by ``vrt_tx``
-(``tools/vrt_tx.c``; control on port 4992, samples on port 4994, ``src/tx_net.c``, protocol in
-``doc/dev/txs.md``) or, with ``CONFIG_APP_TXS_INJECT`` (``-DEXTRA_CONF_FILE=injector.conf``), by a tone
+(``tools/vrt_tx.c``; control on port 4992, samples on port 4994, ``../src/net.c``, protocol in
+``doc/dev/txs.md``) or, with ``CONFIG_APP_VRT_TX_INJECT`` (``-DEXTRA_CONF_FILE=injector.conf``), by a tone
 from an injector thread that stands in for the network, in the transmit memory layout
 (``CONFIG_ESP_SDR_S31_TXMEM``: TCM groups 1 and 2 the DAC banks, image in group 0, buffers, heaps
 and stacks in group 3), with the gigabit Ethernet up (DHCP, IPv6). The flip thread is in
@@ -15,7 +24,7 @@ turns the chain on and off (on one thread, the library's lock needs it) and prin
 Build (from the workspace root)::
 
     .claude/coord/wt.sh s31-tx 'west build -p -b esp32s31_function_coreboard/esp32s31/hpcore \
-        $W/apps/txstream_eth -d build-clanker/esp32s31_function_coreboard/s31-tx-txstream -o=-j4'
+        $W/apps/vrt_49_2 -d build-clanker/esp32s31_function_coreboard/s31-tx-vrt -o=-j4'
     python3 scripts/tcm_groups.py <build dir> --tx
 
 Memory: the image and the hot data are in the TCM (group 0 the image, group 3 the buffers; groups 1 and 2 are the
