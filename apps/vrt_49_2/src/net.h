@@ -16,10 +16,18 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/shell/shell.h>
 
+#include "peer.h"
+
 /** The control port is CONFIG_APP_VRT_PORT: the source port of every packet the board sends. */
 
 /** Open the control port, start the control thread (and the status thread, take the receive hook, in a build with the transmit mode). */
 int net_init(const struct device *eth, struct net_if *iface);
+
+/**
+ * A datagram of up to VRT_CMD_ACK_BYTES (replies, acknowledges of VITA commands) to a host that wrote to us: from the
+ * slots in group 3, in every mode. 0, or -errno (too long, no slot, no descriptor).
+ */
+int net_reply(const struct peer *to, const void *payload, size_t len);
 
 /** The control path's lines of `vrt status`. */
 void net_print(const struct shell *sh);

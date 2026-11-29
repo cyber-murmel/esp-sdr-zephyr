@@ -45,6 +45,8 @@ extern char __esp_sdr_grp3_end[];
 atomic_t vrt_rx_quit;
 
 static struct vrt_mode m;
+/* the action the owner is on (VRT_ACT_NONE between them), under mlock: a request that waits for it is not cancelled */
+static enum vrt_mode_act cur_act;
 /* the machine's state: written by the control code and the owner under it, read by the status commands */
 static struct k_spinlock mlock;
 static K_SEM_DEFINE(wake, 0, K_SEM_MAX_LIMIT);
@@ -176,6 +178,17 @@ enum vrt_mode_state mode_state(void)
 	return s;
 }
 
+enum vrt_mode_state mode_hold(void)
+{
+	k_mutex_lock(&rx_lock, K_FOREVER);
+	return mode_state();
+}
+
+void mode_release(void)
+{
+	k_mutex_unlock(&rx_lock);
+}
+
 bool mode_rx_enter(void)
 {
 	k_mutex_lock(&rx_lock, K_FOREVER);
@@ -208,6 +221,7 @@ int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *
 
 	/* one request at a time: the shell's and the network's */
 	k_mutex_lock(&req_lock, K_FOREVER);
+	k_sem_reset(&tx_ack);
 	key = k_spin_lock(&mlock);
 	ret = vrt_mode_event(&m, VRT_EV_TX_REQ);
 	if (ret == 0) {
@@ -221,17 +235,31 @@ int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *
 		return ret;
 	}
 	mode_stamp(MODE_T_TX_REQ);
-	k_sem_reset(&tx_ack);
 	k_sem_give(&wake);
 	if (k_sem_take(&tx_ack, K_SECONDS(15)) != 0) {
-		/* the owner is stuck in an action: the request stays, the caller is told */
-		LOG_ERR("the mode owner did not answer a transmit request");
-		ret = -ETIMEDOUT;
-	} else {
+		bool started;
+
+		/* The owner is stuck in an action. A request it has not taken is cancelled, so that no run starts for a
+		 * host that was told it did not; one it is starting right now is waited for (a few ms). */
 		key = k_spin_lock(&mlock);
-		ret = m.tx_ret;
+		started = cur_act == VRT_ACT_TX_START;
+		if (!started && vrt_mode_cancel_tx(&m)) {
+			tx_waiting = false;
+			ret = -ETIMEDOUT;
+		} else {
+			started = true;
+		}
 		k_spin_unlock(&mlock, key);
+		if (!started) {
+			LOG_ERR("the mode owner did not answer a transmit request: cancelled");
+			k_mutex_unlock(&req_lock);
+			return ret;
+		}
+		(void)k_sem_take(&tx_ack, K_SECONDS(10));
 	}
+	key = k_spin_lock(&mlock);
+	ret = m.tx_ret;
+	k_spin_unlock(&mlock, key);
 	k_mutex_unlock(&req_lock);
 	return ret;
 }
@@ -268,6 +296,12 @@ static int rx_start(void)
 	t[3] = k_cycle_get_32();
 	if (ret != 0) {
 		LOG_WRN("the receive mode cannot start: %d", ret);
+		/* what started goes again: no receive thread outlives a failed start (an idle board has none) */
+		atomic_set(&vrt_rx_quit, 1);
+		if (radio_threads_stop() != 0) {
+			LOG_ERR("the ring consumer did not end");
+			return VRT_ERR_PARTIAL;
+		}
 		return ret;
 	}
 	radio_enable(true);
@@ -300,12 +334,13 @@ static int rx_stop(void)
 		LOG_ERR("the receive mode did not stop: %d", ret);
 		return ret;
 	}
-	/* the control frames in the MAC (acknowledges) are group 1 memory too */
+	/* the context frames in the MAC are group 1 memory too: until it has sent them groups 1 and 2 are not handed over */
 	for (int k = 0; k < 200 && rxs_slots_busy() != 0U; k++) {
 		k_msleep(1);
 	}
 	if (rxs_slots_busy() != 0U) {
-		LOG_WRN("a control frame never completed");
+		LOG_ERR("a control frame never completed: the receive mode is not stopped");
+		return -EBUSY;
 	}
 	hx.guard_checks += 2U;
 	hx.guard_bad += esp_sdr_hdx_free_check("receive mode stopped");
@@ -339,7 +374,9 @@ static int tx_finish(void)
 		k_msleep(1);
 	}
 	if (tx_stream_active()) {
+		/* groups 1 and 2 are still the DAC's: nothing is written there, the cleanup is tried again */
 		LOG_ERR("the stream did not end");
+		return -EBUSY;
 	}
 	rxs_slots_reset();
 	mode_stamp(MODE_T_TX_END);
@@ -393,6 +430,7 @@ static void owner_loop(void)
 #endif
 			key = k_spin_lock(&mlock);
 			act = vrt_mode_next(&m);
+			cur_act = act;
 			k_spin_unlock(&mlock, key);
 			if (act == VRT_ACT_NONE) {
 				break;
@@ -401,6 +439,7 @@ static void owner_loop(void)
 			ret = perform(act);
 			key = k_spin_lock(&mlock);
 			vrt_mode_done(&m, act, ret);
+			cur_act = VRT_ACT_NONE;
 #if defined(CONFIG_APP_VRT_TX)
 			answer = tx_waiting && !m.tx_req;
 			tx_waiting = tx_waiting && m.tx_req;
@@ -418,7 +457,7 @@ static void owner_loop(void)
 			bool failed;
 			k_spinlock_key_t key = k_spin_lock(&mlock);
 
-			failed = m.rx_failed || m.stop_failed;
+			failed = m.rx_failed || m.stop_failed || m.fin_failed;
 			k_spin_unlock(&mlock, key);
 			last_retry = k_uptime_get();
 			if (failed) {
@@ -471,10 +510,12 @@ void mode_print(const struct shell *sh)
 	s = m;
 	k_spin_unlock(&mlock, key);
 	shell_print(sh, "mode: %s, subscriber %s, receive %s, ring %s; rx starts %u (failed %u), stops %u, tx starts %u "
-		    "(failed %u), ends %u, stray ends %u%s%s", vrt_mode_name(s.state), s.sub ? "yes" : "no",
+		    "(failed %u), ends %u, stray ends %u%s%s%s%s", vrt_mode_name(s.state), s.sub ? "yes" : "no",
 		    s.rx_enabled ? "enabled" : "disabled (vrt rx start)", esp_sdr_diag16_active() ? "running" : "stopped",
 		    s.rx_starts, s.rx_fails, s.rx_stops, s.tx_starts, s.tx_fails, s.tx_ends, s.stray,
-		    s.rx_failed ? ", the last receive start failed" : "", s.stop_failed ? ", the last stop failed" : "");
+		    s.rx_failed ? ", the last receive start failed" : "", s.stop_failed ? ", the last stop failed" : "",
+		    s.rx_dead ? ", the receive mode does not run (being stopped)" : "",
+		    s.fin_failed ? ", the end of the run is not cleaned up" : "");
 	shell_print(sh, "mode: ownership register 0x%08x; canary checks %u, words changed %u",
 		    (unsigned int)sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG), hx.guard_checks, hx.guard_bad);
 	shell_print(sh, "mode: last rx request: threads %u us, first node %u us, first frame %u us; last tx request: "

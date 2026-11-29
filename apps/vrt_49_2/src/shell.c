@@ -20,6 +20,7 @@
 #include "mode.h"
 #include "net.h"
 #include "vrt_app.h"
+#include "vrt_cmd.h"
 
 static void print_addr(const struct shell *sh, const struct peer *p)
 {
@@ -34,7 +35,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
 	struct radio_state rs;
 	struct rx_stats ts;
-	struct rx_ctl_stats cs;
+	struct vrt_cmd_stats cs;
 	struct peer p;
 
 	ARG_UNUSED(argc);
@@ -64,8 +65,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 				"submit %u a frame", rp.node_n ? rp.node_total / rp.node_n : 0U, rp.node_max, rp.node_n,
 			    ts.build_n ? ts.build_cycles / ts.build_n : 0U, ts.send_n ? ts.send_cycles / ts.send_n : 0U);
 		shell_print(sh, "  last tune error %d, last ring error %d; VITA commands: %u, %u bad, %u errors, %u refused "
-				"(not a subscriber's), %u not in the receive mode", te, re, cs.commands, cs.bad, cs.errors,
-			    cs.rejected, cs.refused_mode);
+				"(not a subscriber's), %u settings not executed (not in the receive mode), %u state answers "
+				"(%u beyond the budget)", te, re, cs.commands, cs.bad, cs.errors, cs.rejected, cs.refused_mode,
+			    cs.queries, cs.queries_limited);
 	}
 	shell_print(sh, "  MAC tx underflows %u", rxs_underflows() - ts.underflow_base);
 	net_print(sh);

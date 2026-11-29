@@ -8,7 +8,7 @@ packets and their continuity, ask for a transmit run (TXGO, RF off, no sample pa
 ended by TXEN, or by itself: a run without sample packets ends after 150 ms), watch the board go quiet,
 and see the stream come back on the same subscription, as often as asked.
 
-    hdx_cycle.py --to fe80::1 --iface enp0s20f0u1u3 --cycles 5 --rx-seconds 5 --tx-seconds 2
+    hdx_cycle.py --to <the board's link-local address> --iface <the host's interface> --cycles 5 --rx-seconds 5
 
 Each cycle prints: the TXAK code and the time it took, the data packets seen while the run goes on (must be
 none), the milliseconds from TXGO to the first data packet of the returning stream, and the packets and

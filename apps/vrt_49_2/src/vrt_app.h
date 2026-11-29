@@ -118,14 +118,14 @@ const struct device *rxs_dev(void);
 uint32_t rxs_underflows(void);
 void rxs_print(const struct shell *sh);
 
-/* rx_ctl.c: VITA 49.2 command packets of the subscriber (settings) and of any host (the state) */
-struct rx_ctl_stats {
-	uint32_t commands, bad, errors, rejected, refused_mode;
-};
-/** One command packet from net.c's dispatcher: executed in the receive mode, refused in any other. */
+/* rx_ctl.c: VITA 49.2 command packets (vrt_cmd.c) on the board: settings of the subscriber in the receive mode, the
+ * state to any host in every mode */
+struct vrt_cmd_stats;
+void rx_ctl_init(void);
+/** One command packet from net.c's dispatcher. */
 void rx_cmd(const struct peer *from, const uint8_t *data, size_t len, bool is_sub);
-void rx_ctl_get_stats(struct rx_ctl_stats *o);
-/** A VRT IF context packet for the receive stream, big endian, ts_valid for the time fields. */
+void rx_ctl_get_stats(struct vrt_cmd_stats *o);
+/** A VRT IF context packet for the receive stream, big endian, ts_valid for the time fields (vrt_cmd_context()). */
 int rx_ctl_build_context(uint32_t *buf, size_t words, uint32_t rate, uint64_t freq_hz, int gain,
 			 uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count);
 /** From net.c: may this host ask for the state again (ctl_proto_query_ok())? */

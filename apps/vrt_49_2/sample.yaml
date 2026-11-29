@@ -1,9 +1,9 @@
 sample:
   name: ESP-SDR half duplex VITA 49.2 over Ethernet
   description: >-
-    Gapless I/Q from the ESP32-S31's diag16 ring as VITA 49.2 signal data over UDP (receive, up to 40
-    MS/s), and the DAC streamed by whole-group ownership flips from the host (transmit, 20 or 40 MS/s,
-    vrt_tx), one at a time on the CoreBoard's gigabit Ethernet: one control port (4992), one subscriber
+    The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q
+    from the diag16 ring to a host (receive, up to 40 MS/s) and the DAC streamed by whole-group ownership flips
+    from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber
 common:
   tags: esp-sdr
   platform_allow:

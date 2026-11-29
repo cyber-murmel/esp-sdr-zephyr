@@ -78,17 +78,20 @@ int main(void)
 	net_mgmt_init_event_callback(&addr_cb, addr_event, NET_EVENT_IPV4_ADDR_ADD | NET_EVENT_IPV6_ADDR_ADD);
 	net_mgmt_add_event_callback(&addr_cb);
 	eth = net_if_get_device(iface);
+	/* what the control path reports to is there before it opens the port: the receive path, the command handler, the
+	 * mode owner (a subscriber's first datagram is a request to it) */
+	if (rxs_init(iface) != 0) {
+		return 0;
+	}
+	rx_ctl_init();
+	mode_init(iface);
 	ret = net_init(eth, iface);
 	if (ret != 0) {
 		LOG_ERR("network: %d", ret);
 	}
-	if (rxs_init(iface) != 0) {
-		return 0;
-	}
 #if defined(CONFIG_APP_VRT_TX)
 	tx_shell_init(eth, iface);
 #endif
-	mode_init(iface);
 #if defined(CONFIG_APP_VRT_TX)
 	LOG_INF("receive: vrt_udp (or any VRT receiver) on UDP %d, transmit: vrt_tx (RF only after \"tx init\", \"tx arm\")",
 		CONFIG_APP_VRT_PORT);

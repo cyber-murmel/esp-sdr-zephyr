@@ -593,7 +593,8 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   wake (absolute ticks, `BUILD_ASSERT` on the 10 kHz tick) instead of a `k_sem_give()` from the flip thread:
   that takes the scheduler's global spinlock and sends an interrupt. `tx net` shows "flip to status sent" (mean,
   max in us). After the end it sends the ENDED status every 20 ms.
-- **Other.** The injector build refuses TXGO (code 7: its pool is two buffers short of the hold). An explicit
+- **Other.** The injector build refuses TXGO (code 7: its pool is two buffers short of the hold; in `apps/vrt_49_2`
+  the injector build, like a one core build, answers every TXGO with code 8, "unsupported", RF asked or not). An explicit
   `tx kern pie` does not fall back: a failed golden check ends the run and the report says so; only the
   default (PIE when built) falls back to fast and says it did. `tx tone` and the verify of a net run set the
   tone tables and start under one lock (`tx_tone_lock()`), and the report buffers are cleared at boot.

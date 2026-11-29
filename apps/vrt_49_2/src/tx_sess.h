@@ -16,6 +16,9 @@
 #include "tx_proto.h"
 
 struct tx_sess_ops {
+	/** Optional: does this image transmit at all? No: every TXGO is answered TXP_UNSUPPORTED, before anything else
+	 * (the RF gate, the values, a retried nonce). */
+	bool (*supported)(void *ctx);
 	/** RF may go on air now: armed on the UART, `tx init` done, the tuned frequency passes txs_rf_ok(). */
 	bool (*rf_ok)(void *ctx, uint8_t rate_msps);
 	/** Start the stream; 0, or -errno (-EBUSY: a run goes on or has not been cleaned up). */

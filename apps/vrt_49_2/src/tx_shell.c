@@ -138,13 +138,16 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 	unsigned int bad;
 	int ret, ret2 = 0;
 
-	if (tx_stream_active() || mode_state() == VRT_MODE_RX) {
-		shell_error(sh, "tx init: a stream runs (the receive stream: vrt rx stop first)");
-		return -EBUSY;
-	}
 	if (mhz < 2200U || mhz > 2900U) {
 		shell_error(sh, "tx init: %u MHz outside 2200 to 2900", mhz);
 		return -EINVAL;
+	}
+	/* The mode owner is held off for the whole of it (it retunes the radio and owns the canaries): a receive start or
+	 * a transmit run asked meanwhile waits. Refused unless the board is idle. */
+	if (mode_hold() != VRT_MODE_IDLE || tx_stream_active()) {
+		mode_release();
+		shell_error(sh, "tx init: a stream runs (the receive stream: vrt rx stop first)");
+		return -EBUSY;
 	}
 	tx_canary_fill(!inited);
 	/* not tuned until the tune succeeds: a failing tune may still have moved the hardware */
@@ -184,6 +187,7 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 		    own3, ret == 0 && ret2 == 0 && bad == 0U && own3 == 0U &&
 		    b.ds.missed == a.ds.missed && b.ds.fifo_overflow == a.ds.fifo_overflow &&
 		    b.net_rx_err == a.net_rx_err ? "PASS" : "CHECK (see above)");
+	mode_release();
 	return ret != 0 ? ret : ret2;
 }
 

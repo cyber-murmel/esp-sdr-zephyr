@@ -70,21 +70,33 @@ int vrt_mode_event(struct vrt_mode *m, enum vrt_mode_ev ev)
 	case VRT_EV_RETRY:
 		m->rx_failed = false;
 		m->stop_failed = false;
+		m->fin_failed = false;
 		break;
 	}
 	return 0;
+}
+
+bool vrt_mode_cancel_tx(struct vrt_mode *m)
+{
+	if (!m->tx_req) {
+		return false;
+	}
+	m->tx_req = false;
+	m->tx_ret = -ETIMEDOUT;
+	m->tx_fails++;
+	return true;
 }
 
 enum vrt_mode_act vrt_mode_next(const struct vrt_mode *m)
 {
 	switch (m->state) {
 	case VRT_MODE_TX:
-		return m->tx_done ? VRT_ACT_TX_FINISH : VRT_ACT_NONE;
+		return (m->tx_done && !m->fin_failed) ? VRT_ACT_TX_FINISH : VRT_ACT_NONE;
 	case VRT_MODE_RX:
 		if (m->stop_failed) {
 			return VRT_ACT_NONE;
 		}
-		return (m->tx_req || !vrt_mode_want_rx(m)) ? VRT_ACT_RX_STOP : VRT_ACT_NONE;
+		return (m->rx_dead || m->tx_req || !vrt_mode_want_rx(m)) ? VRT_ACT_RX_STOP : VRT_ACT_NONE;
 	case VRT_MODE_IDLE:
 	default:
 		if (m->tx_req) {
@@ -101,6 +113,12 @@ void vrt_mode_done(struct vrt_mode *m, enum vrt_mode_act act, int ret)
 		if (ret == 0) {
 			m->state = VRT_MODE_RX;
 			m->rx_starts++;
+		} else if (ret == VRT_ERR_PARTIAL) {
+			/* a thread is up that could not be ended: shown as the receive mode, ended by the retries */
+			m->state = VRT_MODE_RX;
+			m->rx_dead = true;
+			m->stop_failed = true;
+			m->rx_fails++;
 		} else {
 			m->rx_failed = true;
 			m->rx_fails++;
@@ -109,10 +127,13 @@ void vrt_mode_done(struct vrt_mode *m, enum vrt_mode_act act, int ret)
 	case VRT_ACT_RX_STOP:
 		if (ret == 0) {
 			m->state = VRT_MODE_IDLE;
+			m->rx_dead = false;
 			m->rx_stops++;
 		} else {
-			/* the ring or a thread did not stop: groups 1 and 2 are not ours to hand over, a run is refused */
+			/* the ring, a thread or the MAC's frames are not done: groups 1 and 2 are not ours to hand over, a run
+			 * is refused; the stop is tried again (it is half done: the receive mode does not run) */
 			m->stop_failed = true;
+			m->rx_dead = true;
 			if (m->tx_req) {
 				m->tx_req = false;
 				m->tx_ret = ret;
@@ -132,9 +153,14 @@ void vrt_mode_done(struct vrt_mode *m, enum vrt_mode_act act, int ret)
 		m->tx_ret = ret;
 		break;
 	case VRT_ACT_TX_FINISH:
-		m->state = VRT_MODE_IDLE;
-		m->tx_done = false;
-		m->tx_ends++;
+		if (ret == 0) {
+			m->state = VRT_MODE_IDLE;
+			m->tx_done = false;
+			m->tx_ends++;
+		} else {
+			/* the stream is not idle: groups 1 and 2 stay the DAC's, the cleanup is tried again */
+			m->fin_failed = true;
+		}
 		break;
 	case VRT_ACT_NONE:
 		break;

@@ -25,6 +25,7 @@
 #ifndef VRT_MODE_H_
 #define VRT_MODE_H_
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -66,8 +67,16 @@ struct vrt_mode {
 	int tx_ret;
 	/** The run ended (the event came), the cleanup is to do. */
 	bool tx_done;
-	/** The last receive start or stop failed: nothing is tried again before VRT_EV_RETRY or a new subscriber. */
-	bool rx_failed, stop_failed;
+	/**
+	 * The last receive start, receive stop or run cleanup failed: nothing is tried again before VRT_EV_RETRY (the
+	 * owner sends it now and then) or, for a start, a new subscriber.
+	 */
+	bool rx_failed, stop_failed, fin_failed;
+	/**
+	 * The receive mode is shown but does not run (a stop that failed part way, or a start that could not be undone):
+	 * it is stopped again, whatever the subscriber wants, and started afresh when it is still wanted.
+	 */
+	bool rx_dead;
 	uint32_t rx_starts, rx_stops, rx_fails, tx_starts, tx_fails, tx_ends, stray;
 };
 
@@ -75,6 +84,15 @@ void vrt_mode_init(struct vrt_mode *m);
 
 /** 0, or -EBUSY for VRT_EV_TX_REQ when a run is asked or goes on, -EINVAL for VRT_EV_TX_DONE outside the tx state. */
 int vrt_mode_event(struct vrt_mode *m, enum vrt_mode_ev ev);
+
+/**
+ * The owner gives up on a transmit request that nobody has started (the caller's wait ran out): true if it
+ * was still queued and is cancelled (the caller is answered -ETIMEDOUT), false if it was already taken.
+ */
+bool vrt_mode_cancel_tx(struct vrt_mode *m);
+
+/** The result a failed RX_START reports when the threads were started and could not be ended again. */
+#define VRT_ERR_PARTIAL (-EIO)
 
 /** What the owner does next (VRT_ACT_NONE: nothing, wait for an event). */
 enum vrt_mode_act vrt_mode_next(const struct vrt_mode *m);

@@ -1,0 +1,306 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The VITA 49.2 command packets of UDP port 4992: see vrt_cmd.h. From apps/stream_eth/src/ctl.c.
+ */
+
+#include <errno.h>
+#include <math.h>
+#include <string.h>
+
+#include <vrt/vrt_init.h>
+#include <vrt/vrt_read.h>
+#include <vrt/vrt_types.h>
+#include <vrt/vrt_util.h>
+#include <vrt/vrt_words.h>
+#include <vrt/vrt_write.h>
+
+#include "vrt_cmd.h"
+
+void vrt_cmd_init(struct vrt_cmd *c, uint32_t stream_id)
+{
+	memset(c, 0, sizeof(*c));
+	c->stream_id = stream_id;
+}
+
+int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
+		    uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count)
+{
+	struct vrt_packet p;
+	struct vrt_data_packet_payload_format *fmt = &p.if_context.data_packet_payload_format;
+	int32_t w;
+
+	vrt_init_packet(&p);
+	p.header.packet_type = VRT_PT_IF_CONTEXT;
+	p.header.packet_count = count & 0xfU;
+	p.fields.stream_id = stream_id;
+	p.header.tsi = VRT_TSI_OTHER;
+	p.header.tsf = VRT_TSF_REAL_TIME;
+	p.fields.integer_seconds_timestamp = sec;
+	p.fields.fractional_seconds_timestamp = ps;
+	/* CIF1 is a 49.2 feature: declare compliance and mark the packet not 49.0. */
+	p.header.nd0 = true;
+	p.if_context.has.v49_spec_compliance = true;
+	p.if_context.v49_spec_compliance = VRT_V49_2;
+	p.if_context.context_field_change_indicator = changed;
+	p.if_context.has.rf_reference_frequency = true;
+	p.if_context.rf_reference_frequency = (double)freq_hz;
+	p.if_context.has.sample_rate = true;
+	p.if_context.sample_rate = (double)rate;
+	/* complex sampling: the band is one sample rate wide */
+	p.if_context.has.bandwidth = true;
+	p.if_context.bandwidth = (double)rate;
+	p.if_context.has.gain = true;
+	p.if_context.gain.stage1 = (float)gain;
+	/* CIF0 bit 16: the settings epoch of the run whose data follows, in user bits 7..0 */
+	p.if_context.has.state_and_event_indicators = true;
+	p.if_context.state_and_event_indicators.user_defined = epoch;
+	p.if_context.has.data_packet_payload_format = true;
+	fmt->packing_method = VRT_PM_LINK_EFFICIENT;
+	fmt->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
+	fmt->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
+	fmt->item_packing_field_size = 7;
+	fmt->data_item_size = 7;
+	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
+	w = vrt_write_packet(&p, buf, words, true);
+	if (w < 0) {
+		return w;
+	}
+	vrt_to_big_endian(buf, w);
+	return w;
+}
+
+static void send_ack(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx, const struct peer *to, bool query,
+		     const struct vrt_ack_responses *errors, bool executed)
+{
+	int32_t words;
+
+	vrt_init_packet(&c->ack);
+	vrt_init_command(&c->ack_cmd);
+	c->ack.command = &c->ack_cmd;
+	c->ack.header.packet_type = VRT_PT_COMMAND;
+	c->ack.header.acknowledge = true;
+	c->ack.fields.stream_id = c->pkt.fields.stream_id;
+	c->ack_cmd.message_id = c->cmd.message_id;
+	c->ack_cmd.cam.controllee_enable = c->cmd.cam.controllee_enable;
+	c->ack_cmd.cam.controllee_format = c->cmd.cam.controllee_format;
+	c->ack_cmd.controllee_id = c->cmd.controllee_id;
+	memcpy(c->ack_cmd.controllee_uuid, c->cmd.controllee_uuid, sizeof(c->cmd.controllee_uuid));
+	c->ack_cmd.cam.controller_enable = c->cmd.cam.controller_enable;
+	c->ack_cmd.cam.controller_format = c->cmd.cam.controller_format;
+	c->ack_cmd.controller_id = c->cmd.controller_id;
+	memcpy(c->ack_cmd.controller_uuid, c->cmd.controller_uuid, sizeof(c->cmd.controller_uuid));
+
+	if (query) {
+		/* Query-state acknowledge: the settings as context fields. */
+		struct vrt_cmd_radio rs;
+		struct vrt_data_packet_payload_format *f = &c->ack.if_context.data_packet_payload_format;
+
+		ops->get(ctx, &rs);
+		c->ack_cmd.cam.query_state = true;
+		c->ack.if_context.has.rf_reference_frequency = true;
+		c->ack.if_context.rf_reference_frequency = (double)(rs.center_hz != 0U ? rs.center_hz : rs.freq_hz);
+		c->ack.if_context.has.sample_rate = true;
+		c->ack.if_context.sample_rate = (double)rs.rate_hz;
+		c->ack.if_context.has.gain = true;
+		c->ack.if_context.gain.stage1 = (float)rs.gain;
+		/* the epoch of the settings as they are after this command */
+		c->ack.if_context.has.state_and_event_indicators = true;
+		c->ack.if_context.state_and_event_indicators.user_defined = rs.epoch;
+		c->ack.if_context.has.data_packet_payload_format = true;
+		f->packing_method = VRT_PM_LINK_EFFICIENT;
+		f->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
+		f->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
+		f->item_packing_field_size = 7;
+		f->data_item_size = 7;
+	} else {
+		c->ack_cmd.cam.execution = true;
+		c->ack_cmd.cam.scheduled_or_executed = executed;
+		c->ack_cmd.cam.errors = c->cmd.cam.errors && errors != NULL;
+		if (c->ack_cmd.cam.errors) {
+			c->ack_cmd.errors = *errors;
+		}
+	}
+	c->ack.header.packet_size = (uint16_t)vrt_words_packet(&c->ack);
+	words = vrt_write_packet(&c->ack, c->ack_buf, VRT_CMD_ACK_WORDS, true);
+	if (words < 0) {
+		c->st.errors++;
+		return;
+	}
+	vrt_to_big_endian(c->ack_buf, words);
+	if (ops->send(ctx, to, c->ack_buf, (size_t)words * 4U) != 0) {
+		c->st.errors++;
+	}
+}
+
+/* A settings field the receive mode would take but is not running to take: the answer is "field not executed". */
+static void not_now(struct vrt_ack_responses *e, const struct vrt_if_context *c)
+{
+	if (c->has.rf_reference_frequency) {
+		e->has.rf_reference_frequency = true;
+		e->rf_reference_frequency = VRT_WEF_FIELD_NOT_EXECUTED;
+	}
+	if (c->has.gain) {
+		e->has.gain = true;
+		e->gain = VRT_WEF_FIELD_NOT_EXECUTED;
+	}
+	if (c->has.sample_rate) {
+		e->has.sample_rate = true;
+		e->sample_rate = VRT_WEF_FIELD_NOT_EXECUTED;
+	}
+	if (c->has.data_packet_payload_format) {
+		e->has.data_packet_payload_format = true;
+		e->data_packet_payload_format = VRT_WEF_FIELD_NOT_EXECUTED;
+	}
+}
+
+static void handle_command(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx, const struct peer *from,
+			   bool is_sub)
+{
+	struct vrt_ack_responses errors = {0};
+	const struct vrt_if_context *fc = &c->pkt.if_context;
+	struct vrt_cmd_radio rs;
+	uint64_t hz;
+	int gain;
+	uint32_t rate;
+	bool any_error = false, executed = false, exec, held = false;
+	bool settings = fc->has.rf_reference_frequency || fc->has.gain || fc->has.sample_rate ||
+			fc->has.data_packet_payload_format;
+
+	ops->get(ctx, &rs);
+	hz = rs.freq_hz;
+	gain = rs.gain;
+	rate = rs.rate_hz;
+	c->st.commands++;
+	if (c->pkt.header.acknowledge) {
+		return;
+	}
+	if (c->pkt.header.cancellation) {
+		/* a cancellation does not stop the stream: VRTX with a cookie does */
+		return;
+	}
+	if (c->pkt.fields.stream_id != c->stream_id) {
+		c->st.bad++;
+		return;
+	}
+	if (!is_sub) {
+		/* a host that is not the subscriber may only ask for the state, in every mode */
+		if (c->cmd.cam.query_state && !settings && !c->cmd.cam.execution) {
+			if (ops->query_ok(ctx, from)) {
+				send_ack(c, ops, ctx, from, true, NULL, false);
+				c->st.queries++;
+			} else {
+				c->st.queries_limited++;
+			}
+		} else {
+			c->st.rejected++;
+		}
+		return;
+	}
+	if (fc->has.rf_reference_frequency) {
+		double f = fc->rf_reference_frequency;
+
+		if (f < 0.0 || f != floor(f) || f > 6e9 || !ops->freq_ok(ctx, (uint64_t)f)) {
+			errors.has.rf_reference_frequency = true;
+			errors.rf_reference_frequency = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			any_error = true;
+		} else {
+			hz = (uint64_t)f;
+		}
+	}
+	if (fc->has.gain) {
+		float g = fc->gain.stage1;
+
+		if (fc->gain.stage2 != 0.0f || g != floorf(g) ||
+		    (g != -1.0f && (g < 0.0f || g > (float)ops->gain_max(ctx)))) {
+			errors.has.gain = true;
+			errors.gain = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			any_error = true;
+		} else {
+			gain = (int)g;
+		}
+	}
+	if (fc->has.data_packet_payload_format) {
+		const struct vrt_data_packet_payload_format *f = &fc->data_packet_payload_format;
+
+		if (f->packing_method != VRT_PM_LINK_EFFICIENT ||
+		    f->real_or_complex != VRT_ROC_COMPLEX_CARTESIAN ||
+		    f->data_item_format != VRT_DIF_SIGNED_FIXED_POINT || f->data_item_size != 7 ||
+		    f->item_packing_field_size != 7) {
+			errors.has.data_packet_payload_format = true;
+			errors.data_packet_payload_format = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			any_error = true;
+		}
+	}
+	if (fc->has.sample_rate) {
+		double r = fc->sample_rate;
+
+		if (r != floor(r) || r < 1.0 || r > 1e9 || !ops->rate_ok(ctx, (uint32_t)r)) {
+			errors.has.sample_rate = true;
+			errors.sample_rate = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			any_error = true;
+		} else {
+			rate = (uint32_t)r;
+		}
+	}
+	exec = c->cmd.cam.action_mode == VRT_AM_EXECUTE;
+	if (exec && settings) {
+		held = ops->exec_begin(ctx);
+		if (!held) {
+			/* the receive mode does not run (a transmit run, or no stream): the settings are not changed now */
+			memset(&errors, 0, sizeof(errors));
+			not_now(&errors, fc);
+			any_error = true;
+			exec = false;
+			c->st.refused_mode++;
+		}
+	}
+	if (exec && (!any_error || c->cmd.cam.permit_errors)) {
+		if (fc->has.rf_reference_frequency && !errors.has.rf_reference_frequency &&
+		    ops->set_freq(ctx, hz) != 0) {
+			errors.has.rf_reference_frequency = true;
+			errors.rf_reference_frequency = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			any_error = true;
+		}
+		if (fc->has.gain && !errors.has.gain && ops->set_gain(ctx, gain) != 0) {
+			c->st.errors++;
+		}
+		if (fc->has.sample_rate && !errors.has.sample_rate && ops->set_rate(ctx, rate) != 0) {
+			c->st.errors++;
+		}
+		executed = true;
+	}
+	if (held) {
+		ops->exec_end(ctx);
+	}
+	if (c->cmd.cam.execution && (!c->cmd.cam.nack_only || any_error)) {
+		send_ack(c, ops, ctx, from, false, any_error ? &errors : NULL, executed);
+	}
+	if (c->cmd.cam.query_state) {
+		send_ack(c, ops, ctx, from, true, NULL, false);
+		c->st.queries++;
+	}
+}
+
+void vrt_cmd_handle(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx, const struct peer *from,
+		    const uint8_t *data, size_t len, bool is_sub)
+{
+	int32_t words, rv;
+
+	if (len > sizeof(c->rx_words) || len < 8U || (len % 4U) != 0U) {
+		c->st.bad++;
+		return;
+	}
+	memcpy(c->rx_words, data, len);
+	words = (int32_t)(len / 4U);
+	vrt_from_big_endian(c->rx_words, words);
+	vrt_init_packet(&c->pkt);
+	vrt_init_command(&c->cmd);
+	c->pkt.command = &c->cmd;
+	rv = vrt_read_packet(c->rx_words, words, &c->pkt, true);
+	if (rv < 0 || !vrt_is_command(&c->pkt.header)) {
+		c->st.bad++;
+		return;
+	}
+	handle_command(c, ops, ctx, from, is_sub);
+}

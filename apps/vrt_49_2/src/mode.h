@@ -57,7 +57,14 @@ void mode_rx_enable(bool on);
 enum vrt_mode_state mode_state(void);
 
 /**
- * A command of the receive mode is handled between these two; false (nothing to leave) when the board is not
+ * Hold the owner off, and say the mode: it starts and stops nothing until mode_release(). For what needs the radio
+ * and the layout alone, as `tx init` (which retunes) does: it is refused unless the board is idle.
+ */
+enum vrt_mode_state mode_hold(void);
+void mode_release(void);
+
+/**
+ * Settings of the receive mode are changed between these two; false (nothing to leave) when the board is not
  * in the receive mode. The owner does not stop the receive mode while a command is inside.
  */
 bool mode_rx_enter(void);

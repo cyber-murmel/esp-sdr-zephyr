@@ -55,6 +55,7 @@
 #include "net.h"
 #include "netframe.h"
 #include "vrt_app.h"
+#include "vrt_cmd.h"
 #include "vrt_disp.h"
 #if defined(CONFIG_APP_VRT_TX)
 #include "tx_filter.h"
@@ -168,10 +169,13 @@ struct ctlmsg {
 	uint64_t ns; /* the board's clock when it came to the stack */
 };
 
+/* The MAC is done with a frame when it calls slot_done() with &busy */
 struct slot {
-	uint8_t hdr[NF_HDR_MAX + 2U] __aligned(4);
-	uint8_t body[76U + 4U] __aligned(4);
 	atomic_t busy;
+	uint8_t hdr[NF_HDR_MAX + 2U] __aligned(4);
+	/* the longest message that goes through: a status is 76 bytes, an acknowledge of a VITA command with every
+	 * identifier and error field up to 76 too (tests/unit/vrt_49_2, test_cmd.c); a longer one is refused */
+	uint8_t body[VRT_CMD_ACK_BYTES] __aligned(4);
 };
 
 #if defined(CONFIG_APP_VRT_TX)
@@ -272,7 +276,7 @@ static uint64_t now_ns(void)
 
 static ESP_SDR_CODE(EVENT, slot_done) void slot_done(void *arg)
 {
-	atomic_clear(&((struct slot *)arg)->busy);
+	atomic_clear((atomic_t *)arg);
 }
 
 static struct slot *slot_get(void)
@@ -292,7 +296,7 @@ static int slot_send(struct slot *s, struct nf_tmpl *t, size_t len)
 
 	nf_seal(t, s->hdr, 0, s->body, len);
 	f = (struct dwmac_tx_frame){.b1 = s->hdr, .l1 = t->len, .b2 = s->body, .l2 = (uint16_t)len,
-				    .done = slot_done, .arg = s};
+				    .done = slot_done, .arg = &s->busy};
 	if (dwmac_send_frames(eth_dev, &f, 1) != 1) {
 		atomic_clear(&s->busy);
 		return -EAGAIN;
@@ -301,7 +305,7 @@ static int slot_send(struct slot *s, struct nf_tmpl *t, size_t len)
 }
 
 /* A datagram to a host that sent one (the peer's MAC is from its frame): control replies. */
-static int net_send(const struct peer *to, const void *payload, size_t len)
+int net_reply(const struct peer *to, const void *payload, size_t len)
 {
 	struct nf_tmpl t;
 	struct slot *s;
@@ -311,6 +315,7 @@ static int net_send(const struct peer *to, const void *payload, size_t len)
 	}
 	s = slot_get();
 	if (s == NULL) {
+		cold.no_slot++;
 		return -EBUSY;
 	}
 	nf_tmpl_init(&t, to->v6, to->mac, net.mac, to->local, to->addr, CONFIG_APP_VRT_PORT, to->port);
@@ -318,7 +323,6 @@ static int net_send(const struct peer *to, const void *payload, size_t len)
 	memcpy(s->body, payload, len);
 	return slot_send(s, &t, len);
 }
-
 
 /* ---- statuses and pongs, and their thread ---- */
 
@@ -358,7 +362,7 @@ static int slot_send_timed(struct slot *s, struct nf_tmpl *t, size_t len, uint32
 	nf_seal(t, s->hdr, 0, s->body, len);
 	t1 = cyc();
 	f = (struct dwmac_tx_frame){.b1 = s->hdr, .l1 = t->len, .b2 = s->body, .l2 = (uint16_t)len,
-				    .done = slot_done, .arg = s};
+				    .done = slot_done, .arg = &s->busy};
 	if (dwmac_send_frames(eth_dev, &f, 1) != 1) {
 		atomic_clear(&s->busy);
 		*cs = t1 - t0;
@@ -804,8 +808,15 @@ static uint32_t op_rand(void *ctx)
 	return sys_rand32_get();
 }
 
-static const struct tx_sess_ops sess_ops = {.rf_ok = op_rf_ok, .start = op_start, .stop = op_stop,
-					    .rand32 = op_rand};
+static bool op_supported(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	/* the injector build has two receive buffers fewer than the hold of tx_hold.h: no run from the network */
+	return !IS_ENABLED(CONFIG_APP_VRT_TX_INJECT);
+}
+
+static const struct tx_sess_ops sess_ops = {.supported = op_supported, .rf_ok = op_rf_ok, .start = op_start,
+					    .stop = op_stop, .rand32 = op_rand};
 #else
 /* One core only, or built without the transmit mode: every TXGO is answered with TXP_UNSUPPORTED */
 static bool op_rf_ok(void *ctx, uint8_t rate)
@@ -835,8 +846,14 @@ static uint32_t op_rand(void *ctx)
 	return sys_rand32_get();
 }
 
-static const struct tx_sess_ops sess_ops = {.rf_ok = op_rf_ok, .start = op_start, .stop = op_stop,
-					    .rand32 = op_rand};
+static bool op_supported(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	return false;
+}
+
+static const struct tx_sess_ops sess_ops = {.supported = op_supported, .rf_ok = op_rf_ok, .start = op_start,
+					    .stop = op_stop, .rand32 = op_rand};
 #endif
 
 /* ---- the subscriber ---- */
@@ -943,7 +960,7 @@ static void d_sub_event(void *ctx, const struct ctl_out *o, const struct peer *p
 static int d_send(void *ctx, const struct peer *to, const void *payload, size_t len)
 {
 	ARG_UNUSED(ctx);
-	return net_send(to, payload, len);
+	return net_reply(to, payload, len);
 }
 
 static void d_lock(void *ctx)

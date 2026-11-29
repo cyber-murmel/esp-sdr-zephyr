@@ -50,6 +50,11 @@ void tx_sess_go(struct tx_sess *s, const struct tx_sess_ops *o, void *ctx, const
 
 	memset(ak, 0, sizeof(*ak));
 	ak->nonce = m->nonce;
+	if (o->supported != NULL && !o->supported(ctx)) {
+		/* an image that does not transmit says so to every TXGO, with RF asked or not */
+		ak->code = TXP_UNSUPPORTED;
+		return;
+	}
 	/* the PC resends until it hears: the same nonce gets the same answer while its run is alive; after
 	 * the run ended it is a stale duplicate and starts nothing (code 7) */
 	if (s->have && s->nonce == m->nonce) {

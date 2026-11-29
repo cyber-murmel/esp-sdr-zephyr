@@ -453,8 +453,9 @@ static void sender(void *a, void *b, void *c)
 				k_msleep(1);
 			}
 			if (atomic_get(&inflight) != 0) {
-				LOG_WRN("sender: %ld frames never completed", (long)atomic_get(&inflight));
-				atomic_set(&inflight, 0);
+				/* not forced to zero: the MAC still reads these cells; rxs_threads_stop() reports it and the
+				 * mode owner does not hand groups 1 and 2 over until it is zero */
+				LOG_WRN("sender: %ld frames not completed yet", (long)atomic_get(&inflight));
 			}
 			return;
 		}
@@ -517,11 +518,18 @@ int rxs_threads_start(void)
 	return 0;
 }
 
-/* The thread ends once vrt_rx_quit is set and the MAC has sent what it held: 0, or -EBUSY. */
+/*
+ * The thread ends once vrt_rx_quit is set. 0 when it has ended and the MAC has sent everything it held (each
+ * frame is made of group 1 memory until its completion), else -EBUSY: the caller tries again later, the count
+ * only falls when the MAC completes frames.
+ */
 int rxs_threads_stop(void)
 {
 	k_sem_give(&work);
-	return k_thread_join(&sender_thread, K_SECONDS(3)) == 0 ? 0 : -EBUSY;
+	if (k_thread_join(&sender_thread, K_SECONDS(3)) != 0) {
+		return -EBUSY;
+	}
+	return atomic_get(&inflight) != 0 ? -EBUSY : 0;
 }
 
 /* The control frames' slots after a transmit run (they are in the DAC bank): all free. */

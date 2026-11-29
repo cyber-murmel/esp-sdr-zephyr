@@ -17,6 +17,7 @@ target_sources(app PRIVATE
   src/vrt_mode.c
   src/net.c
   src/vrt_disp.c
+  src/vrt_cmd.c
   src/ctlproto.c
   src/netframe.c
   src/vrt_pkt.c

@@ -40,8 +40,10 @@ The control port is UDP 4992 (``CONFIG_APP_VRT_PORT``), one bind per address fam
 - ``TXGO`` from the subscriber (with its cookie): the receive mode stops (the ring, the receive threads, the MAC
   has sent what it held), then the transmit run starts as in ``apps/txstream_eth``: ``TXAK``, the samples to UDP
   4994 through the receive hook, ``TXST`` statuses, ``TXEN``. The wire is unchanged (``doc/dev/txs.md``).
-- The transmit run ends by ``TXEN``, by 150 ms without sample packets, by the deadman or by an error: if the
-  subscription is still live (renewals every second), the board goes back to the receive mode by itself.
+- The transmit run ends by ``TXEN``, by the deadman or by an error, by 150 ms with no sample packet at all after
+  the start (``PRE_WAIT_MS``, ``tx_stream.c``), or, once it plays, by 200 ms without data (the hang rule, drained to
+  zeros): if the subscription is still live (renewals every second), the board goes back to the receive mode by
+  itself.
 - ``VRTX``, five seconds without a renewal, or the loss of the address it was sent to end whatever runs (a
   transmit run drains first), and the board is idle.
 - Another host: **busy, both ways** (user decision, 2026-11-29). While A is subscribed (receiving, or running its
@@ -79,19 +81,38 @@ tx      the DAC engine, the flip thread (CPU 1)                the DAC banks
 - idle to rx: the library is up (``esp_sdr_init()`` and the first tune run once at boot, in this thread), the
   group 1 canary is filled, the consumer and the sender are created and pinned, the radio is enabled. Nothing of
   the receive mode's data survives a transmit run, everything is made again here.
-- rx to tx: ``radio_enable(false)`` (the ring ends), both threads are joined (the sender waits for the MAC to
-  return its frames), the ring must not be active, the control frames of the VITA acknowledges must be back, the
-  canaries are checked; only then ``tx_stream_start()`` zeroes both groups. If the ring or a thread does not
-  stop, groups 1 and 2 are not handed over and the run is refused (TXAK ``BUSY`` or ``NO_RESOURCE``).
-- tx to rx: the stream is idle (the end of the run, its report), the receive mode's control slots are made afresh,
-  the guard is checked, the receive mode is started again if the subscriber is still there.
+- rx to tx: ``radio_enable(false)`` (the ring ends), both threads are joined, the ring must not be active, and the
+  MAC must have completed every frame of the sender (the in-flight count of the sender is not forced to zero) and
+  every context frame in a group 1 slot; the canaries are checked; only then ``tx_stream_start()`` zeroes both
+  groups. If any of it does not hold, groups 1 and 2 are not handed over: the run is refused (TXAK ``BUSY``), the
+  receive mode is shown as ``rx`` but flagged "not running (being stopped)" in ``vrt mode``, and the owner tries
+  the stop again every second; when it works the receive mode is started afresh if it is still wanted, else the
+  board is idle. A start that fails part way ends what it started (a receive thread never outlives it in an idle
+  board).
+- tx to rx: the stream is idle (the end of the run, its report), the receive mode's context slots are made afresh,
+  the guard is checked, the receive mode is started again if the subscriber is still there. If the stream is still
+  active two seconds after its report, nothing is written to groups 1 and 2 and the owner tries again every
+  second (the board stays in the transmit mode).
 
-The control frames: replies and statuses (``VRTC``, ``VRTK``, ``VRTB``, ``TXAK``, ``TXST``, ``TXPO``) go out from
-six slots in group 3 (``net.c``), which both modes use. Only the VITA 49.2 acknowledges and the context packets
-(up to 320 bytes) use the four slots of ``rx_send.c`` in group 1 (the receive mode's data); a command is executed
-in the receive mode only (``rx_cmd()`` under ``mode_rx_enter()``, which the owner waits for before a switch), in
-any other mode it is counted ("not in the receive mode") and not answered. The slots in group 1 are zeroed at boot,
-at each receive start and after each transmit run.
+The control thread (``vrt_ctl``) waits for the owner while a ``TXGO`` is switching the mode (about 6 ms when
+nothing is wrong, the owner's own timeouts of 3 s per thread join and 2 s for the stream when something is): in that
+time the datagrams queue (eight deep), the subscriber's renewals are handled afterwards and the 5 s silence rule
+counts from the last one handled. A wait of 15 s cancels the request (``TXAK`` "no resource") unless the owner has
+begun the run, which it is then waited for.
+
+Replies and statuses (``VRTC``, ``VRTK``, ``VRTB``, ``TXAK``, ``TXST``, ``TXPO``) and the acknowledges of VITA
+commands go out from six slots in group 3 (``net.c``, body 96 bytes), which both modes use; the longest
+acknowledge the module makes (both UUIDs, every field refused) is 84 bytes, a status 76, a plain query
+acknowledge 52 (``tests/unit/vrt_49_2``). The four slots of ``rx_send.c`` in group 1 (the receive mode's data) hold
+only the sender's context packets (up to 320 bytes) and exist in the receive mode only.
+
+VITA 49.2 command packets (``src/vrt_cmd.c``, plain C): a query of the state (what the Soapy module's open probe
+sends: query-state alone, no settings) is answered in every mode, from any host, within its budget of two a
+second per source and ten in all (the subscriber's are not counted), as ``apps/stream_eth`` does. The
+subscriber's settings are changed in the receive mode only (``mode_rx_enter()``, which the owner waits for before a
+switch); at any other time, in a transmit run or with the receive mode off, the execution acknowledge says "field
+not executed" (``VRT_WEF_FIELD_NOT_EXECUTED``) for each field of the command, if it asked for an answer. The
+slots in group 1 are zeroed at boot, at each receive start and after each transmit run.
 
 Memory and cores
 ================
@@ -140,7 +161,8 @@ Shell on the UART
 ``tx ...``
     The transmit mode's commands (``tx boot``, ``tx init``, ``tx net``, ``tx arm``, ``tx stat``, ``tx stop``,
     ``tx tone`` in the injector build, ...) as in ``apps/txstream_eth/README.rst``. ``tx tone`` goes through the
-    mode owner too. ``tx init`` is refused while the receive mode runs (it retunes the radio).
+    mode owner too. ``tx init`` holds the owner off while it runs and is refused unless the board is idle (it
+    retunes the radio).
 
 Not carried over from ``apps/stream_eth``: the CPU load measurement (``stream status``'s "CPU free", two
 spinning threads: group 3 has no room for their stacks and they would starve the idle thread the receive interrupt
@@ -162,31 +184,25 @@ copies of the plain C files.
 What came from where
 ====================
 
-==========================  ==============================================================================
-``src/``                    from
-==========================  ==============================================================================
-``ctlproto.c/.h``, ``peer.h``  ``apps/stream_eth/src`` (``ctl_proto_cookie_ok()`` exported, was ``tx_net.c``'s copy)
-``netframe.c/.h``           ``apps/stream_eth/src``
-``vrt_pkt.c/.h``           ``apps/stream_eth/src``
-``vrt_cells.c/.h``         ``apps/stream_eth/src``
-``rx_radio.c``             ``stream_eth/radio.c`` (via the phase 0 spike): threads only in the receive mode
-``rx_send.c``              ``stream_eth/txpath.c``: the sender, group 1, no benchmark; ``txpath_*`` is ``rxs_*``
-``rx_ctl.c``               ``stream_eth/ctl.c``: the VITA commands and the context packet, no port, no thread
-``tx_stream.c/.h``         ``apps/txstream_eth/src``
-``tx_boot.c/.h``           ``txstream_eth/src``
-``tx_shell.c/.h``          ``txstream_eth/src``: ``tx tone`` through the mode owner
-``tx_inject.c/.h``         ``txstream_eth/src``
-``tx_sess.c/.h``           ``txstream_eth/src``: ``-ENOTSUP`` is the TXAK code 8
-``tx_proto.h``             ``txstream_eth/src``: ``TXP_UNSUPPORTED``
-``tx_filter.h``, ``tx_hold.h``, ``tx_tone.c/.h``, ``tx_tone_gen.h``   ``txstream_eth/src``
-``net.c/.h``               ``txstream_eth/tx_net.c`` (the hook, slots, statuses, run, arming) and ``stream_eth/ctl.c``
-                           (the port, the subscriber's effects), one receive path
-``vrt_disp.c/.h``          new: the dispatcher of both ``handle()``s as plain C
-``vrt_mode.c/.h``          new: the mode machine
-``mode.c/.h``              ``hdx_spike``'s ``hdx.c`` (phase 0): the mode owner thread
-``shell.c``                ``stream_eth/shell.c`` (``vrt``) and ``hdx_spike``'s ``hdx`` command
-``main.c``, ``Kconfig``, ``prj.conf``, ``place.h``, ``boards/``, ``ram_netbuf.ld``, ``*.conf``   both apps and the spike
-==========================  ==============================================================================
+New file <- old file (the old apps stay; nothing was moved):
+
+- ``ctlproto.c/.h``, ``peer.h``, ``netframe.c/.h``, ``vrt_pkt.c/.h``, ``vrt_cells.c/.h`` <- ``apps/stream_eth/src``
+  (``ctl_proto_cookie_ok()`` of ``ctlproto.c`` is exported: it was a second copy in ``tx_net.c``).
+- ``rx_radio.c`` <- ``stream_eth/radio.c`` (via the phase 0 spike): the ring consumer is a thread of the receive mode.
+- ``rx_send.c`` <- ``stream_eth/txpath.c``: the sender, its data in group 1, no benchmark; ``txpath_*`` is ``rxs_*``.
+- ``vrt_cmd.c/.h`` <- ``stream_eth/ctl.c`` as plain C: the VITA commands, the acknowledges, the context packet;
+  ``rx_ctl.c`` is the radio and the mode gate behind it.
+- ``shell.c`` (``vrt``) <- ``stream_eth/shell.c`` and the spike's ``hdx`` command.
+- ``tx_stream.c/.h``, ``tx_boot.c/.h``, ``tx_shell.c/.h`` (``tx tone`` through the mode owner, ``tx init`` held),
+  ``tx_inject.c/.h``, ``tx_sess.c/.h`` (the ``supported`` op, ``-ENOTSUP`` is the TXAK code 8), ``tx_proto.h``
+  (``TXP_UNSUPPORTED``), ``tx_filter.h``, ``tx_hold.h``, ``tx_tone.c/.h``, ``tx_tone_gen.h`` <- ``apps/txstream_eth/src``.
+- ``net.c/.h`` <- ``txstream_eth/tx_net.c`` (the hook, slots, statuses, run, arming) and ``stream_eth/ctl.c`` (the port,
+  the subscriber's effects): one receive path.
+- ``vrt_disp.c/.h``: new, the dispatcher of both old ``handle()`` functions as plain C.
+- ``vrt_mode.c/.h``: new, the mode machine. ``mode.c/.h`` <- the spike's ``hdx.c``: the one mode owner thread.
+- ``main.c``, ``Kconfig`` (``APP_VRT_*``), ``prj.conf`` (the spike's), ``place.h`` (``txstream_eth``'s plus the receive
+  mode's), the overlay, ``ram_netbuf.ld``, ``hdx_lpram.ld``, ``product.conf``, ``onecore.conf``, ``injector.conf``
+  <- both apps and the spike.
 
 Not here yet
 ============
@@ -230,6 +246,16 @@ boot with the default image, the console captured, ``vrt status``/``vrt mode``/`
   the next subscription, 0 words changed), the injector itself makes 9 to 12 Mwords/s (the old injector build was not
   compared) and so runs at 20 MS/s with underruns.
 
+After the review fixes (the query-state answer in every mode, the strict drain, the owner's recovery; one more
+boot, RF off): receive alone 30 s at 20 MS/s 847,660 packets and at 40 MS/s 1,691,461 packets, 0 lost; two
+``vrt_tx`` runs of 20 s with a 10 s receive run after each (receive 0 lost; the transmit runs clean and with one
+late burst mid-run); ``hdx_cycle.py`` five cycles CLEAN (0 lost, the stream back 347 to 377 ms after the ``TXGO``); the
+two-socket cases busy both ways again; the Soapy module's open probe (``SoapySDRUtil --probe="driver=esdr,vrt=..."``,
+query-state alone, three attempts of 500 ms) answered by the idle board, by one that another host receives from
+and by one in another host's transmit run ("esdr: vrt using IPv6", 4 state answers, 0 beyond the budget); 43
+canary checks and ``vrt check`` 0 words changed, ``tx boot`` PASS. One core: ``vrt_tx`` with and without ``--rf``
+is refused at once with code 8 ("the board refused TXGO (code 8)", no waiting for an arming).
+
 Group numbers (``scripts/tcm_groups.py --hdx``): group 0 122,868 of 131,072 B (arena 8,192 B), group 1 61,952 B,
-group 2 131,072 B, group 3 109,312 B (guard 64 B at the foot, free tail 1,200 B), PSRAM 16,256 B of stacks plus the heap
+group 2 131,072 B, group 3 109,408 B (guard 64 B at the foot, free tail 1,104 B), PSRAM 16,256 B of stacks plus the heap
 region, LP RAM 548 B. Injector: arena 7,936 B. onecore: group 0 94,844 B, group 3 94,944 B.
