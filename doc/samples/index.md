@@ -212,7 +212,9 @@ and the capture bank.
 | diag16 ring ([Gapless receive](rings.md)) | shares the replay's group | while it runs | as for replay |
 | Ring stage of the Pcap engine ([Gapless receive](rings.md)) | the capture bank (group 3), past the dump ring's words | during a dump-ring run | written from IRAM |
 
-- The upper group with the ROM data stays the CPU's for replay: the engine never plays it.
+- The upper group with the ROM data stays the CPU's for replay: owning it would take the ROM's data
+  (PHY table, cache writeback) from the CPUs. Whether the engine would play it was not measured on air
+  ([S31 findings](../dev/txs.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
 - A capture or the ring would write the ownership register, hence the -EBUSY while replay plays.
 
 ## Radio without the Wi-Fi driver

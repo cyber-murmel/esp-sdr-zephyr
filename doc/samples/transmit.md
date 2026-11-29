@@ -165,8 +165,12 @@ The rate is the capture's field, `0x20109008` bits 24:21:
 #### Memory
 
 - It plays the group that `HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG` hands the engine, from its first word:
-  `0x00ff0000` is the group at `0x2F040000`.
-- With nothing owned it plays nothing; the upper group (`0xff000000`) never.
+  `0x00ff0000` is the group at `0x2F040000`. Written during play, `0x0000ff00` moves it to the group at
+  `0x2F020000`, from the same index (heard on air, [S31 findings](../dev/txs.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
+- With nothing owned it plays nothing: a receiver's spectrum of 2026-11-08 shows the tone with group 2 owned
+  and none with nothing owned. The DONE flag does not tell the two apart (it rises in both).
+- Whether it plays the upper group (`0xff000000`) was not measured on air: a log of 2026-11-08 has only
+  the DONE flag for it, and that proves nothing ([S31 findings](../dev/txs.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
 - The index wraps at the group's 32768 words.
 - It writes nothing: the group, the vector table and the IRAM code read the same afterwards.
 - The CPU runs on while it plays: sleeps, a 1 ms timer and a busy wait keep time, and the IRAM code
