@@ -17,6 +17,9 @@
 #include <esp_sdr/esp_sdr.h>
 #include <esp_sdr/esp_sdr_diag16.h>
 #include <esp_sdr/esp_sdr_rx.h>
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+#include <esp_sdr/esp_sdr_hdx.h>
+#endif
 
 #define HOLE_FILL 0xa5U
 /* The noise here is some 1.3 steps rms. */
@@ -179,6 +182,47 @@ ZTEST(esp_sdr_diag16_api, test_5_msps)
 {
 	check_rate(5000000U);
 }
+
+#if defined(CONFIG_ESP_SDR_S31_HDX)
+extern uint8_t __esp_sdr_hdx_start[];
+extern uint8_t __esp_sdr_ring_start[];
+
+/*
+ * The half duplex layout's invariant: nothing a ring run needs outlives a transmit run. A transmit run
+ * plays and zeroes TCM groups 1 and 2 (the receive mode's data and the ring); the next run must rebuild its
+ * descriptors and slab pool, and leave the guard of group 3's foot and the part of group 1 above the
+ * receive data alone.
+ */
+ZTEST(esp_sdr_diag16_api, test_half_duplex_survives_a_transmit_run)
+{
+	const uintptr_t g1 = (uintptr_t)__esp_sdr_hdx_start;
+	const uintptr_t g2_end = (uintptr_t)__esp_sdr_ring_start + CONFIG_ESP_SDR_DIAG16_RING_KB * 1024U;
+
+	zassert_ok(esp_sdr_rx_set_gain(QUIET_GAIN));
+	esp_sdr_hdx_guard_arm();
+	esp_sdr_hdx_free_arm();
+	check_rate(20000000U);
+	zassert_equal(esp_sdr_hdx_free_check("first run"), 0U, "the first run wrote above the receive data");
+	zassert_equal(esp_sdr_hdx_guard_check("first run"), 0U, "the first run wrote to the foot of group 3");
+
+	/* what a transmit run leaves in both groups */
+	for (uintptr_t a = g1; a < g2_end; a += 4U) {
+		*(volatile uint32_t *)a = 0x5a5a5a5aU ^ (uint32_t)a;
+	}
+
+	esp_sdr_hdx_free_arm();
+	check_rate(20000000U);
+	zassert_equal(esp_sdr_hdx_free_check("after the transmit run"), 0U,
+		      "the run after a transmit run wrote above the receive data");
+	zassert_equal(esp_sdr_hdx_guard_check("after the transmit run"), 0U,
+		      "the run after a transmit run wrote to the foot of group 3");
+	/* the check disarmed: a transmit run's overwriting is not reported by a later one */
+	for (uintptr_t a = g1; a < g2_end; a += 4U) {
+		*(volatile uint32_t *)a = 0U;
+	}
+	zassert_equal(esp_sdr_hdx_free_check("no arming"), 0U);
+}
+#endif
 
 /* Starts land on either sampling phase: every one of them must end up on the good one. */
 ZTEST(esp_sdr_diag16_api, test_every_start_finds_the_phase)
