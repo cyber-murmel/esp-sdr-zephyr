@@ -4,9 +4,10 @@
 
     images.py APPS_DIR [EXCLUDED_APP ...]
 
-One image per test and allowed platform, as twister builds them. A test with
-extra_args is a variant and gets its last name component as a suffix
-(osmosdr_serial-diag); pytest harness tests need a desk fixture and are left out.
+One image per test and allowed platform, as twister builds them. The name is the app directory
+plus the test id's components after the one that equals the directory, without chip tags, joined
+by "-" (image_name: sample.esp_sdr.osmosdr.s31.loadlog is osmosdr-loadlog); pytest harness tests
+need a desk fixture and are left out.
 
 devKey marks an image that is for the bench only: its app opts into the project's own signing
 key (apps/common/sysbuild/Kconfig.signing, sourced by its Kconfig.sysbuild, which defaults on per
@@ -77,6 +78,19 @@ def opts_into_signing(apps, app):
         r'^\s*r?source\s+"[^"]*Kconfig\.signing"', kconfig.read_text(), re.M) is not None
 
 
+CHIP_TAGS = {"s3", "s31", "c5", "c6", "p4", "mch2022"}
+
+
+def image_name(app, test, sample):
+    """The image name of scenario TEST of app directory APP: APP, then the id components after
+    the one that equals APP, minus the chip tags, each joined with "-" (SAMPLE is for errors)."""
+    parts = test.split(".")
+    if app not in parts:
+        sys.exit(f"{sample}: scenario id {test} does not contain the app directory name {app}")
+    rest = [p for p in parts[parts.index(app) + 1:] if p not in CHIP_TAGS]
+    return "-".join([app] + rest)
+
+
 def list_images(apps, exclude=()):
     """The images of APPS_DIR's sample.yaml files, as dicts (main() prints them)."""
     images = {}
@@ -93,7 +107,7 @@ def list_images(apps, exclude=()):
             if conf.get("harness") == "pytest":
                 continue
             extra_args = as_list(conf.get("extra_args"))
-            name = app + ("-" + test.rsplit(".", 1)[1] if extra_args else "")
+            name = image_name(app, test, sample)
             sysbuild = bool(conf.get("sysbuild", False))
             for platform in as_list(conf.get("platform_allow")):
                 board, soc = platform.split("/")[:2]
