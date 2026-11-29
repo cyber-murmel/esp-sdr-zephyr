@@ -54,6 +54,7 @@ enum txp_code {
 	TXP_RF_REFUSED = 5, /* not armed on the UART, or txs_rf_ok() says no */
 	TXP_NOT_SUB = 6,    /* the sender is not the subscriber */
 	TXP_NO_RESOURCE = 7,
+	TXP_UNSUPPORTED = 8, /* this image does not transmit: one core only, or built without the transmit mode (apps/vrt_49_2) */
 };
 /* TXAK flags */
 #define TXP_AK_RF 0x0001U /* RF granted */

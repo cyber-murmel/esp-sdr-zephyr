@@ -11,7 +11,7 @@ CFLAGS ?= -O2
 SRC = ../src
 TXS = ../../../lib/esp_sdr/src/txs
 INC = -I$(SRC) -I. -Istub -I$(TXS)
-HDRS = $(SRC)/tx_proto.h tx_pace.h tx_board.h tx_src.h
+HDRS = $(SRC)/tx_proto.h tx_pace.h tx_board.h tx_src.h tx_check.h
 
 all: $(OUT)/vrt_tx $(OUT)/tx_fake
 

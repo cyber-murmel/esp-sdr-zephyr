@@ -46,6 +46,7 @@
 #include <unistd.h>
 
 #include "tx_board.h"
+#include "tx_check.h"
 #include "tx_hold.h"
 #include "tx_proto.h"
 #include "tx_src.h"
@@ -129,10 +130,7 @@ int main(int argc, char **argv)
 	double tone_khz = 0, secs = 60, stall_at = -1, stall_ms = 0;
 	int tone_amp = 0;
 	bool quiet = false, board_tone = false, keep = false;
-	uint32_t bph = 0;
-	bool have_base = false, have_exp = false;
-	uint64_t base_idx = 0, exp_idx = 0, nonzero = 0, padded = 0, zero_pkts = 0, gaps = 0, dups = 0, slips = 0;
-	int peak = 0;
+	struct txck tck = {0};
 	int cs[2], ds[2], ncs = 0;
 	struct pollfd pf[4];
 	struct sockaddr_storage sub;
@@ -141,7 +139,7 @@ int main(int argc, char **argv)
 	struct tbm b;
 	struct txs_wire_cfg wc = {.port = 0};
 	struct txsrc_tone tone;
-	uint64_t pkts = 0, words = 0, bad_hdr = 0, wrong = 0, dropped = 0, nstat = 0;
+	uint64_t pkts = 0, words = 0, bad_hdr = 0, dropped = 0, nstat = 0;
 	int64_t t_run = 0, next_status = 0, t_end, t_iter = 0, max_gap = 0;
 	uint64_t stalls = 0;
 	uint32_t seq_n = 0, rate_msps = 20, fmt = TXP_FMT_IQ8;
@@ -277,75 +275,14 @@ int main(int argc, char **argv)
 							continue;
 						}
 						if (board_tone) {
-							/* word k of what the host sends is entry k mod 351, wherever a resync put its stream index (a
-							 * lost or repeated whole packet is not seen here, but in the index checks below). A packet of
-							 * zeros (the host had no data) and zeros after the tone (the padded end of a burst) are counted
-							 * apart, not as wrong. */
-							const uint32_t sb = fmt == TXP_FMT_IQ8 ? 2U : 4U;
-							uint32_t k0 = pk.words;
-							bool rest_zero = true;
-
-							for (uint32_t j = 0; j < pk.words; j++) {
-								const uint32_t at = (bph + j) % TXTG_PERIOD;
-
-								if (fmt == TXP_FMT_IQ8) {
-									want[2U * j] = (uint8_t)txtg_i8[at];
-									want[2U * j + 1U] = (uint8_t)txtg_q8[at];
-								} else {
-									const uint32_t w = txtg_w[at];
-
-									want[4U * j] = (uint8_t)w;
-									want[4U * j + 1U] = (uint8_t)(w >> 8);
-									want[4U * j + 2U] = (uint8_t)(w >> 16);
-									want[4U * j + 3U] = (uint8_t)(w >> 24);
-								}
-							}
-							for (uint32_t j = 0; j < pk.words; j++) {
-								if (k0 == pk.words && memcmp(want + (size_t)j * sb, pk.payload + (size_t)j * sb, sb) != 0) {
-									k0 = j;
-								}
-								if (k0 != pk.words && j >= k0) {
-									for (uint32_t q = 0; q < sb; q++) {
-										rest_zero = rest_zero && pk.payload[(size_t)j * sb + q] == 0;
-									}
-								}
-							}
-							if (k0 == pk.words || (k0 != 0 && rest_zero)) {
-								/* the stream index says where the tone should be: the phase of the first word */
-								if (!have_base) {
-									have_base = true;
-									base_idx = pk.index - bph;
-								}
-								if ((uint32_t)((pk.index - base_idx) % TXTG_PERIOD) != bph) {
-									slips++;
-								}
-								nonzero += k0;
-								padded += pk.words - k0;
-								bph = (bph + k0) % TXTG_PERIOD;
-							} else if (k0 == 0 && rest_zero) {
-								zero_pkts++;
-							} else {
-								wrong++;
-							}
-							/* the stream index of the packets follows the words received: a jump is a gap (a resync
-							 * or a lost packet), a step back a repeated packet */
-							if (have_exp && pk.index != exp_idx) {
-								gaps++;
-								dups += pk.index < exp_idx ? 1U : 0U;
-							}
-							have_exp = true;
-							exp_idx = pk.index + pk.words;
+							txck_packet(&tck, fmt, &pk);
 						} else if (tone_amp > 0) {
 							txsrc_tone_fill(&tone, pk.index, pk.words, want, fmt);
 							if (memcmp(want, pk.payload, pk.bytes) != 0) {
-								wrong++;
+								tck.wrong++;
 							}
 						}
-						{
-							const int pkpeak = txsrc_peak(pk.payload, pk.words, fmt);
-
-							peak = pkpeak > peak ? pkpeak : peak;
-						}
+						txck_peak(&tck, &pk, fmt);
 						words += pk.words;
 						tbm_advance(&b, now);
 						tbm_packet(&b, now, pk.index, pk.words);
@@ -420,8 +357,7 @@ int main(int argc, char **argv)
 											(int64_t)(tone_khz * 1000.0), tone_amp);
 								}
 								have_run = true;
-								bph = 0;
-								have_base = have_exp = false;
+								txck_run(&tck);
 								ended = false;
 								t_run = now;
 								next_status = now;
@@ -463,6 +399,20 @@ int main(int argc, char **argv)
 								txp_ak_put(m, sizeof(m), &ak);
 								sendto(fd, m, sizeof(m), 0, (struct sockaddr *)&from, fl);
 							}
+						}
+					} else if (txp_kind(buf, (size_t)len) == 'G') {
+						/* a TXGO of a host that is not the subscriber (the cookie is valid for its address): the
+						 * boards answer "not the subscriber" and start nothing, whether they are idle or not. The
+						 * Soapy module's probe of the transmit side is that. */
+						struct txp_go go;
+						struct txp_ak ak = {0};
+						uint8_t m[TXP_AK_BYTES];
+
+						if (txp_go_get(&go, buf, (size_t)len) == 0 && memcmp(go.cookie, ck, 8) == 0) {
+							ak.nonce = go.nonce;
+							ak.code = TXP_NOT_SUB;
+							txp_ak_put(m, sizeof(m), &ak);
+							sendto(fd, m, sizeof(m), 0, (struct sockaddr *)&from, fl);
 						}
 					}
 				}
@@ -508,11 +458,11 @@ int main(int argc, char **argv)
 			"%llu nonzero words, %llu gaps, %llu dups, %llu slips, %llu padded words, %llu zero packets, peak %d; "
 			"board: underruns %u, lost %llu, late %llu, far %llu, %llu statuses; own stalls over 300 us: %llu, longest %lld us\n",
 			(unsigned long long)pkts, (unsigned long long)words, (unsigned long long)bad_hdr,
-			(unsigned long long)wrong, (unsigned long long)dropped, (unsigned long long)nonzero,
-			(unsigned long long)gaps, (unsigned long long)dups, (unsigned long long)slips,
-			(unsigned long long)padded, (unsigned long long)zero_pkts, peak, b.underruns,
+			(unsigned long long)tck.wrong, (unsigned long long)dropped, (unsigned long long)tck.nonzero,
+			(unsigned long long)tck.gaps, (unsigned long long)tck.dups, (unsigned long long)tck.slips,
+			(unsigned long long)tck.padded, (unsigned long long)tck.zero_pkts, tck.peak, b.underruns,
 			(unsigned long long)b.lost, (unsigned long long)b.late, (unsigned long long)b.far,
 			(unsigned long long)nstat, (unsigned long long)stalls, (long long)(max_gap / 1000));
 	}
-	return (bad_hdr == 0 && wrong == 0 && b.underruns == 0 && pkts > 0) ? 0 : 1;
+	return (bad_hdr == 0 && tck.wrong == 0 && b.underruns == 0 && pkts > 0) ? 0 : 1;
 }
