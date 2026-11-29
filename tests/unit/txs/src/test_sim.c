@@ -867,7 +867,7 @@ ZTEST(txs_sim, test_missed_flip)
 }
 
 /*
- * The window dynamics of the real configuration (apps/txstream_eth): 20 MS/s on a 320 MHz CPU,
+ * The window dynamics of the real configuration (apps/vrt_49_2, the transmit mode): 20 MS/s on a 320 MHz CPU,
  * 8+8 bit packets of 702 words, `qcap` buffers, the window of 32768 words that opens at the flip.
  * The sender stays a group plus `lead_extra` words ahead of the play position and sends at twice
  * the rate when it may; the credit holds it at the open window's end plus the depth, (qcap - 2) x 702.

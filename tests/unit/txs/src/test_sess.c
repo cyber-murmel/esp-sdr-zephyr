@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The control state machine of a network run (apps/txstream_eth/src/tx_sess.c): the answers to TXGO
+ * The control state machine of a network run (apps/vrt_49_2/src/tx_sess.c): the answers to TXGO
  * and TXEN, the RF gate, the retried TXGO, a busy stream, a start that fails.
  */
 

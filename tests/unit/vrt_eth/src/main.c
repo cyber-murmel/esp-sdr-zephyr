@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * apps/stream_eth: the data packet against libvrt's encoding of the same packet, the time of a
+ * apps/vrt_49_2, the receive path: the data packet against libvrt's encoding of the same packet, the time of a
  * packet from the sample index (past 2^32 samples), packet count and loss flags through the
  * staging cells, the MTU split, IPv4 and IPv6 headers and checksums.
  */

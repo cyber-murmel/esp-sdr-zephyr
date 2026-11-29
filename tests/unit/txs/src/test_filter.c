@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The receive hook's filter (apps/txstream_eth/src/tx_filter.h): frames of IPv4 and IPv6, ours and
+ * The receive hook's filter (apps/vrt_49_2/src/tx_filter.h): frames of IPv4 and IPv6, ours and
  * not, from the subscriber and not, with the session's stream ID and not, truncated and padded.
  */
 
