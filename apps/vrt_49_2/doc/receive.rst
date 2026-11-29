@@ -268,8 +268,9 @@ All behaviour neutral for the other chips with the default options.
   driver reaps and polls, and ``dwmac_tx_poll()`` lets the sender poll when frames are queued and
   nothing completes for 100 ms, so that a suspended DMA cannot stay dead. Release also polls when
   frames are queued behind the one it reaped.
-- ``CONFIG_ETH_DWMAC_TX_IRQ_EVERY`` (default 1): an interrupt on one frame in N; the frames in
-  between are reaped by the next interrupt, and a 1 ms timer for the last of a burst.
+- ``CONFIG_ETH_DWMAC_TX_IRQ_EVERY`` (default 1, 8 in the S31 image): an interrupt on one prepared
+  frame in N; the frames in between are reaped by the next interrupt, and a 1 ms timer for the last of
+  a burst. The stack's frames always interrupt.
 - ``CONFIG_ETH_DWMAC_TX_RAMFUNC``: ``dwmac_send``, the batch send, the reaping and the interrupt in RAM.
 - ``CONFIG_ETH_ESP32_DWC_TX_THRESHOLD`` (default 0, the old 64 bytes): the TTC field.
 
