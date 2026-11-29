@@ -856,6 +856,9 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp
   packets and send errors; the board's report of the session ends with "parse errors none" and 0 underruns.
 - The module's CS8 stream at 20 MS/s for 20 s (`soapy_tx`): UNDERFLOW 0, TIME_ERROR 0, one END_BURST, every
   `vrt_tx_*` sensor 0.
+  These two long runs get one more try when the first is not clean (the first failure goes to the log): a desktop PC
+  has now and then one late packet mid-run at 20 MS/s (about one run in four on the desk, 2 of 10 runs in
+  [txs.md](txs.md), "Measured on the board"), which the board cannot help; a real regression fails both tries.
 - `-n 4096 -b 5`: 5 bursts, 5 END_BURST events, 5 sessions on the board. `-n 100000 -b 2 -Q -D`: deactivation
   right after the last write, all 200,000 samples written and nothing "queued and not played". `-n 100001
   -b 3`: bursts that end in a partial packet, 3 END_BURST events.
