@@ -3,7 +3,7 @@
  * vrt_fake: a stand-in for the board, to test vrt_udp on the loopback (127.0.0.1 only).
  *
  *   vrt_fake [-p port] [-r rate] [-n pairs per packet] [-d N] [-l N] [-t seconds]
- *            [-D seconds] [-R seconds] [-k N] [-K N] [-c cookie-secret]
+ *            [-D seconds] [-R seconds] [-k N] [-K N]
  *            [-O] [-x] [-X rate]
  *
  * Speaks the board's subscription protocol (VRTS, VRTC + cookie, VRTK, VRTB, VRTT, VRTX; commands

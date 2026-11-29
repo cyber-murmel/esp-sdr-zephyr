@@ -29,8 +29,14 @@ run() { # name fake-args udp-args expected-exit
 run clean "-t 8 -r 2000000" "-t 2.5" 0
 run netloss "-t 8 -r 2000000 -d 40" "-t 2.5" 1
 run boardloss "-t 8 -r 2000000 -l 60" "-t 2.5" 1
+grep -q "dropped by the board: [1-9][0-9]* packets / [1-9][0-9]* samples" "$dir/boardloss.log" && echo "ok   boardloss: packets and samples" ||
+	{ echo "FAIL boardloss: summary"; tail -2 "$dir/boardloss.log"; fail=1; }
 # the settings: a command, its acknowledge, a new rate and a new time axis, then the clean capture
 run settings "-t 12 -r 1000000" "-r 1000000 -f 2412000000 -g auto -t 2.5" 0
+# the settings restart the run inside the subscription, and the board (vrt_fake too) flags the new run's first packet with
+# sample loss: that is about samples before the capture, not a board loss of it
+grep -q "dropped by the board: 0 packets / 0 samples" "$dir/settings.log" && echo "ok   settings: no board loss" ||
+	{ echo "FAIL settings: board loss in the summary"; tail -2 "$dir/settings.log"; fail=1; }
 # the first command is lost: the tool sends it again
 run lostcmd "-t 12 -r 1000000 -k 1" "-r 1000000 -f 2412000000 -t 2.5" 0
 # the VRTK is lost: the first context packet or data says the board has us

@@ -502,7 +502,10 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 	atomic_store(&last_pkt_us, (int64_t)(now_s() * 1000));
 	samples = vrt_body_samples(body_len, bits);
 	if (rx->have_index && (r != rx->rate || bits != rx->bits)) {
-		/* a new rate: a new time axis */
+		/* a new rate inside the capture (another host or the board's shell changed it): a new time
+		 * axis, and a restart of the capture
+		 */
+		atomic_fetch_add(&st.resyncs, 1);
 		rx->have_index = rx->have_count = false;
 	}
 	rx->rate = r;
@@ -529,7 +532,10 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 	}
 	rx->last_count = (uint8_t)count;
 	rx->have_count = true;
-	if (loss) {
+	if (loss && rx->have_index) {
+		/* a flag on the first packet of the capture or of a new time axis (a new rate, or a run the
+		 * settings restarted) is about samples before it, not a loss of this capture
+		 */
 		atomic_fetch_add(&st.board_loss_pkts, 1);
 	}
 	if (rx->have_index && idx != rx->next_index) {
@@ -1000,7 +1006,7 @@ int main(int argc, char **argv)
 			eprint("vrt_udp: %s\n", why);
 		}
 		if (rc == 0 && (pk == 0 || atomic_load(&st.pkts_lost) || atomic_load(&st.net_loss_samples) ||
-				atomic_load(&st.board_loss_samples) || atomic_load(&st.resyncs) ||
+				atomic_load(&st.board_loss_pkts) || atomic_load(&st.board_loss_samples) || atomic_load(&st.resyncs) ||
 				atomic_load(&st.kernel_drops) || atomic_load(&st.writer_drops) ||
 				atomic_load(&st.write_err) || atomic_load(&st.bad) || atomic_load(&silent))) {
 			rc = 1;
