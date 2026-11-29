@@ -33,11 +33,21 @@ def log(msg):
     print(f"{time.monotonic() - T0:8.3f} {msg}", flush=True)
 
 
+RCVBUF = 8 << 20  # the receive buffer asked for: a 20 MS/s stream is 40 MB/s
+
+
 class Client:
     def __init__(self, to, iface, port):
         self.addr = (to, port, 0, socket.if_nametoindex(iface))
         self.s = socket.socket(socket.AF_INET6, socket.SOCK_DGRAM)
-        self.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
+        self.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, RCVBUF)
+        # the kernel clamps the request to net.core.rmem_max (Linux reports twice what it keeps); a smaller buffer
+        # loses packets of the 20 MS/s stream in a burst of the host's scheduler, and the cycle then says "lost"
+        got = self.s.getsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF)
+        kept = got // 2 if sys.platform.startswith("linux") else got
+        if kept < RCVBUF:
+            log(f"warning: the socket's receive buffer is {kept} bytes, not the {RCVBUF} asked for: raise "
+                f"net.core.rmem_max (sysctl, as root) or expect lost packets that are the host's")
         self.s.bind(("::", 0))
         self.cookie = None
         self.last_renew = 0.0
