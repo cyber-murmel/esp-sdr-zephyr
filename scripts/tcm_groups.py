@@ -49,7 +49,7 @@ LPRAM_LO, LPRAM_HI = 0x2E000000, 0x2E008000
 # Stacks defined by Zephyr or the app, which esp_sdr_txmem_s31.ld / the app's place.h send to PSRAM
 IN_PSRAM = ("rx_stack", "shell_uart_stack", "mgmt_stack", "logging_stack", "sys_work_q_stack", "z_main_stack",
             "ctl_stack")
-# Stacks that only some images have (txstream_eth keeps ctl_stack in PSRAM with CONFIG_ESP_SPIRAM, the receive
+# Stacks that only some images have (vrt_49_2 keeps ctl_stack in PSRAM with CONFIG_ESP_SPIRAM, the receive
 # mode of an application its own)
 OPTIONAL_PSRAM = ("ctl_stack",)
 # What the stream's timing, CPU 1, the interrupts and the MAC use: never in PSRAM

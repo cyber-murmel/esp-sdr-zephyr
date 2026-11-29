@@ -39,7 +39,7 @@ manifest:
     # late, the MCH2022 FPGA as a lattice,ice40-fpga device, its lines on
     # the RP2040, and the ESP32-S31 CoreBoard's RGMII Ethernet (YT8531) with
     # prepared-frame transmit and receive paths and PTP timestamps
-    # (apps/txstream_eth, apps/ptp_chain), and the SSH server's ECDSA and
+    # (apps/vrt_49_2, apps/ptp_chain), and the SSH server's ECDSA and
     # Ed25519 keys, exec requests, login grace and connection queue
     # (apps/multiapp on the S31) (branch zsdr).
     - name: zephyr

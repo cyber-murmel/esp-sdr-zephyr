@@ -6,7 +6,7 @@ Previous: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.m
 
 The library of the continuous I/Q transmit stream (design: the S31 transmit stream plan): the parts
 that need no hardware. Plain C, no Zephyr kernel calls, tested on native_sim (`tests/unit/txs`). The
-CPU1 thread and the ownership writes are in `apps/txstream_eth` (`src/tx_stream.c`), which calls into it.
+CPU1 thread and the ownership writes are in `apps/vrt_49_2` (`src/tx_stream.c`), which calls into it.
 
 | Header | Contents |
 |---|---|
@@ -111,7 +111,7 @@ The hot functions carry `ESP_SDR_CODE(PACED_CHUNK, ...)` (scheduler, cursor) and
 module that the CPU1 thread calls is PACED_CHUNK or PACED_SAMPLE now, the wire parser, the status
 record, the snapshot, `txs_flip_aim()` and `txs_flip_stop()` too (they ran from flash in the first
 board runs). What it calls outside the module: `net_buf_unref()` (the thread gives each
-packet back) is Zephyr's, and with `apps/txstream_eth/ram_netbuf.ld` it, `net_buf_destroy()`, the fixed
+packet back) is Zephyr's, and with `apps/vrt_49_2/ram_netbuf.ld` it, `net_buf_destroy()`, the fixed
 allocator's `fixed_data_unref()` and its const callback tables run from IRAM (230 B of group 0), not from flash.
 
 ## Cycle notes (RV32, no 64 bit hardware)
@@ -137,10 +137,10 @@ the real configuration (`test_real_config_*`): a sender in step with the clock n
 300 us, 19: 500 us, 34: 1100 us), and a status every 175 us (depth / rate / 2) costs the sender
 nothing, one every 351 us blocks it on the credit hundreds of times as often. The placement of the
 CPU1 thread (IRAM, no flash fetch in the window) is done by per-function rules in
-`apps/txstream_eth/place.h`, not by new categories. The kernel tables (const, read once per packet) stay in
+`apps/vrt_49_2/place.h`, not by new categories. The kernel tables (const, read once per packet) stay in
 flash.
 
-## Board findings and what the app does about them (txstream_eth)
+## Board findings and what the app does about them (the transmit mode of apps/vrt_49_2)
 
 - **The ownership write and the `stale_words` of one word per flip.** The statistic is an artefact
   of the model, not words the DAC played twice. The flip records `p.last = tw + write_lat` (the
@@ -226,7 +226,7 @@ repack in [its section](dma-chains.md#the-s31-bitscrambler-repack) there.
   run with `0xff000000` owned (2026-11-08, a log) shows only the DONE flag, which proves nothing as above,
   so "group 3 never plays" is not established. If a test comes, group 1 goes first and group 3 last.
   The app flips groups 1 and 2, keeps its image in group 0 and its buffers in the part of group 3 below
-  the ROM data (the RAM bullet of [Board side](#board-side-appstxstream_eth)).
+  the ROM data (the RAM bullet of [Board side](#board-side-appsvrt_49_2)).
 - **Expansion of 8+8 bit samples to DAC words** (`grp exp` and `grp pie`, RF off, interrupts off; source
   in group 3, destination group 1, the engine looping on group 2 meanwhile, at 20 MS/s unless the step's
   argument says 40: which one the numbers were taken at is not recorded; `grp exp` runs 4096 samples 64
@@ -247,10 +247,10 @@ repack in [its section](dma-chains.md#the-s31-bitscrambler-repack) there.
   quarter of CPU 1 (33 PIE instructions per 16 samples in the probe; main's `txs_pie.S` follows it).
   A payload in a frame buffer sits at 2 mod 4. The PIE registers are not saved by the context
   switch, so the kernel runs only in the pinned CPU 1 thread, and it needs Espressif's assembler
-  (`riscv32-esp-elf-as`, `xespv2p2`; Zephyr's toolchain does not know the extension). In `txstream_eth`
+  (`riscv32-esp-elf-as`, `xespv2p2`; Zephyr's toolchain does not know the extension). In `vrt_49_2`
   (internal injector, RF off, first PIE series) a 702 word packet took 2,753 cycles at 20 MS/s and
   3,030 at 40 MS/s with the PIE kernel, against 7,120 with the scalar `fast` one (the figure under
-  "Kernel" in [Board side](#board-side-appstxstream_eth)).
+  "Kernel" in [Board side](#board-side-appsvrt_49_2)).
 
 ## The end of a run, and what is off when
 
@@ -275,14 +275,14 @@ repack in [its section](dma-chains.md#the-s31-bitscrambler-repack) there.
 
 ## Network protocol
 
-The PC feeds the board over UDP; the host tool is `apps/txstream_eth/tools/vrt_tx.c`, the messages
-are defined once in `apps/txstream_eth/src/tx_proto.h` (plain C, big endian, `txp_*_put()` returns
+The PC feeds the board over UDP; the host tool is `apps/vrt_49_2/tools/vrt_tx.c`, the messages
+are defined once in `apps/vrt_49_2/src/tx_proto.h` (plain C, big endian, `txp_*_put()` returns
 the length or -1 for a buffer that is too small, `txp_*_get()` returns 0 or -1 for a wrong length or
 magic; the values are checked by `txp_go_valid()`). The header is shared by the board, the tool,
-the fake board (`tools/tx_fake.c`) and the test (`tools/test_tx.c`; `make -C apps/txstream_eth/tools
+the fake board (`tools/tx_fake.c`) and the test (`tools/test_tx.c`; `make -C apps/vrt_49_2/tools
 test`).
 
-**Ports.** Control UDP 4992 on the stack, the cookie protocol of `apps/stream_eth/src/ctlproto.h`
+**Ports.** Control UDP 4992 on the stack, the cookie protocol of `apps/vrt_49_2/src/ctlproto.h`
 (`VRTS`, `VRTC` + cookie, `VRTK`, `VRTB`, `VRTT`, `VRTX`) unchanged: renewal every 250 ms, 5 s
 silence ends the session. Data UDP 4994, hook only, 1420 byte packets (16 header + 1404 payload:
 702 iq8 samples or 351 w32 words), the format of `txs_wire.h`, stream ID = the session's. Data
@@ -400,13 +400,13 @@ delay alone; the TXST records give the spread of the other direction.
   contact, 2 usage or amplitude refused, 3 another host has the stream or the board is busy, 4 the
   board refused TXGO (RF, rate, flags).
 
-**Tests.** `make -C apps/txstream_eth/tools test`: `test_tx` (address and undefined behaviour
+**Tests.** `make -C apps/vrt_49_2/tools test`: `test_tx` (address and undefined behaviour
 sanitizers: messages and bounds, status layout against `txs_status_put()`, header against
 `txs_wire_parse()`, the tone, the sliding minimum, 14 simulations of the pacing at 20 and 40 MS/s)
 and `loopback_test.sh` (vrt_tx against `tx_fake`, which parses the packets with the board's
 `txs_wire_parse()` and checks every payload against the tone; nothing leaves the machine).
 
-**Reusing the core.** `apps/txstream_eth/tools/tx_core.h` (with `tx_pace.h`, `tx_proto.h`) is the whole
+**Reusing the core.** `apps/vrt_49_2/tools/tx_core.h` (with `tx_pace.h`, `tx_proto.h`) is the whole
 session, credit, pacing and header logic as plain C (static inline, no sockets, clocks, threads,
 globals or printing; the caller passes CLOCK_MONOTONIC ns and serialises calls). `vrt_tx.c` is only the
 CLI around it. The Soapy module (`VrtTx`, section "Soapy" below) uses it as: `txc_init()` for each session; a control
@@ -423,23 +423,23 @@ the run with `TXC_FAIL_BADACK`.
 ## Soapy (the esdr module's transmit stream)
 
 `apps/osmosdr/soapy/SoapyEsdr.cpp`, class `VrtTx` (inside the `VrtLink`): `driver=esdr,vrt=<address>` against a
-`txstream_eth` board is a SoapySDR device with one TX channel (a `stream_eth` board keeps its one RX channel).
+A transmit-only board (the older transmit image) is a SoapySDR device with one TX channel (a receive-only board keeps its one RX channel); `apps/vrt_49_2` has both.
 User documentation (device arguments, formats, the GNU Radio example, `SoapySDRUtil --probe`) is in
 `apps/osmosdr/README.rst`, "Transmit over Ethernet"; this section is how it uses the core.
 
-- **Detection.** Three images answer on port 4992 (`stream_eth`, `txstream_eth`, and the half duplex image `apps/vrt_49_2`), told
+- **Detection.** Three images answer on port 4992 (the receive-only and the transmit-only image of older firmware, and the half duplex image `apps/vrt_49_2`), told
   apart by two answers, each a positive one (silence proves nothing: a board under its rate limit, or a lost datagram, is silent
   too): the VITA state query of the `VrtLink`'s opening (the transmit image takes no VITA command: three unanswered queries, 1.5 s), and the
   transmit side, `probeTx()`. That is a TXAK to a TXGO sent with the socket's cookie *before* subscribing: such a host is not the
   subscriber, so nothing starts and the board answers "not the subscriber" (code 6), idle or in another host's use (up to 0.4 s of
-  tries, the cost a `stream_eth` board has now). The probe's TXGO has `rate_msps = 0`: both boards check the subscriber first (`!sub`
-  in `tx_net.c` and `vrt_disp.c`), so a stranger gets code 6 whatever the values, and even the subscriber's would be refused with code 2
+  tries, the cost a receive-only board has now). The probe's TXGO has `rate_msps = 0`: both boards check the subscriber first (`!sub`
+  in `net.c` and `vrt_disp.c`), so a stranger gets code 6 whatever the values, and even the subscriber's would be refused with code 2
   (`txp_go_valid()`): nothing can start by a mistake of the probe. When only the transmit side answered, the query is asked again
-  (up to 3 times, 0.1 s apart, 500 ms each) before the module takes it for `txstream_eth`: the half duplex image answers it in every
+  (up to 3 times, 0.1 s apart, 500 ms each) before the module takes it for the transmit-only image: the half duplex image answers it in every
   mode but at 2 a second from a source and 10 in all, so one lost or limited answer must not turn it into a transmit-only board
-  (it would have no receive channel). The cost: a `txstream_eth` board opens about 1.5 s later; or, only when the query was not answered, the old way: after the cookie handshake a
-  TXPG answered with a TXPO (up to 0.5 s more, then VRTX). Query only is `stream_eth` (`setupStream(TX)` throws "receives
-  only"), the transmit side only is `txstream_eth` (`txOnly()`: 0 RX and 1 TX channel), both is the half duplex image (`hdx()`:
+  (it would have no receive channel). The cost: a transmit-only board opens about 1.5 s later; or, only when the query was not answered, the old way: after the cookie handshake a
+  TXPG answered with a TXPO (up to 0.5 s more, then VRTX). Query only is the receive-only image (`setupStream(TX)` throws "receives
+  only"), the transmit side only is the transmit-only image (`txOnly()`: 0 RX and 1 TX channel), both is the half duplex image (`hdx()`:
   1 RX and 1 TX channel, hardware key "ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)", `getFullDuplex()` false). Neither is the
   "no answer" error. RX on the transmit image is refused with the reason (`activateStream` returns `SOAPY_SDR_STREAM_ERROR`).
 - **Half duplex image in one device.** Receive and transmit stream share the `VrtLink`'s socket and subscription. The board stops
@@ -462,7 +462,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
     the receive stream too (`vrt_link_up`). The TX/VRT* datagrams still reach `VrtTx::onDatagram()` and `onProto()` (the cookie).
   - The transmit session does not send VRTX at its end while the receive stream is active (`VrtTx::setKeepSub()`): it would end the
     receive stream too. The receive stream's renewals (`rxLoop`, 4 a second) keep the subscription; `stopStreaming()` does not send VRTX
-    while the transmit stream is in use either. With no receive stream the session ends with VRTX as for `txstream_eth`. A VRTX held
+    while the transmit stream is in use either. With no receive stream the session ends with VRTX as for the transmit-only image. A VRTX held
     back is **owed** (`vrtxOwed_`): `setKeepSub(false)` (from `stopStreaming()` and `stop()`) and the end of `stop()` send it once
     nothing needs the subscription any more, in either order of the two deactivations and in the window between the control thread's
     DONE and `txEnd()` of a concurrent shutdown: afterwards the board has no subscriber (`soapy_hdx -O 1|2`, then another client
@@ -525,7 +525,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   under `lifeM_` unless a stop has begun, `stop()` clears it, and the device's `txRunning()` reads it (`txUsbRunning_` is the USB and
   serial links' flag). The sensors read the core under the lock; the session numbers come from a generator of the device, not a shared one. A TXAK that allows no whole
   packet (`max_words` 0, or 1 for iq8) is refused by `tx_core.h` (`TXC_FAIL_BADACK`): the pacing divides by the packet size.
-- **Measured on the board** (2026-11-29, s31-cb1, `txstream_eth` from this tree, RF off, the PC on a USB Ethernet adapter (r8152), ping RTT
+- **Measured on the board** (2026-11-29, s31-cb1, the transmit-only image of this tree (now `apps/vrt_49_2`), RF off, the PC on a USB Ethernet adapter (r8152), ping RTT
   about 0.3 ms; logs in `build-clanker/host/s31c/board1/`). 20 MS/s: `vrt_tx` 30 s and Soapy CS8 20 s clean (0 underruns, lost, late).
   40 MS/s: `vrt_tx` 30 s: 30 underruns, 7 resyncs, 0 lost, 249,683 late words; Soapy CS8 20 s: UNDERFLOW 5, 2 resyncs, 39,474 late words;
   Soapy CF32 20 s: 9 underruns, 3 resyncs, 41,563 late words. So 40 MS/s is marginal on a desktop host for the module and for `vrt_tx` alike
@@ -566,7 +566,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   (4096 samples + END_BURST, 5 times, with and without waiting for each burst's end), a burst that ends in a padded packet (a sample
   count that is no multiple of the packet) and a deactivation during a restarted session are tests of their own, as are the RF wait
   (`tx_fake -R 3`, `tx_rf=1`), a deactivation while the activation waits for it (`soapy_tx -X`), a TXAK with no room for a packet
-  (`tx_fake -M`), the clip counter, two bursts in one activation (`tx_fake -K`), the drain by deactivation, a `stream_eth` board, RX on
+  (`tx_fake -M`), the clip counter, two bursts in one activation (`tx_fake -K`), the drain by deactivation, a receive-only board, RX on
   the transmit image and a dead board. The half duplex image (`vrt_sim -H`, the fake of `apps/vrt_49_2`: subscribe starts the receive
   stream, a TXGO of the subscriber stops it and runs the board model of `tx_board.h` with the payload checked as `tx_fake -B` does
   (`tx_check.h`), back to receiving at TXEN or VRTX; another host's VRTS is VRTB and its TXGO TXAK 6; state queries answered in every
@@ -601,11 +601,11 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   The build matters: module and tools in one shell with one libc (`nix-shell -p soapysdr cmake gcc libusb1 gnumake`, not the
   Zephyr shell), the module optimised (SoapySDR's cmake default).
 
-## Board side (apps/txstream_eth)
+## Board side (apps/vrt_49_2)
 
 `src/tx_net.c` (hook, control thread, status thread), `src/tx_sess.c` (the TXGO and TXEN state
 machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are tested on the host in
-`tests/unit/txs`). The cookie protocol is `apps/stream_eth/src/ctlproto.c` compiled as it is.
+`tests/unit/txs`). The cookie protocol is `apps/vrt_49_2/src/ctlproto.c` compiled as it is.
 
 - **Hook** (IRAM, receive interrupt, CPU 0). Frame for our MAC, IPv4 without options and not a fragment
   or IPv6 with UDP next, UDP to port 4994: the stream's. Then the length (UDP, IP and frame agree, at
@@ -616,7 +616,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   port 4994 that does not match never reaches it (no ICMP port unreachable at the packet rate of a
   sender that has not noticed the end).
 - **Control** (thread `tx_ctl`, CPU 0, priority 10, flash). `net_context` sockets on 4992 for IPv4 and
-  IPv6 (the source MAC from the frame, as in stream_eth). The subscriber's TX messages have a budget of
+  IPv6 (the source MAC from the frame, as in the receive mode). The subscriber's TX messages have a budget of
   3000 a second of their own, everything else the protocol's. TXGO, TXEN and TXPG need the cookie and
   the subscriber (TXAK code 6 otherwise for TXGO and TXEN). TXGO: `tx_sess_go()`, RF only after `tx
   arm`, `tx init`, a carrier that leaves the whole sample rate (a tone at k = 175) inside the band
@@ -759,8 +759,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
     `IRAM_ATTR` (the PHY clock code, for one). The 4.4 KB "boot strings" of `esp_psram.c` that a map shows are
     the merged string pool of all code that stays in RAM, not that file's: its own strings are 0.3 KB. The logging
     option is for an image that never erases or writes flash after boot, as this one.
-- **Half duplex layout** (`CONFIG_ESP_SDR_S31_HDX`, `apps/txstream_eth/hdx.conf` builds the layout without a
-  receive mode). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
+- **Half duplex layout** (`CONFIG_ESP_SDR_S31_HDX`, `apps/vrt_49_2` is its application). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
   receive mode in group 1, the other: the output section `.esp_sdr_hdx_rx` from 0x2F020000
   (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), filled through the usage category `RXMODE` of `esp_sdr_place.h`
   ([Receive mode data](code-placement.md#receive-mode-data)). A transmit run zeroes both groups, so a receive mode
@@ -771,7 +770,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   (`st`, `pool_ready`, `ring_sem`, `esp_sdr_lock`, checked by `tcm_groups.py --hdx`). The ring's descriptors and slab pool (`desc`, `pool` of
   `esp_sdr_diag16.c`) are in `RXMODE` and made at each start. Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
   the diag start gives it group 2 or no group (`CONFIG_ESP_SDR_S31_HDX_DIAG_OWNER_*`), takes no pause of the other
-  CPU and is flash code. `scripts/tcm_groups.py --hdx` (a build step in `apps/txstream_eth` with `hdx.conf`) fails
+  CPU and is flash code. `scripts/tcm_groups.py --hdx` (a post-link step of `apps/vrt_49_2`) fails
   the build when groups 1 and 2 hold anything else, when the library's objects are not where they belong, or when
   the guard is not at the foot of group 3. `tx boot` and `tx init` skip groups 1 and 2 in this layout and keep the
   canary of the free tail of group 3 (the library's guard and the part of group 1 above the receive mode's data are

@@ -200,7 +200,7 @@ MicroPython's `esdr.tx_start(..., repeat=True)` loops a buffer through this engi
 
 #### Streaming over Ethernet
 
-[txstream_eth](../../apps/txstream_eth/README.rst) streams the S31's DAC from the network: CPU 1
+[vrt_49_2](../../apps/vrt_49_2/README.rst) streams the S31's DAC from the network (and receives, one at a time): CPU 1
 flips whole TCM groups between the engine and the filler, 20 or 40 MS/s, with the library of
 [Transmit stream library](../dev/txs.md).
 

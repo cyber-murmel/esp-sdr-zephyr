@@ -15,7 +15,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 ## Answer
 
 - **Path.** Browser (GNU Radio World fork) → WebSocket `grwire.v1` → GRWire daemon (fork) on a PC →
-  SoapySDR module `esdr` → UDP to [txstream_eth](../../apps/txstream_eth/README.rst) on the S31.
+  SoapySDR module `esdr` → UDP to [vrt_49_2](../../apps/vrt_49_2/README.rst) on the S31.
 - **Forks.** `cyber-murmel/gnuradio-world`, which holds both the browser app and the daemon
   (`grwire/`). The site is served at `cyber-murmel.github.io/gnuradio-world/`.
 - **Five steps:** finish Soapy transmit, arm and retune over the network, transmit in GRWire, a
@@ -38,8 +38,8 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 
 ## State today
 
-- **Firmware.** `apps/txstream_eth` is on main (protocol in [Transmit stream](txs.md),
-  structs in `apps/txstream_eth/src/tx_proto.h`): control on UDP 4992, data on UDP 4994, iq8 or
+- **Firmware.** `apps/vrt_49_2` is on main (protocol in [Transmit stream](txs.md),
+  structs in `apps/vrt_49_2/src/tx_proto.h`): control on UDP 4992, data on UDP 4994, iq8 or
   w32 samples, 20 or 40 MS/s only, credit flow control, counters for underruns and late or lost
   packets. Measured: 20 MS/s iq8 from a PC on air for 40 s with nothing lost or late (bring-up
   notes, not yet on a page of these docs). RF needs `tx init [MHz]` (default 2437) and
@@ -47,7 +47,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
   takeover, a new subscriber, VRTX or 5 s of silence, not at the end of a burst
   ([Transmit stream](txs.md)).
 - **Soapy module.** On main, `apps/osmosdr/soapy/SoapyEsdr.cpp` receives only over `vrt=`. A
-  transmit link (`VrtTx`, built on `apps/txstream_eth/tools/tx_core.h`, with `writeStream`,
+  transmit link (`VrtTx`, built on `apps/vrt_49_2/tools/tx_core.h`, with `writeStream`,
   `readStreamStatus` and loopback cases) exists uncommitted in the `s31-soapytx` worktree, with
   review fixes half done. This plan takes that work over.
 - **GRWire.** `Session::open` refuses any direction but `rx`, the `Radio` trait has only `read`,
@@ -63,8 +63,8 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 ## Step 1: finish Soapy transmit
 
 1. Commit the worktree state as it is, rebase on main, resolve against the multiapp changes in
-   `apps/txstream_eth`.
-2. Build the module and run `make -C apps/txstream_eth/tools test` and the transmit cases of
+   `apps/vrt_49_2`.
+2. Build the module and run `make -C apps/vrt_49_2/tools test` and the transmit cases of
    `apps/osmosdr/soapy/tests/loopback_test.sh` (bursts, short writes, quick restart,
    deactivation). Fix what fails, including the open 40 MS/s retries.
 3. Let `findEsdr` also list VRT devices from an environment variable
@@ -128,14 +128,14 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 
 ## Verification
 
-- Soapy and firmware: `make -C apps/txstream_eth/tools test`, the loopback transmit cases,
+- Soapy and firmware: `make -C apps/vrt_49_2/tools test`, the loopback transmit cases,
   `tests/unit/txs` on native_sim, the pre-commit hooks.
 - GRWire: `cargo test` with new tests (transmit refused without `--allow-tx`, credit flow,
   interpolator against a reference, the fake transmit sink).
 - End to end without a board: a browser flowgraph from a local build → GRWire sink → daemon →
   esdr Soapy → `tx_fake`; sample counts match and no underruns.
 - On a board: arm from the browser, a 2.44 GHz tone received by a second board running
-  `stream_eth` or seen on the bench scope; the refusals checked (no key, wrong key, replay, out of
+  `vrt_49_2` (receive) or seen on the bench scope; the refusals checked (no key, wrong key, replay, out of
   band).
 - Pages: the site loads at `cyber-murmel.github.io/gnuradio-world/`, `crossOriginIsolated` is true
   after the first reload, and GRWire connects to a daemon on the local machine in Chrome and

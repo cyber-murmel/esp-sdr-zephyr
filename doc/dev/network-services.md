@@ -15,7 +15,7 @@ Built and run on the CoreBoard (cb1, cb2). Shared fragments in `apps/common/net/
 
 - `s31_eth.overlay`: `eth`, `mdio` and `phy` on, `twai0` off (GPIO13/14 are shared with the RGMII
   clocks), the PHY's `default-speeds` deleted for 1000BASE-T. Same content as the board overlay of
-  `apps/stream_eth`, which stays as it is. multiapp's board overlay `#include`s it.
+  `apps/vrt_49_2`, which stays as it is. multiapp's board overlay `#include`s it.
 - `net.conf`: DHCPv4 and IPv6 (link-local, SLAAC, ND), UDP and TCP, the net shell, no static
   address, hostname `esdr` with the whole MAC appended in hex (`esdr0123456789ab`), the mDNS responder. Buffers
   for a control plane: 6 RX and 4 TX packets, 7 RX and 3 TX buffers of 1536 bytes (64 byte
@@ -204,7 +204,7 @@ A reboot disarms (RAM only). Refused, and logged (`mcumgr: refused ...`, one lin
 
 "A stream runs" means a ring is running and, for the SDR's USB class, that the PC keeps reading it (see below): a ring is running: the radio module's `esp_sdr_diag16_active()` or `esp_sdr_ring_active()`
 (`multiapp_ring_running()`, the same predicate that keeps the PC's drive away), checked at each command, or an open
-`multiapp_stream_hold()`: an app that streams otherwise (stream_eth, when it is a multiapp app) calls it at start and
+`multiapp_stream_hold()`: an app that streams otherwise (vrt_49_2, when it is a multiapp app) calls it at start and
 `multiapp_stream_release()` at the end; nothing calls it yet. An SDR host that is connected but not streaming allows
 commands (first version: `usb_sdr_enabled()`, true whenever a PC attached, refused everything; board 2026-11-26).
 A stopped stream allows commands again at once.
@@ -968,7 +968,7 @@ user of the receive hook (PTP next to a streamer) comes to the host.
 link-time hook: the driver keeps `rx_hook`, `rx_batch` and `rx_user` in its per-device data and the
 receive interrupt reads them once per interrupt. One hook per device (`-EBUSY` for a second).
 Removal (`hook == NULL`) waits, with `rx_busy`, until an interrupt on the other CPU that holds a
-snapshot has finished, so the owner may free what the hook uses. `apps/txstream_eth` and
+snapshot has finished, so the owner may free what the hook uses. `apps/vrt_49_2` and
 `apps/rxbench` call it from their own `main`. What stays link-time is the code: with
 `ETH_DWMAC_TX_RAMFUNC` the receive path runs from IRAM, and `ETH_DWMAC_RX_FAST` must be built into
 the host.
@@ -978,7 +978,7 @@ the host.
 1. The symbols: `dwmac_rx_hook_set`, `dwmac_rx_stats_get`, `dwmac_send_frames`, `dwmac_tx_free`,
    `dwmac_tx_poll` must be in multiapp's export list (`exports.py` takes what an extension imports
    from the host, so a plain call already works once the host links them).
-2. One owner: a second extension (PTP next to stream_eth) gets `-EBUSY`, and nothing records who
+2. One owner: a second extension (PTP next to the streamer) gets `-EBUSY`, and nothing records who
    holds the hook.
 3. Unload safety: an extension that is unloaded with the hook set, or with claimed `net_buf`s
    not returned, leaves the interrupt calling freed text, or starves the RX pool.
@@ -992,7 +992,7 @@ A small registry in the host; the driver is unchanged.
 
 ```
 struct mnet_rx_client {
-	const char *name;             /* "stream_eth", "ptp": shown by the shell */
+	const char *name;             /* "vrt_49_2", "ptp": shown by the shell */
 	dwmac_rx_hook_t hook;         /* same contract as dwmac_rx_hook_set() */
 	dwmac_rx_batch_t batch_end;   /* optional */
 	void *user;
@@ -1020,7 +1020,7 @@ void mnet_rx_detach(struct mnet_rx_client *c);   /* thread context; returns when
   `IRAM_ATTR` placement). Shell: `multiapp net` lists clients and `dwmac_rx_stats_get()`.
 
 Not changed in the driver: its single hook slot stays the interface to the multiplexer, so
-`txstream_eth` and `rxbench` (standalone, no host) keep working as they are.
+`vrt_49_2` and `rxbench` (standalone, no host) keep working as they are.
 
 ## Phases 5 and 6: decided against (2026-11-27)
 
@@ -1028,7 +1028,8 @@ Not changed in the driver: its single hook slot stays the interface to the multi
   volume. SFTP would have added encryption and standard tools (`sftp`, `scp`, `sshfs`), but an `sshfs` mount holds
   the server's only client slot, and a second slot costs about 10.5 KB of internal RAM that the host does not have.
 - **`stream_eth` and `txstream_eth` as extensions (phase 6): they stay standalone images**, updated as a whole with
-  `west mcumgr upload`. Read-only studies against this host found:
+  `west mcumgr upload`. (History: the two apps were merged into `apps/vrt_49_2` on 2026-11-29; what follows is what the
+  studies of 2026-11-27 found for them.) Read-only studies against this host found:
   - Both need driver options that are compile-time (`ETH_DWMAC_TX_FAST`, and for TX `RX_FAST` and `TX_RAMFUNC`) and
     far larger pools: `stream_eth` 64 TX descriptors against the host's 4, and 12/8 RX/TX buffers against 7/3. Only
     `dwmac_rx_hook_set()` is switchable at run time.

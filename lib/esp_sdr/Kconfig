@@ -104,13 +104,13 @@ config ESP_SDR_S31_TXMEM_PSRAM
 	  the work queue and the main thread (esp_sdr_txmem_s31.ld names them by their input sections:
 	  .noinit.<file>.<n>) go to PSRAM (only for images whose threads never touch the flash after boot:
 	  with a flash operation the cache is off and such a stack stalls, doc/dev/code-placement.md;
-	  apps/txstream_eth has none), and so do the network management event queue's ring, which
+	  apps/vrt_49_2 has none), and so do the network management event queue's ring, which
 	  frees group 3 for receive buffers. Nothing that a kernel init hook sets up before PRE_KERNEL_1
 	  priority 40 (PSRAM becomes accessible there) may go: k_heap and k_mem_slab backing stores, so
 	  the shell's history heap stays internal. Never moved: the interrupt and idle stacks, the
 	  receive buffers and descriptors, the system heap (the interrupt allocator's vector descriptors
 	  are read in interrupts), the flip thread's stack and whatever CPU 1 runs on. An app's own
-	  stacks and cold data use ESP_SDR_STACK_DEFINE() and its category rules (apps/txstream_eth/place.h).
+	  stacks and cold data use ESP_SDR_STACK_DEFINE() and its category rules (apps/vrt_49_2/place.h).
 	  scripts/tcm_groups.py --tx checks, after the link, that each stack is where it should be (the
 	  counter in the section name changes with the configuration).
 

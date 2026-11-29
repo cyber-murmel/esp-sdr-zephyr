@@ -145,7 +145,7 @@ void multiapp_drive_write_end(void);
 void multiapp_drive_busy_hook(bool (*busy)(void));
 
 /*
- * An app that streams (stream_eth, a network transmit) calls hold when it starts and release when
+ * An app that streams (vrt_49_2, a network stream) calls hold when it starts and release when
  * it ends: while any hold is open, MCUmgr refuses image uploads (src/netsvc.c; the flash write
  * stops the cache). osmosdr needs none: the host sees its ring run (multiapp_ring_running()).
  */

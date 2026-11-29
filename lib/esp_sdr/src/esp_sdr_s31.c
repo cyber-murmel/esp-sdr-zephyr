@@ -90,7 +90,7 @@ static bool gain_agc = true;
 static unsigned int gain_code;
 
 /* Read only where gain_valid says it was written: an app may put it in a region that is not zeroed at boot
- * (apps/txstream_eth/place.h puts it in group 3, group 0 is full there). */
+ * (apps/vrt_49_2/place.h puts it in group 3, group 0 is full there). */
 static uint32_t gain_words[GAIN_WORDS][3] ESP_SDR_DATA_F(STATE, gain_words, NOINIT);
 static bool gain_valid[GAIN_WORDS];
 static int gain_mirrored = -1;
@@ -751,7 +751,7 @@ bool esp_sdr_s31_dac_busy(void)
 }
 
 #if defined(CONFIG_ESP_SDR_S31_TXMEM)
-/* Whether the first tune has run the engine's one-time setup (apps/txstream_eth's boot report). */
+/* Whether the first tune has run the engine's one-time setup (apps/vrt_49_2's boot report). */
 bool esp_sdr_s31_dump_ready(void)
 {
 	return dump_ready;

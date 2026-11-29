@@ -3,7 +3,7 @@
  *
  * ESP32-S31 PIE (xespv2p2, CPU 1 only): the 8+8 bit payload to DAC words, 16 samples an iteration:
  * (I & 0xff) << 2 | (Q & 0xff) << 12 for the 16 bit value I | Q << 8, as txs_iq8_word(). Assembled
- * by Espressif's assembler from the preprocessed file (apps/txstream_eth/CMakeLists.txt), the rest
+ * by Espressif's assembler from the preprocessed file (apps/vrt_49_2/sources.cmake), the rest
  * of the image by Zephyr's. After rfprobe's grp pie (wt/s31-dma), measured there at 2.0 cycles a
  * sample for a source at 0 mod 4 and 2.4 at 2 mod 4, no hardware loop.
  *

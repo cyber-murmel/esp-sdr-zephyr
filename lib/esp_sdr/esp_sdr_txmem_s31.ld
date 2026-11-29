@@ -19,7 +19,7 @@
  * a counter, so the counter is part of the pattern: scripts/tcm_groups.py --tx checks the result.
  * Only for an image in which none of those threads (main, the shell, the work queue) touches the flash
  * after boot: the flash driver turns the cache off during a flash operation and a thread with its
- * stack in PSRAM stalls (doc/dev/code-placement.md). apps/txstream_eth uses no file system, settings
+ * stack in PSRAM stalls (doc/dev/code-placement.md). apps/vrt_49_2 uses no file system, settings
  * storage or flash call; an app that does must leave those stacks internal or in LP RAM.
  */
 

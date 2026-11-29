@@ -29,7 +29,7 @@
  *   so the check disarms).
  *
  * The free tail of group 3 (above the pools, below the ROM boot stack) and the stacks' watermarks are
- * the application's (apps/txstream_eth tx_boot.c): one owner of a range, one pattern.
+ * the application's (apps/vrt_49_2 tx_boot.c): one owner of a range, one pattern.
  */
 
 /** Fill the group 3 foot guard. Once at init, and again whenever a check found it changed. */
