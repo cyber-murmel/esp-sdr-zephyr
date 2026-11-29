@@ -973,7 +973,7 @@ for each board it allows, one job per board:
   test are only built there; run them on the desk as above.
 - The "SoapySDR module" job also runs the host side of the transmit stream, all on the loopback: the
   module's `loopback_test.sh` (the VRT link against `vrt_sim`, the transmit stream against `tx_fake`,
-  about 8 minutes, most of it fixed waits and run times; it also runs the half duplex image's cases, `vrt_sim -H` with `soapy_hdx`) and `make -C apps/txstream_eth/tools test`
+  about 11 minutes, most of it fixed waits and run times; it also runs the half duplex image's cases, `vrt_sim -H` with `soapy_hdx`: detection, receive, the two streams in one device, simultaneous activation, bursts, the subscription let go of, busy) and `make -C apps/txstream_eth/tools test`
   (the sender's unit test under AddressSanitizer and UBSan, and `vrt_tx` against `tx_fake`, about 2 minutes).
   `vrt_sim` compiles libvrt in, fetched at the revision `west.yml` pins. `MS40=info` is set there: the 40 MS/s
   cases (receive and transmit) are run and reported but never fail the job, since a shared runner stalls

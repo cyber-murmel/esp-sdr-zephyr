@@ -397,8 +397,10 @@ Half duplex over Ethernet: the ``vrt_49_2`` board
 `vrt_49_2 <../vrt_49_2/README.rst>`__ is one S31 image that receives (as ``stream_eth``) and transmits (as
 ``txstream_eth``), **one at a time**, on one port with one subscriber: ``SoapySDRUtil --probe`` shows ``Channels: 1 Rx, 1 Tx``,
 hardware ``ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)``. Opening it takes the state query (it answers it in every mode, from any
-host) and a TXGO before subscribing (answered "not the subscriber", it starts nothing): both answered means this image, also
-when another application has the board. The receive stream is what the sections above describe, the transmit stream is
+host, two a second from a source) and a TXGO before subscribing, with the rate 0 (answered "not the subscriber", code 6: a stranger is
+told that before anything else is looked at, so it starts nothing, and even the subscriber's would be refused): both answered means
+this image, also when another application has the board. A TXGO answered but the query not is asked again (up to 3 times, 0.1 s
+apart) before the module decides it is the transmit-only image: silence proves nothing, a lost or rate limited answer is silent too. The receive stream is what the sections above describe, the transmit stream is
 the one of the ``txstream_eth`` section (the same arguments, formats and arming), and the two share the board in this way:
 
 - **One application, one device (a GNU Radio flowgraph with a source and a sink): the transmit stream pauses the receive
@@ -411,15 +413,28 @@ the one of the ``txstream_eth`` section (the same arguments, formats and arming)
   renewals go on, so the board goes back to receiving by itself, within a few hundred ms of the end of the run on the board.
   A setting made on the receive side meanwhile (``setFrequency()``, ``setSampleRate()``, ``setGain()``) is only kept: the board does
   not take settings in a run, and the module sends it when the receive mode is back (the board's ring restarts for it: a gap of
-  tens of ms, zero filled as always). No 5 s "link lost" is reported for the silence of the pause.
+  tens of ms, zero filled as always). A setting still differing from what the board last confirmed is held back until it does confirm it, so no
+  sample of the old frequency or rate is delivered after ``setFrequency()`` or ``setSampleRate()`` returned. No 5 s "link lost" is reported
+  for the silence of a run that is live (not after a failed run, not in the pause between bursts: there the board is receiving, and silence
+  is silence); a transmit stream that fails (the board rebooted) is a lost link for the receive stream, too (``vrt_link_up`` goes down).
+- **Both activated at once** (GNU Radio starts a source and a sink in their own threads, on the one cached device): the decision is
+  made under one lock, in either order, any number of times; both succeed, none of them kills the other's run (``tests/soapy_hdx -X``).
+  Whichever is second waits for the other's start to finish (the transmit stream's activation takes about half a second anyway: the board's
+  switch of the mode).
 - **The other order**: activating RX while TX is active succeeds and the stream is armed: it delivers nothing until the transmit stream
-  is deactivated, then starts as above.
-- Each ``END_BURST`` of the transmit stream ends its run and the board returns to receiving; the next write starts a new run
-  (a second or so of handshake, as in the ``txstream_eth`` section) and pauses the receive stream again.
+  is deactivated, then starts as above. If the transmit activation then fails (another application has the board, ``-EBUSY``), the armed
+  receive stream cannot start either: its next ``readStream()`` returns ``SOAPY_SDR_STREAM_ERROR`` and the log says why, it does not time out forever.
+- Each ``END_BURST`` of the transmit stream ends its run and the board returns to receiving, **while the transmit stream stays activated**:
+  the receive stream delivers again in the gap (the first samples with ``SOAPY_SDR_END_BURST``) and is paused again by the next burst
+  (a second or so of handshake, as in the ``txstream_eth`` section). A flowgraph with a burst sink and a source runs as it would on two
+  devices, except that nothing is received during a burst (``tests/soapy_hdx -G``).
+- **Letting go.** The subscription is the board's one subscriber: when both streams are gone it is let go of (VRTX), also when the last
+  stream to go was the transmit stream whose own VRTX had been held back for the receive stream's sake (the module remembers it is owed),
+  so another application subscribes at once and is not told VRTB (``tests/soapy_hdx -O``).
 - **Another application (another process, another device instance) never pauses anything.** While one has the board, receiving or
   transmitting, the other's ``activateStream()`` (RX: ``VRTB``; TX: ``VRTB`` or ``TXAK`` code 6) returns ``-EBUSY`` (-16, not a SoapySDR
   code: ``SoapySDR_errToStr()`` says unknown) and the log says "busy: another application has the board"; the first application is not
-  disturbed. ``vrt_takeover=1`` is the explicit takeover, as for ``stream_eth``.
+  disturbed. The board's switch of the mode can be slow (a second or two from the TXGO to its acknowledge): the TXGO is repeated meanwhile, the activation just takes that long. ``vrt_takeover=1`` is the explicit takeover, as for ``stream_eth``.
 - A one core build (``onecore.conf``) or the injector build cannot transmit: the TXGO is answered TXAK code 8 and
   ``activateStream()`` of the TX stream fails with "this image does not transmit".
 - ``tx_rf`` and the RF arming are as for ``txstream_eth``: RF is off unless ``tx_rf=1`` and ``tx arm`` on the board.

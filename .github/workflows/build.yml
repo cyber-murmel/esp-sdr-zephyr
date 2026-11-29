@@ -247,7 +247,7 @@ jobs:
   # The host side of apps/osmosdr, as the release builds it, and its host tool esdr_usb, as
   # default.nix does; then the module's loopback tests (the VRT link against vrt_sim, the transmit
   # stream against tx_fake, nothing leaves the runner) and the transmit tools' own tests. The
-  # build takes about a minute, the loopback suite about 8 minutes (most of it fixed waits and
+  # build takes about a minute, the loopback suite about 11 minutes (most of it fixed waits and
   # run times, not CPU), the tools' tests another 2.
   soapy:
     name: SoapySDR module
