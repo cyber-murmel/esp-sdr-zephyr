@@ -17,14 +17,30 @@
  *  - no renewal for 5 s ends the stream.
  *  - data packets: header with stream ID, seconds, picoseconds, count mod 16, trailer, and int8
  *    pairs I = n & 0xff, Q = (n >> 8) & 0xff for the sample index n of the pair, so a receiver
- *    sees any gap or repeat in the samples themselves. Context packets once a second.
+ *    sees any gap or repeat in the samples themselves. Context packets once a second. At 80 MS/s the
+ *    items are 4 bit (payload format 3/3 in the contexts and the query acknowledge): one byte a sample,
+ *    I = bits 7..4 and Q = bits 3..0 of (n & 0xff) as signed nibbles, twice as many samples in a packet as
+ *    pairs in an 8 bit one (the same bytes), so that the receiver sees a gap, a repeat or a swapped nibble.
  *
  * Faults (all counted in the packet count and time as the board's network would): -d N drops
  * every Nth packet; -g S:K skips K packets S seconds into a run (a forced gap); -z S:L is silent
  * (no packets, no acknowledges) for L seconds starting S seconds after the start, and comes back as
  * after a reboot (defaults, no subscriber until the next VRTS);
  * -x F sends F times faster than the sample rate (a throughput test: the sample index still follows
- * the packets);
+ * the packets; F below 1 sends slower than real time, for tests that must not depend on the host's load);
+ * -n is a board image without the 4+4 bit mode: it refuses 80 MS/s as it refuses any rate it does not have (until it
+ * reboots, -z: it comes back with the mode); -e CODE is the error word its refusals carry (default 0x10000000, out of range);
+ * -L is the board before the probe for 80 MS/s (and without the mode): a dry run is answered of nobody, a command of a host
+ * that is not the subscriber is dropped without an answer, only queries are answered (also after a reboot, -z);
+ * -B comes back from a reboot (-z) without the mode (it had it before); -V n loses the first n validation acknowledges on the
+ * way back; -F ms and -G ms delay the refusal acknowledges, or every answer, by that long (a slow link; one thread: all wait);
+ * -X rate: a run at that rate does not start, as when the board's ring gives up (apps/vrt_49_2, vrt_cmd_context_failed()): its
+ * context has the Valid Data indicator enabled and clear (state and event word 0x40000000 | epoch), once a second, and no data
+ * packets follow; the next change of the settings starts a run again (at another rate it flows). -I: every context of every
+ * run is followed by the failed context of an older run (another epoch), which a receiver must ignore; -J s: the failed run
+ * starts after all s seconds into it, by itself (a normal context of the same epoch, then data); -Y answers the probe (a dry run with a validation acknowledge, from any
+ * host: nothing is applied, rate limited as a query) clean although the mode is refused when executed (a board whose
+ * probe is wrong: what the module's fallback is for);
  * -r R starts at R S/s (not 20 M); -U n lets the first n executed acknowledges through before -A loses any; -S F accepts frequency F but streams nothing until the next command; -6 listens on ::1; -C n loses the first n settings commands, -A n the acknowledges of the first n executed
  * ones, -N n those of the first n refused ones; -j sends malformed datagrams in between; -o S: another host takes the stream S seconds in (VRTB for ours); -m F refuses frequencies above F Hz
  * (a board-side refusal naming the field); -Q answers no state query of a host that has not subscribed (the board over its rate limit); -w D adds D Hz to the frequency its contexts show; -t T exits at once T seconds after the start (a board dying); -P pairs per packet (720).
@@ -84,7 +100,11 @@
 #define STREAM_ID 0x5d5d0001U
 #define SILENT_S  5.0
 
-static const uint32_t RATES[] = {40000000, 20000000, 16000000, 10000000, 8000000, 5000000, 4000000,
+/* 80 MS/s is the S31's 4+4 bit mode: its data packets carry one byte a sample (I in the high nibble, Q in the low one,
+ * signed 4 bit), and its context and query acknowledge say so (payload format item sizes 3/3, else 7/7). */
+#define RATE_4BIT 80000000U
+
+static const uint32_t RATES[] = {80000000, 40000000, 20000000, 16000000, 10000000, 8000000, 5000000, 4000000,
 				 3200000,  2500000,  2000000,  1600000,  1250000,  1000000, 800000,
 				 640000};
 
@@ -111,7 +131,16 @@ static socklen_t peer_len;
 static bool use6;
 static bool subscribed, running, held_by_other;
 static double stolen_at = -1, max_freq = 2900e6, ctx_freq_off;
-static bool err_f, err_g, err_r;
+static bool err_f, err_g, err_r, err_p;
+static bool legacy, probe_yes; /* -L, -Y */
+static bool reboot_no80; /* -B: it reboots (-z) into an image without 80 MS/s */
+static uint32_t fail_rate; /* -X rate: the start of a run at that rate fails (no data, the failed run's context) */
+static double recover_s; /* -J s: a failed run starts after all, s seconds into it, on its own (no change of the settings) */
+static bool stale_failed; /* -I: every context is followed by the failed context of an older run, to be ignored */
+static bool run_failed; /* the run that is going does not start: its contexts say so, there is no data */
+static int lose_validations; /* -V n: the first n validation acknowledges are lost on the way back */
+static unsigned refusal_delay_ms, answer_delay_ms; /* -F, -G: the refusal acknowledges, all answers, leave this long after the request */
+static void answer_delay(unsigned ms);
 static int lose_cmds, lose_acks, lose_refusals;
 static int lose_queries; /* -q n: the first n state queries of a host that is not the subscriber are lost */
 static bool no_queries; /* -Q: no state query of a non-subscriber is answered (the board over its rate limit) */
@@ -154,7 +183,13 @@ static struct txs_wire_cfg wcfg;
 static uint32_t tx_fmt = TXP_FMT_IQ8, tx_rate = 20, tx_seq;
 static uint64_t tx_pkts, tx_words, tx_bad, tx_runs;
 static int64_t tx_next_status, tx_end_at;
+static uint32_t base_err_code = VRT_WEF_PARAMETER_OUT_OF_RANGE; /* -e */
 static uint32_t ack_err_code = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+
+static bool four_bit(void)
+{
+	return rate == RATE_4BIT;
+}
 
 static bool silent(void)
 {
@@ -168,7 +203,9 @@ static void send_peer(const void *p, size_t n)
 	(void)sendto(s, p, n, 0, (struct sockaddr *)&peer, peer_len);
 }
 
-static void send_context(void)
+/* A context of the run that goes (failed: the Valid Data indicator enabled and clear, as vrt_cmd_context_failed() of the firmware);
+ * stale: one of an older run (epoch ep), which changes nothing of what the next context shows. */
+static void send_context_as(bool failed, uint8_t ep, bool stale)
 {
 	struct vrt_packet p;
 	uint32_t w[32];
@@ -188,13 +225,19 @@ static void send_context(void)
 	p.if_context.v49_spec_compliance = VRT_V49_2;
 	/* as the board: the indicator is set on the context that follows a change of what it shows */
 	p.if_context.context_field_change_indicator =
-		ctx_sent && (freq_hz != last_ctx_freq || rate != last_ctx_rate || gain != last_ctx_gain);
-	last_ctx_freq = freq_hz;
-	last_ctx_rate = rate;
-	last_ctx_gain = gain;
-	ctx_sent = true;
+		!stale && ctx_sent && (freq_hz != last_ctx_freq || rate != last_ctx_rate || gain != last_ctx_gain);
+	if (!stale) {
+		last_ctx_freq = freq_hz;
+		last_ctx_rate = rate;
+		last_ctx_gain = gain;
+		ctx_sent = true;
+	}
 	p.if_context.has.state_and_event_indicators = true;
-	p.if_context.state_and_event_indicators.user_defined = (uint8_t)(epoch + ctx_epoch_off);
+	p.if_context.state_and_event_indicators.user_defined = ep;
+	if (failed) {
+		p.if_context.state_and_event_indicators.has.valid_data = true;
+		p.if_context.state_and_event_indicators.valid_data = false;
+	}
 	p.if_context.has.rf_reference_frequency = true;
 	p.if_context.rf_reference_frequency = (double)freq_hz + ctx_freq_off;
 	p.if_context.has.sample_rate = true;
@@ -207,12 +250,20 @@ static void send_context(void)
 	f->packing_method = VRT_PM_LINK_EFFICIENT;
 	f->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
 	f->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
-	f->item_packing_field_size = 7;
-	f->data_item_size = 7;
+	f->item_packing_field_size = four_bit() ? 3 : 7;
+	f->data_item_size = four_bit() ? 3 : 7;
 	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
 	n32 = vrt_write_packet(&p, w, 32, true);
 	vrt_to_big_endian(w, n32);
 	send_peer(w, (size_t)n32 * 4U);
+}
+
+static void send_context(void)
+{
+	send_context_as(run_failed, (uint8_t)(epoch + ctx_epoch_off), false);
+	if (stale_failed) {
+		send_context_as(true, (uint8_t)(epoch + ctx_epoch_off - 1), true);
+	}
 }
 
 static void start_run(void)
@@ -222,7 +273,9 @@ static void start_run(void)
 
 	idx0 = (uint64_t)(t * rate);
 	run_start = now_s();
-	fprintf(stderr, "vrt_sim: run: freq %llu rate %u gain %d\n", (unsigned long long)freq_hz, rate, gain);
+	run_failed = fail_rate != 0 && rate == fail_rate;
+	fprintf(stderr, "vrt_sim: run: freq %llu rate %u gain %d%s\n", (unsigned long long)freq_hz, rate, gain,
+		run_failed ? " (the start fails: no data, the failed run's context)" : "");
 	sent_in_run = 0;
 	gap_started = false;
 	gap_left = 0;
@@ -268,8 +321,8 @@ static void send_ack(const struct vrt_command *cmd, uint32_t sid, bool query, bo
 		f->packing_method = VRT_PM_LINK_EFFICIENT;
 		f->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
 		f->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
-		f->item_packing_field_size = 7;
-		f->data_item_size = 7;
+		f->item_packing_field_size = four_bit() ? 3 : 7;
+		f->data_item_size = four_bit() ? 3 : 7;
 	} else {
 		ac.cam.execution = true;
 		ac.cam.scheduled_or_executed = executed;
@@ -304,11 +357,82 @@ static void send_ack(const struct vrt_command *cmd, uint32_t sid, bool query, bo
 		return;
 	}
 	vrt_to_big_endian(w, n32);
+	if (!query && !executed) {
+		answer_delay(refusal_delay_ms);
+	}
+	answer_delay(answer_delay_ms);
+	(void)sendto(s, w, (size_t)n32 * 4U, 0, (const struct sockaddr *)to, ss_len(to));
+}
+
+static bool no80; /* -n: an image without 80 MS/s */
+
+/* The same source: the IP address (the firmware's budgets are per source IP, ctlproto.c src_get), not the port. */
+static bool same_ip(const struct sockaddr_storage *a, const struct sockaddr_storage *b)
+{
+	if (a->ss_family != b->ss_family) {
+		return false;
+	}
+	if (a->ss_family == AF_INET6) {
+		return memcmp(&((const struct sockaddr_in6 *)a)->sin6_addr, &((const struct sockaddr_in6 *)b)->sin6_addr, 16) == 0;
+	}
+	return ((const struct sockaddr_in *)a)->sin_addr.s_addr == ((const struct sockaddr_in *)b)->sin_addr.s_addr;
+}
+
+/* -F, -G: a slow link, the answers leave later (this simulator is one thread: everything else waits too) */
+static void answer_delay(unsigned ms)
+{
+	if (ms > 0) {
+		usleep(ms * 1000U);
+	}
+}
+
+/* The validation acknowledge of a dry run (nothing applied): the fields it refuses, if the request asked for them. */
+static void send_validation_ack(const struct vrt_command *cmd, uint32_t sid, const struct sockaddr_storage *to)
+{
+	struct vrt_packet ack;
+	struct vrt_command ac;
+	uint32_t w[48];
+	int32_t n32;
+
+	vrt_init_packet(&ack);
+	vrt_init_command(&ac);
+	ack.command = &ac;
+	ack.header.packet_type = VRT_PT_COMMAND;
+	ack.header.acknowledge = true;
+	ack.fields.stream_id = sid;
+	ac.message_id = cmd->message_id;
+	ac.cam.validation = true;
+	if ((err_f || err_g || err_r || err_p) && cmd->cam.errors) {
+		ac.cam.errors = true;
+		ac.errors.has.rf_reference_frequency = err_f;
+		ac.errors.rf_reference_frequency = ack_err_code;
+		ac.errors.has.gain = err_g;
+		ac.errors.gain = ack_err_code;
+		ac.errors.has.sample_rate = err_r;
+		ac.errors.sample_rate = ack_err_code;
+		ac.errors.has.data_packet_payload_format = err_p;
+		ac.errors.data_packet_payload_format = ack_err_code;
+	}
+	ack.header.packet_size = (uint16_t)vrt_words_packet(&ack);
+	n32 = vrt_write_packet(&ack, w, 48, true);
+	if (n32 < 0) {
+		return;
+	}
+	vrt_to_big_endian(w, n32);
+	if (lose_validations > 0) {
+		lose_validations--;
+		fprintf(stderr, "vrt_sim: validation acknowledge lost\n");
+		return;
+	}
+	answer_delay(answer_delay_ms);
 	(void)sendto(s, w, (size_t)n32 * 4U, 0, (const struct sockaddr *)to, ss_len(to));
 }
 
 static bool rate_ok(uint32_t r)
 {
+	if (no80 && r == RATE_4BIT) {
+		return false;
+	}
 	for (size_t k = 0; k < sizeof(RATES) / sizeof(RATES[0]); k++) {
 		if (RATES[k] == r) {
 			return true;
@@ -437,7 +561,7 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 	struct vrt_command c;
 	bool err = false, changed = false, settings;
 
-	err_f = err_g = err_r = false;
+	err_f = err_g = err_r = err_p = false;
 	uint64_t nf = freq_hz;
 	uint32_t nr = rate;
 	int ng = gain;
@@ -491,18 +615,31 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 			nr = (uint32_t)r;
 		}
 	}
+	if (p.if_context.has.data_packet_payload_format) {
+		/* the payload format must be the one of the rate: item sizes 7/7, or 3/3 at 80 MS/s */
+		const struct vrt_data_packet_payload_format *pf = &p.if_context.data_packet_payload_format;
+		const uint8_t sz = nr == RATE_4BIT ? 3 : 7;
+
+		if (pf->packing_method != VRT_PM_LINK_EFFICIENT || pf->real_or_complex != VRT_ROC_COMPLEX_CARTESIAN ||
+		    pf->data_item_format != VRT_DIF_SIGNED_FIXED_POINT || pf->item_packing_field_size != sz ||
+		    pf->data_item_size != sz) {
+			err = true;
+			err_p = true;
+		}
+	}
 	if (silent()) {
 		return;
 	}
 	if (!is_sub(from)) {
-		/* only the subscriber's commands execute; anyone may ask for the state: two a second from a source, ten in all
-		 * (the board's budget: doc of apps/vrt_49_2) */
+		/* only the subscriber's commands execute; anyone may ask for the state: two a second from a source (its IP
+		 * address, not its port), ten in all (the board's budget, ctl_proto_query_ok: doc of apps/vrt_49_2); a dry run to
+		 * validate has a budget of its own, as big and counted the same way (the firmware's, apps/vrt_49_2/src/ctlproto.c) */
 		static double qwin;
-		static int qn;
+		static int qn, pqn;
 		static struct {
 			struct sockaddr_storage a;
 			double win;
-			int n;
+			int n, pn;
 		} src[16];
 		static unsigned nsrc;
 		double t = now_s();
@@ -510,10 +647,10 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 
 		if (t - qwin >= 1.0) {
 			qwin = t;
-			qn = 0;
+			qn = pqn = 0;
 		}
 		for (k = 0; k < nsrc && k < 16U; k++) {
-			if (ss_len(&src[k].a) == ss_len(from) && memcmp(&src[k].a, from, ss_len(from)) == 0) {
+			if (same_ip(&src[k].a, from)) {
 				break;
 			}
 		}
@@ -524,7 +661,18 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 		}
 		if (t - src[k].win >= 1.0) {
 			src[k].win = t;
-			src[k].n = 0;
+			src[k].n = src[k].pn = 0;
+		}
+		if (c.cam.validation && c.cam.action_mode == VRT_AM_DRY_RUN && !c.cam.execution && !c.cam.query_state) {
+			/* a dry run asked for a validation acknowledge: answered for any host, as a query is (its budget), nothing is
+			 * applied; the board before the probe (-L) drops the settings of a host that is not the subscriber */
+			if (!legacy && src[k].pn++ < 2 && pqn++ < 10 && !no_queries) {
+				if (probe_yes) {
+					err_r = err_p = false; /* -Y: the probe is clean whatever execution does */
+				}
+				send_validation_ack(&c, p.fields.stream_id, from);
+			}
+			return;
 		}
 		if (c.cam.query_state && !settings && !c.cam.execution && lose_queries > 0) {
 			lose_queries--;
@@ -550,7 +698,7 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 		if (c.cam.execution) {
 			send_ack(&c, p.fields.stream_id, false, false, from);
 		}
-		ack_err_code = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+		ack_err_code = base_err_code;
 		if (c.cam.query_state) {
 			send_ack(&c, p.fields.stream_id, true, false, from);
 		}
@@ -573,6 +721,9 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 	}
 	if (c.cam.execution) {
 		send_ack(&c, p.fields.stream_id, false, c.cam.action_mode == VRT_AM_EXECUTE && !err, from);
+	}
+	if (c.cam.validation && !legacy) { /* the firmware before the probe answers a dry run of nobody */
+		send_validation_ack(&c, p.fields.stream_id, from);
 	}
 	if (c.cam.query_state) {
 		send_ack(&c, p.fields.stream_id, true, false, from);
@@ -911,7 +1062,7 @@ int main(int argc, char **argv)
 	struct iovec iov[64];
 	double last_ctx = 0;
 
-	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:QH:OT:W:q:")) != -1) {
+	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:QH:OT:W:q:ne:LYBV:F:G:X:IJ:")) != -1) {
 		switch (opt) {
 		case 'p': port = atoi(optarg); break;
 		case 'P': pairs = atoi(optarg); break;
@@ -925,6 +1076,17 @@ int main(int argc, char **argv)
 		case '6': use6 = true; break;
 		case 'C': lose_cmds = atoi(optarg); break;
 		case 'Q': no_queries = true; break;
+		case 'n': no80 = true; break;
+		case 'L': legacy = no80 = true; break;
+		case 'Y': probe_yes = true; break;
+		case 'B': reboot_no80 = true; break;
+		case 'X': fail_rate = (uint32_t)atol(optarg); break;
+		case 'I': stale_failed = true; break;
+		case 'J': recover_s = atof(optarg); break;
+		case 'V': lose_validations = atoi(optarg); break;
+		case 'F': refusal_delay_ms = (unsigned)atoi(optarg); break;
+		case 'G': answer_delay_ms = (unsigned)atoi(optarg); break;
+		case 'e': base_err_code = (uint32_t)strtoul(optarg, NULL, 0); ack_err_code = base_err_code; break;
 		case 'H': hdx_mode = true; dport = (unsigned)atoi(optarg); break;
 		case 'O': onecore = true; break;
 		case 'W': go_delay_s = atof(optarg) / 1000.0; break;
@@ -974,7 +1136,7 @@ int main(int argc, char **argv)
 	key ^= (uint64_t)getpid() * 0x2545F4914F6CDD1DULL ^ (uint64_t)(t_start * 1e6);
 	for (;;) {
 		double t = now_s();
-		uint64_t due;
+		uint64_t due, spp;
 		int nb = 0;
 
 		if (die > 0 && t - t_start >= die) {
@@ -991,6 +1153,9 @@ int main(int argc, char **argv)
 			gain = -1;
 			epoch = 0;
 			restart_at = -1;
+			/* its image after the reboot: the old firmware (-L) is still that; -B comes back without 80 MS/s; else it has
+			 * the 4+4 bit mode and the probe */
+			no80 = legacy || reboot_no80;
 		}
 		if (stolen_at >= 0 && t - t_start >= stolen_at) {
 			/* another host took the stream (-o S): ours gets VRTB and nothing else */
@@ -1021,14 +1186,30 @@ int main(int argc, char **argv)
 			send_context();
 			last_ctx = t;
 		}
-		due = (uint64_t)((t - run_start) * rate * speed / (double)pairs);
+		if (run_failed) {
+			if (recover_s > 0 && now_s() - run_start >= recover_s) {
+				/* the run starts after all (the same epoch): its normal context, then data, from a new sample index */
+				run_failed = false;
+				idx0 = (uint64_t)((now_s() - t_start) * rate);
+				run_start = now_s();
+				sent_in_run = 0;
+				fprintf(stderr, "vrt_sim: the failed run starts after all: freq %llu rate %u\n", (unsigned long long)freq_hz, rate);
+				send_context();
+				last_ctx = t;
+				continue;
+			}
+			usleep(2000); /* the ring gave up: nothing but the context, once a second, until the settings change */
+			continue;
+		}
+		spp = four_bit() ? 2 * (uint64_t)pairs : (uint64_t)pairs; /* samples in a packet: the same bytes at 4 bit */
+		due = (uint64_t)((t - run_start) * rate * speed / (double)spp);
 		if (sent_in_run >= due) {
 			usleep(50);
 			continue;
 		}
 		while (sent_in_run < due && nb < 64) {
 			uint64_t seq = sent_in_run++;
-			uint64_t n = idx0 + seq * (uint64_t)pairs;
+			uint64_t n = idx0 + seq * spp;
 			uint64_t sec = n / rate, ps = (n % rate) * (1000000000000ULL / rate);
 			uint8_t *b = pkts[nb];
 			bool skip = false;
@@ -1053,11 +1234,17 @@ int main(int argc, char **argv)
 				put32(b + 8, (uint32_t)sec);
 				put32(b + 12, (uint32_t)(ps >> 32));
 				put32(b + 16, (uint32_t)ps);
-				for (int k = 0; k < pairs; k++) {
-					uint64_t m = n + (uint64_t)k;
+				if (four_bit()) {
+					for (uint64_t k = 0; k < spp; k++) {
+						b[20 + k] = (uint8_t)(n + k);
+					}
+				} else {
+					for (int k = 0; k < pairs; k++) {
+						uint64_t m = n + (uint64_t)k;
 
-					b[20 + 2 * k] = (uint8_t)m;
-					b[21 + 2 * k] = (uint8_t)(m >> 8);
+						b[20 + 2 * k] = (uint8_t)m;
+						b[21 + 2 * k] = (uint8_t)(m >> 8);
+					}
 				}
 				put32(b + 20 + 2 * pairs, (1U << 30) | (1U << 28) | (1U << 25) | (1U << 24));
 				iov[nb].iov_base = b;

@@ -194,6 +194,40 @@ def test_receive_mode_category_in_the_half_duplex_layout(tmp_path):
     assert got["R1"] != got["R2"]
 
 
+def test_the_first_object_of_the_receive_mode_data_has_the_exact_section_name(tmp_path):
+    # RXMODE_FIRST: the unnumbered input section esp_sdr_txmem_s31.ld takes before the numbered ones
+    got = expand(tmp_path, """
+        F1: ESP_SDR_DATA_F(RXMODE_FIRST, w4, NOINIT)
+        F2: ESP_SDR_BUF_DEFINE(RXMODE_FIRST, uint8_t, w4b, [64], 64, NOINIT)
+        F3: ESP_SDR_DATA_F2(RXMODE_FIRST, w4c, NOINIT, DMA)
+        N1: ESP_SDR_DATA_F(RXMODE, cells, NOINIT)
+        """, defines=HDX)
+    assert got["F1"] == '__attribute__((section(".esp_sdr_hdx_rx")))'
+    assert got["F2"] == 'static uint8_t w4b [64] ALIGNED(64) __attribute__((section(".esp_sdr_hdx_rx")))'
+    assert got["F3"] == got["F1"]
+    assert got["N1"].startswith('__attribute__((section(".esp_sdr_hdx_rx."'), "the numbered ones stay numbered"
+    # elsewhere it is ordinary memory, as RXMODE is
+    got = expand(tmp_path, "F1: ESP_SDR_DATA_F(RXMODE_FIRST, w4, NOINIT)\nF2: ESP_SDR_BUF_DEFINE(RXMODE_FIRST, uint8_t, w4b, [64], 64, NOINIT)\n")
+    assert got["F1"] == "" and got["F2"] == "static uint8_t w4b [64] ALIGNED(64)"
+
+
+@pytest.mark.parametrize("line, message", [
+    ("X: ESP_SDR_DATA(RXMODE_FIRST, x)", "needs NOINIT"),
+    ("X: ESP_SDR_DATA_F(RXMODE_FIRST, x, DMA)", "needs NOINIT"),
+    ("X: ESP_SDR_STACK_DEFINE_C(RXMODE_FIRST, x, 1024)", "a data region for code"),
+    ("X: ESP_SDR_CODE(SAMPLE, rx_code)", "a data region for code"),
+])
+def test_the_first_object_category_has_the_receive_mode_checks(tmp_path, line, message):
+    got = expand(tmp_path, line + "\n", defines=HDX, rules=RULES + "#define ESP_SDR_PIN_CODE_rx_code ESP_SDR_RXMODE_FIRST\n")
+    assert isinstance(got, str) and message in got
+
+
+def test_the_first_object_region_without_the_layout_is_refused(tmp_path):
+    rules = RULES + "#define ESP_SDR_PLACE_RXMODE_FIRST ESP_SDR_RXMODE_FIRST\n"
+    got = expand(tmp_path, "X: ESP_SDR_DATA_F(RXMODE_FIRST, x, NOINIT)\n", rules=rules)
+    assert isinstance(got, str) and "without CONFIG_ESP_SDR_S31_HDX" in got
+
+
 def test_receive_mode_category_elsewhere_is_ordinary_memory(tmp_path):
     got = expand(tmp_path, """
         R1: ESP_SDR_DATA_F(RXMODE, cells, NOINIT)

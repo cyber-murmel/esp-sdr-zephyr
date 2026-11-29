@@ -12,18 +12,23 @@ the module: the DAC plays and the chain stays off. (Console.send() and run_tool(
 
 What is asserted:
 
-- receive: vrt_udp at 20 MS/s for 30 s: within the margin below (lost packets, kernel drops, restarts, lost samples),
-  the board counts no MAC underflows;
+- receive: vrt_udp at 20 MS/s for 30 s: at most LOSS_FRACTION of its samples lost (on the network or flagged by the
+  board), no kernel drops and no restarts (see "Receive loss" below), the board counts no MAC underflows;
 - vrt_tx at 20 MS/s for 30 s: within the margin (underruns, resyncs, late and lost words), no starved packets, no
   send errors;
 - the module's CS8 stream at 20 MS/s for 20 s: within the margin (the module's underrun, resync, late and lost
   words sensors), one END_BURST, nothing clipped;
-- the margin of these three long runs (MARGIN_EVENTS, MARGIN_PPM): a desktop PC has now and then one late packet
+- the margin of the two transmit runs (MARGIN_EVENTS, MARGIN_PPM): a desktop PC has now and then one late packet
   mid-run at 20 MS/s, which the board cannot help. A run passes with at most MARGIN_EVENTS loss events (underruns
-  and resyncs each, for the receive run lost packets, kernel drops and restarts together) and at most MARGIN_PPM
-  parts per million of its words (samples) lost or late. The measured values are logged on every run and go to
-  margins.txt in the test's build directory; a run over the margin fails with them. What the board verified is
-  not within a margin: its bank read back has 0 wrong words in every session;
+  and resyncs each) and at most MARGIN_PPM parts per million of its words (samples) lost or late. The measured values
+  are logged on every run and go to margins.txt in the test's build directory; a run over the margin fails with them.
+  What the board verified is not within a margin: its bank read back has 0 wrong words in every session;
+- Receive loss (user decision 2026-12-01, every receive run, 20 and 80 MS/s): a tiny fraction may be lost, LOSS_FRACTION
+  of the run's samples (lost on the network, flagged lost by the board, and the packets the board never sent, which the
+  module counts as lost too), because the start of a stream is a transient (the first packets of a run meet a host
+  that is still starting and a ring that has just restarted); kernel drops and restarts stay 0, and a vrt_udp run
+  loses nothing after its first LOSS_QUIET_AFTER_S seconds (the transient is at the start). The numbers of every run
+  are logged and go to margins.txt with the seconds of the run (vrt_udp's per-second lines) that had a loss;
 - 5 short bursts (4096 samples each, `-n 4096 -b 5`): 5 END_BURST events;
 - a deactivation right after the last write (`-Q -D`): everything is played, nothing is "queued and
   not played";
@@ -37,7 +42,29 @@ What is asserted:
   0 receive errors, and the two streams of one device activated at once, in either order, both succeed (-X);
 - on the board: `tx init` ends with its canary PASS, each session ends with "parse errors none" (and, in the runs
   above, no underruns), `vrt check` says 0 words changed, no stray run end, `tx net` says "RF off, not armed"
-  and no run was cut.
+  and no run was cut;
+- receive at 80 MS/s (4+4 bit items, one byte a sample; no transmit, so they run in every configuration below):
+  vrt_udp for 10 s (test_rx_80: samples >= rate x (seconds - 1), within the margin, 4 bit items, the trailer's over-range
+  indicator never set, the board's `vrt status` says "verified YES" and 0 give-ups); runs of vrt_udp at 20, 80, 20 and
+  80 MS/s one after the other (test_rate_switch_vrt_udp); the module's CS8 and CF32 streams for 10 s (test_soapy_cs8_80,
+  test_soapy_cf32_80: the module offered 80 MS/s at open, its loss sensors within the margin, no read error) and the
+  module's rate set while streaming, 80 -> 20 -> 80 (test_soapy_retune_80). The one core image (onecore.conf) is built
+  without the 80 MS/s mode (CONFIG_APP_VRT_RX80=n: one core loses about 21 % of the samples at that rate): these cases are
+  skipped there, and test_rx_80_refused asserts what it does instead: vrt_udp's request for 80 MS/s is refused (out of
+  range) and the module does not offer 80 MS/s (its dry run at open is refused).
+
+Configurations:
+
+- The transmit cases are marked `tx`. They are skipped when the image has no transmit mode (CONFIG_APP_VRT_TX, read from
+  the build's .config: the onecore case) and when VRT_49_2_NO_TX is set in the environment: then the test does not even
+  type `tx init`, and drives nothing but the receiver.
+- VRT_49_2_SSH is a command that runs the host tools on another machine, such as `ssh <host>`: the PC that has the board's
+  console has no wired link to it (the Wi-Fi carries 80 MS/s badly). The tools directory, the module directory and the
+  interface (VRT_49_2_TOOLS, VRT_49_2_MODULE, VRT_49_2_IFACE) are those of that machine. hdx_cycle.py (a script of this
+  tree, standard library only) is sent to that machine's Python on its standard input: VRT_49_2_PYTHON is the
+  interpreter there (default python3).
+- test_hdx_rx80, the receive 80 -> transmit 20 -> receive 80 switch (RF off like the other transmit cases), is skipped
+  unless VRT_49_2_TX_AT_80 is set.
 
 At 40 MS/s the board and the PC are marginal (doc/dev/txs.md, "Measured on the board"): the runs of vrt_udp
 (receive), vrt_tx and the module (CS8 and CF32) are made and their results logged, not asserted.
@@ -54,6 +81,7 @@ twister then picks the first one of the platform.
 import logging
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -71,6 +99,14 @@ PAUSE_S = 5  # between two runs: the board prints its report and forgets the sub
 # (Board.margin()): loss events, and parts per million of the words (samples) lost or late.
 MARGIN_EVENTS = 2
 MARGIN_PPM = 10
+# What a receive run may lose (user decision 2026-12-01): this fraction of its samples. The start of a stream is a transient (the
+# first packets of a run meet a host that is still starting and a ring that has just restarted: 3 packets of 4 s at 20 MS/s were
+# flagged by the board right after a switch from 80 MS/s, 30 packets of 10 s at 80 MS/s were once lost on the way to the host),
+# and the module counts the packets the board never sent as lost, so a bound of zero would fail on the start of a run. Kernel
+# drops (the host's socket buffer) and restarts stay 0 in every run: the bound is for the board and the wire, not for the host.
+LOSS_FRACTION = 1e-4
+# ... and it is a transient: a vrt_udp run loses nothing after its first LOSS_QUIET_AFTER_S seconds (per-second lines), whatever the fraction
+LOSS_QUIET_AFTER_S = 2
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # Anything that could put RF on the air: refused whoever asks (a console command, an argument of a host tool): --rf,
 # tx_rf, the word rf by itself, `tx arm` (also after blanks).
@@ -85,6 +121,19 @@ def env_or(name: str, default: str | None = None) -> str | None:
     return os.environ.get(name) or default
 
 
+def kconfig(path: Path) -> dict:
+    """The CONFIG_ symbols of a build's .config (those set to y or to a value); empty when there is none."""
+    out = {}
+    try:
+        for line in path.read_text().splitlines():
+            if line.startswith("CONFIG_") and "=" in line:
+                key, _, value = line.partition("=")
+                out[key] = value.strip('"')
+    except OSError:
+        pass
+    return out
+
+
 def refuse_rf(args: list[str]) -> None:
     """Fails when an argument of a host tool could put RF on the air. The program and script paths (absolute) are
     not looked at: a directory called rf on the desk is no command."""
@@ -94,18 +143,35 @@ def refuse_rf(args: list[str]) -> None:
 class Board:
     """The board's console, the host tools and where to find the board: what the tests share."""
 
-    def __init__(self, port: str, address: str, iface: str, tools: Path, module: Path):
+    def __init__(self, port: str, address: str, iface: str, tools: Path, module: Path, ssh: list[str] | None = None,
+                 config: dict | None = None):
+        self.port = port
         self.address = address
         self.iface = iface
         self.tools = tools
         self.module = module
+        self.ssh = ssh or []  # the host tools run through this command (another machine), or here when empty
+        self.config = config or {}  # the image's .config
+        # the image's transmit mode needs SMP (CONFIG_APP_VRT_TX); the environment may keep the test off it all the same
+        # (a symbol that is not set is not in the .config; without a .config, the default image is assumed)
+        self.image_tx = self.config.get("CONFIG_APP_VRT_TX") == "y" if self.config else True
+        self.smp = self.config.get("CONFIG_SMP") == "y" if self.config else True
+        # the 80 MS/s mode is built in (CONFIG_APP_VRT_RX80; the one core image leaves it out)
+        self.rx80 = self.config.get("CONFIG_APP_VRT_RX80") == "y" if self.config else True
+        self.tx_ok = self.image_tx and not env_or("VRT_49_2_NO_TX")
+        self.have_util = False
         self.text = ""
         self.init_text = ""
         self.out_dir = Path(".")
         self._lock = threading.Lock()
         self._stop = False
+        self.ser = None
+        self._thread = None
+
+    def open(self) -> None:
+        """Opens the console and starts reading it."""
         ser = serial.Serial()
-        ser.port = port
+        ser.port = self.port
         ser.baudrate = 115200
         ser.timeout = 0.1
         # DTR and RTS drive the CoreBoard's boot and reset lines: leave them low when opening
@@ -129,8 +195,10 @@ class Board:
 
     def close(self) -> None:
         self._stop = True
-        self._thread.join(timeout=2)
-        self.ser.close()
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+        if self.ser is not None:
+            self.ser.close()
 
     def reset(self) -> None:
         self.ser.rts = True
@@ -168,27 +236,54 @@ class Board:
         self.wait_for(pattern, mark, timeout)
         return self.since(mark)
 
-    def _env(self, env_extra: dict | None) -> dict:
-        env = dict(os.environ)
-        env["SOAPY_SDR_PLUGIN_PATH"] = str(self.module)
-        env.update(env_extra or {})
-        return env
+    def _launch(self, args: list[str], timeout: float, env_extra: dict | None) -> tuple[list[str], dict]:
+        """The command line and the environment that run a host tool here, or through the ssh command on the other
+        machine (where `timeout` ends it: a killed ssh would leave the tool holding the board's stream)."""
+        extra = {"SOAPY_SDR_PLUGIN_PATH": str(self.module), **(env_extra or {})}
+        if not self.ssh:
+            return args, {**os.environ, **extra}
+        remote = shlex.join(["env", *(f"{k}={v}" for k, v in extra.items()), "timeout", "-s", "KILL",
+                             str(int(timeout)), *args])
+        return [*self.ssh, remote], dict(os.environ)
 
-    def run_tool(self, args: list[str], timeout: float, env_extra: dict | None = None) -> tuple[int, str]:
+    def is_file(self, path: Path) -> bool:
+        if not self.ssh:
+            return path.is_file()
+        return subprocess.run([*self.ssh, shlex.join(["test", "-f", str(path)])], check=False).returncode == 0
+
+    def need_rx80(self) -> None:
+        if not self.rx80:
+            pytest.skip("this image has no 80 MS/s mode (CONFIG_APP_VRT_RX80=n, the one core image)")
+
+    def require_tool(self, name: str) -> None:
+        if not self.is_file(self.tools / name):
+            pytest.fail(f"{self.tools / name} does not exist (VRT_49_2_TOOLS)")
+
+    def run_tool(self, args: list[str], timeout: float, env_extra: dict | None = None,
+                 stdin: str | None = None) -> tuple[int, str]:
         """Runs a host tool (stdout and stderr together); returns its exit status and output."""
         refuse_rf(args)
         logger.info("run: %s", " ".join(args))
-        proc = subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=self._env(env_extra),
-                              check=False)
+        argv, env = self._launch(args, timeout, env_extra)
+        proc = subprocess.run(argv, capture_output=True, text=True, timeout=timeout + (15 if self.ssh else 0), env=env,
+                              input=stdin, check=False)
         out = proc.stdout + proc.stderr
         logger.info("exit %d\n%s", proc.returncode, out)
         return proc.returncode, out
 
-    def start_tool(self, args: list[str]) -> subprocess.Popen:
+    def run_script(self, script: Path, args: list[str], timeout: float) -> tuple[int, str]:
+        """Runs a Python script of this tree: here, or on the other machine, where its text goes to the standard input
+        of VRT_49_2_PYTHON (it must use the standard library only)."""
+        if not self.ssh:
+            return self.run_tool([sys.executable, str(script), *args], timeout)
+        return self.run_tool([env_or("VRT_49_2_PYTHON", "python3"), "-", *args], timeout, stdin=script.read_text())
+
+    def start_tool(self, args: list[str], max_s: float = 300) -> subprocess.Popen:
         """Starts a host tool in the background (for the cases with two hosts); see finish_tool()."""
         refuse_rf(args)
         logger.info("start: %s", " ".join(args))
-        return subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=self._env(None))
+        argv, env = self._launch(args, max_s, None)
+        return subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
 
     @staticmethod
     def finish_tool(proc: subprocess.Popen, timeout: float) -> tuple[int, str]:
@@ -240,7 +335,10 @@ class Board:
 
     def probe(self) -> tuple[int, str]:
         util = self.tools / "SoapySDRUtil"
-        exe = str(util) if util.is_file() else (shutil.which("SoapySDRUtil") or "SoapySDRUtil")
+        if self.ssh:
+            exe = str(util) if self.have_util else "SoapySDRUtil"
+        else:
+            exe = str(util) if util.is_file() else (shutil.which("SoapySDRUtil") or "SoapySDRUtil")
         return self.run_tool([exe, f"--probe={self.device()}"], 60)
 
     def sessions_done(self, mark: int, sessions: int, timeout: float = 20) -> list[re.Match]:
@@ -272,18 +370,72 @@ class Board:
             logger.info("margins.txt not written: %s", e)
         assert events <= MARGIN_EVENTS and ppm <= MARGIN_PPM, f"over the margin: {line}"
 
+    def receive_loss(self, name: str, rate: int, lost: int, total: int, kernel_drops: int, restarts: int, detail: str,
+                     restarts_wanted: int = 0) -> float:
+        """A receive run's loss against the bound: lost samples (network and board) of the total (received plus lost),
+        LOSS_FRACTION; kernel drops 0 and restarts as many as the run's own rate changes (none by default). Logged on every run and appended to margins.txt with where the loss
+        sits. Returns the bound it was held to."""
+        limit = LOSS_FRACTION
+        fraction = lost / max(total, 1)
+        line = (f"{name}: lost {lost} of {total} samples = {fraction:.2e} (at most {limit:.0e}); kernel drops {kernel_drops}, "
+                f"restarts {restarts} (wanted {restarts_wanted}; kernel drops 0); {detail}")
+        logger.info("loss: %s", line)
+        try:
+            with open(self.out_dir / "margins.txt", "a") as f:
+                f.write(line + "\n")
+        except OSError as e:
+            logger.info("margins.txt not written: %s", e)
+        assert kernel_drops == 0 and restarts == restarts_wanted and fraction <= limit, f"over the bound: {line}"
+        return limit
+
+
+def loss_profile(out: str) -> tuple[list, int]:
+    """Where in a vrt_udp run its loss sits: the seconds that lost samples, as (second, samples lost on the network, samples
+    flagged lost by the board), and how many whole seconds the run printed. The per-second lines carry running totals, so a
+    second had a loss when its total went up (the first line is the second after the start); what the summary has beyond the
+    last line was lost in the part second at the end and counts as one more second."""
+    lines = [m for m in re.finditer(r"^vrt_udp: [\d.]+ MS/s, \d+ packets/s, [\d.]+ Mb/s, lost (\d+) packets \((\d+) samples\), "
+                                    r"board dropped (\d+) samples, kernel dropped (\d+)", out, re.M)]
+    hit, before = [], (0, 0)
+    for i, m in enumerate(lines):
+        now = (int(m.group(2)), int(m.group(3)))  # samples lost on the network, samples flagged by the board
+        if now != before:
+            hit.append((i + 1, now[0] - before[0], now[1] - before[1]))
+        before = now
+    s = udp_summary(out)
+    if (s["lost_samples"], s["board_samples"]) != before:
+        hit.append((len(lines) + 1, s["lost_samples"] - before[0], s["board_samples"] - before[1]))
+    return hit, len(lines)
+
+
+def loss_seconds(out: str) -> str:
+    hit, n = loss_profile(out)
+    return (f"loss in seconds [{'; '.join(f'{i}: +{a} network, +{b} board samples' for i, a, b in hit)}] of {n}" if hit
+            else f"no loss in any of {n} seconds")
+
 
 def check_udp(board: "Board", name: str, rc: int, out: str, rate: int, seconds: int) -> dict:
-    """A vrt_udp run against the margin (lost packets, kernel drops, restarts, lost samples); the first packet of a
-    run carries the loss flag and no samples. vrt_udp exits non-zero on any loss: 1 is a loss within the margin,
+    """A vrt_udp run: at least rate x (seconds - 1) samples (received, or flagged lost), at most the loss bound of the image and the rate
+    (Board.receive_loss()), no kernel drops, no restarts, and no loss after its first LOSS_QUIET_AFTER_S seconds (the
+    start-up transient is the only one allowed; see the comment below for which per-second line that is). vrt_udp exits non-zero on any loss: 1 is a loss within the bound,
     anything else is an error."""
     s = udp_summary(out)
-    assert s["samples"] >= (seconds - 1) * rate * 1_000_000, s
-    events = s["lost_packets"] + s["kernel_drops"] + s["restarts"]
-    board.margin(name, events, {"lost packets": s["lost_packets"], "kernel drops": s["kernel_drops"],
-                                "restarts": s["restarts"]}, s["lost_samples"] + s["board_samples"], s["samples"])
-    assert rc == 0 or (rc == 1 and events + s["board_samples"] > 0), out[-1500:]
-    assert s["board_packets"] <= 1, s
+    lost = s["lost_samples"] + s["board_samples"]
+    assert s["samples"] + lost >= (seconds - 1) * rate * 1_000_000, s  # what was received and what is accounted lost
+    board.receive_loss(name, rate, lost, s["samples"] + lost, s["kernel_drops"], s["restarts"],
+                               f"{s['lost_packets']} packets lost on the network, {s['board_packets']} packets flagged by "
+                               f"the board; " + loss_seconds(out))
+    assert rc == 0 or (rc == 1 and s["lost_packets"] + s["board_packets"] + lost > 0), out[-1500:]
+    hit, lines = loss_profile(out)
+    # vrt_udp's per-second lines tick from the moment it started (vrt_udp.c: tprev = t0), and are printed from the moment it
+    # counts, which comes after the subscription and the settings (update_counting(), up to a second or more later). So
+    # the i-th printed line ends i - d seconds into the counted stream, with d between 0 and 1: line LOSS_QUIET_AFTER_S + 1
+    # is the last that can still hold the first LOSS_QUIET_AFTER_S seconds, and a loss in a later line is a loss after them.
+    late = [h for h in hit if h[0] > LOSS_QUIET_AFTER_S + 1]
+    assert not late, (f"{name}: samples lost after the first {LOSS_QUIET_AFTER_S} s (line, network, board; line "
+                      f"{LOSS_QUIET_AFTER_S + 1} is the last that may hold them): {late}")
+    # a change of vrt_udp's output must not make the check above pass for want of lines to read
+    assert lines >= seconds - 2, f"{name}: {lines} per-second lines of vrt_udp for a run of {seconds} s (the loss check needs them)"
     return s
 
 
@@ -306,16 +458,22 @@ def board(dut):
                     "link-local address, VRT_49_2_IFACE: the PC's interface to it, VRT_49_2_TOOLS: the "
                     "directory of vrt_udp, vrt_tx, soapy_tx and soapy_hdx, VRT_49_2_MODULE: that of libEsdrSupport.so "
                     "(doc/dev/testing.md, \"vrt_49_2\"). Not --fixture: it tags every entry of the hardware map.")
-    for tool in ("vrt_udp", "vrt_tx", "soapy_tx", "soapy_hdx"):
-        assert (Path(tools) / tool).is_file(), f"{Path(tools) / tool} does not exist"
-    assert (Path(module) / "libEsdrSupport.so").is_file(), f"{Path(module) / 'libEsdrSupport.so'} does not exist"
+    port = dut.device_config.serial_configs[0].port
+    build_dir = Path(dut.device_config.build_dir)
+    ssh = shlex.split(env_or("VRT_49_2_SSH") or "")
+    b = Board(port, address, iface, Path(tools), Path(module), ssh, kconfig(build_dir / "zephyr" / ".config"))
+    b.out_dir = build_dir
+    logger.info("image: SMP %s, transmit mode %s; transmit cases %s; host tools %s", b.smp, b.image_tx,
+                "run" if b.tx_ok else "skipped", "through " + " ".join(ssh) if ssh else "here")
+    for tool in ("vrt_udp", *(("vrt_tx", "soapy_tx", "soapy_hdx") if b.tx_ok else ())):
+        b.require_tool(tool)
+    assert b.is_file(Path(module) / "libEsdrSupport.so"), f"{Path(module) / 'libEsdrSupport.so'} does not exist"
+    b.have_util = b.is_file(Path(tools) / "SoapySDRUtil")
     assert HDX_CYCLE.is_file(), f"{HDX_CYCLE} does not exist"
 
-    port = dut.device_config.serial_configs[0].port
     dut.disconnect()  # the harness reads the console meanwhile: this test does it itself
     time.sleep(1)
-    b = Board(port, address, iface, Path(tools), Path(module))
-    b.out_dir = Path(dut.device_config.build_dir)
+    b.open()
     try:
         b.reset()
         # the shell answers once the app is up; the early log lines may be dropped by the board's small log buffer
@@ -330,15 +488,29 @@ def board(dut):
             time.sleep(2)
             b.send("vrt status")
         time.sleep(2)
-        mark = b.mark()
-        b.send("tx init")
-        b.wait_for(r"tx init: total \d+ ms, ownership now 0x[0-9a-f]+: \w+", mark, 60)
-        b.init_text = b.since(mark)
+        if b.tx_ok:
+            mark = b.mark()
+            b.send("tx init")
+            b.wait_for(r"tx init: total \d+ ms, ownership now 0x[0-9a-f]+: \w+", mark, 60)
+            b.init_text = b.since(mark)
         yield b
     finally:
         b.close()
 
 
+@pytest.fixture(autouse=True)
+def _tx_cases(request):
+    """The cases marked `tx` need the image's transmit mode and a test that may drive it (VRT_49_2_NO_TX unset)."""
+    if request.node.get_closest_marker("tx") is None:
+        return
+    board = request.getfixturevalue("board")
+    if not board.image_tx:
+        pytest.skip("this image has no transmit mode (no SMP)")
+    if not board.tx_ok:
+        pytest.skip("VRT_49_2_NO_TX is set: the transmit mode is not driven")
+
+
+@pytest.mark.tx
 def test_init_canary(board):
     """The board came up: `tx init` passed and the canary of the memory the DAC must not touch held."""
     text = board.init_text
@@ -358,6 +530,7 @@ def test_rx_20(board):
     assert re.search(r"desc waits 0\b", status), status
 
 
+@pytest.mark.tx
 def test_vrt_tx_20(board):
     """vrt_tx at 20 MS/s for 30 s: within the margin (underruns, resyncs, late and lost words)."""
     mark = board.mark()
@@ -384,6 +557,7 @@ def soapy_summary(out: str) -> dict:
             "time_error": int(m.group(4)), "acks": int(m.group(5))}
 
 
+@pytest.mark.tx
 def test_soapy_cs8_20(board):
     """The module's CS8 stream at 20 MS/s for 20 s: within the margin (its underrun, resync, late and lost words
     sensors), one burst, its end acknowledged, nothing clipped."""
@@ -405,6 +579,7 @@ def test_soapy_cs8_20(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_soapy_short_bursts(board):
     """5 bursts of 4096 samples, each ended by END_BURST: 5 sessions and 5 acknowledgements."""
     mark = board.mark()
@@ -416,6 +591,7 @@ def test_soapy_short_bursts(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_soapy_deactivate_queued(board):
     """Deactivating right after the last write (`-Q -D`) plays what was queued: nothing is dropped."""
     mark = board.mark()
@@ -428,6 +604,7 @@ def test_soapy_deactivate_queued(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_soapy_partial_tail(board):
     """3 bursts whose last packet is partial (padded with zeros): 3 acknowledgements."""
     mark = board.mark()
@@ -439,16 +616,18 @@ def test_soapy_partial_tail(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_hdx_cycles(board):
     """One socket receives, transmits (a run without sample packets, ended by TXEN or by itself) and receives
     again, 5 times: the stream comes back every time, its packet count never jumps, nothing arrives in a run."""
-    rc, out = board.run_tool([sys.executable, str(HDX_CYCLE), "--to", board.address, "--iface", board.iface,
-                              "--cycles", "5", "--rx-seconds", "3"], 120)
+    rc, out = board.run_script(HDX_CYCLE, ["--to", board.address, "--iface", board.iface, "--cycles", "5",
+                                           "--rx-seconds", "3"], 120)
     assert rc == 0 and out.rstrip().endswith("CLEAN"), out[-2000:]
     assert out.count("TXGO answered code 0") == 5, out[-2000:]
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_busy_while_another_host_receives(board):
     """vrt_udp receives (host A); vrt_tx (host B, another socket) is refused: exit 3, and A's stream is within the
     margin."""
@@ -465,6 +644,7 @@ def test_busy_while_another_host_receives(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_busy_while_another_host_transmits(board):
     """vrt_tx runs (host A); vrt_udp (host B) is refused with VRTB: exit 3, and A's run goes on to its end."""
     mark = board.mark()
@@ -482,6 +662,7 @@ def test_busy_while_another_host_transmits(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_soapy_probe(board):
     """The module opens the board (its state query is answered in every mode) and finds one receive and one
     transmit channel of the half duplex image."""
@@ -493,6 +674,7 @@ def test_soapy_probe(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_soapy_hdx_pause_resume(board):
     """One device, a receive and a transmit stream: the transmit stream pauses the receive stream (no samples
     meanwhile), which resumes when it is deactivated, the first samples flagged END_BURST (the gap); and the other
@@ -514,6 +696,7 @@ def test_soapy_hdx_pause_resume(board):
     time.sleep(PAUSE_S)
 
 
+@pytest.mark.tx
 def test_soapy_hdx_concurrent_activation(board):
     """Both streams of one device activated by two threads at once, in either order, with a short burst each time."""
     rc, out = board.soapy_hdx(["-X", "4"])
@@ -523,6 +706,203 @@ def test_soapy_hdx_concurrent_activation(board):
     time.sleep(PAUSE_S)
 
 
+# ---- receive at 80 MS/s: 4+4 bit items, one byte a sample (no transmit mode in any of these) ----
+
+CAPTURE = re.compile(r"^cycle (\d+): (\d+) samples in ([\d.]+) s = ([\d.]+) MS/s, timeouts (\d+), END_BURST (\d+), "
+                     r"zero samples (\d+), breaks (\d+)(, READ ERROR)?", re.M)
+
+
+def vrt_status(board: "Board") -> str:
+    return board.command("vrt status", r"^net: stack bytes never used")
+
+
+def node_counts(status: str) -> tuple[int, int]:
+    """(nodes, nodes dropped because the staging was full) of a `vrt status`. The nodes are counted since boot: a run is
+    judged by the difference of two counts. The dropped ones are counted since the last start of the receive mode (the
+    cells are cleared then, as every subscriber's run does): they belong to the last run."""
+    m = re.search(r"nodes (\d+), dropped (\d+) \(staging full\)", status)
+    assert m, status
+    return int(m.group(1)), int(m.group(2))
+
+
+def nodes_now(board: "Board") -> int:
+    return node_counts(vrt_status(board))[0]
+
+
+def check_80_status(board: "Board", nodes_before: int) -> str:
+    """What `vrt status` says after a run at 80 MS/s: 4+4 bit items at 80 MS/s, the check of the run against the engine said
+    YES, no give-up of a start (a refused one is tried again, within the app's bound), no MAC underflow, and at most
+    LOSS_FRACTION of the run's nodes dropped (the staging was full): the nodes of the run are the difference to
+    nodes_now() before it began, the dropped ones are those of its receive start (see node_counts())."""
+    status = vrt_status(board)
+    assert re.search(r"ring: 4\+4 bit items, one byte a sample, 80000000 S/s", status), status
+    assert "verified YES" in status, status
+    assert re.search(r", 0 gave up\b", status), status
+    assert re.search(r"MAC tx underflows 0\b", status), status
+    nodes, dropped = node_counts(status)
+    run_nodes = nodes - nodes_before
+    # (descriptor waits, a few hundred a minute at 80 MS/s, are the MAC being busy, not a loss: logged, not asserted)
+    logger.info("80 MS/s status: nodes of the run %d, dropped %d; %s", run_nodes, dropped,
+                [m.group(0) for m in re.finditer(r"desc waits \d+|ring starts since boot.*", status)])
+    assert run_nodes > 0 and dropped <= LOSS_FRACTION * run_nodes, f"nodes of the run {run_nodes}, dropped {dropped}: {status}"
+    return status
+
+
+def test_rx_80(board):
+    """vrt_udp at 80 MS/s for 10 s: at least rate x (seconds - 1) samples, within the loss bound, 4 bit items, the trailer's
+    over-range indicator never set, and the board's check of the run says YES."""
+    board.need_rx80()
+    before = nodes_now(board)
+    rc, out = board.vrt_udp(80, 10)
+    check_udp(board, "vrt_udp 80 MS/s 10 s", rc, out, 80, 10)
+    assert re.search(r"format: 4 bit items", out), out[-1500:]
+    assert re.search(r"overrange packets: 0\b", out), out[-1500:]
+    time.sleep(PAUSE_S)
+    check_80_status(board, before)
+
+
+def test_rx_80_refused(board):
+    """An image without the 80 MS/s mode (the one core image, CONFIG_APP_VRT_RX80=n) refuses it: vrt_udp's request for 80 MS/s
+    ends with "the board refused a setting" (exit 4), the module's dry run at open is refused (it says so and lists no
+    80 MS/s), and the stream at another rate runs on."""
+    if board.rx80:
+        pytest.skip("this image has the 80 MS/s mode: test_rx_80 and the cases after it run")
+    rc, out = board.vrt_udp(80, 3)
+    assert rc == 4, out[-1500:]
+    assert "the board refused a setting" in out, out[-1500:]
+    assert re.search(r"the board did not execute the command .*rate 1", out), out[-1500:]
+    time.sleep(1)
+    out, c = capture(board, 20, 3, "CS8")
+    assert re.search(r"has no 80 MS/s \(it refuses the rate\)", out), out[-2000:]
+    assert re.search(r"^rates: (?!.*80000000)", out, re.M), out[-2000:]
+    assert c["samples"] >= 2 * 20_000_000, c
+    time.sleep(PAUSE_S)
+
+
+def test_rate_switch_vrt_udp(board):
+    """vrt_udp at 20, 80, 20 and 80 MS/s one after the other (the 20 MS/s legs 10 s, the 80 MS/s legs 4 s): the item width
+    follows the rate (8 bit, 4 bit, 8 bit, 4 bit), every run flows, and the board's check of the last run says YES."""
+    board.need_rx80()
+    for leg, rate in enumerate((20, 80, 20, 80)):
+        seconds = 10 if rate == 20 else 4
+        if leg == 3:
+            before = nodes_now(board)  # the board's counters are judged for the last leg, the dropped ones are its own
+        rc, out = board.vrt_udp(rate, seconds)
+        check_udp(board, f"vrt_udp {rate} MS/s {seconds} s (switch)", rc, out, rate, seconds)
+        assert re.search(rf"format: {4 if rate == 80 else 8} bit items", out), out[-1500:]
+        time.sleep(1)
+    time.sleep(PAUSE_S)
+    check_80_status(board, before)
+
+
+def capture(board: "Board", rate: int, seconds: int, fmt: str, extra: list[str] | None = None) -> tuple[str, dict]:
+    """soapy_capture through the module at a rate (the sensors printed at the end): the first cycle's line. It checks
+    the samples against the simulator's ramp, which a real board does not send: breaks and zero samples mean nothing here."""
+    board.require_tool("soapy_capture")
+    args = board.tool_args("soapy_capture", board.device(), "-r", f"{rate}e6", "-t", str(seconds), "-F", fmt, "-s",
+                           *(extra or []))
+    rc, out = board.run_tool(args, seconds + 60)
+    assert rc == 0, out[-2000:]
+    m = CAPTURE.search(out)
+    assert m, out[-2000:]
+    assert m.group(9) is None, f"read error:\n{out[-2000:]}"
+    return out, {"samples": int(m.group(2)), "seconds": float(m.group(3)), "timeouts": int(m.group(5)),
+                 "end_burst": int(m.group(6))}
+
+
+def module_sensors(out: str) -> dict:
+    sensors = {}
+    for key in ("lost_packets", "lost_samples", "board_dropped_samples", "kernel_drops", "restarts"):
+        m = re.search(rf"sensor vrt_{key} = (\d+)", out)
+        assert m, f"no sensor vrt_{key}:\n{out[-2000:]}"
+        sensors[key] = int(m.group(1))
+    return sensors
+
+
+def module_loss(board: "Board", name: str, out: str, c: dict, restarts_wanted: int = 0) -> None:
+    """A module stream's loss against the bound, from its sensors: the module counts the packets the board did not send as
+    lost packets and the samples the board flagged as board dropped samples. The cycle's samples are what it delivered
+    including the zero fill of the lost ones ("rx stopped: N samples ... M zero filled" in its log), that is received
+    plus lost: the fraction is lost over that, as for vrt_udp. Kernel drops 0; restarts as many as the stream's own rate
+    changes."""
+    sensors = module_sensors(out)
+    lost = sensors["lost_samples"] + sensors["board_dropped_samples"]
+    board.receive_loss(name, 80, lost, c["samples"], sensors["kernel_drops"], sensors["restarts"],
+                       f"{sensors['lost_packets']} packets lost or never sent, {sensors['board_dropped_samples']} samples "
+                       "flagged lost by the board (the module's totals: no per-second view)", restarts_wanted)
+
+
+def check_capture80(board: "Board", name: str, out: str, c: dict, seconds: int) -> None:
+    """A module stream at 80 MS/s against the loss bound: the module has 80 MS/s among its rates (it lists it only when the
+    board answered its dry run clean at open) and runs at it, at least rate x (seconds - 1) samples, no read timeout, its
+    loss sensors."""
+    assert re.search(r"^rates: 80000000 ", out, re.M), out[-2000:]
+    assert re.search(r"^device: rate 80000000,", out, re.M), out[-2000:]
+    assert c["samples"] >= (seconds - 1) * 80_000_000, c
+    assert c["timeouts"] == 0, c
+    module_loss(board, name, out, c)
+
+
+def test_soapy_cs8_80(board):
+    """The module's CS8 stream at 80 MS/s for 10 s: the module found 80 MS/s by its dry run at open (it lists it), the 4 bit items
+    reach the application as CS8, within the loss bound; the board's check of the run says YES."""
+    board.need_rx80()
+    before = nodes_now(board)
+    out, c = capture(board, 80, 10, "CS8")
+    check_capture80(board, "soapy CS8 80 MS/s 10 s", out, c, 10)
+    time.sleep(PAUSE_S)
+    check_80_status(board, before)
+
+
+def test_soapy_cf32_80(board):
+    """The same as CF32: the module's float conversion keeps up with 80 MS/s."""
+    board.need_rx80()
+    out, c = capture(board, 80, 10, "CF32")
+    check_capture80(board, "soapy CF32 80 MS/s 10 s", out, c, 10)
+    time.sleep(PAUSE_S)
+
+
+def test_soapy_retune_80(board):
+    """The module's rate set while streaming, 80 -> 20 -> 80 MS/s: each change restarts the ring (the stream's gap is
+    flagged END_BURST), the item width follows the rate, nothing fails, the loss is within the bound (the module counts the
+    two restarts, its sensor says 2), and the board's check of the last run says YES."""
+    board.need_rx80()
+    before = nodes_now(board)
+    out, c = capture(board, 80, 8, "CS8", ["-R", "20e6", "-E", "80e6", "-N"])
+    assert re.search(r"^rates: 80000000 ", out, re.M), out[-2000:]
+    assert c["end_burst"] >= 2, (c, out[-2000:])
+    assert re.search(r"errors: 0 read errors", out), out[-2000:]
+    # the item width follows the rate: the module logs the board's context at each switch ("the board's rate is now N S/s
+    # (W bit items)"); the last two are the switches of this run (the stream began at 80 MS/s already, no line for that)
+    widths = re.findall(r"the board.s rate is now (\d+) S/s \((\d+) bit items\)", out)
+    assert widths[-2:] == [("20000000", "8"), ("80000000", "4")], (widths, out[-2000:])
+    module_loss(board, "soapy CS8 80 -> 20 -> 80 MS/s 8 s", out, c, restarts_wanted=2)
+    time.sleep(PAUSE_S)
+    check_80_status(board, before)
+
+
+def test_hdx_rx80(board):
+    """Receive at 80 MS/s, transmit (a run without sample packets, RF off), receive at 80 MS/s again, on one socket: the
+    stream comes back every time. Skipped unless VRT_49_2_TX_AT_80 is set: it drives the transmit mode."""
+    if not env_or("VRT_49_2_TX_AT_80"):
+        pytest.skip("VRT_49_2_TX_AT_80 is not set: this case drives the transmit mode")
+    if not (board.image_tx and board.tx_ok):
+        pytest.skip("no transmit mode in this image, or VRT_49_2_NO_TX is set")
+    board.need_rx80()
+    rc, out = board.vrt_udp(80, 3)  # the board keeps the rate: the next subscriber's stream is at 80 MS/s
+    check_udp(board, "vrt_udp 80 MS/s 3 s (before the cycles)", rc, out, 80, 3)
+    before = nodes_now(board)
+    rc, out = board.run_script(HDX_CYCLE, ["--to", board.address, "--iface", board.iface, "--cycles", "5",
+                                           "--rx-seconds", "3"], 120)
+    assert rc == 0 and out.rstrip().endswith("CLEAN"), out[-2000:]
+    assert out.count("TXGO answered code 0") == 5, out[-2000:]
+    time.sleep(PAUSE_S)
+    # (every cycle's receive start clears the board's dropped-node count: the status below shows the last cycle's only; the
+    # loss of the cycles before is hdx_cycle's own accounting, "CLEAN" above)
+    check_80_status(board, before)
+
+
+@pytest.mark.tx
 def test_40_ms_reported(board):
     """40 MS/s is marginal on a desktop host: made and logged, never asserted. The counts go to the log and
     to ms40.txt in the test's build directory; a tool that fails, hangs or does not end the way the others
@@ -571,9 +951,10 @@ def test_board_end_state(board):
     assert "failed" not in re.search(r"^mode: idle.*$", mode, re.M).group(0).replace("(failed 0)", ""), mode
     check = board.command("vrt check", r"^vrt check: \d+ words changed")
     assert "vrt check: 0 words changed" in check, check
-    net = board.command("tx net", r"tx net: stack bytes never used")
-    assert "RF off, not armed" in net, net
-    assert re.search(r"RF runs cut 0\b", net), net
+    if board.image_tx:  # reading the state drives nothing
+        net = board.command("tx net", r"tx net: stack bytes never used")
+        assert "RF off, not armed" in net, net
+        assert re.search(r"RF runs cut 0\b", net), net
     whole = board.since(0)
     for m in re.finditer(r"tx done: packets taken .*", whole):
         assert m.group(0).endswith("parse errors none"), m.group(0)

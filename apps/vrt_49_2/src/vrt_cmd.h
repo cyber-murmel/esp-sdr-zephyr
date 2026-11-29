@@ -3,9 +3,15 @@
  *
  * The VITA 49.2 command packets of UDP port 4992, without the board under them (so they run on the host): from
  * the receive-only predecessor of this app (ctl.c). Settings come as command packets to the stream ID (frequency in Hz, gain stage 1 as
- * the PHY's gain index or -1 for automatic, sample rate, 8 bit payload format), acknowledged as in apps/stream,
- * and only from the live subscriber. Any other host may ask for the state (query-state, no settings: rate
- * limited by the application), in every mode, and so may the subscriber.
+ * the PHY's gain index or -1 for automatic, sample rate, payload format: 8 bit items, and at 80 MS/s 4 bit ones),
+ * acknowledged as in apps/stream, and only from the live subscriber. Any other host may ask for the state
+ * (query-state, no settings: rate limited by the application), in every mode, and so may the subscriber.
+ *
+ * Any host may also send a dry run (action mode dry run, a validation acknowledge asked for): the settings are checked as
+ * an execute checks them, nothing is applied, the validation acknowledge names the fields refused (the error word
+ * VRT_WEF_PARAMETER_OUT_OF_RANGE, alone, for a rate or a format the radio does not have), in every mode. That is how
+ * a host learns, before it subscribes, that the radio has 80 MS/s (the 4 bit payload format with the rate 80e6). Another
+ * host's dry runs have a rate budget of their own (dry_ok), the query's size, apart from the queries'.
  *
  * What the radio does is the application's (the ops). Where the answer goes out is its choice too: the
  * acknowledges are up to VRT_CMD_ACK_BYTES, they must not use memory the transmit run owns, so net.c sends them
@@ -55,6 +61,8 @@ struct vrt_cmd_ops {
 	int (*set_rate)(void *ctx, uint32_t hz);
 	/** May this host (not the subscriber) ask for the state now? A budget of its own. */
 	bool (*query_ok)(void *ctx, const struct peer *from);
+	/** May this host (not the subscriber) have a dry run answered now? A budget of its own, apart from the queries'. */
+	bool (*dry_ok)(void *ctx, const struct peer *from);
 	/** A datagram to the host that wrote: 0, or -errno (no slot, no descriptor). Up to VRT_CMD_ACK_BYTES. */
 	int (*send)(void *ctx, const struct peer *to, const void *payload, size_t len);
 	/** The settings may be changed now (the receive mode runs): true, and they stay so until exec_end(). */
@@ -68,6 +76,8 @@ struct vrt_cmd_stats {
 	uint32_t refused_mode;
 	/** Query-state acknowledges sent, and asked for beyond the budget. */
 	uint32_t queries, queries_limited;
+	/** Dry runs answered with a validation acknowledge (nothing applied), and another host's beyond its budget. */
+	uint32_t dry_runs, dry_runs_limited;
 };
 
 struct vrt_cmd {
@@ -88,5 +98,15 @@ void vrt_cmd_handle(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx,
 /** A VRT IF context packet for the receive stream, big endian, ts_valid for the time fields. Words, or -errno. */
 int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
 		    uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count);
+
+/**
+ * The context packet of a run that does not start (the ring gave up, rx_radio.c): the same fields as
+ * vrt_cmd_context() of the settings of that run, and the Valid Data indicator enabled and clear in the state and event
+ * indicators word (CIF0 bit 16): enable bit 30 set, indicator bit 18 clear, the epoch in the user bits 7..0 as always.
+ * No data packets follow; the sender repeats the packet with the periodic context while the run stays failed. The
+ * contexts of runs that flow leave the enable bit clear.
+ */
+int vrt_cmd_context_failed(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
+			   uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count);
 
 #endif /* VRT_CMD_H_ */

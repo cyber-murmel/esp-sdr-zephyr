@@ -158,6 +158,7 @@ Contents
    dev/ideas-from-elsewhere
    dev/s31-link
    dev/s31-fpga-bridge
+   dev/s31-rx80
    dev/txs
    dev/network-services
    dev/grworld-tx

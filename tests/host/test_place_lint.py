@@ -29,7 +29,7 @@ EXEMPT_DIRS = ("tests/unit/",)
 RAW = re.compile(
     r"\b(IRAM_ATTR|DRAM_ATTR|EXT_RAM_BSS_ATTR|EXT_RAM_NOINIT_ATTR|ESP_SDR_HIGH_RAM"
     r"|ESP_SDR_HIGH_BUF_DEFINE|ESP_SDR_HIGH_STACK_DEFINE|ESP_SDR_PSRAM_BUF_DEFINE|__noinit"
-    r"|ESP_SDR_RXMODE_ATTR)\b"
+    r"|ESP_SDR_RXMODE_ATTR|ESP_SDR_RXMODE_FIRST_ATTR)\b"
     r"|section\s*\(\s*\"\.(iram|dram|ext_ram|esp_sdr_high|esp_sdr_hdx|hdx_|noinit|text)"
     # the other ways to name a section: Zephyr's _SECTION_ATTR_IMPL(".name", n) and Z_GENERIC_SECTION(.name)
     r"|\b(_SECTION_ATTR_IMPL|Z_GENERIC_SECTION)\s*\(\s*\"?\.(iram|dram|ext_ram|esp_sdr_high|esp_sdr_hdx|hdx_|noinit|text)"
@@ -38,8 +38,8 @@ RAW = re.compile(
 # Placements of memory the loader does not initialize (the high region, the receive mode's group 1: NOLOAD output
 # sections): an initializer on such an object is dropped without a sign.
 NOLOAD_PLACEMENT = re.compile(
-    r"\bESP_SDR_(RXMODE_ATTR|HIGH_RAM)\b"
-    r"|\bESP_SDR_(DATA|DATA_F|DATA_F2|BUF_DEFINE|STACK_DEFINE_C)\s*\(\s*RXMODE\b"
+    r"\bESP_SDR_(RXMODE_ATTR|RXMODE_FIRST_ATTR|HIGH_RAM)\b"
+    r"|\bESP_SDR_(DATA|DATA_F|DATA_F2|BUF_DEFINE|STACK_DEFINE_C)\s*\(\s*RXMODE(_FIRST)?\b"
     r"|\bESP_SDR_HIGH_(BUF|STACK)_DEFINE\b"
 )
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
@@ -116,6 +116,8 @@ def test_other_spellings_of_a_section_are_raw_too():
     ("ESP_SDR_HIGH_BUF_DEFINE(uint8_t, b, [4], 4) = {1};", True),
     # other categories and what follows the statement are not this rule's
     ("static int x ESP_SDR_DATA_F(STATE, x, NOINIT) = 3;", False),
+    ("static uint8_t x[4] ESP_SDR_DATA_F(RXMODE_FIRST, x, NOINIT) = {1};", True),
+    ("static uint8_t x[4] ESP_SDR_DATA_F(RXMODE_FIRST, x, NOINIT);", False),
     ("static int x ESP_SDR_DATA_F(RXMODE, x, NOINIT); static int y = 3;", False),
     ("static int x ESP_SDR_DATA_F(RXMODE, x, NOINIT); void f(void) { x = 3; if (x == 3) {} }", False),
     ("static int x ESP_SDR_DATA_F(RXMODE, x, NOINIT) /* = 3 */;", False),
@@ -138,8 +140,11 @@ def test_the_receive_mode_region_is_reached_by_its_category_only():
     # the half duplex layout's group 1 (esp_sdr_txmem_s31.ld): a raw section name is a raw placement ...
     assert list(raw_sites('static char c[8] __attribute__((section(".esp_sdr_hdx_rx.4")));')) != []
     assert list(raw_sites('#define HDX_RX __attribute__((section(".hdx_rx")))')) != []
+    assert list(raw_sites('static char c[8] __attribute__((section(".esp_sdr_hdx_rx")));')) != []
+    assert list(raw_sites("static char c[8] ESP_SDR_RXMODE_FIRST_ATTR;")) != []
     # ... and the category, the buffer and the stack forms are the rule
     assert list(raw_sites("static uint8_t cell_mem[8] ESP_SDR_DATA_F(RXMODE, cell_mem, NOINIT);")) == []
+    assert list(raw_sites("static uint8_t first[8] ESP_SDR_DATA_F(RXMODE_FIRST, first, NOINIT);")) == []
     assert list(raw_sites("ESP_SDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096);")) == []
     assert list(raw_sites("ESP_SDR_BUF_DEFINE(RXMODE, uint8_t, hdr_pool, [8], 64, NOINIT);")) == []
 

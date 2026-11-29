@@ -14,6 +14,64 @@ config APP_VRT_RATE_HZ
 	int "Receive sample rate at boot, S/s (160 MHz over an even number)"
 	default 20000000
 
+config APP_VRT_RX80
+	bool "Receive at 80 MS/s, 4+4 bit items"
+	default y
+	depends on ESP_SDR_DIAG16 && SOC_SERIES_ESP32S31 && ESP_SDR_S31_HDX
+	select ESP_SDR_DIAG16_WIDE4
+	help
+	  Offers 80 MS/s as a receive rate: one byte a sample (I in the high nibble, Q in the low one, four of the
+	  ten bits), sent as VITA 49.2 4 bit items (payload format word 0xa00000c3, item sizes 3/3), and answers a
+	  host's dry run for it (a probe for 80e6 with that format, from any host). Every other rate keeps 8+8 bit
+	  items. The data rate is that of 40 MS/s at 8+8: the ring, the cells and the packets rate are the same.
+	  Every start of the ring at 80 MS/s first looks for the clean edge of the GPIO synchroniser (27 ms, 135 ms when the
+	  first edge tried is the other one), checks the run against the engine (APP_VRT_RX80_VERIFY, 27 to 37 ms more), and after
+	  a refusal tries again, see APP_VRT_RX80_TRIES; see the README for the measurements.
+
+config APP_VRT_RX80_TRIES
+	int "Starts of the 80 MS/s ring before it gives up"
+	range 1 100
+	default 12
+	depends on APP_VRT_RX80
+	help
+	  On some boots the start finds no clean synchroniser edge (the library refuses it with -EIO) several times in
+	  a row, and then finds one. The radio thread tries again this many times in all, APP_VRT_RX80_RETRY_MS
+	  apart; then it gives up until a setting, the subscriber or the mode changes, and the status says so.
+
+config APP_VRT_RX80_RETRY_MS
+	int "Milliseconds between the starts of the 80 MS/s ring after a refusal"
+	range 0 1000
+	default 100
+	depends on APP_VRT_RX80
+
+config APP_VRT_RX80_LSB_AGC
+	int "Window of the 4 bit items with the automatic gain: bits [lsb+3:lsb] of the 10"
+	range 2 6
+	default 5
+	depends on APP_VRT_RX80
+	help
+	  With the automatic gain (the default) the window is this fixed value at every 80 MS/s start, no estimate (the AGC
+	  holds the level where it is; the I and Q spread measured with it is 35 to 40 counts, and 10 to 170 over a run in the
+	  bursty 2.4 GHz band). A value above the window wraps, it does not saturate, so a window that is too small spoils the
+	  samples that matter and one that is too large costs resolution: 5 is 16 steps of 32 counts, -256 to 224. With a fixed
+	  gain the start takes the library's estimate from a burst and one step more; `vrt lsb` pins a window by hand.
+
+config APP_VRT_RX80_VERIFY
+	bool "Check every 80 MS/s start of the ring against a burst of the engine"
+	default y
+	depends on APP_VRT_RX80 && ESP_SPIRAM
+	select ESP_SDR_DIAG16_RING_BURST
+	help
+	  The half duplex layout has no capture bank, so the library's start of the ring takes a clean edge of the GPIO
+	  synchroniser by its windows alone: on marginal boots (about 6 of 90) that accepted an edge with 402 of 768
+	  samples wrong. With this, a thread of the application (its stack and scratch of 36 KB in PSRAM, on CPU 0)
+	  calls esp_sdr_diag16_ring_verify() at the first node of every 80 MS/s run, before a sample goes to the host: a burst
+	  of the engine beside the ring, taken with the MAC held still (rxs_hold()), looked for in the stream bit for bit.
+	  A run that is not the engine's is stopped, counted as a refused start and started again with the other edge first
+	  (APP_VRT_RX80_TRIES applies); one that cannot be checked (the timing spoils every try) goes on, says so in the log
+	  and the status. Costs 27 to 37 ms at the start with the automatic gain (60 to 240 ms with a quiet input at a fixed gain; a
+	  wrong edge takes 140 to 210 ms a try, 3 tries) and 36 KB of PSRAM.
+
 config APP_VRT_MTU_CAP
 	int "Largest IP packet the receive stream makes, in bytes"
 	range 576 1500

@@ -1,7 +1,7 @@
 # Transmit stream library (lib/esp_sdr/src/txs)
 
 <!-- nav-start -->
-Previous: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.md) · Up: [Reference](index.md) · Next: [Network services on the S31 multiapp host](network-services.md)
+Previous: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md) · Up: [Reference](index.md) · Next: [Network services on the S31 multiapp host](network-services.md)
 <!-- nav-end -->
 
 The library of the continuous I/Q transmit stream (design: the S31 transmit stream plan): the parts
@@ -769,7 +769,10 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   what its start and stop paths and the mode switch touch (the ring's enable, replan and stop state and their
   atomics, the lock and the kernel objects the switch waits on) stays in group 0, as the library's own does
   (`st`, `pool_ready`, `ring_sem`, `esp_sdr_lock`, checked by `tcm_groups.py --hdx`). The ring's descriptors and slab pool (`desc`, `pool` of
-  `esp_sdr_diag16.c`) are in `RXMODE` and made at each start. Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
+  `esp_sdr_diag16.c`) are in `RXMODE` and made at each start. With the 80 MS/s mode (`CONFIG_ESP_SDR_DIAG16_WIDE4`) the first
+  object of `RXMODE` must be `w4_mem_buf` of the same file (checked too): its start-up test's stream goes there, and so does
+  `esp_sdr_diag16_ring_burst()`'s burst beside a running ring, which has no other bank in this layout
+  ([rings](../samples/rings.md#diag16-at-80-mss-44-bit)). Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
   the diag start gives it group 2 or no group (`CONFIG_ESP_SDR_S31_HDX_DIAG_OWNER_*`), takes no pause of the other
   CPU and is flash code. `scripts/tcm_groups.py --hdx` (a post-link step of `apps/vrt_49_2`) fails
   the build when groups 1 and 2 hold anything else, when the library's objects are not where they belong, or when
@@ -784,5 +787,5 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   status cost, stack use), `tx arm <minutes>`, `tx disarm`.
 
 <!-- nav-start -->
-Previous: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.md) · Up: [Reference](index.md) · Next: [Network services on the S31 multiapp host](network-services.md)
+Previous: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md) · Up: [Reference](index.md) · Next: [Network services on the S31 multiapp host](network-services.md)
 <!-- nav-end -->

@@ -195,8 +195,29 @@ How it works (``VrtLink`` in ``SoapyEsdr.cpp``, the packet words in ``vrt_wire.h
   The board restarts its ring for a change (a gap of tens of ms: zero filled; the samples of a refused
   change are not lost).
 - **The board cannot be asked for its ranges**, so the module uses the app's fixed values:
-  2200 to 2900 MHz, gain index 0 to 71 (a table index, not dB) and automatic, rates 40, 20, 16, 10,
-  8, 5, 4, 3.2, 2.5, 2, 1.6, 1.25, 1, 0.8 and 0.64 MS/s (the nearest is taken, as on USB), no
+  2200 to 2900 MHz, gain index 0 to 71 (a table index, not dB) and automatic, rates 80, 40, 20, 16, 10,
+  8, 5, 4, 3.2, 2.5, 2, 1.6, 1.25, 1, 0.8 and 0.64 MS/s (the nearest is taken, as on USB). At 80 MS/s the
+  board's 4+4 bit mode sends one byte a sample, I in the high nibble, which the module unpacks to the same
+  CS8 as the other rates (the payload format of the context says which; the nibbles are four of the receiver's ten
+  bits, so a CS8 sample is a multiple of 16 and its low bits are zero). The trailer's over-range indicator is never
+  set at 80 MS/s (a value beyond the 4 bit window wraps to a small one of the other sign instead of saturating, and
+  the board cannot see it): the module does not use that indicator at any rate, and a host that does must not read
+  its absence as headroom there. Whether the board has that mode is asked
+  at open, before the subscription and without changing anything: a dry run (the action mode that applies nothing)
+  with a validation acknowledge, the rate 80e6 and the 4 bit payload format. A board with the mode answers with no
+  errors; one without it names the rate or the format as out of range, and the firmware before the probe does not
+  answer a host that is not the subscriber (the open waits for it 250 ms, or twice the round trip of the state query
+  before it on a slow link, at most 500 ms; the probe goes again halfway, in case a datagram was lost). 80 MS/s is
+  among the rates (``listSampleRates()``, ``getSampleRateRange()`` and the rounding) only if the answer was clean, so
+  on any other board the nearest rate of 60 MS/s is 40 MS/s and ``getSampleRate()`` never says 80 MS/s. A board that
+  answers the probe and then refuses the rate (the refusal as out of range) is learned at the activation or while
+  streaming: the module warns, drops 80 MS/s and runs 40 MS/s (a rate the application set meanwhile wins), and offers
+  it again when it meets the board after a reboot or a link outage, back at what the probe said. A run that does
+  not start (the board's ring gives up after refused starts, and says so in a context of that run with the Valid Data
+  indicator of its state and event word enabled and clear, once a second, and sends no data) is a failure of the
+  epoch the module set: at 80 MS/s it is taken like the refusal (80 MS/s dropped, 40 MS/s sent, one warning); at any
+  other rate the activation fails, or ``readStream()`` returns ``SOAPY_SDR_STREAM_ERROR`` while streaming, with the
+  cause in the log, until other settings are set (a failed context of another epoch is ignored). No
   transmit, no bandwidth, no frequency correction, no temperature or calibration sensors. The current
   frequency (to a whole kHz), gain and rate are read from the board at open.
 - One receive thread (``recvmmsg``, 64 datagrams a call) parses each data packet (stream ID,

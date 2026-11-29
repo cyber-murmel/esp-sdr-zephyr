@@ -52,6 +52,26 @@ run refused "-t 12 -r 1000000 -x" "-r 1000000 -f 2412000000 -t 2" 4
 run dead "-t 20 -r 2000000 -D 2" "-t 30" 1
 # a board that reboots: the cookie is gone, the tool subscribes again, the time axis restarts: a loss
 run reboot "-t 20 -r 2000000 -R 2" "-t 6" 1
+# 80 MS/s: the board's 4 bit items (the context's payload format says so): int8 I,Q pairs in the file, or with --raw the packets'
+# bytes (one a sample); packets lost on the network are zeros of the samples' size either way
+run clean80 "-t 8 -r 80000000" "-t 0.4" 0
+run raw80 "-t 8 -r 80000000" "-t 0.4 --raw" 0
+run netloss80 "-t 8 -r 80000000 -d 400" "-t 0.5" 1
+run rawloss80 "-t 8 -r 80000000 -d 400" "-t 0.5 --raw" 1
+# a change of the rate from 20 to 80 MS/s by a command: the new context has the 4 bit format, the file goes on as int8 pairs
+run to80 "-t 12 -r 20000000" "-r 80000000 -f 2412000000 -t 0.4" 0
+# a run that does not start (vrt_fake -X): the board's context says so (Valid Data enabled and clear) once a second and no data
+# follows: vrt_udp warns once, not each second, and writes no sample; and when the rate is set to another it flows again
+port=$((20000 + RANDOM % 20000))
+"$FAKE" -p "$port" -t 14 -r 80000000 -X 80000000 2>"$dir/failed.fake.log" &
+fp=$!
+sleep 0.3
+timeout 4.5 "$UDP" 127.0.0.1 -p "$port" -o "$dir/failed.cs8" -b 16 2>"$dir/failed.log"
+kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null
+w=$(grep -c 'does not start' "$dir/failed.log")
+sz=$(stat -c %s "$dir/failed.cs8")
+if [ "$w" = 1 ] && [ "$sz" = 0 ]; then echo "ok   failedrun: one warning in 4.5 s (3 failed contexts), no samples"; else echo "FAIL failedrun: $w warnings, $sz bytes"; cat "$dir/failed.log"; fail=1; fi
+run failedfix "-t 12 -r 80000000 -X 80000000" "-r 40000000 -f 2412000000 -t 0.4" 0
 # the file system is full
 if [ -w /dev/full ]; then
 	run diskfull "-t 8 -r 2000000" "-t 2.5" 1
@@ -59,6 +79,64 @@ fi
 python3 -I - "$dir" <<'PY' || fail=1
 import sys
 d = sys.argv[1]
+# the 80 MS/s files: the fake's byte ramp (byte k of its stream is k modulo 256) as 4 bit samples, I high nibble and Q low
+ramp = bytes(range(256))
+ITAB = bytes(b & 0xF0 for b in range(256))
+QTAB = bytes((b << 4) & 0xFF for b in range(256))
+
+
+def ramp_from(first, n):
+    r = ramp[first:] + ramp[:first]
+    return (r * (n // 256 + 1))[:n]
+
+
+def check80(name, raw, lossy, rate=80e6, secs=0.4):
+    f = open(f"{d}/{name}.cs8", "rb").read()
+    unit = 1 if raw else 2
+    n = len(f) // unit
+    if raw:
+        first = f[0]
+    else:
+        first = (f[0] & 0xF0) | (f[1] >> 4)
+    long_enough = 0.9 * rate * secs <= n <= 1.3 * rate * (secs + 0.1)
+    if lossy:
+        # a packet is 1440 samples; every 400th was lost: runs of zeros of that size, the rest is the ramp
+        z = bytes(1440 * unit)
+        runs, k = 0, 0
+        while True:
+            k = f.find(z, k)
+            if k < 0:
+                break
+            runs += 1
+            k += len(z)
+        want = n // 1440 // 400
+        ok = long_enough and 0.7 * want <= runs <= 1.3 * want
+        print(f"{'ok  ' if ok else 'FAIL'} {name}: {n} samples, {runs} packets of zeros (want about {want})")
+        return ok
+    want = ramp_from(first, n)
+    if raw:
+        same = f == want
+    else:
+        same = f[0::2] == want.translate(ITAB) and f[1::2] == want.translate(QTAB)
+    print(f"{'ok  ' if long_enough and same else 'FAIL'} {name}: {n} samples, length {'right' if long_enough else 'WRONG'}, "
+          f"{'the 4 bit ramp' if same else 'NOT the ramp'} ({'bytes as they are' if raw else 'int8 pairs'})")
+    return long_enough and same
+
+
+good = check80("clean80", False, False)
+good = check80("raw80", True, False) and good
+good = check80("netloss80", False, True, secs=0.5) and good
+good = check80("rawloss80", True, True, secs=0.5) and good
+# to80: the first part is 8 bit items at 20 MS/s (a ramp of bytes) and the file goes on as pairs: the tail is the 4 bit ramp as pairs
+f = open(d + "/to80.cs8", "rb").read()
+tail = f[-2 * 2000000:]
+first = (tail[0] & 0xF0) | (tail[1] >> 4)
+want = ramp_from(first, len(tail) // 2)
+same = tail[0::2] == want.translate(ITAB) and tail[1::2] == want.translate(QTAB)
+print(f"{'ok  ' if same else 'FAIL'} to80: {len(f)} bytes, the last 2 M samples are the 4 bit ramp as int8 pairs")
+good = same and good
+if not good:
+    sys.exit(1)
 clean = open(d + "/clean.cs8", "rb").read()
 n = len(clean)
 bad = sum(1 for k in range(1, n) if (clean[k] - clean[k - 1]) & 255 != 1)

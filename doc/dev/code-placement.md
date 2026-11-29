@@ -64,7 +64,8 @@ loader's sections.
 | `ESP_SDR_LPRAM` | `.rtc_noinit.<n>` (`ESP_SDR_LPRAM_ATTR`) | The S31's LP RAM, 0x2E000000, about 30 KB the image does not use: small cold data (nothing the USB drive touches while a stream runs: the mass storage thread's stack, the flash disk's cache and the FATFS object in it cost 567 gaps in 60 s at 20 MS/s). Not zeroed, no DMA, no atomics (the flags `DMA` and `ATOMIC` stop the build), slower than TCM from the HP core (not measured). `apps/vrt_49_2` keeps the shell's UART output buffer in LP RAM (`hdx_lpram.ld`) |
 | `ESP_SDR_RXMODE` | `.esp_sdr_hdx_rx.<n>` (`ESP_SDR_RXMODE_ATTR`) | The S31's half duplex layout: TCM group 1 from 0x2F020000, the receive mode's data, not zeroed, lost with a transmit run ([Receive mode data](#receive-mode-data)) |
 
-`ESP_SDR_RXMODE` (category `RXMODE`) is covered under [Receive mode data](#receive-mode-data).
+`ESP_SDR_RXMODE` (category `RXMODE`) is covered under [Receive mode data](#receive-mode-data), and so is
+`ESP_SDR_RXMODE_FIRST` (category `RXMODE_FIRST`), the region's first object.
 
 `IRAM_ATTR` has no `noinline`: a tagged function the compiler inlines runs where its caller does.
 [The report](#the-report) lists the tags that left no symbol.
@@ -215,6 +216,7 @@ ESP_SDR_STACK_DEFINE(esdr_rx_stack, 2560);
 | `SCRATCH` | Reused between calls |
 | `STACK` | Thread stacks |
 | `RXMODE` | Data that exists only while the receive mode of a half duplex image runs ([Receive mode data](#receive-mode-data)) |
+| `RXMODE_FIRST` | The one object that must be the first of that data: the diag16 library's 80 MS/s start-up test buffer ([Receive mode data](#receive-mode-data)) |
 
 ### Flags and checks
 
@@ -244,6 +246,7 @@ starts the mode builds it afresh.
 | --- | --- |
 | Region `ESP_SDR_RXMODE` | `.esp_sdr_hdx_rx.<n>`, one input section per object; the output section `.esp_sdr_hdx_rx` starts at 0x2F020000 (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), not zeroed, and the linker stops when it reaches group 2 |
 | Category `RXMODE` | its rule is `ESP_SDR_RXMODE` in an HDX image and `ESP_SDR_DEFAULT` in any other, so the same source builds in both; a rule or pin can say otherwise |
+| Category `RXMODE_FIRST` | the same region and rules, for the object that must be at the start of group 1: the input section has the exact name `.esp_sdr_hdx_rx` (`ESP_SDR_RXMODE_FIRST_ATTR`), which the linker script takes before the numbered ones, whatever order the objects are linked in. `lib/esp_sdr/src/esp_sdr_diag16.c` uses it for `w4_mem_buf` (an engine burst beside the running 80 MS/s ring lands there; `scripts/tcm_groups.py --hdx` checks it); one object in an image, no stack form |
 | Flags | `NOINIT` is required (the region is not zeroed, the category's `DEFAULT` form ignores it); `DMA` and `ATOMIC` are fine, it is internal RAM |
 
 ```c

@@ -87,9 +87,22 @@ static uint64_t ctx_freq;
 static bool ctx_have;
 static int64_t ctx_ms;
 static uint8_t ctx_count;
+/* the give-up of the ring (radio_failed()) the last failure context told, and when */
+static uint32_t fail_seq = UINT32_MAX;
+static int64_t fail_ms;
 static struct dwmac_tx_frame pending[BATCH] ESP_SDR_DATA_F(RXMODE, pending, NOINIT);
 static unsigned int npend;
 static atomic_t inflight, waiting;
+/*
+ * Frames the MAC has (handed to dwmac_send_frames(), their completion not yet run): the part of inflight that its DMA reads
+ * group 1 for. inflight also counts the frames built and held back in pending[], which the MAC does not have.
+ */
+static atomic_t mac_inflight;
+/*
+ * rxs_hold(): the check of an 80 MS/s run owns the memory the MAC reads these frames from (group 1) for a burst. hold is set for
+ * it, and submitting counts the calls that are between their look at it and the end of their dwmac_send_frames().
+ */
+static atomic_t hold, submitting;
 static struct rx_stats stats;
 
 static K_SEM_DEFINE(work, 0, 1);
@@ -228,14 +241,43 @@ static ESP_SDR_CODE(PACED_CHUNK, ctl_done) void ctl_done(void *arg)
 	atomic_clear(&((struct ctl_slot *)arg)->busy);
 }
 
+/*
+ * Into the submitting section: true once rxs_hold() is not set (a thread waits for it to end, which it does in some 100 us; an
+ * interrupt does not wait), with `submitting` raised: leave with submit_leave().
+ */
+static bool submit_enter(void)
+{
+	for (unsigned int k = 0; k < 100U; k++) {
+		atomic_inc(&submitting);
+		if (atomic_get(&hold) == 0) {
+			return true;
+		}
+		atomic_dec(&submitting);
+		if (k_is_in_isr()) {
+			break;
+		}
+		k_usleep(50);
+	}
+	return false;
+}
+
+static inline void submit_leave(void)
+{
+	atomic_dec(&submitting);
+}
+
 int rxs_send_ctl(const struct peer *to, const void *payload, size_t len)
 {
 	struct ctl_slot *slot = NULL;
 	struct nf_tmpl t;
 	struct dwmac_tx_frame f;
+	int ret = 0;
 
 	if (len > sizeof(slot->body)) {
 		return -EMSGSIZE;
+	}
+	if (!submit_enter()) {
+		return -EAGAIN;
 	}
 	for (size_t k = 0; k < ARRAY_SIZE(ctl_slots); k++) {
 		if (atomic_cas(&ctl_slots[k].busy, 0, 1)) {
@@ -244,6 +286,7 @@ int rxs_send_ctl(const struct peer *to, const void *payload, size_t len)
 		}
 	}
 	if (slot == NULL) {
+		submit_leave();
 		return -EBUSY;
 	}
 	nf_tmpl_init(&t, to->v6, to->mac, net_if_get_link_addr(iface)->addr, to->local, to->addr,
@@ -256,15 +299,41 @@ int rxs_send_ctl(const struct peer *to, const void *payload, size_t len)
 	if (dwmac_send_frames(eth_dev, &f, 1) != 1) {
 		atomic_clear(&slot->busy);
 		stats.errors++;
-		return -EAGAIN;
+		ret = -EAGAIN;
 	}
-	return 0;
+	submit_leave();
+	return ret;
+}
+
+/*
+ * The check of an 80 MS/s run (rx_verify.c) takes group 1 from everything for the engine's burst, some 20 us: the MAC's DMA reads
+ * the frames of this file from it (header pool, control slots, cells), so none may be in the MAC then and none may begin. 0: no
+ * frame is submitted from now on until rxs_hold(false), and every one the MAC had has been sent and completed (frames built and held
+ * back in pending[] are not the MAC's: mac_inflight); -EBUSY: the MAC did not finish in RXS_HOLD_MAX_MS, nothing is held. The frames
+ * built wait, the control frames wait up to 5 ms for the end of the hold.
+ */
+int rxs_hold(bool on)
+{
+	if (!on) {
+		atomic_clear(&hold);
+		return 0;
+	}
+	atomic_set(&hold, 1);
+	for (unsigned int us = 0; us < RXS_HOLD_MAX_MS * 1000U; us += 50U) {
+		if (atomic_get(&submitting) == 0 && atomic_get(&mac_inflight) == 0 && rxs_slots_busy() == 0U) {
+			return 0;
+		}
+		k_usleep(50);
+	}
+	atomic_clear(&hold);
+	return -EBUSY;
 }
 
 /* The MAC sent a data frame: its cell is the consumer's again. */
 static ESP_SDR_CODE(PACED_CHUNK, data_done) void data_done(void *arg)
 {
 	vrt_cells_done(&cells, (uint32_t)(uintptr_t)arg);
+	atomic_dec(&mac_inflight);
 	atomic_dec(&inflight);
 	if (atomic_get(&waiting) != 0) {
 		k_sem_give(&work);
@@ -281,6 +350,8 @@ static void sub_rebuild(void)
 	clk_valid = false;
 	ctx_due = true;
 	ctx_have = false;
+	/* a new destination hears of a failed run at once */
+	fail_seq = UINT32_MAX;
 	/* cells made for the last destination go, and so do the frames not yet in the MAC */
 	flush_to = (uint32_t)atomic_get(&cells.ready);
 	rd = flush_to;
@@ -315,7 +386,9 @@ static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_f
 	uint8_t *body = vrt_cell_ptr(&cells, rd);
 	uint8_t *h = hdr_pool[hdr_next()];
 	size_t bytes = m->bytes;
-	bool clip = vrt_clipped(body, bytes, CONFIG_APP_VRT_CLIP_STRIDE);
+	const unsigned int bps = vrt_bytes_per_sample(m->rate);
+	/* never at 80 MS/s: a 4 bit item wraps, nothing in the nibbles says that the value was over range (vrt_pkt.h) */
+	bool clip = vrt_over_range(body, bytes, CONFIG_APP_VRT_CLIP_STRIDE, m->rate);
 
 	if (!clk_valid || clk.index != m->index || clk.rate != m->rate) {
 		/* the first packet, or after a loss: the time is the sample index's */
@@ -326,7 +399,7 @@ static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_f
 	memcpy(h, tmpl.b, tmpl.len);
 	vrt_data_header(h + tmpl.len, CONFIG_APP_VRT_STREAM_ID, vcount++, vrt_packet_words(bytes),
 			clk.sec, vrt_clock_ps(&clk));
-	vrt_clock_advance(&clk, (uint32_t)(bytes / 2U));
+	vrt_clock_advance(&clk, (uint32_t)(bytes / bps));
 	/* IPv6: the cells summed the payload while they copied it */
 	nf_seal2(&tmpl, h, VRT_DATA_HDR_BYTES, body, bytes + VRT_TRAILER_BYTES, m->sum,
 		 tmpl.v6 && m->sum_valid ? bytes : 0U);
@@ -380,6 +453,42 @@ static bool send_context(const struct vrt_cell_meta *m)
 	return true;
 }
 
+/*
+ * The ring gave up starting for the settings of the run (rx_radio.c): no cell will come, so no context would either.
+ * The context of the failed run goes out (the Valid Data indicator enabled and clear, vrt_cmd_context_failed()) as the
+ * give-up is seen, and again every CTX_PERIOD_MS while it stays so, for a host that missed it or joined later. Only
+ * when nothing else is queued or ready: what flows is what the cells say.
+ */
+static void send_failed_context(void)
+{
+	uint32_t buf[80];
+	struct radio_fail f;
+	struct vrt_clock c;
+	struct peer p;
+	bool fresh;
+	int words;
+
+	if (npend != 0U || vrt_cells_avail(&cells, rd) != 0U || !radio_failed(&f)) {
+		return;
+	}
+	fresh = f.seq != fail_seq;
+	if (!fresh && k_uptime_get() - fail_ms < CTX_PERIOD_MS) {
+		return;
+	}
+	vrt_clock_seek(&c, f.rate_hz != 0U ? f.rate_hz : 1U, f.index);
+	words = rx_ctl_build_context_failed(buf, ARRAY_SIZE(buf), f.rate_hz, f.freq_hz, f.gain, f.epoch, c.sec,
+					    vrt_clock_ps(&c), fresh, ctx_count);
+	if (words < 0 || !rxs_peer(&p) || rxs_send_ctl(&p, buf, (size_t)words * 4U) != 0) {
+		/* not sent: it stays due */
+		return;
+	}
+	ctx_count++;
+	stats.context++;
+	stats.failed_context++;
+	fail_seq = f.seq;
+	fail_ms = k_uptime_get();
+}
+
 static ESP_SDR_CODE(PACED_CHUNK, send_data) void send_data(void)
 {
 	unsigned int n;
@@ -415,7 +524,17 @@ static ESP_SDR_CODE(PACED_CHUNK, send_data) void send_data(void)
 	}
 	t1 = k_cycle_get_32();
 	stats.build_cycles += t1 - t0;
+	if (!submit_enter()) {
+		/* the check of an 80 MS/s run (rxs_hold()) has the memory the MAC reads: the frames are built, they go after it */
+		return;
+	}
+	/* counted before the MAC has them: a completion can run before dwmac_send_frames() returns */
+	atomic_add(&mac_inflight, (atomic_val_t)npend);
 	n = (unsigned int)dwmac_send_frames(eth_dev, pending, npend);
+	if (n < npend) {
+		atomic_sub(&mac_inflight, (atomic_val_t)(npend - n));
+	}
+	submit_leave();
 	stats.send_cycles += k_cycle_get_32() - t1;
 	if (n != 0U && !first_frame) {
 		first_frame = true;
@@ -478,6 +597,7 @@ static void sender(void *a, void *b, void *c)
 			continue;
 		}
 		send_data();
+		send_failed_context();
 	}
 }
 
@@ -500,6 +620,7 @@ int rxs_threads_start(void)
 	hslot = 0;
 	first_frame = false;
 	atomic_set(&inflight, 0);
+	atomic_set(&mac_inflight, 0);
 	atomic_set(&waiting, 0);
 	k_sem_reset(&work);
 	k_thread_create(&sender_thread, sender_stack, K_THREAD_STACK_SIZEOF(sender_stack), sender,

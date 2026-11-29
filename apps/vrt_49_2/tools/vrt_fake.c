@@ -16,7 +16,11 @@
  *   -k N  ignore the first N command packets (a lost command)
  *   -K N  lose the first N VRTK answers
  *   -x    refuse every setting (the acknowledge says: not executed, rate out of range)
+ *   -X r  a run at rate r does not start (the board's ring gave up): no data, only its context once a second, with the Valid
+ *         Data indicator enabled and clear in the state and event word (0x40000000 | epoch), until the rate is set to another
  *   -t s  end after s seconds
+ * At 80 MS/s the items are 4 bit (the board's 4+4 bit mode): the context says so (payload format item sizes 3/3), a packet
+ * carries 2 * pairs samples of one byte each (the same bytes as at the other rates), and the byte ramp is the samples'.
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -52,10 +56,14 @@ static void put32(uint8_t *p, uint32_t v)
 static double fake_freq = 2412e6, fake_gain = -1;
 
 static uint8_t fake_epoch, run_epoch;
+static uint32_t fail_rate; /* -X */
+
+#define RATE_4BIT 80000000U
 
 static void send_ctx(int s, const struct sockaddr_in *peer, uint32_t rate)
 {
 	struct vrt_packet p;
+	struct vrt_data_packet_payload_format *f = &p.if_context.data_packet_payload_format;
 	uint32_t w[32];
 	int32_t n32;
 
@@ -73,6 +81,16 @@ static void send_ctx(int s, const struct sockaddr_in *peer, uint32_t rate)
 	p.if_context.gain.stage1 = (float)fake_gain;
 	p.if_context.has.state_and_event_indicators = true;
 	p.if_context.state_and_event_indicators.user_defined = run_epoch;
+	if (fail_rate != 0U && rate == fail_rate) {
+		p.if_context.state_and_event_indicators.has.valid_data = true;
+		p.if_context.state_and_event_indicators.valid_data = false;
+	}
+	p.if_context.has.data_packet_payload_format = true;
+	f->packing_method = VRT_PM_LINK_EFFICIENT;
+	f->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
+	f->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
+	f->item_packing_field_size = rate == RATE_4BIT ? 3 : 7;
+	f->data_item_size = rate == RATE_4BIT ? 3 : 7;
 	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
 	n32 = vrt_write_packet(&p, w, 32, true);
 	vrt_to_big_endian(w, n32);
@@ -110,13 +128,13 @@ int main(int argc, char **argv)
 	uint8_t count = 0;
 	unsigned long n = 0;
 	bool loss_next = false, sub = false, rebooted = false;
-	double t0 = nowd(), last_renew = 0, due0 = 0, pend_at = 0;
+	double t0 = nowd(), last_renew = 0, due0 = 0, pend_at = 0, last_failed_ctx = 0;
 	uint32_t pend_rate = 0;
 	bool pend_set = false;
 	double pend_freq = 0, pend_gain = 0;
 	bool pend_has_freq = false, pend_has_gain = false;
 
-	while ((opt = getopt(argc, argv, "p:r:n:d:l:t:D:R:k:K:x")) != -1) {
+	while ((opt = getopt(argc, argv, "p:r:n:d:l:t:D:R:k:K:xX:")) != -1) {
 		switch (opt) {
 		case 'p': port = atoi(optarg); break;
 		case 'r': rate = (uint32_t)atol(optarg); break;
@@ -129,6 +147,7 @@ int main(int argc, char **argv)
 		case 'k': skip_cmds = atoi(optarg); break;
 		case 'K': skip_k = atoi(optarg); break;
 		case 'x': refuse = 1; break;
+		case 'X': fail_rate = (uint32_t)atol(optarg); break;
 		default: return 2;
 		}
 	}
@@ -142,6 +161,7 @@ int main(int argc, char **argv)
 		double el = nowd() - t0, due;
 		ssize_t len;
 		size_t body = (size_t)pairs * 2U;
+		uint64_t spp;
 		bool drop, board_drop;
 		uint32_t trailer;
 
@@ -293,8 +313,20 @@ int main(int argc, char **argv)
 			due0 = nowd();
 			send_ctx(s, &peer, rate);
 		}
+		/* samples in a packet, at the rate of this iteration (a change of it is above): pairs of 8 bit items, or the
+		 * bytes at 4 bit */
+		spp = rate == RATE_4BIT ? (uint64_t)body : (uint64_t)pairs;
 		if (!sub) {
 			nanosleep(&(struct timespec){0, 200000}, NULL);
+			continue;
+		}
+		if (fail_rate != 0U && rate == fail_rate) {
+			/* the ring gave up: its context (failed) once a second, no data */
+			if (nowd() - last_failed_ctx >= 1.0) {
+				last_failed_ctx = nowd();
+				send_ctx(s, &peer, rate);
+			}
+			nanosleep(&(struct timespec){0, 2000000}, NULL);
 			continue;
 		}
 		if (nowd() - last_renew > 5.0) {
@@ -302,7 +334,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "vrt_fake: subscriber silent, dropped\n");
 			continue;
 		}
-		due = due0 + (double)n * (double)pairs / (double)rate;
+		due = due0 + (double)n * (double)spp / (double)rate;
 		if (nowd() < due) {
 			nanosleep(&(struct timespec){0, 100000}, NULL);
 			continue;
@@ -313,7 +345,7 @@ int main(int argc, char **argv)
 			  (loss_next ? (1U << 24) >> 12 : 0U);
 		if (board_drop) {
 			/* the board drops this packet's samples; the next carries the flag */
-			index += (uint64_t)pairs;
+			index += spp;
 			bytes += body;
 			loss_next = true;
 			n++;
@@ -338,7 +370,7 @@ int main(int argc, char **argv)
 		}
 		loss_next = false;
 		count++;
-		index += (uint64_t)pairs;
+		index += spp;
 		bytes += body;
 		n++;
 	}

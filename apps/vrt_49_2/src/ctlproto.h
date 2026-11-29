@@ -48,7 +48,7 @@ struct ctl_src {
 	bool used, v6;
 	uint8_t addr[16];
 	int64_t win, seen;
-	uint32_t n_adm, n_c, n_q;
+	uint32_t n_adm, n_c, n_q, n_d;
 };
 #define CTL_NSRC 8
 
@@ -66,8 +66,8 @@ struct ctl_proto {
 	bool blocked;
 	int64_t last_ms;
 	int64_t silent_ms;
-	int64_t qwin, gwin2;
-	uint32_t qcnt, gcnt2;
+	int64_t qwin, gwin2, dwin;
+	uint32_t qcnt, gcnt2, dcnt;
 };
 
 uint64_t siphash24(const uint8_t key[16], const uint8_t *in, size_t len);
@@ -85,6 +85,12 @@ bool ctl_proto_expire(struct ctl_proto *c, int64_t now_ms);
  * subscriber has no share in this: it asks nothing it needs).
  */
 bool ctl_proto_query_ok(struct ctl_proto *c, const struct peer *p, int64_t now_ms);
+/**
+ * Another host's dry run (a validation acknowledge for settings it would like to know the board takes): 2
+ * answers a second to a source and 10 a second in all, a budget of its own, so that a state query and
+ * the probe at device open do not eat each other's, and a probe sent again 125 ms later is answered.
+ */
+bool ctl_proto_dry_ok(struct ctl_proto *c, const struct peer *p, int64_t now_ms);
 
 /**
  * Before anything is queued or looked at: may this datagram's source be taken at all? 20 a

@@ -10,7 +10,7 @@
 # headers with an older libc, and the module then does not load. The transmit checks are strict (no retries): run them
 # on a quiet host (uptime), and build the module as SoapySDR's cmake does by default (optimised).
 # ONLY=<case> runs one case; VRTHOST=<host> is the address in the device string (default 127.0.0.1); MS40=info makes the
-# 40 MS/s cases only report (CI: a shared runner is too noisy for them).
+# 40 and 80 MS/s cases only report (CI: a shared runner is too noisy for them).
 set -u
 SIM=$1
 CAP=$2
@@ -20,7 +20,7 @@ FAKE=${5:-}
 HDX=${6:-}
 fail=0
 skip=0
-# MS40=info: the 40 MS/s cases (receive clean40, transmit tx-*-40) are run and reported but never fail the suite: a shared CI
+# MS40=info: the 40 and 80 MS/s cases (receive clean40 and clean80*, transmit tx-*-40) are run and reported but never fail the suite: a shared CI
 # runner stalls a thread for milliseconds now and then, and such a case fails about one run in 30 even on a quiet host. Their
 # failed checks print as "info", not "FAIL". Without it they are strict like the rest. hot_on/hot_off bracket a case.
 FT=FAIL
@@ -51,6 +51,20 @@ run() {
 expect() {
 	[ "$skip" = 1 ] && return
 	if echo "$out" | grep -Eq "$1"; then echo "ok   $cur: $1"; else echo "$FT $cur: $1"; echo "$out"; bad; fi
+}
+# expect_count <regex> <n>: exactly n lines of the module's output match
+expect_count() {
+	[ "$skip" = 1 ] && return
+	local n
+	n=$(echo "$out" | grep -Ec "$1")
+	if [ "$n" = "$2" ]; then echo "ok   $cur: $2 x $1"; else echo "$FT $cur: $n x $1, wanted $2"; echo "$out"; bad; fi
+}
+# expect_le <sed pattern with one group> <max> <what>: the number in the module's output (the group) is at most max
+expect_le() {
+	[ "$skip" = 1 ] && return
+	local v
+	v=$(echo "$out" | sed -nE "s/$1/\\1/p" | head -n 1)
+	if [ -n "$v" ] && [ "$v" -le "$2" ]; then echo "ok   $cur: $3 $v <= $2"; else echo "$FT $cur: $3 '$v' is not <= $2"; echo "$out"; bad; fi
 }
 # expect_not <regex>: it must not
 expect_not() {
@@ -96,6 +110,226 @@ run clean40 -t 15 -- -r 40e6 -t 3
 expect "cycle 0: .* = (39\\.[5-9]|40\\.[0-4])[0-9]* MS/s, $CLEAN"
 expect 'kernel dropped 0'
 hot_off
+# 80 MS/s: the S31's 4+4 bit mode, 4 bit items on the wire (payload format 3/3, one byte a sample, I in the high nibble; the
+# simulator's ramp is an 8 bit counter that soapy_capture checks nibble by nibble), as CS8 and as CF32
+hot_on
+run clean80 -t 15 -- -r 80e6 -t 3 -s
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (79\\.[5-9]|80\\.[0-4])[0-9]* MS/s, $CLEAN"
+expect 'kernel dropped 0'
+expect 'the board.s rate is now 80000000 S/s \(4 bit items\)'
+expect 'sensor vrt_link_up = 1'
+sim 'run: freq 2412000000 rate 80000000'
+run clean80cf32 -t 15 -- -r 80e6 -t 3 -F CF32
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (79\\.[5-9]|80\\.[0-4])[0-9]* MS/s, $CLEAN"
+expect 'the board.s rate is now 80000000 S/s \(4 bit items\)'
+# a lost run of packets: 100 packets of 1440 samples are zeros in the file, nothing breaks (a zero where the 8 bit counter wraps
+# is not counted as a fill: 144000 less 563)
+run gap80 -t 15 -g 1:100 -- -r 80e6 -t 3
+expect 'zero samples (1434[0-9][0-9]), breaks 0'
+expect 'lost [0-9]+ packets / 144000 samples'
+# a jump of the sample index over what the module fills: a restart (1999 packets: not a multiple of the 8 bit counter's 256).
+# One time in 256 the first sample after the jump is a 0 of the counter, which soapy_capture takes for a fill (the break
+# is then counted at the next sample).
+run biggap80 -t 15 -g 1:1999 -- -r 80e6 -t 3
+expect 'END_BURST 1, zero samples [01], breaks 1'
+hot_off
+# The same 4 bit decoding, strict (these fail CI): the packets are paced at a tenth of real time (vrt_sim -x 0.1: the sample
+# index still follows the packets), 8 MS/s of 4 bit items that a loaded runner does not stall. A swapped nibble order or a
+# wrong sample size breaks the ramp.
+run slow80 -t 15 -x 0.1 -- -r 80e6 -t 3
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (7\\.[5-9]|8\\.[0-4])[0-9]* MS/s, $CLEAN"
+expect 'the board.s rate is now 80000000 S/s \(4 bit items\)'
+sim 'run: freq 2412000000 rate 80000000'
+run slow80cf32 -t 15 -x 0.1 -- -r 80e6 -t 3 -F CF32
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (7\\.[5-9]|8\\.[0-4])[0-9]* MS/s, $CLEAN"
+run slowgap80 -t 15 -x 0.1 -g 1:100 -- -r 80e6 -t 3
+expect 'zero samples (1434[0-9][0-9]), breaks 0'
+expect 'lost [0-9]+ packets / 144000 samples'
+run slowretune80 -t 25 -x 0.1 -- -r 20e6 -f 2412e6 -t 6 -R 80e6 -E 20e6
+expect 'END_BURST 2'
+expect 'the board.s rate is now 80000000 S/s \(4 bit items\)'
+expect 'the board.s rate is now 20000000 S/s \(8 bit items\)'
+sim_count 'run: freq 2412000000 rate 80000000' 1
+sim_last 'run: ' 'rate 20000000'
+# 80 MS/s discovery at open: a dry run with a validation acknowledge asks the board before the subscription. A board with the
+# mode (a normal vrt_sim) answers it clean: 60 MS/s set before the activation is 80 (the nearest), getSampleRate says so.
+# A board without it (-n) refuses the rate, the board before the probe (-L) does not answer a host that is not the subscriber:
+# 40 MS/s is the nearest, and getSampleRate says 40 MS/s from the start, never 80. The open waits for the old board at most the
+# probe's 250 ms (the module logs the probe's time; the rest of the open, the transmit probe, takes about 0.45 s on any board).
+# Paced slower than real time, so that the runs are strict.
+run open80 -t 10 -x 0.1 -- -r 60e6 -t 2
+expect 'device: rate 80000000, '
+expect 'offers 80 MS/s'
+expect '^rates: 80000000 40000000 20000000 '
+expect '^ranges: .* 80000000-80000000$'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (7\\.[5-9]|8\\.[0-4])[0-9]* MS/s, $CLEAN"
+expect_le '.*probe: ([0-9]+) ms.*' 100 'the probe takes (ms)'
+run opennew -t 10 -n -x 0.25 -- -r 60e6 -t 2
+expect 'device: rate 40000000, '
+expect 'has no 80 MS/s \(it refuses the rate\)'
+expect_not 'the board refuses 80 MS/s'
+expect '^rates: 40000000 20000000 '
+expect_not '^rates:.* 80000000'
+expect '^ranges: .* 40000000-40000000$'
+expect_not '^ranges:.*80000000-80000000'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+expect_le '.*probe: ([0-9]+) ms.*' 100 'the probe takes (ms)'
+sim 'run: freq 2412000000 rate 40000000'
+sim_not 'rate 80000000'
+run openold -t 10 -L -x 0.25 -- -r 60e6 -t 2
+expect 'device: rate 40000000, '
+expect 'has no 80 MS/s \(no answer to the probe'
+expect_not 'the board refuses 80 MS/s'
+expect '^rates: 40000000 20000000 '
+expect_not '^rates:.* 80000000'
+expect '^ranges: .* 40000000-40000000$'
+expect_not '^ranges:.*80000000-80000000'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+expect_le '.*probe: ([0-9]+) ms.*' 400 'the probe takes (ms)'
+sim 'run: freq 2412000000 rate 40000000'
+sim_not 'rate 80000000'
+# The probe's first answer is lost on the way back (vrt_sim -V 1): the resend, halfway through the wait, gets it (the dry run's
+# own budget of two a second is not used up by queries), 80 MS/s is listed.
+run openlost -t 10 -V 1 -x 0.1 -- -r 60e6 -t 2
+expect 'device: rate 80000000, '
+expect 'offers 80 MS/s'
+expect '^rates: 80000000 40000000 '
+sim_count 'validation acknowledge lost' 1
+expect_le '.*probe: ([0-9]+) ms.*' 200 'the probe takes (ms)'
+# A slow link (vrt_sim -G 200: every answer leaves 200 ms late): the probe waits twice the state query's round trip, 400 ms,
+# not 250; the board that does not answer costs that, and one that answers late is waited for.
+run openslow -t 20 -L -G 200 -x 0.25 -- -r 60e6 -t 2
+expect 'has no 80 MS/s \(no answer to the probe'
+expect 'probe: 4[0-9][0-9] ms of up to 4[0-9][0-9] ms'
+expect 'device: rate 40000000, '
+run openslownew -t 20 -G 200 -x 0.25 -- -r 60e6 -t 2
+expect 'offers 80 MS/s'
+expect 'of up to 4[0-9][0-9] ms'
+expect 'device: rate 80000000, '
+# The old firmware keeps being that over a reboot or a link outage while streaming (vrt_sim -L, -z): it does not offer 80 MS/s
+# after the module meets it again, 60 MS/s is 40 (and is never asked of the board as 80, which would be refused).
+run oldoutage -t 40 -L -z 2:6 -x 0.25 -- -r 60e6 -t 20 -R 60e6
+expect 'device: rate 40000000, '
+expect_not 'offered again'
+expect_not 'the board refuses 80 MS/s'
+expect_not '60000000 S/s requested, 80000000 S/s used'
+expect 'switched at .* rate 40000000, freq 2412000000'
+sim_count 'subscriber on port' 2
+sim_not 'rate 80000000'
+# A board with the mode that reboots into an image without it (vrt_sim -B, -z): the worker sends the want, 80 MS/s, refuses
+# it, falls back; a rate set right after (no getter between: the capture's -R, and -P keeps it from calling any) is rounded with the
+# list as the link has it now
+# (setSampleRate's own syncFromLink): no "refused, staying at", 40 MS/s.
+run no80worker -t 40 -B -z 2:6 -x 0.25 -- -r 80e6 -t 20 -R 60e6 -P
+expect 'offers 80 MS/s'
+expect 'the board refuses 80 MS/s'
+expect_not 'S/s refused, staying at'
+expect 'switched at .* rate 40000000, freq 2412000000'
+sim 'run: freq 2412000000 rate 40000000'
+# The application sets another rate while the activation waits for the refusal of 80 MS/s (vrt_sim -F 600 delays it; the
+# capture's -J sets 20 MS/s 300 ms in): the refusal is learned, nothing of what is wanted is refused, the activation goes
+# round again and sends the newer want (20 MS/s, not the 40 that replaced 80), and does not fail.
+run no80race -t 20 -n -Y -F 600 -x 0.25 -- -r 60e6 -J 20e6 -Y 300 -t 3
+expect 'the board refuses 80 MS/s'
+expect_not 'the board refused the settings'
+expect_not 'activateStream returned'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = [4-6]\\.[0-9]+ MS/s, $CLEAN"
+sim 'run: freq 2412000000 rate 20000000'
+sim_not 'rate 40000000'
+sim_not 'rate 80000000'
+# A run that does not start: the board's ring gives up (vrt_sim -X rate: no data, the context of the failed run once a second with
+# the state word's Valid Data indicator enabled and clear, 0x40000000 | epoch). At 80 MS/s the module takes it as an image whose
+# 4+4 bit mode does not work, falls back to 40 MS/s as for a refusal (one warning), and the stream runs; paced at a quarter of real
+# time (10 MS/s).
+run fail80 -t 20 -X 80000000 -x 0.25 -- -r 80e6 -t 3
+expect_count "the board.s run at 80 MS/s does not start" 1
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+sim_count 'run: freq 2412000000 rate 80000000 gain -1 \(the start fails' 1
+sim_count 'run: freq 2412000000 rate 40000000' 1
+expect_not 'activateStream returned'
+# at any other rate nothing can be done: the activation fails, no fallback
+run fail20 -t 15 -X 20000000 -x 0.25 -- -r 20e6 -t 2
+expect 'the board.s receive run at 20000000 S/s does not start'
+expect 'activateStream returned'
+expect_not 'its rates are 40 MS/s'
+sim_not 'rate 40000000'
+sim_not 'rate 80000000'
+# or while streaming: a stream error from readStream (SOAPY_SDR_STREAM_ERROR), until the application sets other settings
+run fail20live -t 20 -X 20000000 -x 0.25 -- -r 40e6 -t 6 -R 20e6
+expect 'the board.s receive run at 20000000 S/s does not start'
+expect 'readStream: STREAM_ERROR'
+expect 'READ ERROR'
+sim_not 'rate 80000000'
+# The stream error ends: the capture goes on reading after it (-N), and a working rate is set (-E 40e6, a second after the
+# switch -R to the failing 20 MS/s). (a) The acknowledge of the new settings clears the error (applyWant), at once: the new run
+# starts only 600 ms later (vrt_sim -D 600), and in that time readStream times out, it does not return the error again: no read
+# error after the switch. Then the samples flow. (b) The error also ends by itself when a context of the run in force arrives:
+# the failed run starts after all (vrt_sim -J 2: its normal context, the same epoch, then data) and the samples flow again.
+# Each fails when its clear is removed from the module (mutation checks: done).
+run failclear -t 25 -X 20000000 -D 600 -x 0.25 -- -r 40e6 -t 9 -R 20e6 -E 40e6 -N
+expect_count 'the board.s receive run at 20000000 S/s does not start' 1
+expect 'readStream: STREAM_ERROR'
+expect 'errors: [1-9][0-9]* read errors, 0 after the last switch, [0-9]{7,} samples after the last error'
+run failclear2 -t 25 -X 20000000 -J 2 -D 600 -x 0.25 -- -r 40e6 -t 9 -R 20e6 -N
+expect_count 'the board.s receive run at 20000000 S/s does not start' 1
+expect 'readStream: STREAM_ERROR'
+expect 'errors: [1-9][0-9]* read errors, [0-9]+ after the last switch, [0-9]{7,} samples after the last error'
+sim 'the failed run starts after all'
+# the failed context of an older run (vrt_sim -I: another epoch after every context) is ignored, at 20 and at 80 MS/s
+run failstale -t 15 -I -x 0.25 -- -r 20e6 -t 3
+expect_not 'does not start'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = [4-6]\\.[0-9]+ MS/s, $CLEAN"
+run failstale80 -t 15 -I -x 0.1 -- -r 80e6 -t 3
+expect_not 'does not start'
+expect_not 'refuses 80 MS/s'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (7\\.[5-9]|8\\.[0-4])[0-9]* MS/s, $CLEAN"
+sim_not 'rate 40000000'
+# A board whose probe is clean but that refuses 80 MS/s when it is executed (-Y; an image without the mode that answers the
+# probe wrongly): the refusal is learned at the activation or while streaming and the module takes the next rate down.
+# 60 MS/s rounds to 80, the refusal is learned at the activation and the module takes the next rate down, 40 MS/s (the nearest
+# rate before 80 existed); while streaming the same. The rate list loses 80 MS/s. Paced at a quarter of real time (10 MS/s).
+run no80 -t 15 -n -Y -x 0.25 -- -r 60e6 -t 3
+expect 'the board refuses 80 MS/s'
+expect 'the board runs 40000000 S/s, not the 80000000 S/s asked for'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+sim 'run: freq 2412000000 rate 40000000'
+sim_not 'rate 80000000'
+run no80live -t 20 -n -Y -x 0.25 -- -r 20e6 -t 6 -R 60e6
+expect 'the board refuses 80 MS/s'
+expect 'switched at .* rate 40000000, freq 2412000000'
+expect 'END_BURST 1'
+sim 'run: freq 2412000000 rate 40000000'
+sim_not 'rate 80000000'
+# the refusal is learned once: a second activation (the rate set again, -U) rounds 60 MS/s with the rates the link offers by
+# then (40 MS/s is the nearest), and does not ask for 80 MS/s again
+run no80c2 -t 25 -n -Y -x 0.25 -- -r 60e6 -t 2 -c 2 -U
+expect_count 'the board refuses 80 MS/s' 1
+expect '60000000 S/s requested, 40000000 S/s used'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+expect "cycle 1: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+# the acknowledge of the command that follows the refusal is lost: the activation sends again, with the rate that replaced 80
+run no80lost -t 25 -n -Y -A 1 -x 0.25 -- -r 60e6 -t 3
+expect_count 'the board refuses 80 MS/s' 1
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+sim_count 'ack lost' 1
+sim 'run: freq 2412000000 rate 40000000'
+sim_not 'rate 80000000'
+# a refusal of 80 MS/s that is not "out of range" (here: device failure) is no image without the mode: no fallback
+run no80code -t 12 -n -Y -e 0x40000000 -x 0.25 -- -r 60e6 -t 2
+expect 'the board refused the settings'
+expect_not 'the board refuses 80 MS/s'
+sim_not 'rate 40000000'
+# the out-of-range bit of the error word counts with others set (0x90000000: not executed and out of range): the fallback
+run no80bits -t 15 -n -Y -e 0x90000000 -x 0.25 -- -r 60e6 -t 3
+expect 'the board refuses 80 MS/s'
+expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (9\\.[5-9]|10\\.[0-4])[0-9]* MS/s, $CLEAN"
+sim 'run: freq 2412000000 rate 40000000'
+sim_not 'rate 80000000'
+# a board that reboots into an image with the mode (vrt_sim -z) is asked for 80 MS/s again: 60 MS/s asked for after it came back
+run no80reboot -t 40 -n -Y -z 2:6 -x 0.25 -- -r 60e6 -t 20 -R 60e6
+expect 'the board refuses 80 MS/s'
+expect 'the board came back: 80 MS/s is offered again'
+sim 'run: freq 2412000000 rate 80000000'
 run gap -t 15 -g 1:100 -- -r 20e6 -t 3
 expect 'zero samples (7199[0-9]|7200[0-9]), breaks 0'
 expect 'lost [0-9]+ packets / 72000 samples'
@@ -199,6 +433,20 @@ hot_on
 run retuner -t 20 -- -r 20e6 -f 2412e6 -t 4 -R 40e6
 expect 'END_BURST 1'
 sim 'run: freq 2412000000 rate 40000000'
+hot_off
+# 20 -> 80 -> 20 MS/s: the item width follows the rate (8 bit items, 4 bit ones, 8 bit ones), the ring restarts at each; the
+# soapy_capture counter check follows the rate, so its breaks count only the runs (the switch read is not told apart)
+hot_on
+run retuner80 -t 25 -- -r 20e6 -f 2412e6 -t 6 -R 80e6 -E 20e6
+expect 'END_BURST 2'
+expect 'switched at .* rate 20000000, freq 2412000000'
+expect 'the board.s rate is now 80000000 S/s \(4 bit items\)'
+expect 'the board.s rate is now 20000000 S/s \(8 bit items\)'
+sim_count 'run: freq 2412000000 rate 80000000' 1
+sim_last 'run: ' 'rate 20000000'
+# and a stream started after the switch is 4 bit from its first sample (cycle 1 runs at the rate the first one went to)
+run switch80 -t 25 -- -r 20e6 -f 2412e6 -t 3 -R 80e6 -c 2
+expect "cycle 1: [0-9]+ samples in [0-9.]+ s = (79\\.[5-9]|80\\.[0-4])[0-9]* MS/s, $CLEAN"
 hot_off
 run lostcmd -r 8000000 -t 20 -C 1 -- -r 8e6 -f 2412e6 -t 4 -T 2462e6
 expect 'timeouts 0, END_BURST 0'

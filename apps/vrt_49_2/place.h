@@ -50,6 +50,8 @@
 #define ESP_SDR_PIN_DATA_st_thread ESP_SDR_NOINIT
 /* The injector's thread object (injector.conf): tx_inject_start() zeroes it before each k_thread_create() */
 #define ESP_SDR_PIN_DATA_inj_thread ESP_SDR_NOINIT
+/* The 80 MS/s check's thread object (rx_verify.c): kernel objects are not in PSRAM */
+#define ESP_SDR_PIN_DATA_vfy_thread ESP_SDR_NOINIT
 
 /*
  * PSRAM and LP RAM (CONFIG_ESP_SPIRAM, the S31's 16 MB octal PSRAM at 250 MHz, and its LP RAM). Only what no
@@ -66,4 +68,6 @@
 #if defined(CONFIG_ESP_SPIRAM)
 #define ESP_SDR_PIN_DATA_ctl_stack ESP_SDR_PSRAM_NOINIT
 #define ESP_SDR_PIN_DATA_owner_stack ESP_SDR_PSRAM_NOINIT
+/* the check of an 80 MS/s run (rx_verify.c): its thread runs on CPU 0, and the stack and the 36 KB of scratch are touched by it alone */
+#define ESP_SDR_PIN_DATA_vfy_stack ESP_SDR_PSRAM_NOINIT
 #endif

@@ -9,6 +9,7 @@
 
 #include "netframe.h"
 #include "vrt_cells.h"
+#include "vrt_pkt.h"
 
 void vrt_cells_init(struct vrt_cells *c, uint8_t *mem, struct vrt_cell_meta *meta,
 		    uint32_t ncells, uint32_t stride)
@@ -25,6 +26,7 @@ void vrt_cells_start(struct vrt_cells *c, uint32_t pl, uint32_t rate, uint64_t f
 {
 	c->pl = pl;
 	c->rate = rate;
+	c->shift = vrt_bytes_per_sample(rate) == 1U ? 0U : 1U;
 	c->freq_hz = freq_hz;
 	c->gain = (int16_t)gain;
 	c->epoch = epoch;
@@ -104,7 +106,7 @@ int vrt_cells_push(struct vrt_cells *c, const uint8_t *data, size_t len, uint64_
 		/* The ring skipped nodes. */
 		gap(c);
 	}
-	c->next_index = index + len / 2U;
+	c->next_index = index + (len >> c->shift);
 	c->have_next = true;
 	need = (uint32_t)((c->off + len + c->pl - 1U) / c->pl);
 	if (c->wr + need - (uint32_t)atomic_get(&c->released) > c->ncells) {
@@ -120,7 +122,7 @@ int vrt_cells_push(struct vrt_cells *c, const uint8_t *data, size_t len, uint64_
 		if (c->off == 0U) {
 			struct vrt_cell_meta *m = &c->meta[c->wr & (c->ncells - 1U)];
 
-			m->index = index + pos / 2U;
+			m->index = index + (pos >> c->shift);
 			m->loss = c->loss_pending;
 			m->bytes = (uint16_t)c->pl;
 			m->rate = c->rate;

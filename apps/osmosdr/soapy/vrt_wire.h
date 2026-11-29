@@ -18,7 +18,12 @@
  *             rate (64 bit, 44.20 fixed); fields in this order
  *   ack:      0x64<size> | stream ID | CAM | message ID | [errors] or the query state as CIF0 + fields
  *   context:  0x4<flags><size> | stream ID | seconds | picoseconds (2) | CIF0 | [CIF1] | fields
- *   data:     0x1<flags><size> | stream ID | [class ID] | seconds | picoseconds (2) | int8 I,Q pairs | trailer
+ *   data:     0x1<flags><size> | stream ID | [class ID] | seconds | picoseconds (2) | samples | trailer
+ *
+ * The samples are what the payload format (CIF0 bit 15, in the contexts and the query-state acknowledge) says:
+ * item sizes 7/7 (8 bit items) are int8 I,Q pairs, 2 bytes per sample; sizes 3/3 (4 bit items, the 80 MS/s rate of
+ * the S31) one byte per sample, I in the high nibble and Q in the low one, each signed 4 bit two's complement
+ * (link efficient packing: the first item in the MSBs). A context without the field is the 8 bit layout.
  */
 
 #ifndef SOAPY_VRT_WIRE_H_
@@ -79,6 +84,13 @@ struct Settings {
  */
 constexpr uint32_t CAM_EXECUTE = 0x010d0000U;
 constexpr uint32_t CAM_QUERY = 0x01040000U;
+/*
+ * The 80 MS/s probe: the action mode DRY RUN (bits 24..23 = 1, nothing is applied) with a validation acknowledge (bit 20)
+ * that names the fields it refuses (errors, bit 16): the board checks the fields as it would for an execute and
+ * answers a validation acknowledge, with no errors when it takes them.
+ */
+constexpr uint32_t CAM_PROBE = 0x00910000U;
+constexpr uint32_t CAM_VALIDATION_BIT = 1U << 20;
 constexpr uint32_t CAM_EXECUTION_BIT = 1U << 19;
 constexpr uint32_t CAM_QUERY_BIT = 1U << 18;
 constexpr uint32_t CAM_ERRORS_BIT = 1U << 16;
@@ -86,6 +98,34 @@ constexpr uint32_t CAM_WARNINGS_BIT = 1U << 17;
 constexpr uint32_t CAM_EXECUTED_BIT = 1U << 10;
 
 constexpr size_t CMD_MAX_BYTES = 40;
+
+/*
+ * The data packet payload format (CIF0 bit 15, two words) in the two layouts the board sends: link efficient,
+ * complex cartesian, signed fixed point, item packing field size = data item size, no tags, repeat or vector.
+ * Field bits of word 0: 31 packing method, 30..29 real/complex, 28..24 data item format, 23 repeat, 22..20 event tag
+ * size, 19..16 channel tag size, 11..6 item packing field size, 5..0 data item size (the wire value is the size
+ * minus 1: 7 is 8 bits, 3 is 4 bits).
+ */
+constexpr uint32_t FORMAT_I8 = 0xa00001c7U; /* wire sizes 7/7: 8 bit items, int8 I,Q pairs */
+constexpr uint32_t FORMAT_I4 = 0xa00000c3U; /* wire sizes 3/3: 4 bit items, one byte per sample (I high, Q low) */
+
+/* Bits per item of a payload format word 0: 8 or 4 for the board's layouts, 0 for any other. */
+inline unsigned formatBits(uint32_t w0)
+{
+	if (w0 == FORMAT_I8) {
+		return 8;
+	}
+	if (w0 == FORMAT_I4) {
+		return 4;
+	}
+	return 0;
+}
+
+/* Samples in a data packet's body of this many bytes at this many bits per item. */
+inline size_t samplesIn(size_t bodyBytes, unsigned bits)
+{
+	return bits == 4 ? bodyBytes : bodyBytes / 2;
+}
 
 /* The command packet for these settings: bytes written, or 0 if out is too small. */
 inline size_t buildCommand(uint8_t *out, size_t cap, uint32_t messageId, const Settings &s)
@@ -128,6 +168,29 @@ inline size_t buildCommand(uint8_t *out, size_t cap, uint32_t messageId, const S
 	return 4 * w;
 }
 
+/*
+ * The probe for 80 MS/s (what a board offers is asked before the first subscription, without changing anything): a dry
+ * run command with the sample rate 80e6 and the 4 bit payload format (item sizes 3/3). Bytes written, or 0 if out is too
+ * small.
+ */
+inline size_t buildProbe80(uint8_t *out, size_t cap, uint32_t messageId)
+{
+	constexpr size_t W = 9; /* header, stream ID, CAM, message ID, CIF0, rate (2), format (2) */
+
+	if (cap < 4 * W) {
+		return 0;
+	}
+	put32(out, 0x60000000U | (uint32_t)W);
+	put32(out + 4, STREAM_ID);
+	put32(out + 8, CAM_PROBE);
+	put32(out + 12, messageId);
+	put32(out + 16, (1U << 21) | (1U << 15));
+	putFix20(out + 20, 80e6);
+	put32(out + 28, FORMAT_I4);
+	put32(out + 32, 0);
+	return 4 * W;
+}
+
 /* What an acknowledge or context packet tells (fields present are marked). */
 struct State {
 	/*
@@ -137,9 +200,22 @@ struct State {
 	 */
 	bool hasEpoch = false;
 	uint8_t epoch = 0;
+	/*
+	 * The same word's Valid Data bits: bit 30 enables the indicator, bit 18 is it. A run that does not start is reported by
+	 * the board in an ordinary context of that run (rate, frequency, gain, epoch) with the indicator enabled and clear, and
+	 * no data packets follow; the contexts of runs that flow leave it disabled (bit 30 clear).
+	 */
+	bool validEnabled = false, validIndicator = false;
 	bool hasFreq = false, hasGain = false, hasRate = false, hasBw = false;
 	double freqHz = 0, rateHz = 0, bwHz = 0;
 	int gain = -1;
+	/* CIF0 bit 15, the payload format: its first word, and the bits per item it means (formatBits(): 0 if neither) */
+	bool hasFormat = false;
+	uint32_t formatWord = 0;
+	unsigned formatBitsPerItem = 0;
+
+	/* The run of this context's settings (its epoch) does not start: Valid Data enabled and clear. */
+	bool runFailed() const { return hasEpoch && validEnabled && !validIndicator; }
 };
 
 /*
@@ -178,6 +254,12 @@ inline void parseCif0(uint32_t cif0, const uint8_t *p, size_t words, State &st)
 		} else if (f.bit == 16) {
 			st.hasEpoch = true;
 			st.epoch = (uint8_t)(get32(b) & 0xffU);
+			st.validEnabled = ((get32(b) >> 30) & 1U) != 0U;
+			st.validIndicator = ((get32(b) >> 18) & 1U) != 0U;
+		} else if (f.bit == 15) {
+			st.hasFormat = true;
+			st.formatWord = get32(b);
+			st.formatBitsPerItem = formatBits(st.formatWord);
 		}
 		at += (size_t)f.words;
 	}
@@ -189,6 +271,7 @@ enum class Kind { Bad, Data, Context, Ack };
 struct Ack {
 	uint32_t messageId = 0;
 	bool execution = false, query = false, errors = false, warnings = false, executed = false;
+	bool validation = false;
 	State state;
 	/* The error words of a refusal: which field, and the word (VRT_WEF_*, 0x10000000: out of range). */
 	bool errFreq = false, errGain = false, errRate = false, errFormat = false, errOther = false;
@@ -235,6 +318,7 @@ inline bool parseAck(const uint8_t *b, size_t len, Ack &a)
 	size_t at = 4;
 
 	a.messageId = get32(b + 12);
+	a.validation = (cam & CAM_VALIDATION_BIT) != 0U;
 	a.execution = (cam & CAM_EXECUTION_BIT) != 0U;
 	a.query = (cam & CAM_QUERY_BIT) != 0U;
 	a.errors = (cam & CAM_ERRORS_BIT) != 0U;

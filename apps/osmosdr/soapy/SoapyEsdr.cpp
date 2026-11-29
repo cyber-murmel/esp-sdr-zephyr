@@ -2147,7 +2147,11 @@ private:
  * The board takes no USB requests, so the link answers the module's requests itself:
  *  - GET_INFO, GET_RATES and GET_STATE are made up. The board cannot be asked for its ranges, so
  *    these are the fixed values of the app (radio.c, README): 2200 to 2900 MHz, gain index 0 to 71
- *    (or automatic), the diag16 rates 40 down to 0.64 MS/s, no transmit (the transmit side is VrtTx above). Only the current frequency,
+ *    (or automatic), the diag16 rates 40 down to 0.64 MS/s and, if the board has it, 80 MS/s (4 bit items, the S31's
+ *    4+4 bit mode): the board is asked at open, before the subscription, by a dry run with a validation acknowledge
+ *    (discover80(): a clean answer is yes; an answer naming the rate, or none in 250 ms, is no), and a board that
+ *    refuses the rate when it is executed is learned from the refusal (applyWant()). No transmit (the transmit side is
+ *    VrtTx above). Only the current frequency,
  *    gain and rate are asked of the board (a VITA query-state command, which needs no subscription).
  *  - SET_FREQ, SET_SAMPLE_RATE and SET_RX_GAIN set the want. SET_MODE RX subscribes (VRTS, VRTC +
  *    cookie, VRTS + cookie, VRTK) and sends the want in one command packet (execute and query
@@ -2161,7 +2165,9 @@ private:
  *    is refused or absent.
  *  - One thread owns the socket from the start: recvmmsg of up to 64 datagrams, acknowledges to
  *    whoever waits, context packets (rate), signal data repacked into ESDR_BLOCK_BYTES receive
- *    blocks (int8 I,Q is the module's own format) with the sample index as the block index, from
+ *    blocks (int8 I,Q is the module's own format; at 80 MS/s the board's items are 4 bit, one byte a sample with I in
+ *    the high nibble, and the blocks carry them as they are, ESDR_BLK_4BIT, unpacked when they are read: the item width
+ *    is the payload format of the last context, CIF0 bit 15, item sizes 7/7 or 3/3) with the sample index as the block index, from
  *    the packet time (seconds and picoseconds against the rate), so a lost packet is a jump in the
  *    index and the module zero fills or reports it exactly as for the USB link. A restart on the
  *    board (new run, time going back, rate change) jumps the index by more than the module fills
@@ -2242,6 +2248,7 @@ public:
 		/* Each address in turn until one answers (a name may have an AAAA the board does not use). */
 		std::string lastFail;
 		vrtwire::Ack a, qa;
+		int queryRttMs = 0; /* the round trip of the state query that was answered */
 		bool up = false;
 
 		for (const Cand &c : cands) {
@@ -2265,7 +2272,10 @@ public:
 			int got = -2;
 
 			for (int k = 0; k < 3 && (got == -2 || got == -3); k++) {
+				const int64_t tq = nowNs();
+
 				got = command(vrtwire::Settings{}, a, qa, 500, false);
+				queryRttMs = (int)((nowNs() - tq) / 1000000LL); /* the answered one is the last */
 			}
 			/*
 			 * What the board is, from two answers: a VITA state query (receive-only image and the half duplex
@@ -2318,6 +2328,13 @@ public:
 			throw std::runtime_error("esdr: no answer from " + label_ + " (" +
 						 std::to_string(cands.size()) + " address(es) tried, IPv6 first; " +
 						 lastFail + "; the board listens on UDP port 4992)");
+		}
+		/* 80 MS/s is offered if the board runs it now, or says it takes it (a board that only transmits does not receive). */
+		if (qa.state.hasRate && (uint32_t)std::lround(qa.state.rateHz) == RATE_4BIT) {
+			no80_ = false;
+			probeNo80_ = false;
+		} else if (!txOnly_) {
+			discover80(queryRttMs);
 		}
 		/*
 		 * The queried centre includes the crystal correction's residual (under 500 Hz of the
@@ -2386,7 +2403,7 @@ public:
 			snprintf(i.firmware, sizeof(i.firmware), hdx_ ? "vrt_49_2 vrt %s" : "receive-only vrt %s", label_.c_str());
 			i.freq_min_hz = FREQ_MIN;
 			i.freq_max_hz = FREQ_MAX;
-			i.rx_rate_max_hz = RATES[0];
+			i.rx_rate_max_hz = ratesOffered()[0];
 			i.rx_rate_count = 1;
 			i.rx_gain_max = GAIN_MAX;
 			i.tx_gain_max = 0;
@@ -2396,8 +2413,11 @@ public:
 			std::memcpy(tmp, &i, sizeof(i));
 			n = sizeof(i);
 		} else if (req == ESDR_REQ_GET_RATES) {
-			std::memcpy(tmp, RATES, sizeof(RATES));
-			n = sizeof(RATES);
+			/* all of them, or without 80 MS/s once the board has refused it (applyWant) */
+			const uint32_t *r = ratesOffered();
+
+			n = (sizeof(RATES) / sizeof(RATES[0]) - (size_t)(r - RATES)) * sizeof(RATES[0]);
+			std::memcpy(tmp, r, n);
 		} else if (req == ESDR_REQ_GET_STATE) {
 			esdr_state st{};
 			std::lock_guard<std::mutex> g(cfgm_);
@@ -2471,8 +2491,9 @@ public:
 			return applySetting(s) < 0 ? -EIO : 0;
 		}
 		case ESDR_REQ_SET_FORMAT:
-			/* The board's samples are 8 bit I,Q, nothing else. */
-			return value == 8 ? 0 : -EINVAL;
+			/* The board's samples are 8 bit I,Q, and 4 bit ones at 80 MS/s: it takes no setting of the item width
+			 * (the rate says it, and the context says which), so 4 (bits=4 device argument) is no refusal either. */
+			return value == 8 || value == 4 ? 0 : -EINVAL;
 		default:
 			/* Bandwidth (the board picks it), correction, digital gain, calibration, ... */
 			return -ENOTSUP;
@@ -2487,6 +2508,8 @@ public:
 	bool txOnly() const { return txOnly_; }
 	/* The board receives and transmits, one at a time (apps/vrt_49_2). */
 	bool hdx() const { return hdx_; }
+	/* Changes of the rate list so far (it loses 80 MS/s when the board refuses it). */
+	unsigned ratesGen() const { return ratesGen_; }
 
 	/*
 	 * Half duplex image, called by the device around its transmit stream. The board stops receiving when the
@@ -2623,7 +2646,7 @@ private:
 	/* The app's fixed values (apps/vrt_49_2/src/rx_radio.c and README). */
 	static constexpr uint64_t FREQ_MIN = 2200000000ULL, FREQ_MAX = 2900000000ULL;
 	static constexpr unsigned GAIN_MAX = 71;
-	static constexpr uint32_t RATES[15] = {40000000, 20000000, 16000000, 10000000, 8000000,
+	static constexpr uint32_t RATES[16] = {80000000, 40000000, 20000000, 16000000, 10000000, 8000000,
 					       5000000,  4000000,  3200000,  2500000,  2000000,
 					       1600000,  1250000,  1000000,  800000,    640000};
 	static constexpr size_t MAX_PAIRS = ESDR_BLOCK_PAYLOAD / 2U;
@@ -2639,9 +2662,20 @@ private:
 			       Clock::now().time_since_epoch()).count();
 	}
 
-	static bool rateOk(uint32_t hz)
+	/* The 80 MS/s mode is the S31's 4+4 bit one: a board image without it refuses the rate (the link learns that from the
+	 * refusal, applyWant(), and offers 40 MS/s and below from then on: the nearest rate of a request is 40 MS/s). */
+	static constexpr uint32_t RATE_4BIT = 80000000U;
+	/* The error word of a field the board refuses as out of range (VRT_WEF_PARAMETER_OUT_OF_RANGE). */
+	static constexpr uint32_t WEF_OUT_OF_RANGE = 0x10000000U;
+	/* How long the open waits for the answer to the probe for 80 MS/s (a board without it may not answer at all): at least this,
+	 * or twice the round trip of the state query before it, and at most the other. */
+	static constexpr int PROBE_MS = 250, PROBE_MAX_MS = 500;
+
+	const uint32_t *ratesOffered() const { return no80_ ? RATES + 1 : RATES; }
+
+	bool rateOk(uint32_t hz) const
 	{
-		return std::find(std::begin(RATES), std::end(RATES), hz) != std::end(RATES);
+		return std::find(ratesOffered(), std::end(RATES), hz) != std::end(RATES);
 	}
 
 	void setupSocket()
@@ -2766,6 +2800,66 @@ private:
 		}
 		sendErr_ = errno;
 		return false;
+	}
+
+	/*
+	 * Ask the board whether it has 80 MS/s, before any subscription and without changing anything: a dry run (the action
+	 * mode that applies nothing) with a validation acknowledge, the rate 80e6 and the 4 bit payload format. A board with
+	 * the mode answers a validation acknowledge with no errors; one without it names the rate or the format as out of range;
+	 * the board of before this probe does not answer a command of a host that is not the subscriber. The datagram is sent
+	 * at the start and again halfway (a lost one); waitMs is the whole wait. 0: it has it, 1: it refuses, 2: no answer.
+	 */
+	int probe80(int waitMs)
+	{
+		std::lock_guard<std::mutex> cg(cmdm_);
+		uint8_t pkt[vrtwire::CMD_MAX_BYTES];
+		uint32_t id = ++msgId_;
+		size_t n = vrtwire::buildProbe80(pkt, sizeof(pkt), id);
+		std::unique_lock<std::mutex> lk(ackm_);
+
+		pendId_ = id;
+		gotV_ = false;
+		lk.unlock();
+		bool sent = sendRaw(pkt, n);
+
+		lk.lock();
+		bool done = sent && ackcv_.wait_for(lk, std::chrono::milliseconds(waitMs / 2), [&] { return gotV_; });
+
+		if (sent && !done) {
+			lk.unlock();
+			sendRaw(pkt, n);
+			lk.lock();
+			done = ackcv_.wait_for(lk, std::chrono::milliseconds(waitMs - waitMs / 2), [&] { return gotV_; });
+		}
+		pendId_ = 0;
+		if (!done) {
+			return 2;
+		}
+		return ackV_.errors || ackV_.errRate || ackV_.errFormat || ackV_.errOther || ackV_.errFreq || ackV_.errGain ? 1 : 0;
+	}
+
+	/*
+	 * The rates the board offers, from what it says to the probe (above): 80 MS/s only if it takes it. It waits for the
+	 * answer PROBE_MS, or twice the round trip of the state query that has just been answered (a slow link), at most
+	 * PROBE_MAX_MS.
+	 */
+	void discover80(int queryRttMs)
+	{
+		const int waitMs = std::min(PROBE_MAX_MS, std::max(PROBE_MS, 2 * queryRttMs));
+		const int64_t t0 = nowNs();
+		const int r = probe80(waitMs);
+		const int ms = (int)((nowNs() - t0) / 1000000LL);
+
+		no80_ = probeNo80_ = r != 0;
+		if (r == 0) {
+			SoapySDR_logf(SOAPY_SDR_INFO, "esdr: %s offers 80 MS/s (4 bit items) (probe: %d ms of up to %d ms)",
+				      label_.c_str(), ms, waitMs);
+		} else {
+			SoapySDR_logf(SOAPY_SDR_INFO,
+				      "esdr: %s has no 80 MS/s (%s): its rates are 40 MS/s and below (probe: %d ms of up to %d ms)",
+				      label_.c_str(), r == 1 ? "it refuses the rate" : "no answer to the probe, a firmware without it", ms,
+				      waitMs);
+		}
 	}
 
 	/*
@@ -2975,22 +3069,76 @@ private:
 	/*
 	 * Send w and wait for both acknowledges: 0 (taken: good and its epoch are updated), -1 refused
 	 * (logged), -2 no (complete) answer, -3 the kernel refused to send, -4 the board reports no
-	 * epoch.
+	 * epoch, -5 the board refused 80 MS/s (and is known not to have it now) while the application had stored
+	 * another rate: nothing is refused of what is wanted, that is what is sent next.
 	 */
-	int applyWant(const Want &w, int waitMs)
+	int applyWant(const Want &asked, int waitMs)
 	{
 		vrtwire::Ack e, q;
-		vrtwire::Settings s = settingsOf(w);
+		Want w = asked;
 		int r;
+
+		if (w.rate == RATE_4BIT && no80_) {
+			/* The board refuses 80 MS/s (learned below): a caller that holds the want from before (the activation's retries) sends
+			 * the rate that replaced it, and the want is that too. */
+			w.rate = RATES[1];
+			std::lock_guard<std::mutex> g(cfgm_);
+
+			if (wantRate_ == asked.rate) {
+				wantRate_ = w.rate;
+			}
+		}
+		vrtwire::Settings s = settingsOf(w);
 
 		cmdInFlight_ = true;
 		r = command(s, e, q, waitMs, true);
+		if (r == -1 && w.rate == RATE_4BIT && !no80_ && e.errRate && (e.codeRate & WEF_OUT_OF_RANGE) != 0U && !e.errFreq &&
+		    !e.errGain) {
+			/*
+			 * A board image without the 4+4 bit mode refuses 80 MS/s as out of range (a query cannot tell: it lists no
+			 * rates; this is the first time the link sends the rate, at the activation or while streaming). Learn it,
+			 * take the next rate down, which is what the nearest rate of such a request was before 80 MS/s, and send
+			 * that, unless the application has set another rate meanwhile: its want is the worker's next. The want
+			 * changes before the list does.
+			 */
+			Want w2 = w;
+			bool mine;
+
+			w2.rate = RATES[1];
+			{
+				std::lock_guard<std::mutex> g(cfgm_);
+
+				mine = wantRate_ == w.rate;
+				if (mine) {
+					wantRate_ = w2.rate;
+				}
+				no80_ = true;
+				ratesGen_++;
+			}
+			SoapySDR_logf(SOAPY_SDR_WARNING,
+				      "esdr: the board refuses 80 MS/s (an image without the 4+4 bit mode): its rates are 40 MS/s "
+				      "and below%s", mine ? ", using 40 MS/s" : "");
+			if (mine) {
+				return applyWant(w2, waitMs);
+			}
+			/* A newer want is stored: not a refusal of it, the caller sends it (the worker's next pass, the activation's next
+			 * round). */
+			cmdInFlight_ = false;
+			return -5;
+		}
 		if (r == 0 && !q.state.hasEpoch) {
 			r = -4;
 		}
 		if (r == 0) {
+			/*
+			 * rxm_ before the good epoch moves: onRunFailed() reads that epoch and sets rxFail_ under rxm_ too, so it either
+			 * ran before (its -EIO is the failure of the run before, and the clear below follows it) or runs after (and
+			 * ignores a failed context of the run before: its epoch is not the good one any more). The settings are taken, the
+			 * failure of the run before is not that of this one: the board says so again if it is.
+			 */
+			std::lock_guard<std::mutex> g(rxm_);
 			{
-				std::lock_guard<std::mutex> g(cfgm_);
+				std::lock_guard<std::mutex> gc(cfgm_);
 
 				goodFreq_ = w.freq;
 				goodRate_ = w.rate;
@@ -2998,8 +3146,9 @@ private:
 				goodEpoch_ = q.state.epoch;
 				goodValid_ = true;
 			}
-			std::lock_guard<std::mutex> g(rxm_);
+			int failed = -EIO;
 
+			rxFail_.compare_exchange_strong(failed, 0);
 			seenGood_ = false;
 			mismatchSinceNs_ = 0;
 			recomputeInForceR();
@@ -3153,6 +3302,9 @@ private:
 				if (fails >= 8) {
 					wcv_.wait_for(lk, std::chrono::milliseconds(1500), [&] { return stopW_; });
 				}
+			} else if (r == -5) {
+				/* 80 MS/s refused and a newer want stored: not done with this one (doneGen_ stays), the next pass sends the newer */
+				fails = 0;
 			} else {
 				fails = 0;
 				if (r == -4) {
@@ -3243,6 +3395,7 @@ private:
 			std::lock_guard<std::mutex> g(rxm_);
 
 			rate_ = 0;
+			itemBits_ = 8;
 			inForce_ = false;
 			ctxHaveEpoch_ = false;
 			seenGood_ = false;
@@ -3279,6 +3432,7 @@ private:
 		 */
 		int64_t t0 = nowNs();
 		bool sentOnce = false;
+		int superseded = 0;
 
 		for (;;) {
 			bool valid;
@@ -3301,6 +3455,10 @@ private:
 				for (int k = 0; k < 4 && r == -2; k++) {
 					r = applyWant(w, 1000);
 				}
+				if (r == -5 && ++superseded <= 8) {
+					/* 80 MS/s was refused and the application has set another rate meanwhile: send that, as the worker does */
+					continue;
+				}
 				if (r != 0) {
 					if (r == -1 || r == -3 || r == -4) {
 						afterRefusal(gen);
@@ -3312,6 +3470,10 @@ private:
 					} else if (r == -4) {
 						SoapySDR_logf(SOAPY_SDR_ERROR,
 							      "esdr: the board reports no settings epoch: its firmware is too old");
+					} else if (r == -5) {
+						SoapySDR_logf(SOAPY_SDR_ERROR,
+							      "esdr: the settings were changed again and again during the activation: "
+							      "the stream did not start");
 					} else {
 						SoapySDR_logf(SOAPY_SDR_ERROR,
 							      r == -1 ? "esdr: the board refused the settings (see above)"
@@ -3339,6 +3501,14 @@ private:
 					return 0;
 				}
 			}
+			/* after the look at inForce_ above: a run in force is no failed one; applyWant() clears an -EIO of the run before
+			 * under rxm_ when the settings are acknowledged, so what is left here is the failure of the run that is in force */
+			if (rxFail_.load() == -EIO) {
+				/* the board says that the run of these settings does not start (onRunFailed(), above in the log) */
+				dropSub(true);
+				SoapySDR_logf(SOAPY_SDR_ERROR, "esdr: the board's receive run does not start (see above)");
+				return -EIO;
+			}
 			if (nowNs() - t0 > 3000000000LL) {
 				break;
 			}
@@ -3364,6 +3534,7 @@ private:
 			std::lock_guard<std::mutex> g(rxm_);
 
 			rate_ = 0;
+			itemBits_ = 8;
 			inForce_ = false;
 			ctxHaveEpoch_ = false;
 			seenGood_ = false;
@@ -3427,7 +3598,7 @@ private:
 		esdr_block_hdr h{};
 
 		h.magic = ESDR_BLOCK_MAGIC;
-		h.flags = blkGap_ ? ESDR_BLK_GAP : 0;
+		h.flags = (blkGap_ ? ESDR_BLK_GAP : 0) | (blk4_ ? ESDR_BLK_4BIT : 0);
 		h.samples = (uint16_t)blkN_;
 		h.index = blkOut_;
 		std::memcpy(blk_, &h, sizeof(h));
@@ -3444,11 +3615,18 @@ private:
 		if (!streaming_ || !fn_ || rate_ == 0 || !inForce_) {
 			return;
 		}
-		if (!vrtwire::parseData(b, len, d) || d.bodyBytes / 2 > MAX_PAIRS) {
+		/* The samples are what the last context's payload format says: int8 I,Q pairs (2 bytes a sample) or 4 bit
+		 * items (one byte a sample, I high nibble), carried on in blocks of the same item width (ESDR_BLK_4BIT). */
+		const unsigned bits = itemBits_;
+		const bool four = bits == 4U;
+		const size_t bytesPer = four ? 1U : 2U;
+		const size_t maxN = ESDR_BLOCK_PAYLOAD / bytesPer;
+
+		if (bits == 0U || !vrtwire::parseData(b, len, d) || vrtwire::samplesIn(d.bodyBytes, bits) > maxN) {
 			bad_++;
 			return;
 		}
-		const uint64_t pairs = d.bodyBytes / 2;
+		const uint64_t pairs = vrtwire::samplesIn(d.bodyBytes, bits);
 		const uint64_t idx = vrtwire::sampleIndex(d, rate_);
 
 		if (pairs == 0) {
@@ -3504,20 +3682,24 @@ private:
 		const uint8_t *src = d.body;
 		uint64_t at = idx;
 
+		if (blkN_ != 0 && blk4_ != four) {
+			flushBlock(); /* a block never mixes the two item widths */
+		}
 		for (uint64_t left = pairs; left > 0;) {
 			if (blkN_ == 0) {
 				blkOut_ = (uint64_t)((int64_t)at - base_);
 				blkGap_ = pendingGap_;
+				blk4_ = four;
 				pendingGap_ = false;
 			}
-			size_t k = (size_t)std::min<uint64_t>(left, MAX_PAIRS - blkN_);
+			size_t k = (size_t)std::min<uint64_t>(left, maxN - blkN_);
 
-			std::memcpy(blk_ + sizeof(esdr_block_hdr) + 2 * blkN_, src, 2 * k);
+			std::memcpy(blk_ + sizeof(esdr_block_hdr) + bytesPer * blkN_, src, bytesPer * k);
 			blkN_ += k;
-			src += 2 * k;
+			src += bytesPer * k;
 			at += k;
 			left -= k;
-			if (blkN_ == MAX_PAIRS) {
+			if (blkN_ == maxN) {
 				flushBlock();
 			}
 		}
@@ -3542,19 +3724,34 @@ private:
 			return;
 		}
 		uint32_t nr = (uint32_t)std::lround(c.state.rateHz);
+		/* The item width of the data that follows: 8 bit items (no field either), 4 bit ones (80 MS/s), or a layout the
+		 * module does not decode (0: its data packets are counted bad). */
+		const unsigned nb = c.state.hasFormat ? c.state.formatBitsPerItem : 8U;
 
 		if (subscribing_) {
 			subscribed_ = true; /* it streams to us: as good as VRTK */
 		}
-		if (nr != rate_) {
+		if (c.state.runFailed()) {
+			/* the run of these settings does not start: no data follows, this is not the run's context */
+			onRunFailed(c.state, nr);
+			return;
+		}
+		if (nb == 0U && !warnedFormat_) {
+			warnedFormat_ = true;
+			SoapySDR_logf(SOAPY_SDR_WARNING,
+				      "esdr: the board's payload format %08x is not 8 or 4 bit complex items: its data is not decoded",
+				      (unsigned)c.state.formatWord);
+		}
+		if (nr != rate_ || nb != itemBits_) {
 			if (rate_ != 0) {
-				SoapySDR_logf(SOAPY_SDR_INFO, "esdr: the board's rate is now %u S/s", nr);
+				SoapySDR_logf(SOAPY_SDR_INFO, "esdr: the board's rate is now %u S/s (%u bit items)", nr, nb);
 			}
 			if (rate_ != 0 && haveBase_) {
 				flushBlock();
 				rebase_ = true;
 			}
 			rate_ = nr;
+			itemBits_ = nb;
 		}
 		ctxHaveEpoch_ = c.state.hasEpoch;
 		ctxEpoch_ = c.state.epoch;
@@ -3596,6 +3793,58 @@ private:
 			}
 		}
 		recomputeInForceR();
+		if (inForce_ && rxFail_ == -EIO) {
+			rxFail_ = 0; /* the run of the settings in force flows: the failure of an earlier one is over */
+		}
+	}
+
+	/*
+	 * A context of a run that does not start (Valid Data enabled and clear, vrt_cmd_context_failed() of the firmware, apps/vrt_49_2:
+	 * it gave up after refused starts of the ring, and repeats the context each second until the settings, the subscriber or the
+	 * mode change). Only the one of the epoch the module set counts: another is a run that has been replaced already. At 80 MS/s
+	 * the board is one whose 4+4 bit mode does not work: learned like the refusal of the rate (a "no" that a re-subscription
+	 * resets to what the probe said), the want goes to 40 MS/s and is sent again. At any other rate nothing can be done: the
+	 * stream is in error (readStream() returns SOAPY_SDR_STREAM_ERROR, the activation fails) until the application sets
+	 * something else. rxm_ held.
+	 */
+	void onRunFailed(const vrtwire::State &st, uint32_t nr)
+	{
+		bool gv;
+		uint8_t ge;
+		{
+			std::lock_guard<std::mutex> g(cfgm_);
+
+			gv = goodValid_;
+			ge = goodEpoch_;
+		}
+		if (!gv || st.epoch != ge) {
+			return; /* not the run of the settings we know (an older one, or ours not acknowledged yet or being sent again) */
+		}
+		inForce_ = false;
+		seenGood_ = false;
+		if (nr == RATE_4BIT && !no80_) {
+			bool changed = false; /* the want was 80 MS/s: else the application has set another rate, which is what is sent */
+			{
+				std::lock_guard<std::mutex> g(cfgm_);
+
+				if (wantRate_ == RATE_4BIT) {
+					wantRate_ = RATES[1];
+					changed = true;
+				}
+				no80_ = true;
+				ratesGen_++;
+			}
+			SoapySDR_logf(SOAPY_SDR_WARNING,
+				      "esdr: the board's run at 80 MS/s does not start (its context, epoch %u, says the data is not valid): its "
+				      "rates are 40 MS/s and below%s", (unsigned)st.epoch, changed ? ", using 40 MS/s" : "");
+			markGoodUnknown(); /* the want is sent again: the worker's next pass, the activation's next round */
+			return;
+		}
+		if (rxFail_.exchange(-EIO) == 0) {
+			SoapySDR_logf(SOAPY_SDR_ERROR,
+				      "esdr: the board's receive run at %u S/s does not start (its context, epoch %u, says the data is not "
+				      "valid): the stream is in error until other settings are set", nr, (unsigned)st.epoch);
+		}
 	}
 
 	void onAck(const uint8_t *b, size_t len)
@@ -3618,6 +3867,10 @@ private:
 		} else if (a.execution && !a.query && !gotExec_) {
 			ackE_ = a;
 			gotExec_ = true;
+			ackcv_.notify_all();
+		} else if (a.validation && !a.query && !gotV_) {
+			ackV_ = a;
+			gotV_ = true;
 			ackcv_.notify_all();
 		}
 	}
@@ -3642,10 +3895,19 @@ private:
 			busy_ = false;
 			/* A new subscription while streaming: the board forgot us. Its settings are not ours. */
 			if (streaming_ && again) {
-				/* The board forgot us (a reboot): its settings are its defaults. */
+				/* The board forgot us (a reboot): its settings are its defaults, and its image may be another: it
+				 * is asked for 80 MS/s again when that is wanted. */
 				seenGood_ = false;
 				markGoodUnknown();
 				recomputeInForceR();
+				/* a "no" that the refusal taught (not the probe's) goes: the image may be another; the probe's verdict stays */
+				const bool verdict = probeNo80_;
+
+				if (no80_.exchange(verdict) != verdict) {
+					ratesGen_++;
+					SoapySDR_logf(SOAPY_SDR_INFO,
+						      "esdr: the board came back: 80 MS/s is offered again (it is tried when asked for)");
+				}
 			}
 		} else if (b[3] == 'B') {
 			if (streaming_ && armedPending_ && hdx_) {
@@ -3857,7 +4119,7 @@ private:
 	std::atomic<int64_t> txQuietNs_{0}; /* the last session's end (or the stream's): the silence counts from here */
 	std::mutex modeM_; /* the half duplex decisions: txBegin(), startStreaming(), stopStreaming() */
 	std::atomic<bool> armedPending_{false}; /* the receive stream was armed behind a transmit stream and has not been heard yet */
-	std::atomic<int> rxFail_{0};            /* its failure: -EBUSY, said by readStream() */
+	std::atomic<int> rxFail_{0};            /* its failure, said by readStream(): -EBUSY (armed behind a refused transmit), -EIO (a run that does not start) */
 	bool holdUntilGood_ = false;            /* cfgm_: after a pause, no samples until the board has the settings asked for */
 	std::unique_ptr<VrtTx> tx_;
 	std::atomic<VrtTx *> txFwd_{nullptr};
@@ -3890,15 +4152,24 @@ private:
 	std::atomic<int> sendErr_{0};
 	std::condition_variable ackcv_;
 	uint32_t pendId_ = 0;
-	bool gotExec_ = false, gotQ_ = false;
-	vrtwire::Ack ackE_, ackQ_;
+	bool gotExec_ = false, gotQ_ = false, gotV_ = false;
+	vrtwire::Ack ackE_, ackQ_, ackV_;
 	std::atomic<int64_t> lastCmdNs_{0};
+	/* 80 MS/s is not among the rates the board offers: until it has said it takes it (discover80() at open: a dry run before the
+	 * subscription), and again once it refuses it (applyWant); ratesGen_ counts the changes of the list after the open. */
+	std::atomic<bool> no80_{true};
+	std::atomic<bool> probeNo80_{true}; /* what the probe at open said (no80_ at that time): the re-subscription goes back to it */
+	std::atomic<unsigned> ratesGen_{0};
 
 	/* The receive thread's state, under rxm_ (which startRx, stopRx and SET_MODE take too). */
 	std::mutex rxm_;
 	RxFn fn_;
 	Clock::time_point lastRx_{};
 	uint32_t rate_ = 0;
+	/* Bits per item of the data packets in force, from the last context's payload format: 8 (int8 I,Q pairs, also a
+	 * context without the field), 4 (one byte per sample), 0 (a layout this module does not decode: no data). */
+	unsigned itemBits_ = 8;
+	bool warnedFormat_ = false;
 	bool alive_ = false;
 	/* good is valid and the last context carries its epoch: samples count (rxm_, set by recomputeInForceR()). */
 	bool inForce_ = false;
@@ -3909,7 +4180,7 @@ private:
 	unsigned lastCount_ = 0;
 	int64_t base_ = 0;
 	uint64_t nextIn_ = 0, nextOut_ = 0, blkOut_ = 0;
-	bool blkGap_ = false;
+	bool blkGap_ = false, blk4_ = false;
 	size_t blkN_ = 0;
 	uint8_t blk_[ESDR_BLOCK_BYTES];
 	uint32_t lastKernel_ = 0;
@@ -3934,9 +4205,11 @@ public:
 							  args.count("vrt_takeover") && args.at("vrt_takeover") != "0");
 			vrtLink_ = vl.get();
 			link_ = std::move(vl);
-			/* int8 items only; no 4-bit wire format. Transmit only to the transmit-only image. */
+			/* int8 items to the reader; the wire has 4 bit items at 80 MS/s (one byte a sample, I in the high nibble,
+			 * unpacked in onBlock()). Transmit only to the transmit-only image. */
 			narrow_ = true;
 			vrt_ = true;
+			nibbleIHigh_ = true;
 			vrtLink_->tx().configure(parseTxArgs(args));
 			txRateHz_ = 20e6;
 			txFreqHz_ = 2437e6;
@@ -3980,6 +4253,9 @@ public:
 		}
 		if (rates_.empty()) {
 			rates_.push_back(rateMaxHz_);
+		}
+		if (vrt_) {
+			ratesSeen_ = vrtLink_->ratesGen(); /* the list above is the link's now */
 		}
 		/* Start from what the device runs with. */
 		struct esdr_state st{};
@@ -4382,6 +4658,7 @@ public:
 		auto *self = const_cast<SoapyEsdr *>(this);
 		struct esdr_state st{};
 
+		refreshRates();
 		if (vrt_ && link_->ctrlIn(ESDR_REQ_GET_STATE, &st, sizeof(st)) >= (int)ESDR_STATE_MIN_SIZE) {
 			self->freqHz_ = (double)st.freq_hz;
 			self->rateHz_ = (double)st.sample_rate_hz;
@@ -4389,6 +4666,29 @@ public:
 			if (!self->rxAuto_) {
 				self->rxGain_ = st.rx_gain; /* in automatic mode the manual value stays */
 			}
+		}
+	}
+
+	/* The VRT link's rate list changes once: it loses 80 MS/s when the board refuses it (VrtLink::applyWant). */
+	void refreshRates() const
+	{
+		if (!vrt_) {
+			return;
+		}
+		std::lock_guard<std::mutex> g(ratesM_);
+		const unsigned gen = vrtLink_->ratesGen();
+
+		if (gen == ratesSeen_) {
+			return;
+		}
+		uint32_t list[ESDR_RATES_MAX];
+		int got = link_->ctrlIn(ESDR_REQ_GET_RATES, list, sizeof(list));
+		auto *self = const_cast<SoapyEsdr *>(this);
+
+		self->ratesSeen_ = gen;
+		if (got >= 4) {
+			self->rates_.assign(list, list + got / 4);
+			self->rateMaxHz_ = self->rates_[0];
 		}
 	}
 
@@ -4504,6 +4804,11 @@ public:
 	 */
 	void setSampleRate(const int direction, const size_t, const double rate) override
 	{
+		if (vrt_) {
+			/* What the link wants and offers now: after a fallback it runs 40 MS/s and has no 80 (the worker may have
+			 * done that since the last call), so the rounding below and the cache are the link's */
+			syncFromLink();
+		}
 		double actual = direction == SOAPY_SDR_TX && vrt_ ? vrtTxRate(rate) : deviceRate(rate);
 
 		if (actual != rate) {
@@ -4533,6 +4838,16 @@ public:
 				      before);
 			return;
 		}
+		if (vrt_) {
+			/* A board image without 80 MS/s refuses it: the link learned that and runs the next rate down (when it
+			 * is streaming; else the want is kept and the activation finds out): what it wants now is the rate. */
+			syncFromLink();
+			if (rateHz_ != actual) {
+				SoapySDR_logf(SOAPY_SDR_INFO, "esdr: %.0f S/s is not a rate of this board, using %.0f S/s", actual,
+					      rateHz_);
+				actual = rateHz_;
+			}
+		}
 		rateHz_ = actual;
 		/*
 		 * The backlog is in time: a faster stream needs more room. Snapshots have no rate,
@@ -4558,6 +4873,8 @@ public:
 	/* The device's rate nearest to @p rate on a log scale (its own rounding, esdr_dev.h). */
 	double deviceRate(double rate) const
 	{
+		std::lock_guard<std::mutex> g(ratesM_);
+
 		for (size_t k = 0; k + 1 < rates_.size(); k++) {
 			if (rate * rate >= rates_[k] * rates_[k + 1]) {
 				return rates_[k];
@@ -4577,6 +4894,9 @@ public:
 		if (vrt_ && direction == SOAPY_SDR_TX) {
 			return {20e6, 40e6};
 		}
+		refreshRates();
+		std::lock_guard<std::mutex> g(ratesM_);
+
 		return rates_;
 	}
 
@@ -4588,6 +4908,8 @@ public:
 		if (vrt_ && direction == SOAPY_SDR_TX) {
 			return {SoapySDR::Range(20e6, 20e6), SoapySDR::Range(40e6, 40e6)};
 		}
+		refreshRates();
+		std::lock_guard<std::mutex> g(ratesM_);
 
 		for (auto r = rates_.rbegin(); r != rates_.rend(); ++r) {
 			ranges.push_back(SoapySDR::Range(*r, *r));
@@ -4778,7 +5100,7 @@ private:
 			/* Snapshots are 8-bit items whatever the format. */
 			bits_ = 8;
 		}
-		wire4_ = want4_ && bits_ == 8 && trigRatio_ <= 0 && !vrt_;
+		wire4_ = want4_ && bits_ == 8 && trigRatio_ <= 0;
 
 		size_t itemBytes = bits_ == 16 ? 4 : 2;
 
@@ -4836,6 +5158,16 @@ private:
 			throw std::runtime_error(vrt_ ? "esdr: the board does not start the stream (see the log above)"
 						      : "esdr: the radio refuses to receive (osmosdr_hs needs "
 							"a high-speed USB link)");
+		}
+		if (vrt_) {
+			/* The board may have refused 80 MS/s at this activation: the link runs the next rate down (applyWant). */
+			const double asked = rateHz_;
+
+			syncFromLink();
+			if (rateHz_ != asked) {
+				SoapySDR_logf(SOAPY_SDR_INFO, "esdr: the board runs %.0f S/s, not the %.0f S/s asked for", rateHz_, asked);
+				ring_.reset(itemBytes, rateHz_);
+			}
 		}
 
 		rxRunning_ = true;
@@ -4910,14 +5242,22 @@ private:
 			}
 		}
 		if ((h.flags & ESDR_BLK_4BIT) != 0U) {
-			/* Each nibble sign extended, times 16: CS8 items. */
+			/* Each nibble sign extended, times 16: CS8 items. The order of the nibbles in a byte: the USB link has the
+			 * first item (I) in the low nibble; the VRT link (VITA 49.2 link efficient packing, first item in the MSBs)
+			 * has it in the high one. */
 			uint8_t wide[2 * ESDR_BLOCK_PAYLOAD];
+			const uint8_t *src = p + sizeof(h);
 
-			for (unsigned int k = 0; k < h.samples; k++) {
-				uint8_t v = p[sizeof(h) + k];
-
-				wide[2 * k] = (uint8_t)(v << 4);
-				wide[2 * k + 1] = (uint8_t)(v & 0xf0);
+			if (nibbleIHigh_) {
+				for (unsigned int k = 0; k < h.samples; k++) {
+					wide[2 * k] = (uint8_t)(src[k] & 0xf0);
+					wide[2 * k + 1] = (uint8_t)(src[k] << 4);
+				}
+			} else {
+				for (unsigned int k = 0; k < h.samples; k++) {
+					wide[2 * k] = (uint8_t)(src[k] << 4);
+					wide[2 * k + 1] = (uint8_t)(src[k] & 0xf0);
+				}
 			}
 			ring_.push(wide, h.samples);
 		} else {
@@ -4986,6 +5326,8 @@ private:
 	unsigned rateSteps_ = 5;
 	/* The device's receive rates, fastest first (filled when it opens). */
 	std::vector<double> rates_;
+	unsigned ratesSeen_ = 0; /* the VRT link's rate list generation rates_ was read at */
+	mutable std::mutex ratesM_; /* rates_ and ratesSeen_: the getters of several threads refresh them */
 	unsigned rxGainMax_ = 82, txGainMax_ = 17;
 
 	double freqHz_ = 100e6, rateHz_ = 250e3, bwHz_ = 0, corrPpm_ = 0;
@@ -4997,6 +5339,8 @@ private:
 	bool vrt_ = false;
 	int bits_ = 16;
 	bool want4_ = false, wire4_ = false;
+	/* The nibble order of 4 bit blocks: I in the high nibble (VRT link) or in the low one (USB link). */
+	bool nibbleIHigh_ = false;
 	/* trigger=<ratio>: triggered snapshots (0: a stream), post=<samples> after the trigger. */
 	double trigRatio_ = 0;
 	uint32_t trigPost_ = ESDR_TRIG_SAMPLES / 2U;

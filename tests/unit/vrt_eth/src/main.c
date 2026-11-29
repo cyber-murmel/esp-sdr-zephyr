@@ -227,6 +227,62 @@ ZTEST(vrt_eth, test_cells_span_nodes_and_flag_loss)
 	zassert_equal(vrt_cell_meta(&cells, rd + 1U)->index, index + pl / 2U);
 }
 
+/* 80 MS/s, 4+4 bit: a byte is a sample, so the index runs one a byte, packets cover as many samples as bytes */
+ZTEST(vrt_eth, test_cells_at_80_ms_s_count_one_sample_a_byte)
+{
+	uint32_t rd = 0;
+	uint64_t index = 5000;
+	const uint32_t pl = 1440;
+
+	zassert_equal(vrt_bytes_per_sample(80000000U), 1U);
+	zassert_equal(vrt_bytes_per_sample(40000000U), 2U);
+	zassert_equal(vrt_bytes_per_sample(20000000U), 2U);
+	zassert_equal(vrt_format_size(80000000U), 3U);
+	zassert_equal(vrt_format_size(40000000U), 7U);
+	vrt_cells_init(&cells, &cell_mem[0][0], cell_meta, NCELLS, STRIDE);
+	vrt_cells_start(&cells, pl, 80000000U, 2412000000ULL, -1, 0, false, false);
+	for (int n = 0; n < 3; n++) {
+		/* the byte's value is the low byte of its sample index */
+		for (size_t k = 0; k < sizeof(node); k++) {
+			node[k] = (uint8_t)(index + k);
+		}
+		zassert_equal(vrt_cells_push(&cells, node, sizeof(node), index), 0, "node %d follows the last", n);
+		vrt_cells_commit(&cells);
+		index += sizeof(node);
+	}
+	zassert_equal(cells.gaps, 0U, "nodes one after the other are no gap at one sample a byte");
+	zassert_equal(vrt_cells_avail(&cells, rd), 8U);
+	for (uint32_t k = 0; k < 8U; k++, rd++) {
+		const struct vrt_cell_meta *m = vrt_cell_meta(&cells, rd);
+		const uint8_t *p = vrt_cell_ptr(&cells, rd);
+
+		zassert_equal(m->index, 5000U + k * pl, "cell %u index", k);
+		zassert_equal(m->rate, 80000000U);
+		zassert_false(m->loss);
+		for (uint32_t j = 0; j < pl; j += 97U) {
+			zassert_equal(p[j], (uint8_t)(5000U + k * pl + j), "cell %u byte %u", k, j);
+		}
+		vrt_cells_done(&cells, rd);
+	}
+	/* a skipped node is a gap at this rate too: the next index is not the last one plus the bytes */
+	index += sizeof(node);
+	zassert_equal(vrt_cells_push(&cells, node, sizeof(node), index), 0);
+	vrt_cells_commit(&cells);
+	zassert_equal(cells.gaps, 1U);
+	zassert_true(vrt_cell_meta(&cells, rd)->loss);
+	zassert_equal(vrt_cell_meta(&cells, rd)->index, index);
+	/* the clock moves one sample a byte: a packet's 1440 samples at 80 MS/s last 18 us */
+	{
+		struct vrt_clock c;
+
+		vrt_clock_seek(&c, 80000000U, 79999000U);
+		vrt_clock_advance(&c, pl / vrt_bytes_per_sample(80000000U));
+		zassert_equal(c.sec, 1U);
+		zassert_equal(c.sub, 440U);
+		zassert_equal(vrt_clock_ps(&c), 440ULL * 12500ULL);
+	}
+}
+
 ZTEST(vrt_eth, test_cells_full_drops_whole_nodes_and_aborts)
 {
 	uint64_t index = 0;
@@ -325,6 +381,66 @@ ZTEST(vrt_eth, test_clipped)
 	zassert_false(vrt_clipped(b, sizeof(w), 4));
 	b[0] = 0x7f;
 	zassert_true(vrt_clipped(b, sizeof(w), 4));
+}
+
+/* 4 bit items wrap: no sample is over range at 80 MS/s, whatever the nibbles (vrt_pkt.c), 8 bit items as before */
+ZTEST(vrt_eth, test_over_range_is_never_set_at_80_ms_s)
+{
+	uint32_t w[16];
+	uint8_t *b = (uint8_t *)w;
+
+	for (unsigned int v = 0; v < 256U; v++) {
+		memset(b, (int)v, sizeof(w));
+		zassert_false(vrt_over_range(b, sizeof(w), 1, 80000000U), "byte %02x", v);
+		zassert_equal(vrt_over_range(b, sizeof(w), 1, 40000000U), v == 0x7fU || v == 0x80U, "byte %02x at 8 bit", v);
+		zassert_equal(vrt_over_range(b, sizeof(w), 4, 20000000U), v == 0x7fU || v == 0x80U);
+	}
+}
+
+/*
+ * The window of the 80 MS/s items (policy B): fixed for the automatic gain, the level's estimate plus one step for a fixed gain,
+ * a pinned value over both; a pin outside 2..6 is none.
+ */
+ZTEST(vrt_eth, test_lsb_policy)
+{
+	int lsb;
+	unsigned int margin;
+
+	/* automatic gain: the configured window, no estimate and no margin */
+	zassert_equal(vrt_lsb_policy(true, 0, 5, &lsb, &margin), VRT_LSB_FROM_AGC);
+	zassert_equal(lsb, 5);
+	zassert_equal(margin, 0U);
+	zassert_equal(vrt_lsb_policy(true, 0, 2, &lsb, &margin), VRT_LSB_FROM_AGC);
+	zassert_equal(lsb, 2);
+	/* a configured window outside the library's is brought into it */
+	zassert_equal(vrt_lsb_policy(true, 0, 9, &lsb, &margin), VRT_LSB_FROM_AGC);
+	zassert_equal(lsb, VRT_LSB_MAX);
+	zassert_equal(vrt_lsb_policy(true, 0, 0, &lsb, &margin), VRT_LSB_FROM_AGC);
+	zassert_equal(lsb, VRT_LSB_MIN);
+
+	/* a fixed gain: the library chooses, one step more (it caps the sum at VRT_LSB_MAX) */
+	zassert_equal(vrt_lsb_policy(false, 0, 5, &lsb, &margin), VRT_LSB_FROM_LEVEL);
+	zassert_equal(lsb, VRT_LSB_AUTO);
+	zassert_equal(margin, 1U);
+	zassert_equal(margin, (unsigned int)VRT_LSB_MARGIN);
+
+	/* a pin wins, with either gain, for 2 to 6 only */
+	for (int pin = VRT_LSB_MIN; pin <= VRT_LSB_MAX; pin++) {
+		for (int agc = 0; agc < 2; agc++) {
+			zassert_equal(vrt_lsb_policy(agc != 0, pin, 5, &lsb, &margin), VRT_LSB_FROM_PIN, "pin %d agc %d", pin, agc);
+			zassert_equal(lsb, pin);
+			zassert_equal(margin, 0U, "a pinned window has no margin");
+		}
+	}
+	for (int pin = -3; pin < 12; pin++) {
+		if (pin >= VRT_LSB_MIN && pin <= VRT_LSB_MAX) {
+			continue;
+		}
+		zassert_not_equal(vrt_lsb_policy(false, pin, 5, &lsb, &margin), VRT_LSB_FROM_PIN, "pin %d", pin);
+		zassert_equal(lsb, VRT_LSB_AUTO, "pin %d", pin);
+		zassert_equal(vrt_lsb_policy(true, pin, 5, &lsb, &margin), VRT_LSB_FROM_AGC, "pin %d", pin);
+		zassert_equal(lsb, 5);
+	}
 }
 
 /* ---- frames ---- */

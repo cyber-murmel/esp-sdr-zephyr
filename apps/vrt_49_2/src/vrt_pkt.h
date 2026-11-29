@@ -6,6 +6,8 @@
  *
  * Items are 8 bit link-efficient complex signed: I then Q per sample, MSB first across 32-bit
  * words, so the bytes on the wire are I0 Q0 I1 Q1 ..., the order of the diag16 ring's bytes.
+ * At 80 MS/s (VRT_RATE_4BIT_HZ) they are 4 bit: one byte a sample, I in the high nibble and Q in the
+ * low one (the first item in the MSBs, as link-efficient packing has it), again the ring's bytes.
  */
 
 #ifndef VRT_VRT_PKT_H_
@@ -18,6 +20,70 @@
 /* Header, stream ID, integer seconds, fractional seconds (two words). */
 #define VRT_DATA_HDR_BYTES 20U
 #define VRT_TRAILER_BYTES  4U
+
+/** The one sample rate whose items are 4 bit (the 80 MS/s mode); every other rate has 8 bit items. */
+#define VRT_RATE_4BIT_HZ 80000000U
+
+/** Wire size of the payload format's item and item packing field sizes (the size less one): 8 bit, 4 bit. */
+#define VRT_FMT_SIZE_8BIT 7U
+#define VRT_FMT_SIZE_4BIT 3U
+
+/** Bytes of a sample in the data packets at this rate: 1 (4 bit I and Q) at 80 MS/s, else 2. */
+static inline unsigned int vrt_bytes_per_sample(uint32_t rate)
+{
+	return rate == VRT_RATE_4BIT_HZ ? 1U : 2U;
+}
+
+/** The payload format's wire item size (VRT_FMT_SIZE_*) of this rate's data. */
+static inline unsigned int vrt_format_size(uint32_t rate)
+{
+	return rate == VRT_RATE_4BIT_HZ ? VRT_FMT_SIZE_4BIT : VRT_FMT_SIZE_8BIT;
+}
+
+/** The windows of the 4 bit items: bits [lsb+3:lsb] of the receiver's 10 bit values (the library's ESP_SDR_DIAG16_LSB_MIN, _MAX), and "choose". */
+#define VRT_LSB_MIN  2
+#define VRT_LSB_MAX  6
+#define VRT_LSB_AUTO (-1)
+
+/** Where the window of a start came from (`vrt status`). */
+enum vrt_lsb_src {
+	/** fixed by the policy for the automatic gain (CONFIG_APP_VRT_RX80_LSB_AGC) */
+	VRT_LSB_FROM_AGC,
+	/** the library's estimate from a burst at the start, plus VRT_LSB_MARGIN steps (a fixed gain) */
+	VRT_LSB_FROM_LEVEL,
+	/** pinned by `vrt lsb N` */
+	VRT_LSB_FROM_PIN,
+};
+
+/** The steps of margin over the level's estimate with a fixed gain: the signal is bursty (2.4 GHz band), the estimate is of a moment. */
+#define VRT_LSB_MARGIN 1
+
+/**
+ * The window of an 80 MS/s start (user decision 2026-12-01, policy B): with the automatic gain a fixed one, @p agc_lsb (the
+ * AGC keeps the level at one place, the measured spread is 35 to 40 counts of the 10 bits: the window of lsb 5 is 16 steps of
+ * 32 counts, -256 to 224, a value beyond wraps, it does not saturate, so too small a window costs more than too large a one); with a
+ * fixed gain the library's own choice from a burst at the start plus VRT_LSB_MARGIN, capped at VRT_LSB_MAX; a window pinned by
+ * the shell (@p pin, VRT_LSB_MIN to VRT_LSB_MAX, else none) wins over both. Returns where it comes from.
+ *
+ * @param[out] lsb The window for esp_sdr_diag16_cfg::lsb: a value, or VRT_LSB_AUTO (choose from the level).
+ * @param[out] margin esp_sdr_diag16_cfg::lsb_margin: steps to add to the level's choice (0 when lsb is a value).
+ */
+static inline enum vrt_lsb_src vrt_lsb_policy(bool agc, int pin, int agc_lsb, int *lsb, unsigned int *margin)
+{
+	if (pin >= VRT_LSB_MIN && pin <= VRT_LSB_MAX) {
+		*lsb = pin;
+		*margin = 0U;
+		return VRT_LSB_FROM_PIN;
+	}
+	if (agc) {
+		*lsb = agc_lsb < VRT_LSB_MIN ? VRT_LSB_MIN : agc_lsb > VRT_LSB_MAX ? VRT_LSB_MAX : agc_lsb;
+		*margin = 0U;
+		return VRT_LSB_FROM_AGC;
+	}
+	*lsb = VRT_LSB_AUTO;
+	*margin = VRT_LSB_MARGIN;
+	return VRT_LSB_FROM_LEVEL;
+}
 
 /** Time of the next sample, from the sample index and the exact sample rate. */
 struct vrt_clock {
@@ -66,6 +132,16 @@ void vrt_put_trailer(uint8_t *out, uint32_t word);
  * every `stride` (1 for all of them).
  */
 bool vrt_clipped(const uint8_t *payload, size_t bytes, unsigned int stride);
+
+/**
+ * The over-range indicator of a packet's trailer: vrt_clipped() for 8 bit items, never set for 4 bit ones. A 4 bit
+ * item is a window of 4 of the 10 bits of the receiver's value (bits [lsb+3:lsb]), which wraps: a value above the
+ * window comes out as a small one of the other sign, and what the nibbles show of the top (0x7, 0x8) is only
+ * the top of the window, which noise reaches in most packets. Nothing in the nibbles tells that the receiver's value
+ * was beyond the window, so the indicator stays clear (the trailer's over-range enable bit stays set, the indicator
+ * says "not over range"). Which window the items are (lsb) is the shell's `vrt status`, not a VITA field.
+ */
+bool vrt_over_range(const uint8_t *payload, size_t bytes, unsigned int stride, uint32_t rate);
 
 /**
  * The settings epoch: 8 bits that go up by one at every change of a setting's value (one change at

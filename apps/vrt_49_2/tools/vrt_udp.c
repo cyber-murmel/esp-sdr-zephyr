@@ -3,7 +3,19 @@
  * vrt_udp: receive the ESP32-S31's VITA 49.2 stream over UDP and write it as raw cs8.
  *
  *   vrt_udp <board address or name> [-p port] [-r samples/s] [-f Hz] [-g gain|auto] [-t seconds]
- *                                   [-o file|-] [-b MiB] [-T] [-z] [-q]
+ *                                   [-o file|-] [-b MiB] [-T] [-z] [-q] [--raw]
+ *
+ * The items of the data packets are what the context packets' payload format says (CIF0 bit 15): 8 bit (int8 I,Q
+ * pairs, 2 bytes a sample) at every rate but 80 MS/s, where the board sends 4 bit items (one byte a sample, I in the
+ * high nibble and Q in the low one, each signed 4 bit). The output is int8 I,Q pairs in both cases (a 4 bit item
+ * sign extended and times 16: the full scale of cs8 as the 8 bit items have it); --raw writes the packets' sample
+ * bytes as they are (4 bit items: one byte a sample), for a reader that wants the board's own format. Counting and
+ * the loss accounting are in samples, whatever their size.
+ *
+ * A run that does not start (the board's ring gave up: a context of the run with the Valid Data indicator of its state and event
+ * word enabled and clear, once a second, and no data) is warned of once per epoch; it is no stream, nothing is counted from it.
+ * The trailer's over-range indicator is never set at 80 MS/s (a value beyond the 4 bit window wraps): "overrange packets"
+ * of the summary says nothing about clipping there.
  *
  * -z asks for IPv6 packets with a zero UDP checksum (UDP_NO_CHECK6_RX), if the board is built for it.
  *
@@ -57,6 +69,8 @@
 #include <vrt/vrt_words.h>
 #include <vrt/vrt_write.h>
 
+#include "vrt_unpack.h"
+
 #ifndef SO_RXQ_OVFL
 #define SO_RXQ_OVFL 40
 #endif
@@ -69,7 +83,8 @@
 
 struct slot {
 	uint32_t len;   /* sample bytes, 0 for a gap */
-	uint64_t zeros; /* samples (pairs) of zeros, for a gap */
+	uint32_t bits;  /* bits per item of the sample bytes (8, or 4 for one byte a sample) */
+	uint64_t zeros; /* bytes of zeros, for a gap */
 	uint8_t data[SLOT_DATA];
 };
 
@@ -91,6 +106,8 @@ static double want_rate;
 static int sock = -1;
 static _Atomic double rate_a;
 static bool quiet;
+static bool raw_out; /* --raw: the packets' sample bytes as they are */
+static _Atomic unsigned item_bits = 8; /* bits per item of the data in force: 8, 4, or 0 (a layout not decoded) */
 static int out_fd = -1;
 static bool out_stdout;
 
@@ -184,16 +201,23 @@ static void *writer(void *arg)
 
 		if (out_fd >= 0) {
 			if (s->len != 0) {
-				if (fill + s->len > sizeof(acc)) {
+				/* 4 bit items become int8 pairs (twice the bytes), unless --raw */
+				size_t out_len = s->bits == 4U && !raw_out ? 2U * s->len : s->len;
+
+				if (fill + out_len > sizeof(acc)) {
 					if (write_all(acc, fill) != 0) {
 						atomic_store(&stop, true);
 					}
 					fill = 0;
 				}
-				memcpy(acc + fill, s->data, s->len);
-				fill += s->len;
+				if (s->bits == 4U && !raw_out) {
+					vrt_unpack4(s->data, s->len, acc + fill);
+				} else {
+					memcpy(acc + fill, s->data, s->len);
+				}
+				fill += out_len;
 			} else {
-				uint64_t bytes = s->zeros * 2U;
+				uint64_t bytes = s->zeros;
 
 				if (fill != 0) {
 					if (write_all(acc, fill) != 0) {
@@ -234,9 +258,9 @@ static void slot_put(void)
 			      memory_order_release);
 }
 
-static void put_gap(uint64_t samples)
+static void put_gap(uint64_t samples, unsigned bits)
 {
-	/* a gap is however many slots of one: the count is a 64 bit number */
+	/* a gap is however many slots of one: the count is a 64 bit number; zero bytes as the output has per sample */
 	struct slot *s = slot_get();
 
 	if (s == NULL) {
@@ -244,7 +268,7 @@ static void put_gap(uint64_t samples)
 		return;
 	}
 	s->len = 0;
-	s->zeros = samples;
+	s->zeros = samples * (raw_out ? vrt_sample_bytes(bits) : 2U);
 	slot_put();
 }
 
@@ -262,6 +286,7 @@ struct rxstate {
 	uint64_t last_kernel;
 	bool kernel_seen;
 	double rate;
+	unsigned bits;
 };
 
 #define RENEW_S 0.25
@@ -303,17 +328,49 @@ static void handle_context(const uint8_t *buf, size_t len)
 		return;
 	}
 	atomic_store(&subscribed, true);
+	{
+		const struct vrt_state_and_event *sev = &p.if_context.state_and_event_indicators;
+		static int failed_epoch = -1; /* the receive thread's own: the epoch of the failed run that was warned of */
+
+		if (p.if_context.has.state_and_event_indicators && sev->has.valid_data && !sev->valid_data) {
+			/* the board's ring gave up starting this run: its context says so (Valid Data enabled and clear, a state word
+			 * of 0x40000000 | epoch) and no data follows, until other settings, another subscriber or the mode change */
+			if (failed_epoch != (int)sev->user_defined) {
+				failed_epoch = sev->user_defined;
+				eprint("vrt_udp: WARNING: the board says that its run of epoch %u (rate %.0f S/s, rf %.0f Hz) does not start: "
+				       "its context has the Valid Data indicator enabled and clear, no data follows; set other settings\n",
+				       (unsigned)sev->user_defined, p.if_context.sample_rate, p.if_context.rf_reference_frequency);
+			}
+			return; /* not the context of a stream (not counted in st.context): its rate and epoch are not in force */
+		}
+		failed_epoch = -1; /* any other context ends the failed run: the next one is warned of again */
+	}
 	atomic_fetch_add(&st.context, 1);
 	if (p.if_context.has.state_and_event_indicators) {
 		atomic_store(&ctx_has_epoch, true);
 	}
 	if (p.if_context.has.sample_rate && p.if_context.sample_rate > 0) {
 		double r = p.if_context.sample_rate;
+		unsigned bits = 8; /* a context without the payload format: 8 bit items, as the board's before 80 MS/s */
 
-		if (r != atomic_load(&rate_a)) {
-			eprint("vrt_udp: context: rf %.0f Hz, rate %.0f S/s, bandwidth %.0f Hz\n",
-			       p.if_context.rf_reference_frequency, r, p.if_context.bandwidth);
+		if (p.if_context.has.data_packet_payload_format) {
+			const struct vrt_data_packet_payload_format *f = &p.if_context.data_packet_payload_format;
+
+			bits = vrt_item_bits((unsigned)f->packing_method, (unsigned)f->real_or_complex,
+					     (unsigned)f->data_item_format, f->item_packing_field_size, f->data_item_size,
+					     (unsigned)(f->sample_component_repeat || f->event_tag_size != 0U ||
+							f->channel_tag_size != 0U),
+					     0U /* the fraction size: libvrt's reader refuses a word that has one */);
+			if (bits == 0U && bits != atomic_load(&item_bits)) {
+				eprint("vrt_udp: the payload format (item sizes %u/%u) is not 8 or 4 bit complex items: "
+				       "its data is not decoded\n", f->item_packing_field_size, f->data_item_size);
+			}
 		}
+		if (r != atomic_load(&rate_a) || bits != atomic_load(&item_bits)) {
+			eprint("vrt_udp: context: rf %.0f Hz, rate %.0f S/s, bandwidth %.0f Hz, %u bit items\n",
+			       p.if_context.rf_reference_frequency, r, p.if_context.bandwidth, bits);
+		}
+		atomic_store(&item_bits, bits);
 		atomic_store(&rate_a, r);
 		if (atomic_load(&acked)) {
 			/* a context after the acknowledge: the new run's (or the same one, if nothing changed),
@@ -394,6 +451,8 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 	const uint8_t *body;
 	bool loss = false, over = false;
 	double r = atomic_load(&rate_a);
+	unsigned bits = atomic_load(&item_bits);
+	size_t samples;
 	struct slot *s;
 
 	if (!atomic_load(&counting)) {
@@ -430,7 +489,7 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 		loss = (t >> 12) & 1U && (t >> 24) & 1U;
 		over = (t >> 13) & 1U && (t >> 25) & 1U;
 	}
-	if (r <= 0 || body_len == 0 || body_len % 4 != 0 || body_len > SLOT_DATA) {
+	if (r <= 0 || bits == 0U || body_len == 0 || body_len % 4 != 0 || body_len > SLOT_DATA) {
 		/* before the first context packet: not counted */
 		if (r > 0) {
 			atomic_fetch_add(&st.bad, 1);
@@ -438,11 +497,13 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 		return;
 	}
 	atomic_store(&last_pkt_us, (int64_t)(now_s() * 1000));
-	if (rx->have_index && r != rx->rate) {
+	samples = vrt_body_samples(body_len, bits);
+	if (rx->have_index && (r != rx->rate || bits != rx->bits)) {
 		/* a new rate: a new time axis */
 		rx->have_index = rx->have_count = false;
 	}
 	rx->rate = r;
+	rx->bits = bits;
 	atomic_fetch_add(&st.packets, 1);
 	atomic_fetch_add(&st.bytes, len);
 	if (over) {
@@ -469,10 +530,10 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 				atomic_fetch_add(&st.net_loss_samples, gap);
 			}
 			if (gap <= (uint64_t)r * MAX_FILL_S) {
-				put_gap(gap);
+				put_gap(gap, bits);
 				atomic_fetch_add(&st.filled, gap);
 			}
-		} else if (rx->next_index - idx > body_len / 2U * 4U) {
+		} else if (rx->next_index - idx > samples * 4U) {
 			/* the time went back by more than a few packets: the board restarted or
 			 * the stream was retuned; the time axis starts again, and that is a loss
 			 */
@@ -483,9 +544,9 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 			return;
 		}
 	}
-	rx->next_index = idx + body_len / 2U;
+	rx->next_index = idx + samples;
 	rx->have_index = true;
-	atomic_fetch_add(&st.samples, body_len / 2U);
+	atomic_fetch_add(&st.samples, samples);
 	s = slot_get();
 	if (s == NULL) {
 		atomic_fetch_add(&st.writer_drops, 1);
@@ -496,6 +557,7 @@ static void handle_data(struct rxstate *rx, const uint8_t *b, size_t len)
 		return;
 	}
 	s->len = (uint32_t)body_len;
+	s->bits = bits;
 	memcpy(s->data, body, body_len);
 	slot_put();
 }
@@ -662,7 +724,8 @@ static void send_sub(bool takeover)
 static void usage(void)
 {
 	eprint("usage: vrt_udp <board address> [-p port] [-r samples/s] [-f Hz] [-g gain|auto]\n"
-	       "                [-t seconds] [-o file|-] [-b MiB] [-T] [-z] [-q]\n");
+	       "                [-t seconds] [-o file|-] [-b MiB] [-T] [-z] [-q] [--raw]\n"
+	       "  output: int8 I,Q pairs; --raw: the sample bytes of the packets (80 MS/s: one byte a sample, I high nibble)\n");
 }
 
 /* IPv6 first, link-local before the rest, then IPv4. */
@@ -719,8 +782,11 @@ int main(int argc, char **argv)
 	uint64_t prev_packets = 0, prev_samples = 0, prev_bytes = 0;
 	const char *why = NULL;
 
-	while ((opt = getopt(argc, argv, "p:r:f:g:t:o:b:Tzqh")) != -1) {
+	static const struct option longopts[] = {{"raw", no_argument, NULL, 'W'}, {0, 0, 0, 0}};
+
+	while ((opt = getopt_long(argc, argv, "p:r:f:g:t:o:b:Tzqh", longopts, NULL)) != -1) {
 		switch (opt) {
+		case 'W': raw_out = true; break;
 		case 'p': port = optarg; break;
 		case 'r': rate_req = atof(optarg); has_rate = true; break;
 		case 'f': freq = atof(optarg); has_freq = true; break;
@@ -899,7 +965,8 @@ int main(int argc, char **argv)
 
 		eprint("vrt_udp: %llu packets, %llu samples; lost on the network: %llu packets / %llu samples; "
 		       "dropped by the board: %llu packets / %llu samples; restarts: %llu; kernel drops: %llu; "
-		       "writer: %llu, write errors %llu; bad: %llu; zeros written: %llu; overrange packets: %llu\n",
+		       "writer: %llu, write errors %llu; bad: %llu; zeros written: %llu; overrange packets: %llu; "
+		       "format: %u bit items%s\n",
 		       (unsigned long long)pk, (unsigned long long)atomic_load(&st.samples),
 		       (unsigned long long)atomic_load(&st.pkts_lost),
 		       (unsigned long long)atomic_load(&st.net_loss_samples),
@@ -911,7 +978,8 @@ int main(int argc, char **argv)
 		       (unsigned long long)atomic_load(&st.write_err),
 		       (unsigned long long)atomic_load(&st.bad),
 		       (unsigned long long)atomic_load(&st.filled),
-		       (unsigned long long)atomic_load(&st.overrange));
+		       (unsigned long long)atomic_load(&st.overrange), atomic_load(&item_bits),
+		       raw_out ? " (written as they are)" : atomic_load(&item_bits) == 4U ? " (written as int8 pairs)" : "");
 		if (why != NULL) {
 			eprint("vrt_udp: %s\n", why);
 		}

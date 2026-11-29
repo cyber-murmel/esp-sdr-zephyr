@@ -133,7 +133,7 @@ static bool src_limit(struct ctl_src *s, int64_t now, uint32_t *cnt, uint32_t ma
 {
 	if (now - s->win >= 1000) {
 		s->win = now;
-		s->n_adm = s->n_c = s->n_q = 0;
+		s->n_adm = s->n_c = s->n_q = s->n_d = 0;
 	}
 	return ++*cnt <= max;
 }
@@ -263,4 +263,11 @@ bool ctl_proto_query_ok(struct ctl_proto *c, const struct peer *p, int64_t now)
 	struct ctl_src *s = budget(c, p, now);
 
 	return src_limit(s, now, &s->n_q, 2U) && limit(&c->qwin, &c->qcnt, now, 10U);
+}
+
+bool ctl_proto_dry_ok(struct ctl_proto *c, const struct peer *p, int64_t now)
+{
+	struct ctl_src *s = budget(c, p, now);
+
+	return src_limit(s, now, &s->n_d, 2U) && limit(&c->dwin, &c->dcnt, now, 10U);
 }

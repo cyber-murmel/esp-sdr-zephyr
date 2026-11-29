@@ -85,6 +85,12 @@ static bool o_query_ok(void *ctx, const struct peer *from)
 	return net_query_ok(from);
 }
 
+static bool o_dry_ok(void *ctx, const struct peer *from)
+{
+	ARG_UNUSED(ctx);
+	return net_dry_ok(from);
+}
+
 static int o_send(void *ctx, const struct peer *to, const void *payload, size_t len)
 {
 	ARG_UNUSED(ctx);
@@ -105,7 +111,8 @@ static void o_exec_end(void *ctx)
 
 static const struct vrt_cmd_ops ops = {.get = o_get, .freq_ok = o_freq_ok, .rate_ok = o_rate_ok,
 				       .gain_max = o_gain_max, .set_freq = o_set_freq, .set_gain = o_set_gain,
-				       .set_rate = o_set_rate, .query_ok = o_query_ok, .send = o_send,
+				       .set_rate = o_set_rate, .query_ok = o_query_ok, .dry_ok = o_dry_ok,
+				       .send = o_send,
 				       .exec_begin = o_exec_begin, .exec_end = o_exec_end};
 
 void rx_ctl_init(void)
@@ -128,4 +135,11 @@ int rx_ctl_build_context(uint32_t *buf, size_t words, uint32_t rate, uint64_t fr
 {
 	return vrt_cmd_context(buf, words, CONFIG_APP_VRT_STREAM_ID, rate, freq_hz, gain, epoch, sec, ps, changed,
 			       count);
+}
+
+int rx_ctl_build_context_failed(uint32_t *buf, size_t words, uint32_t rate, uint64_t freq_hz, int gain,
+				uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count)
+{
+	return vrt_cmd_context_failed(buf, words, CONFIG_APP_VRT_STREAM_ID, rate, freq_hz, gain, epoch, sec, ps, changed,
+				      count);
 }

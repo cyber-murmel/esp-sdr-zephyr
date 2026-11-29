@@ -104,3 +104,14 @@ bool vrt_clipped(const uint8_t *payload, size_t bytes, unsigned int stride)
 	}
 	return hit != 0U;
 }
+
+/*
+ * 4 bit items (80 MS/s) are four of the receiver's ten bits, [lsb+3:lsb], cut out with no saturation: a value above the
+ * window's range (+-8 << lsb) wraps and shows as a small one of the other sign. A nibble at 0x7 or 0x8 is the
+ * window's top, which receiver noise reaches in 3 to 60 % of the packets depending on the window the start chose;
+ * nothing in the nibbles says that a value was beyond the window. So no packet at 80 MS/s is flagged over range.
+ */
+bool vrt_over_range(const uint8_t *payload, size_t bytes, unsigned int stride, uint32_t rate)
+{
+	return vrt_bytes_per_sample(rate) == 2U && vrt_clipped(payload, bytes, stride);
+}

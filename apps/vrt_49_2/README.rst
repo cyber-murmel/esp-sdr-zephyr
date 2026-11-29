@@ -2,7 +2,8 @@ ESP-SDR half duplex VITA 49.2 over Ethernet
 ###########################################
 
 The ESP32-S31-Function-CoreBoard-1 as one VITA 49.2 radio on the gigabit Ethernet: gapless I/Q from the diag16 ring to
-a host (the receive mode: up to 40 MS/s, ``vrt_udp``, GNU Radio, gqrx) and the DAC streamed by whole-group
+a host (the receive mode: up to 40 MS/s with 8 bit items, or 80 MS/s with 4+4 bit items (see "Receive at 80 MS/s"
+below; 80 MS/s needs the SMP image, the one core image does not offer it), ``vrt_udp``, GNU Radio, gqrx) and the DAC streamed by whole-group
 ownership flips from the host (the transmit mode: 20 or 40 MS/s, ``vrt_tx``), one at a time, in one image, on one UDP
 port (4992) with one subscriber. It replaces the two apps it was built from, the receive-only ``stream_eth`` and
 the transmit-only ``txstream_eth``: their host tools, their reference pages and their plain C files are here
@@ -22,6 +23,9 @@ or when the guard at the foot of group 3 is not there. Variants (``west build ..
     are the only reason for the layout's groups. ``CONFIG_APP_VRT_TX`` depends on ``SMP``, so none of the transmit
     mode is built and a TXGO is answered with the TXAK code 8 (``TXP_UNSUPPORTED``, "this image does not
     transmit"; ``vrt_tx`` prints "the board refused TXGO (code 8)"). The ring consumer and the sender share CPU 0.
+    It does not offer 80 MS/s (``CONFIG_APP_VRT_RX80=n``: one core drops about 21 % of the samples at that rate, see
+    "Receive at 80 MS/s"): the rate and a host's dry run for it are refused, as in any image built without the mode;
+    80 MS/s needs the SMP image.
 ``product.conf``
     No statistics, no net shell, no kernel shell (the receive-only image's idea; its ``CONFIG_APP_VRT_RAMFUNC`` (the
     sender in IRAM) is gone: group 0 is the transmit layout's 128 KiB and has none to spare).
@@ -142,20 +146,117 @@ boot-only PSRAM, PMU and logging code is in flash (``CONFIG_ESP32S31_INIT_CODE_I
 its foot, 1,200 B free tail), PSRAM 16,256 B of stacks and the 1 MiB heap region, LP RAM 548 B; onecore: group 0
 94,844 B, group 3 94,944 B.
 
+Receive at 80 MS/s, 4+4 bit items
+=================================
+
+``CONFIG_APP_VRT_RX80`` (default on) adds 80 MS/s to the receive rates. At that rate (and only that) a sample is one
+byte, I in the high nibble and Q in the low one, each four of the receiver's ten bits, ``[lsb+3:lsb]``, signed, cut
+out of the value with no saturation. The data packets are VITA 49.2 4 bit items (payload format word 0xa00000c3, item and
+item packing field size 3, in the context packets and the query-state acknowledge), the packets of a time: 1420 or 1440
+samples; the ring, the cells and the packet rate are those of 40 MS/s at 8+8, the byte rate is the same. Every other
+rate keeps 0xa00001c7. The window (``lsb``, 2 to 6, chosen at each start by the policy below) and the synchroniser
+edge are in ``vrt status`` and in no VITA field.
+
+* The window of the 4 bits (``lsb``, bits ``[lsb+3:lsb]`` of the receiver's 10) is chosen at every 80 MS/s start by a policy
+  (``vrt_lsb_policy()`` in ``vrt_pkt.h``, user decision 2026-12-01): with the automatic gain (AGC, the default) it is the
+  fixed ``CONFIG_APP_VRT_RX80_LSB_AGC`` (5: 16 steps of 32 counts, -256 to 224), no estimate; with a fixed gain the library's
+  estimate from a burst at the start (the lowest window that holds 99.9 % of the magnitudes) plus one step, capped at 6
+  (``esp_sdr_diag16_cfg.lsb_margin``); ``vrt lsb auto|2..6`` pins a value (a ring at 80 MS/s starts again at once, the pin stays until
+  ``vrt lsb auto``) and wins over both. Why: a value beyond the window wraps to a small one of the other sign, it does not
+  saturate, so a window that is too small spoils the samples that matter and one that is too large only costs resolution;
+  the 2.4 GHz band is bursty, the AGC holds the level where it is (measured spread of I and Q 35 to 40 counts with the AGC,
+  10 to 170 over runs) and the estimate from a burst of 10 us was too small in 4 of 26 and 18 of 25 automatic starts of two
+  boots. The window and where it came from (AGC, estimate plus one, pinned) are in ``vrt status`` and in the log line of
+  every start; it is in no VITA field. Measured on cb1: AGC lsb 5; fixed gain 40 lsb 3 (estimate 2), fixed gain 71 lsb 6
+  (estimate 5); ``vrt lsb 3`` pinned, ``vrt lsb auto`` back to 5.
+* The over-range indicator of the trailer is never set at 80 MS/s: a value beyond the window wraps and shows as a
+  small one of the other sign, so nothing in the nibbles says that a value was beyond it (a nibble of 0x7 or 0x8 is the
+  top of the window, which noise reaches in many packets). ``vrt_over_range()`` in ``vrt_pkt.c`` says it again.
+* A host that is not the subscriber may ask whether the board takes 80 MS/s: a dry run (action mode dry run, validation
+  acknowledge, sample rate 80e6 and the 4 bit format) is answered with a validation acknowledge that names the fields it
+  would refuse, and applies nothing (its own rate budget, 2 a second per address). An image without the mode names the
+  rate, so does an old firmware by saying nothing. The host must set the errors bit of the command's CAM word (bit 16): the
+  acknowledge lists errors only when it was asked for them, as VITA 49.2 has it, so a probe without that bit gets an
+  acknowledge that looks clean from an image that has no 80 MS/s, and must not be read as "accepted". The SoapySDR
+  module's probe (``CAM_PROBE``, 0x00910000: dry run, validation acknowledge, errors) sets it.
+* A ring start finds the clean edge of the GPIO synchroniser first and may be refused (-EIO) on some boots: the radio
+  thread tries again ``CONFIG_APP_VRT_RX80_TRIES`` times and then reports it, see ``vrt status`` below and
+  ``vrt_cmd_context_failed()``. Time of a start, from the request of the ring to its first node, measured on cb1 (SMP,
+  24 boots, ``vrt status``, and the ``esp_sdr_diag16_api`` test): the edge test takes 27 ms when the first edge it tries
+  is the clean one (3 windows, 14 of the 24 boots; the library tries the one that was clean last first), 135 ms when it is
+  the other (5 windows, 9 boots: a boot has no edge to remember), once 686 ms (7 windows); the check of the run against the engine
+  adds 27 to 37 ms with the AGC. So the first node comes some 55 to 65 ms after the request, 160 to 170 ms with the second
+  edge; a restart that keeps the edge (a setting changed) 54 to 100 ms.
+* Every 80 MS/s run is checked against the engine before a sample goes to the host (``CONFIG_APP_VRT_RX80_VERIFY``, on in
+  this image). The library's start takes the synchroniser edge by its windows, and where there is a capture bank checks the
+  run itself once more; this layout has no bank, so the application does it: the radio thread's first node asks the thread
+  ``vrt_vfy`` (``rx_verify.c``: stack and 36 KB of scratch in PSRAM, CPU 0), which calls ``esp_sdr_diag16_ring_verify()``: a
+  burst of the dump engine beside the ring, taken with the MAC held still (``rxs_hold()``: the engine owns TCM group 1 for
+  some 20 us, where the frames' headers and the cells are, and no DMA may read it then), looked for in the ring's stream bit
+  for bit, as the library's own check does (up to 3 tries compare, up to 10 with the ones the timing spoils). The first nodes
+  of the run are dropped meanwhile, so nothing of a wrong run is sent. A run that is not the engine's (on marginal boots
+  an edge that the windows took had 402 of 768 samples wrong) ends there: it counts as a refused start, the other edge is
+  tried first (``esp_sdr_diag16_edge_first()``), and the retries and the give-up are those of any refusal (see below); the
+  context that reports a give-up is the only mark a host sees, nothing is added to VITA. A run that cannot be checked
+  (every try spoilt, the burst one byte throughout, no answer in 1.11 s) goes on, with a warning in the log and
+  ``SKIPPED`` in ``vrt status``: 1.11 s is the worst case of the library's tries (3 that compare, at up to 300 ms, and 7
+  that the timing or the MAC spoils, at up to 30 ms), so a wrong edge, which compares 3 times, is answered inside it. An
+  answer that comes after that, or after its run was stopped by a setting, is discarded and counted as late: it never
+  refuses a run that streams.
+
+  Measured on cb1 (SMP): the check passed at the first try in all the starts at boot (16 boots). It takes 27 to 37 ms at
+  the first try with the AGC (the copy of the nodes into PSRAM and the search for the burst in them; the thread starts
+  40 to 50 us after the request), more with a quiet input at a fixed gain or a pinned low window (45 to 240 ms in a
+  dozen starts; not isolated: the search of a signal of few distinct values has many near matches to rule out), and
+  140 to 213 ms a try, 3 tries, with a wrong edge. It costs 264 B of group 0, 464 B of group 3 and 41 KB of PSRAM, none of
+  group 1.
+* One core cannot keep up with 80 MB/s (nor with 40 MS/s at 8+8): an image with the mode on one core (``onecore.conf`` with
+  ``CONFIG_APP_VRT_RX80=y``; ``onecore.conf`` itself leaves the mode out for this reason) drops whole nodes when the staging is
+  full and flags the loss in the next packet's trailer. Measured 10 min, ``vrt_udp`` on a wired host: 80 MS/s lost 21 %
+  of the samples (10.1 of 48.0 G, device: 2.16 M of 11.8 M nodes dropped), 40 MS/s at 8+8 31 % (7.5 of 24.0 G), none on
+  the network; the SMP image lost none of 48.0 G and 24.0 G.
+
 Shell on the UART
 =================
 
 ``vrt status``
-    The mode, the subscriber, the stream's counters, the control path's.
+    The mode, the subscriber, the stream's counters, the control path's, and the ring's starts: the items (8+8 bit, or
+    at 80 MS/s 4+4 bit with the GPIO synchroniser's edge the start found clean and the window of 4 of the 10 bits,
+    ``lsb``, which stays out of the VITA fields), the starts tried, refused and given up since boot, the refusals in a
+    row, and at 80 MS/s the check of the run against the engine (``verified YES``, ``NO`` with the wrong samples of the best
+    match, ``SKIPPED``, and ``vrt_vfy``'s totals; the library's own ``verified`` flag is 0 in this layout, it makes no
+    check at the start). At 80 MS/s the library's start looks for the clean edge and on about 6 of 90 boots refuses at first
+    (``-EIO``): the radio thread tries again ``CONFIG_APP_VRT_RX80_TRIES`` times, ``CONFIG_APP_VRT_RX80_RETRY_MS``
+    apart, then gives up until a setting, the subscriber or the mode changes, and the sender says so to the subscriber
+    with a context packet whose Valid Data indicator is enabled and clear (``vrt_cmd_context_failed()``), once and then
+    with the periodic context.
 ``vrt mode``
     The mode machine (starts, stops, runs, failures), the ownership register, the canary checks, the switch times of
     the last receive start and transmit run, the receive path.
 ``vrt check``
     The canaries now: the guard at group 3's foot, and in the receive mode the range of group 1 above the
     receive data.
+``vrt edge 0|1|2``
+    Diagnosis only: at 80 MS/s the starts take the GPIO synchroniser's falling (1) or rising (2) edge without testing
+    it (0 looks for the clean one again, the default). A wrong edge spoils the samples (some lines take the next
+    sample's bits); it is for seeing what that does to a stream. A ring at 80 MS/s starts again at once. The check of the run
+    ends a start on an edge it finds wrong (the samples never go out) and drops the forced edge: the starts look for the
+    clean one again, so this shows the check at work more than the stream of a wrong edge.
+``vrt level 0|1``
+    Diagnosis only: at every 80 MS/s start log what the first node of the run looks like in the window the library
+    chose (``lsb``): the mean (the DC) and the spread of the I and Q nibbles in the window's steps, and the share at its
+    ends. The window is chosen from a burst of the engine before the ring starts; the application reads the run's own
+    first node instead of taking a second burst (the check's thread could, but the MAC would have to be held for it too).
+``vrt lsb auto|2..6``
+    The window of the 80 MS/s items: pinned to bits ``[N+3:N]`` of the receiver's 10 bits at the next start (a ring at 80 MS/s starts
+    again at once), or ``auto``, the policy above (fixed 5 with the automatic gain, the level's estimate plus one with a
+    fixed gain).
 ``vrt rx start|stop``
     The receive mode may exist (it runs while a subscriber is there); stop ends it now. The subscriber stays, a
     transmit run is still possible.
+``vrt refuse N``
+    A test: the next N starts of the ring at 80 MS/s are refused as the library refuses them, without trying (N
+    below the retry count shows the retries, N at or above it the give-up and its context packet).
 ``vrt mtu [bytes]``
     The IP packet size of the receive stream (default 1492, ``CONFIG_APP_VRT_MTU_CAP``).
 ``tx ...``

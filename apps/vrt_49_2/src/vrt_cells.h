@@ -48,6 +48,8 @@ struct vrt_cells {
 	uint32_t pl;
 	/** Sample rate, centre frequency and gain of what is being pushed. */
 	uint32_t rate;
+	/** log2 of the bytes of a sample at that rate (vrt_bytes_per_sample()): 1, two bytes a sample, or 0 at 80 MS/s. */
+	uint8_t shift;
 	uint64_t freq_hz;
 	int16_t gain;
 	uint8_t epoch;
@@ -84,7 +86,8 @@ void vrt_cells_start(struct vrt_cells *c, uint32_t pl, uint32_t rate, uint64_t f
 		     uint8_t epoch, bool sum_on, bool loss);
 
 /**
- * Copy `len` bytes (a multiple of 4) of samples whose first sample has this index.
+ * Copy `len` bytes (a multiple of 4) of samples whose first sample has this index (the samples after the first are
+ * one index each: two bytes, or one at 80 MS/s).
  *
  * @return 0, -ENOSPC when the sender is too far behind: the bytes are dropped, the half filled
  *         cell goes and the next packet carries the loss.

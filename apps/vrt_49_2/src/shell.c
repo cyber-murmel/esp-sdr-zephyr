@@ -8,6 +8,13 @@
  *   vrt check                the canaries now (group 3's foot, group 1 above the receive data in the receive mode)
  *   vrt rx start | stop      the receive mode may exist (stop: it ends now, a transmit run is still possible)
  *   vrt mtu [bytes]          the IP packet size the receive stream may use
+ * and, with CONFIG_APP_VRT_RX80 (the 80 MS/s mode):
+ *   vrt refuse N             a test: the next N starts of the ring at 80 MS/s are refused without trying
+ *   vrt edge 0|1|2           diagnosis only: 80 MS/s takes the synchroniser edge 1 (falling) or 2 (rising) without the test
+ *                            (the check of the run drops an edge it finds wrong, and the starts look for the clean one again)
+ *   vrt level 0|1            diagnosis only: log the level of the first node's nibbles at every 80 MS/s start
+ *   vrt lsb auto|2..6        the window of the 80 MS/s items: pinned to bits [N+3:N] of the 10, or auto (the policy: fixed for the AGC,
+ *                            the level's estimate plus a step for a fixed gain)
  */
 
 #include <stdlib.h>
@@ -80,10 +87,12 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "  no subscriber");
 	}
 	shell_print(sh, "  MTU %u, packet payload %u bytes", rxs_mtu(), rxs_payload_bytes());
-	shell_print(sh, "  packets %u, %llu bytes, context %u, desc waits %u, errors %u (counted since the last start)",
-		    ts.packets, ts.bytes, ts.context, ts.desc_waits, ts.errors);
+	shell_print(sh, "  packets %u, %llu bytes, context %u (%u of a run that did not start), desc waits %u, errors %u "
+			"(counted since the last start)", ts.packets, ts.bytes, ts.context, ts.failed_context, ts.desc_waits,
+		    ts.errors);
 	shell_print(sh, "  nodes %u, dropped %u (staging full), gaps %u (ring skips %u at the last stop)",
 		    radio_nodes(), cells.dropped_nodes, cells.gaps, radio_ring_skips());
+	radio_start_print(sh);
 	{
 		struct radio_prof rp;
 		int te, re;
@@ -95,8 +104,8 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 			    ts.build_n ? ts.build_cycles / ts.build_n : 0U, ts.send_n ? ts.send_cycles / ts.send_n : 0U);
 		shell_print(sh, "  last tune error %d, last ring error %d; VITA commands: %u, %u bad, %u errors, %u refused "
 				"(not a subscriber's), %u settings not executed (not in the receive mode), %u state answers "
-				"(%u beyond the budget)", te, re, cs.commands, cs.bad, cs.errors, cs.rejected, cs.refused_mode,
-			    cs.queries, cs.queries_limited);
+				"(%u beyond the budget), %u dry runs answered (%u beyond theirs)", te, re, cs.commands, cs.bad, cs.errors,
+			    cs.rejected, cs.refused_mode, cs.queries, cs.queries_limited, cs.dry_runs, cs.dry_runs_limited);
 	}
 	shell_print(sh, "  MAC tx underflows %u", rxs_underflows() - ts.underflow_base);
 	net_print(sh);
@@ -139,6 +148,66 @@ static int cmd_rx(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+#if defined(CONFIG_APP_VRT_RX80)
+static int cmd_refuse(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	radio_fake_refuse((unsigned int)strtoul(argv[1], NULL, 0));
+	shell_print(sh, "the next %s starts of the ring at 80 MS/s are refused (-EIO) without trying (a test of the retries)", argv[1]);
+	return 0;
+}
+
+static int cmd_edge(const struct shell *sh, size_t argc, char **argv)
+{
+	unsigned long e = strtoul(argv[1], NULL, 0);
+
+	ARG_UNUSED(argc);
+	if (e > 2UL) {
+		shell_error(sh, "vrt edge 0|1|2");
+		return -EINVAL;
+	}
+	radio_force_edge((unsigned int)e);
+	shell_print(sh, e == 0UL ? "the 80 MS/s starts look for the clean synchroniser edge again" :
+		    "the 80 MS/s starts take the %s edge without the test (a diagnosis: a wrong edge spoils the samples, but the check "
+		    "of the run against the engine, where it is built in, ends such a start and drops the forced edge); a ring "
+		    "at 80 MS/s starts again now", e == 1UL ? "falling" : "rising");
+	return 0;
+}
+
+static int cmd_lsb(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	if (strcmp(argv[1], "auto") == 0) {
+		(void)radio_set_lsb(VRT_LSB_AUTO);
+		shell_print(sh, "the 80 MS/s window follows the policy again (fixed %d for the automatic gain, the level's estimate + %d "
+				"for a fixed gain)", CONFIG_APP_VRT_RX80_LSB_AGC, VRT_LSB_MARGIN);
+		return 0;
+	}
+	{
+		char *end;
+		long v = strtol(argv[1], &end, 0);
+
+		if (*end != '\0' || radio_set_lsb((int)v) != 0) {
+			shell_error(sh, "vrt lsb auto|%d..%d", VRT_LSB_MIN, VRT_LSB_MAX);
+			return -EINVAL;
+		}
+		shell_print(sh, "the 80 MS/s window is pinned to bits [%ld:%ld] of the 10 (lsb %ld), at the next 80 MS/s start; a ring at "
+				"80 MS/s starts again now", v + 3, v, v);
+	}
+	return 0;
+}
+
+static int cmd_level(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	(void)radio_level_log(strtoul(argv[1], NULL, 0) != 0UL);
+	shell_print(sh, "the level of the first node is logged at every 80 MS/s start: %s (a diagnosis; the window's mean and spread "
+			"of the nibbles)", strtoul(argv[1], NULL, 0) != 0UL ? "on" : "off");
+	return 0;
+}
+
+#endif /* CONFIG_APP_VRT_RX80 */
+
 static int cmd_mtu(const struct shell *sh, size_t argc, char **argv)
 {
 	if (argc > 1) {
@@ -163,12 +232,27 @@ GUARDED(cmd_mode)
 GUARDED(cmd_check)
 GUARDED(cmd_rx)
 GUARDED(cmd_mtu)
+#if defined(CONFIG_APP_VRT_RX80)
+GUARDED(cmd_refuse)
+GUARDED(cmd_edge)
+GUARDED(cmd_level)
+GUARDED(cmd_lsb)
+#endif
 
 SHELL_STATIC_SUBCMD_SET_CREATE(vrt_cmds,
 	SHELL_CMD(status, NULL, "Mode, subscriber, rate, packets, drops", g_cmd_status),
 	SHELL_CMD(mode, NULL, "The mode machine, switch times, canaries", g_cmd_mode),
 	SHELL_CMD(check, NULL, "The canaries now", g_cmd_check),
 	SHELL_CMD_ARG(rx, NULL, "start | stop: the receive mode may exist", g_cmd_rx, 2, 0),
+#if defined(CONFIG_APP_VRT_RX80)
+	SHELL_CMD_ARG(refuse, NULL, "N: refuse the next N starts at 80 MS/s (test of the retry and the failure report)", g_cmd_refuse, 2, 0),
+	SHELL_CMD_ARG(edge, NULL, "0|1|2: DIAGNOSIS ONLY: 80 MS/s takes the synchroniser edge 1 falling or 2 rising without the test "
+			"(0: looks for the clean one); a wrong edge spoils the samples", g_cmd_edge, 2, 0),
+	SHELL_CMD_ARG(lsb, NULL, "auto|2..6: the window of the 80 MS/s items, bits [lsb+3:lsb] of the 10 (auto: fixed for the AGC, the level's "
+			"estimate + 1 for a fixed gain); a ring at 80 MS/s starts again", g_cmd_lsb, 2, 0),
+	SHELL_CMD_ARG(level, NULL, "0|1: DIAGNOSIS ONLY: log the nibbles' mean and spread of the first node at every 80 MS/s start (the "
+			"window lsb is chosen from a burst)", g_cmd_level, 2, 0),
+#endif
 	SHELL_CMD_ARG(mtu, NULL, "[bytes]: the IP packet size the receive stream may use", g_cmd_mtu, 1, 1),
 	SHELL_SUBCMD_SET_END);
 SHELL_CMD_REGISTER(vrt, &vrt_cmds, "VITA 49.2 stream over Ethernet", NULL);

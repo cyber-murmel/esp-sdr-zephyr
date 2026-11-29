@@ -16,6 +16,7 @@
 #include <vrt/vrt_write.h>
 
 #include "vrt_cmd.h"
+#include "vrt_pkt.h"
 
 void vrt_cmd_init(struct vrt_cmd *c, uint32_t stream_id)
 {
@@ -23,8 +24,8 @@ void vrt_cmd_init(struct vrt_cmd *c, uint32_t stream_id)
 	c->stream_id = stream_id;
 }
 
-int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
-		    uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count)
+static int context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
+		   uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count, bool failed)
 {
 	struct vrt_packet p;
 	struct vrt_data_packet_payload_format *fmt = &p.if_context.data_packet_payload_format;
@@ -55,12 +56,18 @@ int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t ra
 	/* CIF0 bit 16: the settings epoch of the run whose data follows, in user bits 7..0 */
 	p.if_context.has.state_and_event_indicators = true;
 	p.if_context.state_and_event_indicators.user_defined = epoch;
+	if (failed) {
+		/* The Valid Data indicator enabled (bit 30) and clear (bit 18): the run of these settings does not start, and
+		 * no data packets follow. The contexts of runs that flow do not enable it. */
+		p.if_context.state_and_event_indicators.has.valid_data = true;
+		p.if_context.state_and_event_indicators.valid_data = false;
+	}
 	p.if_context.has.data_packet_payload_format = true;
 	fmt->packing_method = VRT_PM_LINK_EFFICIENT;
 	fmt->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
 	fmt->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
-	fmt->item_packing_field_size = 7;
-	fmt->data_item_size = 7;
+	fmt->item_packing_field_size = vrt_format_size(rate);
+	fmt->data_item_size = vrt_format_size(rate);
 	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
 	w = vrt_write_packet(&p, buf, words, true);
 	if (w < 0) {
@@ -70,8 +77,22 @@ int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t ra
 	return w;
 }
 
-static void send_ack(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx, const struct peer *to, bool query,
-		     const struct vrt_ack_responses *errors, bool executed)
+int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
+		    uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count)
+{
+	return context(buf, words, stream_id, rate, freq_hz, gain, epoch, sec, ps, changed, count, false);
+}
+
+int vrt_cmd_context_failed(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
+			   uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count)
+{
+	return context(buf, words, stream_id, rate, freq_hz, gain, epoch, sec, ps, changed, count, true);
+}
+
+enum ack_kind { ACK_EXECUTION, ACK_QUERY, ACK_VALIDATION };
+
+static void send_ack(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx, const struct peer *to,
+		     enum ack_kind kind, const struct vrt_ack_responses *errors, bool executed)
 {
 	int32_t words;
 
@@ -91,7 +112,7 @@ static void send_ack(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx
 	c->ack_cmd.controller_id = c->cmd.controller_id;
 	memcpy(c->ack_cmd.controller_uuid, c->cmd.controller_uuid, sizeof(c->cmd.controller_uuid));
 
-	if (query) {
+	if (kind == ACK_QUERY) {
 		/* Query-state acknowledge: the settings as context fields. */
 		struct vrt_cmd_radio rs;
 		struct vrt_data_packet_payload_format *f = &c->ack.if_context.data_packet_payload_format;
@@ -111,11 +132,16 @@ static void send_ack(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx
 		f->packing_method = VRT_PM_LINK_EFFICIENT;
 		f->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
 		f->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
-		f->item_packing_field_size = 7;
-		f->data_item_size = 7;
+		f->item_packing_field_size = vrt_format_size(rs.rate_hz);
+		f->data_item_size = vrt_format_size(rs.rate_hz);
 	} else {
-		c->ack_cmd.cam.execution = true;
-		c->ack_cmd.cam.scheduled_or_executed = executed;
+		/* Validation acknowledge (a dry run: nothing was applied) or execution acknowledge. */
+		if (kind == ACK_VALIDATION) {
+			c->ack_cmd.cam.validation = true;
+		} else {
+			c->ack_cmd.cam.execution = true;
+			c->ack_cmd.cam.scheduled_or_executed = executed;
+		}
 		c->ack_cmd.cam.errors = c->cmd.cam.errors && errors != NULL;
 		if (c->ack_cmd.cam.errors) {
 			c->ack_cmd.errors = *errors;
@@ -166,6 +192,9 @@ static void handle_command(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, voi
 	bool any_error = false, executed = false, exec, held = false;
 	bool settings = fc->has.rf_reference_frequency || fc->has.gain || fc->has.sample_rate ||
 			fc->has.data_packet_payload_format;
+	bool dry = c->cmd.cam.action_mode == VRT_AM_DRY_RUN;
+	/* a dry run that asks for a validation acknowledge and nothing else: what a host that is not the subscriber may do */
+	bool probe = dry && c->cmd.cam.validation && !c->cmd.cam.execution && !c->cmd.cam.query_state;
 
 	ops->get(ctx, &rs);
 	hz = rs.freq_hz;
@@ -184,18 +213,28 @@ static void handle_command(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, voi
 		return;
 	}
 	if (!is_sub) {
-		/* a host that is not the subscriber may only ask for the state, in every mode */
+		/*
+		 * A host that is not the subscriber may ask for the state, and ask whether the radio would take settings (a
+		 * dry run: they are checked as for the subscriber, never applied), in every mode, each within a budget of its
+		 * own (query_ok, dry_ok). It may not change anything.
+		 */
 		if (c->cmd.cam.query_state && !settings && !c->cmd.cam.execution) {
 			if (ops->query_ok(ctx, from)) {
-				send_ack(c, ops, ctx, from, true, NULL, false);
+				send_ack(c, ops, ctx, from, ACK_QUERY, NULL, false);
 				c->st.queries++;
 			} else {
 				c->st.queries_limited++;
 			}
-		} else {
-			c->st.rejected++;
+			return;
 		}
-		return;
+		if (!probe) {
+			c->st.rejected++;
+			return;
+		}
+		if (!ops->dry_ok(ctx, from)) {
+			c->st.dry_runs_limited++;
+			return;
+		}
 	}
 	if (fc->has.rf_reference_frequency) {
 		double f = fc->rf_reference_frequency;
@@ -220,18 +259,7 @@ static void handle_command(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, voi
 			gain = (int)g;
 		}
 	}
-	if (fc->has.data_packet_payload_format) {
-		const struct vrt_data_packet_payload_format *f = &fc->data_packet_payload_format;
-
-		if (f->packing_method != VRT_PM_LINK_EFFICIENT ||
-		    f->real_or_complex != VRT_ROC_COMPLEX_CARTESIAN ||
-		    f->data_item_format != VRT_DIF_SIGNED_FIXED_POINT || f->data_item_size != 7 ||
-		    f->item_packing_field_size != 7) {
-			errors.has.data_packet_payload_format = true;
-			errors.data_packet_payload_format = VRT_WEF_PARAMETER_OUT_OF_RANGE;
-			any_error = true;
-		}
-	}
+	/* The rate first: the payload format is the one of the rate the data will have (of this command's, else the radio's) */
 	if (fc->has.sample_rate) {
 		double r = fc->sample_rate;
 
@@ -239,11 +267,28 @@ static void handle_command(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, voi
 			errors.has.sample_rate = true;
 			errors.sample_rate = VRT_WEF_PARAMETER_OUT_OF_RANGE;
 			any_error = true;
+			/* a rate the radio does not have has no format of its own: only the 8 bit one is asked for with it */
+			rate = 0U;
 		} else {
 			rate = (uint32_t)r;
 		}
 	}
-	exec = c->cmd.cam.action_mode == VRT_AM_EXECUTE;
+	if (fc->has.data_packet_payload_format) {
+		const struct vrt_data_packet_payload_format *f = &fc->data_packet_payload_format;
+		const unsigned int size = vrt_format_size(rate);
+
+		/* 8 bit items (sizes 7/7) at every rate but 80 MS/s, which has 4 bit ones (3/3), and only these */
+		if (f->packing_method != VRT_PM_LINK_EFFICIENT ||
+		    f->real_or_complex != VRT_ROC_COMPLEX_CARTESIAN ||
+		    f->data_item_format != VRT_DIF_SIGNED_FIXED_POINT || f->data_item_size != size ||
+		    f->item_packing_field_size != size) {
+			errors.has.data_packet_payload_format = true;
+			errors.data_packet_payload_format = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+			any_error = true;
+		}
+	}
+	/* a dry run applies nothing, whoever asks (a host that is not the subscriber only gets this far with one) */
+	exec = is_sub && c->cmd.cam.action_mode == VRT_AM_EXECUTE;
 	if (exec && settings) {
 		held = ops->exec_begin(ctx);
 		if (!held) {
@@ -273,11 +318,16 @@ static void handle_command(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, voi
 	if (held) {
 		ops->exec_end(ctx);
 	}
+	if (dry && c->cmd.cam.validation) {
+		/* before the execution acknowledge, if the subscriber asked for both: the validation comes first */
+		send_ack(c, ops, ctx, from, ACK_VALIDATION, any_error ? &errors : NULL, false);
+		c->st.dry_runs++;
+	}
 	if (c->cmd.cam.execution && (!c->cmd.cam.nack_only || any_error)) {
-		send_ack(c, ops, ctx, from, false, any_error ? &errors : NULL, executed);
+		send_ack(c, ops, ctx, from, ACK_EXECUTION, any_error ? &errors : NULL, executed);
 	}
 	if (c->cmd.cam.query_state) {
-		send_ack(c, ops, ctx, from, true, NULL, false);
+		send_ack(c, ops, ctx, from, ACK_QUERY, NULL, false);
 		c->st.queries++;
 	}
 }

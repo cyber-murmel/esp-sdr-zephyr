@@ -41,17 +41,19 @@ explained in [ESP32-S3 registers](registers-esp32s3.md#how-to-read-this-page);
    and N boards behind one RJ45 port.
 9. [S31 to host at 80 MS/s](s31-fpga-bridge.md): a plan (not built) for a Colorlight 5A-75B
    bridge that taps the S31's diag bus at 80 MS/s and sends it over gigabit Ethernet.
-10. [Transmit stream](txs.md): the S31 streaming DAC transmit (txs): position model, flips,
+10. [S31 receive at 80 MS/s](s31-rx80.md): what the spike found and why: the synchroniser edge test
+   at every start, the pads' drive 0, the check of a live run.
+11. [Transmit stream](txs.md): the S31 streaming DAC transmit (txs): position model, flips,
    credits and the network feed.
-11. [Network services](network-services.md): the S31 multiapp host on Ethernet: buffers and
+12. [Network services](network-services.md): the S31 multiapp host on Ethernet: buffers and
    memory placement, the board findings, MCUmgr over UDP, the SSH server, MicroPython's REPL over SSH, and why SFTP
    and the Ethernet streamers as extensions were left out.
-12. [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the
+13. [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the
    browser app through a GRWire daemon and the esdr Soapy module to an S31, hosted on GitHub
    Pages.
-13. [ESP32-S3 registers](registers-esp32s3.md): the undocumented S3 radio registers the library
+14. [ESP32-S3 registers](registers-esp32s3.md): the undocumented S3 radio registers the library
    relies on, with fields and evidence.
-14. [ESP32-C6 registers](registers-esp32c6.md): the same for the ESP32-C6.
+15. [ESP32-C6 registers](registers-esp32c6.md): the same for the ESP32-C6.
 
 <!-- nav-start -->
 Previous: [MCH2022 badge](../apps/mch2022.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Chip notes](chips.md)

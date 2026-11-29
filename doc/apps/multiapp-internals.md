@@ -503,6 +503,11 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
 - Why idle exists: `probe ring` runs on the shell's thread, and a swap is asked for on the shell's
   thread too. A stage that is quiescent only inside the app's own call could never ack a swap that the
   shell is waiting for.
+- The S31 multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up bursts to land in a
+  group the ring is not in, and with `ESP_SDR_S31_GROUP2` (this host: TCM group 2 is the diag16 ring, the DAC reader's
+  bank and the burst bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
+  `osmosdr_hs`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
+  ([rings](../samples/rings.md#diag16-at-80-mss-44-bit)).
 - `ring_sink` of `apps/rfprobe` is the first stage, on the ESP32-S31: the sink runs on the diag16
   thread during a `probe ring` run, and the quiescent points are the shell thread's, around the run
   (sync before it starts, idle after it returns). `hello_op` of `hello` is the loader check on both

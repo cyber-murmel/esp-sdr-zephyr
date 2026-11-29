@@ -51,8 +51,9 @@ GOOD_SYMS = (
     ("FILE", "LOCAL", "tx_stream.c.obj", 0, 0),
     ("OBJECT", "LOCAL", "st", G3 + 0x15DE0, 2024),
     ("FILE", "LOCAL", "esp_sdr_diag16.c.obj", 0, 0),
-    ("OBJECT", "LOCAL", "desc", G1 + 0x40, 1024),
-    ("OBJECT", "LOCAL", "pool", G1 + 0x440, 200),
+    ("OBJECT", "LOCAL", "w4_mem_buf", G1, 14400),
+    ("OBJECT", "LOCAL", "desc", G1 + 0x3840, 1024),
+    ("OBJECT", "LOCAL", "pool", G1 + 0x3C40, 200),
     ("OBJECT", "LOCAL", "st", G0 + 0x18000, 96),
     ("OBJECT", "LOCAL", "pool_ready", G0 + 0x18060, 1),
     ("OBJECT", "LOCAL", "ring_sem", G0 + 0xFE00, 16),
@@ -88,7 +89,7 @@ def test_symbols_are_taken_per_file():
     fs = tg.parse_file_symbols(syms(*GOOD_SYMS))
     assert [a for a, _ in fs["tx_stream.c.obj"]["st"]] == [G3 + 0x15DE0]
     assert [a for a, _ in fs["esp_sdr_diag16.c.obj"]["st"]] == [G0 + 0x18000]
-    assert set(fs["esp_sdr_diag16.c.obj"]) == {"desc", "pool", "st", "pool_ready", "ring_sem"}
+    assert set(fs["esp_sdr_diag16.c.obj"]) == {"w4_mem_buf", "desc", "pool", "st", "pool_ready", "ring_sem"}
     assert [a for a, _ in fs[""]["esp_sdr_lock"]] == [G0 + 0xFE40]
     # the linker's own symbols have no type to speak of
     ls = tg.parse_linker_symbols(syms(*GOOD_SYMS), tg.HDX_LINKER_SYMS)
@@ -127,6 +128,14 @@ def test_a_broken_layout_is_reported(what, sec, sym, message):
     bad = run_check(sec, sym)
     assert bad, what
     assert any(message in b for b in bad), (what, bad)
+
+
+def test_the_start_up_buffer_must_be_at_the_start_of_group_1():
+    # esp_sdr_diag16_ring_burst() lands there: anything else at the start of group 1 would be overwritten
+    moved = replaced(GOOD_SYMS, "w4_mem_buf", ("OBJECT", "LOCAL", "w4_mem_buf", G1 + 0x40, 14400))
+    assert any("w4_mem_buf" in b and "start of group 1" in b for b in run_check(sym=moved))
+    # an image without the 80 MS/s mode has no such buffer
+    assert run_check(sym=without(GOOD_SYMS, "w4_mem_buf")) == []
 
 
 def test_the_libraries_own_objects_are_checked():

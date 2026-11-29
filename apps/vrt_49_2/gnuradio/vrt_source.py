@@ -5,7 +5,9 @@
 vrt_source subscribes to the board over unicast UDP (IPv6 preferred; the cookie handshake of
 apps/vrt_49_2: VRTS, VRTC + cookie, VRTS + cookie, VRTK; VRTB means another host has the stream,
 takeover=True sends VRTT instead), parses every packet with struct and outputs complex floats (the
-cs8 payload scaled to +-1).
+payload scaled to +-1). The items are what the context's payload format says (CIF0 bit 15): 8 bit (int8 I,Q
+pairs, scale 1/128) at every rate but 80 MS/s, where the board sends 4 bit items (one byte a sample, I in the
+high nibble and Q in the low one, each signed 4 bit, scale 1/8: the same full scale; tags and loss counts are in samples).
 
 Tags, as UHD does: rx_time (seconds, fraction) on the first sample and after every discontinuity,
 rx_freq and rx_rate from context packets, "overflow" (value: lost samples) on the first zero filled
@@ -27,16 +29,27 @@ import numpy as np
 import pmt
 from gnuradio import gr
 
-# CIF0 fields before the sample rate, in transmission order: (bit, words)
+# CIF0 fields up to the payload format, in transmission order: (bit, words)
 CIF0_HEAD = [(30, 1), (29, 2), (28, 2), (27, 2), (26, 2), (25, 2), (24, 1), (23, 1), (22, 1), (21, 2),
-             (20, 2), (19, 1), (18, 1), (17, 2), (16, 1)]
+             (20, 2), (19, 1), (18, 1), (17, 2), (16, 1), (15, 2)]
 Q20 = 1 << 20
 HOLD = 4                                           # packets held back to restore the order
 
 
+def item_bits(word0):
+    """Bits per item of a payload format's first word: 8 (item sizes 7/7) or 4 (3/3) of a link efficient, complex
+    cartesian, signed fixed point format without tags or repeats (0xa00001c7, 0xa00000c3), else 0."""
+    packing, roc, dif, tags = word0 >> 31 & 1, word0 >> 29 & 3, word0 >> 24 & 0x1F, word0 & 0x00FFF000
+    pack_size, item_size = word0 >> 6 & 0x3F, word0 & 0x3F
+    if packing != 1 or roc != 1 or dif != 0 or tags or pack_size != item_size:
+        return 0
+    return {7: 8, 3: 4}.get(item_size, 0)
+
+
 def parse(pkt):
-    """One big endian packet to a dict: type, count, and for data packets samples (cs8 bytes), time,
-    lost (trailer sample loss); for context packets rf_frequency and sample_rate when present."""
+    """One big endian packet to a dict: type, count, and for data packets samples (the packet's sample bytes), time,
+    lost (trailer sample loss); for context packets rf_frequency and sample_rate when present, and item_bits (8, 4 or
+    0 for a layout not decoded) of the payload format."""
     w = struct.unpack(f">{len(pkt) // 4}I", pkt)
     hdr = w[0]
     typ, trailer, tsi, tsf, count, size = hdr >> 28, hdr >> 26 & 1, hdr >> 22 & 3, hdr >> 20 & 3, hdr >> 16 & 15, hdr & 0xFFFF
@@ -66,6 +79,10 @@ def parse(pkt):
                     p["rf_frequency" if bit == 27 else "sample_rate"] = raw / Q20
                 if bit == 16:
                     p["epoch"] = w[i] & 0xFF         # the settings epoch of the run whose data follows
+                    # Valid Data enabled (bit 30) and clear (bit 18): the board's ring gave up starting this run, no data follows
+                    p["failed"] = bool(w[i] >> 30 & 1 and not w[i] >> 18 & 1)
+                if bit == 15:
+                    p["item_bits"] = item_bits(w[i])
                 i += n
     return p
 
@@ -134,6 +151,9 @@ class vrt_source(gr.sync_block):
         self.hold = []                           # packets held back to put swapped ones in order
         self.late = self.restarts = 0            # packets too late to place, restarts of the board's index
         self.per_packet = 0                      # samples in the last data packet
+        self.bits = 8                            # bits per item of the data in force (the last context's format)
+        self.failed_epoch = None                 # the epoch of the failed run (a context with Valid Data enabled and clear) warned of
+        self.failed_runs = 0                     # runs of the board that did not start (warned of once each)
         self.bad = 0                             # datagrams that did not parse
         self.lost = 0                            # total lost samples
         self.sent_sub = self.sent_cmd = 0
@@ -193,7 +213,20 @@ class vrt_source(gr.sync_block):
             self.bad += 1                                 # empty, short or inconsistent datagram
             return
         self.verb, self.subscribed = b"VRTS", True        # it streams to us: as good as VRTK, which may be lost
+        # (the board sends IF context packets, type 4; vrt_udp.py also takes type 5, the extension context, which the board does not
+        # send and whose fields this parser does not know the layout of)
+        if p["type"] == 4 and p.get("failed"):
+            # the run of these settings does not start (and its rate and format are not those of a stream): said once per epoch
+            if self.failed_epoch != p["epoch"]:
+                self.failed_epoch = p["epoch"]
+                self.failed_runs += 1
+                print(f"vrt_source: WARNING: the board says that its run of epoch {p['epoch']} (rate {p.get('sample_rate', 0):g} S/s) "
+                      "does not start: its context has the Valid Data indicator enabled and clear, no data follows; set other settings",
+                      file=sys.stderr)
+            return
         if p["type"] == 4:
+            self.failed_epoch = None
+            self.bits = p.get("item_bits", 8)                 # a context without the field: the 8 bit layout
             for key, name, attr in (("rf_frequency", "rx_freq", "freq"), ("sample_rate", "rx_rate", "rate")):
                 if key in p and p[key] != getattr(self, attr):
                     setattr(self, attr, p[key])
@@ -201,7 +234,11 @@ class vrt_source(gr.sync_block):
             return
         if p["type"] != 1:
             return
-        p["n"] = len(p["samples"]) // 2                   # samples (I, Q byte pairs) in the packet
+        if not self.bits:                                 # a layout this block does not decode
+            self.bad += 1
+            return
+        p["bits"] = self.bits
+        p["n"] = len(p["samples"]) // (1 if self.bits == 4 else 2)   # samples in the packet: a byte, or an I, Q byte pair
         if self.rate and p["time"]:                       # index of the first sample, from the packet time
             r = int(self.rate)
             p["idx"] = p["sec"] * r + (p["ps"] * r + 500000000000) // 1000000000000
@@ -223,8 +260,15 @@ class vrt_source(gr.sync_block):
 
     def _emit(self, p, restart=False):
         """Append one packet in index order: zeros for a gap up to 1 s, tags for every discontinuity."""
-        iq = np.frombuffer(p["samples"], np.int8).astype(np.float32) * (1 / 128)
-        iq = iq[:2 * p["n"]].view(np.complex64)
+        if p["bits"] == 4:       # one byte a sample: I the high nibble, Q the low one, signed; full scale is 8
+            b = np.frombuffer(p["samples"], np.uint8)
+            iq = np.empty(2 * p["n"], np.float32)
+            iq[0::2] = b.view(np.int8) >> 4
+            iq[1::2] = (b << 4).view(np.int8) >> 4
+            iq = (iq * (1 / 8)).view(np.complex64)
+        else:
+            iq = np.frombuffer(p["samples"], np.int8).astype(np.float32) * (1 / 128)
+            iq = iq[:2 * p["n"]].view(np.complex64)
         idx, gap, first = p.get("idx"), 0, self.last is None
         if idx is None:
             gap = 0 if first else ((p["count"] - self.last - 1) & 15) * self.per_packet

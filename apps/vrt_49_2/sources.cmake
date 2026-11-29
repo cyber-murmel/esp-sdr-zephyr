@@ -22,6 +22,8 @@ target_sources(app PRIVATE
   ${CMAKE_CURRENT_LIST_DIR}/src/rx_ctl.c
   ${CMAKE_CURRENT_LIST_DIR}/src/shell.c)
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../include)
+# The check of an 80 MS/s run against a burst of the engine, from a thread of its own
+target_sources_ifdef(CONFIG_APP_VRT_RX80_VERIFY app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/rx_verify.c)
 
 # The transmit mode: the DAC by whole-group flips on CPU 1 (CONFIG_APP_VRT_TX needs SMP)
 if(CONFIG_APP_VRT_TX)

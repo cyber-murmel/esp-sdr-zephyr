@@ -683,6 +683,16 @@ bool net_query_ok(const struct peer *p)
 	return ok;
 }
 
+bool net_dry_ok(const struct peer *p)
+{
+	bool ok;
+
+	k_mutex_lock(&plk, K_FOREVER);
+	ok = ctl_proto_dry_ok(&cold.disp.proto, p, k_uptime_get());
+	k_mutex_unlock(&plk);
+	return ok;
+}
+
 #if defined(CONFIG_APP_VRT_TX)
 /* ---- the run ---- */
 

@@ -17,7 +17,9 @@ are the same, except that ``CONFIG_APP_VRT_RAMFUNC`` is gone.
 
 The ESP32-S31-Function-CoreBoard's gapless receive (the diag16 ring, 8 bit I and Q) as VITA 49.2
 signal data over UDP on its gigabit Ethernet. Target 40 MS/s (80 MB/s of samples, 640 Mb/s, about
-55.6k packets/s), 20 MS/s on the way, 10 MS/s at least.
+55.6k packets/s), 20 MS/s on the way, 10 MS/s at least. Since 2026-12-01 also 80 MS/s with 4+4 bit items
+(one byte a sample, so the same 80 MB/s and the same packets): "Receive at 80 MS/s" in ``../README.rst``;
+the paragraphs below say what differs.
 
 **Status (2026-11-25): it runs on the board.** 40 MS/s and 20 MS/s over IPv6 and IPv4 on the SMP
 build (the default): 30 s and 20 short sessions without a lost sample, and a control flood of 3000
@@ -141,14 +143,15 @@ Every packet has the largest payload the MTU allows in whole 32-bit words. The M
 interface's, at most ``CONFIG_APP_VRT_MTU_CAP`` (1492, what the lab router announces; ``stream mtu
 1500`` on a direct cable). No IP fragments: don't-fragment is set on IPv4.
 
-======================  ========  =========  ==========  ===========
-MTU                     IP        payload    samples     packets/s at 40 MS/s
-======================  ========  =========  ==========  ===========
-1492                    IPv4      1440 B     720 pairs   55.6k
-1492                    IPv6      1420 B     710 pairs   56.3k
-1500                    IPv4      1448 B     724 pairs   55.2k
-1500                    IPv6      1428 B     714 pairs   56.0k
-======================  ========  =========  ==========  ===========
+======================  ========  =========  ==========  ==========  ===========
+MTU                     IP        payload    samples     samples at  packets/s at 40 MS/s
+                                                         80 MS/s     (8 bit) or 80 MS/s (4 bit)
+======================  ========  =========  ==========  ==========  ===========
+1492                    IPv4      1440 B     720 pairs   1440        55.6k
+1492                    IPv6      1420 B     710 pairs   1420        56.3k
+1500                    IPv4      1448 B     724 pairs   1448        55.2k
+1500                    IPv6      1428 B     714 pairs   1428        56.0k
+======================  ========  =========  ==========  ==========  ===========
 
 Packets span nodes: the ring's nodes (4080 samples bytes each) are copied into the staging cells,
 one cell a packet, and cut at the packet boundary. Layout of a packet (network order)::
@@ -160,7 +163,10 @@ one cell a packet, and cut at the packet boundary. Layout of a packet (network o
 
 - **Items**: 8 bit link-efficient complex signed, I then Q, which is the diag16 ring's byte order
   (signed I[9:2], then signed Q[9:2]) and the order libvrt gives ``iq_pack`` words on the wire. There is
-  no conversion. The unit test compares whole packets with libvrt's encoding.
+  no conversion. The unit test compares whole packets with libvrt's encoding. **At 80 MS/s** (only) the items are
+  4 bit link-efficient complex signed, one byte a sample: I in the high nibble, Q in the low one, each four of
+  the receiver's ten bits (``lsb`` to ``lsb + 3``, chosen at the start, see ``../README.rst``) with no saturation; the
+  payload format word of the context says which (below), and a host takes the payload's byte count as the sample count.
 - **Time**: seconds since boot from the sample index, exactly: the index of a run starts from the
   cycle counter, every later packet's time is index / rate (picoseconds exact, past 2^32 samples
   too). A restart (retune, rate change) starts a new index and says so with sample loss.
@@ -168,7 +174,10 @@ one cell a packet, and cut at the packet boundary. Layout of a packet (network o
   samples (the staging is full, the ring skipped nodes) the count goes on, the time jumps, and the
   next packet has the sample loss indicator (enable bit 24, indicator bit 12 of the word).
 - **Over-range**: set when a sample byte is 0x7f or 0x80, looking at one word in
-  ``CONFIG_APP_VRT_CLIP_STRIDE`` (4): shorter clipped runs can slip by.
+  ``CONFIG_APP_VRT_CLIP_STRIDE`` (4): shorter clipped runs can slip by. **Never set at 80 MS/s**: a value beyond the
+  4 bit window wraps to a small one of the other sign and nothing in the nibbles says so (a nibble of 7 or 8 is the
+  top of the window, which noise reaches in many packets), so a host cannot take the absence of the indicator for
+  "no clipping" there.
 - **Context** (IF context, rate, RF reference frequency, bandwidth, gain, settings epoch, payload
   format): before the first data packet of every run of the ring (also when nothing differs from the
   last one), after a subscription, when the settings of the cells differ, and once a second. A
@@ -186,8 +195,9 @@ Context packet, in words (network order), as the board writes it with libvrt::
    7-8 bandwidth   9-10 RF reference frequency (Q44.20 Hz)   11 gain (stage 1, Q9.7)
        12-13 sample rate
    14  state and event indicators: **bits 7..0 are the settings epoch** of the run whose data follows,
-       everything else 0
-   15-16 payload format (0xa00001c7, 0)   17 CIF1 field: spec compliance 4 (VITA 49.2)
+       everything else 0, except in the report of a run that does not start (below)
+   15-16 payload format (0xa00001c7, 0; 0xa00000c3, 0 at 80 MS/s: item and packing field size 3, 4 bit items)
+   17  CIF1 field: spec compliance 4 (VITA 49.2)
 
 (Word numbers are those of the golden packet in ``gnuradio/golden_gen.c``: 18 words in all.) The
 **settings epoch** is 8 bits that go up by one at every change of the frequency, the gain or the
@@ -198,6 +208,14 @@ query-state acknowledge, both once the settings are taken (the ring restarts aft
 carries the epoch after the command in the same field. A client counts the data from the first
 context whose epoch is the acknowledged one. A refused command names its errors in the execution
 acknowledge.
+
+**A run that does not start** (at 80 MS/s the library's start may be refused on some boots, the radio thread tries again
+``CONFIG_APP_VRT_RX80_TRIES`` times and then gives up, see ``../README.rst``) is reported to the host in the context
+packet of that run: the state and event word has the Valid Data indicator enabled (bit 30) and clear (bit 18), so the word
+reads ``0x40000000`` plus the epoch, and no data packets follow. It goes out once when the run gives up and then with
+the periodic context (once a second) until a setting, the subscriber or the mode changes. A host that wants to tell a
+dead run from a quiet one reads that word of every context: the contexts of runs that flow do not enable the indicator.
+``vrt_udp``, the GNU Radio source and the SoapySDR module do so (and the module falls back to 40 MS/s).
 
 The send path
 *************

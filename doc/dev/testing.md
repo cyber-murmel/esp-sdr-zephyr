@@ -345,7 +345,7 @@ esp-sdr-zephyr/scripts/run-host-tests.sh -k mkfat     # some (pytest arguments)
 | Suite | Boards | Checks | On the air |
 |---|---|---|---|
 | `esp_sdr_rx_api` | S3, C6, C5, S31 | the receive API's contract: error codes, bounds, one real capture per supported rate | none: needs no antenna, peer or host tool, never transmits |
-| `esp_sdr_diag16_api` | S31 | the gapless ring: rates, sampling phase, stops, a sink too slow for the DMA | none, as above |
+| `esp_sdr_diag16_api` | S31 | the gapless ring: rates, sampling phase, stops, a sink too slow for the DMA; at 80 MS/s (4+4 bit) the start-up test of the synchroniser edge, the run against a burst of the dump engine at its start and beside it, a refused start (no clean edge) and what it reports, the edge across a transmit run without RF (half duplex), a slab a consumer holds, the other core busy; the retries of the suite are counted and capped (a board with no clean edge for a while fails there) | none, as above |
 | `esp_sdr_dumpring_api` | S31 | the ring through the dump engine alone, below | none, as above |
 | `esp_sdr_diag_api` | C5 | the gapless diagnostic-bus ring: argument contract, a 10 s run's byte rate and integrity, every step of the decimation ladder, stop and restart | none, as above |
 | `esp_sdr_replay_api` | C5, S31 | the DAC-engine replay, below | plays all-zero words, so only the LO leaks out: keep the board on its coax link |
@@ -370,7 +370,7 @@ Each test has one id per board:
 |---|---|
 | `integration.esp_sdr.rx_api.c6`, `.c5`, `.s3`, `.s31` | one per chip |
 | `integration.esp_sdr.diag_api.c5` | the C5's 4-bit ring |
-| `integration.esp_sdr.diag16_api.s31` | the S31's 16-lane ring |
+| `integration.esp_sdr.diag16_api.s31`, `.s31.zerocopy`, `.s31.hdx`, `.s31.smp`, `.s31.hdx.smp` | the S31's 16-lane ring: the capture bank layout, with slabs handed to a consumer, the half duplex layout, and both cores in the capture bank and the half duplex layout |
 | `integration.esp_sdr.dumpring_api.s31`, `.s31.smp` | the S31's ring without the bus, single core and both cores |
 | `integration.esp_sdr.replay_api.c5`, `.s31` | the DAC-engine replay |
 | `integration.esp_sdr.tx_paced_api.s31`, `.s31.smp_word`, `.s31.smp` | the S31's CPU-paced transmit: one core, SMP with the per-word path, SMP with the block path (the other core computes the words) |
@@ -548,7 +548,7 @@ of images; `vrt_49_2` is one board and the PC:
 | [`tests/regression/ieee802154_link`](#ieee802154_link) | C6, S3 | 802.15.4 frames between the C6's native radio and the S3's software radio |
 | [`tests/regression/lo_tuning`](#lo_tuning) | S3, C6 | tones from the S3 to the C6 at overlapping LO frequencies, through the 5/6 divider and directly tuned; guards the transmit divider and `-ERANGE` |
 | [`tests/regression/stream_gapless`](#stream_gapless) | C6, C5 | a tone streamed between the C6 and the C5 through a coax link, both ways, with no gap in the recording |
-| [`tests/regression/vrt_49_2`](#vrt_49_2) | S31 CoreBoard, the PC | `apps/vrt_49_2` over Ethernet, RF off: `vrt_udp` receive and `vrt_tx` and the SoapySDR module's TX stream clean at 20 MS/s, the one-socket receive/transmit/receive cycles, busy both ways, the module's probe and its one device with two streams |
+| [`tests/regression/vrt_49_2`](#vrt_49_2) | S31 CoreBoard, the PC | `apps/vrt_49_2` over Ethernet, RF off: `vrt_udp` receive and `vrt_tx` and the SoapySDR module's TX stream clean at 20 MS/s, the one-socket receive/transmit/receive cycles, busy both ways, the module's probe and its one device with two streams; receive at 80 MS/s (4+4 bit items) with `vrt_udp` and the module, rate switches 20 <-> 80, on the SMP image (the one core image has no 80 MS/s mode: the scenario asserts its refusal) |
 
 - Each has three ids: `regression.esp_sdr.<test>.c6` and `.s3` only build the two images
   (`build_only`).
@@ -822,8 +822,16 @@ The VCO window and the lock limits these checks rest on are in
   - `VRT_49_2_ADDR`, the board's IPv6 link-local address (it is in the board's console after `vrt status`, or
     `ip -6 neigh show dev <interface>`), and `VRT_49_2_IFACE`, the PC's interface to it;
   - `VRT_49_2_TOOLS`, a directory with `vrt_udp`, `vrt_tx`, `soapy_tx` and `soapy_hdx` (and `SoapySDRUtil`, unless
-    it is on the `PATH`);
+    it is on the `PATH`; `soapy_capture`, from `apps/osmosdr/soapy/tests/`, for the module's receive cases at 80 MS/s);
   - `VRT_49_2_MODULE`, the directory with `libEsdrSupport.so`.
+  - Optional: `VRT_49_2_SSH`, a command that runs the host tools on another machine, `ssh <host>` for example, when the
+    PC with the board's console has no wired link to it (80 MS/s is 680 Mbit/s: Wi-Fi does not carry it). The tools
+    directory, the module directory and the interface are then those of that machine, which has the board on its LAN
+    (the tools run there under `timeout`); `hdx_cycle.py` is a script of this tree, standard library only: it goes to
+    the standard input of `VRT_49_2_PYTHON` there (an interpreter, default `python3`). `VRT_49_2_NO_TX=1` skips every case marked `tx` (the transmit mode is not
+    driven, `tx init` is not typed: the receiver alone, `vrt_tx`, `soapy_tx` and `soapy_hdx` are not needed), and
+    the image without the transmit mode (the `.onecore` scenario) skips them itself. `VRT_49_2_TX_AT_80=1` also
+    runs `test_hdx_rx80`, the receive 80 MS/s, transmit 20 MS/s (RF off), receive 80 MS/s cycle, skipped otherwise.
 - The PC's UDP receive buffers: the runs ask for 8 MiB (`hdx_cycle.py` says "warning: the socket's receive buffer is ..."
   when the kernel gives less), and the kernel stops at `net.core.rmem_max` (often 208 KB). Raise it for the run
   (`sysctl -w net.core.rmem_max=16777216` as root, or the NixOS option `boot.kernel.sysctl."net.core.rmem_max"`); a
@@ -853,19 +861,27 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp
 
 - The test resets the board over its UART (RTS), waits for the shell to answer `vrt status`, types `tx init`; its
   canary must say PASS and so must `tx init` itself.
-- The three long runs at 20 MS/s have a **margin** (`MARGIN_EVENTS = 2` and `MARGIN_PPM = 10` at the top of the
+- **Receive loss** (every receive run, at 20 and at 80 MS/s; user decision 2026-12-01): a tiny fraction of the samples may be lost,
+  `LOSS_FRACTION = 1e-4` at the top of the test, on the network or flagged lost by the board (and, in the module's
+  counters, the packets the board never sent): the start of a stream is a transient, and a bound of zero fails on
+  the first packets of a run. Kernel drops and restarts stay 0 (restarts as many as the run's own rate changes). A
+  `vrt_udp` run also loses nothing after its first `LOSS_QUIET_AFTER_S = 2` seconds (the per-second lines carry the totals:
+  the seconds whose total went up are the ones with a loss). Every run logs its numbers and the seconds that had a
+  loss, also into `margins.txt`. The board's own staging counters are judged for the run: its nodes are the difference of two
+  `vrt status` readings (the node count is since boot), the dropped ones are those of its receive start (they are cleared
+  at every start).
+- The two transmit runs at 20 MS/s (`vrt_tx`, the module's CS8) have a **margin** (`MARGIN_EVENTS = 2` and `MARGIN_PPM = 10` at the top of the
   test): a desktop PC has now and then one late packet mid-run, which the board cannot help (about one run in four
   on the desk, 2 of 10 runs in [txs.md](txs.md), "Measured on the board"). A run passes with at most 2 loss events
   and at most 10 parts per million of its words (samples) lost or late. The events are the underruns and the
   resyncs, each at most 2 (a late packet shows as 1 underrun or 2 and 1 resync, so the sum would count one
-  event three times); for the receive run lost packets, kernel drops and restarts together. The measured values are
+  event three times). The measured values are
   logged on every run and go to `margins.txt` in the test's build directory, like the 40 MS/s report; over the
   margin the case fails with the numbers. Everything else stays strict: no starved packets or send errors, the
   module's END_BURST acknowledged and nothing clipped, the board's session reports without parse errors and with 0
   wrong words in the bank it read back.
-- Receive: `vrt_udp` at 20 MS/s for 30 s: within the margin (lost packets, kernel drops, restarts, lost and
-  board-flagged samples), the first packet of the run is the only one the board flags (no samples); the board
-  counts no MAC underflows and no descriptor waits.
+- Receive: `vrt_udp` at 20 MS/s for 30 s: within the receive loss bound above (lost and board-flagged samples), no
+  kernel drops, no restarts; the board counts no MAC underflows and no descriptor waits.
 - `vrt_tx` at 20 MS/s for 30 s (`--source board`): within the margin (underruns, resyncs, late and lost words); the
   board's report of the session ends with "parse errors none" and has at most 2 underruns.
 - The module's CS8 stream at 20 MS/s for 20 s (`soapy_tx`): within the margin (its `vrt_tx_underruns`, `_resyncs`,
@@ -877,11 +893,19 @@ esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> -s regression.esp
   sample packets, ended by `TXEN` or by itself), the stream back on the same subscription: no data packet during the
   run, the packet count of the stream never jumps.
 - Busy, both ways: while `vrt_udp` receives (14 s), `vrt_tx` (another socket) is refused (exit 3) and the receive stream is
-  within the same margin as the long runs; while `vrt_tx` runs, `vrt_udp` is refused with VRTB (exit 3) and the run goes on to its end.
+  within the receive loss bound; while `vrt_tx` runs, `vrt_udp` is refused with VRTB (exit 3) and the run goes on to its end.
 - The module's probe (`SoapySDRUtil --probe`): "Channels: 1 Rx, 1 Tx", hardware "ESP-SDR vrt_49_2 (half duplex
   VITA 49.2 over UDP)", "Full-duplex: NO". `soapy_hdx -s 1 -t 1 -Q`: the transmit stream pauses the receive stream of the
   same device (0 samples meanwhile) and it resumes, flagged END_BURST (and the other order), with "done (RX errors 0)"; `soapy_hdx -X 4`: both streams activated by two threads at once,
   four rounds in either order, with a short burst each ("4 rounds, 0 bad", 0 receive errors).
+- Receive at 80 MS/s (no transmit mode involved; the receive loss bound above; the one core image, built with
+  `CONFIG_APP_VRT_RX80=n`, skips these and asserts the refusal instead: `test_rx_80_refused`, vrt_udp's request ends with
+  "the board refused a setting", the module's dry run is refused and it lists no 80 MS/s):
+  `vrt_udp` 10 s (`test_rx_80`: at least 9 s of samples, "format: 4 bit items", no over-range indicator, `vrt status`:
+  "verified YES", 0 give-ups, no MAC underflow, at most `LOSS_FRACTION` of the nodes dropped), `vrt_udp` at 20, 80, 20, 80 MS/s one after the other (the 20 MS/s legs 10 s), the
+  module's CS8 and CF32 streams of 10 s (`soapy_capture`: the module lists 80 MS/s, its loss sensors), and the
+  module's rate set while streaming, 80 -> 20 -> 80 (at least 2 END_BURST, no read error, 2 restarts in the module's
+  sensor, the loss within the bound).
 - 40 MS/s (`vrt_udp` 30 s, `vrt_tx` 30 s, the module with CS8 and CF32 20 s each) is run and logged (the counts go to the
   log and to `ms40.txt` in the test's build directory), never asserted: the case cannot fail: it underruns now and then on a desktop host
   ("Measured on the board" in [txs.md](txs.md)).
