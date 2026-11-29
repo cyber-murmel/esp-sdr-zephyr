@@ -1131,6 +1131,12 @@ public:
 	bool active() const { return active_; }
 	/* the run is up (start() returned 0) and stop() has not begun to end it */
 	bool running() const { return running_; }
+	/*
+	 * Half duplex image: the receive stream of the same device holds the subscription too. A run that ends then
+	 * does not send VRTX (it would end the receive stream as well): the board goes back to receiving by itself,
+	 * the receive stream's renewals keep the subscription.
+	 */
+	void setKeepSub(bool keep) { keepSub_ = keep; }
 	bool forwarding() const { return fwd_; }
 
 	/*
@@ -1229,12 +1235,14 @@ public:
 		});
 
 		if (!got || quit_ || core_.state != TXC_RUN) {
+			const bool busy = got && !quit_ && failIsBusy();
+
 			err = quit_ ? "esdr: tx: stopped while starting" : failText(got);
 			/* no run, nothing queued: no drain to wait for */
 			quit_ = true;
 			lk.unlock();
 			stop();
-			return -EIO;
+			return busy ? -EBUSY : -EIO;
 		}
 		lk.unlock();
 		/*
@@ -1650,8 +1658,8 @@ private:
 			}
 			return b;
 		case TXC_FAIL_BUSY:
-			return "esdr: tx: busy: another host has the board's stream (VRTB), or a run goes on or "
-			       "ended and was not reset (TXAK busy)";
+			return "esdr: tx: busy: another application has the board (VRTB, or TXAK busy); a board "
+			       "serves one host at a time, receiving or transmitting";
 		case TXC_FAIL_REFUSED:
 			switch (core_.ak.code) {
 			case TXP_RF_REFUSED:
@@ -1667,9 +1675,13 @@ private:
 			case 4:
 				return "esdr: tx: the board refused the flags (code 4)";
 			case 6:
-				return "esdr: tx: the board does not see this host as its subscriber (code 6)";
+				return "esdr: tx: busy: another application has the board (TXAK code 6: this host is "
+				       "not its subscriber); a board serves one host at a time, receiving or transmitting";
 			case 7:
 				return "esdr: tx: the board has no resource for the run (code 7)";
+			case TXP_UNSUPPORTED:
+				return "esdr: tx: this image does not transmit (TXAK code 8: a one core or injector "
+				       "build of apps/vrt_49_2)";
 			default:
 				snprintf(b, sizeof(b), "esdr: tx: the board refused TXGO (code %u)", core_.ak.code);
 				return b;
@@ -1684,6 +1696,12 @@ private:
 		default:
 			return "esdr: tx: the run did not start";
 		}
+	}
+
+	/* The start failed because another host has the board (m_ held): VRTB, TXAK busy or "not the subscriber". */
+	bool failIsBusy() const
+	{
+		return core_.fail == TXC_FAIL_BUSY || (core_.fail == TXC_FAIL_REFUSED && core_.ak.code == 6);
 	}
 
 	int failedWrite()
@@ -1705,7 +1723,7 @@ private:
 		return true;
 	}
 
-	/* m_ held */
+	/* m_ held. Not sent while the receive stream of the same device uses the subscription (half duplex image). */
 	void sendVrtx()
 	{
 		uint8_t m[12];
@@ -1714,7 +1732,7 @@ private:
 		vrtxSent_ = true;
 		txc_vrts(&core_, m, &len);
 		std::memcpy(m, "VRTX", 4);
-		if (core_.have_cookie) {
+		if (core_.have_cookie && !keepSub_) {
 			sendCtl(m, 12);
 		}
 	}
@@ -2032,7 +2050,7 @@ private:
 	uint32_t rate_ = 20, fmt_ = TXP_FMT_IQ8, sb_ = 2;
 	int lim_ = 4;
 
-	std::atomic<bool> active_{false}, fwd_{false}, running_{false}, abortReq_{false};
+	std::atomic<bool> active_{false}, fwd_{false}, running_{false}, abortReq_{false}, keepSub_{false};
 	std::thread ctl_, snd_;
 	mutable std::mutex m_;
 	std::mutex lifeM_; /* the threads' creation and join (start, stop); never taken with m_ held */
@@ -2057,7 +2075,19 @@ private:
 };
 
 /*
- * The VRT link: the ESP32-S31 apps/stream_eth board's VITA 49.2 stream over UDP (vrt=<address>).
+ * The VRT link: the ESP32-S31's VITA 49.2 stream over UDP (vrt=<address>). Three images answer on the port, told
+ * apart when the device opens (see the constructor): apps/stream_eth (receives), apps/txstream_eth (transmits, VrtTx
+ * above) and apps/vrt_49_2, the half duplex image that does both, one at a time, for one subscriber.
+ *
+ * The half duplex image in one device (hdx_): the receive stream and the transmit stream share this link's socket
+ * and subscription. The board stops receiving when the transmit run starts (TXGO) and goes back to it by itself
+ * when the run is over, if the subscription is live. So activating the transmit stream PAUSES the receive stream:
+ * txBegin() closes a gate (txGate_, txUse_) that drops the board's samples, holds the settings back and does not
+ * count the silence as a lost link; the transmit session does not send VRTX at its end (keepSub_), the receive
+ * stream's renewals keep the subscription; the first packet of the receive mode after the transmit stream's end
+ * opens the gate (a discontinuity, END_BURST for the reader). A receive stream activated while the transmit stream
+ * is active is armed (armStreaming()) and starts the same way. Another application is the board's busy answer
+ * (VRTB, TXAK code 6): -EBUSY.
  *
  * The board takes no USB requests, so the link answers the module's requests itself:
  *  - GET_INFO, GET_RATES and GET_STATE are made up. The board cannot be asked for its ranges, so
@@ -2182,26 +2212,35 @@ public:
 			for (int k = 0; k < 3 && (got == -2 || got == -3); k++) {
 				got = command(vrtwire::Settings{}, a, qa, 500, false);
 			}
-			if (got == 0) {
-				SoapySDR_logf(SOAPY_SDR_INFO, "esdr: vrt using IPv%d", c.v6 ? 6 : 4);
-				up = true;
-				peer_ = c.ss;
-				peerLen_ = c.len;
-				break;
-			}
 			/*
-			 * The transmit image (apps/txstream_eth) takes no commands. It is told by what it does and
-			 * stream_eth does not: after the cookie handshake (VRTS, VRTC, VRTS + cookie, VRTK) it answers a
-			 * TXPG with a TXPO. Silence proves nothing (stream_eth under its rate limit, or a lost datagram,
-			 * is silent too), so a board that does not answer the TXPG is not taken for it; the subscription
-			 * is dropped at once either way.
+			 * What the board is, from two answers: a VITA state query (stream_eth and the half duplex
+			 * image answer it, the transmit image does not) and the transmit side (probeTx(): a TXAK to a
+			 * TXGO, or a TXPO to a TXPG). Silence proves nothing (a board under its rate limit, or a lost
+			 * datagram, is silent too), so a side that does not answer is not assumed.
+			 *
+			 *   query, no transmit side   apps/stream_eth: receives only (as before)
+			 *   transmit side, no query   apps/txstream_eth: transmits only
+			 *   both                      apps/vrt_49_2: half duplex, one at a time, one subscriber
 			 */
-			if (probeTxImage()) {
-				SoapySDR_logf(SOAPY_SDR_INFO,
-					      "esdr: vrt using IPv%d; %s answers TXPG: the transmit image "
-					      "(apps/txstream_eth), transmit only",
-					      c.v6 ? 6 : 4, label_.c_str());
-				txOnly_ = true;
+			const bool query = got == 0;
+			const bool xmit = probeTx(query);
+
+			if (query || xmit) {
+				hdx_ = query && xmit;
+				txOnly_ = xmit && !query;
+				if (hdx_) {
+					SoapySDR_logf(SOAPY_SDR_INFO,
+						      "esdr: vrt using IPv%d; %s is the half duplex image (apps/vrt_49_2): "
+						      "it receives and transmits, one at a time",
+						      c.v6 ? 6 : 4, label_.c_str());
+				} else if (txOnly_) {
+					SoapySDR_logf(SOAPY_SDR_INFO,
+						      "esdr: vrt using IPv%d; %s answers TXPG: the transmit image "
+						      "(apps/txstream_eth), transmit only",
+						      c.v6 ? 6 : 4, label_.c_str());
+				} else {
+					SoapySDR_logf(SOAPY_SDR_INFO, "esdr: vrt using IPv%d", c.v6 ? 6 : 4);
+				}
 				up = true;
 				peer_ = c.ss;
 				peerLen_ = c.len;
@@ -2276,7 +2315,7 @@ public:
 			i.magic = ESDR_INFO_MAGIC;
 			i.proto_version = ESDR_PROTO_VERSION;
 			i.info_size = sizeof(i);
-			snprintf(i.firmware, sizeof(i.firmware), "stream_eth vrt %s", label_.c_str());
+			snprintf(i.firmware, sizeof(i.firmware), hdx_ ? "vrt_49_2 vrt %s" : "stream_eth vrt %s", label_.c_str());
 			i.freq_min_hz = FREQ_MIN;
 			i.freq_max_hz = FREQ_MAX;
 			i.rx_rate_max_hz = RATES[0];
@@ -2378,6 +2417,44 @@ public:
 	VrtTx &tx() { return *tx_; }
 	/* The board answers the cookie handshake but takes no commands: the transmit image. */
 	bool txOnly() const { return txOnly_; }
+	/* The board receives and transmits, one at a time (apps/vrt_49_2). */
+	bool hdx() const { return hdx_; }
+
+	/*
+	 * Half duplex image, called by the device around its transmit stream. The board stops receiving when the
+	 * run starts (TXGO) and goes back to it by itself when the run is over and the subscription is still live,
+	 * so for the receive stream of this device (if there is one) it is a pause: nothing is taken from the wire
+	 * while the transmit stream is active, no settings are sent, and the first packet of the board's receive
+	 * mode after the transmit stream's end opens the stream again. Both ends are no-ops on other images.
+	 */
+	void txBegin()
+	{
+		if (!hdx_) {
+			return;
+		}
+		const bool rx = streaming_;
+
+		tx_->setKeepSub(rx);
+		txUse_ = true;
+		txGate_ = true;
+		if (rx) {
+			SoapySDR_logf(SOAPY_SDR_INFO,
+				      "esdr: the board transmits: the receive stream of this device pauses (half duplex) "
+				      "and resumes when the transmit stream is deactivated");
+		}
+	}
+
+	void txEnd()
+	{
+		if (!hdx_) {
+			return;
+		}
+		std::lock_guard<std::mutex> g(rxm_);
+
+		txUse_ = false;
+		lastRx_ = Clock::now(); /* the silence of the board counts from here */
+		gone_ = false;
+	}
 
 	void startRx(RxFn fn) override
 	{
@@ -2405,6 +2482,10 @@ public:
 
 		if (txOnly_) {
 			keys = VrtTx::sensorKeys();
+		} else if (hdx_) {
+			for (const std::string &k : VrtTx::sensorKeys()) {
+				keys.push_back(k);
+			}
 		}
 		return keys;
 	}
@@ -2522,13 +2603,24 @@ private:
 		}
 	}
 
-	/* True when the board answers a TXPG with a TXPO after the cookie handshake: the transmit image. */
-	bool probeTxImage()
+	/*
+	 * True when the board has the transmit side (apps/txstream_eth, apps/vrt_49_2). Two ways to know, both
+	 * positive answers:
+	 *
+	 *  - A TXAK to a TXGO sent with the cookie of this socket but before subscribing: such a host is not the
+	 *    subscriber, so nothing starts, and the board answers "not the subscriber" (code 6), whether it is idle or
+	 *    another host has it. This also works for a board another application is using.
+	 *  - A TXPO to a TXPG after the subscription (the transmit image only: its subscription starts nothing).
+	 *    Not tried when the board answered a state query, whose subscription would start a receive stream, and
+	 *    that is what stream_eth and the half duplex image do.
+	 */
+	bool probeTx(bool queryAnswered)
 	{
 		uint8_t b[32];
 		uint64_t ck;
 
 		txpoSeen_ = false;
+		txakSeen_ = false;
 		for (int k = 0; k < 10 && !haveCookie_; k++) {
 			if (k % 4 == 0) {
 				sendRaw("VRTS", 4);
@@ -2536,6 +2628,29 @@ private:
 			std::this_thread::sleep_for(std::chrono::milliseconds(50));
 		}
 		if (!haveCookie_) {
+			return false;
+		}
+		for (int k = 0; k < 4 && !txakSeen_; k++) {
+			struct txp_go go = {};
+
+			ck = cookie_;
+			std::memcpy(go.cookie, &ck, 8);
+			go.rate_msps = 20;
+			go.fmt = TXP_FMT_IQ8;
+			go.nonce = 0x7e570000U + (uint32_t)k;
+			int n = txp_go_put(b, sizeof(b), &go);
+
+			if (n > 0) {
+				sendRaw(b, (size_t)n);
+			}
+			for (int w = 0; w < 10 && !txakSeen_; w++) {
+				std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			}
+		}
+		if (txakSeen_) {
+			return true;
+		}
+		if (queryAnswered) {
 			return false;
 		}
 		/* subscribe (the cookie may be renewed meanwhile: take the latest), ping, wait up to 0.5 s */
@@ -2875,8 +2990,8 @@ private:
 	{
 		uint64_t gen = putWant(s);
 
-		if (!streaming_ || gone_ || busy_) {
-			return 0;
+		if (!streaming_ || gone_ || busy_ || txGate_) {
+			return 0; /* only the want is kept: the worker sends it when the board is back */
 		}
 		std::unique_lock<std::mutex> lk(cfgm_);
 
@@ -2900,11 +3015,11 @@ private:
 
 		while (!stopW_) {
 			wcv_.wait_for(lk, std::chrono::milliseconds(200),
-				      [&] { return stopW_ || (workPendingL() && streaming_ && !busy_); });
+				      [&] { return stopW_ || (workPendingL() && streaming_ && !busy_ && !txGate_); });
 			if (stopW_) {
 				break;
 			}
-			if (!(workPendingL() && streaming_ && !busy_)) {
+			if (!(workPendingL() && streaming_ && !busy_ && !txGate_)) {
 				continue;
 			}
 			/* At most 20 commands a second; what is set meanwhile is what goes. */
@@ -3011,12 +3126,16 @@ private:
 				      label_.c_str());
 			return -ENOTSUP;
 		}
+		if (hdx_ && txUse_) {
+			return armStreaming();
+		}
 		if (tx_ && tx_->active()) {
 			SoapySDR_logf(SOAPY_SDR_ERROR,
 				      "esdr: %s is transmitting: the VRT link cannot receive at the same time",
 				      label_.c_str());
 			return -EBUSY;
 		}
+		txGate_ = false;
 		/* Subscribe: VRTS (-> VRTC), VRTS + cookie (-> VRTK, or VRTB when another host has it). */
 		{
 			std::lock_guard<std::mutex> g(rxm_);
@@ -3041,7 +3160,7 @@ private:
 		if (busy_) {
 			dropSub(false);
 			SoapySDR_logf(SOAPY_SDR_ERROR,
-				      "esdr: %s is busy: another host has the stream (VRTB); add vrt_takeover=1 "
+				      "esdr: %s is busy: another application has the board (VRTB); add vrt_takeover=1 "
 				      "to the device arguments to take it over", label_.c_str());
 			return -EBUSY;
 		}
@@ -3129,10 +3248,52 @@ private:
 		return -EIO;
 	}
 
+	/*
+	 * Half duplex image: the receive stream is activated while the transmit stream of this device is active. The
+	 * run holds the subscription (its VRTK, its cookie), so there is nothing to subscribe to and no settings can
+	 * be sent (the board answers them "not executed" in a run): the stream is armed. It is paused like one that was
+	 * running when the transmit stream began: the renewals are ours from now on, the wanted settings are sent by
+	 * the worker when the board is heard in its receive mode again, and the samples count from the context that
+	 * shows the epoch it acknowledged.
+	 */
+	int armStreaming()
+	{
+		{
+			std::lock_guard<std::mutex> g(rxm_);
+
+			rate_ = 0;
+			inForce_ = false;
+			ctxHaveEpoch_ = false;
+			seenGood_ = false;
+		}
+		tx_->setKeepSub(true);
+		subscribed_ = true;
+		busy_ = false;
+		subscribing_ = true;
+		txGate_ = true;
+		std::lock_guard<std::mutex> lk(rxm_);
+		std::lock_guard<std::mutex> lc(cfgm_);
+
+		resetRun();
+		lastRx_ = Clock::now();
+		gone_ = false;
+		streaming_ = true;
+		SoapySDR_logf(SOAPY_SDR_INFO,
+			      "esdr: the board transmits: the receive stream starts when the transmit stream is "
+			      "deactivated (half duplex)");
+		return 0;
+	}
+
 	void stopStreaming()
 	{
 		streaming_ = false;
-		dropSub(true);
+		/* The transmit stream of this device (half duplex image) has the subscription too: a VRTX would end its run. */
+		const bool txOn = hdx_ && txUse_;
+
+		if (hdx_ && tx_) {
+			tx_->setKeepSub(false);
+		}
+		dropSub(!txOn);
 		kickWorker();
 	}
 
@@ -3179,6 +3340,11 @@ private:
 		const uint64_t pairs = d.bodyBytes / 2;
 		const uint64_t idx = vrtwire::sampleIndex(d, rate_);
 
+		if (pairs == 0) {
+			/* The board's first packet of a run has no samples (only its loss flag) and the time of the ring's
+			 * start, tens of ms before the first samples that follow the radio's retune: not a sample position. */
+			return;
+		}
 		packets_++;
 		/*
 		 * The time is the authority: a jump in it is counted in packets (a lost run). The count
@@ -3382,19 +3548,49 @@ private:
 	void handle(const uint8_t *b, size_t len)
 	{
 		VrtTx *t = txFwd_.load();
+		const bool txOn = t != nullptr && t->forwarding();
+		const char tk = txp_kind(b, len);
 
-		if (t == nullptr && txp_kind(b, len) == 'O') {
-			txpoSeen_ = true; /* the probe of the transmit image, before there is a VrtTx */
+		if (txOn && !hdx_) {
+			/* the transmit image: all of the board's datagrams are the stream's */
+			t->onDatagram(rxNow_, b, len);
 			return;
 		}
-		if (t != nullptr && t->forwarding()) {
-			/* a transmit stream is active: all of the board's datagrams are its */
-			t->onDatagram(rxNow_, b, len);
+		if (t == nullptr && (tk == 'O' || tk == 'A')) {
+			/* the probe of the transmit side, before there is a VrtTx */
+			(tk == 'O' ? txpoSeen_ : txakSeen_) = true;
+			return;
+		}
+		if (tk != 0) {
+			/* a TXAK, TXST or TXPO: the transmit stream's (half duplex image: only while it is active) */
+			if (txOn) {
+				t->onDatagram(rxNow_, b, len);
+			}
 			return;
 		}
 		if (len >= 4 && std::memcmp(b, "VRT", 3) == 0) {
 			onProto(b, len);
+			if (txOn) {
+				/* the run's subscription messages too: VRTB is a refusal, VRTC the cookie */
+				t->onDatagram(rxNow_, b, len);
+			}
 			return;
+		}
+		if (txGate_) {
+			if (txUse_) {
+				return; /* the receive stream is paused: the board sends no samples that count now */
+			}
+			/* the transmit stream is over and the board is heard in its receive mode: the stream resumes */
+			txGate_ = false;
+			lastRx_ = Clock::now();
+			if (haveBase_) {
+				/* The board's receive mode began again, whatever time the transmit run took: a discontinuity
+				 * the reader is told of (END_BURST), and the sample axis goes on from where it was. */
+				flushBlock();
+				rebase_ = true;
+			}
+			SoapySDR_logf(SOAPY_SDR_INFO, "esdr: the receive stream resumes (the board receives again)");
+			kickWorker();
 		}
 		switch (vrtwire::classify(b, len)) {
 		case vrtwire::Kind::Data:
@@ -3487,7 +3683,7 @@ private:
 							recomputeInForceR();
 						}
 					}
-				} else if (streaming_ && !gone_ &&
+				} else if (streaming_ && !gone_ && !txUse_ &&
 					   std::chrono::duration<double>(now - lastRx_).count() > SILENT_S) {
 					gone_ = true;
 					linkLost_++;
@@ -3506,8 +3702,15 @@ private:
 	std::string label_;
 	sockaddr_storage peer_{};
 	socklen_t peerLen_ = 0;
-	bool txOnly_ = false;
+	bool txOnly_ = false; /* the board only transmits: apps/txstream_eth */
+	bool hdx_ = false;    /* the board receives and transmits, one at a time: apps/vrt_49_2 */
 	std::atomic<bool> txpoSeen_{false}; /* a TXPO arrived (the receive thread sets it) */
+	std::atomic<bool> txakSeen_{false}; /* a TXAK arrived (the same, in the probe: before there is a VrtTx) */
+	/* Half duplex: the transmit stream of this device is active, or its run has ended and the board has not been
+	 * heard in the receive mode yet. The receive stream is paused: its data is not taken, no settings are sent. */
+	std::atomic<bool> txGate_{false};
+	/* Half duplex: the transmit stream of this device is activating or active (txBegin() to txEnd(), by the device). */
+	std::atomic<bool> txUse_{false};
 	std::unique_ptr<VrtTx> tx_;
 	std::atomic<VrtTx *> txFwd_{nullptr};
 	int64_t rxNow_ = 0; /* the receive thread's clock for the batch it handles */
@@ -3566,6 +3769,11 @@ private:
 	/* Counters of the run (read by the sensors without a lock: they are only for show). */
 	std::atomic<uint64_t> packets_{0}, pktsLost_{0}, netLossSamples_{0}, boardLossSamples_{0},
 		kernelDrops_{0}, late_{0}, restarts_{0}, bad_{0}, linkLost_{0}, ctxFreq_{0};
+};
+
+/* The board is in use by another application (VRTB, TXAK busy or not the subscriber): activateStream() returns -EBUSY. */
+struct EsdrBusy : std::runtime_error {
+	using std::runtime_error::runtime_error;
 };
 
 class SoapyEsdr : public SoapySDR::Device {
@@ -3694,8 +3902,9 @@ public:
 	std::string getHardwareKey(void) const override
 	{
 		if (vrt_) {
-			return vrtLink_->txOnly() ? "ESP-SDR txstream_eth (DAC stream over UDP)"
-						  : "ESP-SDR stream_eth (VITA 49.2 over UDP)";
+			return vrtLink_->hdx() ? "ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)"
+			       : vrtLink_->txOnly() ? "ESP-SDR txstream_eth (DAC stream over UDP)"
+						    : "ESP-SDR stream_eth (VITA 49.2 over UDP)";
 		}
 		return "ESP-SDR osmosdr";
 	}
@@ -3713,8 +3922,9 @@ public:
 	size_t getNumChannels(const int direction) const override
 	{
 		if (vrt_) {
-			/* the transmit image (apps/txstream_eth) only transmits, apps/stream_eth only receives */
-			return (direction == SOAPY_SDR_TX) == vrtLink_->txOnly() ? 1 : 0;
+			/* the transmit image (apps/txstream_eth) only transmits, apps/stream_eth only receives, the half
+			 * duplex image (apps/vrt_49_2) does both, one at a time */
+			return vrtLink_->hdx() || (direction == SOAPY_SDR_TX) == vrtLink_->txOnly() ? 1 : 0;
 		}
 		return direction == SOAPY_SDR_TX && txGainMax_ == 0 ? 0 : 1;
 	}
@@ -3746,9 +3956,9 @@ public:
 		int floatBits = narrow_ ? 8 : 16;
 
 		if (direction == SOAPY_SDR_TX) {
-			if (vrt_ && !vrtLink_->txOnly()) {
+			if (vrt_ && !vrtLink_->txOnly() && !vrtLink_->hdx()) {
 				throw std::runtime_error("esdr: this board runs apps/stream_eth: it receives only "
-							 "(the transmit image is apps/txstream_eth)");
+							 "(the images that transmit are apps/vrt_49_2 and apps/txstream_eth)");
 			}
 			txKind_ = format == SOAPY_SDR_CS8 ? TxIn::I8 : format == SOAPY_SDR_CS16 ? TxIn::I16
 												   : TxIn::F32;
@@ -3817,23 +4027,32 @@ public:
 		try {
 			if (isTx(stream)) {
 				if (rxRunning_) {
-					if (vrt_) {
+					if (vrt_ && !vrtLink_->hdx()) {
 						throw std::runtime_error("esdr: the VRT link cannot transmit while it receives: "
 									 "deactivate the receive stream first");
 					}
-					stopRx();
+					/* the half duplex image: the receive stream of this device pauses (VrtLink::txBegin()) */
+					if (!vrt_) {
+						stopRx();
+					}
 				}
 				startTx();
 			} else {
 				if (txRunning()) {
-					if (vrt_) {
+					if (vrt_ && !vrtLink_->hdx()) {
 						throw std::runtime_error("esdr: the VRT link cannot receive while it transmits: "
 									 "deactivate the transmit stream first");
 					}
-					stopTx();
+					/* the half duplex image: the receive stream starts when the transmit stream ends */
+					if (!vrt_) {
+						stopTx();
+					}
 				}
 				startRx();
 			}
+		} catch (const EsdrBusy &e) {
+			SoapySDR_logf(SOAPY_SDR_ERROR, "%s", e.what());
+			return -EBUSY;
 		} catch (const std::exception &e) {
 			SoapySDR_logf(SOAPY_SDR_ERROR, "%s", e.what());
 			return SOAPY_SDR_STREAM_ERROR;
@@ -4009,8 +4228,7 @@ public:
 		auto *self = const_cast<SoapyEsdr *>(this);
 		struct esdr_state st{};
 
-		if (vrt_ && !txRunning() &&
-		    link_->ctrlIn(ESDR_REQ_GET_STATE, &st, sizeof(st)) >= (int)ESDR_STATE_MIN_SIZE) {
+		if (vrt_ && link_->ctrlIn(ESDR_REQ_GET_STATE, &st, sizeof(st)) >= (int)ESDR_STATE_MIN_SIZE) {
 			self->freqHz_ = (double)st.freq_hz;
 			self->rateHz_ = (double)st.sample_rate_hz;
 			self->rxAuto_ = st.rx_gain == ESDR_GAIN_AUTO;
@@ -4100,7 +4318,9 @@ public:
 			}
 			return;
 		}
-		if (!txRunning() && setFreq((uint64_t)frequency) < 0 && vrt_) {
+		/* On the VRT link the settings are the link's, which keeps them while a transmit run pauses the receive stream
+		 * (the half duplex image); on a USB radio the TX mode is the radio's and the cache is all there is. */
+		if ((vrt_ || !txRunning()) && setFreq((uint64_t)frequency) < 0 && vrt_) {
 			/* The VRT link refuses what the board refuses: the old frequency stays. */
 			SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: %.0f Hz refused, staying at %.0f Hz", frequency,
 				      freqHz_);
@@ -4154,7 +4374,7 @@ public:
 		}
 		double before = rateHz_;
 
-		if (!txRunning() && setU32(ESDR_REQ_SET_SAMPLE_RATE, (uint32_t)actual) < 0 && vrt_) {
+		if ((vrt_ || !txRunning()) && setU32(ESDR_REQ_SET_SAMPLE_RATE, (uint32_t)actual) < 0 && vrt_) {
 			SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: %.0f S/s refused, staying at %.0f S/s", actual,
 				      before);
 			return;
@@ -4356,10 +4576,15 @@ private:
 			/* a deactivateStream() from another thread while this runs abandons it (VrtTx::requestAbort()) */
 			t.clearAbort();
 			txActivating_ = true;
+			vrtLink_->txBegin(); /* half duplex image: the receive stream of this device pauses */
 			int r = t.start((uint32_t)std::lround(txRateHz_ / 1e6), txKind_, err);
 
 			txActivating_ = false;
 			if (r < 0) {
+				vrtLink_->txEnd();
+				if (r == -EBUSY) {
+					throw EsdrBusy(err);
+				}
 				throw std::runtime_error(err);
 			}
 			return;
@@ -4379,6 +4604,7 @@ private:
 	{
 		if (vrt_) {
 			vrtLink_->tx().stop(); /* the stream is not running any more when this returns */
+			vrtLink_->txEnd();
 			return;
 		}
 		link_->ctrlOut(ESDR_REQ_SET_MODE, ESDR_MODE_OFF, nullptr, 0);
@@ -4432,7 +4658,14 @@ private:
 		link_->ctrlOut(ESDR_REQ_SET_RX_GAIN, rxAuto_ ? ESDR_GAIN_AUTO : (uint16_t)rxGain_,
 			nullptr, 0);
 		link_->ctrlOut(ESDR_REQ_SET_FORMAT, (uint16_t)(wire4_ ? 4 : bits_), nullptr, 0);
-		if (link_->ctrlOut(ESDR_REQ_SET_MODE, ESDR_MODE_RX, nullptr, 0) < 0) {
+		const int started = link_->ctrlOut(ESDR_REQ_SET_MODE, ESDR_MODE_RX, nullptr, 0);
+
+		if (vrt_ && started == -EBUSY) {
+			/* another application has the board (VRTB): the link has said why in the log */
+			throw EsdrBusy("esdr: busy: another application has the board; deactivate the other stream "
+				       "there, or add vrt_takeover=1 to take it over");
+		}
+		if (started < 0) {
 			if (vrt_) {
 				/* A refusal rolled the link's settings back: ours must tell what is asked now. */
 				struct esdr_state st{};
