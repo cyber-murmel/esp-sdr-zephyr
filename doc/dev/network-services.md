@@ -117,13 +117,16 @@ heap below.
 ### The signing key
 
 Until now every image was signed with MCUboot's public development key (`root-*.pem` in the MCUboot
-tree), which protects nothing. The S31 multiapp now uses its own ED25519 key, kept outside the repository:
+tree), which protects nothing. The S31 multiapp takes its own ED25519 key, kept outside the repository, when
+`ESDR_SIGNING_KEY` names it; without the variable it is built with the development key. Make the key (the path is
+only a suggestion) and point the variable at it:
 
 ```
 mkdir -p ~/.config/esp-sdr/keys && chmod 700 ~/.config/esp-sdr/keys
 nix-shell -p mcuboot-imgtool --run \
   'imgtool keygen -k ~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem -t ed25519'
 chmod 600 ~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem
+export ESDR_SIGNING_KEY=~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem
 ```
 
 There is no second copy: whoever loses the key reflashes MCUboot over the UART. Never print, copy or commit
@@ -133,16 +136,17 @@ it; the public key is compiled into MCUboot (not secret).
   `SB_CONFIG_BOOT_SIGNATURE_TYPE_ED25519` and `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE` for the board
   `esp32s31_function_coreboard` (`SB_CONFIG_ESDR_SIGNING`, which any other app turns on the same way:
   source that file ahead of `share/sysbuild/Kconfig`, `include()` `apps/common/sysbuild/signing.cmake`).
-- The key file is the environment variable `ESDR_SIGNING_KEY`, by default
-  `~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem`. A missing file fails the configure step with the
+- `ESDR_SIGNING_KEY` names the key file. A file that does not exist fails the configure step with the
   recipe above (`signing.cmake` checks that it exists; it never reads it).
-- `ESDR_DEV_KEY=1` asks for MCUboot's development key instead (`root-ed25519.pem`) and prints a boxed warning.
-  Use it to check that an image signed with it is refused by a bootloader built with the own key
-  (`s31-qol-devkey` is such a build: its bootloader accepts dev-key images, the product one does not).
-  Remove the build directory when the key changes (a stale `.config` keeps the old file name).
-- A build that is not flashed (CI: `.github/workflows/build.yml` sets `ESDR_DEV_KEY=1` for twister, the runner has no
-  key; a clone without the key) uses `ESDR_DEV_KEY=1` too: the build then warns and its images are signed with
-  the public key.
+- Without `ESDR_SIGNING_KEY`, Zephyr's own default applies: MCUboot's development key (`root-ed25519.pem` in its
+  tree), and the configure step prints a boxed warning, as anybody can sign an image that bootloader boots. That is
+  the right build when nothing is flashed: CI (`.github/workflows/build.yml`, the runner has no key), a clone
+  without the key, and the Nix release, whose S31 CoreBoard multiapp is marked bench only. It also serves to check
+  that an image signed with the development key is refused by a bootloader built with the own key (`s31-qol-devkey`
+  is such a build: its bootloader accepts dev-key images, the product one does not).
+- The build directory's `.config` remembers the key file of its first configure. Remove the build directory when the
+  key changes: `signing.cmake` stops a configure whose `ESDR_SIGNING_KEY` differs from the remembered file, and
+  warns when the variable is unset but the remembered file is not the development key.
 - No downgrade prevention: any image signed with the own key may be uploaded, an older one included.
 - The version of an image is VERSION's `major.minor.patch` plus a build number that is the git short hash of the
   app's tree, 8 hex digits, the whole 32 bits (`git rev-parse --short=8 HEAD`, the first 8 characters). Bit 15
@@ -154,8 +158,8 @@ it; the public key is compiled into MCUboot (not secret).
   sysbuild version the host prints VERSION's. A new HEAD (a commit, a checkout) re-runs the configure (CMake
   depends on the HEAD and branch files), so every `west build` after it re-reads the hash. The dirty flag is the
   state at the last configure: edits of tracked files after it do not re-run it (a pristine build or `cmake .`
-  in the build directory refreshes it). The key check also stops a configure whose key is under the
-  MCUboot tree or named `root-*` unless `ESDR_DEV_KEY=1` (a stale `.config` from a dev-key build).
+  in the build directory refreshes it). The key check also gives the boxed warning for any key under the
+  MCUboot tree or named `root-*`.
 - MCUboot with ED25519 (tinycrypt, `CONFIG_BOOT_ED25519_TINYCRYPT`; imgtool 2.4.0 signs it) is 61904 bytes
   with the defaults against the 57344 of its partition at 0x2000 (RSA-2048 was 52080). `sysbuild/mcuboot_s31.conf`
   cuts it to 55856: no log and printk (`LOG=n`, `PRINTK=n`: it printed at level 0 anyway), no GPIO driver
@@ -366,8 +370,8 @@ indefinite-length CBOR (mcumgrlib decodes them).
 ### Signed extensions (`apptrail.py --key`, `src/extsig.c`)
 
 Files loaded from the volume are code the host runs, so they are signed like the images. `apptrail.py --key
-<ed25519 pem> --name <name>` (the MCUboot signing key, same `ESDR_SIGNING_KEY` / `ESDR_DEV_KEY` rules; the build
-passes `CONFIG_MCUBOOT_SIGNATURE_KEY_FILE`) appends a block after the 32 byte trailer: the 64 byte ED25519
+<ed25519 pem> --name <name>` (the MCUboot signing key: `ESDR_SIGNING_KEY`, or MCUboot's development
+key when it is unset; the build passes `CONFIG_MCUBOOT_SIGNATURE_KEY_FILE`) appends a block after the 32 byte trailer: the 64 byte ED25519
 signature, then `SIG1`. What is signed is the SHA-256 of `MAPSIG1`, 0, the name, 0, the ELF and the trailer (its
 magic, size, CRC, stack and build id): the name binds the file, so a signed `hello.llext` copied to `capture.llext`
 or `sdr.llext` does not verify. The trailer itself is unchanged (hotswap's `--kernel` trailer, magic MKT1, takes

@@ -120,10 +120,11 @@ ESP32-S31-Function-CoreBoard-1
 
 Later updates go over J4 with ``west dfu``, as on the S3 (``west dfu --esptool`` is the S3's).
 
-The S31 image is signed with the project's own ED25519 key, ``~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem``
-(or the file in ``ESDR_SIGNING_KEY``): without it the configure step stops and says how to make one. For a build
-that is not flashed (CI), ``ESDR_DEV_KEY=1`` in the environment uses MCUboot's public development key instead and
-warns (`doc/dev/network-services.md <../../doc/dev/network-services.md>`__, "The signing key").
+The S31 image is signed with the project's own ED25519 key when ``ESDR_SIGNING_KEY`` in the environment names its
+file: a file that does not exist stops the configure step, which says how to make one. Without the variable
+MCUboot is built with its public development key and the configure step warns: anybody can sign an image that
+bootloader boots, so that is for the bench, as in CI and the release
+(`doc/dev/network-services.md <../../doc/dev/network-services.md>`__, "The signing key").
 
 Usage
 *****
