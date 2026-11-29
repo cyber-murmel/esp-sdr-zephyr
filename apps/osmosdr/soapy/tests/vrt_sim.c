@@ -27,7 +27,7 @@
  * the packets);
  * -r R starts at R S/s (not 20 M); -U n lets the first n executed acknowledges through before -A loses any; -S F accepts frequency F but streams nothing until the next command; -6 listens on ::1; -C n loses the first n settings commands, -A n the acknowledges of the first n executed
  * ones, -N n those of the first n refused ones; -j sends malformed datagrams in between; -o S: another host takes the stream S seconds in (VRTB for ours); -m F refuses frequencies above F Hz
- * (a board-side refusal naming the field); -w D adds D Hz to the frequency its contexts show; -t T exits at once T seconds after the start (a board dying); -P pairs per packet (720).
+ * (a board-side refusal naming the field); -Q answers no state query of a host that has not subscribed (the board over its rate limit); -w D adds D Hz to the frequency its contexts show; -t T exits at once T seconds after the start (a board dying); -P pairs per packet (720).
  *
  * Build (from the workspace root, libvrt's sources are the codec under test's counterpart):
  *   gcc -O2 -Wall -o vrt_sim vrt_sim.c -Imodules/lib/libvrt/include -Imodules/lib/libvrt/src \
@@ -87,6 +87,7 @@ static bool subscribed, running, held_by_other;
 static double stolen_at = -1, max_freq = 2900e6, ctx_freq_off;
 static bool err_f, err_g, err_r;
 static int lose_cmds, lose_acks, lose_refusals;
+static bool no_queries; /* -Q: no state query of a non-subscriber is answered (the board over its rate limit) */
 static bool junk;
 static uint64_t last_ctx_freq, last_ctx_rate;
 static int last_ctx_gain;
@@ -444,7 +445,7 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 			qwin = t;
 			qn = 0;
 		}
-		if (c.cam.query_state && !settings && !c.cam.execution && qn++ < 10) {
+		if (c.cam.query_state && !settings && !c.cam.execution && qn++ < 10 && !no_queries) {
 			send_ack(&c, p.fields.stream_id, true, false, from);
 		}
 		return;
@@ -588,7 +589,7 @@ int main(int argc, char **argv)
 	struct iovec iov[64];
 	double last_ctx = 0;
 
-	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:")) != -1) {
+	while ((opt = getopt(argc, argv, "p:P:d:g:z:t:x:bo:m:w:6C:A:N:jr:D:kE:S:U:Q")) != -1) {
 		switch (opt) {
 		case 'p': port = atoi(optarg); break;
 		case 'P': pairs = atoi(optarg); break;
@@ -601,6 +602,7 @@ int main(int argc, char **argv)
 		case 'o': stolen_at = atof(optarg); break;
 		case '6': use6 = true; break;
 		case 'C': lose_cmds = atoi(optarg); break;
+		case 'Q': no_queries = true; break;
 		case 'A': lose_acks = atoi(optarg); break;
 		case 'N': lose_refusals = atoi(optarg); break;
 		case 'j': junk = true; break;

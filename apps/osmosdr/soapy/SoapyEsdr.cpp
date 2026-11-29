@@ -35,7 +35,9 @@
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
+#include <sched.h>
 #include <sys/uio.h>
 #include <termios.h>
 #include <unistd.h>
@@ -49,10 +51,12 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <deque>
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <random>
 #include <stdexcept>
 #include <thread>
 #include <vector>
@@ -60,6 +64,12 @@
 #include "esdr_proto.h"
 #include "vrt_wire.h"
 #include <esp_sdr/esdr_link.h>
+
+/* The transmit stream's session, credit and pacing core, plain C (apps/txstream_eth/tools). */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#include "tx_core.h"
+#pragma GCC diagnostic pop
 
 #define ESDR_VID 0x2fe3
 #define ESDR_PID 0x0005
@@ -1060,12 +1070,999 @@ private:
 };
 
 /*
+ * Transmit over the VRT link: the board runs apps/txstream_eth (doc/dev/txs.md "Network protocol").
+ *
+ * The session, credit and pacing logic is tools/tx_core.h, the same as vrt_tx (the command line sender)
+ * uses; this class is its threads and sockets. The VrtLink's receive thread owns the socket and passes
+ * every datagram here while a transmit stream is active (onDatagram: TXAK, TXST, TXPO, VRTC, VRTK, VRTB).
+ *
+ *  - writeStream() converts the application's samples to the wire format (iq8, or ready DAC words with
+ *    tx_fmt=w32), saturates them to +-tx_max_amp (the board does not clip) and pushes them into a ring
+ *    (tx_ring_ms, 50 ms by default): it blocks while the ring is full, up to the timeout.
+ *  - The sender thread is vrt_tx's: it plans with the core (credit limited bursts of at most TX_BURST
+ *    packets, line rate capped at tx_max_mbps), takes the packets from the ring and sends them with
+ *    sendmmsg from the same socket as the control messages (the board's hook accepts the subscriber's
+ *    address and port), then sleeps to the plan's wake time, the last tx_spin_us of it spinning. It does
+ *    not start before the ring holds a quarter of itself (or 60 ms have passed), so that the lead the
+ *    credit allows is there. When the application is late the ring runs dry: the sender waits while the
+ *    board still has more than half a window ahead, then sends zero packets (an UNDERFLOW event).
+ *  - The control thread sends what the core's txc_poll() asks (subscription renewals, pings, TXGO, TXEN).
+ *  - END_BURST drains the ring and sends TXEN; the board answers ENDED and the session is over (VRTX).
+ *    The next write starts a new session (a new handshake: a second or so, and with RF the board must be
+ *    armed again with `tx arm`).
+ */
+enum class TxIn { I8, I16, F32 };
+
+struct TxConfig {
+	bool rf = false, allowAmp = false, w32 = false, rt = false;
+	int maxAmp = 4;
+	double armWaitS = 60.0, ringMs = 50.0;
+	uint32_t maxMbps = TXP_MAX_MBPS;
+	int spinUs = 30;
+	uint16_t dport = 4994;
+};
+
+class VrtTx {
+public:
+	VrtTx(int fd, const sockaddr_storage &peer, socklen_t peerLen, const std::string &label)
+		: fd_(fd), label_(label)
+	{
+		std::memcpy(&data_, &peer, peerLen);
+		dataLen_ = peerLen;
+		/* never reallocated: a write converting outside the lock and the sender use them while a stop runs */
+		conv_.assign(CHUNK * 4, 0);
+		pkts_.assign((size_t)MAX_BATCH * PKT_MAX, 0);
+	}
+
+	~VrtTx() { stop(); }
+
+	void configure(const TxConfig &c)
+	{
+		cfg_ = c;
+		if (data_.ss_family == AF_INET) {
+			reinterpret_cast<sockaddr_in *>(&data_)->sin_port = htons(c.dport);
+		} else {
+			reinterpret_cast<sockaddr_in6 *>(&data_)->sin6_port = htons(c.dport);
+		}
+	}
+
+	const TxConfig &config() const { return cfg_; }
+	/* threads exist: an activation is under way or the stream runs (until stop() has joined them) */
+	bool active() const { return active_; }
+	/* the run is up (start() returned 0) and stop() has not begun to end it */
+	bool running() const { return running_; }
+	bool forwarding() const { return fwd_; }
+
+	/*
+	 * An activation that is under way when deactivateStream() comes (another thread) must not be overtaken: the caller
+	 * clears the request before it starts one and raises it when it deactivates while one is under way. start() looks at
+	 * it where it makes the stream active, under lifeM_, so that a request is either seen there or finds the stream
+	 * active (and stop() ends the wait).
+	 */
+	void clearAbort()
+	{
+		std::lock_guard<std::mutex> lg(lifeM_);
+
+		abortReq_ = false;
+	}
+
+	void requestAbort()
+	{
+		std::lock_guard<std::mutex> lg(lifeM_);
+
+		abortReq_ = true;
+	}
+
+	/* Subscribes, sends TXGO and waits for the run (or the refusal). 0, or a negative errno with err. */
+	int start(uint32_t rateMsps, TxIn in, std::string &err)
+	{
+		std::unique_lock<std::mutex> lg(lifeM_); /* from the first check to the threads: no stop() runs in between */
+
+		if (abortReq_) {
+			abortReq_ = false;
+			err = "esdr: tx: stopped while starting";
+			return -ECANCELED;
+		}
+		if (active_) {
+			err = "esdr: the transmit stream is already active";
+			return -EBUSY;
+		}
+		if (rateMsps != 20 && rateMsps != 40) {
+			err = "esdr: the transmit stream runs at 20 or 40 MS/s only";
+			return -EINVAL;
+		}
+		in_ = in;
+		rate_ = rateMsps;
+		fmt_ = cfg_.w32 ? TXP_FMT_WORD32 : TXP_FMT_IQ8;
+		sb_ = cfg_.w32 ? 4U : 2U;
+		{
+			/* the stream must fit the line cap: packets a second times wire bits (as vrt_tx) */
+			uint32_t pw = 1404U / sb_;
+			double mbps = (double)rate_ * 1e6 / (double)pw *
+				      (double)(TXC_HDR_BYTES + pw * sb_ + TXP_WIRE_OVERHEAD) * 8.0 / 1e6;
+
+			if (mbps > (double)cfg_.maxMbps) {
+				char b[200];
+
+				snprintf(b, sizeof(b),
+					 "esdr: %u MS/s %s needs %.0f Mb/s on the wire, over tx_max_mbps %u: it cannot "
+					 "be sent (the loopback has no wire: raise tx_max_mbps there)",
+					 rate_, cfg_.w32 ? "w32" : "iq8", mbps, cfg_.maxMbps);
+				err = b;
+				return -EINVAL;
+			}
+		}
+		lim_ = cfg_.w32 ? (cfg_.allowAmp ? 511 : 4 * cfg_.maxAmp) : (cfg_.allowAmp ? 127 : cfg_.maxAmp);
+		{
+			std::lock_guard<std::mutex> g(m_);
+			size_t samples = std::max<size_t>(65536, (size_t)((double)rate_ * 1000.0 * cfg_.ringMs));
+
+			ring_.assign(samples * sb_, 0);
+			head_ = tail_ = 0;
+			wrote_ = sentPk_ = sentWords_ = sendErr_ = starvedPk_ = 0;
+			underSelf_ = 0;
+			uBase_ = lostBase_ = lateBase_ = resyncBase_ = repU_ = repT_ = 0;
+			clipped_ = 0;
+			clipLogged_ = failLogged_ = false;
+			burstReq_ = endPending_ = false;
+			burstAcks_ = 0;
+			pwait_ = 0;
+			restart_ = false;
+			quit_ = false;
+			std::memset(&core_, 0, sizeof(core_));
+			newSession();
+		}
+		int sb = 1 << 20;
+
+		(void)setsockopt(fd_, SOL_SOCKET, SO_SNDBUF, &sb, sizeof(sb));
+		/* a stop() from another thread (a deactivation while this waits) joins only what exists */
+		active_ = true;
+		fwd_ = true;
+		ctl_ = std::thread(&VrtTx::ctlLoop, this);
+		snd_ = std::thread(&VrtTx::sendLoop, this);
+		lg.unlock();
+
+		std::unique_lock<std::mutex> lk(m_);
+		auto deadline = Clock::now() + std::chrono::milliseconds((int64_t)(cfg_.armWaitS * 1000.0) + 15000);
+		bool got = ecv_.wait_until(lk, deadline, [&] {
+			return quit_ || core_.state == TXC_RUN || core_.state == TXC_FAILED || core_.state == TXC_DONE;
+		});
+
+		if (!got || quit_ || core_.state != TXC_RUN) {
+			err = quit_ ? "esdr: tx: stopped while starting" : failText(got);
+			/* no run, nothing queued: no drain to wait for */
+			quit_ = true;
+			lk.unlock();
+			stop();
+			return -EIO;
+		}
+		lk.unlock();
+		/*
+		 * The run is up. It counts as running only if no stop() has started meanwhile: stop() sets quit_ first and then
+		 * takes lifeM_ to end the threads, which clears running_, so that a deactivation cannot be overtaken by this.
+		 */
+		lg.lock();
+		if (!quit_) {
+			running_ = true;
+			return 0;
+		}
+		lg.unlock();
+		err = "esdr: tx: stopped while starting";
+		stop();
+		return -EIO;
+	}
+
+	/*
+	 * Deactivate: drains what the ring holds (bounded), ends the run, joins the threads. A start that is still
+	 * waiting for its run (state before TXC_RUN, nothing queued) is abandoned at once: there is nothing to drain.
+	 * Callable from any thread, also twice (the second call returns when the first has finished).
+	 */
+	void stop()
+	{
+		if (!active_) {
+			return;
+		}
+		{
+			std::unique_lock<std::mutex> lk(m_);
+			const bool queued = head_ != tail_;
+			const bool running = core_.state == TXC_RUN || core_.state == TXC_END;
+
+			/*
+			 * What was written is played: a run is drained, and so is a burst queued for a session that has not
+			 * started (after END_BURST: a restart, or one still in its handshake or waiting for the arming).
+			 */
+			if (core_.state != TXC_FAILED && (running || queued) && !quit_) {
+				if (sessionOver_ && !restart_) {
+					restart_ = true;
+					ccv_.notify_one();
+				}
+				endPending_ = true;
+				scv_.notify_all();
+				auto deadline = Clock::now() + std::chrono::milliseconds(
+					(int64_t)cfg_.ringMs + 6000 + (cfg_.rf ? (int64_t)(cfg_.armWaitS * 1000.0) : 0));
+
+				if (!ecv_.wait_until(lk, deadline, [&] { return (sessionOver_ && !restart_) || quit_; })) {
+					SoapySDR_logf(SOAPY_SDR_WARNING,
+						      "esdr: tx: the board did not report the end of the run in time");
+				}
+			}
+			if (head_ != tail_) {
+				SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: tx: %llu samples were queued and not played (the run %s)",
+					      (unsigned long long)((head_ - tail_) / sb_),
+					      core_.state == TXC_FAILED ? "failed" : "ended before them");
+			}
+			quit_ = true;
+		}
+		scv_.notify_all();
+		pcv_.notify_all();
+		ccv_.notify_all();
+		ecv_.notify_all();
+		std::lock_guard<std::mutex> lg(lifeM_); /* one caller joins, the others wait for it */
+
+		if (!active_) {
+			return;
+		}
+		if (snd_.joinable()) {
+			snd_.join();
+		}
+		if (ctl_.joinable()) {
+			ctl_.join();
+		}
+		std::lock_guard<std::mutex> g(m_);
+
+		if (!vrtxSent_ && core_.have_cookie) {
+			sendVrtx();
+		}
+		fwd_ = false;
+		running_ = false;
+		active_ = false;
+		SoapySDR_logf(SOAPY_SDR_INFO,
+			      "esdr: tx stopped: %llu samples written, %llu packets sent, board underruns %u, lost "
+			      "%llu, late %llu words, resyncs %llu, starved %llu packets, clipped %llu samples, "
+			      "send errors %llu",
+			      (unsigned long long)wrote_, (unsigned long long)sentPk_, counts().underruns,
+			      (unsigned long long)counts().lost, (unsigned long long)counts().late,
+			      (unsigned long long)counts().resyncs, (unsigned long long)starvedPk_,
+			      (unsigned long long)clipped_, (unsigned long long)sendErr_);
+	}
+
+	/* writeStream: samples in the application's format; flags in: END_BURST. */
+	int write(const void *in, size_t n, int &flags, long timeoutUs)
+	{
+		const bool endBurst = (flags & SOAPY_SDR_END_BURST) != 0;
+		const auto deadline = Clock::now() + std::chrono::microseconds(timeoutUs);
+		const size_t inBytes = in_ == TxIn::I8 ? 2 : in_ == TxIn::I16 ? 4 : 8;
+		const uint8_t *src = static_cast<const uint8_t *>(in);
+		size_t done = 0;
+
+		flags = 0;
+		if (!active_) {
+			return SOAPY_SDR_STREAM_ERROR;
+		}
+		std::unique_lock<std::mutex> lk(m_);
+
+		if (core_.state == TXC_FAILED) {
+			return failedWrite();
+		}
+		if (n != 0 && (endPending_ || sessionOver_)) {
+			/*
+			 * A new burst after END_BURST: wait for the old session to end, then for the new one to be set up
+			 * (newSession() runs on the control thread; the burst's samples and its END_BURST belong to it).
+			 */
+			if (!pcv_.wait_until(lk, deadline, [&] { return sessionOver_ || quit_; })) {
+				return SOAPY_SDR_TIMEOUT;
+			}
+			if (quit_) {
+				return SOAPY_SDR_STREAM_ERROR;
+			}
+			if (core_.state == TXC_FAILED) {
+				return failedWrite();
+			}
+			if (!restart_) {
+				restart_ = true;
+				ccv_.notify_one();
+			}
+			if (!pcv_.wait_until(lk, deadline, [&] { return !sessionOver_ || quit_; })) {
+				return SOAPY_SDR_TIMEOUT;
+			}
+			if (quit_) {
+				return SOAPY_SDR_STREAM_ERROR;
+			}
+		}
+		while (done < n) {
+			size_t want = std::min<size_t>(n - done, 2048);
+
+			pwait_ = want;
+			bool ok = pcv_.wait_until(lk, deadline, [&] {
+				return freeSamples() >= want || quit_ || core_.state == TXC_FAILED;
+			});
+
+			pwait_ = 0;
+			if (!ok) {
+				break;
+			}
+			if (quit_) {
+				return SOAPY_SDR_STREAM_ERROR;
+			}
+			if (core_.state == TXC_FAILED) {
+				return failedWrite();
+			}
+			size_t k = std::min({n - done, freeSamples(), CHUNK});
+
+			lk.unlock();
+			uint64_t clip = convert(src + done * inBytes, k, conv_.data());
+			lk.lock();
+			if (quit_) {
+				return SOAPY_SDR_STREAM_ERROR; /* stopped meanwhile: the ring is not written to */
+			}
+			if (clip != 0) {
+				clipped_ += clip;
+				if (!clipLogged_) {
+					clipLogged_ = true;
+					SoapySDR_logf(SOAPY_SDR_WARNING,
+						      "esdr: tx: samples above %d %s counts are clipped (tx_max_amp %d%s): "
+						      "the board does not clip; counted in sensor vrt_tx_clipped",
+						      lim_, cfg_.w32 ? "DAC" : "iq8", cfg_.maxAmp,
+						      cfg_.allowAmp ? ", tx_allow_amp: full scale" : "");
+				}
+			}
+			push(conv_.data(), k * sb_);
+			wrote_ += k;
+			done += k;
+			lk.unlock();
+			scv_.notify_one();
+			lk.lock();
+		}
+		if (done == n && endBurst && !sessionOver_) {
+			/* the mark belongs to this session: newSession() leaves it alone, the end of the session clears it */
+			endPending_ = true;
+			burstReq_ = true;
+			scv_.notify_all();
+		}
+		if (done == 0 && n != 0) {
+			return SOAPY_SDR_TIMEOUT;
+		}
+		return (int)done;
+	}
+
+	/*
+	 * readStreamStatus: UNDERFLOW (the application's samples ran out, or the board played a window
+	 * without data), TIME_ERROR (late or lost words, a resync), 0 with END_BURST when the board says
+	 * the drained burst ended, else TIMEOUT. Events of an earlier session are kept until read.
+	 */
+	int readStatus(int &flags, long timeoutUs)
+	{
+		const auto deadline = Clock::now() + std::chrono::microseconds(timeoutUs);
+		std::unique_lock<std::mutex> lk(m_);
+		int ret = 0;
+
+		flags = 0;
+		auto pending = [&] {
+			if (burstAcks_ != 0) {
+				burstAcks_--;
+				flags = SOAPY_SDR_END_BURST;
+				ret = 0;
+				return true;
+			}
+			if (underTotal() != repU_) {
+				repU_ = underTotal();
+				ret = SOAPY_SDR_UNDERFLOW;
+				return true;
+			}
+			if (timeTotal() != repT_) {
+				repT_ = timeTotal();
+				ret = SOAPY_SDR_TIME_ERROR;
+				return true;
+			}
+			return false;
+		};
+
+		if (!ecv_.wait_until(lk, deadline, pending)) {
+			return SOAPY_SDR_TIMEOUT;
+		}
+		return ret;
+	}
+
+	/* The receive thread: a datagram from the board's control port. */
+	void onDatagram(int64_t now, const uint8_t *b, size_t len)
+	{
+		bool wakeSend = false, wakeEv = false, wakeAll = false;
+		{
+			std::lock_guard<std::mutex> g(m_);
+
+			if (!active_) {
+				return;
+			}
+			enum txc_state before = core_.state;
+			unsigned ev = txc_rx(&core_, now, b, len);
+
+			if ((ev & TXC_EV_ARMWAIT) != 0U && !armLogged_) {
+				armLogged_ = true;
+				SoapySDR_logf(SOAPY_SDR_WARNING,
+					      "esdr: tx: RF refused: waiting for `tx arm <minutes>` on the board's UART "
+					      "(subscriber %s), asking again every second for up to %.0f s",
+					      localAddr().c_str(), cfg_.armWaitS);
+			}
+			if ((ev & TXC_EV_STATUS) != 0U) {
+				wakeSend = true;
+				if (underTotal() != repU_ || timeTotal() != repT_) {
+					wakeEv = true;
+				}
+			}
+			if ((ev & ~TXC_EV_STATUS) != 0U) {
+				wakeEv = true;
+			}
+			if (core_.state != before) {
+				wakeAll = true;
+			}
+		}
+		/* wake the others with the lock free: they would only run into it */
+		if (wakeAll) {
+			ecv_.notify_all();
+			ccv_.notify_one();
+			scv_.notify_all();
+			pcv_.notify_all();
+		} else {
+			if (wakeSend) {
+				scv_.notify_one();
+			}
+			if (wakeEv) {
+				ecv_.notify_all();
+			}
+		}
+	}
+
+	bool sensor(const std::string &key, uint64_t &v) const
+	{
+		std::lock_guard<std::mutex> g(m_);
+
+		if (key == "vrt_tx_packets") {
+			v = sentPk_;
+		} else if (key == "vrt_tx_underruns") {
+			v = underTotal();
+		} else if (key == "vrt_tx_lost_words") {
+			v = lostBase_ + counts().lost;
+		} else if (key == "vrt_tx_late_words") {
+			v = lateBase_ + counts().late;
+		} else if (key == "vrt_tx_resyncs") {
+			v = resyncBase_ + counts().resyncs;
+		} else if (key == "vrt_tx_clipped") {
+			v = clipped_;
+		} else {
+			return false;
+		}
+		return true;
+	}
+
+	static std::vector<std::string> sensorKeys()
+	{
+		return {"vrt_tx_packets", "vrt_tx_underruns", "vrt_tx_lost_words",
+			"vrt_tx_late_words", "vrt_tx_resyncs", "vrt_tx_clipped"};
+	}
+
+private:
+	using Clock = std::chrono::steady_clock;
+	static constexpr size_t CHUNK = 4096;
+	static constexpr uint32_t MAX_BATCH = 16;
+	static constexpr size_t PKT_MAX = 1500;
+
+	static int64_t nowNs()
+	{
+		return std::chrono::duration_cast<std::chrono::nanoseconds>(
+			       Clock::now().time_since_epoch()).count();
+	}
+
+	static Clock::time_point at(int64_t ns) { return Clock::time_point(std::chrono::nanoseconds(ns)); }
+
+	/* m_ held. */
+	struct txc_counts counts() const { return txc_counts(&core_); }
+	/* Events since the stream started, over all its sessions (m_ held). */
+	uint64_t underTotal() const { return underSelf_ + uBase_ + counts().underruns; }
+	uint64_t timeTotal() const
+	{
+		struct txc_counts k = counts();
+
+		return lostBase_ + lateBase_ + resyncBase_ + k.lost + k.late + k.resyncs;
+	}
+
+	/*
+	 * A new session (m_ held): the core and its counts from the start; what the last one counted goes into
+	 * the bases, so that an event not yet read, and the end-of-burst ack, survive. The END_BURST mark
+	 * (endPending_) is not touched: it belongs to the burst written after this call.
+	 */
+	void newSession()
+	{
+		struct txc_counts k = counts();
+
+		uBase_ += k.underruns;
+		lostBase_ += k.lost;
+		lateBase_ += k.late;
+		resyncBase_ += k.resyncs;
+		txc_init(&core_, rate_, fmt_, cfg_.rf ? TXP_GO_RF : 0U, 0U, (uint32_t)rng_(), 0U, cfg_.maxMbps);
+		core_.arm_wait_ns = (int64_t)(cfg_.armWaitS * 1e9);
+		started_ = stopSent_ = vrtxSent_ = sessionOver_ = armLogged_ = starving_ = false;
+		restart_ = false;
+		tRun_ = 0;
+		lastSt_ = TXC_HELLO;
+		pcv_.notify_all();
+	}
+
+	size_t freeSamples() const { return (ring_.size() - (size_t)(head_ - tail_)) / sb_; }
+
+	void push(const uint8_t *p, size_t bytes)
+	{
+		for (size_t done = 0; done < bytes;) {
+			size_t at = (size_t)(head_ % ring_.size());
+			size_t k = std::min(bytes - done, ring_.size() - at);
+
+			std::memcpy(&ring_[at], p + done, k);
+			head_ += k;
+			done += k;
+		}
+	}
+
+	/* Copies bytes out of the ring (they are there). */
+	void pop(uint8_t *o, size_t bytes)
+	{
+		for (size_t done = 0; done < bytes;) {
+			size_t at = (size_t)(tail_ % ring_.size());
+			size_t k = std::min(bytes - done, ring_.size() - at);
+
+			std::memcpy(o + done, &ring_[at], k);
+			tail_ += k;
+			done += k;
+		}
+	}
+
+	std::string localAddr() const
+	{
+		sockaddr_storage la{};
+		socklen_t ll = sizeof(la);
+		char s[INET6_ADDRSTRLEN] = "?";
+
+		if (getsockname(fd_, reinterpret_cast<sockaddr *>(&la), &ll) == 0) {
+			if (la.ss_family == AF_INET6) {
+				inet_ntop(AF_INET6, &reinterpret_cast<sockaddr_in6 *>(&la)->sin6_addr, s, sizeof(s));
+			} else {
+				inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in *>(&la)->sin_addr, s, sizeof(s));
+			}
+		}
+		return s;
+	}
+
+	/* The text of a refused or failed start or run (m_ held). */
+	std::string failText(bool got) const
+	{
+		char b[400];
+
+		if (!got) {
+			return "esdr: tx: no run within the time allowed";
+		}
+		switch (core_.fail) {
+		case TXC_FAIL_NOCONT:
+			if (core_.t_go != 0) {
+				snprintf(b, sizeof(b),
+					 "esdr: tx: %s answers the subscription but not TXGO: it does not run "
+					 "apps/txstream_eth (a stream_eth board does not know TXGO)", label_.c_str());
+			} else {
+				snprintf(b, sizeof(b), "esdr: tx: no answer from %s to the subscription (the transmit "
+					 "image listens on UDP port 4992)", label_.c_str());
+			}
+			return b;
+		case TXC_FAIL_BUSY:
+			return "esdr: tx: busy: another host has the board's stream (VRTB), or a run goes on or "
+			       "ended and was not reset (TXAK busy)";
+		case TXC_FAIL_REFUSED:
+			switch (core_.ak.code) {
+			case TXP_RF_REFUSED:
+				snprintf(b, sizeof(b),
+					 "esdr: tx: the board refused RF (code 5): not armed within %.0f s (type `tx arm "
+					 "<minutes>` on the board's UART, subscriber %s), or the carrier is out of band; "
+					 "set tx_arm_wait to wait longer", cfg_.armWaitS, localAddr().c_str());
+				return b;
+			case 2:
+				return "esdr: tx: the board refused the sample rate (code 2)";
+			case 3:
+				return "esdr: tx: the board refused the format (code 3)";
+			case 4:
+				return "esdr: tx: the board refused the flags (code 4)";
+			case 6:
+				return "esdr: tx: the board does not see this host as its subscriber (code 6)";
+			case 7:
+				return "esdr: tx: the board has no resource for the run (code 7)";
+			default:
+				snprintf(b, sizeof(b), "esdr: tx: the board refused TXGO (code %u)", core_.ak.code);
+				return b;
+			}
+		case TXC_FAIL_BADACK:
+			snprintf(b, sizeof(b), "esdr: tx: the board's TXAK allows %u words a packet: no whole packet fits",
+				 core_.ak.max_words);
+			return b;
+		case TXC_FAIL_ENDED:
+			return "esdr: tx: the board ended the run (status ended or not running for 200 ms, or silent "
+			       "for 2 s; a run lasts 3600 s at most)";
+		default:
+			return "esdr: tx: the run did not start";
+		}
+	}
+
+	int failedWrite()
+	{
+		if (!failLogged_) {
+			failLogged_ = true;
+			SoapySDR_logf(SOAPY_SDR_ERROR, "%s", failText(true).c_str());
+		}
+		return SOAPY_SDR_STREAM_ERROR;
+	}
+
+	bool sendCtl(const uint8_t *d, size_t n)
+	{
+		if (::send(fd_, d, n, 0) < 0 && errno != EAGAIN && errno != ECONNREFUSED) {
+			SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: tx: cannot send to %s: %s", label_.c_str(),
+				      strerror(errno));
+			return false;
+		}
+		return true;
+	}
+
+	/* m_ held */
+	void sendVrtx()
+	{
+		uint8_t m[12];
+		int len;
+
+		vrtxSent_ = true;
+		txc_vrts(&core_, m, &len);
+		std::memcpy(m, "VRTX", 4);
+		if (core_.have_cookie) {
+			sendCtl(m, 12);
+		}
+	}
+
+	void ctlLoop()
+	{
+		std::unique_lock<std::mutex> lk(m_);
+		/* what txc_poll() wants sent: queued under the lock, sent outside it (a send is a system call that may
+		 * take the thread off the CPU, and the sender and the writer wait for this lock) */
+		uint8_t q[8][64];
+		size_t ql[8];
+
+		while (!quit_) {
+			int64_t now = nowNs();
+			int n;
+
+			if (restart_) {
+				newSession();
+				ecv_.notify_all();
+			}
+			enum txc_state st = core_.state;
+
+			if (st != lastSt_) {
+				lastSt_ = st;
+				ecv_.notify_all();
+				scv_.notify_all();
+			}
+			if (st == TXC_DONE || st == TXC_FAILED) {
+				if (!vrtxSent_) {
+					sendVrtx();
+					sessionOver_ = true;
+					endPending_ = false; /* the burst, or the stop's drain, is over with its session */
+					if (burstReq_) {
+						/* one ack for each burst the board ended, kept until read (a session that failed has none) */
+						burstAcks_ += st == TXC_DONE ? 1U : 0U;
+						burstReq_ = false;
+					}
+					ecv_.notify_all();
+					pcv_.notify_all();
+				}
+				ccv_.wait_for(lk, std::chrono::milliseconds(50));
+				continue;
+			}
+			unsigned nq = 0;
+
+			while (nq < 8U && (n = txc_poll(&core_, now, q[nq], sizeof(q[nq]))) > 0) {
+				ql[nq++] = (size_t)n;
+			}
+			if (nq != 0U) {
+				lk.unlock();
+				for (unsigned k = 0; k < nq; k++) {
+					sendCtl(q[k], ql[k]);
+				}
+				lk.lock();
+				if (quit_) {
+					break;
+				}
+			}
+			if (core_.state != lastSt_ || restart_) {
+				continue;
+			}
+			int64_t wake = std::min<int64_t>(txc_wake(&core_), now + 5000000LL);
+
+			ccv_.wait_until(lk, at(wake));
+		}
+	}
+
+	void sendLoop()
+	{
+		/* a wake from clock_nanosleep may be up to the timer slack (50 us by default) late: the packets are paced to 10s of us */
+		(void)prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
+		if (cfg_.rt) {
+			/* as vrt_tx --rt: SCHED_FIFO 20 for the sender (needs the privilege; else plain scheduling) */
+			sched_param sp{};
+
+			sp.sched_priority = 20;
+			int r = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
+
+			if (r != 0) {
+				SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: tx_rt: SCHED_FIFO refused (%s), plain scheduling",
+					      strerror(r));
+			}
+		}
+		std::unique_lock<std::mutex> lk(m_);
+
+		while (!quit_) {
+			if (core_.state != TXC_RUN || sessionOver_) {
+				tRun_ = 0;
+				started_ = false;
+				scv_.wait_for(lk, std::chrono::milliseconds(5));
+				continue;
+			}
+			const int64_t now = nowNs();
+			const size_t pktBytes = (size_t)core_.pkt_words * sb_;
+			size_t have = (size_t)(head_ - tail_);
+
+			if (tRun_ == 0) {
+				tRun_ = now;
+			}
+			if (!started_) {
+				if (have >= ring_.size() / 4 || endPending_ || now - tRun_ > 60000000LL) {
+					started_ = true;
+				} else {
+					scv_.wait_for(lk, std::chrono::milliseconds(2));
+					continue;
+				}
+			}
+			size_t whole = have / pktBytes;
+			bool tail = false, zeros = false;
+			uint32_t maxpk = (uint32_t)std::min<size_t>(whole, MAX_BATCH);
+
+			if (whole == 0 && have != 0 && endPending_) {
+				tail = true; /* the last, partial packet of the burst: padded with zeros */
+				maxpk = 1;
+			} else if (whole == 0) {
+				if (endPending_) {
+					/* all sent: drain */
+					if (!stopSent_) {
+						stopSent_ = true;
+						txc_stop(&core_);
+						ccv_.notify_one();
+					}
+					scv_.wait_for(lk, std::chrono::milliseconds(5));
+					continue;
+				}
+				int64_t lead = (int64_t)core_.pace.sent - (int64_t)txp_pace_play(&core_.pace, now);
+
+				if (lead < (int64_t)core_.pace.group / 2) {
+					zeros = true; /* the application is late and the board runs dry: play zeros */
+					maxpk = 2;
+				} else {
+					scv_.wait_for(lk, std::chrono::milliseconds(1));
+					continue;
+				}
+			}
+			struct txp_plan pl;
+			uint32_t np = txc_plan(&core_, now, maxpk, &pl);
+
+			if (np == 0) {
+				if (pl.credit_bound) {
+					scv_.wait_for(lk, std::chrono::milliseconds(1));
+				} else {
+					lk.unlock();
+					sleepUntil(pl.wake_ns, 0);
+					lk.lock();
+				}
+				continue;
+			}
+			if (zeros) {
+				if (!starving_) {
+					starving_ = true;
+					underSelf_++;
+					ecv_.notify_all();
+				}
+				starvedPk_ += np;
+			} else {
+				starving_ = false;
+			}
+			const uint32_t len = txc_packet_bytes(&core_);
+
+			for (uint32_t k = 0; k < np; k++) {
+				uint8_t *p = &pkts_[(size_t)k * PKT_MAX];
+
+				txc_header(&core_, p, pl.first + (uint64_t)k * core_.pkt_words);
+				if (zeros) {
+					std::memset(p + TXC_HDR_BYTES, 0, pktBytes);
+				} else if (tail) {
+					size_t h = (size_t)(head_ - tail_);
+
+					pop(p + TXC_HDR_BYTES, h);
+					std::memset(p + TXC_HDR_BYTES + h, 0, pktBytes - h);
+				} else {
+					pop(p + TXC_HDR_BYTES, pktBytes);
+				}
+			}
+			const bool wakeWriter = pwait_ != 0 && freeSamples() >= pwait_;
+
+			lk.unlock();
+			if (wakeWriter) {
+				pcv_.notify_one();
+			}
+			const uint32_t sent = sendBatch(np, len); /* those the kernel took (a send error leaves the rest) */
+
+			sentPk_ += sent;
+			sentWords_ += (uint64_t)sent * (len - TXC_HDR_BYTES) / sb_;
+			sleepUntil(pl.wake_ns, cfg_.spinUs * 1000LL);
+			lk.lock();
+		}
+	}
+
+	void sleepUntil(int64_t w, int64_t spinNs)
+	{
+		if (w - spinNs > nowNs() + 5000) {
+			int64_t t = w - spinNs;
+			timespec ts{(time_t)(t / 1000000000LL), (long)(t % 1000000000LL)};
+
+			clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, nullptr);
+		}
+		while (spinNs > 0 && nowNs() < w && !quit_) {
+			/* spin the last stretch */
+		}
+	}
+
+	/* The sender thread only (pkts_ is its). Returns how many of the n packets were sent. */
+	uint32_t sendBatch(uint32_t n, uint32_t len)
+	{
+		iovec iov[MAX_BATCH];
+		mmsghdr mm[MAX_BATCH];
+		uint32_t done = 0;
+
+		for (uint32_t k = 0; k < n; k++) {
+			iov[k] = {&pkts_[(size_t)k * PKT_MAX], len};
+			std::memset(&mm[k], 0, sizeof(mm[k]));
+			mm[k].msg_hdr.msg_name = &data_;
+			mm[k].msg_hdr.msg_namelen = dataLen_;
+			mm[k].msg_hdr.msg_iov = &iov[k];
+			mm[k].msg_hdr.msg_iovlen = 1;
+		}
+		while (done < n && !quit_) {
+			int r = sendmmsg(fd_, mm + done, n - done, 0);
+
+			if (r < 0) {
+				if (errno == EINTR) {
+					continue;
+				}
+				if (errno == EAGAIN || errno == ENOBUFS) {
+					timespec ts{0, 20000};
+
+					nanosleep(&ts, nullptr);
+					continue;
+				}
+				if (sendErr_++ == 0) {
+					SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: tx: cannot send data to %s: %s",
+						      label_.c_str(), strerror(errno));
+				}
+				break;
+			}
+			done += (uint32_t)r;
+		}
+		return done;
+	}
+
+	/*
+	 * The application's samples as wire samples, saturated to +-lim_: returns how many samples had
+	 * a component clipped. iq8: I,Q bytes in iq8 counts; w32: the DAC word of I and Q (10 bit fields,
+	 * bits 9:0 and 19:10, 4 DAC counts per iq8 count).
+	 */
+	uint64_t convert(const uint8_t *in, size_t n, uint8_t *out) const
+	{
+		if (cfg_.w32) {
+			return in_ == TxIn::I8 ? convertT<TxIn::I8, true>(in, n, out)
+			       : in_ == TxIn::I16 ? convertT<TxIn::I16, true>(in, n, out)
+						  : convertT<TxIn::F32, true>(in, n, out);
+		}
+		return in_ == TxIn::I8 ? convertT<TxIn::I8, false>(in, n, out)
+		       : in_ == TxIn::I16 ? convertT<TxIn::I16, false>(in, n, out)
+					  : convertT<TxIn::F32, false>(in, n, out);
+	}
+
+	template <TxIn K, bool W32>
+	uint64_t convertT(const uint8_t *in, size_t n, uint8_t *out) const
+	{
+		uint64_t clip = 0;
+		const int lim = lim_;
+
+		for (size_t k = 0; k < n; k++) {
+			int v0, v1;
+
+			if constexpr (K == TxIn::I8) {
+				v0 = (int8_t)in[2 * k];
+				v1 = (int8_t)in[2 * k + 1];
+				if constexpr (W32) {
+					v0 *= 4;
+					v1 *= 4;
+				}
+			} else if constexpr (K == TxIn::I16) {
+				int16_t s[2];
+
+				std::memcpy(s, in + 4 * k, 4);
+				v0 = W32 ? (s[0] >> 6) : (s[0] >> 8);
+				v1 = W32 ? (s[1] >> 6) : (s[1] >> 8);
+			} else {
+				float f[2];
+
+				std::memcpy(f, in + 8 * k, 8);
+				/* NaN is 0; beyond +-4 is saturated before the scale; rounded half away from zero */
+				f[0] = f[0] == f[0] ? std::max(-4.0f, std::min(4.0f, f[0])) : 0.0f;
+				f[1] = f[1] == f[1] ? std::max(-4.0f, std::min(4.0f, f[1])) : 0.0f;
+				const float sc = W32 ? 511.0f : 127.0f;
+
+				v0 = (int)(f[0] * sc + (f[0] >= 0.0f ? 0.5f : -0.5f));
+				v1 = (int)(f[1] * sc + (f[1] >= 0.0f ? 0.5f : -0.5f));
+			}
+			clip += (unsigned)((v0 < -lim) | (v0 > lim) | (v1 < -lim) | (v1 > lim));
+			v0 = std::max(-lim, std::min(lim, v0));
+			v1 = std::max(-lim, std::min(lim, v1));
+			if constexpr (W32) {
+				const uint32_t w = ((uint32_t)v0 & 0x3ffU) | (((uint32_t)v1 & 0x3ffU) << 10);
+
+				std::memcpy(out + 4 * k, &w, 4); /* little endian host, as the module's other packing */
+			} else {
+				out[2 * k] = (uint8_t)(int8_t)v0;
+				out[2 * k + 1] = (uint8_t)(int8_t)v1;
+			}
+		}
+		return clip;
+	}
+
+	const int fd_;
+	const std::string label_;
+	sockaddr_storage data_{};
+	socklen_t dataLen_ = 0;
+	TxConfig cfg_;
+	TxIn in_ = TxIn::I8;
+	uint32_t rate_ = 20, fmt_ = TXP_FMT_IQ8, sb_ = 2;
+	int lim_ = 4;
+
+	std::atomic<bool> active_{false}, fwd_{false}, running_{false}, abortReq_{false};
+	std::thread ctl_, snd_;
+	mutable std::mutex m_;
+	std::mutex lifeM_; /* the threads' creation and join (start, stop); never taken with m_ held */
+	std::condition_variable scv_, pcv_, ecv_, ccv_;
+	std::mt19937 rng_{std::random_device{}()};
+	/* everything below under m_ (the atomics are also read without it) */
+	struct txc core_{};
+	std::vector<uint8_t> ring_, conv_, pkts_;
+	uint64_t head_ = 0, tail_ = 0;
+	std::atomic<bool> quit_{false};
+	bool restart_ = false, started_ = false, stopSent_ = false, vrtxSent_ = false;
+	/* endPending_: END_BURST (or a stop) was asked and the ring is to be drained into the end of the session */
+	bool sessionOver_ = false, endPending_ = false, burstReq_ = false;
+	uint32_t burstAcks_ = 0; /* END_BURST events (bursts the board has ended) not yet read by readStatus() */
+	size_t pwait_ = 0; /* samples of room the writer waits for (0: it does not wait) */
+	bool armLogged_ = false, clipLogged_ = false, failLogged_ = false, starving_ = false;
+	int64_t tRun_ = 0;
+	enum txc_state lastSt_ = TXC_HELLO;
+	uint64_t uBase_ = 0, lostBase_ = 0, lateBase_ = 0, resyncBase_ = 0, repU_ = 0, repT_ = 0;
+	std::atomic<uint64_t> wrote_{0}, sentPk_{0}, sentWords_{0}, sendErr_{0}, starvedPk_{0}, underSelf_{0},
+		clipped_{0};
+};
+
+/*
  * The VRT link: the ESP32-S31 apps/stream_eth board's VITA 49.2 stream over UDP (vrt=<address>).
  *
  * The board takes no USB requests, so the link answers the module's requests itself:
  *  - GET_INFO, GET_RATES and GET_STATE are made up. The board cannot be asked for its ranges, so
  *    these are the fixed values of the app (radio.c, README): 2200 to 2900 MHz, gain index 0 to 71
- *    (or automatic), the diag16 rates 40 down to 0.64 MS/s, no transmit. Only the current frequency,
+ *    (or automatic), the diag16 rates 40 down to 0.64 MS/s, no transmit (the transmit image, apps/txstream_eth, is VrtTx above). Only the current frequency,
  *    gain and rate are asked of the board (a VITA query-state command, which needs no subscription).
  *  - SET_FREQ, SET_SAMPLE_RATE and SET_RX_GAIN set the want. SET_MODE RX subscribes (VRTS, VRTC +
  *    cookie, VRTS + cookie, VRTK) and sends the want in one command packet (execute and query
@@ -1174,6 +2171,9 @@ public:
 			}
 			fd_ = fd;
 			stop_ = false;
+			/* a cookie is the address's own: one of the candidate before must not pass for this one's */
+			haveCookie_ = false;
+			cookie_ = 0;
 			setupSocket();
 			thread_ = std::thread(&VrtLink::rxLoop, this);
 			/* What the board runs with now: this also tells that it is there. */
@@ -1185,6 +2185,26 @@ public:
 			if (got == 0) {
 				SoapySDR_logf(SOAPY_SDR_INFO, "esdr: vrt using IPv%d", c.v6 ? 6 : 4);
 				up = true;
+				peer_ = c.ss;
+				peerLen_ = c.len;
+				break;
+			}
+			/*
+			 * The transmit image (apps/txstream_eth) takes no commands. It is told by what it does and
+			 * stream_eth does not: after the cookie handshake (VRTS, VRTC, VRTS + cookie, VRTK) it answers a
+			 * TXPG with a TXPO. Silence proves nothing (stream_eth under its rate limit, or a lost datagram,
+			 * is silent too), so a board that does not answer the TXPG is not taken for it; the subscription
+			 * is dropped at once either way.
+			 */
+			if (probeTxImage()) {
+				SoapySDR_logf(SOAPY_SDR_INFO,
+					      "esdr: vrt using IPv%d; %s answers TXPG: the transmit image "
+					      "(apps/txstream_eth), transmit only",
+					      c.v6 ? 6 : 4, label_.c_str());
+				txOnly_ = true;
+				up = true;
+				peer_ = c.ss;
+				peerLen_ = c.len;
 				break;
 			}
 			lastFail = "no answer";
@@ -1217,16 +2237,21 @@ public:
 		goodGain_ = wantGain_;
 		goodEpoch_ = qa.state.epoch;
 		goodValid_ = qa.state.hasEpoch;
-		if (!qa.state.hasEpoch) {
+		if (!qa.state.hasEpoch && !txOnly_) {
 			SoapySDR_logf(SOAPY_SDR_WARNING,
 				      "esdr: %s reports no settings epoch: its firmware is too old for this module",
 				      label_.c_str());
 		}
 		worker_ = std::thread(&VrtLink::workerLoop, this);
+		tx_ = std::make_unique<VrtTx>(fd_, peer_, peerLen_, label_);
+		txFwd_ = tx_.get();
 	}
 
 	~VrtLink() override
 	{
+		if (tx_) {
+			tx_->stop();
+		}
 		stopStreaming();
 		{
 			std::lock_guard<std::mutex> g(cfgm_);
@@ -1349,6 +2374,11 @@ public:
 
 	int writeSamples(const uint8_t *, size_t, long) override { return -1; }
 
+	/* Transmit (apps/txstream_eth): the stream's own calls, not the Link's. */
+	VrtTx &tx() { return *tx_; }
+	/* The board answers the cookie handshake but takes no commands: the transmit image. */
+	bool txOnly() const { return txOnly_; }
+
 	void startRx(RxFn fn) override
 	{
 		std::lock_guard<std::mutex> g(rxm_);
@@ -1369,15 +2399,24 @@ public:
 
 	std::vector<std::string> sensorKeys() const override
 	{
-		return {"vrt_link_up",         "vrt_packets",        "vrt_lost_packets",
-			"vrt_lost_samples",    "vrt_board_dropped_samples", "vrt_kernel_drops",
-			"vrt_late_packets",    "vrt_restarts",       "vrt_rf_hz", "vrt_bad_packets"};
+		std::vector<std::string> keys = {"vrt_link_up",         "vrt_packets",        "vrt_lost_packets",
+						 "vrt_lost_samples",    "vrt_board_dropped_samples", "vrt_kernel_drops",
+						 "vrt_late_packets",    "vrt_restarts",       "vrt_rf_hz", "vrt_bad_packets"};
+
+		if (txOnly_) {
+			keys = VrtTx::sensorKeys();
+		}
+		return keys;
 	}
 
 	bool readSensor(const std::string &key, std::string &out) const override
 	{
 		uint64_t v;
 
+		if (tx_ && tx_->sensor(key, v)) {
+			out = std::to_string(v);
+			return true;
+		}
 		if (key == "vrt_link_up") {
 			v = (streaming_ && !gone_ && !busy_) ? 1 : 0;
 		} else if (key == "vrt_packets") {
@@ -1481,6 +2520,47 @@ private:
 			::close(fd_);
 			fd_ = -1;
 		}
+	}
+
+	/* True when the board answers a TXPG with a TXPO after the cookie handshake: the transmit image. */
+	bool probeTxImage()
+	{
+		uint8_t b[32];
+		uint64_t ck;
+
+		txpoSeen_ = false;
+		for (int k = 0; k < 10 && !haveCookie_; k++) {
+			if (k % 4 == 0) {
+				sendRaw("VRTS", 4);
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		if (!haveCookie_) {
+			return false;
+		}
+		/* subscribe (the cookie may be renewed meanwhile: take the latest), ping, wait up to 0.5 s */
+		for (int k = 0; k < 10 && !txpoSeen_; k++) {
+			ck = cookie_;
+			std::memcpy(b, "VRTS", 4);
+			std::memcpy(b + 4, &ck, 8);
+			sendRaw(b, 12);
+			struct txp_ping pg = {};
+
+			std::memcpy(pg.cookie, &ck, 8);
+			pg.seq = (uint32_t)k;
+			pg.t_ns = (uint64_t)nowNs();
+			int n = txp_pg_put(b, sizeof(b), &pg);
+
+			if (n > 0) {
+				sendRaw(b, (size_t)n);
+			}
+			std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+		ck = cookie_;
+		std::memcpy(b, "VRTX", 4);
+		std::memcpy(b + 4, &ck, 8);
+		sendRaw(b, 12);
+		return txpoSeen_;
 	}
 
 	/* False when the kernel refused the datagram (no route, permission, size, ...). */
@@ -1925,6 +3005,18 @@ private:
 
 	int startStreaming()
 	{
+		if (txOnly_) {
+			SoapySDR_logf(SOAPY_SDR_ERROR,
+				      "esdr: %s runs the transmit image (apps/txstream_eth): it does not receive",
+				      label_.c_str());
+			return -ENOTSUP;
+		}
+		if (tx_ && tx_->active()) {
+			SoapySDR_logf(SOAPY_SDR_ERROR,
+				      "esdr: %s is transmitting: the VRT link cannot receive at the same time",
+				      label_.c_str());
+			return -EBUSY;
+		}
 		/* Subscribe: VRTS (-> VRTC), VRTS + cookie (-> VRTK, or VRTB when another host has it). */
 		{
 			std::lock_guard<std::mutex> g(rxm_);
@@ -2289,6 +3381,17 @@ private:
 
 	void handle(const uint8_t *b, size_t len)
 	{
+		VrtTx *t = txFwd_.load();
+
+		if (t == nullptr && txp_kind(b, len) == 'O') {
+			txpoSeen_ = true; /* the probe of the transmit image, before there is a VrtTx */
+			return;
+		}
+		if (t != nullptr && t->forwarding()) {
+			/* a transmit stream is active: all of the board's datagrams are its */
+			t->onDatagram(rxNow_, b, len);
+			return;
+		}
 		if (len >= 4 && std::memcmp(b, "VRT", 3) == 0) {
 			onProto(b, len);
 			return;
@@ -2334,6 +3437,8 @@ private:
 			}
 			int n = recvmmsg(fd_, m, BATCH, MSG_WAITFORONE, nullptr);
 			auto now = Clock::now();
+
+			rxNow_ = nowNs();
 
 			if (n < 0) {
 				n = 0;
@@ -2399,6 +3504,13 @@ private:
 	}
 
 	std::string label_;
+	sockaddr_storage peer_{};
+	socklen_t peerLen_ = 0;
+	bool txOnly_ = false;
+	std::atomic<bool> txpoSeen_{false}; /* a TXPO arrived (the receive thread sets it) */
+	std::unique_ptr<VrtTx> tx_;
+	std::atomic<VrtTx *> txFwd_{nullptr};
+	int64_t rxNow_ = 0; /* the receive thread's clock for the batch it handles */
 	int fd_ = -1, rcvbuf_ = 0;
 	std::thread thread_;
 	std::atomic<bool> stop_{false};
@@ -2461,12 +3573,17 @@ public:
 	explicit SoapyEsdr(const SoapySDR::Kwargs &args)
 	{
 		if (args.count("vrt")) {
-			link_ = std::make_unique<VrtLink>(args.at("vrt"), args.count("vrt_port")
+			auto vl = std::make_unique<VrtLink>(args.at("vrt"), args.count("vrt_port")
 								  ? args.at("vrt_port") : "",
 							  args.count("vrt_takeover") && args.at("vrt_takeover") != "0");
-			/* int8 items only; no 4-bit wire format, no transmit. */
+			vrtLink_ = vl.get();
+			link_ = std::move(vl);
+			/* int8 items only; no 4-bit wire format. Transmit only to apps/txstream_eth. */
 			narrow_ = true;
 			vrt_ = true;
+			vrtLink_->tx().configure(parseTxArgs(args));
+			txRateHz_ = 20e6;
+			txFreqHz_ = 2437e6;
 		} else if (args.count("port")) {
 			link_ = std::make_unique<SerialLink>(
 				args.at("port"),
@@ -2523,12 +3640,51 @@ public:
 		}
 	}
 
+	/* The device arguments of the VRT link's transmit stream (documented in apps/osmosdr/soapy/README.rst). */
+	static TxConfig parseTxArgs(const SoapySDR::Kwargs &args)
+	{
+		TxConfig c;
+		auto num = [&](const char *key, double lo, double hi, double dflt) {
+			if (!args.count(key)) {
+				return dflt;
+			}
+			char *e = nullptr;
+			double v = std::strtod(args.at(key).c_str(), &e);
+
+			if (e == args.at(key).c_str() || *e != '\0' || !(v >= lo && v <= hi)) {
+				throw std::runtime_error(std::string("esdr: ") + key + "=" + args.at(key) +
+							 ": a number from " + std::to_string((long)lo) + " to " +
+							 std::to_string((long)hi) + " is expected");
+			}
+			return v;
+		};
+
+		c.maxAmp = (int)num("tx_max_amp", 1, 127, 4);
+		c.allowAmp = num("tx_allow_amp", 0, 1, 0) != 0;
+		c.rt = num("tx_rt", 0, 1, 0) != 0;
+		c.rf = num("tx_rf", 0, 1, 0) != 0;
+		c.armWaitS = num("tx_arm_wait", 0, 3600, 60);
+		c.maxMbps = (uint32_t)num("tx_max_mbps", 1, 100000, TXP_MAX_MBPS);
+		c.ringMs = num("tx_ring_ms", 2, 1000, 50);
+		c.spinUs = (int)num("tx_spin_us", 0, 1000, 30);
+		c.dport = (uint16_t)num("vrt_dport", 1, 65535, 4994);
+		if (args.count("tx_fmt")) {
+			const std::string &f = args.at("tx_fmt");
+
+			if (f != "iq8" && f != "w32") {
+				throw std::runtime_error("esdr: tx_fmt=" + f + ": iq8 or w32 is expected");
+			}
+			c.w32 = f == "w32";
+		}
+		return c;
+	}
+
 	~SoapyEsdr() override
 	{
 		if (rxRunning_) {
 			stopRx();
 		}
-		if (txRunning_) {
+		if (txRunning()) {
 			stopTx();
 		}
 	}
@@ -2537,7 +3693,11 @@ public:
 	std::string getDriverKey(void) const override { return "esdr"; }
 	std::string getHardwareKey(void) const override
 	{
-		return vrt_ ? "ESP-SDR stream_eth (VITA 49.2 over UDP)" : "ESP-SDR osmosdr";
+		if (vrt_) {
+			return vrtLink_->txOnly() ? "ESP-SDR txstream_eth (DAC stream over UDP)"
+						  : "ESP-SDR stream_eth (VITA 49.2 over UDP)";
+		}
+		return "ESP-SDR osmosdr";
 	}
 
 	SoapySDR::Kwargs getHardwareInfo(void) const override
@@ -2552,6 +3712,10 @@ public:
 	/* A device with no transmit gain does not transmit. */
 	size_t getNumChannels(const int direction) const override
 	{
+		if (vrt_) {
+			/* the transmit image (apps/txstream_eth) only transmits, apps/stream_eth only receives */
+			return (direction == SOAPY_SDR_TX) == vrtLink_->txOnly() ? 1 : 0;
+		}
 		return direction == SOAPY_SDR_TX && txGainMax_ == 0 ? 0 : 1;
 	}
 	bool getFullDuplex(const int, const size_t) const override { return false; }
@@ -2582,6 +3746,12 @@ public:
 		int floatBits = narrow_ ? 8 : 16;
 
 		if (direction == SOAPY_SDR_TX) {
+			if (vrt_ && !vrtLink_->txOnly()) {
+				throw std::runtime_error("esdr: this board runs apps/stream_eth: it receives only "
+							 "(the transmit image is apps/txstream_eth)");
+			}
+			txKind_ = format == SOAPY_SDR_CS8 ? TxIn::I8 : format == SOAPY_SDR_CS16 ? TxIn::I16
+												   : TxIn::F32;
 			txFloat_ = format == SOAPY_SDR_CF32;
 			txBits_ = format == SOAPY_SDR_CS8 ? 8 : format == SOAPY_SDR_CS16 ? 16 : floatBits;
 			return reinterpret_cast<SoapySDR::Stream *>(&txTag_);
@@ -2647,11 +3817,19 @@ public:
 		try {
 			if (isTx(stream)) {
 				if (rxRunning_) {
+					if (vrt_) {
+						throw std::runtime_error("esdr: the VRT link cannot transmit while it receives: "
+									 "deactivate the receive stream first");
+					}
 					stopRx();
 				}
 				startTx();
 			} else {
-				if (txRunning_) {
+				if (txRunning()) {
+					if (vrt_) {
+						throw std::runtime_error("esdr: the VRT link cannot receive while it transmits: "
+									 "deactivate the transmit stream first");
+					}
 					stopTx();
 				}
 				startRx();
@@ -2666,7 +3844,12 @@ public:
 	int deactivateStream(SoapySDR::Stream *stream, const int, const long long) override
 	{
 		if (isTx(stream)) {
-			if (txRunning_) {
+			if (vrt_ && txActivating_) {
+				/* an activation is under way (another thread): it is abandoned, wherever it is, also before it has
+				 * made the stream active (a request that start() has not seen finds the stream active below) */
+				vrtLink_->tx().requestAbort();
+			}
+			if (txRunning() || (vrt_ && vrtLink_->tx().active())) {
 				stopTx();
 			}
 		} else if (rxRunning_) {
@@ -2682,13 +3865,21 @@ public:
 	int writeStream(SoapySDR::Stream *, const void *const *buffs, const size_t numElems,
 			int &flags, const long long, const long timeoutUs) override
 	{
+		if (vrt_) {
+			/* HAS_TIME is ignored: the samples are played in order as soon as the board has them */
+			if (!txRunning()) {
+				flags = 0;
+				return SOAPY_SDR_STREAM_ERROR;
+			}
+			return vrtLink_->tx().write(buffs[0], numElems, flags, timeoutUs);
+		}
 		size_t item = txBits_ == 16 ? 4 : 2;
 		size_t n = std::min(numElems, txBuf_.size() / item);
 		uint8_t *o = txBuf_.data();
 		int done = 0;
 
 		flags = 0;
-		if (!txRunning_) {
+		if (!txRunning()) {
 			return SOAPY_SDR_STREAM_ERROR;
 		}
 		if (txFloat_) {
@@ -2717,6 +3908,18 @@ public:
 			return SOAPY_SDR_TIMEOUT;
 		}
 		return done / (int)item;
+	}
+
+	/* The transmit stream's events (VRT link): UNDERFLOW, TIME_ERROR, END_BURST when a burst has ended. */
+	int readStreamStatus(SoapySDR::Stream *stream, size_t &chanMask, int &flags, long long &timeNs,
+			     const long timeoutUs) override
+	{
+		if (!vrt_ || !isTx(stream) || !txRunning()) {
+			return SOAPY_SDR_NOT_SUPPORTED;
+		}
+		chanMask = 1;
+		timeNs = 0;
+		return vrtLink_->tx().readStatus(flags, timeoutUs);
 	}
 
 	int readStream(SoapySDR::Stream *, void *const *buffs, const size_t numElems,
@@ -2806,7 +4009,7 @@ public:
 		auto *self = const_cast<SoapyEsdr *>(this);
 		struct esdr_state st{};
 
-		if (vrt_ && !txRunning_ &&
+		if (vrt_ && !txRunning() &&
 		    link_->ctrlIn(ESDR_REQ_GET_STATE, &st, sizeof(st)) >= (int)ESDR_STATE_MIN_SIZE) {
 			self->freqHz_ = (double)st.freq_hz;
 			self->rateHz_ = (double)st.sample_rate_hz;
@@ -2839,6 +4042,14 @@ public:
 			}
 			rxAuto_ = false;
 			rxGain_ = g;
+		} else if (vrt_) {
+			if (!txGainLogged_) {
+				txGainLogged_ = true;
+				SoapySDR_logf(SOAPY_SDR_INFO,
+					      "esdr: the transmit gain is not set over the network: the amplitude is the "
+					      "scale of the samples (CS8: iq8 counts, 127 is full scale, tx_max_amp %d)",
+					      vrtLink_->tx().config().maxAmp);
+			}
 		} else {
 			txGain_ = (int)std::max(0.0, std::min((double)txGainMax_, value));
 			link_->ctrlOut(ESDR_REQ_SET_TX_GAIN, (uint16_t)txGain_, nullptr, 0);
@@ -2874,12 +4085,22 @@ public:
 	{
 		if (direction == SOAPY_SDR_TX) {
 			txFreqHz_ = frequency;
-			if (txRunning_) {
+			if (vrt_) {
+				if (!txFreqLogged_) {
+					txFreqLogged_ = true;
+					SoapySDR_logf(SOAPY_SDR_INFO,
+						      "esdr: the transmit frequency is set on the board's UART (`tx init "
+						      "<MHz>`), there is no network retune yet: %.3f MHz is noted and must "
+						      "match the board", frequency / 1e6);
+				}
+				return;
+			}
+			if (txRunning()) {
 				setFreq((uint64_t)frequency);
 			}
 			return;
 		}
-		if (!txRunning_ && setFreq((uint64_t)frequency) < 0 && vrt_) {
+		if (!txRunning() && setFreq((uint64_t)frequency) < 0 && vrt_) {
 			/* The VRT link refuses what the board refuses: the old frequency stays. */
 			SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: %.0f Hz refused, staying at %.0f Hz", frequency,
 				      freqHz_);
@@ -2894,8 +4115,12 @@ public:
 		return direction == SOAPY_SDR_TX ? txFreqHz_ : freqHz_;
 	}
 
-	SoapySDR::RangeList getFrequencyRange(const int, const size_t) const override
+	SoapySDR::RangeList getFrequencyRange(const int direction, const size_t) const override
 	{
+		if (vrt_ && direction == SOAPY_SDR_TX) {
+			/* where the board allows RF (txs_rf_ok: 2400 to 2483.5 MHz less the tone and a guard) */
+			return {SoapySDR::Range(2400e6, 2483.5e6)};
+		}
 		return {SoapySDR::Range(freqMinHz_, freqMaxHz_)};
 	}
 
@@ -2905,22 +4130,31 @@ public:
 	 */
 	void setSampleRate(const int direction, const size_t, const double rate) override
 	{
-		double actual = deviceRate(rate);
+		double actual = direction == SOAPY_SDR_TX && vrt_ ? vrtTxRate(rate) : deviceRate(rate);
 
 		if (actual != rate) {
 			SoapySDR_logf(SOAPY_SDR_INFO, "esdr: %.0f S/s requested, %.0f S/s used", rate,
 				      actual);
 		}
 		if (direction == SOAPY_SDR_TX) {
+			if (vrt_ && txRunning() && actual != txRateHz_) {
+				SoapySDR_logf(SOAPY_SDR_WARNING,
+					      "esdr: the transmit rate cannot change while the stream runs, staying at "
+					      "%.0f S/s", txRateHz_);
+				return;
+			}
 			txRateHz_ = actual;
-			if (txRunning_) {
+			if (vrt_) {
+				return;
+			}
+			if (txRunning()) {
 				setU32(ESDR_REQ_SET_SAMPLE_RATE, (uint32_t)actual);
 			}
 			return;
 		}
 		double before = rateHz_;
 
-		if (!txRunning_ && setU32(ESDR_REQ_SET_SAMPLE_RATE, (uint32_t)actual) < 0 && vrt_) {
+		if (!txRunning() && setU32(ESDR_REQ_SET_SAMPLE_RATE, (uint32_t)actual) < 0 && vrt_) {
 			SoapySDR_logf(SOAPY_SDR_WARNING, "esdr: %.0f S/s refused, staying at %.0f S/s", actual,
 				      before);
 			return;
@@ -2944,6 +4178,9 @@ public:
 		}
 	}
 
+	/* The transmit stream's rates (apps/txstream_eth): 20 and 40 MS/s. */
+	static double vrtTxRate(double rate) { return rate * rate >= 20e6 * 40e6 ? 40e6 : 20e6; }
+
 	/* The device's rate nearest to @p rate on a log scale (its own rounding, esdr_dev.h). */
 	double deviceRate(double rate) const
 	{
@@ -2961,15 +4198,22 @@ public:
 		return direction == SOAPY_SDR_TX ? txRateHz_ : rateHz_;
 	}
 
-	std::vector<double> listSampleRates(const int, const size_t) const override
+	std::vector<double> listSampleRates(const int direction, const size_t) const override
 	{
+		if (vrt_ && direction == SOAPY_SDR_TX) {
+			return {20e6, 40e6};
+		}
 		return rates_;
 	}
 
 	/* The rates themselves, slowest first: nothing between them is taken as asked. */
-	SoapySDR::RangeList getSampleRateRange(const int, const size_t) const override
+	SoapySDR::RangeList getSampleRateRange(const int direction, const size_t) const override
 	{
 		SoapySDR::RangeList ranges;
+
+		if (vrt_ && direction == SOAPY_SDR_TX) {
+			return {SoapySDR::Range(20e6, 20e6), SoapySDR::Range(40e6, 40e6)};
+		}
 
 		for (auto r = rates_.rbegin(); r != rates_.rend(); ++r) {
 			ranges.push_back(SoapySDR::Range(*r, *r));
@@ -3100,8 +4344,26 @@ private:
 		return reinterpret_cast<const char *>(stream) == &txTag_;
 	}
 
+	/* The transmit stream runs: on the VRT link when its start() has returned and no stop() has begun (VrtTx owns that). */
+	bool txRunning() const { return vrt_ ? vrtLink_->tx().running() : txUsbRunning_.load(); }
+
 	void startTx()
 	{
+		if (vrt_) {
+			std::string err;
+			VrtTx &t = vrtLink_->tx();
+
+			/* a deactivateStream() from another thread while this runs abandons it (VrtTx::requestAbort()) */
+			t.clearAbort();
+			txActivating_ = true;
+			int r = t.start((uint32_t)std::lround(txRateHz_ / 1e6), txKind_, err);
+
+			txActivating_ = false;
+			if (r < 0) {
+				throw std::runtime_error(err);
+			}
+			return;
+		}
 		link_->ctrlOut(ESDR_REQ_SET_MODE, ESDR_MODE_OFF, nullptr, 0);
 		setFreq((uint64_t)txFreqHz_);
 		setU32(ESDR_REQ_SET_SAMPLE_RATE, (uint32_t)txRateHz_);
@@ -3110,13 +4372,17 @@ private:
 		if (link_->ctrlOut(ESDR_REQ_SET_MODE, ESDR_MODE_TX, nullptr, 0) < 0) {
 			throw std::runtime_error("esdr: the radio does not transmit");
 		}
-		txRunning_ = true;
+		txUsbRunning_ = true;
 	}
 
 	void stopTx()
 	{
+		if (vrt_) {
+			vrtLink_->tx().stop(); /* the stream is not running any more when this returns */
+			return;
+		}
 		link_->ctrlOut(ESDR_REQ_SET_MODE, ESDR_MODE_OFF, nullptr, 0);
-		txRunning_ = false;
+		txUsbRunning_ = false;
 	}
 
 	void startRx()
@@ -3325,6 +4591,9 @@ private:
 	}
 
 	std::unique_ptr<Link> link_;
+	VrtLink *vrtLink_ = nullptr; /* link_ when it is the VRT link */
+	TxIn txKind_ = TxIn::I8;
+	bool txGainLogged_ = false, txFreqLogged_ = false;
 
 	double freqMinHz_ = 100e6, freqMaxHz_ = 6000e6, rateMaxHz_ = 250e3;
 	unsigned rateSteps_ = 5;
@@ -3351,12 +4620,15 @@ private:
 	/* Transmit: own frequency and rate (the device has one of each, set at activation). */
 	double txFreqHz_ = 2450e6, txRateHz_ = 250e3;
 	int txBits_ = 16;
-	bool txFloat_ = false, txRunning_ = false;
+	bool txFloat_ = false;
+	/* read by the stream calls of other threads (a deactivation while the activation waits) */
+	std::atomic<bool> txUsbRunning_{false}; /* the USB and serial links; the VRT link's is VrtTx::running() */
+	std::atomic<bool> txActivating_{false}; /* an activation of the VRT transmit stream is under way */
 	std::vector<uint8_t> txBuf_ = std::vector<uint8_t>(16 * ESDR_BLOCK_BYTES);
 	/* CF32 staging: CS16 items popped from the ring. */
 	std::vector<int16_t> conv_ = std::vector<int16_t>(2 * 65536);
 
-	bool rxRunning_ = false;
+	std::atomic<bool> rxRunning_{false};
 	/* Receive parser state and counters (the link's receive thread). */
 	uint64_t rxSamples_ = 0, gaps_ = 0, gapZeros_ = 0, gapSkipped_ = 0, resyncs_ = 0;
 	uint64_t expect_ = 0;
@@ -3377,7 +4649,8 @@ static SoapySDR::KwargsList findEsdr(const SoapySDR::Kwargs &args)
 
 		dev["driver"] = "esdr";
 		dev["vrt"] = args.at("vrt");
-		for (const char *k : {"vrt_port", "vrt_takeover"}) {
+		for (const char *k : {"vrt_port", "vrt_takeover", "vrt_dport", "tx_max_amp", "tx_allow_amp", "tx_rf",
+				      "tx_arm_wait", "tx_max_mbps", "tx_ring_ms", "tx_spin_us", "tx_fmt", "tx_rt"}) {
 			if (args.count(k)) {
 				dev[k] = args.at(k);
 			}

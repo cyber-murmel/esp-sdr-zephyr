@@ -408,13 +408,108 @@ and `loopback_test.sh` (vrt_tx against `tx_fake`, which parses the packets with 
 **Reusing the core.** `apps/txstream_eth/tools/tx_core.h` (with `tx_pace.h`, `tx_proto.h`) is the whole
 session, credit, pacing and header logic as plain C (static inline, no sockets, clocks, threads,
 globals or printing; the caller passes CLOCK_MONOTONIC ns and serialises calls). `vrt_tx.c` is only the
-CLI around it. The Soapy `VrtLink` would use it as: `txc_init()` at open; a control thread (or the
-existing receive thread) loops `txc_poll()` (send each datagram), `txc_rx()` for every datagram from
-port 4992, sleeps until `txc_wake()`; `writeStream()` blocks (condition variable signalled by the
-receive thread on `TXC_EV_STATUS`) until `txc_plan()` grants packets, copies CS8 straight into the
-payload after `txc_header()` (iq8 is cs8 as is), sends, and advances; END_BURST calls `txc_stop()`
-(TXEN goes out from `txc_poll()`, `TXC_DONE` when the board reports ENDED); `readStreamStatus()` maps
-`txc_counts()` deltas (underruns, late, lost, resyncs) to `SOAPY_SDR_UNDERFLOW`/`TIME_ERROR` events.
+CLI around it. The Soapy module (`VrtTx`, section "Soapy" below) uses it as: `txc_init()` for each session; a control
+thread loops `txc_poll()` (send each datagram) and sleeps until `txc_wake()`; the link's receive thread passes every
+datagram from port 4992 to `txc_rx()` and wakes the sender on `TXC_EV_STATUS`. `writeStream()` converts and pushes
+samples into a ring (it blocks only while the ring is full); a sender thread plans with `txc_plan()` (bursts of
+at most `TX_BURST` packets, credit limited) from what the ring holds, copies the samples after `txc_header()`,
+sends with `sendmmsg` and sleeps to the plan's wake time. END_BURST (or a deactivation) marks the end: when the ring is
+drained the sender calls `txc_stop()` (TXEN goes out from `txc_poll()`, `TXC_DONE` when the board reports ENDED, then
+VRTX); `readStreamStatus()` maps the `txc_counts()` of all sessions (underruns, late, lost, resyncs) to
+`SOAPY_SDR_UNDERFLOW`/`TIME_ERROR` events. A TXAK that allows no whole packet (`max_words` 0, or 1 for iq8) fails
+the run with `TXC_FAIL_BADACK`.
+
+## Soapy (the esdr module's transmit stream)
+
+`apps/osmosdr/soapy/SoapyEsdr.cpp`, class `VrtTx` (inside the `VrtLink`): `driver=esdr,vrt=<address>` against a
+`txstream_eth` board is a SoapySDR device with one TX channel (a `stream_eth` board keeps its one RX channel).
+User documentation (device arguments, formats, the GNU Radio example, `SoapySDRUtil --probe`) is in
+`apps/osmosdr/README.rst`, "Transmit over Ethernet"; this section is how it uses the core.
+
+- **Detection.** The transmit image answers `VRTS` with `VRTC` but takes no VITA command, so the `VrtLink`'s opening
+  state query goes unanswered three times (1.5 s). The image is then told by what it does: after the cookie handshake
+  (VRTS, VRTC, VRTS + cookie) a TXPG is answered with a TXPO, which `stream_eth` ignores (up to 0.5 s more, then VRTX); only
+  that makes the link "transmit only" (`txOnly()`), so silence from a `stream_eth` board (its rate limit, a lost datagram) is
+  still the "no answer" error it was. The device then has 0 RX and 1 TX channels. A board that answers the query is `stream_eth`:
+  `setupStream(TX)` throws "receives only". RX on the transmit image and RX together with TX on one link are
+  refused with the reason (`activateStream` returns `SOAPY_SDR_STREAM_ERROR`, the message is in the log).
+- **Core.** `tx_core.h` is included as it is (the only change for C++ was `TX_STATIC_ASSERT` in `tx_hold.h`, which
+  is `static_assert` in C++ and `_Static_assert` in C). While a stream is active the `VrtLink`'s receive thread passes every
+  datagram of the control socket to `VrtTx::onDatagram()` (`txc_rx()`), which wakes the sender on each status. The
+  control thread sends what `txc_poll()` wants. The data goes from the same connected socket with `sendmmsg` and an explicit
+  address (port `vrt_dport`, 4994): Linux allows a destination on a connected UDP socket, and the board's hook wants
+  the subscriber's address and port.
+- **Sender.** As `vrt_tx`: `txc_plan()` (at most `TX_BURST` packets back to back, the line cap `tx_max_mbps`), packets taken from the
+  ring, `txc_header()`, `sendmmsg`, `clock_nanosleep` to the plan's wake time less `tx_spin_us` (the thread's timer slack is 1 ns, not
+  the 50 us default, which is as much as a burst's gap at 40 MS/s), the rest spun. Only whole packets are
+  planned (the plan is committed when it is made), so when the ring has fewer than a plan the sender waits; if the board has less than
+  half a window (`group / 2` = 16384 words) ahead of its play index and the ring is empty it plans two zero packets instead
+  (counted as one UNDERFLOW event per episode, `starvedPk_` packets). Before the first packet it waits for a quarter of the ring (or 60
+  ms), so that the credit's lead (about 46k words) is there when the board starts: the board stops a run that gets no data for 200 ms.
+- **Samples.** `writeStream()` converts outside the lock into iq8 (or w32 words), saturates to `tx_max_amp` (4 by default; 4 DAC counts
+  per iq8 count in w32) and counts the clipped samples; the board does not clip. CS16 is `>> 8` (iq8) or `>> 6` (w32), CF32 is `x 127`
+  (`x 511`), CS8 as is (`x 4` in w32). Full scale in any format is therefore clipped unless `tx_allow_amp=1`.
+- **Events.** `readStreamStatus()`: `SOAPY_SDR_UNDERFLOW` for the sender's starved episodes and the deltas of the TXST underruns
+  (`txc_counts()`), `SOAPY_SDR_TIME_ERROR` for late + lost words + resyncs, 0 with `SOAPY_SDR_END_BURST` after ENDED of a drained burst.
+  The counts of a session go into bases when the next session starts, and the END_BURST events are a counter (one for each burst
+  the board ended, none for a session that failed): an event that was not read before the next burst's session started is still there.
+- **End and restart.** `END_BURST` on a write marks the ring: when it is empty the sender calls `txc_stop()` (TXEN, answered by ENDED), the
+  control thread sends VRTX and the session is over. The mark belongs to the session its samples are in: a write after `END_BURST` waits for
+  that session to end and for the next one to be set up (`restart_`, `newSession()` on the control thread), and only then pushes its samples
+  and sets its own mark, so that `newSession()` cannot clear the mark of a short burst written in one call. The new session is a fresh
+  `txc_init()` and handshake (about a second: 100 pings before TXGO), and with RF the board is disarmed (VRTX) and wants `tx arm` again.
+  `deactivateStream` drains the ring and waits up to `tx_ring_ms` + 6 s (plus `tx_arm_wait` with RF) for the end of a run, also when the last
+  burst is queued for a session still being set up (it waits for that session to run); samples that are still not played then are logged
+  ("queued and not played"). An activation that still waits for its run (the handshake, or `tx arm`) has nothing to drain: a
+  `deactivateStream` from another thread abandons it at once (`activateStream` fails with "stopped while starting"), also when it comes
+  before the activation has made the stream active (`requestAbort()`, looked at in `start()` under `lifeM_`). If the board never says
+  ENDED after the TXEN retries, the core ends the session after 3 s on its own (`TXC_DONE`), and the burst counts as ended.
+- **Threads and locks.** One mutex guards the session state and the ring. The writer converts outside it (into a buffer of its own
+  that is never reallocated) and takes it only to push; the sender takes it to plan and to copy the packets out of the ring, and sends
+  without it; the control thread queues what `txc_poll()` wants under it and sends without it (a send is a system call that can take the
+  thread off the CPU while the sender waits for the lock). `quit_`, `active_`, `running_` and `abortReq_` are atomics. `running_` is "the stream runs": `start()` sets it
+  under `lifeM_` unless a stop has begun, `stop()` clears it, and the device's `txRunning()` reads it (`txUsbRunning_` is the USB and
+  serial links' flag). The sensors read the core under the lock; the session numbers come from a generator of the device, not a shared one. A TXAK that allows no whole
+  packet (`max_words` 0, or 1 for iq8) is refused by `tx_core.h` (`TXC_FAIL_BADACK`): the pacing divides by the packet size.
+- **Measured on the board** (2026-11-29, s31-cb1, `txstream_eth` from this tree, RF off, the PC on a USB Ethernet adapter (r8152), ping RTT
+  about 0.3 ms; logs in `build-clanker/host/s31c/board1/`). 20 MS/s: `vrt_tx` 30 s and Soapy CS8 20 s clean (0 underruns, lost, late).
+  40 MS/s: `vrt_tx` 30 s: 30 underruns, 7 resyncs, 0 lost, 249,683 late words; Soapy CS8 20 s: UNDERFLOW 5, 2 resyncs, 39,474 late words;
+  Soapy CF32 20 s: 9 underruns, 3 resyncs, 41,563 late words. So 40 MS/s is marginal on a desktop host for the module and for `vrt_tx` alike
+  (the credit depth carries 0.33 ms), and the loopback test cannot show it (below). Soapy bursts: 5 short bursts, 5 acks, clean; `-Q -D`
+  (deactivate right after the last write): all 200,000 samples played; 3 bursts with a partial tail packet: 3 acks, clean. To try for 40 MS/s:
+  `tx_rt=1`, a wired NIC, the governor on `performance`, a quiet host (none measured yet).
+- **Not done:** timestamps (`HAS_TIME` is ignored), a network retune (the carrier is `tx init <MHz>` on the UART; `setFrequency(TX)`
+  only stores the value and logs once), a network gain (`setGain(TX)` is a logged no-op: the amplitude is the sample scale),
+  rates other than 20 and 40 MS/s, 2 channels.
+- **Tests.** `apps/osmosdr/soapy/tests/loopback_test.sh <vrt_sim> <soapy_capture> <module dir> <soapy_tx> <tx_fake>`: `soapy_tx.c` writes
+  the board's own tone (`tx_tone_gen.h`) as CS8, CS16 and CF32 at 20 and 40 MS/s and with `tx_fmt=w32`; `tx_fake -B` compares each
+  packet's payload with the tone from the word after the last one received (0 bad headers, 0 wrong payloads: the words of a packet and
+  their order), and the packets among themselves by their stream index: the index against the words received (0 gaps, 0 dups: a lost or a
+  repeated packet) and the tone's phase against the index (0 slips). The peak amplitude on the wire is checked (`peak`, the clip
+  tests), and the nonzero words received against what `soapy_tx` wrote (a lost, repeated or dropped whole packet shows). Short bursts
+  (4096 samples + END_BURST, 5 times, with and without waiting for each burst's end), a burst that ends in a padded packet (a sample
+  count that is no multiple of the packet) and a deactivation during a restarted session are tests of their own, as are the RF wait
+  (`tx_fake -R 3`, `tx_rf=1`), a deactivation while the activation waits for it (`soapy_tx -X`), a TXAK with no room for a packet
+  (`tx_fake -M`), the clip counter, two bursts in one activation (`tx_fake -K`), the drain by deactivation, a `stream_eth` board, RX on
+  the transmit image and a dead board. There are no retries: every run is one try. `MS40=info` in the environment
+  makes the 40 MS/s cases (the receive case `clean40` and `tx-CS8-40`, `tx-CF32-40`; in `tools/loopback_test.sh`
+  `iq8-40` and `w32-40`) report their failed checks as "info" and never fail the suite: CI sets it (a shared runner
+  stalls a thread for milliseconds now and then, and a case fails about one run in 30 even on a quiet laptop),
+  a local run does not.
+  **40 MS/s on a loopback.** A window is 0.82 ms there and the real board's credit depth 0.33 ms (`TX_DEPTH_PKTS` packets), so a
+  thread of the host that is stalled for a few hundred us is an underrun of the model board (measured: the board's statuses reach the
+  receive thread up to 1 ms apart, wakes from `clock_nanosleep` come 100 to 200 us late, a `sendmmsg` of 4 packets to the loopback takes
+  up to 200 us). `vrt_tx` itself, against `tx_fake` with the real depth, underruns in more than half of its 3 s runs on a laptop (8 of
+  15 and 11 of 15 runs); the module with the same settings did in a quarter to a half of them before its control thread sent outside the
+  lock and the sender's timer slack was set to 1 ns (then 0 of 20 with CS8 and 2 of 20 with CF32). The 40 MS/s runs of the test
+  therefore give the model board a depth of 100 packets (`tx_fake -H 100`: 1.75 ms, the TXAK tells the sender) and the loopback no wire
+  (`tx_max_mbps=3000`: the sender catches up after a late wake at line speed): they test the module's conversion, ring and sender at
+  40 MS/s, not the margin of the real board, which is measured on the board. Of 30 single runs of the two 40 MS/s cases one failed,
+  and its fake reported its own stall of 3.7 ms: a host that stalls a thread for milliseconds still fails a run.
+  A check that fails anyway prints the fake's log: its last line says how often the fake itself was stalled (`own stalls over 300 us`, and
+  the longest), and a stall of milliseconds there is the host (the fake is one busy thread on the same machine), not the module.
+  The build matters: module and tools in one shell with one libc (`nix-shell -p soapysdr cmake gcc libusb1 gnumake`, not the
+  Zephyr shell), the module optimised (SoapySDR's cmake default).
 
 ## Board side (apps/txstream_eth)
 

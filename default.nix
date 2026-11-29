@@ -127,6 +127,11 @@ let
         ./apps/osmosdr/soapy
         ./apps/osmosdr/src/esdr_proto.h
         ./include/esp_sdr/esdr_link.h
+        # the transmit stream's core, shared with vrt_tx
+        ./apps/txstream_eth/tools/tx_core.h
+        ./apps/txstream_eth/tools/tx_pace.h
+        ./apps/txstream_eth/src/tx_proto.h
+        ./apps/txstream_eth/src/tx_hold.h
       ];
     };
     cmakeDir = "../apps/osmosdr/soapy";

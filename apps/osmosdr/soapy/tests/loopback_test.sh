@@ -1,15 +1,31 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # The esdr module's VRT link against vrt_sim on 127.0.0.1 / ::1 (nothing leaves the machine).
-# Usage: loopback_test.sh <vrt_sim> <soapy_capture> <dir with libEsdrSupport.so>
-# Needs SoapySDR's libraries on the path (nix-shell -p soapysdr). Prints ok/FAIL per check.
-# ONLY=<case> runs one case; VRTHOST=<host> is the address in the device string (default 127.0.0.1).
+# Usage: loopback_test.sh <vrt_sim> <soapy_capture> <dir with libEsdrSupport.so> [<soapy_tx> <tx_fake>]
+# With soapy_tx and tx_fake (apps/txstream_eth/tools) the transmit stream is tested too (no RF, nothing leaves the machine).
+# Needs SoapySDR's libraries on the path (nix-shell -p soapysdr). Prints ok/FAIL per check. Build the module and the tools
+# in one and the same shell (nix-shell -p soapysdr cmake gcc libusb1 gnumake): the Zephyr dev shell mixes a newer libc's
+# headers with an older libc, and the module then does not load. The transmit checks are strict (no retries): run them
+# on a quiet host (uptime), and build the module as SoapySDR's cmake does by default (optimised).
+# ONLY=<case> runs one case; VRTHOST=<host> is the address in the device string (default 127.0.0.1); MS40=info makes the
+# 40 MS/s cases only report (CI: a shared runner is too noisy for them).
 set -u
 SIM=$1
 CAP=$2
 export SOAPY_SDR_PLUGIN_PATH=$3
+STX=${4:-}
+FAKE=${5:-}
 fail=0
 skip=0
+# MS40=info: the 40 MS/s cases (receive clean40, transmit tx-*-40) are run and reported but never fail the suite: a shared CI
+# runner stalls a thread for milliseconds now and then, and such a case fails about one run in 30 even on a quiet host. Their
+# failed checks print as "info", not "FAIL". Without it they are strict like the rest. hot_on/hot_off bracket a case.
+FT=FAIL
+hot=0
+infos=0
+bad() { if [ "$hot" = 1 ]; then infos=$((infos + 1)); else fail=1; fi; }
+hot_on() { if [ "${MS40:-}" = info ]; then FT=info; hot=1; fi; }
+hot_off() { FT=FAIL; hot=0; }
 simlog=$(mktemp)
 trap 'rm -f "$simlog"' EXIT
 
@@ -31,54 +47,57 @@ run() {
 # expect <regex>: the module's output of the last run must match
 expect() {
 	[ "$skip" = 1 ] && return
-	if echo "$out" | grep -Eq "$1"; then echo "ok   $cur: $1"; else echo "FAIL $cur: $1"; echo "$out"; fail=1; fi
+	if echo "$out" | grep -Eq "$1"; then echo "ok   $cur: $1"; else echo "$FT $cur: $1"; echo "$out"; bad; fi
 }
 # expect_not <regex>: it must not
 expect_not() {
 	[ "$skip" = 1 ] && return
-	if echo "$out" | grep -Eq "$1"; then echo "FAIL $cur: not $1"; echo "$out"; fail=1; else echo "ok   $cur: not $1"; fi
+	if echo "$out" | grep -Eq "$1"; then echo "$FT $cur: not $1"; echo "$out"; bad; else echo "ok   $cur: not $1"; fi
 }
 # sim <regex>: the simulator's log (what it was tuned to, what it received) must match
 sim() {
 	[ "$skip" = 1 ] && return
-	if grep -Eq "$1" "$simlog"; then echo "ok   $cur: sim: $1"; else echo "FAIL $cur: sim: $1"; cat "$simlog"; echo "$out"; fail=1; fi
+	if grep -Eq "$1" "$simlog"; then echo "ok   $cur: sim: $1"; else echo "$FT $cur: sim: $1"; cat "$simlog"; echo "$out"; bad; fi
 }
 # sim_count <regex> <n>: the simulator's log has exactly n lines matching
 sim_count() {
 	[ "$skip" = 1 ] && return
 	local n
 	n=$(grep -Ec "$1" "$simlog")
-	if [ "$n" = "$2" ]; then echo "ok   $cur: sim: $2 x $1"; else echo "FAIL $cur: sim: $n x $1, wanted $2"; cat "$simlog"; fail=1; fi
+	if [ "$n" = "$2" ]; then echo "ok   $cur: sim: $2 x $1"; else echo "$FT $cur: sim: $n x $1, wanted $2"; cat "$simlog"; bad; fi
 }
 # sim_le <regex> <n>: at most n lines
 sim_le() {
 	[ "$skip" = 1 ] && return
 	local n
 	n=$(grep -Ec "$1" "$simlog")
-	if [ "$n" -le "$2" ]; then echo "ok   $cur: sim: $n x $1 (at most $2)"; else echo "FAIL $cur: sim: $n x $1, at most $2"; cat "$simlog"; fail=1; fi
+	if [ "$n" -le "$2" ]; then echo "ok   $cur: sim: $n x $1 (at most $2)"; else echo "$FT $cur: sim: $n x $1, at most $2"; cat "$simlog"; bad; fi
 }
 # sim_last <regex> <regex>: the last line matching the first also matches the second
 sim_last() {
 	[ "$skip" = 1 ] && return
-	if grep -E "$1" "$simlog" | tail -n 1 | grep -Eq "$2"; then echo "ok   $cur: sim: last $1 is $2"; else echo "FAIL $cur: sim: last $1 is not $2"; cat "$simlog"; echo "$out"; fail=1; fi
+	if grep -E "$1" "$simlog" | tail -n 1 | grep -Eq "$2"; then echo "ok   $cur: sim: last $1 is $2"; else echo "$FT $cur: sim: last $1 is not $2"; cat "$simlog"; echo "$out"; bad; fi
 }
 # sim_not <regex>
 sim_not() {
 	[ "$skip" = 1 ] && return
-	if grep -Eq "$1" "$simlog"; then echo "FAIL $cur: sim: not $1"; cat "$simlog"; fail=1; else echo "ok   $cur: sim: not $1"; fi
+	if grep -Eq "$1" "$simlog"; then echo "$FT $cur: sim: not $1"; cat "$simlog"; bad; else echo "ok   $cur: sim: not $1"; fi
 }
 CLEAN='timeouts 0, END_BURST 0, zero samples 0, breaks 0'
 
 run clean20 -t 15 -- -r 20e6 -t 3 -s
 expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (19\\.[5-9]|20\\.[0-4])[0-9]* MS/s, $CLEAN"
 expect 'sensor vrt_link_up = 1'
+hot_on
 run clean40 -t 15 -- -r 40e6 -t 3
 expect "cycle 0: .* = (39\\.[5-9]|40\\.[0-4])[0-9]* MS/s, $CLEAN"
 expect 'kernel dropped 0'
+hot_off
 run gap -t 15 -g 1:100 -- -r 20e6 -t 3
 expect 'zero samples (7199[0-9]|7200[0-9]), breaks 0'
 expect 'lost [0-9]+ packets / 72000 samples'
-run biggap -t 15 -g 1:2000 -- -r 40e6 -t 3
+# (a jump of the sample index of 2000 packets is over what the module fills, whatever the rate: 20 MS/s is enough)
+run biggap -t 15 -g 1:2000 -- -r 20e6 -t 3
 expect 'END_BURST 1, zero samples 0, breaks 1'
 run restarts -t 15 -- -r 10e6 -t 1 -c 3
 expect "cycle 2: [0-9]+ samples .* $CLEAN"
@@ -171,9 +190,12 @@ expect 'timeouts 0, END_BURST 0'
 expect '= (7\.[5-9]|8\.0)[0-9]* MS/s'
 sim_count 'run: freq 2412000000' 2
 sim_count 'run: freq 2412050000' 1
+# a change to the top rate, 40 MS/s: one of the 40 MS/s cases (MS40=info only reports it)
+hot_on
 run retuner -t 20 -- -r 20e6 -f 2412e6 -t 4 -R 40e6
 expect 'END_BURST 1'
 sim 'run: freq 2412000000 rate 40000000'
+hot_off
 run lostcmd -r 8000000 -t 20 -C 1 -- -r 8e6 -f 2412e6 -t 4 -T 2462e6
 expect 'timeouts 0, END_BURST 0'
 sim_count 'command lost' 1
@@ -221,4 +243,216 @@ run gainmode -r 8000000 -t 20 -- -r 8e6 -f 2412e6 -t 4 -M
 sim_last 'run: freq' 'gain 40'
 run nobody -t 0.1 -- -r 8e6 -t 1
 expect 'no answer from'
+# a stream_eth board that answers the handshake but no state query (over its 10 a second, or a lost datagram) is not taken for
+# the transmit image: that one is told by a TXPO to a TXPG, which this board does not send
+run silentboard -t 15 -Q -- -r 8e6 -t 1
+expect 'no answer from'
+expect_not 'transmit image'
+
+# ---- the transmit stream against tx_fake (apps/txstream_eth/tools), when given ----
+# trun <name> <tx_fake args> -- <extra device args> -- <soapy_tx args>: module output in $out, the fake's log in $simlog,
+# the fake's exit status in $fakerc. One run, no retries: a check that is not clean is a failure.
+trun() {
+	local name=$1 fargs=() dev targs=() port
+	shift
+	while [ "$1" != "--" ]; do fargs+=("$1"); shift; done
+	shift
+	dev=$1; shift; shift
+	targs=("$@")
+	cur=$name
+	skip=0
+	if [ -n "${ONLY:-}" ] && [ "$ONLY" != "$name" ]; then skip=1; return; fi
+	port=$((${PORTBASE:-20000} + RANDOM % 5000))
+	"$FAKE" -p "$port" -d $((port + 1)) -t "${FAKET:-40}" "${fargs[@]}" 2>"$simlog" &
+	local fp=$!
+	sleep 0.3
+	out=$(timeout 60 "$STX" "driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))$dev" "${targs[@]}" 2>&1)
+	# the fake ends by itself when the subscriber leaves (its summary line); one that never had a subscriber is killed
+	for _ in $(seq 1 "${FAKEWAIT:-20}"); do kill -0 "$fp" 2>/dev/null || break; sleep 0.1; done
+	kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null; fakerc=$?
+}
+# nz: the nonzero words tx_fake counted are the samples soapy_tx says it wrote: no packet lost or repeated, also
+# whole ones (the tone's phase is the same in every packet), and no sample dropped by the module
+nz() {
+	[ "$skip" = 1 ] && return
+	local w f
+	w=$(echo "$out" | sed -n 's/^tx: \([0-9]*\) samples.*/\1/p')
+	f=$(sed -n 's/.* \([0-9]*\) nonzero words.*/\1/p' "$simlog" | tail -n 1)
+	if [ -n "$w" ] && [ "$w" = "$f" ]; then echo "ok   $cur: $w samples written, $f nonzero words on the wire"; else echo "$FT $cur: written '$w', nonzero words on the wire '$f'"; bad; fi
+}
+if [ -n "$STX" ] && [ -n "$FAKE" ]; then
+	OKRUN='0 bad headers, 0 wrong payloads'
+	# the stream index follows the words (no jump, no repeat) and the tone's phase is the one of the index
+	OKIDX='nonzero words, 0 gaps, 0 dups, 0 slips'
+	TXCLEAN='UNDERFLOW 0, TIME_ERROR 0, END_BURST acks 1'
+	# the model board: no window closed short, no word lost or late
+	OKBOARD='board: underruns 0, lost 0, late 0'
+	for rate in 20 40; do
+		for fmt in CS8 CF32; do
+			# 40 MS/s: a window is 0.8 ms there, and a shared host stalls a thread for that long now and then (vrt_tx, with the
+			# sender of the same core, underruns in more than half of its 3 s runs against the real board's credit depth of
+			# 0.33 ms on the loopback). The model board here has a depth of 100 packets (tx_fake -H, 1.75 ms), and the loopback no wire
+			# (tx_max_mbps=3000: the sender catches up after a late wake at line speed): the run tests the module's
+			# conversion, ring and sender at 40 MS/s, not the margin of the real board, and it is clean, strictly
+			if [ "$rate" = 40 ]; then hot_on; trun "tx-$fmt-$rate" -B -H 100 -- ",tx_max_mbps=3000" -- -r ${rate}e6 -t 3 -F $fmt
+			else trun "tx-$fmt-$rate" -B -- "" -- -r ${rate}e6 -t 3 -F $fmt; fi
+			expect "TX channels 1, RX channels 0"
+			expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
+			expect 'sensor vrt_tx_resyncs = 0'
+			expect 'sensor vrt_tx_clipped = 0'
+			sim "$OKRUN"
+			sim "$OKIDX"
+			sim "$OKBOARD"
+			sim 'peak 1;'
+			nz
+			sim "tx_fake: run: $rate MS/s, fmt 0"
+			hot_off
+		done
+	done
+	trun tx-CS16-20 -B -- "" -- -r 20e6 -t 2 -F CS16
+	expect "$TXCLEAN"
+	sim "$OKRUN"
+	sim "$OKIDX"
+	sim "$OKBOARD"
+	nz
+	# ready DAC words (10 bit), the board's own tone as w32
+	trun tx-w32 -B -- ",tx_fmt=w32" -- -r 20e6 -t 2 -F CS16 -W
+	expect "$TXCLEAN"
+	sim "$OKRUN"
+	sim 'tx_fake: run: 20 MS/s, fmt 1'
+	sim "$OKIDX"
+	sim 'peak 1;'
+	nz
+	# w32 at 40 MS/s is 1.3 Gb/s on the wire: refused at the activation, unless the cap is lifted
+	trun tx-w32-40 -- ",tx_fmt=w32" -- -r 40e6 -t 1 -F CS16
+	expect 'over tx_max_mbps'
+	expect 'activateStream failed'
+	# RF asked, the board refuses TXGO three times (not armed), then accepts: announced once, then clean
+	trun tx-rf-wait -B -R 3 -- ",tx_rf=1,tx_arm_wait=20" -- -r 20e6 -t 2
+	expect 'waiting for `tx arm <minutes>` on the board.s UART \(subscriber 127\.0\.0\.1\)'
+	expect "$TXCLEAN"
+	sim "$OKRUN"
+	sim 'tx_fake: run: 20 MS/s, fmt 0, flags 1'
+	sim "$OKIDX"
+	nz
+	[ "$skip" = 1 ] || { [ "$(echo "$out" | grep -c 'waiting for `tx arm')" = 1 ] && echo "ok   $cur: announced once" || { echo "$FT $cur: announced once"; bad; }; }
+	# RF refused for good: the stream fails to activate with the arming hint
+	trun tx-rf-refused -- ",tx_rf=1,tx_arm_wait=2" -- -r 20e6 -t 1
+	expect 'activateStream failed'
+	expect 'refused RF \(code 5\): not armed within 2 s'
+	# a deactivation from another thread while the activation still waits for `tx arm` ends the wait at once, not after
+	# tx_arm_wait (60 s here): the activation fails with the reason (soapy_tx -X: deactivateStream 1.5 s in)
+	FAKEWAIT=10 trun tx-abort -R 1000 -- ",tx_rf=1,tx_arm_wait=60" -- -r 20e6 -t 1 -X 1500
+	expect 'waiting for `tx arm <minutes>` on the board.s UART'
+	expect 'stopped while starting'
+	expect 'activateStream failed after 1\.[0-9]{2} s'
+	# the same soon after it began (setting up, or in its handshake: whichever it is in by then, it ends at once)
+	FAKEWAIT=10 trun tx-abort-early -R 1000 -- ",tx_rf=1,tx_arm_wait=60" -- -r 20e6 -t 1 -X 20
+	expect 'stopped while starting'
+	expect 'activateStream failed after 0\.[0-9]{2} s'
+	# a TXAK that allows no whole packet (max_words 0, or 1 for iq8) fails the activation with that reason (not a division
+	# by zero in the sender)
+	trun tx-badack-iq8 -M 1 -- "" -- -r 20e6 -t 1
+	expect 'activateStream failed'
+	expect "allows 1 words a packet: no whole packet fits"
+	trun tx-badack-w32 -M 0 -- ",tx_fmt=w32" -- -r 20e6 -t 1
+	expect 'activateStream failed'
+	expect "allows 0 words a packet: no whole packet fits"
+	# the amplitude limit: scale 8 over tx_max_amp 4 is clipped and counted, once in the log
+	trun tx-clip -- "" -- -r 20e6 -t 2 -A 8
+	expect 'samples above 4 iq8 counts are clipped'
+	expect 'sensor vrt_tx_clipped = [1-9][0-9]*'
+	sim 'peak 4;'
+	[ "$skip" = 1 ] || { [ "$(echo "$out" | grep -c 'are clipped')" = 1 ] && echo "ok   $cur: logged once" || { echo "$FT $cur: logged once"; bad; }; }
+	trun tx-allowamp -- ",tx_allow_amp=1" -- -r 20e6 -t 2 -A 8
+	expect 'sensor vrt_tx_clipped = 0'
+	expect_not 'are clipped'
+	sim 'peak 8;'
+	# two bursts in one activation: END_BURST ends the session, the next write starts another
+	FAKET=14 FAKEWAIT=160 trun tx-bursts -B -K -- "" -- -r 20e6 -t 1 -b 2
+	expect 'burst 1: '
+	expect 'END_BURST acks 2'
+	expect_not 'WRITE ERROR'
+	sim_count 'tx_fake: run: ' 2
+	sim "$OKRUN"
+	sim "$OKIDX"
+	nz
+	# a burst that is not a whole number of packets: the last packet is padded with zeros (1000100 samples are 1424
+	# packets of 702 and 452 more: 250 words of padding), none of the samples is lost
+	trun tx-tail -B -- "" -- -r 20e6 -n 1000100
+	expect "$TXCLEAN"
+	sim "$OKRUN"
+	sim "$OKIDX"
+	sim ' 250 padded words'
+	nz
+	# short bursts, one session each: every END_BURST is honoured (it is not lost with the session's restart), each
+	# burst's ack arrives, and each burst plays all of its samples (4096 = 5 packets and 586: 116 words of padding)
+	FAKET=40 FAKEWAIT=400 trun tx-short -B -K -- "" -- -r 20e6 -n 4096 -b 5
+	expect 'END_BURST acks 5'
+	expect_not 'WRITE ERROR'
+	sim_count 'tx_fake: run: ' 5
+	sim "$OKRUN"
+	sim "$OKIDX"
+	sim ' 580 padded words'
+	nz
+	# the same without waiting for each burst's end: the next write waits for the old session to end and the new one to
+	# be set up; the events of all bursts are still there at the end
+	FAKET=40 FAKEWAIT=400 trun tx-quick -B -K -- "" -- -r 20e6 -n 4096 -b 5 -Q
+	expect 'END_BURST acks 5'
+	expect_not 'WRITE ERROR'
+	sim_count 'tx_fake: run: ' 5
+	sim "$OKRUN"
+	sim "$OKIDX"
+	sim ' 580 padded words'
+	nz
+	# deactivation right after the last write, while the second session is being set up: what was queued is played
+	FAKET=30 FAKEWAIT=300 trun tx-deact -B -K -- "" -- -r 20e6 -n 100000 -b 2 -Q -D
+	expect_not 'WRITE ERROR'
+	expect_not 'were queued and not played'
+	sim_count 'tx_fake: run: ' 2
+	sim "$OKRUN"
+	sim "$OKIDX"
+	nz
+	# the application stalls for 150 ms (the ring holds 50): zeros are played, UNDERFLOW says so, the data goes on in order
+	trun tx-stall -B -- "" -- -r 20e6 -t 2 -P 150
+	expect 'UNDERFLOW [1-9]'
+	expect 'starved [1-9][0-9]* packets'
+	expect_not 'WRITE ERROR'
+	sim "$OKRUN"
+	# no END_BURST: deactivateStream drains the ring and ends the run
+	trun tx-drain -B -- "" -- -r 20e6 -t 2 -E
+	expect 'tx stopped: 39999960 samples written'
+	sim "$OKRUN"
+	# a board that does not run the transmit image (stream_eth: vrt_sim answers commands, not TXGO)
+	port=$((${PORTBASE:-20000} + RANDOM % 5000))
+	"$SIM" -p "$port" -t 15 2>"$simlog" &
+	sp=$!
+	sleep 0.3
+	cur=tx-stream_eth
+	out=$(timeout 40 "$STX" "driver=esdr,vrt=127.0.0.1,vrt_port=$port" -t 1 2>&1)
+	kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
+	skip=0
+	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
+		expect 'TX channels 0, RX channels 1'
+		expect 'this board runs apps/stream_eth: it receives only'
+	fi
+	# receive from the transmit image: refused with the reason
+	port=$((${PORTBASE:-20000} + RANDOM % 5000))
+	"$FAKE" -p "$port" -d $((port + 1)) -t 15 2>"$simlog" &
+	fp=$!
+	sleep 0.3
+	cur=tx-image-rx
+	out=$("$CAP" "driver=esdr,vrt=127.0.0.1,vrt_port=$port" -r 20e6 -t 1 2>&1)
+	kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null
+	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
+		expect 'runs the transmit image \(apps/txstream_eth\): it does not receive'
+	fi
+	# nobody there
+	cur=tx-nobody
+	out=$(timeout 40 "$STX" "driver=esdr,vrt=127.0.0.1,vrt_port=29998" -t 1 2>&1)
+	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
+		expect 'no answer from'
+	fi
+fi
+[ "$infos" = 0 ] || echo "info: $infos check(s) of the 40 MS/s cases failed and were only reported (MS40=info)"
 exit $fail
