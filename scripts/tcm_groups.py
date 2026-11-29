@@ -10,8 +10,8 @@ Lists the allocated sections in 0x2F000000..0x2F080000 by group and prints the t
 section .esp_sdr_hdx_rx (the category RXMODE of esp_sdr_place.h, from 0x2F020000, ending below group 2), group 2 only
 the diag16 ring (.esp_sdr_ring, the whole group), group 3 only .esp_sdr_grp3 with the 64 byte guard
 (__esp_sdr_hdx_guard3) at its foot, and the library's own objects where they belong: the diag16 ring's descriptors and
-slab pool (desc, pool of esp_sdr_diag16.c) in the receive mode's section, its state (st) outside groups 1 and 2, in
-group 0. --in-rx NAME (repeatable) adds objects of the application that must be in .esp_sdr_hdx_rx too. All of
+slab pool (desc, pool of esp_sdr_diag16.c) in the receive mode's section, its state (st, pool_ready, ring_sem, and
+esp_sdr_lock) in group 0. --in-rx NAME (repeatable) adds objects of the application that must be in .esp_sdr_hdx_rx too. All of
 --tx's other checks apply (the libc arena in group 0, the PSRAM placements). --tx
 (CONFIG_ESP_SDR_S31_TXMEM) exits 1 when a section lies in groups 1 or 2 (0x2F020000..0x2F060000),
 reaches 0x2F07AFB0 (the ROM boot stack), or when the libc arena (_end up to _heap_sentry) is not
@@ -303,10 +303,12 @@ HDX_GUARD3_MIN = 16
 HDX_LINKER_SYMS = ("__esp_sdr_hdx_start", "__esp_sdr_hdx_end", "__esp_sdr_hdx_guard3", "__esp_sdr_hdx_guard3_end",
                    "__esp_sdr_grp3_start", "__esp_sdr_grp3_end")
 # The library's own objects (esp_sdr_diag16.c): the ring's descriptors and slab pool are the receive mode's, rebuilt
-# at each run, the state a stop and a mode switch read (running flag, produced count, stop request) is not
+# at each run; what a stop and a mode switch read (running flag, produced count, stop request: `st`; whether the
+# pool exists; the ring's wake-up semaphore) is in group 0, and so is the lock of the library's runs
 HDX_LIB_FILE = "esp_sdr_diag16.c"
 HDX_LIB_IN_RX = ("desc", "pool")
-HDX_LIB_OUT = ("st",)
+HDX_LIB_IN_G0 = ("st", "pool_ready", "ring_sem")
+HDX_GLOBAL_IN_G0 = ("esp_sdr_lock",)
 
 
 def check_hdx(secs, syms, lsyms, filesyms, allsyms, in_rx=()):
@@ -371,13 +373,20 @@ def check_hdx(secs, syms, lsyms, filesyms, allsyms, in_rx=()):
                 if not in_region(a):
                     bad.append(f"{HDX_LIB_FILE}: {name} {a:#x} is not in .esp_sdr_hdx_rx (a transmit run zeroes "
                                "the receive mode's data, the ring's descriptors are built at each run)")
-        for name in HDX_LIB_OUT:
+        for name in HDX_LIB_IN_G0:
             if name not in lib:
                 bad.append(f"{HDX_LIB_FILE}: {name} not found")
             for a, _ in lib.get(name, []):
-                if HDX_G1 <= a < HDX_G3:
-                    bad.append(f"{HDX_LIB_FILE}: {name} {a:#x} is in group 1 or 2 (the mode switch reads it "
-                               "after a transmit run has overwritten them)")
+                if not BASE <= a < HEAP_MAX:
+                    bad.append(f"{HDX_LIB_FILE}: {name} {a:#x} is not in group 0 (the mode switch reads it "
+                               "when a transmit run has overwritten groups 1 and 2, or a stop writes it "
+                               "from another core while they are not the receive mode's)")
+        for name in HDX_GLOBAL_IN_G0:
+            if name not in allsyms:
+                bad.append(f"{name} not found")
+            for a, _ in allsyms.get(name, []):
+                if not BASE <= a < HEAP_MAX:
+                    bad.append(f"{name} {a:#x} is not in group 0")
     for name in in_rx:
         found = allsyms.get(name, [])
         if not found:

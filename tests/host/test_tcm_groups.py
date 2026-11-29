@@ -54,6 +54,10 @@ GOOD_SYMS = (
     ("OBJECT", "LOCAL", "desc", G1 + 0x40, 1024),
     ("OBJECT", "LOCAL", "pool", G1 + 0x440, 200),
     ("OBJECT", "LOCAL", "st", G0 + 0x18000, 96),
+    ("OBJECT", "LOCAL", "pool_ready", G0 + 0x18060, 1),
+    ("OBJECT", "LOCAL", "ring_sem", G0 + 0xFE00, 16),
+    ("FILE", "LOCAL", "esp_sdr.c.obj", 0, 0),
+    ("OBJECT", "GLOBAL", "esp_sdr_lock", G0 + 0xFE40, 20),
     ("FILE", "LOCAL", "radio.c.obj", 0, 0),
     ("OBJECT", "LOCAL", "cell_mem", G1 + 0x1000, 47104),
     ("OBJECT", "LOCAL", "radio_thread", G1 + 0xF000 - 0x1000, 200),
@@ -84,7 +88,8 @@ def test_symbols_are_taken_per_file():
     fs = tg.parse_file_symbols(syms(*GOOD_SYMS))
     assert [a for a, _ in fs["tx_stream.c.obj"]["st"]] == [G3 + 0x15DE0]
     assert [a for a, _ in fs["esp_sdr_diag16.c.obj"]["st"]] == [G0 + 0x18000]
-    assert set(fs["esp_sdr_diag16.c.obj"]) == {"desc", "pool", "st"}
+    assert set(fs["esp_sdr_diag16.c.obj"]) == {"desc", "pool", "st", "pool_ready", "ring_sem"}
+    assert [a for a, _ in fs[""]["esp_sdr_lock"]] == [G0 + 0xFE40]
     # the linker's own symbols have no type to speak of
     ls = tg.parse_linker_symbols(syms(*GOOD_SYMS), tg.HDX_LINKER_SYMS)
     assert ls["__esp_sdr_hdx_guard3"] == G3 and ls["__esp_sdr_hdx_end"] == G1 + 0xE800
@@ -130,13 +135,20 @@ def test_the_libraries_own_objects_are_checked():
     moved = tuple(("OBJECT", "LOCAL", "desc", G0 + 0x100, 1024) if r[2] == "desc" and r[0] == "OBJECT" else r
                   for r in GOOD_SYMS)
     assert any("desc" in b and "not in .esp_sdr_hdx_rx" in b for b in run_check(sym=moved))
-    # the state in group 1: a transmit run overwrites it, the mode switch reads it afterwards
-    st_in_rx = tuple(("OBJECT", "LOCAL", "st", G1 + 0x200, 96) if r[2] == "st" and r[3] == G0 + 0x18000 else r
-                     for r in GOOD_SYMS)
-    assert any("st" in b and "group 1 or 2" in b for b in run_check(sym=st_in_rx))
+    # the state in group 1, or anywhere but group 0: a transmit run overwrites groups 1 and 2, and the mode switch
+    # and a stop from another core read and write it while they are not the receive mode's
+    for name in ("st", "pool_ready", "ring_sem"):
+        for where in (G1 + 0x200, G2 + 0x200, G3 + 0x200):
+            bad_sym = tuple(("OBJECT", "LOCAL", name, where, 96) if r[2] == name else r for r in GOOD_SYMS)
+            assert any(name in b and "not in group 0" in b for b in run_check(sym=bad_sym)), (name, hex(where))
+    lock_away = tuple(("OBJECT", "GLOBAL", "esp_sdr_lock", G3 + 0x200, 20) if r[2] == "esp_sdr_lock" else r
+                      for r in GOOD_SYMS)
+    assert any("esp_sdr_lock" in b and "not in group 0" in b for b in run_check(sym=lock_away))
+    gone = tuple(r for r in GOOD_SYMS if r[2] != "ring_sem")
+    assert any("ring_sem not found" in b for b in run_check(sym=gone))
     # no diag16 in the image (the linker dropped it: an app that never starts the ring): nothing of it to misplace
-    nolib = tuple(r for r in GOOD_SYMS if r[2] not in ("desc", "pool") and not (r[2] == "st" and r[3] == G0 + 0x18000)
-                  and r[2] != "esp_sdr_diag16.c.obj")
+    nolib = tuple(r for r in GOOD_SYMS if r[2] not in ("desc", "pool", "pool_ready", "ring_sem")
+                  and not (r[2] == "st" and r[3] == G0 + 0x18000) and r[2] != "esp_sdr_diag16.c.obj")
     assert run_check(sym=nolib) == []
     # but the library's code with no such file name is a rename this check must learn
     assert any("esp_sdr_diag16.c" in b for b in run_check(sym=nolib + (("FUNC", "GLOBAL", "esp_sdr_diag16_run", 0x4002e000, 900),)))
