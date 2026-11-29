@@ -92,6 +92,7 @@ int main(void)
 #if defined(CONFIG_APP_VRT_TX)
 	tx_shell_init(eth, iface);
 #endif
+	vrt_app_set_up();
 #if defined(CONFIG_APP_VRT_TX)
 	LOG_INF("receive: vrt_udp (or any VRT receiver) on UDP %d, transmit: vrt_tx (RF only after \"tx init\", \"tx arm\")",
 		CONFIG_APP_VRT_PORT);

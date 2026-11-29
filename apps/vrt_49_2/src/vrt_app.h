@@ -29,6 +29,13 @@
 #define VRT_PIN(t, cpu) ((void)0)
 #endif
 
+/**
+ * The shell is up before main() has made what its commands read (the receive path, the mode owner, the network): a
+ * command typed in the first seconds of the boot is refused ("not started") by this, true once main() is done.
+ */
+bool vrt_app_up(const struct shell *sh);
+void vrt_app_set_up(void);
+
 /* rx_radio.c */
 struct radio_state {
 	uint64_t freq_hz;

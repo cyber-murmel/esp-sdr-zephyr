@@ -32,6 +32,7 @@
 
 #include "mode.h"
 #include "net.h"
+#include "vrt_app.h"
 #include "tx_boot.h"
 #include "tx_inject.h"
 #include "tx_shell.h"
@@ -630,23 +631,46 @@ static int cmd_stat(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+/* A command typed while the app is still starting (the shell is up before main() has made what they read) is refused */
+#define GUARDED(name)                                                                                   \
+	static int g_##name(const struct shell *sh, size_t argc, char **argv)                                 \
+	{                                                                                                      \
+		if (!vrt_app_up(sh)) {                                                                                \
+			return -EAGAIN;                                                                                    \
+		}                                                                                                    \
+		return name(sh, argc, argv);                                                                         \
+	}
+
+GUARDED(cmd_boot)
+GUARDED(cmd_init)
+GUARDED(cmd_tone)
+GUARDED(cmd_kern)
+GUARDED(cmd_inject)
+GUARDED(cmd_cfg)
+GUARDED(cmd_net)
+GUARDED(cmd_arm)
+GUARDED(cmd_disarm)
+GUARDED(cmd_stop)
+GUARDED(cmd_hang)
+GUARDED(cmd_stat)
+
 SHELL_STATIC_SUBCMD_SET_CREATE(tx_cmds,
-	SHELL_CMD(boot, NULL, "addresses per group, layout checks, canary", cmd_boot),
-	SHELL_CMD_ARG(init, NULL, "[MHz]: esp_sdr_init() and the first tune with the network up", cmd_init,
+	SHELL_CMD(boot, NULL, "addresses per group, layout checks, canary", g_cmd_boot),
+	SHELL_CMD_ARG(init, NULL, "[MHz]: esp_sdr_init() and the first tune with the network up", g_cmd_init,
 		      1, 1),
 	SHELL_CMD_ARG(tone, NULL, "<20|40> <seconds> [rf] [amp 1..40] [k 1..175] [fmt iq8|w32] [verify 0|1]",
-		      cmd_tone, 3, 9),
-	SHELL_CMD_ARG(kern, NULL, "[ref|fast|pie]: the expansion kernels", cmd_kern, 1, 1),
-	SHELL_CMD_ARG(inject, NULL, "[off|bench [iq8|w32]] [loss <permille>] [reorder <n>] [stall <ms>]", cmd_inject, 1, 8),
-	SHELL_CMD_ARG(cfg, NULL, "[lat <0|20..200>] [tol <0..1024>] [ovh <0..2000>]", cmd_cfg, 1, 6),
-	SHELL_CMD_ARG(stop, NULL, "[now]: drain to zeros, engine and chain off", cmd_stop, 1, 1),
+		      g_cmd_tone, 3, 9),
+	SHELL_CMD_ARG(kern, NULL, "[ref|fast|pie]: the expansion kernels", g_cmd_kern, 1, 1),
+	SHELL_CMD_ARG(inject, NULL, "[off|bench [iq8|w32]] [loss <permille>] [reorder <n>] [stall <ms>]", g_cmd_inject, 1, 8),
+	SHELL_CMD_ARG(cfg, NULL, "[lat <0|20..200>] [tol <0..1024>] [ovh <0..2000>]", g_cmd_cfg, 1, 6),
+	SHELL_CMD_ARG(stop, NULL, "[now]: drain to zeros, engine and chain off", g_cmd_stop, 1, 1),
 	SHELL_CMD_ARG(hang, NULL, "[lock]: test: stop the flip thread (lock: with interrupts locked, no rf), the "
-		      "deadman must fire", cmd_hang, 1, 1),
-	SHELL_CMD(stat, NULL, "stream statistics", cmd_stat),
-	SHELL_CMD(net, NULL, "the network side: subscriber, run, the hook's counts, statuses, pings", cmd_net),
+		      "deadman must fire", g_cmd_hang, 1, 1),
+	SHELL_CMD(stat, NULL, "stream statistics", g_cmd_stat),
+	SHELL_CMD(net, NULL, "the network side: subscriber, run, the hook's counts, statuses, pings", g_cmd_net),
 	SHELL_CMD_ARG(arm, NULL, "<minutes 1..120>: the subscriber there is now (needed) may ask for RF that long",
-		      cmd_arm, 2, 0),
-	SHELL_CMD(disarm, NULL, "no RF from the network", cmd_disarm),
+		      g_cmd_arm, 2, 0),
+	SHELL_CMD(disarm, NULL, "no RF from the network", g_cmd_disarm),
 	SHELL_SUBCMD_SET_END);
 SHELL_CMD_REGISTER(tx, &tx_cmds, "DAC stream by group flips", NULL);
 

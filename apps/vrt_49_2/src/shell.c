@@ -22,6 +22,22 @@
 #include "vrt_app.h"
 #include "vrt_cmd.h"
 
+static atomic_t app_up;
+
+void vrt_app_set_up(void)
+{
+	atomic_set(&app_up, 1);
+}
+
+bool vrt_app_up(const struct shell *sh)
+{
+	if (atomic_get(&app_up) != 0) {
+		return true;
+	}
+	shell_error(sh, "not started yet");
+	return false;
+}
+
 static void print_addr(const struct shell *sh, const struct peer *p)
 {
 	char s[NET_INET6_ADDRSTRLEN];
@@ -119,11 +135,27 @@ static int cmd_mtu(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+/* A command typed while the app is still starting (the shell is up before main() has made what they read) is refused */
+#define GUARDED(name)                                                                                   \
+	static int g_##name(const struct shell *sh, size_t argc, char **argv)                                 \
+	{                                                                                                      \
+		if (!vrt_app_up(sh)) {                                                                                \
+			return -EAGAIN;                                                                                    \
+		}                                                                                                    \
+		return name(sh, argc, argv);                                                                         \
+	}
+
+GUARDED(cmd_status)
+GUARDED(cmd_mode)
+GUARDED(cmd_check)
+GUARDED(cmd_rx)
+GUARDED(cmd_mtu)
+
 SHELL_STATIC_SUBCMD_SET_CREATE(vrt_cmds,
-	SHELL_CMD(status, NULL, "Mode, subscriber, rate, packets, drops", cmd_status),
-	SHELL_CMD(mode, NULL, "The mode machine, switch times, canaries", cmd_mode),
-	SHELL_CMD(check, NULL, "The canaries now", cmd_check),
-	SHELL_CMD_ARG(rx, NULL, "start | stop: the receive mode may exist", cmd_rx, 2, 0),
-	SHELL_CMD_ARG(mtu, NULL, "[bytes]: the IP packet size the receive stream may use", cmd_mtu, 1, 1),
+	SHELL_CMD(status, NULL, "Mode, subscriber, rate, packets, drops", g_cmd_status),
+	SHELL_CMD(mode, NULL, "The mode machine, switch times, canaries", g_cmd_mode),
+	SHELL_CMD(check, NULL, "The canaries now", g_cmd_check),
+	SHELL_CMD_ARG(rx, NULL, "start | stop: the receive mode may exist", g_cmd_rx, 2, 0),
+	SHELL_CMD_ARG(mtu, NULL, "[bytes]: the IP packet size the receive stream may use", g_cmd_mtu, 1, 1),
 	SHELL_SUBCMD_SET_END);
 SHELL_CMD_REGISTER(vrt, &vrt_cmds, "VITA 49.2 stream over Ethernet", NULL);
