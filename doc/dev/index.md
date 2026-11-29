@@ -55,6 +55,27 @@ explained in [ESP32-S3 registers](registers-esp32s3.md#how-to-read-this-page);
    relies on, with fields and evidence.
 15. [ESP32-C6 registers](registers-esp32c6.md): the same for the ESP32-C6.
 
+```{toctree}
+:maxdepth: 1
+:hidden:
+
+chips
+code-placement
+testing
+zigbit
+dma-chains
+hot-loops
+ideas-from-elsewhere
+s31-link
+s31-fpga-bridge
+s31-rx80
+txs
+network-services
+grworld-tx
+registers-esp32s3
+registers-esp32c6
+```
+
 <!-- nav-start -->
 Previous: [MCH2022 badge](../apps/mch2022.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Chip notes](chips.md)
 <!-- nav-end -->

@@ -84,33 +84,33 @@ The library
 Chips and rates
 ===============
 
-Per chip, the highest rate at which each kind of sample path moves samples while it runs.
-`Samples in and out <doc/samples/index.md>`__ has the full matrix: every path with its average
-rate, Kconfig option and source. `The radio <doc/radio/index.md>`__ has each chip's boards and
-radio.
+Best rate per board, on the chip itself and to or from a host. All values, how they were found
+and their sources are in `Sample rates per board <doc/samples/rates.md>`__; the words are in the
+`Glossary <doc/glossary.md>`__. Each chip's boards and radio are in `The radio <doc/radio/index.md>`__.
 
-=========  ===========================  ==============  ===================  =============  ====================
-Chip       PLL lock range               Capture, burst  Capture, continuous  Replay, burst  Replay, continuous
-=========  ===========================  ==============  ===================  =============  ====================
-ESP32-S3   1817 to 2793 MHz             80 MS/s         16 MS/s (ring)       80 MS/s        80 MS/s (loop)
-ESP32-C6   1774 to at least 2856 MHz    80 MS/s         80 MS/s (pruned)     none           250 kS/s (paced)
-ESP32-C5   not measured (no lock flag)  80 MS/s         40 MS/s (4+4 bit)    80 MS/s        80 MS/s (loop)
-ESP32-S31  2200 to some 2900 MHz        80 MS/s         40 MS/s (8+8 bit)    80 MS/s        80 MS/s (loop)
-ESP32      not measured                 80 MS/s         none                 none           none
-=========  ===========================  ==============  ===================  =============  ====================
+=========================  ===============================  =================================
+Board (chip)               Receive: on chip / to the host   Transmit: on chip / from the host
+=========================  ===============================  =================================
+XIAO ESP32S3 (S3)          16 MS/s / 500 kS/s (USB)         80 MS/s loop / 400 kS/s (USB)
+XIAO ESP32C6 (C6)          80 MS/s pruned / 250 kS/s (USB)  250 kS/s paced / 125 kS/s (USB)
+ESP32-C5-Zero (C5)         40 MS/s / 250 kS/s (USB)         80 MS/s loop / 125 kS/s (USB)
+S31 CoreBoard (S31)        80 MS/s / 80 MS/s (Ethernet)     80 MS/s loop / 40 MS/s (Ethernet)
+VIEWE ES31S (S31)          20 MS/s / 20 MS/s (USB)          as the CoreBoard, not measured
+MCH2022 badge (ESP32)      bursts only / 449.6 kS/s         none
+WHY2025 badge (P4, C6)     80 MS/s pruned / 2 MS/s (USB)    250 kS/s paced / 250 kS/s
+=========================  ===============================  =================================
 
-- The lock range is the LO's reach on air: the PLL directly from 2210 MHz up and, below it,
-  through the 5/6 divider on the S3, the C6 and the ESP32; the C5 and the S31 have none.
-- "Loop" repeats a waveform held in memory, "pruned" keeps the windows above the noise, "paced"
-  moves one sample at a time from the CPU.
-- Sources disagree on the S3's edges and the S31's high edge:
-  `Samples in and out <doc/samples/index.md>`__ keeps all figures under "Conflicting figures".
+Transmit over Ethernet at 40 MS/s is marginal and over the regression test's margin (a desktop host
+measured 30 underruns and 7 resyncs for ``vrt_tx`` in 30 s, 5 and 2 for Soapy CS8 in 20 s, 9 and 3 for
+Soapy CF32 in 20 s; see `the transmit stream library <doc/dev/txs.md>`__). At 20 MS/s it stays within
+the margin: at most 2 underruns, 2 resyncs and 10 parts per million of the samples late or lost.
+The ESP32-S3-DevKitC has the S3's rates. The LO's lock range per chip is in the rates page.
 
 Capabilities
 ============
 
-- **Tuning:** 100 to 6000 MHz in the API, but the PLL locks over a chip-specific range (the table
-  above); ``-ERANGE`` when the VCO is out of range. `Tuning <doc/radio/tuning.md>`__
+- **Tuning:** 100 to 6000 MHz in the API, but the PLL locks over a chip-specific range
+  (`Sample rates per board <doc/samples/rates.md>`__); ``-ERANGE`` when the VCO is out of range. `Tuning <doc/radio/tuning.md>`__
 - **Gain:** AGC or a fixed index; the fixed gain and the transmit power steps use ``librftest.a``.
   `Gain <doc/radio/gain.md>`__
 - **Capture:** bursts of 256 to 16380 samples through the analog low-pass filter, with optional
@@ -188,7 +188,7 @@ Path          What
 ``doc/``      Guides, register pages, the Doxygen and Sphinx build (`Documentation`_)
 ``scripts/``  ``west dfu`` (``west_commands/``), test runners
 ``zephyr/``   ``module.yml`` and the ``librftest.a`` blobs
-``west.yml``  The workspace pins (`Dependencies`_)
+``west.yml``  The workspace pins (`Dependencies <doc/overview-dependencies.md>`__)
 ============  ====================================================================
 
 Libraries
@@ -241,7 +241,7 @@ Boards
 ======
 
 Two boards live in ``boards/``; the others are Zephyr boards from the fork in ``modules/zephyr``
-(`Dependencies`_). Each chip's radio is described in `The radio <doc/radio/index.md>`__.
+(`Dependencies <doc/overview-dependencies.md>`__). Each chip's radio is described in `The radio <doc/radio/index.md>`__.
 
 .. list-table::
    :header-rows: 1
@@ -285,48 +285,7 @@ Versioning
 Dependencies
 ************
 
-``west.yml`` pins these projects. A fork carries this project's changes on its ``zsdr`` branch.
-
-.. list-table::
-   :header-rows: 1
-   :widths: 30 15 55
-
-   * - Project
-     - Fork or upstream
-     - Used for
-   * - `Zephyr zsdr <https://github.com/cyber-murmel/zephyr/tree/zsdr>`__
-     - fork
-     - ESP32-S3 SMP (zephyrproject-rtos/zephyr#120082), CDC-NCM aggregation, llext and Xtensa
-       changes for multiapp, the Communicator, WHY2025 and MCH2022 badges with their drivers
-   * - `hal_espressif zsdr <https://github.com/cyber-murmel/hal_espressif/tree/zsdr>`__
-     - fork
-     - The HAL side of the SMP port, the ESP32-P4 flash erase fix
-   * - `libvrt zsdr <https://github.com/cyber-murmel/libvrt/tree/zsdr>`__
-     - fork
-     - VITA 49.2
-   * - `esp-sdr <https://github.com/ESPARGOS/esp-sdr>`__
-     - upstream, unmodified
-     - Receiver helper headers
-   * - `esp-dsp <https://github.com/espressif/esp-dsp>`__
-     - upstream
-     - The ESP32-S3 FFT kernels for ``apps/link`` OFDM, the MicroPython app's Scan
-       (``apps/common/esp_dsp.cmake``) and ``apps/ubertooth``'s spectrum analyser
-   * - `MicroPython zsdr <https://github.com/cyber-murmel/micropython/tree/zsdr>`__ (a Zephyr
-       module; ``CONFIG_MICROPY_STDIO_HOOK`` gives the REPL to an SSH session on the ESP32-S31)
-     - fork
-     - ``apps/micropython``
-   * - micropython-lib
-     - upstream
-     - ``apps/micropython``
-   * - LVGL
-     - upstream
-     - ``apps/micropython``
-   * - `lv_binding_micropython zsdr <https://github.com/cyber-murmel/lv_binding_micropython/tree/zsdr>`__
-     - fork
-     - ``apps/micropython``: the LVGL binding
-   * - pycparser
-     - upstream
-     - ``apps/micropython``
+This section is on the page `Dependencies <doc/overview-dependencies.md>`__.
 
 License
 *******

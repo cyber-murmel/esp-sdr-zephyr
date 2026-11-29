@@ -122,6 +122,18 @@ Recovering from bit errors, or at least detecting them: the codes of
 
 Part 4, [Applications](../apps/index.md), describes the apps that use these pages.
 
+```{toctree}
+:maxdepth: 1
+:hidden:
+
+channelizer
+ieee802154
+gfsk
+bursts
+qam-ofdm
+fec
+```
+
 <!-- nav-start -->
 Previous: [Host transports](../samples/transports.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Channelizer](channelizer.md)
 <!-- nav-end -->

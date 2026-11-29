@@ -2,12 +2,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Write the Previous, Up and Next links of every page.
 
-The reading order is the toctrees of doc/index.rst, from the overview (README.rst) through the five
-parts. Each page gets one line of links under its title and the same line at its end, between
+The reading order is the nested toctrees: doc/index.rst lists the overview (README.rst), the part
+pages and the glossary; each part page lists its own pages in a toctree (MyST ```{toctree}```, RST
+.. toctree::), which may list further pages in turn. The order is depth first. Each page gets one line of links under its title and the same line at its end, between
 markers (<!-- nav-start --> / <!-- nav-end --> in Markdown, .. nav-start / .. nav-end in RST):
 
-- Previous and Next: the neighbours in the reading order, across parts.
-- Up: the part's index page; for an index page and the overview, the landing page doc/index.rst.
+- Previous and Next: the neighbours in the reading order (depth first), across parts.
+- Up: the page whose toctree lists the page; for the pages of doc/index.rst's toctree, the landing
+  page doc/index.rst (the overview has none).
 
 README.rst, the overview, carries no links in the file: it is the repository's front page on
 GitHub. doc/conf.py adds them to the overview page of the docs (overview()).
@@ -28,22 +30,62 @@ DOC = Path(__file__).resolve().parent
 REPO = DOC.parent
 INDEX = DOC / "index.rst"
 ADORN = re.compile(r"^([#*=\-~^\"'`])\1{2,}\s*$")
-ENTRY = re.compile(r"^   ([\w/.-]+)\s*$")
+ENTRY = re.compile(r"^\s+(?:[^<>]*<)?([\w/.-]+)>?\s*$")
+MD_TOCTREE = re.compile(r"^```\{toctree\}[^\n]*\n(.*?)^```", re.M | re.S)
 MD_BLOCK = re.compile(r"\n*<!-- nav-start -->.*?<!-- nav-end -->\n*", re.S)
 RST_BLOCK = re.compile(r"\n*\.\. nav-start\n.*?\.\. nav-end\n*", re.S)
 
 
-def order():
-    """The docnames of the toctrees, in order."""
-    names, inside = [], False
-    for line in INDEX.read_text().splitlines():
-        if line.startswith(".. toctree::"):
-            inside = True
-        elif inside and line and not line.startswith(" "):
-            inside = False
-        elif inside and (m := ENTRY.match(line)):
-            names.append(m.group(1))
+def children(docname):
+    """The docnames the toctrees of a page list, in order (names relative to the page's directory
+    become docnames)."""
+    path = source(docname)
+    if docname == "overview":
+        return []
+    text = path.read_text()
+    if path.suffix == ".md":
+        bodies = [m.group(1).splitlines() for m in MD_TOCTREE.finditer(text)]
+    else:
+        bodies, inside = [], False
+        for line in text.splitlines():
+            if line.startswith(".. toctree::"):
+                inside = True
+                bodies.append([])
+            elif inside and line and not line.startswith(" "):
+                inside = False
+            elif inside:
+                bodies[-1].append(line)
+    names = []
+    for body in bodies:
+        for line in body:
+            if line.strip().startswith(":") or not line.strip():
+                continue
+            m = ENTRY.match(line if line.startswith(" ") else " " + line)
+            if m:
+                entry = m.group(1)
+                names.append(entry[1:] if entry.startswith("/") else
+                             os.path.normpath(os.path.join(os.path.dirname(docname), entry)))
     return names
+
+
+def tree():
+    """(docnames in reading order, {docname: parent docname}); the landing page is "index"."""
+    names, parents = [], {}
+
+    def visit(name, parent):
+        names.append(name)
+        parents[name] = parent
+        for child in children(name):
+            visit(child, name)
+
+    for name in children("index"):
+        visit(name, "index")
+    return names, parents
+
+
+def order():
+    """The docnames of the nested toctrees, in reading order."""
+    return tree()[0]
 
 
 def source(docname):
@@ -85,14 +127,6 @@ def link(page, target):
     return f"`{title(target)} <{rel}>`__"
 
 
-def up_of(docname, names):
-    part = docname.split("/")[0]
-    if docname == "overview" or docname.endswith("/index") or "/" not in docname:
-        return INDEX if docname != "overview" else None
-    index = f"{part}/index"
-    return source(index) if index in names else INDEX
-
-
 def nav_line(page, prev, up, nxt):
     parts = []
     if prev:
@@ -121,12 +155,13 @@ def with_block(text, page, line):
 
 def lines():
     """(docname, page, nav line) for every page in the reading order."""
-    names = order()
+    names, parents = tree()
     pages = [source(n) for n in names]
     for k, (name, page) in enumerate(zip(names, pages)):
         prev = pages[k - 1] if k > 0 else None
         nxt = pages[k + 1] if k + 1 < len(pages) else None
-        yield name, page, nav_line(page, prev, up_of(name, names), nxt)
+        up = None if name == "overview" else source(parents[name])
+        yield name, page, nav_line(page, prev, up, nxt)
 
 
 def overview(text):

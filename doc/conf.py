@@ -21,9 +21,11 @@ extensions = ["myst_parser", "sphinx.ext.intersphinx", "sphinx_design", "sphinxc
 # (images, text) where it would show a ``` fence as code.
 myst_enable_extensions = ["colon_fence"]
 source_suffix = {".rst": "restructuredtext", ".md": "markdown"}
-exclude_patterns = ["_build*", "_doxygen", "Thumbs.db", ".DS_Store"]
+# doc/<part>/_<page>/NN-slug.md: the fragments a long page includes (MyST {include}); they are not
+# pages of their own (include-read below rewrites their links). html_extra_path is separate.
+exclude_patterns = ["_build*", "_doxygen", "Thumbs.db", ".DS_Store", "_*/**", "**/_*/**"]
 
-html_theme = "alabaster"
+html_theme = "furo"
 
 # The web flasher (doc/_extra/flasher), copied as it is to flasher/ in the site.
 html_extra_path = ["_extra"]
@@ -120,7 +122,11 @@ def rst_links(text, base):
     return RST_LINK.sub(link, text)
 
 
-def md_links(text, base):
+def md_links(text, base, out_base=None):
+    """text with its links rewritten; they are relative to the repository directory base. The
+    page links come out relative to out_base (default base): a fragment's page is its includer."""
+    out_base = base if out_base is None else out_base
+
     def link(m):
         label, target = m.group(1), m.group(2)
         if re.match(r"[a-z]+:", target) or target.startswith("#"):
@@ -129,9 +135,9 @@ def md_links(text, base):
         page = page_of(path)
         if page is None:
             return f"[{label}]({github(path, anchor)})"
-        if page == path:
+        if page == path and out_base == base:
             return m.group(0)
-        rel = os.path.relpath(REPO / page, REPO / base)
+        rel = os.path.relpath(REPO / page, REPO / out_base)
         return f"[{label}]({rel}{'#' + anchor if anchor else ''})"
 
     parts, last = [], 0
@@ -161,6 +167,23 @@ def rewrite_source(app, docname, source):
         source[0] = md_links(source[0], base)
 
 
+def rewrite_include(app, relative_path, parent_docname, content):
+    """A fragment (doc/<part>/_<page>/NN-slug.md) included by a page: its links are relative to the
+    fragment's file, as they are on GitHub, and rewritten as a page's are, but page links come out
+    relative to the including page, where MyST resolves them."""
+    file = Path(app.env.srcdir) / relative_path
+    if not file.is_relative_to(REPO):
+        return
+    app.env.note_dependency(str(file))
+    base = os.path.relpath(file.parent, REPO)
+    if file.suffix == ".rst":
+        content[0] = rst_links(content[0], base)
+    elif file.suffix == ".md":
+        # not parent_docname: MyST passes the including file's stem there
+        parent = Path(app.env.doc2path(app.env.docname))
+        content[0] = md_links(content[0], base, os.path.relpath(parent.parent, REPO))
+
+
 def copy_doxygen(app, exception):
     if exception is None and app.builder.format == "html" and DOXYGEN_HTML.is_dir():
         shutil.copytree(DOXYGEN_HTML, Path(app.outdir) / "doxygen", dirs_exist_ok=True)
@@ -168,4 +191,5 @@ def copy_doxygen(app, exception):
 
 def setup(app):
     app.connect("source-read", rewrite_source)
+    app.connect("include-read", rewrite_include)
     app.connect("build-finished", copy_doxygen)

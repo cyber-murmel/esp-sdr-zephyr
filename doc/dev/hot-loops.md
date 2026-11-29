@@ -1,7 +1,7 @@
 # Hot loops
 
 <!-- nav-start -->
-Previous: [DMA chains for I/Q](dma-chains.md) · Up: [Reference](index.md) · Next: [Ideas from elsewhere](ideas-from-elsewhere.md)
+Previous: [DMA chains: what was built and the experiments](dma-chains-experiments.md) · Up: [Reference](index.md) · Next: [Ideas from elsewhere](ideas-from-elsewhere.md)
 <!-- nav-end -->
 
 This page ranks the places where a classic size-coder or demoscene trick could still speed up a
@@ -104,7 +104,7 @@ frames and chunkings.
 - The estimate's target was about 6 to 8k cycles for the variable part; the measured result is 11.9k (see the table and [802.15.4](../modem/ieee802154.md#ack-waveform)).
 
 The GDMA gather of this tail was measured on the DevKitC (`wpan bench dma ack`,
-[DMA chains](dma-chains.md#measured-numbers)): bit-exact, but the DMA takes 389 us (469 us without
+[DMA chains](dma-chains-experiments.md#measured-numbers)): bit-exact, but the DMA takes 389 us (469 us without
 bursts) against the 192 us turnaround, and writing its descriptors costs 8.7k CPU cycles against
 11.9k. It lost on latency; the CPU build stays.
 
@@ -280,5 +280,5 @@ help because both ends can regenerate them, not because they are fast.
 5. Item 6 only when someone needs faster S31 TX (done).
 
 <!-- nav-start -->
-Previous: [DMA chains for I/Q](dma-chains.md) · Up: [Reference](index.md) · Next: [Ideas from elsewhere](ideas-from-elsewhere.md)
+Previous: [DMA chains: what was built and the experiments](dma-chains-experiments.md) · Up: [Reference](index.md) · Next: [Ideas from elsewhere](ideas-from-elsewhere.md)
 <!-- nav-end -->

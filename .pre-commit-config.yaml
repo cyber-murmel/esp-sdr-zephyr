@@ -32,6 +32,14 @@ repos:
         files: ^(doc/|README\.rst$|apps/[^/]+/README\.rst$)
         pass_filenames: false
 
+      # docs.yml "Documentation limits and terms"
+      - id: docs-lint
+        name: documentation size limits and terms (pytest)
+        entry: python3 -m pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py
+        language: system
+        files: ^(doc/|README\.rst$|apps/[^/]+/(README\.rst|doc/)|hw/[^/]+/README\.md$|tests/host/(conftest|test_doc_))
+        pass_filenames: false
+
       - id: svdmerge
         name: register SVDs merge into Espressif's (svdmerge)
         entry: scripts/pre-commit/svdmerge.sh

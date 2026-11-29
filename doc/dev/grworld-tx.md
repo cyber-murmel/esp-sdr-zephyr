@@ -1,7 +1,7 @@
 # Transmit from GNU Radio World to an S31
 
 <!-- nav-start -->
-Previous: [Network services on the S31 multiapp host](network-services.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
+Previous: [Network services: MicroPython over SSH and what was left out](network-services-repl.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
 <!-- nav-end -->
 
 This page plans a browser transmit path for the ESP32-S31: a flowgraph in
@@ -151,5 +151,5 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 - The browser's real-time ceiling for a transmit flowgraph in WebAssembly is not measured.
 
 <!-- nav-start -->
-Previous: [Network services on the S31 multiapp host](network-services.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
+Previous: [Network services: MicroPython over SSH and what was left out](network-services-repl.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
 <!-- nav-end -->

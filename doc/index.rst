@@ -75,95 +75,17 @@ Contents
 ********
 
 .. toctree::
-   :maxdepth: 1
-   :caption: Overview
+   :maxdepth: 2
+   :caption: Contents
 
    overview
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Part 1: The radio
-
+   overview-dependencies
    radio/index
-   radio/transceiver
-   radio/tuning
-   radio/gain
-   radio/filters
-   radio/impairments
-   radio/crystal-calibration
-   radio/coexistence
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Part 2: Samples in and out
-
    samples/index
-   samples/bursts
-   samples/rings
-   samples/transmit
-   samples/paced
-   samples/transports
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Part 3: Modulation and coding
-
    modem/index
-   modem/channelizer
-   modem/ieee802154
-   modem/gfsk
-   modem/bursts
-   modem/qam-ofdm
-   modem/fec
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Part 4: Applications
-
    apps/index
-   apps/flasher
-   apps/capture
-   apps/rfprobe
-   apps/stream
-   apps/osmosdr
-   apps/osmosdr_serial
-   apps/osmosdr_bridge
-   apps/osmosdr_hs
-   apps/chancap
-   apps/link
-   apps/wpan
-   apps/zstack
-   apps/ubertooth
-   apps/ubertooth-internals
-   apps/pcap
-   apps/pcap-internals
-   apps/multiapp
-   apps/multiapp-internals
-   apps/micropython
-   apps/why2025
-   apps/mch2022_coproc
-   apps/mch2022
-
-.. toctree::
-   :maxdepth: 1
-   :caption: Part 5: Reference
-
    dev/index
-   dev/chips
-   dev/code-placement
-   dev/testing
-   dev/zigbit
-   dev/dma-chains
-   dev/hot-loops
-   dev/ideas-from-elsewhere
-   dev/s31-link
-   dev/s31-fpga-bridge
-   dev/s31-rx80
-   dev/txs
-   dev/network-services
-   dev/grworld-tx
-   dev/registers-esp32s3
-   dev/registers-esp32c6
+   glossary
 
 Indices
 *******

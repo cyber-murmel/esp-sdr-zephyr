@@ -8,7 +8,7 @@ pcap
 
 .. nav-start
 
-Previous: `ubertooth internals <../../doc/apps/ubertooth-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `pcap internals <../../doc/apps/pcap-internals.md>`__
+Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
 
 .. nav-end
 
@@ -156,126 +156,12 @@ rule is in `Burst detection <../../doc/modem/bursts.md>`__, the rest and the mea
 Wireshark
 =========
 
-Installing
-----------
-
-``tools/esdr_pcap.py`` is a Wireshark extcap and a standalone tool (pyusb). Link it into
-Wireshark's personal extcap folder and the dissector into its personal Lua plugins (Help > About >
-Folders shows both; on Linux typically ``~/.local/lib/wireshark/extcap`` and
-``~/.local/lib/wireshark/plugins``):
-
-.. code-block:: console
-
-   ln -s $PWD/esp-sdr-zephyr/apps/pcap/tools/esdr_pcap.py ~/.local/lib/wireshark/extcap/
-   ln -s $PWD/esp-sdr-zephyr/apps/pcap/tools/esdr_burst.lua ~/.local/lib/wireshark/plugins/
-
-Capturing
----------
-
-- Every badge is then an interface ``esdr-pcap-<serial>``.
-- Its dialog sets the mode, the frequencies, the gain (automatic: the C6's gain servo in the
-  survey, gain 60 on the channel), the survey's rate, the channelizer, the C6's gapless threshold
-  and windows, the width sorting and the decoders.
-- The extcap sends the options as requests, then copies bulk IN in whole pcapng blocks
-  (resynchronising after a torn read) until Wireshark stops it.
-- ``tools/esdr_burst.lua`` dissects the burst record (``esdr_burst.*``). It reads by the record's
-  header length, so later versions with more fields still parse.
-
-Without Wireshark
------------------
-
-.. code-block:: console
-
-   esdr_pcap.py --list
-   esdr_pcap.py -w capture.pcapng --mode channel --channel-freq 2402
-   esdr_pcap.py -w - | wireshark -k -i -
+This section is on the page `Wireshark <../../doc/apps/pcap/wireshark.md>`__.
 
 Every channel of a wideband stream
 ==================================
 
-The host tool
--------------
-
-- ``tools/esdr_gr_pcap.py`` writes the same records on the host, for every channel of a 20 MS/s
-  stream at once: from `osmosdr_hs <../osmosdr_hs/README.rst>`__ (an ESP32-S31, through the esdr
-  SoapySDR module) or a recording of one.
-- GNU Radio cuts each Bluetooth LE and 802.15.4 channel within 8 MHz of the centre out of the
-  stream: a frequency translating filter each (4 MS/s, flat to 1 MHz, 50 dB down from 1.6 MHz).
-- Each channel goes through this app's detector and decoders: the Pcap egg's capture core
-  (``apps/micropython/cmod/esdr_pcap_core.c``), built with the host compiler on the first run and
-  cached in ``$XDG_CACHE_HOME/esdr-pcap``.
-
-Merging the channels
---------------------
-
-What the channels see of each other is sorted out before the write:
-
-- an access address a CONNECT_IND taught one channel is followed on all of them;
-- a burst record of a packet another channel decoded goes: the two grids' channels are 1 MHz
-  apart where they meet, and an 802.15.4 frame reaches into channels 3 MHz away;
-- of two channels' records of one signal (at one frequency, or between them from the same moment)
-  the one nearest its channel's centre stays, the stronger where neither was analysed;
-- a wide signal (Wi-Fi) becomes one wideband record over its span and time. A weak one lifts the
-  channels it covers over their floors unevenly and in pieces of some 30 us: records that three
-  channels, or two far apart, start at once open it, and the pieces within its span join it until
-  it has been quiet for 100 us.
-
-``--no-merge`` writes what each channel saw.
-
-Commands
---------
-
-.. code-block:: console
-
-   python3 esp-sdr-zephyr/apps/pcap/tools/esdr_gr_pcap.py -f 2409M -w capture.pcapng
-   python3 esp-sdr-zephyr/apps/pcap/tools/esdr_gr_pcap.py -f 2409M -w - | wireshark -k -i -
-   esdr_usb rx -f 2409000000 -r 20000000 -t 10 -o rec.cs8
-   python3 esp-sdr-zephyr/apps/pcap/tools/esdr_gr_pcap.py --file rec.cs8 -f 2409M -w rec.pcapng
-
-- The default centre, 2409 MHz, holds advertising channel 37, data channels 0 to 6 and 802.15.4
-  channels 11 to 13, none of them at DC.
-- ``python3`` of the dev shell (``default.nix``) has GNU Radio and the SoapySDR module.
-- The generic analysis runs up to ``--analyses`` times a second (1000); the other bursts go out as
-  their detector's numbers.
-
-Measured, 2026-11-10
---------------------
-
-On the VIEWE board and a laptop (Intel i7-12700H), at the desk:
-
-- Ten channels kept up with the stream, no gap and nothing dropped in 30 s.
-- At 2427 MHz, 30 s gave 3868 Bluetooth LE packets on advertising channel 38, every CRC good, and
-  92 frames of the 802.15.4 network on channel 15 (Thread MLE and ZigBee among them).
-- On a recording the same ten channels decode 1.8 times as fast as the stream comes; GNU Radio's
-  filters take most of the time, each on a core of its own.
-
-The channels closed 127 000 bursts, which went out as 16 962 records:
-
-.. list-table::
-   :header-rows: 1
-
-   * - Class
-     - Records
-   * - wideband (Wi-Fi)
-     - 12 222
-   * - unknown
-     - 3763
-   * - CW
-     - 629
-   * - 2-FSK
-     - 318
-   * - OOK
-     - 29
-   * - BPSK
-     - 1
-
-Band edges
-----------
-
-- A stream of 20 MS/s never holds two channels 24 MHz or more apart, advertising channels 37 and
-  38 among them.
-- In its outer 2 MHz either side may show what the analog low-pass lets through from beyond
-  10 MHz, folded (``--edge`` narrows the band).
+This section is on the page `Every channel of a wideband stream <../../doc/apps/pcap/wideband.md>`__.
 
 Shell
 =====
@@ -344,7 +230,7 @@ Burst records
   the bits sliced at the estimated rate, all best effort.
 - The modulation is one of CW, OOK, 2FSK, 4FSK, MSK, BPSK, QPSK and wideband; the classification
   is in `Burst detection <../../doc/modem/bursts.md>`__.
-- Wireshark shows it through the dissector (`Capturing`_).
+- Wireshark shows it through the dissector (`Capturing <../../doc/apps/pcap/wireshark.md>`__).
 - Signals wider than several channels (Wi-Fi) come as a record each, without bits.
 - The analysis runs in the time the decoders leave: a burst filling its channel comes as wideband
   unanalysed, one it has no time for with the detector's metadata only (flag "Not analysed").
@@ -399,6 +285,6 @@ See also
 
 .. nav-start
 
-Previous: `ubertooth internals <../../doc/apps/ubertooth-internals.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `pcap internals <../../doc/apps/pcap-internals.md>`__
+Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
 
 .. nav-end

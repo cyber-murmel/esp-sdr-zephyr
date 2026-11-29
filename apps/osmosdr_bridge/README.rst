@@ -8,7 +8,7 @@ osmosdr_bridge
 
 .. nav-start
 
-Previous: `osmosdr_serial <../osmosdr_serial/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
+Previous: `Receive modes <../../doc/apps/osmosdr_serial/receive-modes.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
 
 .. nav-end
 
@@ -126,6 +126,6 @@ See also
 
 .. nav-start
 
-Previous: `osmosdr_serial <../osmosdr_serial/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
+Previous: `Receive modes <../../doc/apps/osmosdr_serial/receive-modes.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr_hs <../osmosdr_hs/README.rst>`__
 
 .. nav-end

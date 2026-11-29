@@ -1,7 +1,7 @@
 # Host transports
 
 <!-- nav-start -->
-Previous: [Paced streams](paced.md) · Up: [Samples in and out](index.md) · Next: [Modulation and coding](../modem/index.md)
+Previous: [Sample rates per board](rates.md) · Up: [Samples in and out](index.md) · Next: [Modulation and coding](../modem/index.md)
 <!-- nav-end -->
 
 The link to the host sets the rates of every path in this part: a ring that runs gapless on the
@@ -56,7 +56,7 @@ The ESP32-C6 and ESP32-C5 carry the osmosdr protocol over byte streams.
 
 #### FIFO service
 
-Found with the C5's diagnostic-bus ring ([Gapless receive](rings.md#esp32-c5-diagnostic-bus-ring)):
+Found with the C5's diagnostic-bus ring ([Gapless receive](rings-c5-diag.md#esp32-c5-diagnostic-bus-ring)):
 
 - The decimated samples reach the sink in chunks every 51 us.
 - The USB-Serial-JTAG FIFO takes one 64-byte packet per visit.
@@ -178,5 +178,5 @@ without flow control wires. The plain transport works through any RP2040 firmwar
 Both, their throughput and the stream rates they give are in [MCH2022 badge](../apps/mch2022.md).
 
 <!-- nav-start -->
-Previous: [Paced streams](paced.md) · Up: [Samples in and out](index.md) · Next: [Modulation and coding](../modem/index.md)
+Previous: [Sample rates per board](rates.md) · Up: [Samples in and out](index.md) · Next: [Modulation and coding](../modem/index.md)
 <!-- nav-end -->

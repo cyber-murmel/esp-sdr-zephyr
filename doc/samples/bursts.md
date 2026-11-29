@@ -56,7 +56,7 @@ ends.
 ### ESP32-C6
 
 The library captures C6 bursts at 80 MS/s only. The gapless ring uses the engine's rate bit for
-40 MS/s ([Gapless receive](rings.md#half-rate)).
+40 MS/s ([Gapless receive](rings-c6.md#half-rate)).
 
 ### ESP32-C5
 

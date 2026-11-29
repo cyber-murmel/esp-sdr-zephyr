@@ -418,7 +418,7 @@ west twister -p esp32s31_function_coreboard/esp32s31/hpcore -T esp-sdr-zephyr/te
 ```
 
 - `esp_sdr_diag16_api` wants the 16 pads of the ring
-  ([Gapless receive](../samples/rings.md#pads)) free on J2.
+  ([Gapless receive](../samples/rings-s31-diag.md#pads)) free on J2.
 - The VIEWE board (`ues31s043h800v480c_u/esp32s31/hpcore`, its CH340 as `<UART>`) runs both the
   same way; its ring uses the panel's data lines.
 
@@ -685,7 +685,7 @@ The test guards against the two bugs that only ever showed as lost frames betwee
 frames the sender had sent that never arrived:
 
 - the Wi-Fi MAC interrupt inside the ring
-  ([Gapless receive](../samples/rings.md#interrupts-inside-the-ring));
+  ([Gapless receive](../samples/rings-s3.md#interrupts-inside-the-ring));
 - the sample ring generation race (`lib/ieee802154/ieee154_esp_sdr.c`).
 
 #### interop.py by hand

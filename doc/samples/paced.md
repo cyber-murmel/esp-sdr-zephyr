@@ -1,7 +1,7 @@
 # Paced streams
 
 <!-- nav-start -->
-Previous: [Transmit](transmit.md) · Up: [Samples in and out](index.md) · Next: [Host transports](transports.md)
+Previous: [Transmit](transmit.md) · Up: [Samples in and out](index.md) · Next: [Sample rates per board](rates.md)
 <!-- nav-end -->
 
 Where no engine path fits, or the rate is low, the CPU paces register reads and writes at the
@@ -206,5 +206,5 @@ value.
 | ESP32-S31 | none: transmit only | `0x20100c08` (I 9:0, Q 19:10) |
 
 <!-- nav-start -->
-Previous: [Transmit](transmit.md) · Up: [Samples in and out](index.md) · Next: [Host transports](transports.md)
+Previous: [Transmit](transmit.md) · Up: [Samples in and out](index.md) · Next: [Sample rates per board](rates.md)
 <!-- nav-end -->

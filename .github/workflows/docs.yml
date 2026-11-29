@@ -45,7 +45,7 @@ jobs:
             rm "doxygen-${DOXYGEN_VERSION}.linux.bin.tar.gz"
           fi
           echo "${PWD}/doxygen-${DOXYGEN_VERSION}/bin" >> "$GITHUB_PATH"
-          pip install -r doc/requirements.txt
+          pip install -r doc/requirements.txt pytest
           # rsvg-convert, for the logo's PNG and ICO formats (doc/logo/logo.py)
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends librsvg2-bin
@@ -62,6 +62,11 @@ jobs:
           python3 doc/radio/transceiver.py --check
           python3 doc/radio/filters.py --check
           python3 doc/nav.py --check
+
+      # Size limits and vocabulary (doc/glossary.md) of the sources; the terms only report
+      # unless DOC_TERMS_STRICT=1.
+      - name: Documentation limits and terms
+        run: pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py
 
       - name: Save the documentation's inputs
         if: steps.inputs.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'

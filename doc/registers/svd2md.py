@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Render doc/registers/<chip>.svd into doc/dev/registers-<chip>.md.
+"""Render doc/registers/<chip>.svd into the register page doc/dev/registers-<chip>.md.
 
-The page keeps its prose; the generator replaces what stands between
-<!-- svd:summary --> or <!-- svd:registers --> and the next <!-- svd:end -->.
+The page (an assembler) includes fragments, doc/dev/_registers-<chip>/NN-slug.md, which keep
+the prose; the generator replaces what stands between <!-- svd:summary -->, <!-- svd:overview -->
+or <!-- svd:registers:<peripheral> --> and the next <!-- svd:end --> (in whichever fragment has the
+marker). A fragment has the spans of one or a few peripherals, each named by the peripheral's
+title; a large peripheral is cut at a "####" heading: <!-- svd:registers:<peripheral>::<heading
+text> --> starts the piece that begins at that heading (the first piece has no "::").
 Conventions inside the SVD descriptions (Markdown text):
 - peripheral: first line is the section title, the rest its introduction;
 - register: first line is the summary, the rest notes; "Init: <value>" gives the
@@ -237,14 +241,84 @@ def render(svd):
 
 
 def update(page, parts):
+    """The text of one file with its regions for the keys in parts (a list of lines each) replaced."""
     text = page.read_text()
     for key, out in parts.items():
-        pat = re.compile(rf"(<!-- svd:{key} -->\n).*?(<!-- svd:end -->)", re.S)
+        pat = re.compile(rf"(<!-- svd:{re.escape(key)} -->\n).*?(<!-- svd:end -->)", re.S)
         if not pat.search(text):
             sys.exit(f"{page}: no <!-- svd:{key} --> region")
         block = "\n" + "\n".join(out).strip() + "\n\n"
         text = pat.sub(lambda m: m.group(1) + block + m.group(2), text)
     return text
+
+
+def from_fragment(text):
+    """The SVD's links are relative to the page (doc/dev); a fragment's are to its own directory."""
+    return re.sub(r"\]\((?![a-z]+:|#)([^)]+)\)", r"](../\1)", text)
+
+
+def peripherals(body):
+    """The registers' body lines as {peripheral title: lines}, in order."""
+    out = {}
+    for line in body:
+        if line.startswith("### "):
+            out[line[4:]] = []
+        out[next(reversed(out))].append(line)
+    return out
+
+
+def pieces(lines, starts):
+    """lines cut before the "#### <title>" headings named in starts: {None or title: lines}."""
+    out, key = {None: []}, None
+    for line in lines:
+        if line.startswith("#### ") and line[5:] in starts:
+            key = line[5:]
+            out[key] = []
+        out[key].append(line)
+    return out
+
+
+REGION = re.compile(r"(<!-- svd:registers:(.*?) -->\n).*?(<!-- svd:end -->)", re.S)
+
+
+def update_page(page, parts):
+    """{file: new text} for the page and its fragments: the summary and overview regions, and the
+    registers' regions, each a peripheral or a piece of one."""
+    files = [page] + sorted((page.parent / f"_{page.stem}").glob("*.md"))
+    texts = {f: f.read_text() for f in files}
+    for key in ("overview", "summary"):
+        hits = [f for f in files if f"<!-- svd:{key} -->\n" in texts[f]]
+        if len(hits) != 1:
+            sys.exit(f"{page}: {len(hits)} <!-- svd:{key} --> regions, need one")
+        f = hits[0]
+        pat = re.compile(rf"(<!-- svd:{key} -->\n).*?(<!-- svd:end -->)", re.S)
+        block = "\n" + from_fragment("\n".join(parts[key]).strip()) + "\n\n"
+        texts[f] = pat.sub(lambda m: m.group(1) + block + m.group(2), texts[f])
+    cuts = {}
+    for f in files:
+        for m in REGION.finditer(texts[f]):
+            name, _, start = m.group(2).partition("::")
+            cuts.setdefault(name, set())
+            if start:
+                cuts[name].add(start)
+    body = peripherals(parts["registers"])
+    done = set()
+    for f in files:
+        def fill(m):
+            name, _, start = m.group(2).partition("::")
+            if name not in body:
+                sys.exit(f"{f}: no peripheral {name!r} in the SVD")
+            done.add((name, start or None))
+            piece = pieces(body[name], cuts[name]).get(start or None)
+            if piece is None:
+                sys.exit(f"{f}: peripheral {name!r} has no heading {start!r}")
+            return m.group(1) + "\n" + from_fragment("\n".join(piece).strip()) + "\n\n" + m.group(3)
+        texts[f] = REGION.sub(fill, texts[f])
+    for name, lines in body.items():
+        for start in pieces(lines, cuts.get(name, ())):
+            if (name, start) not in done:
+                sys.exit(f"{page}: no fragment region for peripheral {name!r} {start or ''}")
+    return texts
 
 
 def page_of(svd):
@@ -257,11 +331,11 @@ def main():
     stale = []
     for svd in sorted(Path(__file__).parent.glob("*.svd")):
         page = page_of(svd)
-        text = update(page, render(svd))
-        if text != page.read_text():
-            stale.append(page.name)
-            if not check:
-                page.write_text(text)
+        for file, text in update_page(page, render(svd)).items():
+            if text != file.read_text():
+                stale.append(str(file.relative_to(DOC)))
+                if not check:
+                    file.write_text(text)
     if check and stale:
         sys.exit("out of date, run doc/registers/svd2md.py: " + ", ".join(stale))
     return 0

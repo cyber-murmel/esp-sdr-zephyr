@@ -1,7 +1,7 @@
 # The radio
 
 <!-- nav-start -->
-Previous: [ESP-SDR on Zephyr](../../README.rst) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Transceiver](transceiver.md)
+Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Transceiver](transceiver.md)
 <!-- nav-end -->
 
 This part follows the signal through the analog radio of each chip: from the antenna to the ADC on
@@ -119,6 +119,19 @@ the Function CoreBoard, while the carrier, paced and replay entries name the VIE
 7. [Coexistence](coexistence.md): what the SDR, Wi-Fi and ESP-NOW share, the time-sharing modes, the
    S3's PHY power-down windows and runtime loading per chip.
 
+```{toctree}
+:maxdepth: 1
+:hidden:
+
+transceiver
+tuning
+gain
+filters
+impairments
+crystal-calibration
+coexistence
+```
+
 <!-- nav-start -->
-Previous: [ESP-SDR on Zephyr](../../README.rst) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Transceiver](transceiver.md)
+Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Transceiver](transceiver.md)
 <!-- nav-end -->

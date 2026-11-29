@@ -1,7 +1,7 @@
 # Transmit
 
 <!-- nav-start -->
-Previous: [Gapless receive](rings.md) · Up: [Samples in and out](index.md) · Next: [Paced streams](paced.md)
+Previous: [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md) · Up: [Samples in and out](index.md) · Next: [Paced streams](paced.md)
 <!-- nav-end -->
 
 This page covers the engine paths into the radio: playback and gapless streaming on the ESP32-S3,
@@ -166,11 +166,11 @@ The rate is the capture's field, `0x20109008` bits 24:21:
 
 - It plays the group that `HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG` hands the engine, from its first word:
   `0x00ff0000` is the group at `0x2F040000`. Written during play, `0x0000ff00` moves it to the group at
-  `0x2F020000`, from the same index (heard on air, [S31 findings](../dev/txs.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
+  `0x2F020000`, from the same index (heard on air, [S31 findings](../dev/txs-board-findings.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
 - With nothing owned it plays nothing: a receiver's spectrum of 2026-11-08 shows the tone with group 2 owned
   and none with nothing owned. The DONE flag does not tell the two apart (it rises in both).
 - Whether it plays the upper group (`0xff000000`) was not measured on air: a log of 2026-11-08 has only
-  the DONE flag for it, and that proves nothing ([S31 findings](../dev/txs.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
+  the DONE flag for it, and that proves nothing ([S31 findings](../dev/txs-board-findings.md#measured-2026-11-25-the-dac-engine-and-its-groups)).
 - The index wraps at the group's 32768 words.
 - It writes nothing: the group, the vector table and the IRAM code read the same afterwards.
 - The CPU runs on while it plays: sleeps, a 1 ms timer and a busy wait keep time, and the IRAM code
@@ -238,7 +238,7 @@ and the 50 us settle: RX to TX 143 to 156 us, TX to RX 140 to 158 us. Per call, 
 ### Bursts from a ring run
 
 A ring run can send one burst and go on receiving, with a spare bank for the waveform:
-[Gapless receive](rings.md#spare-bank-and-bursts-from-a-run).
+[Gapless receive](rings-s3.md#spare-bank-and-bursts-from-a-run).
 
 ### ESP32-C5 half duplex
 
@@ -247,5 +247,5 @@ A ring run can send one burst and go on receiving, with a spare bank for the wav
   revives the receiver and stops the transmitter.
 
 <!-- nav-start -->
-Previous: [Gapless receive](rings.md) · Up: [Samples in and out](index.md) · Next: [Paced streams](paced.md)
+Previous: [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md) · Up: [Samples in and out](index.md) · Next: [Paced streams](paced.md)
 <!-- nav-end -->

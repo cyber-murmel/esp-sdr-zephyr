@@ -8,7 +8,7 @@ stream
 
 .. nav-start
 
-Previous: `rfprobe <../rfprobe/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
+Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
 
 .. nav-end
 
@@ -226,6 +226,6 @@ See also
 
 .. nav-start
 
-Previous: `rfprobe <../rfprobe/README.rst>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
+Previous: `Shell benches <../../doc/apps/rfprobe/benches.md>`__ · Up: `Applications <../../doc/apps/index.md>`__ · Next: `osmosdr <../osmosdr/README.rst>`__
 
 .. nav-end

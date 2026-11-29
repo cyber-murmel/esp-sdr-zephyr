@@ -23,6 +23,22 @@ def load(relpath, name=None):
     return mod
 
 
+def doc_sources():
+    """The documentation's source files: README.rst, the apps' READMEs and doc/*.rst, the hw/
+    READMEs and everything under doc/ except the build outputs, Doxygen's inputs and the web
+    flasher (doc/_build*, doc/_doxygen, doc/_extra). Fragments (doc/<part>/_<page>/) are included."""
+    files = [REPO / "README.rst"]
+    files += sorted(REPO.glob("apps/*/README.rst"))
+    files += sorted(REPO.glob("apps/*/doc/*.rst"))
+    files += sorted(REPO.glob("hw/*/README.md"))
+    for path in sorted((REPO / "doc").rglob("*")):
+        rel = path.relative_to(REPO / "doc").parts
+        if path.suffix in (".md", ".rst") and path.is_file() \
+                and not rel[0].startswith(("_build", "_doxygen", "_extra")):
+            files.append(path)
+    return files
+
+
 @pytest.fixture
 def run_main(monkeypatch):
     """Call a tool's main() with the given command line arguments."""
