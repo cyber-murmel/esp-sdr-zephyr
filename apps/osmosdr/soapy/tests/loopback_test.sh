@@ -10,7 +10,8 @@
 # headers with an older libc, and the module then does not load. The transmit checks are strict (no retries): run them
 # on a quiet host (uptime), and build the module as SoapySDR's cmake does by default (optimised).
 # ONLY=<case> runs one case; VRTHOST=<host> is the address in the device string (default 127.0.0.1); MS40=info makes the
-# 40 and 80 MS/s cases only report (CI: a shared runner is too noisy for them).
+# 40 and 80 MS/s cases and the one 20 MS/s transmit case at the real board's credit depth (tx-CS8-20) only report (CI: a
+# shared runner is too noisy for them).
 set -u
 SIM=$1
 CAP=$2
@@ -20,9 +21,10 @@ FAKE=${5:-}
 HDX=${6:-}
 fail=0
 skip=0
-# MS40=info: the 40 and 80 MS/s cases (receive clean40 and clean80*, transmit tx-*-40) are run and reported but never fail the suite: a shared CI
-# runner stalls a thread for milliseconds now and then, and such a case fails about one run in 30 even on a quiet host. Their
-# failed checks print as "info", not "FAIL". Without it they are strict like the rest. hot_on/hot_off bracket a case.
+# MS40=info: the 40 and 80 MS/s cases (receive clean40 and clean80*, transmit tx-*-40) and the 20 MS/s transmit case at the
+# real board's credit depth (tx-CS8-20) are run and reported but never fail the suite: a shared CI runner stalls a thread for
+# milliseconds now and then, and such a case fails about one run in 30 even on a quiet host. Their failed checks print as
+# "info", not "FAIL". Without it they are strict like the rest. hot_on/hot_off bracket a case.
 FT=FAIL
 hot=0
 infos=0
@@ -532,6 +534,20 @@ nz() {
 	f=$(sed -n 's/.* \([0-9]*\) nonzero words.*/\1/p' "$simlog" | tail -n 1)
 	if [ -n "$w" ] && [ "$w" = "$f" ]; then echo "ok   $cur: $w samples written, $f nonzero words on the wire"; else echo "$FT $cur: written '$w', nonzero words on the wire '$f'"; bad; fi
 }
+# The transmit cases that count underruns, resyncs and slips run against a deep model board and a loopback without a wire:
+# a shared 2 vCPU runner stalls the sender thread for a few ms now and then, the real board's credit depth is 19 packets
+# (0.67 ms at 20 MS/s, 0.33 ms at 40) and one stall is then an underrun, a resync and a slip (CI: UNDERFLOW 1, TIME_ERROR 1,
+# starved 0 packets, board underruns 1). 200 packets are 7 ms at 20 MS/s (3.5 ms at 40), and tx_max_mbps=3000 lets the
+# sender catch up after a late wake at line speed. The model board queues 510 packets beyond its window at most (iq8: 358020
+# words, 510 packets of 702; w32: 179010 words, so 255 of 702, at any rate), and its data socket holds the catch-up burst, the
+# first window and the depth (166 packets at the default net.core.rmem_max of 212992, 3277 at 8 MiB: CI raises it): 200 is
+# below both for both formats, a deeper one is clamped by tx_fake and vrt_sim with a message (tx_board.h). Those runs test the
+# module's conversion, ring, sender and protocol; the real board's margin is tests/regression's on the hardware. The pacing
+# against the real, shallow depth stays covered by one case (tx-CS8-20, reported only under MS40=info). DEEP: tx_fake's
+# argument, DEEPSIM: vrt_sim's, NOWIRE: the device's.
+DEEP='-H 200'
+DEEPSIM='-T 200'
+NOWIRE=',tx_max_mbps=3000'
 if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	OKRUN='0 bad headers, 0 wrong payloads'
 	# the stream index follows the words (no jump, no repeat) and the tone's phase is the one of the index
@@ -543,11 +559,12 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 		for fmt in CS8 CF32; do
 			# 40 MS/s: a window is 0.8 ms there, and a shared host stalls a thread for that long now and then (vrt_tx, with the
 			# sender of the same core, underruns in more than half of its 3 s runs against the real board's credit depth of
-			# 0.33 ms on the loopback). The model board here has a depth of 100 packets (tx_fake -H, 1.75 ms), and the loopback no wire
-			# (tx_max_mbps=3000: the sender catches up after a late wake at line speed): the run tests the module's
-			# conversion, ring and sender at 40 MS/s, not the margin of the real board, and it is clean, strictly
-			if [ "$rate" = 40 ]; then hot_on; trun "tx-$fmt-$rate" -B -H 100 -- ",tx_max_mbps=3000" -- -r ${rate}e6 -t 3 -F $fmt
-			else trun "tx-$fmt-$rate" -B -- "" -- -r ${rate}e6 -t 3 -F $fmt; fi
+			# 0.33 ms on the loopback). The model board here is deep and the loopback has no wire (see DEEP above): the run tests
+			# the module's conversion, ring and sender at 40 MS/s, not the margin of the real board, and it is clean, strictly.
+			# 20 MS/s: the same, except tx-CS8-20: the real depth, the pacing against a shallow TXAK depth
+			if [ "$rate" = 40 ]; then hot_on; trun "tx-$fmt-$rate" -B $DEEP -- "$NOWIRE" -- -r ${rate}e6 -t 3 -F $fmt
+			elif [ "$fmt" = CS8 ]; then hot_on; trun "tx-$fmt-$rate" -B -- "" -- -r ${rate}e6 -t 3 -F $fmt
+			else trun "tx-$fmt-$rate" -B $DEEP -- "$NOWIRE" -- -r ${rate}e6 -t 3 -F $fmt; fi
 			expect "TX channels 1, RX channels 0"
 			expect 'hardware ESP-SDR transmit-only \(DAC stream over UDP\), full duplex 0'
 			expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
@@ -562,14 +579,14 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 			hot_off
 		done
 	done
-	trun tx-CS16-20 -B -- "" -- -r 20e6 -t 2 -F CS16
+	trun tx-CS16-20 -B $DEEP -- "$NOWIRE" -- -r 20e6 -t 2 -F CS16
 	expect "$TXCLEAN"
 	sim "$OKRUN"
 	sim "$OKIDX"
 	sim "$OKBOARD"
 	nz
 	# ready DAC words (10 bit), the board's own tone as w32
-	trun tx-w32 -B -- ",tx_fmt=w32" -- -r 20e6 -t 2 -F CS16 -W
+	trun tx-w32 -B $DEEP -- ",tx_fmt=w32$NOWIRE" -- -r 20e6 -t 2 -F CS16 -W
 	expect "$TXCLEAN"
 	sim "$OKRUN"
 	sim 'tx_fake: run: 20 MS/s, fmt 1'
@@ -581,7 +598,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	expect 'over tx_max_mbps'
 	expect 'activateStream failed'
 	# RF asked, the board refuses TXGO three times (not armed), then accepts: announced once, then clean
-	trun tx-rf-wait -B -R 3 -- ",tx_rf=1,tx_arm_wait=20" -- -r 20e6 -t 2
+	trun tx-rf-wait -B -R 3 $DEEP -- ",tx_rf=1,tx_arm_wait=20$NOWIRE" -- -r 20e6 -t 2
 	expect 'waiting for `tx arm <minutes>` on the board.s UART \(subscriber 127\.0\.0\.1\)'
 	expect "$TXCLEAN"
 	sim "$OKRUN"
@@ -622,7 +639,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	expect_not 'are clipped'
 	sim 'peak 8;'
 	# two bursts in one activation: END_BURST ends the session, the next write starts another
-	FAKET=14 FAKEWAIT=160 trun tx-bursts -B -K -- "" -- -r 20e6 -t 1 -b 2
+	FAKET=14 FAKEWAIT=160 trun tx-bursts -B -K $DEEP -- "$NOWIRE" -- -r 20e6 -t 1 -b 2
 	expect 'burst 1: '
 	expect 'END_BURST acks 2'
 	expect_not 'WRITE ERROR'
@@ -632,15 +649,31 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	nz
 	# a burst that is not a whole number of packets: the last packet is padded with zeros (1000100 samples are 1424
 	# packets of 702 and 452 more: 250 words of padding), none of the samples is lost
-	trun tx-tail -B -- "" -- -r 20e6 -n 1000100
+	trun tx-tail -B $DEEP -- "$NOWIRE" -- -r 20e6 -n 1000100
 	expect "$TXCLEAN"
 	sim "$OKRUN"
 	sim "$OKIDX"
 	sim ' 250 padded words'
 	nz
+	# a model board deeper than its wait queue (tx_board.h: 510 packets beyond the window) or its data socket holds says so and
+	# is clamped to it: the run is clean, no packet the sender put beyond the window is dropped (far), for both wire formats
+	trun tx-depth-clamp -B -H 100000 -- "$NOWIRE" -- -r 20e6 -t 1 -F CS16
+	expect "$TXCLEAN"
+	sim 'tx_fake: -H 100000 is a depth of [0-9]+ words, over the [0-9]+ (the model board queues|the data socket holds .*) for packets of 702 words: clamped'
+	sim "$OKRUN"
+	sim "$OKIDX"
+	sim 'board: underruns 0, lost 0, late 0, far 0,'
+	nz
+	trun tx-depth-clamp-w32 -B -H 100000 -- ",tx_fmt=w32$NOWIRE" -- -r 20e6 -t 1 -F CS16 -W
+	expect "$TXCLEAN"
+	sim 'tx_fake: -H 100000 is a depth of [0-9]+ words, over the [0-9]+ (the model board queues|the data socket holds .*) for packets of 351 words: clamped'
+	sim "$OKRUN"
+	sim "$OKIDX"
+	sim 'board: underruns 0, lost 0, late 0, far 0,'
+	nz
 	# short bursts, one session each: every END_BURST is honoured (it is not lost with the session's restart), each
 	# burst's ack arrives, and each burst plays all of its samples (4096 = 5 packets and 586: 116 words of padding)
-	FAKET=40 FAKEWAIT=400 trun tx-short -B -K -- "" -- -r 20e6 -n 4096 -b 5
+	FAKET=40 FAKEWAIT=400 trun tx-short -B -K $DEEP -- "$NOWIRE" -- -r 20e6 -n 4096 -b 5
 	expect 'END_BURST acks 5'
 	expect_not 'WRITE ERROR'
 	sim_count 'tx_fake: run: ' 5
@@ -650,7 +683,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	nz
 	# the same without waiting for each burst's end: the next write waits for the old session to end and the new one to
 	# be set up; the events of all bursts are still there at the end
-	FAKET=40 FAKEWAIT=400 trun tx-quick -B -K -- "" -- -r 20e6 -n 4096 -b 5 -Q
+	FAKET=40 FAKEWAIT=400 trun tx-quick -B -K $DEEP -- "$NOWIRE" -- -r 20e6 -n 4096 -b 5 -Q
 	expect 'END_BURST acks 5'
 	expect_not 'WRITE ERROR'
 	sim_count 'tx_fake: run: ' 5
@@ -659,7 +692,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	sim ' 580 padded words'
 	nz
 	# deactivation right after the last write, while the second session is being set up: what was queued is played
-	FAKET=30 FAKEWAIT=300 trun tx-deact -B -K -- "" -- -r 20e6 -n 100000 -b 2 -Q -D
+	FAKET=30 FAKEWAIT=300 trun tx-deact -B -K $DEEP -- "$NOWIRE" -- -r 20e6 -n 100000 -b 2 -Q -D
 	expect_not 'WRITE ERROR'
 	expect_not 'were queued and not played'
 	sim_count 'tx_fake: run: ' 2
@@ -732,7 +765,7 @@ HDXRUN='over \(TXEN\): .* 0 bad headers, 0 wrong payloads, 0 dropped; [0-9]+ non
 if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	# the image is told by what it answers: a state query and a TXAK to a TXGO (before it subscribes): both is the half
 	# duplex image, with a receive and a transmit channel; it transmits like the transmit-only image
-	hrun hdx-detect -- "$STX" "" -r 20e6 -t 2
+	hrun hdx-detect $DEEPSIM -- "$STX" "$NOWIRE" -r 20e6 -t 2
 	expect 'vrt using IPv4; 127\.0\.0\.1:[0-9]+ is the half duplex image \(apps/vrt_49_2\)'
 	expect 'TX channels 1, RX channels 1'
 	expect 'hardware ESP-SDR vrt_49_2 \(half duplex VITA 49.2 over UDP\), full duplex 0'
@@ -740,13 +773,19 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	sim "$HDXRUN"
 	sim 'nonzero words, 0 gaps, 0 dups, 0 slips'
 	nz
+	# the same clamp of the half duplex board model's depth (vrt_sim -T)
+	hrun hdx-depth-clamp -T 100000 -- "$STX" "$NOWIRE" -r 20e6 -t 1
+	expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
+	sim 'vrt_sim: -T 100000 is a depth of [0-9]+ words, over the [0-9]+ (the model board queues|the data socket holds .*) for packets of 702 words: clamped'
+	sim "$HDXRUN"
+	sim 'board: underruns 0, lost 0, late 0, far 0'
 	# it receives like the receive-only image
 	hrun hdx-rx -- "$CAP" "" -r 20e6 -t 2
 	expect "cycle 0: [0-9]+ samples in [0-9.]+ s = (19\\.[5-9]|20\\.[0-4])[0-9]* MS/s, $CLEAN"
 	# one device, both streams: the transmit stream pauses the receive stream (no samples, timeouts), which resumes by itself
 	# after it, the first samples flagged END_BURST (the gap); the other order: the receive stream is activated while the
 	# transmit stream is active and starts when it is deactivated. Both runs reach the board clean.
-	hrun hdx-roundtrip -- "$HDX" "" -r 20e6 -s 1 -t 1 -Q
+	hrun hdx-roundtrip $DEEPSIM -- "$HDX" "$NOWIRE" -r 20e6 -s 1 -t 1 -Q
 	expect 'hdx: TX channels 1, RX channels 1, hardware ESP-SDR vrt_49_2 .*, full duplex 0'
 	expect 'hdx: phase 1: RX alone: [1-9][0-9]* samples, timeouts 0, END_BURST 0'
 	expect 'hdx: phase 2: TX wrote 19999980 samples; RX meanwhile: 0 samples, timeouts [0-9]+ \(END_BURST acks: 1\)'
@@ -782,7 +821,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	# a flowgraph starts its source and its sink in their own threads: both activations at once, in both orders and with
 	# staggers inside the receive stream's start (the transmit stream waits for it): both succeed, the burst goes through,
 	# the receive stream delivers again after it; none of the runs is killed
-	hrun hdx-conc -- "$HDX" "" -r 20e6 -X 12
+	hrun hdx-conc $DEEPSIM -- "$HDX" "$NOWIRE" -r 20e6 -X 12
 	expect 'hdx: concurrency: 12 rounds, 0 bad'
 	expect_not 'conc [0-9]+: activation'
 	expect_not 'WRITE ERROR'
@@ -790,7 +829,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	sim_count "$HDXRUN" 12
 	# a flowgraph with a burst sink: the transmit stream stays activated, the receive stream delivers in the pauses between
 	# the bursts (the board is back to receiving after each END_BURST) and is told END_BURST on each resume
-	hrun hdx-bursts -- "$HDX" "" -r 20e6 -G 4
+	hrun hdx-bursts $DEEPSIM -- "$HDX" "$NOWIRE" -r 20e6 -G 4
 	expect 'hdx: bursts: 4, resumes 4, flagged END_BURST 4, bad 0'
 	sim_count 'tx run [0-9]+: 20 MS/s' 4
 	sim_count "$HDXRUN" 4
@@ -822,7 +861,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	hrun hdx-conc-held -b -- "$HDX" "" -r 20e6 -H
 	expect 'hdx: held: 6 rounds, 0 bad'
 	# the board's switch of the mode is slow (1.5 s from the TXGO to the TXAK, the retries are not answered meanwhile)
-	hrun hdx-slowgo -W 1500 -- "$HDX" "" -r 20e6 -s 1 -t 1
+	hrun hdx-slowgo -W 1500 $DEEPSIM -- "$HDX" "$NOWIRE" -r 20e6 -s 1 -t 1
 	expect 'hdx: phase 2: TX activated after [12]\.[0-9]{2} s'
 	expect 'hdx: phase 2: TX wrote [0-9]+ samples; RX meanwhile: 0 samples'
 	expect 'hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1'
@@ -842,7 +881,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 		skip=0
 		if [ -n "${ONLY:-}" ] && [ "$ONLY" != "$name" ]; then skip=1; return; fi
 		port=$((${PORTBASE:-20000} + RANDOM % 5000))
-		"$SIM" -p "$port" -H $((port + 1)) -t 60 2>"$simlog" &
+		"$SIM" -p "$port" -H $((port + 1)) -t 60 ${HSIM:-} 2>"$simlog" &
 		local sp=$!
 		sleep 0.3
 		local d="driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))"
@@ -861,7 +900,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	expect 'busy: another application has the board'
 	[ "$skip" = 1 ] || { echo "$aout" | grep -Eq "cycle 0: .* $CLEAN" && echo "ok   $cur: the first application's receive is not disturbed" || { echo "FAIL $cur: the first application's receive: $aout"; bad; }; }
 	AARGS='-r 20e6 -t 4'
-	hbusy hdx-busy-tx "$STX" "" "$CAP" "" 2.5 -r 20e6 -t 1
+	HSIM=$DEEPSIM hbusy hdx-busy-tx "$STX" "$NOWIRE" "$CAP" "" 2.5 -r 20e6 -t 1
 	expect 'stream: activateStream returned -16'
 	expect 'busy: another application has the board'
 	[ "$skip" = 1 ] || { echo "$aout" | grep -Eq "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN" && echo "ok   $cur: the first application's transmit is not disturbed" || { echo "FAIL $cur: the first application's transmit: $aout"; bad; }; }
@@ -882,14 +921,14 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	expect 'TX channels 1, RX channels 1'
 	expect 'activateStream failed'
 	expect 'this image does not transmit \(TXAK code 8'
-	# 40 MS/s (MS40=info only reports them): the same round trip, the board model's credit deepened as for tx-*-40
+	# 40 MS/s (MS40=info only reports them): the same round trip, the board model's credit deepened as at 20 MS/s
 	hot_on
-	hrun hdx-roundtrip-40 -T 100 -- "$HDX" ",tx_max_mbps=3000" -r 40e6 -s 1 -t 2
+	hrun hdx-roundtrip-40 $DEEPSIM -- "$HDX" "$NOWIRE" -r 40e6 -s 1 -t 2
 	expect 'hdx: phase 2: TX wrote [0-9]+ samples; RX meanwhile: 0 samples'
 	expect 'hdx: phase 3: RX resumed after [0-9.]+ s: resumes 1, flagged END_BURST 1'
 	expect 'hdx: done \(RX errors 0\)'
 	sim "$HDXRUN"
 	hot_off
 fi
-[ "$infos" = 0 ] || echo "info: $infos check(s) of the 40 MS/s cases failed and were only reported (MS40=info)"
+[ "$infos" = 0 ] || echo "info: $infos check(s) of the 40 MS/s and real depth cases failed and were only reported (MS40=info)"
 exit $fail

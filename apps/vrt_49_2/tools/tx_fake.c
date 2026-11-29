@@ -24,7 +24,8 @@
  *     -M  answer every TXGO with max_words = this (a board that allows no whole packet: 0, or 1 for iq8)
  *     -H  the credit depth of the model board in packets of 702 words (default TX_DEPTH_PKTS: what the real board's
  *         hold allows). A deeper one gives a sender more room for the jitter of a shared host (the loopback tests at
- *         40 MS/s, where a window is 0.8 ms and the real depth 0.33 ms); the TXAK says the depth, the sender follows
+ *         40 MS/s, where a window is 0.8 ms and the real depth 0.33 ms); the TXAK says the depth, the sender follows.
+ *         The model queues 510 packets beyond the window at most (tx_board.h): more is clamped, with a message
  *     -D  the start of a run takes ms milliseconds, during which the control thread answers nothing
  *     -K  keep running when the subscriber leaves (several sessions in a row; ends at -t)
  *     -t  give up after this many seconds (default 60)
@@ -346,7 +347,33 @@ int main(int argc, char **argv)
 								}
 								rate_msps = go.rate_msps;
 								fmt = go.fmt;
-								tbm_init(&b, rate_msps, 32768, (uint32_t)depth_pkts * 702U /* the same in words for w32: the fake tests the transport, a w32 depth of 6669 is thin at 40 MS/s on a loaded host */, 3510, 2000000);
+								{
+									/* -H in packets of 702 words, the same in words for w32 (the fake tests the transport,
+									 * a w32 depth of 6669 is thin at 40 MS/s on a loaded host), as far as the model's
+									 * wait queue and the data socket hold it (tx_board.h) */
+									uint64_t depth = (uint64_t)depth_pkts * 702U;
+									uint32_t pw = fmt == TXP_FMT_IQ8 ? 702U : 351U, rb = 0, fit;
+									const char *why;
+
+									for (int i = 0; i < ncs; i++) {
+										int v = 0;
+										socklen_t vl = sizeof(v);
+
+										if (getsockopt(ds[i], SOL_SOCKET, SO_RCVBUF, &v, &vl) == 0 && v > 0 &&
+										    (rb == 0 || (uint32_t)v < rb)) {
+											rb = (uint32_t)v;
+										}
+									}
+									if (ack_words > 0 && (uint32_t)ack_words < pw) {
+										pw = (uint32_t)ack_words;
+									}
+									fit = tbm_depth_fit(depth, pw, rb, 32768, TX_DEPTH_PKTS * 702U, &why);
+									if (why != NULL) {
+										fprintf(stderr, "tx_fake: -H %d is a depth of %llu words, over the %u %s for packets "
+											"of %u words: clamped\n", depth_pkts, (unsigned long long)depth, fit, why, pw);
+									}
+									tbm_init(&b, rate_msps, 32768, fit, 3510, 2000000);
+								}
 								b.session = 0x5d5d1234U ^ go.nonce;
 								wc.stream_id = b.session;
 								wc.port = (uint16_t)dport;

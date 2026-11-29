@@ -299,13 +299,18 @@ jobs:
             -Iapps/vrt_49_2/tools/stub -Ilib/esp_sdr/src/txs libvrt/src/vrt_*.c \
             libvrt/src/timestamp_to_calendar.c lib/esp_sdr/src/txs/txs_wire.c -lm
 
-      # MS40=info: the 40 MS/s cases (receive and transmit) run and are reported, but never fail the
-      # step: a shared runner stalls a thread for milliseconds now and then, and such a case fails
-      # about one run in 30 even on a quiet machine. Everything else is strict, without retries.
+      # MS40=info: the 40 MS/s cases (receive and transmit) and the one 20 MS/s transmit case at the
+      # real board's credit depth run and are reported, but never fail the step: a shared runner
+      # stalls a thread for milliseconds now and then, and such a case fails about one run in 30
+      # even on a quiet machine. Everything else is strict, without retries (the other transmit
+      # cases run against a deep model board, see DEEP in loopback_test.sh).
       - name: Loopback tests
         env:
           MS40: info
         run: |
+          # the model board's data socket asks for 4 MiB, the runner's net.core.rmem_max (212992) caps it at 166 packets:
+          # a deep credit's catch-up burst would overflow it (tx_fake and vrt_sim clamp the depth to it, with a message)
+          sudo sysctl -w net.core.rmem_max=8388608 || true
           apps/osmosdr/soapy/tests/loopback_test.sh build-tx/vrt_sim build-tx/soapy_capture \
             "$PWD/build-soapy" build-tx/soapy_tx build-tx/tx_fake build-tx/soapy_hdx
 

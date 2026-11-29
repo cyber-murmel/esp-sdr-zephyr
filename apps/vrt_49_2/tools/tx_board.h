@@ -36,6 +36,62 @@ struct tbm {
 	uint32_t nwq;
 };
 
+/**
+ * The most words of credit depth the model holds for packets of pkt_words. What a sender puts beyond
+ * the open window (its credit is the window's end + depth) waits in a queue of TBM_WQ entries, one
+ * a packet: ceil(depth / pkt_words) of them and the one the window's end splits. A packet that finds
+ * the queue full is dropped (far), a hole that shows as lost words and underruns although the sender
+ * kept to the depth the model told it. So a deeper depth is clamped (tbm_depth_fit()), two entries
+ * stay free: 510 packets of 702 words (iq8), 510 of 351 (w32), at any rate.
+ */
+static inline uint32_t tbm_depth_max(uint32_t pkt_words)
+{
+	return (TBM_WQ - 2U) * pkt_words;
+}
+
+/**
+ * What a data socket of sock_bytes (SO_RCVBUF as getsockopt() says it, the kernel's doubled value) holds of the sender's
+ * catch-up: at the start and after a late wake it sends up to the credit at once, the first window + depth, and a receiver
+ * that is not running meanwhile finds those packets in the socket, each charged TBM_SKB_BYTES. More is dropped in the
+ * kernel (a hole in the stream, lost words): a net.core.rmem_max of 212992 (the default; a CI runner) holds 166 packets,
+ * a depth of 100 packets of 702 words and the first window need 147, the same depth in w32 packets (351 words) 293.
+ * 4 << 20 asked for with an rmem_max of 8 << 20 holds 3277. 0: unknown, no limit.
+ */
+#define TBM_SKB_BYTES 2560U
+static inline uint32_t tbm_depth_max_sock(uint32_t sock_bytes, uint32_t group, uint32_t pkt_words)
+{
+	uint64_t pkts = sock_bytes / TBM_SKB_BYTES, lead = (uint64_t)group + 4096U; /* + the first index, 3510 */
+	uint64_t words = pkts > 2U ? (pkts - 2U) * pkt_words : 0U;
+
+	return sock_bytes == 0U ? UINT32_MAX : words > lead ? (uint32_t)(words - lead) : 0U;
+}
+
+/**
+ * The depth to run the model with: depth words as asked, cut to what the wait queue (tbm_depth_max()) and the data
+ * socket (tbm_depth_max_sock()) hold, but not under floor (the real board's depth: the asker had that anyway). why
+ * says what cut it, NULL when nothing did.
+ */
+static inline uint32_t tbm_depth_fit(uint64_t depth, uint32_t pkt_words, uint32_t sock_bytes, uint32_t group,
+				     uint32_t floor, const char **why)
+{
+	uint64_t q = tbm_depth_max(pkt_words), s = tbm_depth_max_sock(sock_bytes, group, pkt_words);
+	uint64_t fit = depth;
+
+	*why = NULL;
+	if (fit > q) {
+		fit = q;
+		*why = "the model board queues";
+	}
+	if (s < floor) {
+		s = floor;
+	}
+	if (fit > s) {
+		fit = s;
+		*why = "the data socket holds (net.core.rmem_max)";
+	}
+	return (uint32_t)fit;
+}
+
 static inline void tbm_init(struct tbm *b, uint32_t rate_msps, uint32_t group, uint32_t depth,
 			    uint64_t first, int64_t start_delay_ns)
 {

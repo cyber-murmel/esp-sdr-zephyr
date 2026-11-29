@@ -395,6 +395,39 @@ static void test_wait(void)
 	}
 }
 
+/* The model board's wait queue (tx_board.h): a sender that keeps to the credit (the window's end + depth) with packets
+ * of n words loses none at the depth the model allows, and drops (far) beyond it; the clamp is what the tools apply. */
+static void test_model_depth(void)
+{
+	static const uint32_t pw[2] = {702, 351};
+	const char *why;
+
+	for (int i = 0; i < 2; i++) {
+		CHECK(tbm_depth_max(pw[i]) == 510U * pw[i]);
+		CHECK(tbm_depth_fit(1ULL << 40, pw[i], 0, 32768, 13338, &why) == tbm_depth_max(pw[i]) && why != NULL);
+		CHECK(tbm_depth_fit(7020U, pw[i], 0, 32768, 13338, &why) == 7020U && why == NULL);
+		for (int over = 0; over < 2; over++) {
+			struct tbm b;
+			uint32_t depth = tbm_depth_max(pw[i]) + (over != 0 ? 3U * pw[i] : 0U);
+			uint64_t idx;
+
+			tbm_init(&b, 20, 32768, depth, 3510, 2000000);
+			b.started = true;
+			for (idx = b.base; idx < b.hi + depth; idx += pw[i]) {
+				tbm_place(&b, idx, pw[i]);
+			}
+			CHECK(over != 0 ? b.far > 0 : b.far == 0 && b.lost == 0 && b.late == 0);
+		}
+		/* the socket: 166 packets of the default rmem_max (425984 bytes) are the first window, 46.7 packets of 702 words
+		 * (93.3 of 351), and what the depth leaves; with 8 MiB the queue is the limit; never under the real depth */
+		CHECK(tbm_depth_max_sock(425984U, 32768, pw[i]) == 164U * pw[i] - 32768U - 4096U);
+		CHECK(tbm_depth_fit(1ULL << 40, pw[i], 425984U, 32768, 13338, &why) == (i == 0 ? 78264U : 20700U));
+		CHECK(tbm_depth_fit(1ULL << 40, pw[i], 8388608U, 32768, 13338, &why) == tbm_depth_max(pw[i]));
+		CHECK(tbm_depth_fit(1ULL << 40, pw[i], 65536U, 32768, 13338, &why) == 13338U);
+		CHECK(tbm_depth_fit(7020U, pw[i], 65536U, 32768, 13338, &why) == 7020U && why == NULL);
+	}
+}
+
 /* ---- the simulation ---- */
 
 struct ev {
@@ -982,6 +1015,7 @@ int main(void)
 	test_minq();
 	test_core();
 	test_wait();
+	test_model_depth();
 	sim_all();
 	printf("%d checks, %d failed\n", checks, fails);
 	return fails != 0;

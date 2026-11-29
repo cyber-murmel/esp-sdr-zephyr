@@ -798,7 +798,24 @@ static void tx_begin(const struct txp_go *go)
 	tx_runs++;
 	tx_rate = go->rate_msps;
 	tx_fmt = go->fmt;
-	tbm_init(&tb, tx_rate, 32768, (uint32_t)depth_pkts * 702U, 3510, 2000000);
+	{
+		/* -T in packets of 702 words, as far as the model's wait queue holds it (tx_board.h) */
+		uint64_t depth = (uint64_t)depth_pkts * 702U;
+		uint32_t pw = tx_fmt == TXP_FMT_IQ8 ? 702U : 351U, rb = 0, fit;
+		const char *why;
+		int v = 0;
+		socklen_t vl = sizeof(v);
+
+		if (getsockopt(dsock, SOL_SOCKET, SO_RCVBUF, &v, &vl) == 0 && v > 0) {
+			rb = (uint32_t)v;
+		}
+		fit = tbm_depth_fit(depth, pw, rb, 32768, TX_DEPTH_PKTS * 702U, &why);
+		if (why != NULL) {
+			fprintf(stderr, "vrt_sim: -T %d is a depth of %llu words, over the %u %s for packets of %u words: "
+				"clamped\n", depth_pkts, (unsigned long long)depth, fit, why, pw);
+		}
+		tbm_init(&tb, tx_rate, 32768, fit, 3510, 2000000);
+	}
 	tb.session = 0x5d5d1234U ^ go->nonce;
 	wcfg.stream_id = tb.session;
 	wcfg.port = (uint16_t)dport;
