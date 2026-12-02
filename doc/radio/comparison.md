@@ -18,6 +18,22 @@ setups and dates are on those pages and on [Sample rates per board](../samples/r
 ```{include} _comparison/02-acquisition.md
 ```
 
+::::{tab-set}
+
+```{include} _comparison/02a-snapshot.md
+```
+
+```{include} _comparison/02b-triggered.md
+```
+
+```{include} _comparison/02c-stream.md
+```
+
+```{include} _comparison/02d-paced.md
+```
+
+::::
+
 ## Pre-processing
 
 ```{include} _comparison/03-preprocessing.md
