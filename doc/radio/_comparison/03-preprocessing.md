@@ -102,7 +102,7 @@ A {term}`channelized` stream is the band split into channels on the chip.
 | Chip | Input rate | Output rate | CPU load or cycles per sample | App |
 |---|---|---|---|---|
 | ESP32 (MCH2022) | N/A | N/A | N/A | N/A |
-| ESP32-S3 | 16 MS/s ring (S) | 8 channels of 2 MHz at 2 MS/s (BLE) and 3 channels of 5 MHz at 4 MS/s (802.15.4) (S) | 8 x 2 MHz: ring 11.5, channelizer 11.6 cycles, real time on average (M) [details](#cmp-pre-channelized-esp32-s3) | [chancap](../../../apps/chancap/README.rst) |
+| ESP32-S3 | 16 MS/s ring (S) | 8 channels of 2 MHz at 2 MS/s (BLE) and 3 channels of 5 MHz at 4 MS/s (802.15.4) (S) | 8 x 2 MHz in real time on average; 3 x 5 MHz 3.8 times its budget, does not fit (M) [details](#cmp-pre-channelized-esp32-s3) | [chancap](../../../apps/chancap/README.rst) |
 | ESP32-C5 | TBD: 40 MS/s of 4-bit I/Q would need a decimating stage first | TBD | TBD | TBD |
 | ESP32-C6 | N/A: no gapless raw stream and 2 cycles a sample, nothing on it can channelize | N/A | N/A | N/A |
 | ESP32-S31 | TBD | TBD | TBD | TBD |
