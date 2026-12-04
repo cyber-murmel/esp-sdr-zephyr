@@ -9,3 +9,37 @@ config ESP_SDR_LORA
 	  out through a callback. The sample ring is allocated by the caller
 	  (lora_phy_mem_size()). No Zephyr dependency: the unit test
 	  tests/unit/lora_phy builds the same sources for native_sim.
+
+config ESP_SDR_LORA_PIE_FFT
+	bool "Soft LoRa: FFT on the S3's vector unit (esp-dsp)"
+	depends on ESP_SDR_LORA && SOC_SERIES_ESP32S3
+	default y
+	help
+	  Uses esp-dsp's dsps_fft2r_sc16_aes3_ for the window FFT (natural order in, bit reversed
+	  out; the peak search reads it through the bit reversal) and runs it with interrupts off.
+	  Off: the portable C FFT.
+
+config ESP_SDR_LORA_PIE_KERN
+	bool "Soft LoRa: resampler, interpolator and dechirp on the S3's vector unit"
+	depends on ESP_SDR_LORA_PIE_FFT
+	default y
+	help
+	  lib/lora/lora_pie.S: int16 multiply-accumulate kernels on planar I and Q for the input
+	  resampler, the window's interpolator and the dechirp, run with interrupts off. Off: the
+	  portable C loops (the compiler's MAC16 sequences, several times slower).
+
+config ESP_SDR_LORA_IRAM
+	bool "Soft LoRa: hot code in IRAM"
+	depends on ESP_SDR_LORA && SOC_SERIES_ESP32S3
+	default y
+	help
+	  The front end, the resampler, the windows and the state machine run from IRAM, not through
+	  the flash cache.
+
+config ESP_SDR_LORA_PROF
+	bool "Soft LoRa: cycle profile (lora_phy_prof)"
+	depends on ESP_SDR_LORA && SOC_SERIES_ESP32S3
+	help
+	  CCOUNT hooks around the front end, the window, the FFT and the peak search, summed in
+	  lora_phy_prof (`slora bench`). They cost a call each, so the totals run slower than
+	  without. Off: no code.

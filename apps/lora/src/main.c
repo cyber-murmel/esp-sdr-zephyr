@@ -29,6 +29,15 @@
 #include <esp_sdr/esp_sdr_place.h>
 #include <esp_sdr/esp_sdr_ring.h>
 #include <esp_sdr/esp_sdr_ring_stage.h>
+#include <esp_sdr/esp_sdr_xtensa.h>
+#if IS_ENABLED(CONFIG_APP_LORA_RX)
+#include <esp_sdr/lora_phy.h>
+#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_KERN)
+/* the kernels' prototypes and their C models */
+#define LORA_PHY_PIE_KERN 1
+#include "lora_dsp.h"
+#endif
+#endif
 
 #include "app_cpu.h"
 #include "app_crash.h"
@@ -62,6 +71,12 @@
 #define RAW_FULL_SCALE 512
 
 #define CAP_BYTES     ((size_t)CONFIG_APP_CAP_KB * 1024U)
+/* PSRAM of the live receiver: its memory pool and the frame queue (the sizes are Kconfig ints even
+ * with the receiver off, so the asserts below read them either way).
+ */
+#define LIVE_PSRAM_KB                                                                              \
+	(IS_ENABLED(CONFIG_APP_LORA_RX) ?                                                           \
+		 CONFIG_APP_LORA_RX_PSRAM_KB + CONFIG_APP_LORA_FRAMES * 280 / 1024 + 1 : 0)
 #define DRAIN_CHUNK   2048U
 #define LEVEL_BURSTS  16U
 #define RING_RESTARTS 16U
@@ -71,7 +86,7 @@
 /* Static data in PSRAM plus its heap must fit the PSRAM (2 MiB quad, 8 MiB octal), with room for
  * the library's own.
  */
-BUILD_ASSERT(CONFIG_APP_CAP_KB + CONFIG_ESP_SPIRAM_HEAP_SIZE / 1024 <=
+BUILD_ASSERT(CONFIG_APP_CAP_KB + LIVE_PSRAM_KB + CONFIG_ESP_SPIRAM_HEAP_SIZE / 1024 <=
 		     CONFIG_ESP_SPIRAM_SIZE / 1024 - 16,
 	     "capture buffer and PSRAM heap do not fit the PSRAM");
 /* `level` captures into it, 4 bytes a sample. */
@@ -138,6 +153,13 @@ static size_t fmt_bytes(enum cap_fmt f)
 
 /* ---- Threads: the ring on CPU 1, the SX1280's send on CPU 0 ---- */
 
+/* Pinning needs SCHED_CPU_MASK (SMP); without SMP there is one CPU and the threads share it. */
+#if defined(CONFIG_SCHED_CPU_MASK)
+#define PIN_CPU(t, c) (void)k_thread_cpu_pin((t), (c))
+#else
+#define PIN_CPU(t, c) ((void)0)
+#endif
+
 ESP_SDR_STACK_DEFINE(ring_stack, 2048);
 static struct k_thread ring_thread;
 #if HAS_SX
@@ -148,10 +170,21 @@ static K_SEM_DEFINE(ring_go, 0, 1);
 static K_SEM_DEFINE(ring_done, 0, 1);
 static atomic_t stop_req;
 
+#if IS_ENABLED(CONFIG_APP_LORA_RX)
+static bool live_on(void);
+#else
+static inline bool live_on(void)
+{
+	return false;
+}
+#endif
+
 /* What the runs of one capture add up to. */
 static struct {
 	int ret;
-	uint32_t runs, units, abandoned, lost_pairs, late_max, cycles_x100;
+	uint32_t runs, units, abandoned, lost_pairs, late_max, cycles_x100, stalls, irq_windows,
+		irq_lines;
+	uint64_t idle_cycles, elapsed_us;
 	enum esp_sdr_ring_status status;
 } ring_tot;
 
@@ -174,6 +207,8 @@ static void ring_fn(void *p1, void *p2, void *p3)
 				.subsample = !IS_ENABLED(CONFIG_APP_RING_SUMS),
 				.unit_pairs = RING_UNIT_PAIRS,
 				.spare_bank_app = true,
+				/* the S3 only listens; the re-force is a hole every second */
+				.no_gain_refresh = live_on(),
 			};
 			int ret;
 
@@ -186,7 +221,12 @@ static void ring_fn(void *p1, void *p2, void *p3)
 			ring_tot.abandoned += st.abandoned;
 			ring_tot.lost_pairs += st.lost_pairs;
 			ring_tot.late_max = MAX(ring_tot.late_max, st.late_max);
+			ring_tot.stalls += st.stalls;
+			ring_tot.irq_windows += st.irq_windows;
+			ring_tot.irq_lines |= st.irq_lines;
 			ring_tot.cycles_x100 = st.cycles_x100;
+			ring_tot.idle_cycles += st.idle_cycles;
+			ring_tot.elapsed_us += st.elapsed_us;
 			if (st.status != ESP_SDR_RING_OK) {
 				ring_tot.status = st.status;
 			}
@@ -194,7 +234,7 @@ static void ring_fn(void *p1, void *p2, void *p3)
 			 * only with the radio arbiter) and -EBUSY (the arbiter holds the radio,
 			 * or another run does) end the capture; cmd_cap says which.
 			 */
-			if (ret != -EIO || ring_tot.runs >= RING_RESTARTS) {
+			if (ret != -EIO || (ring_tot.runs >= RING_RESTARTS && !live_on())) {
 				break;
 			}
 			k_busy_wait(1000);
@@ -605,6 +645,10 @@ static int cmd_level(const struct shell *sh, size_t argc, char **argv)
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
+	if (live_on()) {
+		shell_error(sh, "the live receiver holds the ring: slora rx stop");
+		return -EBUSY;
+	}
 	ret = rx_up(sh);
 	if (ret != 0) {
 		return ret;
@@ -718,6 +762,10 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 	int ret = 0;
 
 	ARG_UNUSED(send);
+	if (live_on()) {
+		shell_error(sh, "the live receiver holds the ring: slora rx stop");
+		return -EBUSY;
+	}
 	if (argc != 2 && !(HAS_SX && argc == 4 && strcmp(argv[2], "send") == 0)) {
 		shell_error(sh, HAS_SX ? "usage: slora cap <ms> [send <hex>]" : "usage: slora cap <ms>");
 		return -EINVAL;
@@ -857,10 +905,11 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 		    U(acc.n), fmt_name[cap_fmt], U(rate), U((uint64_t)acc.n * 1000000U / rate),
 		    U(gaps), U(lost), first_gap == NO_GAP ? -1 : (int)first_gap, U(lapped), U(bad));
 	shell_print(sh, "cap: ring_ret=%d status=%d runs=%u units=%u abandoned=%u lost_pairs=%u "
-			"late_max=%u cycles_x100=%u",
+			"late_max=%u cycles_x100=%u idle_pct_x10=%u",
 		    ring_tot.ret, (int)ring_tot.status, U(ring_tot.runs), U(ring_tot.units),
 		    U(ring_tot.abandoned), U(ring_tot.lost_pairs), U(ring_tot.late_max),
-		    U(ring_tot.cycles_x100));
+		    U(ring_tot.cycles_x100),
+		    U((uint32_t)(ring_tot.elapsed_us ? ring_tot.idle_cycles * 1000U / (ring_tot.elapsed_us * 240U) : 0U)));
 	shell_print(sh, "cap: peak=%u of %u mean_dbfs=%s centre_khz=%u gain=%d", U(acc.peak),
 		    U(STAGE_FULL_SCALE), mean_s, U(rx.centre_khz), rx.gain);
 #if HAS_SX
@@ -919,6 +968,1231 @@ static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh, "\ndump: end");
 	return 0;
 }
+
+#if IS_ENABLED(CONFIG_APP_LORA_RX)
+/* ---- The live soft LoRa receiver (lib/lora) ----
+ *
+ * The ring runs on CPU 1 into the stage (as for a capture); one PHY thread on CPU 0 reads the
+ * stage in place and feeds lora_phy_feed() in blocks, the way lib/ieee802154's glue runs its PHY.
+ * The thread sits at the lowest application priority and yields after every block: when the PHY
+ * cannot keep up, the shell still runs and the stage is lapped (counted, the receiver restarts
+ * its stream) instead of anything wedging. Frames go to a k_msgq, `slora frames` prints them.
+ *
+ * Memory of the receiver (lora_phy_mem_size() plus sizeof(struct lora_phy) in internal RAM):
+ * in the internal pool if it fits (APP_LORA_RX_INT_KB: the DRAM image has only about 34 KiB to
+ * spare below the ring banks, so that is SF5 to SF7 at the larger bandwidths), else in PSRAM
+ * (APP_LORA_RX_PSRAM_KB, SF12 at 4 MS/s and BW 203 needs 324 KiB).
+ */
+/* Chip ring history: the 13 symbols the frame start looks back on, the 4 it has read on by then and
+ * the backlog of windows that waits while the stage is drained. */
+#define LIVE_HIST_SYMS(sf) ((sf) >= 9U ? 32U : 0U)
+#define LIVE_BLOCK       1024U
+/* Evaluate windows while the stage backlog is below this (of 16240 samples). */
+#define LIVE_WORK_BELOW  6000U
+#define LIVE_TARGET_RMS  3000.0
+#define LIVE_RMS_MS      40U
+#define LIVE_DC_SHIFT    14U
+#define LIVE_FRAMES      CONFIG_APP_LORA_FRAMES
+
+struct live_frame {
+	uint8_t payload[PAYLOAD_MAX];
+	uint8_t len, sf, cr, flags;
+	uint32_t n;
+	int32_t cfo_hz, snr_x10;
+};
+
+#define LF_CRC_OK 0x01U
+#define LF_CRC_PRESENT 0x02U
+
+enum live_state {
+	LIVE_IDLE,
+	LIVE_STARTING,
+	LIVE_RUNNING,
+};
+
+/* Where the receiver's memory went: the hot region (taps, FFT, input history) and the chip ring. */
+struct live_place {
+	void *hot, *ring;
+	size_t hot_b, ring_b;
+	const char *where;
+};
+
+static struct {
+	volatile enum live_state state;
+	atomic_t stop;
+	int err;
+	bool half, auto_gain;
+	struct lora_phy_cfg cfg;
+	uint32_t rms_x10;
+	struct live_place pl;
+	/* counters, written by the PHY thread */
+	uint32_t frames, ok, crc_fail, seq, q_drop, gaps, lost, lapped, ring_ended;
+	struct lora_phy_stats base;
+	volatile uint64_t cycles, samples;
+	uint32_t feed_max, feed_max_at, feeds_long, work_max, work_max_state, ing_max;
+	uint32_t gap_at[4], gap_state[4], gap_lost[4];
+	uint64_t work_cyc, ing_cyc;
+	uint32_t stall_at[6], stall_cyc[6], stalls;
+	uint32_t works, ings;
+	int32_t cfo_hz, snr_x10;
+} live;
+
+static struct lora_phy live_phy;
+/* The internal pool is in the high SRAM above the capture bank (about 28 KiB are free there); the
+ * DRAM below the ring banks is full.
+ */
+ESP_SDR_BUF_DEFINE(STATE, uint8_t, live_mem_int, [CONFIG_APP_LORA_RX_INT_KB * 1024U], 16, NOINIT);
+ESP_SDR_BUF_DEFINE(BULK, uint8_t, live_mem_ps, [CONFIG_APP_LORA_RX_PSRAM_KB * 1024U], 16, NONE);
+ESP_SDR_BUF_DEFINE(BULK, uint8_t, live_q_buf, [LIVE_FRAMES * sizeof(struct live_frame)], 4, NONE);
+static struct k_msgq live_q;
+/* lora_phy_feed() holds a frame (about 2 KiB) and the decoder's result on its stack. */
+ESP_SDR_STACK_DEFINE(live_stack, 5120);
+static struct k_thread live_thread;
+static K_SEM_DEFINE(live_go, 0, 1);
+static K_SEM_DEFINE(live_done, 0, 1);
+static K_SEM_DEFINE(live_ready, 0, 1);
+
+static bool live_on(void)
+{
+	return live.state != LIVE_IDLE;
+}
+
+#define ROUND16(x) (((x) + 15U) & ~(size_t)15U)
+
+/* Hot region in internal RAM if it fits (with the ring if that fits too), else all in PSRAM. */
+static int live_place_mem(const struct lora_phy_cfg *cfg, struct live_place *pl)
+{
+	size_t hot, ring, hot16, ring16;
+
+	if (lora_phy_mem_split(cfg, &hot, &ring) != 0) {
+		return -EINVAL;
+	}
+	hot16 = ROUND16(hot);
+	ring16 = ROUND16(ring);
+	pl->hot_b = hot;
+	pl->ring_b = ring;
+	if (hot16 + ring16 <= sizeof(live_mem_int)) {
+		pl->hot = live_mem_int;
+		pl->ring = live_mem_int + hot16;
+		pl->where = "int/int";
+	} else if (hot16 <= sizeof(live_mem_int) && ring16 <= sizeof(live_mem_ps)) {
+		pl->hot = live_mem_int;
+		pl->ring = live_mem_ps;
+		pl->where = "int/psram";
+	} else if (hot16 + ring16 <= sizeof(live_mem_ps)) {
+		pl->hot = live_mem_ps;
+		pl->ring = live_mem_ps + hot16;
+		pl->where = "psram/psram";
+	} else {
+		return -ENOMEM;
+	}
+	return 0;
+}
+
+/*
+ * The digital gain of `auto`: the input rms was measured with no frame in it (the noise floor,
+ * 12 LSB per component with the radio at gain 8). The strongest frame expected is about 15 dB
+ * above it (recordings at gain 8: 65 to 160 LSB rms), so the gain brings noise rms times that
+ * headroom to the PHY's 3000 LSB target and is capped at CONFIG_APP_LORA_GAIN_MAX_X (30: 160
+ * LSB become 4800 of 32767, noise 360), never below 1.
+ */
+static uint16_t live_auto_gain(double noise_rms)
+{
+	const double headroom = 5.6; /* 15 dB in amplitude */
+	uint16_t g = lora_phy_gain_for(noise_rms * headroom, LIVE_TARGET_RMS);
+
+	g = MIN(g, (uint16_t)(CONFIG_APP_LORA_GAIN_MAX_X * 256U));
+	return MAX(g, (uint16_t)256U);
+}
+
+static void live_frame_cb(const struct lora_phy_frame *f, void *user)
+{
+	/* Static: the PHY thread is the only caller, and its stack is tight. */
+	static struct live_frame lf;
+
+	lf = (struct live_frame){
+		.len = f->len,
+		.sf = f->sf,
+		.cr = f->cr,
+		.flags = (f->crc_ok ? LF_CRC_OK : 0U) | (f->crc_present ? LF_CRC_PRESENT : 0U),
+		.n = live.seq,
+		.cfo_hz = (int32_t)lroundf(f->cfo_hz),
+		.snr_x10 = (int32_t)lroundf(10.0f * f->snr_db),
+	};
+
+	ARG_UNUSED(user);
+	memcpy(lf.payload, f->payload, f->len);
+	live.seq++;
+	live.frames++;
+	if (f->crc_ok) {
+		live.ok++;
+	} else {
+		live.crc_fail++;
+	}
+	live.cfo_hz = lf.cfo_hz;
+	live.snr_x10 = lf.snr_x10;
+	if (k_msgq_put(&live_q, &lf, K_NO_WAIT) != 0) {
+		/* Full: the oldest frame goes, the host reads late. */
+		static struct live_frame old;
+
+		(void)k_msgq_get(&live_q, &old, K_NO_WAIT);
+		(void)k_msgq_put(&live_q, &lf, K_NO_WAIT);
+		live.q_drop++;
+	}
+}
+
+/* The receiver's counters of the earlier stream segments, kept over lora_phy_reset(). */
+static void live_stream_restart(void)
+{
+	const struct lora_phy_stats *st = lora_phy_stats(&live_phy);
+
+	live.base.bad_header += st->bad_header;
+	live.base.bad_sync += st->bad_sync;
+	live.base.too_long += st->too_long;
+	live.base.overrun += st->overrun;
+	if (st->overrun != 0U) {
+		live.base.overrun_state = st->overrun_state;
+		live.base.overrun_short = st->overrun_short;
+	}
+	lora_phy_reset(&live_phy);
+}
+
+/* The next stage samples, waiting for them: their count, or -ECANCELED (stop, ring ended) or
+ * -ETIMEDOUT.
+ */
+static int live_wait(struct esp_sdr_stage_reader *rd, const uint32_t **w, uint64_t *index,
+		     uint32_t max)
+{
+	int64_t t0 = k_uptime_get();
+
+	for (;;) {
+		uint32_t got;
+
+		if (atomic_get(&live.stop) != 0) {
+			return -ECANCELED;
+		}
+		if (k_sem_count_get(&ring_done) != 0U) {
+			live.ring_ended = 1;
+			return -ECANCELED;
+		}
+		got = esp_sdr_stage_peek(rd, w, index, max);
+		if (got != 0U) {
+			return (int)got;
+		}
+		if (k_uptime_get() - t0 > 500) {
+			return -ETIMEDOUT;
+		}
+		/* 10 kHz ticks: 100 us, a fraction of the stage's 4 ms (2 MS/s: 8 ms). */
+		k_usleep(100);
+	}
+}
+
+/* The input level over LIVE_RMS_MS: rms per component about the mean, in 0.1 LSB. */
+static int live_measure(struct esp_sdr_stage_reader *rd, uint32_t fs, double *rms)
+{
+	uint32_t want = fs / 1000U * LIVE_RMS_MS, n = 0;
+	int64_t sum_i = 0, sum_q = 0;
+	uint64_t sq = 0;
+	double mi, mq, p;
+
+	while (n < want) {
+		const uint32_t *w;
+		uint64_t index;
+		int got = live_wait(rd, &w, &index, MIN(DRAIN_CHUNK, want - n));
+
+		if (got < 0) {
+			return got;
+		}
+		for (int k = 0; k < got; k++) {
+			int32_t i = (int16_t)w[k], q = (int16_t)(w[k] >> 16);
+
+			sum_i += i;
+			sum_q += q;
+			sq += (uint32_t)(i * i + q * q);
+		}
+		n += (uint32_t)got;
+		(void)esp_sdr_stage_advance(rd, (uint32_t)got);
+	}
+	mi = (double)sum_i / n;
+	mq = (double)sum_q / n;
+	p = (double)sq / n - mi * mi - mq * mq;
+	*rms = p > 0.0 ? sqrt(p / 2.0) : 0.0;
+	return 0;
+}
+
+static void live_feed_note(uint32_t d)
+{
+	if (d > live.feed_max) {
+		live.feed_max = d;
+		live.feed_max_at = (uint32_t)live.samples;
+	}
+	if (d > 1000000U) {
+		live.feeds_long++;
+	}
+}
+
+static void live_run(void)
+{
+	struct esp_sdr_stage_reader rd;
+	const uint32_t fs = live.cfg.fs_hz;
+	uint64_t expect = 0;
+	bool first = true;
+	double rms = 0.0;
+	int ret;
+
+	memset(&live.base, 0, sizeof(live.base));
+	live.frames = live.ok = live.crc_fail = live.seq = live.q_drop = 0;
+	live.gaps = live.lost = live.lapped = live.ring_ended = 0;
+	live.cycles = live.samples = 0;
+	live.feed_max = live.feed_max_at = live.feeds_long = 0;
+	live.work_max = live.work_max_state = live.ing_max = 0;
+	live.work_cyc = live.ing_cyc = 0;
+	live.works = live.ings = 0;
+	live.stalls = 0;
+	memset(live.gap_at, 0, sizeof(live.gap_at));
+	memset(live.gap_state, 0, sizeof(live.gap_state));
+	memset(live.gap_lost, 0, sizeof(live.gap_lost));
+	live.cfo_hz = live.snr_x10 = 0;
+	live.err = 0;
+	k_msgq_purge(&live_q);
+
+	esp_sdr_stage_init(live.half);
+	esp_sdr_stage_reader_init(&rd);
+	atomic_set(&stop_req, 0);
+	k_sem_reset(&ring_done);
+	k_sem_give(&ring_go);
+
+	ret = live_measure(&rd, fs, &rms);
+	if (ret == 0) {
+		live.rms_x10 = (uint32_t)lround(rms * 10.0);
+		if (live.auto_gain) {
+			live.cfg.gain_q8 = live_auto_gain(rms);
+		}
+		ret = lora_phy_init_split(&live_phy, &live.cfg, live.pl.hot, live.pl.hot_b,
+					  live.pl.ring, live.pl.ring_b, live_frame_cb, NULL);
+	}
+	live.err = ret;
+	if (ret != 0) {
+		goto out;
+	}
+	live.state = LIVE_RUNNING;
+	k_sem_give(&live_ready);
+
+	/*
+	 * The stage holds only 8 ms at 2 MS/s, the start of a frame needs about 25 windows in a row
+	 * (SF9: 13 ms). So the samples come first: whatever the stage holds goes into the chip ring
+	 * (lora_phy_ingest(), the front end only), and a window is evaluated only while the stage is
+	 * empty (lora_phy_work()). The backlog waits in the chip ring, which holds 20 symbols.
+	 */
+	bool more = false;
+	/* Up to SF8 the burst of a frame start fits the stage (8 ms): windows run as the samples come. */
+	const bool defer = live.cfg.sf >= 9U;
+	/* A block and the backlog that still gets windows first are a few symbols, so that what waits
+	 * in the chip ring (hist_syms of them) stays small at the small SF. */
+	const uint32_t sym = (uint32_t)((uint64_t)fs << live.cfg.sf) / (uint32_t)live.cfg.bw_hz;
+	const uint32_t block = CLAMP(4U * sym, 128U, LIVE_BLOCK);
+	const uint32_t work_below = MIN(6U * sym, LIVE_WORK_BELOW);
+	/* A block and a window's worth of chips must still fit the ring before the next evaluation. */
+	const int32_t slack_min = (int32_t)((uint64_t)block * (uint64_t)live.cfg.bw_hz / fs) + (int32_t)(2U << live.cfg.sf);
+
+	uint32_t t_loop = esp_sdr_ccount();
+
+	while (atomic_get(&live.stop) == 0) {
+		const uint32_t *w;
+		uint64_t index;
+		uint32_t t0, d;
+		const uint32_t t_now = esp_sdr_ccount();
+
+		/* Wall time between two turns of the loop above 2 ms: something else had the CPU. */
+		if (t_now - t_loop > 480000U) {
+			if (live.stalls < ARRAY_SIZE(live.stall_at)) {
+				live.stall_at[live.stalls] = k_uptime_get_32();
+				live.stall_cyc[live.stalls] = t_now - t_loop;
+			}
+			live.stalls++;
+		}
+		t_loop = t_now;
+		int got = (int)esp_sdr_stage_peek(&rd, &w, &index, block);
+
+		/* Windows while the stage holds less than a part of it, else samples first. */
+		if (more && (got == 0 || (esp_sdr_stage_written() - rd.pos) < work_below ||
+			     lora_phy_slack(&live_phy) < slack_min)) {
+			t0 = esp_sdr_ccount();
+			int st0 = live_phy.state;
+
+			more = lora_phy_work(&live_phy);
+			d = (uint32_t)(esp_sdr_ccount() - t0);
+			live.work_cyc += d;
+			live.works++;
+			if (d > live.work_max) {
+				live.work_max = d;
+				live.work_max_state = (uint32_t)st0;
+			}
+			live.cycles += d;
+			live_feed_note(d);
+			continue;
+		}
+		if (got == 0) {
+			got = live_wait(&rd, &w, &index, block);
+		}
+		if (got < 0) {
+			live.err = got == -ECANCELED ? 0 : got;
+			break;
+		}
+		if (!first && index != expect) {
+			/* A hole in the stream (the stage lapped, a ring restart): no window spans it. */
+			if (live.gaps < 4U) {
+				live.gap_at[live.gaps] = (uint32_t)live.samples;
+				live.gap_state[live.gaps] = (uint32_t)live_phy.state;
+				live.gap_lost[live.gaps] = (uint32_t)(index - expect);
+			}
+			live.gaps++;
+			live.lost += (uint32_t)(index - expect);
+			live_stream_restart();
+			more = false;
+			k_msleep(1);
+		}
+		first = false;
+		expect = index + (uint32_t)got;
+		t0 = esp_sdr_ccount();
+		if (defer) {
+			lora_phy_ingest(&live_phy, (const int16_t *)(const void *)w, (size_t)got);
+			more = true;
+		} else {
+			lora_phy_feed(&live_phy, (const int16_t *)(const void *)w, (size_t)got);
+		}
+		d = (uint32_t)(esp_sdr_ccount() - t0);
+		live.ing_cyc += d;
+		live.ings++;
+		if (d > live.ing_max) {
+			live.ing_max = d;
+		}
+		live.cycles += d;
+		live_feed_note(d);
+		live.samples += (uint32_t)got;
+		live.lapped = rd.lapped;
+		if (!esp_sdr_stage_advance(&rd, (uint32_t)got)) {
+			/* The sink wrote over what was fed: the last block was not clean. */
+			live.gaps++;
+			live_stream_restart();
+			more = false;
+			k_msleep(1);
+		}
+		k_yield();
+	}
+out:
+	ring_stop_wait();
+	if (live.err != 0) {
+		/* start() is waiting for the ready flag. */
+		k_sem_give(&live_ready);
+	}
+	live.state = LIVE_IDLE;
+}
+
+static void live_fn(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+	for (;;) {
+		k_sem_take(&live_go, K_FOREVER);
+		live_run();
+		k_sem_give(&live_done);
+	}
+}
+
+static void fmt_x10(char *out, size_t n, int32_t v)
+{
+	snprintk(out, n, "%s%d.%d", v < 0 ? "-" : "", abs(v) / 10, abs(v) % 10);
+}
+
+static void live_stats_get(uint64_t *cyc, uint64_t *smp)
+{
+	do {
+		*cyc = live.cycles;
+		*smp = live.samples;
+	} while (*cyc != live.cycles || *smp != live.samples);
+}
+
+static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
+{
+	const struct lora_phy_stats *st = lora_phy_stats(&live_phy);
+	uint64_t cyc, smp;
+	uint32_t cps_x100 = 0, rt_x10 = 0;
+	char rms_s[16], snr_s[16];
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	if (live.cfg.sf == 0U) {
+		shell_error(sh, "no receiver run yet: slora rx start");
+		return -ENODATA;
+	}
+	live_stats_get(&cyc, &smp);
+	if (smp != 0U) {
+		cps_x100 = (uint32_t)(cyc * 100U / smp);
+		/* Real time: cycles per sample times samples per second over the CPU's cycles. */
+		rt_x10 = (uint32_t)(cyc * live.cfg.fs_hz * 1000U / (smp * sys_clock_hw_cycles_per_sec()));
+	}
+	fmt_x10(rms_s, sizeof(rms_s), (int32_t)live.rms_x10);
+	fmt_x10(snr_s, sizeof(snr_s), live.snr_x10);
+	shell_print(sh, "stats: running=%u sf=%u bw_hz=%u fs=%u gain_q8=%u mem=%u+%u in=%s cfo_prior=%d",
+		    live.state == LIVE_RUNNING, live.cfg.sf, U(live.cfg.bw_hz), U(live.cfg.fs_hz),
+		    live.cfg.gain_q8, U(live.pl.hot_b), U(live.pl.ring_b), live.pl.where,
+		    (int)live.cfg.cfo_prior_hz);
+	shell_print(sh, "stats: frames=%u ok=%u crc_fail=%u bad_header=%u bad_sync=%u too_long=%u "
+			"overrun=%u q_drop=%u overrun_state=%u overrun_short=%u",
+		    U(live.frames), U(live.ok), U(live.crc_fail), U(live.base.bad_header + st->bad_header),
+		    U(live.base.bad_sync + st->bad_sync), U(live.base.too_long + st->too_long),
+		    U(live.base.overrun + st->overrun), U(live.q_drop),
+		    U(st->overrun != 0U ? st->overrun_state : live.base.overrun_state),
+		    U(st->overrun != 0U ? st->overrun_short : live.base.overrun_short));
+	shell_print(sh, "stats: gaps=%u lost=%u lapped=%u ring_runs=%u ring_abandoned=%u "
+			"ring_lost_pairs=%u ring_late_max=%u ring_ended=%u err=%d ring_stalls=%u "
+			"ring_irq_windows=%u ring_irq_lines=0x%x",
+		    U(live.gaps), U(live.lost), U(live.lapped), U(ring_tot.runs),
+		    U(ring_tot.abandoned), U(ring_tot.lost_pairs), U(ring_tot.late_max),
+		    U(live.ring_ended), live.err, U(ring_tot.stalls), U(ring_tot.irq_windows),
+		    U(ring_tot.irq_lines));
+	for (unsigned i = 0; i < ARRAY_SIZE(live.stall_at) && i < live.stalls; i++) {
+		shell_print(sh, "stats: stall%u uptime_ms=%u cycles=%u", i, U(live.stall_at[i]),
+			    U(live.stall_cyc[i]));
+	}
+	for (unsigned i = 0; i < 4U && i < live.gaps; i++) {
+		shell_print(sh, "stats: gap%u at=%u state=%u lost=%u", i, U(live.gap_at[i]),
+			    U(live.gap_state[i]), U(live.gap_lost[i]));
+	}
+	shell_print(sh, "stats: cfo=%d snr=%s rms_in=%s samples=%u cyc_per_sample_x100=%u "
+			"rt_pct_x10=%u feed_max=%u at=%u long=%u work_max=%u work_state=%u ing_max=%u works=%u work_cyc=%u ings=%u ing_cyc=%u",
+		    U(live.cfo_hz), snr_s, rms_s, U((uint32_t)smp), U(cps_x100), U(rt_x10),
+		    U(live.feed_max), U(live.feed_max_at), U(live.feeds_long), U(live.work_max),
+		    U(live.work_max_state), U(live.ing_max), U(live.works),
+		    U((uint32_t)(live.work_cyc >> 8)), U(live.ings), U((uint32_t)(live.ing_cyc >> 8)));
+#if defined(CONFIG_THREAD_STACK_INFO)
+	{
+		size_t unused;
+
+		if (k_thread_stack_space_get(&live_thread, &unused) == 0) {
+			shell_print(sh, "stats: phy_stack_size=%u phy_stack_used_max=%u",
+				    U(K_KERNEL_STACK_SIZEOF(live_stack)),
+				    U(K_KERNEL_STACK_SIZEOF(live_stack) - unused));
+		}
+	}
+#endif
+	return 0;
+}
+
+static int cmd_frames(const struct shell *sh, size_t argc, char **argv)
+{
+	static char hex[2U * PAYLOAD_MAX + 1U];
+	struct live_frame f;
+	long max = LIVE_FRAMES;
+	unsigned int printed = 0;
+
+	if (argc > 1 && app_shell_long(sh, argv[1], 1, LIVE_FRAMES, &max) != 0) {
+		return -EINVAL;
+	}
+	while (printed < (unsigned int)max && k_msgq_get(&live_q, &f, K_NO_WAIT) == 0) {
+		char snr_s[16];
+
+		fmt_x10(snr_s, sizeof(snr_s), f.snr_x10);
+		(void)bin2hex(f.payload, f.len, hex, sizeof(hex));
+		shell_print(sh, "RX n=%u len=%u crc=%u sf=%u cr=%u cfo=%d snr=%s data=%s", U(f.n),
+			    f.len, (f.flags & LF_CRC_OK) != 0U, f.sf, f.cr, (int)f.cfo_hz, snr_s,
+			    hex);
+		printed++;
+	}
+	shell_print(sh, "frames: printed=%u left=%u", printed, U(k_msgq_num_used_get(&live_q)));
+	return 0;
+}
+
+static int cmd_rx_stop(const struct shell *sh, size_t argc, char **argv)
+{
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	if (k_sem_take(&live_done, K_NO_WAIT) == 0) {
+		shell_print(sh, "rx: stopped (had ended: err=%d ring_ended=%u)", live.err,
+			    U(live.ring_ended));
+		return 0;
+	}
+	if (live.state == LIVE_IDLE) {
+		shell_print(sh, "rx: not running");
+		return 0;
+	}
+	atomic_set(&live.stop, 1);
+	if (k_sem_take(&live_done, K_MSEC(3000)) != 0) {
+		shell_error(sh, "rx: the receiver thread does not stop");
+		return -ETIMEDOUT;
+	}
+	shell_print(sh, "rx: stopped");
+	return 0;
+}
+
+/* slora rx start <sf> <bw 203|406|812|1625> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz]
+ *                [--sync 0x12] [--inv 0|1]
+ */
+static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
+{
+	struct lora_phy_cfg cfg = {
+		.fs_hz = RING_RATE_HZ,
+		.sync_word = 0x12,
+		.iq_inverted = true,
+		.cfo_prior_hz = CONFIG_APP_LORA_CFO_HZ,
+		.dc_shift = LIVE_DC_SHIFT,
+		.ldro = LORA_LDRO_AUTO,
+		.require_sync = true,
+	};
+	bool half = false, auto_gain = true;
+	struct live_place place;
+	long sf, bw, v;
+	size_t need, k = 3;
+	int ret;
+
+	if (live_on() || k_sem_count_get(&live_done) != 0U) {
+		shell_error(sh, "the receiver runs or has not been collected: slora rx stop");
+		return -EBUSY;
+	}
+	if (argc < 3 || app_shell_long(sh, argv[1], 5, 12, &sf) != 0 ||
+	    app_shell_long(sh, argv[2], 203, 1625, &bw) != 0) {
+		shell_error(sh, "usage: slora rx start <sf 5..12> <bw 203|406|812|1625> [cr] "
+				"[--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1]");
+		return -EINVAL;
+	}
+	switch (bw) {
+	case 203:
+		cfg.bw_hz = 203125.0;
+		break;
+	case 406:
+		cfg.bw_hz = 406250.0;
+		break;
+	case 812:
+		cfg.bw_hz = 812500.0;
+		break;
+	case 1625:
+		cfg.bw_hz = 1625000.0;
+		break;
+	default:
+		shell_error(sh, "bad bandwidth: %ld (203, 406, 812 or 1625 kHz)", bw);
+		return -EINVAL;
+	}
+	cfg.sf = (uint8_t)sf;
+	/* The windows of a frame start wait in the chip ring (lora_phy_ingest()). */
+	cfg.hist_syms = LIVE_HIST_SYMS(cfg.sf);
+	/* A coding rate argument is accepted and ignored: the explicit header carries it. */
+	if (k < argc && argv[k][0] != '-') {
+		if (app_shell_long(sh, argv[k], 1, 4, &v) != 0) {
+			return -EINVAL;
+		}
+		k++;
+	}
+	for (; k < argc; k += 2) {
+		if (k + 1 >= argc) {
+			shell_error(sh, "option %s needs a value", argv[k]);
+			return -EINVAL;
+		}
+		if (strcmp(argv[k], "--fs") == 0) {
+			if (strcmp(argv[k + 1], "2") == 0) {
+				half = true;
+			} else if (strcmp(argv[k + 1], "4") == 0) {
+				half = false;
+			} else {
+				shell_error(sh, "--fs: 2 or 4 (MS/s)");
+				return -EINVAL;
+			}
+		} else if (strcmp(argv[k], "--gain") == 0) {
+			if (strcmp(argv[k + 1], "auto") == 0) {
+				auto_gain = true;
+			} else if (app_shell_long(sh, argv[k + 1], 1, 32767, &v) == 0) {
+				auto_gain = false;
+				cfg.gain_q8 = (uint16_t)v;
+			} else {
+				return -EINVAL;
+			}
+		} else if (strcmp(argv[k], "--cfo") == 0) {
+			if (app_shell_long(sh, argv[k + 1], -2000000, 2000000, &v) != 0) {
+				return -EINVAL;
+			}
+			cfg.cfo_prior_hz = (double)v;
+		} else if (strcmp(argv[k], "--sync") == 0) {
+			if (app_shell_long(sh, argv[k + 1], 0, 255, &v) != 0) {
+				return -EINVAL;
+			}
+			cfg.sync_word = (uint8_t)v;
+		} else if (strcmp(argv[k], "--inv") == 0) {
+			if (app_shell_long(sh, argv[k + 1], 0, 1, &v) != 0) {
+				return -EINVAL;
+			}
+			cfg.iq_inverted = v != 0;
+		} else {
+			shell_error(sh, "unknown option: %s", argv[k]);
+			return -EINVAL;
+		}
+	}
+	cfg.fs_hz = half ? RING_RATE_HZ / 2U : RING_RATE_HZ;
+	need = lora_phy_mem_size(&cfg);
+	if (need == 0U) {
+		shell_error(sh, "configuration refused (fs %u must be at least the bandwidth)",
+			    U(cfg.fs_hz));
+		return -EINVAL;
+	}
+	ret = live_place_mem(&cfg, &place);
+	if (ret != 0) {
+		shell_error(sh, "the receiver needs %u bytes, the PSRAM pool has %u", U(need),
+			    U(sizeof(live_mem_ps)));
+		return ret;
+	}
+	ret = rx_up(sh);
+	if (ret != 0) {
+		return ret;
+	}
+	live.cfg = cfg;
+	live.pl = place;
+	live.half = half;
+	live.auto_gain = auto_gain;
+	live.rms_x10 = 0;
+	atomic_set(&live.stop, 0);
+	k_sem_reset(&live_done);
+	k_sem_reset(&live_ready);
+	live.state = LIVE_STARTING;
+	k_sem_give(&live_go);
+	if (k_sem_take(&live_ready, K_MSEC(3000)) != 0 || live.err != 0) {
+		int err = live.err != 0 ? live.err : -ETIMEDOUT;
+
+		shell_error(sh, "rx failed to start: %d (no samples, or the receiver refused)", err);
+		atomic_set(&live.stop, 1);
+		(void)k_sem_take(&live_done, K_MSEC(3000));
+		return err;
+	}
+	shell_print(sh, "rx: running sf=%u bw_hz=%u fs=%u gain_q8=%u auto=%u rms_in_x10=%u mem=%u+%u in=%s "
+			"cfo=%d sync=0x%02x inv=%u",
+		    cfg.sf, U(cfg.bw_hz), U(cfg.fs_hz), live.cfg.gain_q8, auto_gain, U(live.rms_x10),
+		    U(place.hot_b), U(place.ring_b), place.where, (int)cfg.cfo_prior_hz, cfg.sync_word,
+		    cfg.iq_inverted);
+	return 0;
+}
+
+#if IS_ENABLED(CONFIG_APP_LORA_BENCH)
+/* ---- `slora bench`: the receiver on synthetic samples, cycles by part ---- */
+
+#define BENCH_NOISE_RMS 12.0 /* the noise floor of the XIAO at radio gain 8, LSB per component */
+#define BENCH_DC        150
+#define BENCH_TAU       6.283185307179586
+#define BENCH_SNR_DB    10.0
+#define BENCH_PAYLOAD   8U
+#define BENCH_NOISE_MS  100U
+#define BENCH_BLOCK     LIVE_BLOCK
+
+extern uint8_t __esp_sdr_bank_start[];
+#define BENCH_BANK_SAMPLES 16384U /* the capture bank (SRAM bank 2): 64 KiB of int16 pairs */
+
+static uint32_t bench_rng = 0x12345678U;
+static uint32_t bench_ok, bench_frames;
+
+static double bench_gauss(void)
+{
+	double a = 0;
+
+	/* the sum of 12 uniforms less 6: about normal, no libm */
+	for (int i = 0; i < 12; i++) {
+		bench_rng ^= bench_rng << 13;
+		bench_rng ^= bench_rng >> 17;
+		bench_rng ^= bench_rng << 5;
+		a += (double)(bench_rng >> 8) / 16777216.0;
+	}
+	return a - 6.0;
+}
+
+static int16_t bench_q(double v)
+{
+	return (int16_t)CLAMP((int)lround(v), -32768, 32767);
+}
+
+static void bench_cb(const struct lora_phy_frame *f, void *user)
+{
+	ARG_UNUSED(user);
+	bench_frames++;
+	bench_ok += f->crc_ok;
+}
+
+/* lora_ref.modulate as the unit test does it: phase continuous chirps at their chip times. */
+static double bench_up_phase(double t, unsigned s, unsigned N)
+{
+	double ph = ((double)s / N - 0.5) * t + t * t / (2.0 * N);
+
+	return t >= (double)(N - s) ? ph - t : ph;
+}
+
+struct bench_chirp {
+	bool down;
+	unsigned val;
+	double len;
+};
+
+ESP_SDR_BUF_DEFINE(BULK, uint16_t, bench_syms, [LORA_PHY_MAX_SYMBOLS], 4, NONE);
+
+/* Chirp k of the frame: 12 preamble upchirps, the two sync symbols, two downchirps and a quarter
+ * (the SFD), the SF5 and SF6 gap, the symbols. */
+static struct bench_chirp bench_at(const struct lora_phy_cfg *cfg, size_t k)
+{
+	const unsigned N = 1U << cfg->sf;
+
+	if (k < 12U) {
+		return (struct bench_chirp){false, 0, N};
+	}
+	k -= 12U;
+	if (k == 0U) {
+		return (struct bench_chirp){false, ((cfg->sync_word >> 4) << 3) % N, N};
+	}
+	if (k == 1U) {
+		return (struct bench_chirp){false, ((cfg->sync_word & 15U) << 3) % N, N};
+	}
+	k -= 2U;
+	if (k < 2U) {
+		return (struct bench_chirp){true, 0, N};
+	}
+	k -= 2U;
+	if (k == 0U) {
+		return (struct bench_chirp){true, 0, N / 4.0};
+	}
+	k--;
+	if (cfg->sf < 7U) {
+		if (k < 2U) {
+			return (struct bench_chirp){false, 0, N};
+		}
+		k -= 2U;
+	}
+	return (struct bench_chirp){false, bench_syms[k] % N, N};
+}
+
+/* Silence (noise) lead, the frame, noise tail: samples into x, or 0 if more than max. */
+static size_t bench_synth(const struct lora_phy_cfg *cfg, int16_t *x, size_t max, double cfo_hz,
+			  bool frame)
+{
+	const unsigned N = 1U << cfg->sf;
+	const double spc = cfg->fs_hz / cfg->bw_hz, cps = 1.0 / spc;
+	uint8_t pay[BENCH_PAYLOAD];
+	size_t nch = 0, ns = 0, lead_n, n_tot, k = 0;
+	double total = 0, t0 = 0, amp;
+	struct bench_chirp cur = {0};
+
+	if (frame) {
+		int ret;
+
+		for (size_t i = 0; i < BENCH_PAYLOAD; i++) {
+			pay[i] = (uint8_t)(i * 29 + cfg->sf);
+		}
+		ret = lora_phy_encode(pay, sizeof(pay), cfg->sf, 1, true, LORA_LDRO_AUTO, bench_syms,
+				      LORA_PHY_MAX_SYMBOLS);
+		if (ret <= 0) {
+			return 0;
+		}
+		ns = (size_t)ret;
+		nch = 12U + 2U + 3U + (cfg->sf < 7U ? 2U : 0U) + ns;
+		for (size_t i = 0; i < nch; i++) {
+			total += bench_at(cfg, i).len;
+		}
+		cur = bench_at(cfg, 0);
+	}
+	lead_n = frame ? (size_t)lround(2.0 * N * spc) : 0U;
+	n_tot = frame ? lead_n + (size_t)ceil(total / cps) + lead_n + 2U : max;
+	if (n_tot > max) {
+		return 0;
+	}
+	/* SNR in the bandwidth, as the unit test: noise sigma per component, chirp amplitude */
+	amp = BENCH_NOISE_RMS / sqrt(pow(10.0, -BENCH_SNR_DB / 10.0) * spc / 2.0);
+	for (size_t n = 0; n < n_tot; n++) {
+		double t = ((double)n - (double)lead_n) * cps, re = 0, im = 0;
+
+		while (frame && k < nch && t >= t0 + cur.len) {
+			t0 += cur.len;
+			k++;
+			cur = bench_at(cfg, k < nch ? k : 0);
+		}
+		if (frame && t >= 0 && k < nch) {
+			double tl = t - t0, ph, cr, ci, a, b;
+
+			ph = cur.down ? -bench_up_phase(tl, 0, N) : bench_up_phase(tl, cur.val, N);
+			re = cos(BENCH_TAU * ph);
+			im = sin(BENCH_TAU * ph);
+			if (cfg->iq_inverted) {
+				im = -im;
+			}
+			cr = cos(BENCH_TAU * cfo_hz * (double)n / cfg->fs_hz);
+			ci = sin(BENCH_TAU * cfo_hz * (double)n / cfg->fs_hz);
+			a = re * cr - im * ci;
+			b = re * ci + im * cr;
+			re = a * amp;
+			im = b * amp;
+		}
+		x[2 * n] = bench_q(re + BENCH_NOISE_RMS * bench_gauss() + BENCH_DC);
+		x[2 * n + 1] = bench_q(im + BENCH_NOISE_RMS * bench_gauss() + BENCH_DC);
+	}
+	return n_tot;
+}
+
+/* slora bench <sf> <bw 203|406|812|1625> [--fs 2|4] [--frame] */
+static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
+{
+	struct lora_phy_cfg cfg = {
+		.fs_hz = RING_RATE_HZ,
+		.sync_word = 0x12,
+		.iq_inverted = true,
+		.cfo_prior_hz = CONFIG_APP_LORA_CFO_HZ,
+		.dc_shift = LIVE_DC_SHIFT,
+		.ldro = LORA_LDRO_AUTO,
+		.require_sync = true,
+	};
+	struct live_place pl;
+	struct lora_phy_prof pr;
+	bool frame = false, half = false, defer = false;
+	int16_t *x;
+	size_t n, max;
+	const char *bufname = "int";
+	long sf, bw;
+	uint64_t cyc = 0, total = 0, ing_cyc = 0;
+	uint32_t passes;
+	int ret;
+
+	if (live_on()) {
+		shell_error(sh, "the live receiver is running: slora rx stop");
+		return -EBUSY;
+	}
+	if (argc < 3 || app_shell_long(sh, argv[1], 5, 12, &sf) != 0 ||
+	    app_shell_long(sh, argv[2], 203, 1625, &bw) != 0) {
+		shell_error(sh, "usage: slora bench <sf 5..12> <bw 203|406|812|1625> [--fs 2|4] "
+				"[--frame]");
+		return -EINVAL;
+	}
+	for (size_t k = 3; k < argc; k++) {
+		if (strcmp(argv[k], "--frame") == 0) {
+			frame = true;
+		} else if (strcmp(argv[k], "--defer") == 0) {
+			defer = true;
+		} else if (strcmp(argv[k], "--fs") == 0 && k + 1 < argc) {
+			half = strcmp(argv[++k], "2") == 0;
+		} else {
+			shell_error(sh, "unknown option: %s", argv[k]);
+			return -EINVAL;
+		}
+	}
+	cfg.sf = (uint8_t)sf;
+	if (defer) {
+		cfg.hist_syms = LIVE_HIST_SYMS(cfg.sf);
+	}
+	cfg.bw_hz = bw == 203 ? 203125.0 : bw == 406 ? 406250.0 : bw == 812 ? 812500.0 : 1625000.0;
+	cfg.fs_hz = half ? RING_RATE_HZ / 2U : RING_RATE_HZ;
+	cfg.gain_q8 = live_auto_gain(BENCH_NOISE_RMS);
+	if (lora_phy_mem_size(&cfg) == 0U || live_place_mem(&cfg, &pl) != 0) {
+		shell_error(sh, "configuration refused or no memory");
+		return -EINVAL;
+	}
+	/* The bank must not be the ring's: radio up, ring idle (the live receiver is off). */
+	ret = rx_up(sh);
+	if (ret != 0) {
+		return ret;
+	}
+	x = (int16_t *)(void *)__esp_sdr_bank_start;
+	max = BENCH_BANK_SAMPLES;
+	n = bench_synth(&cfg, x, max, cfg.cfo_prior_hz, frame);
+	if (n == 0U && frame) {
+		/* a frame longer than the bank: the capture buffer in PSRAM, the feed reads it from there */
+		x = (int16_t *)(void *)cap_buf;
+		max = CAP_BYTES / 4U;
+		bufname = "psram";
+		n = bench_synth(&cfg, x, max, cfg.cfo_prior_hz, true);
+	}
+	if (n == 0U) {
+		shell_error(sh, "the frame does not fit the buffer");
+		return -ENOMEM;
+	}
+	bench_frames = bench_ok = 0;
+	ret = lora_phy_init_split(&live_phy, &cfg, pl.hot, pl.hot_b, pl.ring, pl.ring_b, bench_cb,
+				  NULL);
+	if (ret != 0) {
+		shell_error(sh, "init failed: %d", ret);
+		return ret;
+	}
+	if (!shell_pinned) {
+		app_cpu_pin_self(0);
+		shell_pinned = true;
+	}
+	/* Noise: the buffer again and again for BENCH_NOISE_MS; a frame: once through. */
+	passes = frame ? 1U : (uint32_t)((cfg.fs_hz / 1000U * BENCH_NOISE_MS + n - 1U) / n);
+	lora_phy_prof_reset();
+	k_sched_lock();
+	for (uint32_t p = 0; p < passes; p++) {
+		for (size_t i = 0; i < n; i += BENCH_BLOCK) {
+			size_t blk = MIN(BENCH_BLOCK, n - i);
+			uint32_t t0 = esp_sdr_ccount();
+
+			if (defer) {
+				lora_phy_ingest(&live_phy, x + 2U * i, blk);
+				ing_cyc += (uint32_t)(esp_sdr_ccount() - t0);
+				while (lora_phy_work(&live_phy)) {
+				}
+			} else {
+				lora_phy_feed(&live_phy, x + 2U * i, blk);
+			}
+			cyc += (uint32_t)(esp_sdr_ccount() - t0);
+			total += blk;
+		}
+	}
+	k_sched_unlock();
+	pr = lora_phy_prof;
+	{
+		const double sym = (double)total * cfg.bw_hz / ((double)(1U << cfg.sf) * cfg.fs_hz);
+		const double cps = (double)cyc / (double)total;
+		static const char *const st[] = {"detect", "sfd", "sfd_fin", "cell", "ref", "payload",
+						 "done"};
+		uint32_t w_all = 0;
+
+		shell_print(sh, "bench: sf=%u bw_hz=%u fs=%u mode=%s buf=%s mem=%u+%u in=%s gain_q8=%u "
+				"samples=%u symbols_x100=%u pie_fft=%u",
+			    cfg.sf, U(cfg.bw_hz), U(cfg.fs_hz), frame ? "frame" : "noise", bufname,
+			    U(pl.hot_b), U(pl.ring_b), pl.where, cfg.gain_q8, U((uint32_t)total),
+			    U((uint32_t)(sym * 100.0)), IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT));
+		shell_print(sh, "bench: ingest_x100=%u (with --defer)",
+			    U((uint32_t)((double)ing_cyc * 100.0 / (double)total)));
+		shell_print(sh, "bench: cyc_per_sample_x100=%u rt_pct_x10=%u budget_cyc_per_sample=%u "
+				"frames=%u ok=%u",
+			    U((uint32_t)(cps * 100.0)),
+			    U((uint32_t)(cps * cfg.fs_hz * 1000.0 / sys_clock_hw_cycles_per_sec())),
+			    U((uint32_t)((double)sys_clock_hw_cycles_per_sec() / cfg.fs_hz)),
+			    U(bench_frames), U(bench_ok));
+		shell_print(sh, "bench: front_parts fe_x100=%u rs_x100=%u chunks=%u outputs=%u",
+			    U((uint32_t)(100.0 * pr.fe_cycles / total)),
+			    U((uint32_t)(100.0 * pr.rs_cycles / total)), U(pr.chunks), U(pr.outputs));
+		shell_print(sh, "bench: front_x100=%u window_x100=%u fft_x100=%u peak_x100=%u "
+				"rest_x100=%u (cycles per input sample)",
+			    U((uint32_t)(100.0 * pr.cycles[LORA_PROF_FRONT] / total)),
+			    U((uint32_t)(100.0 * pr.cycles[LORA_PROF_WIN] / total)),
+			    U((uint32_t)(100.0 * pr.cycles[LORA_PROF_FFT] / total)),
+			    U((uint32_t)(100.0 * pr.cycles[LORA_PROF_PEAK] / total)),
+			    U((uint32_t)(100.0 * pr.cycles[LORA_PROF_REST] / total)));
+		for (unsigned i = 0; i < 7; i++) {
+			w_all += pr.windows[i];
+		}
+		shell_print(sh, "bench: windows=%u per_symbol_x100=%u", U(w_all),
+			    U((uint32_t)(100.0 * w_all / sym)));
+		for (unsigned i = 0; i < 7; i++) {
+			if (pr.windows[i] != 0U) {
+				shell_print(sh, "bench: windows_%s=%u per_symbol_x100=%u", st[i],
+					    U(pr.windows[i]), U((uint32_t)(100.0 * pr.windows[i] / sym)));
+			}
+		}
+	}
+	return 0;
+}
+
+#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_KERN)
+/*
+ * The vector kernels of lib/lora/lora_pie.S against their C models (lora_pie_model.c, the very
+ * arithmetic the host unit tests run): the same data into both, the results must be equal to the
+ * last bit. Random data, with the extremes of the int16 range where the kernel saturates; every
+ * alignment of the data; the cycles of one call. Prints PASS or FAIL; the return value is -EIO on
+ * a difference.
+ */
+#define PT_RND() (rng = rng * 1664525U + 1013904223U, (int32_t)(rng >> 8))
+
+static uint32_t pt_rng = 0xC0FFEEU;
+
+/* A value of at most +-range, one in 16 an extreme. */
+static int16_t pt_val(int32_t range, bool extremes)
+{
+	uint32_t rng = pt_rng;
+	int32_t v = (PT_RND() & 0xFFFF) % (2 * range + 1) - range;
+
+	if (extremes && (PT_RND() & 15) == 0) {
+		v = (PT_RND() & 1) ? 32767 : -32768;
+	}
+	pt_rng = rng;
+	return (int16_t)v;
+}
+
+static void pt_fill(int16_t *p, size_t n, int32_t range, bool extremes)
+{
+	for (size_t i = 0; i < n; i++) {
+		p[i] = pt_val(range, extremes);
+	}
+}
+
+static unsigned int pt_diff(const int16_t *a, const int16_t *b, size_t n)
+{
+	unsigned int d = 0;
+
+	for (size_t i = 0; i < n; i++) {
+		d += a[i] != b[i];
+	}
+	return d;
+}
+
+static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
+{
+	/* the capture bank (ring idle): 64 KiB, 16 byte aligned, carved up below */
+	int16_t *b = (int16_t *)(void *)__esp_sdr_bank_start;
+	int16_t *xi = b, *xq = b + 1088, *row = b + 2176, *h = b + 2240, *taps = b + 2304,
+		*oi = b + 6656, *oq = b + 6784, *mi = b + 6912,
+		*mq = b + 7040, *zi = b + 7168, *zq = b + 8192, *cc = b + 9216, *cs = b + 10240,
+		*k_out = b + 11264, *m_out = b + 13312, *hk = b + 15360, *hm = b + 17408,
+		*tab = b + 19456, *kc = b + 20480, *iq = b + 20608, *px = b + 22000;
+	uint32_t *items = (uint32_t *)(void *)(b + 24576);
+	unsigned int bad_rs = 0, bad_rsn = 0, bad_w = 0, bad_d = 0, bad_fe = 0, bad_ps = 0, key;
+	uint32_t t0, cyc_rs = 0, cyc_w = 0, cyc_d = 0, cyc_fe = 0, cyc_ps = 0;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	if (live_on()) {
+		shell_error(sh, "the live receiver is running: slora rx stop");
+		return -EBUSY;
+	}
+	if (rx_up(sh) != 0) {
+		return -EIO;
+	}
+	pt_fill(xi, 1088, 8191, true);
+	pt_fill(xq, 1088, 8191, true);
+
+	/* rs: 1 to 3 vectors of taps, every alignment of the data */
+	for (uint32_t nvec = 1; nvec <= 3; nvec++) {
+		for (int off = 0; off < 8; off++) {
+			pt_fill(h, 24, 16383, true);
+			key = lora_pie_begin();
+			t0 = esp_sdr_ccount();
+			lora_pie_rs(xi + off, xq + off, h, nvec, oi, oq);
+			cyc_rs = esp_sdr_ccount() - t0;
+			lora_pie_end(key);
+			lora_pie_rs_model(xi + off, xq + off, h, nvec, mi, mq);
+			bad_rs += (*oi != *mi) + (*oq != *mq);
+		}
+	}
+	/* rs_n: 37 outputs from random places and tap phases */
+	{
+		struct lora_pie_rsn job = {items, 37, xi, xq, taps, 3, oi, oq};
+		struct lora_pie_rsn mjob = {items, 37, xi, xq, taps, 3, mi, mq};
+
+		pt_fill(taps, 129 * 24, 16383, true);
+		for (int k = 0; k < 37; k++) {
+			items[k] = ((uint32_t)pt_val(500, false) + 500U) | ((uint32_t)(pt_val(64, false) + 64) << 16);
+		}
+		key = lora_pie_begin();
+		lora_pie_rs_n(&job);
+		lora_pie_end(key);
+		lora_pie_rs_n_model(&mjob);
+		bad_rsn += pt_diff(oi, mi, 37) + pt_diff(oq, mq, 37);
+	}
+	/* wdot: 9 taps (the ninth too), at all alignments of the data, 8 to 200 outputs */
+	for (int off = 0; off < 8; off++) {
+		static const uint32_t ns[] = {8, 64, 200};
+
+		for (int ni = 0; ni < 3; ni++) {
+			memset(row, 0, 80);
+			pt_fill(row + 8, 9, 16383, true);
+			key = lora_pie_begin();
+			t0 = esp_sdr_ccount();
+			lora_pie_wdot(xi + off, xq + off, row, ns[ni], k_out, k_out + 512);
+			cyc_w = esp_sdr_ccount() - t0;
+			lora_pie_end(key);
+			lora_pie_wdot_model(xi + off, xq + off, row, ns[ni], m_out, m_out + 512);
+			bad_w += pt_diff(k_out, m_out, ns[ni]) + pt_diff(k_out + 512, m_out + 512, ns[ni]);
+		}
+	}
+	/* dechirp, up and down, with the extremes */
+	pt_fill(cc, 1024, 32767, true);
+	pt_fill(cs, 1024, 32767, true);
+	for (int up = 0; up < 2; up++) {
+		pt_fill(zi, 1024, 8191, true);
+		pt_fill(zq, 1024, 8191, true);
+		key = lora_pie_begin();
+		t0 = esp_sdr_ccount();
+		lora_pie_dechirp(zi, zq, cc, cs, k_out, 64U | (up ? 0x80000000U : 0U));
+		cyc_d = esp_sdr_ccount() - t0;
+		lora_pie_dechirp(zi + 64, zq + 64, cc + 64, cs + 64, k_out + 128, 512U | (up ? 0x80000000U : 0U));
+		lora_pie_end(key);
+		lora_pie_dechirp_model(zi, zq, cc, cs, m_out, 64U | (up ? 0x80000000U : 0U));
+		lora_pie_dechirp_model(zi + 64, zq + 64, cc + 64, cs + 64, m_out + 128,
+				       512U | (up ? 0x80000000U : 0U));
+		bad_d += pt_diff(k_out, m_out, 128 + 1024);
+	}
+	/* fe: 8 and 40 blocks of 8, every gain regime, the four flag settings, the iq 4 byte aligned
+	 * but not 16 */
+	for (int gi = 0; gi < 4; gi++) {
+		static const int gs[] = {128, 256, 3000, 7680};
+
+		for (int fl = 0; fl < 4; fl++) {
+			const int g = gs[gi], xl = MIN(32767, 32767 * 256 / g);
+			const uint32_t ph0 = 0x12345678U, dph = 0x00ab1234U;
+			const uint32_t nb = fl == 0 ? 8 : 40;
+			struct lora_pie_fe_job job, mjob;
+
+			for (int i = 0; i < 1024; i++) {
+				tab[i] = (int16_t)lrint(32767.0 * cos(6.283185307179586 * i / 1024.0));
+			}
+			pt_fill(iq + 2, 2 * 8 * 40, 20000, true);
+			for (int k = 0; k < 8; k++) {
+				const uint32_t idx = ((uint32_t)k * dph + (1U << 21)) >> 22;
+
+				kc[k] = (int16_t)xl;
+				kc[8 + k] = (int16_t)-xl;
+				kc[16 + k] = (int16_t)g;
+				kc[24 + k] = (int16_t)lora_sat16((150 * g + 128) >> 8);
+				kc[32 + k] = (int16_t)lora_sat16((-90 * g + 128) >> 8);
+				kc[40 + k] = tab[idx & 1023];
+				kc[48 + k] = tab[(idx - 256) & 1023];
+			}
+			memset(hk, 0, 2048 * 2);
+			memset(hm, 0, 2048 * 2);
+			job = (struct lora_pie_fe_job){iq + 2, nb, hk, hk + 1024, (uint32_t)fl, ph0, 8U * dph, tab, kc};
+			mjob = (struct lora_pie_fe_job){iq + 2, nb, hm, hm + 1024, (uint32_t)fl, ph0, 8U * dph, tab, kc};
+			key = lora_pie_begin();
+			t0 = esp_sdr_ccount();
+			lora_pie_fe(&job);
+			cyc_fe = (esp_sdr_ccount() - t0) * 8U / nb;
+			lora_pie_end(key);
+			lora_pie_fe_model(&mjob);
+			bad_fe += pt_diff(hk, hm, 2048);
+		}
+	}
+	/* powsum: the spectra of the receiver are small (the FFT divides by n); 64 to 1024 bins */
+	for (uint32_t n = 64; n <= 1024; n *= 4) {
+		pt_fill(px, 2 * n, 2047, false);
+		uint32_t ps;
+
+		key = lora_pie_begin();
+		t0 = esp_sdr_ccount();
+		ps = lora_pie_powsum(px, n);
+		cyc_ps = esp_sdr_ccount() - t0;
+		lora_pie_end(key);
+		bad_ps += ps != lora_pie_powsum_model(px, n);
+	}
+	shell_print(sh, "pietest: rs_diff=%u rs_n_diff=%u wdot_diff=%u dechirp_diff=%u fe_diff=%u "
+			"powsum_diff=%u", bad_rs, bad_rsn, bad_w, bad_d, bad_fe, bad_ps);
+	shell_print(sh, "pietest: cyc_rs=%u cyc_wdot200=%u cyc_dechirp64=%u cyc_fe8blocks=%u "
+			"cyc_powsum1024=%u", U(cyc_rs), U(cyc_w), U(cyc_d), U(cyc_fe), U(cyc_ps));
+	if (bad_rs + bad_rsn + bad_w + bad_d + bad_fe + bad_ps != 0U) {
+		shell_print(sh, "pietest: FAIL");
+		return -EIO;
+	}
+	shell_print(sh, "pietest: PASS");
+	return 0;
+}
+#endif
+#endif /* CONFIG_APP_LORA_BENCH */
+
+SHELL_STATIC_SUBCMD_SET_CREATE(
+	live_cmds,
+	SHELL_CMD_ARG(start, NULL,
+		      "<sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1]",
+		      cmd_rx_start, 3, 12),
+	SHELL_CMD(stop, NULL, "Stop the live receiver", cmd_rx_stop), SHELL_SUBCMD_SET_END);
+
+static void live_init(void)
+{
+	k_msgq_init(&live_q, (char *)live_q_buf, sizeof(struct live_frame), LIVE_FRAMES);
+	k_thread_create(&live_thread, live_stack, K_KERNEL_STACK_SIZEOF(live_stack), live_fn, NULL,
+			NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_FOREVER);
+	k_thread_name_set(&live_thread, "lora_phy");
+	PIN_CPU(&live_thread, 0);
+	k_thread_start(&live_thread);
+}
+#endif /* CONFIG_APP_LORA_RX */
 
 /* ---- Housekeeping ---- */
 
@@ -979,6 +2253,18 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(cap, NULL, "<ms>" IF_ENABLED(HAS_SX, (" [send <hex>]")) ": gapless capture", cmd_cap,
 		      2, HAS_SX ? 2 : 0),
 	SHELL_CMD(dump, NULL, "The last capture as a binary frame", cmd_dump),
+#if IS_ENABLED(CONFIG_APP_LORA_RX)
+	SHELL_CMD(rx, &live_cmds, "Live soft LoRa receiver: start, stop", NULL),
+	SHELL_CMD(stats, NULL, "Live receiver counters", cmd_stats),
+#if IS_ENABLED(CONFIG_APP_LORA_BENCH)
+	SHELL_CMD_ARG(bench, NULL, "<sf> <bw> [--fs 2|4] [--frame]: cycles per sample by part",
+		      cmd_bench, 3, 3),
+#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_KERN)
+	SHELL_CMD(pietest, NULL, "vector kernels against C, with cycles", cmd_pietest),
+#endif
+#endif
+	SHELL_CMD_ARG(frames, NULL, "[n]: print and drop received frames", cmd_frames, 1, 1),
+#endif
 	SHELL_CMD(show, NULL, "SX1280 and receiver settings", cmd_show),
 	SHELL_CMD(mem, NULL, "Heap and PSRAM use", cmd_mem),
 	SHELL_CMD(crash, NULL, "Reset cause and last crash", cmd_crash), SHELL_SUBCMD_SET_END);
@@ -1016,14 +2302,18 @@ int main(void)
 	k_thread_create(&ring_thread, ring_stack, K_KERNEL_STACK_SIZEOF(ring_stack), ring_fn, NULL,
 			NULL, NULL, K_PRIO_COOP(2), 0, K_FOREVER);
 	k_thread_name_set(&ring_thread, "lora_ring");
-	(void)k_thread_cpu_pin(&ring_thread, 1);
+	PIN_CPU(&ring_thread, 1);
 	k_thread_start(&ring_thread);
+
+#if IS_ENABLED(CONFIG_APP_LORA_RX)
+	live_init();
+#endif
 
 #if HAS_SX
 	k_thread_create(&tx_thread, tx_stack, K_KERNEL_STACK_SIZEOF(tx_stack), tx_fn, NULL, NULL,
 			NULL, K_PRIO_PREEMPT(5), 0, K_FOREVER);
 	k_thread_name_set(&tx_thread, "lora_tx");
-	(void)k_thread_cpu_pin(&tx_thread, 0);
+	PIN_CPU(&tx_thread, 0);
 	k_thread_start(&tx_thread);
 #endif
 	return 0;

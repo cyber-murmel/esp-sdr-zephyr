@@ -23,9 +23,24 @@ if(NOT rec_rc EQUAL 0)
   message(FATAL_ERROR "lora_phy: could not convert the recordings of ${REC_SRC}")
 endif()
 
+# The vector kernels of the S3 as their C models (lora_pie_model.c): the host runs the arithmetic of
+# the target, not the portable fallback.
+# LORA_PHY_DIF_EMU: the receiver with the data layout of the S3's esp-dsp FFT (natural order in, bit
+# reversed out, its twiddle table), the kernel's algorithm in C, to test that layout on the host.
+set(PHY_DEFS "LORA_PHY_PIE_KERN;LORA_PHY_PIE_HOST")
+if(LORA_PHY_DIF_EMU)
+  list(APPEND PHY_DEFS LORA_FFT_DIF_EMU)
+endif()
+set_source_files_properties(${PHY_DIR}/lora_phy.c ${PHY_DIR}/lora_pie_model.c
+  PROPERTIES COMPILE_DEFINITIONS "${PHY_DEFS}")
+# the test's own copy of lora_peak_find() (natural order spectra) uses the models too
+set_source_files_properties(src/main.c
+  PROPERTIES COMPILE_DEFINITIONS "LORA_PHY_PIE_KERN;LORA_PHY_PIE_HOST")
+
 target_sources(app PRIVATE
   src/main.c
-  ${PHY_DIR}/lora_phy.c)
+  ${PHY_DIR}/lora_phy.c
+  ${PHY_DIR}/lora_pie_model.c)
 target_include_directories(app PRIVATE
   ${PHY_DIR}
   ${CMAKE_CURRENT_LIST_DIR}/../../../include

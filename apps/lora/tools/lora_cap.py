@@ -8,6 +8,9 @@
   lora_cap.py cap --ms N [--sx MHZ BW SF CR --hex HEX] [--out BASE] [--decode]
   lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] cap --ms N --sx MHZ BW SF CR --hex HEX
                                                       [--tx-delay MS] [--out BASE] [--decode]
+  lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] per --sx MHZ BW SF CR [--n N] [--len L]
+                                                      [--hex HEX] [--csv FILE]
+  lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] per --matrix [--csv FILE]
   lora_cap.py decode BASE.json [--cfo HZ | --cfo-ppm PPM] [--cfo-search HZ]
   lora_cap.py run "slora show" ...        (lines that cannot transmit)
 
@@ -32,6 +35,13 @@ iq_inverted = not iq and still tries the other sense if the first finds nothing.
 SX1280 about 52.7 ppm low (-130 kHz at 2475 MHz), beyond the modem's +-BW/4 at BW 203 and 406 kHz:
 --cfo HZ (or --cfo-ppm PPM, default 0: nothing assumed) takes it out before detection, and
 --cfo-search HZ tries offsets spaced BW/4 out to +-HZ until a frame decodes with a good CRC (slow).
+
+`per` measures the packet error rate of the S3's live receiver (`slora rx start`, lib/lora) with the
+T3-S3 as the sender: per configuration the receiver is armed, the SX1280 sends N frames (`slora sx
+sendn`: a big endian sequence number first, then a counting fill; or --hex: the same fixed payload N
+times), `slora frames` and `slora stats` are read back, and one row is printed: SF, BW, fs, sent, ok,
+CRC fail, PER, mean CFO, mean SNR, cycles per input sample, percent of real time. --matrix runs
+the reduced matrix (SF5, 7, 9, 12 at every bandwidth, SF6 and SF11 at 812 kHz) and writes a CSV.
 
 Exit status: 0 good, 1 failed or aborted, 2 done but the capture has gaps, or the level clips.
 """
@@ -191,9 +201,25 @@ class Shell:
         self._read_to_prompt(timeout)
 
     def command(self, line, timeout=10.0, check_echo=True):
-        """Send one line and return the output lines (the echo and the prompt left out)."""
-        self.start(line)
-        return self.finish(line, timeout, check_echo)
+        """Send one line and return the output lines (the echo and the prompt left out).
+
+        A line that does not transmit is sent once more after a resync (an empty line, read to
+        the prompt) when the echo or the prompt did not come: the shell can lose a character or
+        be busy with the line before. A line that transmits is never repeated.
+        """
+        try:
+            self.start(line)
+            return self.finish(line, timeout, check_echo)
+        except ToolError as e:
+            if TRANSMITS.match(line) or str(e).startswith(("not one short", "refusing")):
+                raise
+            self.log("resync after: %s" % e)
+            self._held = b""
+            time.sleep(0.3)
+            self.ser.reset_input_buffer()
+            self.sync()
+            self.start(line)
+            return self.finish(line, timeout, check_echo)
 
     def start(self, line):
         """Send one line without waiting for its output; finish() collects it."""
@@ -630,6 +656,204 @@ def cmd_tx(sh, a):
     return 0 if any(" ret=0" in ln for ln in out) else 1
 
 
+# ----------------------------------------------------------------------------------------------
+# Packet error rate of the live receiver
+# ----------------------------------------------------------------------------------------------
+
+# The reduced matrix of tmp/lora/matrix3.sh: SF 5, 7, 9, 12 at every bandwidth, SF 6 and 11 at 812.
+MATRIX = [(5, 203), (5, 406), (5, 812), (5, 1625), (6, 812), (7, 203), (7, 406), (7, 812),
+          (7, 1625), (9, 203), (9, 406), (9, 812), (9, 1625), (11, 812), (12, 203), (12, 406),
+          (12, 812), (12, 1625)]
+QUEUE_FRAMES = 128  # CONFIG_APP_LORA_FRAMES: the frames the receiver holds for `slora frames`
+SETTLE_S = 0.15  # after `slora rx start`: the DC remover and the first stream samples
+COLUMNS = ["sf", "bw", "fs", "sent", "ok", "crc_fail", "per", "cfo_hz", "snr_db", "cyc_per_sample",
+           "rt_pct"]
+CSV_EXTRA = ["bad_header", "bad_sync", "overrun", "gaps", "lost", "lapped", "q_drop", "gain_q8",
+             "ring_abandoned", "ring_lost_pairs", "ring_late_max", "feed_max"]
+RX_LINE = re.compile(r"^RX\s+(.*)$")
+
+
+def parse_rx_frames(lines):
+    """The `slora frames` lines ("RX n= len= crc= sf= cr= cfo= snr= data=") as dicts, payload as
+    bytes (key `payload`); anything else in the lines is skipped."""
+    out = []
+    for line in lines:
+        m = RX_LINE.match(line.strip())
+        if not m:
+            continue
+        kv = {}
+        for k, v in KV.findall(m.group(1)):
+            if k == "data":
+                kv[k] = v
+            else:
+                try:
+                    kv[k] = int(v)
+                except ValueError:
+                    kv[k] = float(v)
+        if "data" not in kv or "len" not in kv:
+            continue
+        kv["payload"] = bytes.fromhex(kv["data"])
+        if len(kv["payload"]) != kv["len"]:
+            continue
+        out.append(kv)
+    return out
+
+
+def seq_payload(seq, length):
+    """The payload `slora sx sendn` sends: a big endian sequence number, then k for byte k."""
+    return bytes([seq >> 8 & 0xFF, seq & 0xFF]) + bytes(k & 0xFF for k in range(2, length))
+
+
+def rx_start_line(sf, bw, fs, a, cr=None):
+    """`slora rx start` for a configuration: SF, BW kHz, fs 2 or 4, and the options of args a."""
+    line = "slora rx start %d %d" % (sf, bw)
+    if cr:
+        line += " %d" % cr
+    line += " --fs %d" % fs
+    line += " --gain %s" % (a.phy_gain or "auto")
+    if a.cfo is not None:
+        line += " --cfo %d" % int(round(a.cfo))
+    line += " --sync 0x%02x" % sync_byte(a.sync)
+    # The SX1280's standard IQ (iq=0) is iq_inverted in the S3's baseband.
+    line += " --inv %d" % (0 if a.iq_inv else 1)
+    return line
+
+
+def per_row(sf, bw, fs, sent, frames, stats, fixed=None, length=16):
+    """The result of one configuration.
+
+    A frame counts as ok when its CRC held and its payload is one that was sent (a sequence
+    number below `sent` with the counting fill, or the fixed payload); each sequence number
+    counts once. With the fixed payload every ok frame counts, up to `sent`. CRC failures are the
+    frames the receiver delivered with a bad CRC.
+    """
+    seen = set()
+    ok = crc_fail = 0
+    cfo, snr = [], []
+    for f in frames:
+        if not f.get("crc"):
+            crc_fail += 1
+            continue
+        if fixed is not None:
+            good = f["payload"] == fixed and ok < sent
+        else:
+            seq = int.from_bytes(f["payload"][:2], "big")
+            good = seq < sent and seq not in seen and f["payload"] == seq_payload(seq, f["len"])
+            seen.add(seq)
+        if good:
+            ok += 1
+            cfo.append(f["cfo"])
+            snr.append(f["snr"])
+    cps = stats.get("cyc_per_sample_x100", 0) / 100.0
+    row = {"sf": sf, "bw": bw, "fs": fs, "sent": sent, "ok": ok, "crc_fail": crc_fail,
+           "per": (1.0 - ok / sent) if sent else 1.0,
+           "cfo_hz": sum(cfo) / len(cfo) if cfo else None,
+           "snr_db": sum(snr) / len(snr) if snr else None,
+           "cyc_per_sample": cps, "rt_pct": stats.get("rt_pct_x10", 0) / 10.0}
+    for k in CSV_EXTRA:
+        row[k] = stats.get(k)
+    return row
+
+
+def format_row(r, header=False):
+    def num(v, spec):
+        return "-" if v is None else spec % v
+    if header:
+        return "%3s %5s %3s %5s %5s %8s %6s %9s %7s %8s %6s" % (
+            "SF", "BW", "fs", "sent", "ok", "CRCfail", "PER", "cfo_Hz", "snr_dB", "cyc/smp", "%RT")
+    return "%3d %5d %3d %5d %5d %8d %5.1f%% %9s %7s %8.1f %6.1f" % (
+        r["sf"], r["bw"], r["fs"], r["sent"], r["ok"], r["crc_fail"], 100.0 * r["per"],
+        num(r["cfo_hz"], "%.0f"), num(r["snr_db"], "%.1f"), r["cyc_per_sample"], r["rt_pct"])
+
+
+def write_csv(path, rows):
+    import csv
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=COLUMNS + CSV_EXTRA)
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: ("" if r.get(k) is None else r[k]) for k in COLUMNS + CSV_EXTRA})
+
+
+def default_fs(bw):
+    """2 MS/s up to 812 kHz (cheaper), 4 above: the design points of lib/lora."""
+    return 4 if bw > 812 else 2
+
+
+def per_one(tx, rx, a, sf, bw, log=print):
+    """One configuration: arm the receiver, send, collect. Returns the row."""
+    cfg = argparse.Namespace(**{**vars(a), "sx": [a.freq, str(bw), str(sf), str(a.cr)]})
+    fs = a.fs or default_fs(bw)
+    fixed = bytes.fromhex(a.hex) if a.hex else None
+    length = len(fixed) if fixed else a.len
+    if a.n > QUEUE_FRAMES:
+        raise ToolError("--n %d is more than the receiver's queue (%d frames)" %
+                        (a.n, QUEUE_FRAMES))
+    configure_sx(tx, cfg)
+    rx.command("slora tune %s %s" % (mhz_arg(a.freq), a.gain))
+    rx.command("slora rx stop")
+    start = rx.command(rx_start_line(sf, bw, fs, a, a.cr), timeout=15)
+    got = parse_kv(start, "rx:")
+    if "running" not in " ".join(start):
+        raise ToolError("the receiver did not start: " + " | ".join(start))
+    time.sleep(SETTLE_S)
+    air = airtime_ms(cfg, length)
+    if fixed:
+        for i in range(a.n):
+            out = tx.command("slora sx send " + a.hex, timeout=30 + air / 1000.0)
+            if " ret=0" not in " ".join(out):
+                raise ToolError("the send failed: " + " | ".join(out))
+            time.sleep(a.gap / 1000.0)
+    else:
+        out = tx.command("slora sx sendn %d %d %d" % (a.n, length, a.gap),
+                         timeout=a.n * (a.gap + air + 100) / 1000.0 + 20)
+        if not any(" ret=0" in ln for ln in out):
+            raise ToolError("the send failed: " + " | ".join(out))
+    time.sleep(a.gap / 1000.0 + 0.2)
+    frames = []
+    for _ in range(QUEUE_FRAMES // 8 + 2):
+        out = rx.command("slora frames 8")
+        frames += parse_rx_frames(out)
+        left = parse_kv(out, "frames:").get("left", 0)
+        if left == 0:
+            break
+    stats = parse_kv(rx.command("slora stats"), "stats:")
+    rx.command("slora rx stop")
+    # The ring's counters are added up when its run ends: read them after the stop.
+    after = parse_kv(rx.command("slora stats"), "stats:")
+    for k in ("ring_abandoned", "ring_lost_pairs", "ring_late_max"):
+        if k in after:
+            stats[k] = after[k]
+    row = per_row(sf, bw, fs, a.n, frames, stats, fixed, length)
+    row["gain_q8"] = got.get("gain_q8", stats.get("gain_q8"))
+    return row
+
+
+def cmd_per(tx, rx, a, switch=None):
+    """PER of the live receiver: one --sx configuration or the --matrix."""
+    if a.matrix:
+        configs = list(MATRIX)
+    elif a.sf and a.bw:
+        configs = [(a.sf, a.bw)]
+    else:
+        raise ToolError("per needs --sf and --bw, or --matrix")
+    if any(bw not in BW_HZ for _, bw in configs):
+        raise ToolError("bandwidth: 203, 406, 812 or 1625")
+    if switch is not None:
+        select_switch(switch)
+    print(format_row(None, header=True))
+    rows = []
+    for sf, bw in configs:
+        row = per_one(tx, rx, a, sf, bw)
+        rows.append(row)
+        print(format_row(row), flush=True)
+    path = a.csv or (time.strftime("lora_per_%Y%m%d_%H%M%S.csv") if a.matrix else None)
+    if path:
+        write_csv(path, rows)
+        print("wrote %s" % path)
+    return 0
+
+
 def cmd_decode(a):
     with open(a.json) as f:
         meta = json.load(f)
@@ -707,6 +931,27 @@ def build_parser():
                             "T3-S3's 40 MHz quad PSRAM: use s8 there)")
 
     sub.add_parser("show", help="print the board's settings")
+    p = sub.add_parser("per", help="packet error rate of the live receiver (two boards)")
+    p.set_defaults(implicit=None, no_crc=False)
+    p.add_argument("--sf", type=int, choices=range(5, 13), metavar="SF")
+    p.add_argument("--bw", type=int, choices=sorted(BW_HZ), help="kHz")
+    p.add_argument("--cr", type=int, default=1, choices=range(1, 5))
+    p.add_argument("--freq", default="2450", help="MHz, the SX1280's channel and the S3's tune")
+    p.add_argument("--matrix", action="store_true", help="the reduced matrix, CSV at the end")
+    p.add_argument("--csv", help="write the rows here (--matrix: lora_per_<date>.csv)")
+    p.add_argument("--n", type=int, default=50, help="frames per configuration (at most 128)")
+    p.add_argument("--len", type=int, default=16, help="payload bytes of the numbered frames")
+    p.add_argument("--hex", help="send this payload n times instead of numbered frames")
+    p.add_argument("--gap", type=int, default=50, help="ms between frames (default 50)")
+    p.add_argument("--gain", default="8", help="S3 radio gain index or auto (default 8)")
+    p.add_argument("--phy-gain", help="receiver digital gain: Q8 number or auto (default auto)")
+    p.add_argument("--fs", type=int, choices=[2, 4], help="MS/s (default 2 up to BW 812, else 4)")
+    p.add_argument("--cfo", type=float, metavar="HZ", help="carrier offset prior (the app's default)")
+    p.add_argument("--sync", type=lambda s: int(s, 0), default=0x1424,
+                   help="the SX1280's 16 bit sync word (default 0x1424)")
+    p.add_argument("--iq-inv", action="store_true", help="inverted I and Q")
+    p.add_argument("--preamble", type=int, default=12,
+                   help="preamble the app sends (APP_SX_PREAMBLE), for the airtime")
     p = sub.add_parser("run", help="send lines that do not transmit")
     p.add_argument("lines", nargs="+")
     p = sub.add_parser("level", help="burst level and clipping")
@@ -750,6 +995,12 @@ def main(argv=None):
             tx = open_shell(a.tx_port, a.prompt, log)
             rx = open_shell(a.rx_port, a.prompt, log)
             return cmd_cap_two(tx, rx, a, sw)
+        if a.cmd == "per":
+            if not (a.tx_port and a.rx_port) or a.port:
+                raise ToolError("per needs --tx-port and --rx-port (and no --port)")
+            sw = open_serial_quiet(a.switch) if a.switch else None
+            return cmd_per(open_shell(a.tx_port, a.prompt, log), open_shell(a.rx_port, a.prompt, log),
+                           a, sw)
         if a.cmd == "level" and a.rx_port:
             return cmd_level(open_shell(a.rx_port, a.prompt, log), a)
         if a.cmd == "tx" and a.tx_port:

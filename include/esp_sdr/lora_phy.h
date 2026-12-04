@@ -227,6 +227,9 @@ struct lora_phy_stats {
 	uint32_t too_long;
 	/** Frames dropped because the ring no longer held the samples a window needed. */
 	uint32_t overrun;
+	/** The state (lora_phy.c's enum) the last overrun happened in, and the chips the ring had
+	 * moved past the oldest sample the window needed (a ring too short by that many). */
+	uint32_t overrun_state, overrun_short;
 };
 
 /** Receiver state. Fields below `private` are for lora_phy.c only. */
@@ -239,12 +242,22 @@ struct lora_phy {
 	/* private */
 	uint32_t N, nt1, cap, hist;
 	double r, ns, tol, thr;
+	float thr_f, tol_f, bw_f;
+	/* input samples (n_pushed) the next resampler output needs */
+	uint64_t rdy_at;
 	const int16_t *taps1, *taps2;
 	int16_t *tw;
 	uint16_t *chirp;
 	int16_t *fft;
-	int16_t *ring;
-	int16_t *hbuf;
+	/* chip ring and input history, planar (I and Q apart: the vector kernels' layout); the history
+	 * is written twice (at i and i + HBUF) so that a filter window never wraps */
+	int16_t *ring_i, *ring_q;
+	int16_t *hbi, *hbq;
+	/* the window's scratch planes and the chirp's cos and sin planes (Q15) */
+	int16_t *zi, *zq, *cc, *cs;
+	int16_t *fe_k; /* the vector front end's constants */
+	uint32_t nt1p; /* taps per phase of the input resampler, a multiple of 8 */
+	uint32_t chunk_max; /* input samples conditioned in one go at most */
 	int16_t cos_tab[1024];
 	uint16_t gain;
 	uint32_t wpos;
@@ -259,16 +272,34 @@ struct lora_phy {
 	int state;
 
 	/* all positions below in chips of the chip rate stream */
-	double p0, Pu, ubin, resume, w;
+	/* the search position p0 in chips: integer and Q32 fraction (no double per window) */
+	int64_t p0i;
+	uint32_t p0q;
+	double Pu, ubin, resume, w;
 	int nrun;
 	double run_p[4], run_b[4];
+	/* the run as DETECT collects it, without a double per window */
+	int64_t run_pi[4];
+	uint32_t run_pq[4];
+	float run_bf[4];
 	int ntail;
+	float sfd_pu;		/* largest upchirp power seen in ST_SFD */
 	uint32_t iter;
 	struct {
 		double diff, pd, nd, pu, nu, w, bd;
 	} tail[7];
-	double q, cfo_c, S, rho0, Ps, e, rho, end_pos;
+	double q, cfo_c, S, rho0, Ps, end_pos;
+	/* payload tracker: the window of symbol k is at pay_i + k N + pay_f + e (chips) */
+	float e, rho, pay_f, pay_cfo;
+	int64_t pay_i;
 	int cell_m, ref_it;
+	/* refine() and sync_done() in steps of one window: the peaks so far */
+	int rf_t, rf_nu, rf_nd, sd_ph;
+	double rf_eu[11], rf_ed[2], sd_b1;
+	/* lora_phy_ingest(): windows wait for lora_phy_work() */
+	bool defer, pending;
+	uint32_t lost_short;
+	uint32_t wcount;
 	bool sync_ok;
 	uint32_t k, total;
 	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
@@ -293,6 +324,34 @@ void lora_phy_reset(struct lora_phy *rx);
 /** Feed @p n complex samples, interleaved int16 I, Q. */
 void lora_phy_feed(struct lora_phy *rx, const int16_t *iq, size_t n);
 
+/**
+ * Like lora_phy_feed(), but the windows that become ready are not evaluated: the samples go into
+ * the chip ring only (the front end, a few tens of cycles per sample) and lora_phy_work()
+ * evaluates the windows. A live receiver ingests whatever its sample stage holds first and works
+ * in between, so that the stage never overflows while a burst of windows (the frame start has
+ * about 25 in a row) is evaluated. The chip ring must then hold the backlog on top of the
+ * preamble it looks back on (hist_syms 20 is enough for the bursts of a frame start). The same
+ * frames come out as with lora_phy_feed(); only the time they come out is later.
+ */
+void lora_phy_ingest(struct lora_phy *rx, const int16_t *iq, size_t n);
+
+/**
+ * Evaluate the next window (or the states of the frame start that need none) of the stream
+ * ingested so far.
+ *
+ * @return true if another window is ready: call it again when the stage is empty; false if the
+ *         receiver waits for more samples
+ */
+bool lora_phy_work(struct lora_phy *rx);
+
+/**
+ * Chips the ring can still take before it overwrites what the receiver's state looks back at (the
+ * 14 symbols of a preamble that may be a frame start, the 11 cells of the refinement, then only
+ * the window of the next symbol): below the next block, evaluate windows before ingesting more.
+ * Negative: already overrun.
+ */
+int32_t lora_phy_slack(const struct lora_phy *rx);
+
 /** End of the stream: decide what is left (a frame that is complete up to zeros). */
 void lora_phy_flush(struct lora_phy *rx);
 
@@ -309,6 +368,47 @@ static inline const struct lora_phy_stats *lora_phy_stats(const struct lora_phy 
  */
 size_t lora_phy_decode_buffer(struct lora_phy *rx, const int16_t *iq, size_t n, size_t block,
 			      struct lora_phy_frame *out, size_t max);
+
+/**
+ * The memory as two regions: @p hot holds what every window and every input sample touches
+ * (resampler taps, interpolator taps, twiddles, chirp phases, FFT buffer, input history), @p ring
+ * the chip ring (4 bytes * (hist_syms * N + 64)). lora_phy_mem_size() is hot + ring + 16.
+ * @return 0 and the two sizes, or -EINVAL.
+ */
+int lora_phy_mem_split(const struct lora_phy_cfg *cfg, size_t *hot, size_t *ring);
+
+/** lora_phy_init() with the two regions of lora_phy_mem_split(), each 4 byte aligned. */
+int lora_phy_init_split(struct lora_phy *rx, const struct lora_phy_cfg *cfg, void *hot_mem,
+			size_t hot_size, void *ring_mem, size_t ring_size, lora_phy_frame_cb_t cb,
+			void *user);
+
+/** Profile of a build with LORA_PHY_PROF: CCOUNT cycles by part (self time), windows by state. */
+enum lora_phy_prof_id {
+	/** Input conditioning, the polyphase resampler. */
+	LORA_PROF_FRONT,
+	/** Window: second interpolator and dechirp. */
+	LORA_PROF_WIN,
+	/** The FFT. */
+	LORA_PROF_FFT,
+	/** Peak search. */
+	LORA_PROF_PEAK,
+	/** State logic and the rest of lora_phy_feed(). */
+	LORA_PROF_REST,
+	LORA_PROF_N
+};
+
+struct lora_phy_prof {
+	uint64_t cycles[LORA_PROF_N];
+	/** Windows computed per receiver state (detect, sfd, sfd_fin, cell, ref, payload, done). */
+	uint32_t windows[8];
+	/** Inside the front end: the conditioning (fe_block), the resampler outputs (rs_produce, the
+	 * wake-ups of the state machine excluded), and the chunks the input was cut into. */
+	uint64_t fe_cycles, rs_cycles, chunks, outputs;
+};
+
+extern struct lora_phy_prof lora_phy_prof;
+/** Clear the profile (a no-op without LORA_PHY_PROF). */
+void lora_phy_prof_reset(void);
 
 /** The input gain (Q8) that brings @p rms_in (LSB per component) to @p target. */
 uint16_t lora_phy_gain_for(double rms_in, double target);

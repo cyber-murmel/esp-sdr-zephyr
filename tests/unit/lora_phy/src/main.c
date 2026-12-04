@@ -277,6 +277,117 @@ static void synth(uint8_t sf, double bw, double fs, uint8_t cr, size_t len, bool
 	free(x);
 }
 
+/* What `slora bench --frame` feeds the receiver: noise of 12 LSB with a DC of 150 on both
+ * components, the 30x auto gain, the live receiver's DC remover and the S3's carrier offset. */
+static void bench_like(uint8_t sf, double bw, double fs, int dc, uint16_t gain, unsigned dcsh)
+{
+	uint8_t pay[8];
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_cfg cfg = cfg_of(sf, bw, fs, true);
+	struct mod m = {sf, bw, fs, true, -17000, 0, 0, 10.0, 12.0, 2.0};
+	int16_t *x;
+	size_t n, nf;
+	int ns;
+
+	for (size_t i = 0; i < sizeof(pay); i++) {
+		pay[i] = (uint8_t)(i * 29 + sf);
+	}
+	ns = lora_phy_encode(pay, sizeof(pay), sf, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+	zassert_true(ns > 0);
+	modulate(&m, syms, ns, &x, &n);
+	for (size_t i = 0; i < 2 * n; i++) {
+		x[i] += dc;
+	}
+	cfg.cfo_prior_hz = -17000;
+	cfg.dc_shift = dcsh;
+	cfg.gain_q8 = gain;
+	rx_setup(&cfg);
+	nf = lora_phy_decode_buffer(&rx, x, n, 1024, frames, ARRAY_SIZE(frames));
+	printk("bench_like SF%u BW%.0f fs%.0f dc %d gain %u dcsh %u: %zu frames\n", sf, bw, fs, dc,
+	       gain, dcsh, nf);
+	zassert_equal(nf, 1, "SF%u: %zu frames (bad_header %u bad_sync %u overrun %u)", sf, nf,
+		      lora_phy_stats(&rx)->bad_header, lora_phy_stats(&rx)->bad_sync,
+		      lora_phy_stats(&rx)->overrun);
+	zassert_true(same(&frames[0], pay, sizeof(pay)));
+	free(x);
+}
+
+static unsigned defer_n;
+static struct lora_phy_frame defer_f;
+
+static void defer_cb(const struct lora_phy_frame *f, void *user)
+{
+	ARG_UNUSED(user);
+	if (defer_n++ == 0) {
+		defer_f = *f;
+	}
+}
+
+/* lora_phy_ingest() and lora_phy_work() (a window per block of input, the live receiver's
+ * schedule) deliver the frame lora_phy_feed() does, with the longer chip ring they need. */
+static void defer_like(uint8_t sf, double bw, double fs, unsigned hist, unsigned works)
+{
+	uint8_t pay[8];
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_cfg cfg = cfg_of(sf, bw, fs, true);
+	struct mod m = {sf, bw, fs, true, -17000, 0, 0, 10.0, 12.0, 2.0};
+	int16_t *x;
+	size_t n, need;
+	int ns, rc;
+
+	for (size_t i = 0; i < sizeof(pay); i++) {
+		pay[i] = (uint8_t)(i * 29 + sf);
+	}
+	ns = lora_phy_encode(pay, sizeof(pay), sf, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+	zassert_true(ns > 0);
+	modulate(&m, syms, ns, &x, &n);
+	cfg.cfo_prior_hz = -17000;
+	cfg.dc_shift = 0;
+	cfg.gain_q8 = 256;
+	cfg.hist_syms = hist;
+	need = lora_phy_mem_size(&cfg);
+	free(rx_mem);
+	rx_mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_not_null(rx_mem);
+	rc = lora_phy_init(&rx, &cfg, rx_mem, need, defer_cb, NULL);
+	zassert_equal(rc, 0);
+	defer_n = 0;
+	for (size_t i = 0; i < n; i += 1024) {
+		lora_phy_ingest(&rx, x + 2 * i, MIN(1024U, n - i));
+		for (unsigned k = 0; k < works && lora_phy_work(&rx); k++) {
+		}
+	}
+	while (lora_phy_work(&rx)) {
+	}
+	lora_phy_flush(&rx);
+	zassert_equal(defer_n, 1, "SF%u: %u frames (bad_header %u overrun %u bad_sync %u) state %d "
+		      "n_out %llu slack %d", sf, defer_n, lora_phy_stats(&rx)->bad_header,
+		      lora_phy_stats(&rx)->overrun, lora_phy_stats(&rx)->bad_sync, rx.state,
+		      (unsigned long long)rx.n_out, (int)lora_phy_slack(&rx));
+	zassert_true(same(&defer_f, pay, sizeof(pay)), "SF%u: payload", sf);
+	free(x);
+}
+
+ZTEST(lora_phy, test_ingest_and_work)
+{
+	test_rng_seed(12);
+	defer_like(7, 812500, 2e6, 24, 1000);
+	defer_like(7, 812500, 2e6, 24, 8);
+	defer_like(9, 203125, 2e6, 24, 1);
+	defer_like(5, 812500, 2e6, 24, 1000);
+}
+
+ZTEST(lora_phy, test_bench_like_stream)
+{
+	test_rng_seed(11);
+	bench_like(7, 812500, 2e6, 0, 256, 0);
+	bench_like(7, 812500, 2e6, 0, 7680, 14);
+	bench_like(7, 812500, 2e6, 150, 7680, 14);
+	bench_like(5, 812500, 2e6, 150, 7680, 14);
+	bench_like(8, 406250, 2e6, 150, 7680, 14);
+	bench_like(12, 812500, 2e6, 150, 7680, 14);
+}
+
 ZTEST(lora_phy, test_synth_clean_all_sf)
 {
 	test_rng_seed(1);
@@ -394,19 +505,21 @@ ZTEST(lora_phy, test_memory_sizes)
 		double bw, fs;
 		size_t max;
 	} cfgs[] = {{7, 812500, 4e6, 70000}, {7, 812500, 2e6, 50000}, {9, 406250, 4e6, 90000},
-		    {12, 203125, 2e6, 330000}, {12, 812500, 2e6, 320000},
-		    {12, 203125, 4e6, 345000}, {8, 1625000, 4e6, 60000}};
+		    {12, 203125, 2e6, 360000}, {12, 812500, 2e6, 350000},
+		    {12, 203125, 4e6, 380000}, {8, 1625000, 4e6, 60000}};
 	size_t ring12 = 0;
 
 	for (size_t i = 0; i < ARRAY_SIZE(cfgs); i++) {
 		struct lora_phy_cfg c = cfg_of(cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, false);
 		double r = cfgs[i].fs / cfgs[i].bw;
 		size_t N = 1U << cfgs[i].sf, nt = (size_t)ceil(6 * r) + 2;
-		size_t taps = 129 * (nt + 14) * 2, ring = 4 * (16 * N + 64);
-		size_t want = taps + 8 * N + 2048 + ring + 16, got = lora_phy_mem_size(&c);
+		size_t taps = 129 * (((nt + 7) & ~7UL) + 8) * 2, ring = 4 * (16 * N + 64 + 16) + 16;
+		/* tables 2N + 2N, FFT 4N, scratch planes and chirp cos and sin 4 x 2N, the two
+		 * planes of the mirrored input history 2 x 2 x 512 x 2 */
+		size_t want = taps + 16 * N + 4096 + 128 + ring + 16, got = lora_phy_mem_size(&c);
 
-		printk("SF%u BW%.0f fs%.0f: %zu bytes (taps %zu B, FFT %zu B, ring %zu B)\n",
-		       cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, got, taps, 8 * N, ring);
+		printk("SF%u BW%.0f fs%.0f: %zu bytes (taps %zu B, tables %zu B, ring %zu B)\n",
+		       cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, got, taps, 16 * N, ring);
 		zassert_equal(got, want, "SF%u: %zu bytes, formula %zu", cfgs[i].sf, got, want);
 		zassert_true(got <= cfgs[i].max, "SF%u BW%.0f fs%.0f: %zu bytes over %zu", cfgs[i].sf,
 			     cfgs[i].bw, cfgs[i].fs, got, cfgs[i].max);

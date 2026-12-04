@@ -203,6 +203,37 @@ def test_command_checks_echo_and_returns_output():
     assert len(out) == 2 and port.lines == ["slora show"]
 
 
+class Lossy(FakeShell):
+    """Loses the first line sent (a character eaten: no matching echo)."""
+
+    def __init__(self, answers):
+        super().__init__(answers)
+        self.dropped = False
+
+    def write(self, data):
+        if not self.dropped and data.startswith(b"slora"):
+            self.dropped = True
+            data = data.replace(b"slora", b"slor", 1)
+        super().write(data)
+
+
+def test_command_resyncs_and_retries_once_after_a_mangled_echo():
+    port = Lossy({"slora show": SX + RX})
+    sh = lc.Shell(port)
+    out = sh.command("slora show", timeout=0.3)
+    assert out[0].startswith("sx: ready=1")
+    assert port.lines.count("slora show") == 1 and "" in port.lines
+
+
+def test_command_never_repeats_a_transmitting_line():
+    port = Lossy({})
+    sh = lc.Shell(port)
+    sh.verified = True
+    with pytest.raises(lc.ToolError):
+        sh.command("slora sx sendn 5 16 50", timeout=0.3)
+    assert [ln for ln in port.lines if "sendn" in ln] == ["slor sx sendn 5 16 50"]
+
+
 def test_command_echo_missing_times_out():
     sh = lc.Shell(FakeShell({}, echo=False))
     with pytest.raises(lc.ToolError, match="no prompt"):
@@ -748,3 +779,172 @@ def test_show_and_run_with_two_ports_name_the_options():
             lc.pick_port(a)
     a = lc.build_parser().parse_args(["--rx-port", "R", "show"])
     assert lc.pick_port(a) == "R"
+
+
+# ---- per: the packet error rate of the live receiver ----
+
+def rx_frame_line(n, payload, crc=1, sf=7, cfo=-17000, snr="12.3"):
+    return "RX n=%d len=%d crc=%d sf=%d cr=1 cfo=%d snr=%s data=%s" % (
+        n, len(payload), crc, sf, cfo, snr, payload.hex())
+
+
+def test_seq_payload_is_the_sendn_payload():
+    # apps/lora/src/main.c cmd_sx_sendn: sys_put_be16(i), then buf[k] = k.
+    assert lc.seq_payload(0x0102, 6) == bytes([1, 2, 2, 3, 4, 5])
+    assert lc.seq_payload(7, 2) == bytes([0, 7])
+
+
+def test_parse_rx_frames_reads_the_lines_and_skips_the_rest():
+    p = lc.seq_payload(3, 8)
+    lines = ["noise", rx_frame_line(0, p, snr="-2.5"), "frames: printed=1 left=0",
+             "RX n=1 len=4 crc=1 sf=7 data=00", "RX junk"]
+    f = lc.parse_rx_frames(lines)
+    assert len(f) == 1  # the one whose length disagrees with its data, and the junk, are dropped
+    assert f[0]["payload"] == p and f[0]["crc"] == 1 and f[0]["cfo"] == -17000
+    assert f[0]["snr"] == -2.5 and f[0]["sf"] == 7 and f[0]["n"] == 0
+
+
+def test_parse_kv_reads_the_stats_lines():
+    kv = lc.parse_kv(STATS.split("\r\n"), "stats:")
+    assert kv["frames"] == 3 and kv["in"] == "int" and kv["cfo_prior"] == -17000
+    assert kv["cyc_per_sample_x100"] == 4000 and kv["rt_pct_x10"] == 333 and kv["snr"] == "12.0"
+
+
+def frames_of(seqs, length=16, **kw):
+    return lc.parse_rx_frames([rx_frame_line(i, lc.seq_payload(s, length), **kw)
+                               for i, s in enumerate(seqs)])
+
+
+def test_per_row_counts_each_sequence_once():
+    stats = {"cyc_per_sample_x100": 4250, "rt_pct_x10": 531, "gaps": 0}
+    fr = frames_of([0, 1, 1, 3, 9], cfo=-17000)  # a duplicate, and one that was never sent
+    r = lc.per_row(7, 812, 2, 5, fr, stats)
+    assert (r["ok"], r["crc_fail"], r["sent"]) == (3, 0, 5)
+    assert r["per"] == pytest.approx(0.4)
+    assert r["cyc_per_sample"] == 42.5 and r["rt_pct"] == 53.1 and r["cfo_hz"] == -17000
+    assert r["snr_db"] == pytest.approx(12.3)
+
+
+def test_per_row_crc_failures_and_wrong_payloads():
+    good = lc.parse_rx_frames([rx_frame_line(0, lc.seq_payload(0, 16)),
+                               rx_frame_line(1, lc.seq_payload(1, 16), crc=0)])
+    bad = lc.parse_rx_frames([rx_frame_line(2, bytes([0, 2]) + bytes(14))])  # right seq, wrong fill
+    r = lc.per_row(7, 812, 2, 4, good + bad, {})
+    assert (r["ok"], r["crc_fail"]) == (1, 1) and r["per"] == pytest.approx(0.75)
+
+
+def test_per_row_nothing_received():
+    r = lc.per_row(12, 203, 2, 10, [], {"rt_pct_x10": 12})
+    assert r["ok"] == 0 and r["per"] == 1.0 and r["cfo_hz"] is None and r["snr_db"] is None
+    assert "-" in lc.format_row(r)
+
+
+def test_per_row_fixed_payload_counts_matches_up_to_sent():
+    fixed = bytes(range(16))
+    fr = lc.parse_rx_frames([rx_frame_line(i, fixed) for i in range(4)])
+    r = lc.per_row(7, 812, 2, 3, fr, {}, fixed=fixed)
+    assert r["ok"] == 3 and r["per"] == 0.0
+
+
+def test_rx_start_line_follows_the_sender_settings():
+    a = lc.build_parser().parse_args(["per", "--sf", "7", "--bw", "812"])
+    assert lc.rx_start_line(7, 812, 2, a, 1) == \
+        "slora rx start 7 812 1 --fs 2 --gain auto --sync 0x12 --inv 1"
+    a = lc.build_parser().parse_args(["per", "--matrix", "--cfo", "-17000.4", "--phy-gain", "4000",
+                                      "--iq-inv", "--sync", "0x3444"])
+    assert lc.rx_start_line(12, 203, 4, a) == \
+        "slora rx start 12 203 --fs 4 --gain 4000 --cfo -17000 --sync 0x34 --inv 0"
+
+
+def test_matrix_is_the_reduced_one():
+    assert len(lc.MATRIX) == 18 and (6, 812) in lc.MATRIX and (11, 812) in lc.MATRIX
+    assert {sf for sf, _ in lc.MATRIX} == {5, 6, 7, 9, 11, 12}
+    assert lc.default_fs(812) == 2 and lc.default_fs(1625) == 4
+
+
+def test_format_and_csv(tmp_path):
+    r = lc.per_row(7, 812, 2, 5, frames_of([0, 1, 2]), {"cyc_per_sample_x100": 5000,
+                                                         "rt_pct_x10": 400, "overrun": 2})
+    assert "40.0%" in lc.format_row(r) and "PER" in lc.format_row(None, header=True)
+    path = tmp_path / "per.csv"
+    lc.write_csv(str(path), [r])
+    rows = list(__import__("csv").DictReader(open(path)))
+    assert rows[0]["sf"] == "7" and rows[0]["ok"] == "3" and rows[0]["overrun"] == "2"
+    assert rows[0]["gaps"] == "" and float(rows[0]["per"]) == pytest.approx(0.4)
+
+
+STATS = ("stats: running=1 sf=7 bw_hz=812500 fs=2000000 gain_q8=3100 mem=19534 in=int cfo_prior=-17000\r\n"
+         "stats: frames=3 ok=3 crc_fail=0 bad_header=1 bad_sync=0 too_long=0 overrun=0 q_drop=0\r\n"
+         "stats: gaps=0 lost=0 lapped=0 ring_runs=1 ring_abandoned=0 ring_lost_pairs=0 "
+         "ring_late_max=0 ring_ended=0 err=0\r\n"
+         "stats: cfo=-17010 snr=12.0 rms_in=100.2 samples=800000 cyc_per_sample_x100=4000 "
+         "rt_pct_x10=333\r\n")
+
+
+def per_boards(events, nframes=3, sf=7):
+    sx = SX.replace("f_khz=2425000", "f_khz=2450000")
+    frames = "".join(rx_frame_line(i, lc.seq_payload(i, 16)) + "\r\n" for i in range(nframes))
+    tx = Recorder("tx", events, {
+        "slora show": sx,
+        "slora sx sendn 3 16 5": "sendn: sent=3 of 3 len=16 airtime_ms=9 ret=0\r\n"})
+    rx = Recorder("rx", events, {
+        "slora rx start 7 812 1 --fs 2 --gain auto --sync 0x12 --inv 1":
+            "rx: running sf=7 bw_hz=812500 fs=2000000 gain_q8=3100 auto=1\r\n",
+        "slora frames 8": frames + "frames: printed=%d left=0\r\n" % nframes,
+        "slora stats": STATS})
+    return lc.Shell(tx), lc.Shell(rx)
+
+
+def per_args(*extra):
+    return lc.build_parser().parse_args(["per", "--sf", "7", "--bw", "812", "--n", "3", "--gap",
+                                         "5", *extra])
+
+
+def test_cmd_per_arms_the_receiver_before_the_send(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(lc.time, "sleep", lambda s: None)
+    events = []
+    tx, rx = per_boards(events)
+    path = tmp_path / "one.csv"
+    assert lc.cmd_per(tx, rx, per_args("--csv", str(path))) == 0
+    names = [e for e in events if e[1].startswith(("slora rx", "slora sx sendn", "slora frames",
+                                                    "slora stats"))]
+    assert names[0] == ("rx", "slora rx stop") and names[1][1].startswith("slora rx start 7 812")
+    assert names[2] == ("tx", "slora sx sendn 3 16 5")
+    assert [e[1] for e in names[3:]] == ["slora frames 8", "slora stats", "slora rx stop", "slora stats"]
+    # The SX1280 was read back before the first send, and the S3 was tuned to it.
+    assert ("tx", "slora show") in events[:events.index(("tx", "slora sx sendn 3 16 5"))]
+    assert ("rx", "slora tune 2450 8") in events
+    out = capsys.readouterr().out
+    assert " 0.0%" in out and "-17000" in out and "40.0" in out
+    assert open(path).read().splitlines()[1].startswith("7,812,2,3,3,0,0.0,-17000")
+
+
+def test_cmd_per_reports_lost_frames(monkeypatch, capsys):
+    monkeypatch.setattr(lc.time, "sleep", lambda s: None)
+    tx, rx = per_boards([], nframes=2)
+    assert lc.cmd_per(tx, rx, per_args()) == 0
+    assert " 33.3%" in capsys.readouterr().out
+
+
+def test_cmd_per_refuses_a_receiver_that_did_not_start(monkeypatch):
+    monkeypatch.setattr(lc.time, "sleep", lambda s: None)
+    events = []
+    tx, rx = per_boards(events)
+    rx.ser.answers["slora rx start 7 812 1 --fs 2 --gain auto --sync 0x12 --inv 1"] = \
+        "rx failed to start: -116\r\n"
+    with pytest.raises(lc.ToolError, match="did not start"):
+        lc.cmd_per(tx, rx, per_args())
+    assert not any(e[1].startswith("slora sx sendn") for e in events)
+
+
+def test_cmd_per_needs_a_configuration_and_a_queue_that_holds_n(monkeypatch):
+    tx, rx = per_boards([])
+    with pytest.raises(lc.ToolError, match="--sf and --bw"):
+        lc.cmd_per(tx, rx, lc.build_parser().parse_args(["per"]))
+    with pytest.raises(lc.ToolError, match="queue"):
+        lc.cmd_per(tx, rx, per_args("--n", "500"))
+
+
+def test_per_needs_both_ports(capsys):
+    assert lc.main(["--tx-port", "T", "per", "--sf", "7", "--bw", "812"]) == 1
+    assert "--tx-port and --rx-port" in capsys.readouterr().err

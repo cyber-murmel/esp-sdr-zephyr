@@ -65,6 +65,64 @@ config APP_RING_SUMS
 	  CPU's 15 cycles per pair; wpan keeps it off wherever it ACKs. Untested here with the unit
 	  length the staged ring needs.
 
+config APP_LORA_RX
+	bool "Live soft LoRa receiver: `slora rx`, `stats`, `frames`"
+	select ESP_SDR_LORA
+	depends on ESP_SDR_RING_STAGE
+	help
+	  Runs lib/lora on the ring's stage: the ring on CPU 1, the PHY thread on CPU 0, frames
+	  queued for the shell. Off on the T3-S3 (2 MiB quad PSRAM), on for the XIAO ESP32S3.
+
+config APP_LORA_RX_INT_KB
+	int "Live receiver: internal RAM pool, KiB"
+	default 24
+	range 1 30
+	help
+	  In the high SRAM above the capture bank (esp_sdr_bank_s3.ld: about 38 KiB, 10 of them the
+	  threads' stacks); the DRAM below the ring banks has no room. The receiver's hot region
+	  (resampler and interpolator taps, twiddles, FFT buffer, input history) goes here if it
+	  fits, with the chip ring if that fits too; else the PSRAM pool takes what does not. The
+	  hot region is 15 KiB at SF7 and BW 812 (4 MS/s), 18 KiB at SF9, 26 KiB at SF9 and BW 203 (2 MS/s).
+
+config APP_LORA_RX_PSRAM_KB
+	int "Live receiver: PSRAM pool, KiB"
+	default 1024
+	range 4 4096
+	help
+	  Whatever the internal pool cannot hold: the ring of SF8 and up, everything at BW 203 and
+	  at SF12. SF9 and up keep 32 symbols of history (the work runs behind the input), SF12 at
+	  BW 203 kHz needs 524 KiB.
+
+config APP_LORA_GAIN_MAX_X
+	int "Live receiver: largest digital gain of `--gain auto`, times"
+	default 30
+	range 1 127
+	help
+	  Auto measures the input noise floor (no frame in the first 40 ms) and gives a gain that
+	  would bring a frame 15 dB above it to 3000 LSB rms, at most this. Frames at radio gain 8
+	  were 65 to 160 LSB rms: 160 times 30 is 4800 of 32767.
+
+config APP_LORA_BENCH
+	bool "`slora bench`: cycles per input sample by part of the receiver"
+	depends on APP_LORA_RX
+	select ESP_SDR_LORA_PROF
+	help
+	  Compiles CCOUNT hooks into lib/lora (a call each per window, none per sample).
+
+config APP_LORA_FRAMES
+	int "Live receiver: frames queued for `slora frames`"
+	default 128
+	range 2 1024
+	help
+	  Each takes 276 bytes of PSRAM. A full queue drops its oldest frame (q_drop).
+
+config APP_LORA_CFO_HZ
+	int "Live receiver: carrier offset prior before any --cfo, Hz"
+	default -17000
+	range -2000000 2000000
+	help
+	  The XIAO ESP32S3 sees the T3-S3's SX1280 about 17 kHz low.
+
 # USB shell and DFU (lib/app_common/), as the other apps.
 rsource "../../lib/app_common/Kconfig"
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

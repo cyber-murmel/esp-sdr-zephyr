@@ -117,6 +117,13 @@ struct esp_sdr_ring_cfg {
 	 * neither reads nor writes it.
 	 */
 	bool spare_bank_app;
+	/**
+	 * Never re-force the gain during the run. The re-force (every second in a run that only
+	 * receives, 14 to 51 us with interrupts masked) is for the gain a transmission loses; it
+	 * costs a unit's pairs now and then, a hole in the stream every second. For a receiver that
+	 * never transmits.
+	 */
+	bool no_gain_refresh;
 };
 
 /** Default unit length: 768 us at 16 MS/s. */
@@ -215,6 +222,9 @@ struct esp_sdr_ring_stats {
 	uint32_t irq_lines;
 	enum esp_sdr_ring_status status;
 	uint32_t detail;
+	/* Added last so that the offsets above stay (a module built before shares this struct). */
+	/** CPU cycles of poll rounds in which the loop did nothing at all (what the CPU has to spare). */
+	uint64_t idle_cycles;
 };
 
 /**

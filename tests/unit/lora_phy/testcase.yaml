@@ -12,3 +12,16 @@ tests:
       - native_sim/native/64
     integration_platforms:
       - native_sim
+  unit.esp_sdr.lora_phy.dif_emu:
+    # The same suite with the window FFT in the layout of the S3's esp-dsp kernel.
+    timeout: 600
+    extra_args: LORA_PHY_DIF_EMU=1
+    extra_configs:
+      - CONFIG_CBPRINTF_FP_SUPPORT=y
+    tags:
+      - esp-sdr
+      - lora
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64

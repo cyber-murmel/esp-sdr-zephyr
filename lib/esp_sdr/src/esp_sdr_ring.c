@@ -1409,6 +1409,8 @@ static void ring_loop(void)
 
 		/* 1. Poll, with filter and waveform slices between polls. */
 		for (;;) {
+			const uint32_t t_iter = esp_sdr_ccount();
+
 			cpu_prof_tick();
 			if (stall_poll()) {
 				st->stalls++;
@@ -1483,7 +1485,10 @@ static void ring_loop(void)
 				dt = esp_sdr_ccount() - t0;
 				rs.gen_cost = MAX(rs.gen_cost, dt);
 				bst.gen_slice_max_cyc = MAX(bst.gen_slice_max_cyc, dt);
+				continue; /* work, not idle */
 			}
+			/* Nothing done this time round: the CPU had nothing to do (idle_cycles). */
+			st->idle_cycles += esp_sdr_ccount() - t_iter;
 		}
 		if (st->status != ESP_SDR_RING_OK) {
 			break;
@@ -1590,8 +1595,10 @@ static void ring_loop(void)
 		 * slack of short units (chancap's 128 us dropped a few pairs at every one, 50 a
 		 * second): every 20 ms with bursts, every second in a run that only receives.
 		 */
-		if (rs.burst_ok ? esp_sdr_rx_gain_refresh()
-				: esp_sdr_rx_gain_refresh_after(SDR_GAIN_REFRESH_RX_ONLY_MS)) {
+		if (rs.cfg->no_gain_refresh) {
+			/* the caller never transmits: nothing loses the gain */
+		} else if (rs.burst_ok ? esp_sdr_rx_gain_refresh()
+				       : esp_sdr_rx_gain_refresh_after(SDR_GAIN_REFRESH_RX_ONLY_MS)) {
 			st->gain_refreshed++;
 		}
 	}
