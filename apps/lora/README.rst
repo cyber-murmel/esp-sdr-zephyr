@@ -190,9 +190,8 @@ The S3 build runs the hot loops on the vector unit (PIE; ``CONFIG_ESP_SDR_LORA_P
 ``CONFIG_ESP_SDR_LORA_PIE_KERN`` for the kernels, ``CONFIG_ESP_SDR_LORA_IRAM`` puts the hot code in
 IRAM): the front end on blocks of 8 samples (gain, DC, rotation by the carrier offset, history), the
 resampler's multiply-accumulates (ACCX, 40 bits), the window's interpolator and the dechirp, the
-power sum of the peak search. Input and chip ring are planar (I/Q apart) for them. The host build
-(and ``tests/unit/lora_phy``) uses the portable C loops; the kernels are checked against those on the
-board by ``slora pietest``. Interrupts are off while the vector registers are live (at most about
+power sum and the strongest bin of the peak search. Input and chip ring are planar (I/Q apart) for them. The host build
+(and ``tests/unit/lora_phy``) runs bit exact C models of the kernels (``lora_pie_model.c``); ``slora pietest`` checks the kernels against them on the board. Interrupts are off while the vector registers are live (at most about
 0.1 ms for a 1024 chip stretch of a window).
 
 ``slora stats`` prints ``stats:`` lines of ``key=value``: ``frames ok crc_fail bad_header bad_sync
@@ -204,16 +203,18 @@ ring's ``ring_runs ring_abandoned ring_lost_pairs``, the last frame's ``cfo`` (H
 CPU's 240 MHz; a higher-priority thread or interrupt inside a call counts too).
 
 From SF9 the thread calls ``lora_phy_ingest()`` and ``lora_phy_work()`` (one window a call) in the
-order ``lora_phy_slack()`` allows, so the frame start's 25 windows do not stall the input. Real time is
+order ``lora_phy_slack()`` allows, so the frame start's 25 windows do not stall the input; between
+the chunks of a window (128 chips) ``lora_phy_set_yield()``'s hook drains the stage too, while the slack covers a block. Real time is
 not guaranteed: when the PHY falls behind, the 16240 sample stage (4 ms at 4 MS/s) is lapped. The receiver counts it (``gaps``, ``lost``, ``lapped``), restarts its stream with
 ``lora_phy_reset()``, sleeps 1 ms and carries on; the thread runs at the lowest app
 priority and yields after each block, so the shell stays alive. A frame that spans a hole is lost.
 
-Memory: ``lora_phy_mem_size()`` (about 13 to 90 KiB for SF5 to SF9, 90 to 120 KiB at SF10, 160 to 190
-KiB at SF11, 310 to 340 KiB at SF12, rising with fs and falling BW) plus ``struct lora_phy`` (7.5 KiB, always in DRAM). The
-internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (24 KiB, in the high SRAM above the bank: the DRAM image may not reach the ring banks), so only SF5 to SF7 at the larger bandwidths fit in internal RAM (``in=int``
-in the ``rx:`` line); everything else uses the PSRAM pool of ``CONFIG_APP_LORA_RX_PSRAM_KB`` (1024
-KiB, ``in=psram``).
+Memory: ``lora_phy_mem_size()`` (about 13 to 90 KiB for SF5 to SF9, 130 to 160 KiB at SF10, 430 to 470
+KiB at SF11 (48 symbols of history from SF11), 800 to 885 KiB at SF12, rising with fs and falling BW) plus ``struct lora_phy`` (7.5 KiB, always in DRAM). The
+internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (27 KiB, in the high SRAM above the bank: the DRAM image may not reach the ring banks). The pool is split in six
+regions placed in the order of ``slora place`` (default h history with the window scratch, t resampler taps, f FFT
+buffer, w twiddles, c cold tables, r ring): the first ones that fit go internal, the rest to the PSRAM pool (``in=``
+letters in the ``rx:`` line; ``CONFIG_APP_LORA_RX_PSRAM_KB``, 1024 KiB).
 
 ``tools/lora_cap.py per`` measures the packet error rate with the T3-S3 as sender (settings read
 back, power guard, as ``cap``):

@@ -28,6 +28,13 @@ endif()
 # LORA_PHY_DIF_EMU: the receiver with the data layout of the S3's esp-dsp FFT (natural order in, bit
 # reversed out, its twiddle table), the kernel's algorithm in C, to test that layout on the host.
 set(PHY_DEFS "LORA_PHY_PIE_KERN;LORA_PHY_PIE_HOST")
+set(TEST_DEFS "LORA_PHY_PIE_KERN;LORA_PHY_PIE_HOST")
+# LORA_PHY_NO_KERN: the portable loops only (no vector kernels): the scalar front end takes whole
+# chunks, so its 64 bit DC update is reached (test_dc_shift_14).
+if(LORA_PHY_NO_KERN)
+  set(PHY_DEFS "")
+  set(TEST_DEFS "")
+endif()
 if(LORA_PHY_DIF_EMU)
   list(APPEND PHY_DEFS LORA_FFT_DIF_EMU)
 endif()
@@ -35,7 +42,7 @@ set_source_files_properties(${PHY_DIR}/lora_phy.c ${PHY_DIR}/lora_pie_model.c
   PROPERTIES COMPILE_DEFINITIONS "${PHY_DEFS}")
 # the test's own copy of lora_peak_find() (natural order spectra) uses the models too
 set_source_files_properties(src/main.c
-  PROPERTIES COMPILE_DEFINITIONS "LORA_PHY_PIE_KERN;LORA_PHY_PIE_HOST")
+  PROPERTIES COMPILE_DEFINITIONS "${TEST_DEFS}")
 
 target_sources(app PRIVATE
   src/main.c

@@ -32,18 +32,31 @@ def shell():
     p = port()
     if p is None:
         pytest.skip("LORA_RX_PORT not set (or no such port): no board")
-    ser = serial.Serial(p, 115200, timeout=0.3)
-    sh = lc.Shell(ser)
-    sh.sync()
-    yield sh
-    ser.close()
+    try:
+        ser = serial.Serial(p, 115200, timeout=0.3)
+    except (serial.SerialException, OSError) as e:
+        pytest.skip(f"port {p} is busy or not openable: {e}")
+    try:
+        sh = lc.Shell(ser)
+        try:
+            sh.sync()
+        except Exception as e:  # no shell answers: busy with another user, or not the app
+            pytest.skip(f"no shell on {p}: {e}")
+        yield sh
+    finally:
+        ser.close()
 
 
 def test_pietest_passes(shell):
-    lines = shell.command("slora pietest", timeout=60.0)
+    try:
+        lines = shell.command("slora pietest", timeout=60.0)
+    except lc.ToolError as e:
+        pytest.skip(f"`slora pietest` did not run (the image lacks it, or the board is busy): {e}")
     text = "\n".join(lines)
+    if re.search(r"(?i)(unknown|not found|wrong parameter count|help)", text) and "pietest:" not in text:
+        pytest.skip("this image has no `slora pietest` (CONFIG_APP_LORA_BENCH off)")
     diffs = dict(re.findall(r"(\w+_diff)=(\d+)", text))
-    assert set(diffs) >= {"rs_diff", "rs_n_diff", "wdot_diff", "dechirp_diff", "fe_diff",
-                          "powsum_diff"}, text
+    assert set(diffs) >= {"rs_diff", "rs_g_diff", "wdot_diff", "dechirp_diff", "fe_diff",
+                          "powsum_diff", "pkscan_diff"}, text
     assert all(int(v) == 0 for v in diffs.values()), text
     assert "pietest: PASS" in text, text

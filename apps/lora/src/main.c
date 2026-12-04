@@ -981,14 +981,15 @@ static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
  * cannot keep up, the shell still runs and the stage is lapped (counted, the receiver restarts
  * its stream) instead of anything wedging. Frames go to a k_msgq, `slora frames` prints them.
  *
- * Memory of the receiver (lora_phy_mem_size() plus sizeof(struct lora_phy) in internal RAM):
- * in the internal pool if it fits (APP_LORA_RX_INT_KB: the DRAM image has only about 34 KiB to
- * spare below the ring banks, so that is SF5 to SF7 at the larger bandwidths), else in PSRAM
- * (APP_LORA_RX_PSRAM_KB, SF12 at 4 MS/s and BW 203 needs 324 KiB).
+ * Memory of the receiver (lora_phy_mem_size() plus sizeof(struct lora_phy) in internal RAM): six
+ * regions, each in the internal pool (APP_LORA_RX_INT_KB, 27 KiB in the high SRAM) while it fits, in
+ * the order of `slora place`, else in PSRAM (APP_LORA_RX_PSRAM_KB; SF12 at BW 203 and 4 MS/s needs about 885 KiB, 864 of them in PSRAM).
  */
-/* Chip ring history: the 13 symbols the frame start looks back on, the 4 it has read on by then and
- * the backlog of windows that waits while the stage is drained. */
-#define LIVE_HIST_SYMS(sf) ((sf) >= 9U ? 32U : 0U)
+/* Chip ring history: the 11 symbols the frame start looks back on from its first downchirp window, the
+ * up to 7 it has read on by then, and below SF9 a few more (24; 21 at SF7, where more would not fit
+ * the internal pool with the ring); SF9 and up also hold the backlog of windows that waits while the
+ * stage is drained. */
+#define LIVE_HIST_SYMS(sf) ((sf) >= 11U ? 48U : ((sf) >= 9U ? 32U : ((sf) == 7U ? 21U : 24U)))
 #define LIVE_BLOCK       1024U
 /* Evaluate windows while the stage backlog is below this (of 16240 samples). */
 #define LIVE_WORK_BELOW  6000U
@@ -1013,11 +1014,14 @@ enum live_state {
 	LIVE_RUNNING,
 };
 
-/* Where the receiver's memory went: the hot region (taps, FFT, input history) and the chip ring. */
+/* Where the receiver's memory went: the regions of lora_phy_mem_regions() and a string of their
+ * places in that order (hist, taps, fft, twiddles, cold, ring): i internal and p PSRAM. hot_b is all
+ * but the ring, for the reports. */
 struct live_place {
-	void *hot, *ring;
+	void *base[LORA_REG_COUNT];
+	size_t size[LORA_REG_COUNT];
 	size_t hot_b, ring_b;
-	const char *where;
+	char where[LORA_REG_COUNT + 1];
 };
 
 static struct {
@@ -1033,6 +1037,8 @@ static struct {
 	struct lora_phy_stats base;
 	volatile uint64_t cycles, samples;
 	uint32_t feed_max, feed_max_at, feeds_long, work_max, work_max_state, ing_max;
+	uint32_t st_max[8];
+	uint32_t slow_n, slow_st0, slow_st1, slow_win, slow_cyc, slow_y;
 	uint32_t gap_at[4], gap_state[4], gap_lost[4];
 	uint64_t work_cyc, ing_cyc;
 	uint32_t stall_at[6], stall_cyc[6], stalls;
@@ -1062,32 +1068,58 @@ static bool live_on(void)
 
 #define ROUND16(x) (((x) + 15U) & ~(size_t)15U)
 
-/* Hot region in internal RAM if it fits (with the ring if that fits too), else all in PSRAM. */
+/*
+ * The regions go into the internal pool in the order of live_order (the letters h t f w c r: hist,
+ * taps, fft buffer, twiddles, cold, ring; the default is what a sample or a window touches
+ * most first); a region that does not fit the rest of the pool, or is not in the string, goes to
+ * the PSRAM pool. `slora place <letters>` changes the order (for the measurements of what is
+ * worth the internal RAM).
+ */
+static char live_order[LORA_REG_COUNT + 1] = "htfwcr";
+
 static int live_place_mem(const struct lora_phy_cfg *cfg, struct live_place *pl)
 {
-	size_t hot, ring, hot16, ring16;
+	size_t used_i = 0, used_p = 0;
+	bool done[LORA_REG_COUNT] = {false};
 
-	if (lora_phy_mem_split(cfg, &hot, &ring) != 0) {
+	if (lora_phy_mem_regions(cfg, pl->size) != 0) {
 		return -EINVAL;
 	}
-	hot16 = ROUND16(hot);
-	ring16 = ROUND16(ring);
-	pl->hot_b = hot;
-	pl->ring_b = ring;
-	if (hot16 + ring16 <= sizeof(live_mem_int)) {
-		pl->hot = live_mem_int;
-		pl->ring = live_mem_int + hot16;
-		pl->where = "int/int";
-	} else if (hot16 <= sizeof(live_mem_int) && ring16 <= sizeof(live_mem_ps)) {
-		pl->hot = live_mem_int;
-		pl->ring = live_mem_ps;
-		pl->where = "int/psram";
-	} else if (hot16 + ring16 <= sizeof(live_mem_ps)) {
-		pl->hot = live_mem_ps;
-		pl->ring = live_mem_ps + hot16;
-		pl->where = "psram/psram";
-	} else {
-		return -ENOMEM;
+	pl->hot_b = 0;
+	for (int i = 0; i < LORA_REG_RING; i++) {
+		pl->hot_b += pl->size[i];
+	}
+	pl->ring_b = pl->size[LORA_REG_RING];
+	for (int i = 0; i < LORA_REG_COUNT; i++) {
+		pl->where[i] = 'p';
+	}
+	pl->where[LORA_REG_COUNT] = '\0';
+	for (const char *c = live_order; *c != '\0'; c++) {
+		const char *k = strchr("htfwcr", *c);
+		const int r = k ? (int)(k - "htfwcr") : -1;
+		const size_t n = r >= 0 ? ROUND16(pl->size[r]) : 0U;
+
+		if (r < 0 || done[r]) {
+			continue;
+		}
+		done[r] = true;
+		if (used_i + n <= sizeof(live_mem_int)) {
+			pl->base[r] = live_mem_int + used_i;
+			used_i += n;
+			pl->where[r] = 'i';
+		}
+	}
+	for (int r = 0; r < LORA_REG_COUNT; r++) {
+		const size_t n = ROUND16(pl->size[r]);
+
+		if (pl->where[r] == 'i') {
+			continue;
+		}
+		if (used_p + n > sizeof(live_mem_ps)) {
+			return -ENOMEM;
+		}
+		pl->base[r] = live_mem_ps + used_p;
+		used_p += n;
 	}
 	return 0;
 }
@@ -1234,6 +1266,61 @@ static void live_feed_note(uint32_t d)
 	}
 }
 
+/*
+ * Between the chunks of a long window (SF12: more than the stage holds) the stage is drained too.
+ * Only while the chip ring has room for the block (lora_phy_slack(): the main loop calls the work
+ * exactly when it is low, and a block ingested then would overwrite what the state looks back
+ * at). A stage that was lapped under the window is left to the main loop; one that is advanced
+ * badly sets `bad`, which the main loop handles when the work call returns.
+ */
+static struct {
+	struct esp_sdr_stage_reader *rd;
+	uint64_t *expect;
+	int32_t slack_min;
+	uint32_t calls, cyc;
+	bool bad;
+} live_y;
+
+static void live_gap_note(uint32_t lost)
+{
+	if (live.gaps < 4U) {
+		live.gap_at[live.gaps] = (uint32_t)live.samples;
+		live.gap_state[live.gaps] = (uint32_t)live_phy.state;
+		live.gap_lost[live.gaps] = lost;
+	}
+	live.gaps++;
+	live.lost += lost;
+}
+
+ESP_SDR_CODE(PACED_SAMPLE, live_yield) static void live_yield(void *ctx)
+{
+	const uint32_t *w;
+	uint64_t index;
+	uint32_t t0, got;
+
+	ARG_UNUSED(ctx);
+	live_y.calls++;
+	if (live_y.bad || (esp_sdr_stage_written() - live_y.rd->pos) < LIVE_BLOCK ||
+	    lora_phy_slack(&live_phy) < live_y.slack_min) {
+		return;
+	}
+	got = esp_sdr_stage_peek(live_y.rd, &w, &index, LIVE_BLOCK);
+	if (got == 0U || index != *live_y.expect) {
+		return; /* a hole: the main loop sees it */
+	}
+	t0 = esp_sdr_ccount();
+	lora_phy_ingest(&live_phy, (const int16_t *)(const void *)w, got);
+	t0 = esp_sdr_ccount() - t0;
+	live.ing_cyc += t0;
+	live_y.cyc += t0;
+	live.ings++;
+	*live_y.expect = index + got;
+	live.samples += got;
+	if (!esp_sdr_stage_advance(live_y.rd, got)) {
+		live_y.bad = true;
+	}
+}
+
 static void live_run(void)
 {
 	struct esp_sdr_stage_reader rd;
@@ -1248,7 +1335,8 @@ static void live_run(void)
 	live.gaps = live.lost = live.lapped = live.ring_ended = 0;
 	live.cycles = live.samples = 0;
 	live.feed_max = live.feed_max_at = live.feeds_long = 0;
-	live.work_max = live.work_max_state = live.ing_max = 0;
+	live.work_max = live.work_max_state = live.ing_max = live.slow_n = 0;
+	memset(live.st_max, 0, sizeof(live.st_max));
 	live.work_cyc = live.ing_cyc = 0;
 	live.works = live.ings = 0;
 	live.stalls = 0;
@@ -1271,21 +1359,30 @@ static void live_run(void)
 		if (live.auto_gain) {
 			live.cfg.gain_q8 = live_auto_gain(rms);
 		}
-		ret = lora_phy_init_split(&live_phy, &live.cfg, live.pl.hot, live.pl.hot_b,
-					  live.pl.ring, live.pl.ring_b, live_frame_cb, NULL);
+		ret = lora_phy_init_regions(&live_phy, &live.cfg, live.pl.base, live.pl.size,
+					    live_frame_cb, NULL);
 	}
 	live.err = ret;
 	if (ret != 0) {
 		goto out;
 	}
+	lora_phy_prof_reset();
 	live.state = LIVE_RUNNING;
+	live_y.rd = &rd;
+	live_y.expect = &expect;
+	live_y.calls = live_y.cyc = 0;
+	live_y.bad = false;
+	live_y.slack_min = 0;
+	if (live.cfg.sf >= 9U) {
+		lora_phy_set_yield(&live_phy, live_yield, NULL);
+	}
 	k_sem_give(&live_ready);
 
 	/*
 	 * The stage holds only 8 ms at 2 MS/s, the start of a frame needs about 25 windows in a row
 	 * (SF9: 13 ms). So the samples come first: whatever the stage holds goes into the chip ring
 	 * (lora_phy_ingest(), the front end only), and a window is evaluated only while the stage is
-	 * empty (lora_phy_work()). The backlog waits in the chip ring, which holds 20 symbols.
+	 * empty (lora_phy_work()). The backlog waits in the chip ring, which holds 24 to 48 symbols (LIVE_HIST_SYMS).
 	 */
 	bool more = false;
 	/* Up to SF8 the burst of a frame start fits the stage (8 ms): windows run as the samples come. */
@@ -1297,6 +1394,8 @@ static void live_run(void)
 	const uint32_t work_below = MIN(6U * sym, LIVE_WORK_BELOW);
 	/* A block and a window's worth of chips must still fit the ring before the next evaluation. */
 	const int32_t slack_min = (int32_t)((uint64_t)block * (uint64_t)live.cfg.bw_hz / fs) + (int32_t)(2U << live.cfg.sf);
+
+	live_y.slack_min = (int32_t)((uint64_t)LIVE_BLOCK * (uint64_t)live.cfg.bw_hz / fs) + (int32_t)(2U << live.cfg.sf);
 
 	uint32_t t_loop = esp_sdr_ccount();
 
@@ -1322,17 +1421,39 @@ static void live_run(void)
 			     lora_phy_slack(&live_phy) < slack_min)) {
 			t0 = esp_sdr_ccount();
 			int st0 = live_phy.state;
+			const uint32_t w_before = live_phy.wcount;
 
+			live_y.cyc = 0;
 			more = lora_phy_work(&live_phy);
 			d = (uint32_t)(esp_sdr_ccount() - t0);
-			live.work_cyc += d;
+			live.work_cyc += d - live_y.cyc; /* the yields counted theirs as ingest */
 			live.works++;
+			if (IS_ENABLED(CONFIG_APP_LORA_BENCH) && d > 1000000U) {
+				live.slow_n++;
+				live.slow_st0 = (uint32_t)st0;
+				live.slow_st1 = (uint32_t)live_phy.state;
+				live.slow_win = live_phy.wcount - w_before;
+				live.slow_cyc = d;
+				live.slow_y = live_y.cyc;
+			}
+			if (IS_ENABLED(CONFIG_APP_LORA_BENCH) && d - live_y.cyc > live.st_max[st0 & 7]) {
+				live.st_max[st0 & 7] = d - live_y.cyc;
+			}
 			if (d > live.work_max) {
 				live.work_max = d;
 				live.work_max_state = (uint32_t)st0;
 			}
 			live.cycles += d;
 			live_feed_note(d);
+			if (live_y.bad) {
+				/* the sink wrote over what a yield ingested */
+				live_y.bad = false;
+				live_gap_note(0U);
+				live.lapped = rd.lapped;
+				live_stream_restart();
+				more = false;
+				k_msleep(1);
+			}
 			continue;
 		}
 		if (got == 0) {
@@ -1344,13 +1465,7 @@ static void live_run(void)
 		}
 		if (!first && index != expect) {
 			/* A hole in the stream (the stage lapped, a ring restart): no window spans it. */
-			if (live.gaps < 4U) {
-				live.gap_at[live.gaps] = (uint32_t)live.samples;
-				live.gap_state[live.gaps] = (uint32_t)live_phy.state;
-				live.gap_lost[live.gaps] = (uint32_t)(index - expect);
-			}
-			live.gaps++;
-			live.lost += (uint32_t)(index - expect);
+			live_gap_note((uint32_t)(index - expect));
 			live_stream_restart();
 			more = false;
 			k_msleep(1);
@@ -1465,11 +1580,36 @@ static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
 			    U(live.gap_state[i]), U(live.gap_lost[i]));
 	}
 	shell_print(sh, "stats: cfo=%d snr=%s rms_in=%s samples=%u cyc_per_sample_x100=%u "
-			"rt_pct_x10=%u feed_max=%u at=%u long=%u work_max=%u work_state=%u ing_max=%u works=%u work_cyc=%u ings=%u ing_cyc=%u",
+			"rt_pct_x10=%u feed_max=%u at=%u long=%u work_max=%u work_state=%u ing_max=%u works=%u work_cyc=%u ings=%u ing_cyc=%u yields=%u",
 		    U(live.cfo_hz), snr_s, rms_s, U((uint32_t)smp), U(cps_x100), U(rt_x10),
 		    U(live.feed_max), U(live.feed_max_at), U(live.feeds_long), U(live.work_max),
 		    U(live.work_max_state), U(live.ing_max), U(live.works),
-		    U((uint32_t)(live.work_cyc >> 8)), U(live.ings), U((uint32_t)(live.ing_cyc >> 8)));
+		    U((uint32_t)(live.work_cyc >> 8)), U(live.ings), U((uint32_t)(live.ing_cyc >> 8)), U(live_y.calls));
+#if IS_ENABLED(CONFIG_APP_LORA_BENCH)
+	{
+		/* the profile of the live run, wall cycles by part (a preempted part counts its wait) */
+		const struct lora_phy_prof pr = lora_phy_prof;
+		uint32_t w = 0;
+
+		for (unsigned i = 0; i < 7; i++) {
+			w += pr.windows[i];
+		}
+		shell_print(sh, "stats: slow_work n=%u last st %u>%u windows=%u cyc=%u yield_cyc=%u", U(live.slow_n),
+			    U(live.slow_st0), U(live.slow_st1), U(live.slow_win), U(live.slow_cyc), U(live.slow_y));
+		shell_print(sh, "stats: work_max_noyield_by_state %u %u %u %u %u %u %u %u", U(live.st_max[0]),
+			    U(live.st_max[1]), U(live.st_max[2]), U(live.st_max[3]), U(live.st_max[4]),
+			    U(live.st_max[5]), U(live.st_max[6]), U(live.st_max[7]));
+		shell_print(sh, "stats: prof_kcyc front=%u fe=%u rs=%u win=%u fft=%u peak=%u rest=%u windows=%u "
+				"detect=%u sfd=%u fin=%u cell=%u ref=%u pay=%u",
+			    U((uint32_t)(pr.cycles[LORA_PROF_FRONT] >> 10)), U((uint32_t)(pr.fe_cycles >> 10)),
+			    U((uint32_t)(pr.rs_cycles >> 10)), U((uint32_t)(pr.cycles[LORA_PROF_WIN] >> 10)),
+			    U((uint32_t)(pr.cycles[LORA_PROF_FFT] >> 10)),
+			    U((uint32_t)(pr.cycles[LORA_PROF_PEAK] >> 10)),
+			    U((uint32_t)(pr.cycles[LORA_PROF_REST] >> 10)), U(w), U(pr.windows[0]),
+			    U(pr.windows[1]), U(pr.windows[2]), U(pr.windows[3]), U(pr.windows[4]),
+			    U(pr.windows[5]));
+	}
+#endif
 #if defined(CONFIG_THREAD_STACK_INFO)
 	{
 		size_t unused;
@@ -1908,7 +2048,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 		return -ENOMEM;
 	}
 	bench_frames = bench_ok = 0;
-	ret = lora_phy_init_split(&live_phy, &cfg, pl.hot, pl.hot_b, pl.ring, pl.ring_b, bench_cb,
+	ret = lora_phy_init_regions(&live_phy, &cfg, pl.base, pl.size, bench_cb,
 				  NULL);
 	if (ret != 0) {
 		shell_error(sh, "init failed: %d", ret);
@@ -1919,7 +2059,14 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 		shell_pinned = true;
 	}
 	/* Noise: the buffer again and again for BENCH_NOISE_MS; a frame: once through. */
-	passes = frame ? 1U : (uint32_t)((cfg.fs_hz / 1000U * BENCH_NOISE_MS + n - 1U) / n);
+	{
+		/* at least 24 symbols of noise, or the false alarms of the detector (a few a hundred
+		 * windows) make a run at SF12 a lottery */
+		const double sym = cfg.fs_hz * (double)(1U << cfg.sf) / cfg.bw_hz;
+		const double want = fmax(cfg.fs_hz / 1000.0 * BENCH_NOISE_MS, 24.0 * sym);
+
+		passes = frame ? 1U : (uint32_t)((want + (double)n - 1.0) / (double)n);
+	}
 	lora_phy_prof_reset();
 	k_sched_lock();
 	for (uint32_t p = 0; p < passes; p++) {
@@ -2032,14 +2179,13 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 {
 	/* the capture bank (ring idle): 64 KiB, 16 byte aligned, carved up below */
 	int16_t *b = (int16_t *)(void *)__esp_sdr_bank_start;
-	int16_t *xi = b, *xq = b + 1088, *row = b + 2176, *h = b + 2240, *taps = b + 2304,
+	int16_t *xi = b, *xq = b + 1088, *row = b + 2176, *h = b + 2240,
 		*oi = b + 6656, *oq = b + 6784, *mi = b + 6912,
 		*mq = b + 7040, *zi = b + 7168, *zq = b + 8192, *cc = b + 9216, *cs = b + 10240,
 		*k_out = b + 11264, *m_out = b + 13312, *hk = b + 15360, *hm = b + 17408,
 		*tab = b + 19456, *kc = b + 20480, *iq = b + 20608, *px = b + 22000;
-	uint32_t *items = (uint32_t *)(void *)(b + 24576);
-	unsigned int bad_rs = 0, bad_rsn = 0, bad_w = 0, bad_d = 0, bad_fe = 0, bad_ps = 0, key;
-	uint32_t t0, cyc_rs = 0, cyc_w = 0, cyc_d = 0, cyc_fe = 0, cyc_ps = 0;
+	unsigned int bad_rs = 0, bad_rsn = 0, bad_w = 0, bad_d = 0, bad_fe = 0, bad_ps = 0, bad_pk = 0, key;
+	uint32_t t0, cyc_rsg[4] = {0}, cyc_rs = 0, cyc_w = 0, cyc_d = 0, cyc_fe = 0, cyc_ps = 0, cyc_pk32 = 0, cyc_pk4096 = 0;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
@@ -2066,20 +2212,38 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 			bad_rs += (*oi != *mi) + (*oq != *mq);
 		}
 	}
-	/* rs_n: 37 outputs from random places and tap phases */
+	/* rs_g: outputs from random places, tap phases and steps; 1 to 8 and 16 vectors of taps; the stop
+	 * by nmax (37) and by tmax; cycles of 37 outputs */
 	{
-		struct lora_pie_rsn job = {items, 37, xi, xq, taps, 3, oi, oq};
-		struct lora_pie_rsn mjob = {items, 37, xi, xq, taps, 3, mi, mq};
+		static const uint8_t nvs[] = {1, 2, 3, 4, 5, 6, 7, 8, 16};
+		int16_t *tp = (int16_t *)(void *)cap_buf;
 
-		pt_fill(taps, 129 * 24, 16383, true);
-		for (int k = 0; k < 37; k++) {
-			items[k] = ((uint32_t)pt_val(500, false) + 500U) | ((uint32_t)(pt_val(64, false) + 64) << 16);
+		for (unsigned int vi = 0; vi < ARRAY_SIZE(nvs); vi++) {
+			const uint32_t nv = nvs[vi];
+
+			for (int rep = 0; rep < 4; rep++) {
+				struct lora_pie_rsg job, mjob;
+				uint32_t ti0 = ((uint32_t)pt_val(500, false) + 500U + 1000U) << 22;
+
+				pt_fill(tp, 129 * 8 * nv, 16383, true);
+				job = (struct lora_pie_rsg){ti0 | ((uint32_t)pt_val(32767, false) * 127U & 0x3FFFFFU),
+							    (2U << 22) + (uint32_t)pt_val(1000, false) * 4096U + 0x1E0000U,
+							    ti0 + (rep & 1 ? 70U << 22 : 400U << 22), 37, xi, xq, tp, nv, oi, oq, 0};
+				mjob = job;
+				mjob.oi = mi;
+				mjob.oq = mq;
+				key = lora_pie_begin();
+				t0 = esp_sdr_ccount();
+				lora_pie_rs_g(&job);
+				if (nv == 2 || nv == 3 || nv == 4 || nv == 8) {
+					cyc_rsg[nv == 2 ? 0 : (nv == 3 ? 1 : (nv == 4 ? 2 : 3))] = (esp_sdr_ccount() - t0) * 10U / (job.n ? job.n : 1U);
+				}
+				lora_pie_end(key);
+				lora_pie_rs_g_model(&mjob);
+				bad_rsn += (job.n != mjob.n) + (job.pos != mjob.pos) +
+					   pt_diff(oi, mi, mjob.n) + pt_diff(oq, mq, mjob.n);
+			}
 		}
-		key = lora_pie_begin();
-		lora_pie_rs_n(&job);
-		lora_pie_end(key);
-		lora_pie_rs_n_model(&mjob);
-		bad_rsn += pt_diff(oi, mi, 37) + pt_diff(oq, mq, 37);
 	}
 	/* wdot: 9 taps (the ninth too), at all alignments of the data, 8 to 200 outputs */
 	for (int off = 0; off < 8; off++) {
@@ -2165,10 +2329,49 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 		lora_pie_end(key);
 		bad_ps += ps != lora_pie_powsum_model(px, n);
 	}
-	shell_print(sh, "pietest: rs_diff=%u rs_n_diff=%u wdot_diff=%u dechirp_diff=%u fe_diff=%u "
-			"powsum_diff=%u", bad_rs, bad_rsn, bad_w, bad_d, bad_fe, bad_ps);
-	shell_print(sh, "pietest: cyc_rs=%u cyc_wdot200=%u cyc_dechirp64=%u cyc_fe8blocks=%u "
-			"cyc_powsum1024=%u", U(cyc_rs), U(cyc_w), U(cyc_d), U(cyc_fe), U(cyc_ps));
+	/* pkscan: the strongest bin of random spectra, with the extremes and ties */
+	for (uint32_t n = 1; n <= 1024; n = n * 3U + 1U) {
+		for (int rep = 0; rep < 4; rep++) {
+			uint64_t r1, r2;
+
+			pt_fill(px, 2 * n, rep == 0 ? 32767 : 2047, rep != 1);
+			if (rep == 3 && n > 3) {
+				px[2 * (n / 2)] = px[2 * (n / 3)];
+				px[2 * (n / 2) + 1] = px[2 * (n / 3) + 1];
+			}
+			key = lora_pie_begin();
+			r1 = lora_pie_pkscan(px, n);
+			lora_pie_end(key);
+			r2 = lora_pie_pkscan_model(px, n);
+			bad_pk += r1 != r2;
+		}
+	}
+	/* n = 0 returns zero (a zero count would run the zero overhead loop 2^32 times) */
+	key = lora_pie_begin();
+	bad_pk += lora_pie_pkscan(px, 0U) != 0U;
+	lora_pie_end(key);
+	/* the peak search of a window as the receiver has it compiled (lora_phy.c): cycles of a call
+	 * on a spectrum of noise with one peak, 32 bins (SF5) and 4096 (SF12) */
+	for (int pass = 0; pass < 2; pass++) {
+		const uint32_t n = pass ? 4096U : 32U;
+		int16_t *sp = b + 24576;
+		float sink;
+
+		pt_fill(sp, 2 * n, 40, false);
+		sp[2 * (n / 3)] = 3000;
+		key = lora_pie_begin();
+		lora_pie_end(key);
+		if (pass) {
+			cyc_pk4096 = lora_phy_peak_probe(sp, n, 8U, false, &sink);
+		} else {
+			cyc_pk32 = lora_phy_peak_probe(sp, n, 16U, false, &sink);
+		}
+	}
+	shell_print(sh, "pietest: cyc_peak32=%u cyc_peak4096=%u", U(cyc_pk32), U(cyc_pk4096));
+	shell_print(sh, "pietest: rs_diff=%u rs_g_diff=%u wdot_diff=%u dechirp_diff=%u fe_diff=%u "
+			"powsum_diff=%u pkscan_diff=%u", bad_rs, bad_rsn, bad_w, bad_d, bad_fe, bad_ps, bad_pk);
+	shell_print(sh, "pietest: cyc_rs=%u cyc_rsg_nv2_x10=%u cyc_rsg_nv3_x10=%u cyc_rsg_nv4_x10=%u cyc_rsg_nv8_x10=%u cyc_wdot200=%u cyc_dechirp64=%u cyc_fe8blocks=%u "
+			"cyc_powsum1024=%u", U(cyc_rs), U(cyc_rsg[0]), U(cyc_rsg[1]), U(cyc_rsg[2]), U(cyc_rsg[3]), U(cyc_w), U(cyc_d), U(cyc_fe), U(cyc_ps));
 #if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT)
 	/* The window FFT's bias: zero mean noise through it 512 times (N 512); the mean of bin 0 (stored
 	 * first) and of the other bins, real and imaginary parts, in 1/100 LSB. */
@@ -2197,7 +2400,7 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 		}
 	}
 #endif
-	if (bad_rs + bad_rsn + bad_w + bad_d + bad_fe + bad_ps != 0U) {
+	if (bad_rs + bad_rsn + bad_w + bad_d + bad_fe + bad_ps + bad_pk != 0U) {
 		shell_print(sh, "pietest: FAIL");
 		return -EIO;
 	}
@@ -2223,6 +2426,21 @@ static void live_init(void)
 	PIN_CPU(&live_thread, 0);
 	k_thread_start(&live_thread);
 }
+static int cmd_place(const struct shell *sh, size_t argc, char **argv)
+{
+	if (argc < 2) {
+		shell_print(sh, "place: order %s (hist, taps, fft, twiddles, cold, ring)", live_order);
+		return 0;
+	}
+	if (strlen(argv[1]) >= sizeof(live_order) || strspn(argv[1], "htfwcr") != strlen(argv[1])) {
+		shell_error(sh, "letters of h t f w c r, each at most once");
+		return -EINVAL;
+	}
+	strcpy(live_order, argv[1]);
+	shell_print(sh, "place: order %s", live_order);
+	return 0;
+}
+
 #endif /* CONFIG_APP_LORA_RX */
 
 /* ---- Housekeeping ---- */
@@ -2287,6 +2505,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 #if IS_ENABLED(CONFIG_APP_LORA_RX)
 	SHELL_CMD(rx, &live_cmds, "Live soft LoRa receiver: start, stop", NULL),
 	SHELL_CMD(stats, NULL, "Live receiver counters", cmd_stats),
+	SHELL_CMD_ARG(place, NULL, "[letters]: regions that get internal RAM, in order (htfwcr)", cmd_place, 1, 1),
 #if IS_ENABLED(CONFIG_APP_LORA_BENCH)
 	SHELL_CMD_ARG(bench, NULL, "<sf> <bw> [--fs 2|4] [--frame]: cycles per sample by part",
 		      cmd_bench, 3, 3),

@@ -75,14 +75,14 @@ config APP_LORA_RX
 
 config APP_LORA_RX_INT_KB
 	int "Live receiver: internal RAM pool, KiB"
-	default 24
+	default 27
 	range 1 30
 	help
 	  In the high SRAM above the capture bank (esp_sdr_bank_s3.ld: about 38 KiB, 10 of them the
-	  threads' stacks); the DRAM below the ring banks has no room. The receiver's hot region
-	  (resampler and interpolator taps, twiddles, FFT buffer, input history) goes here if it
-	  fits, with the chip ring if that fits too; else the PSRAM pool takes what does not. The
-	  hot region is 15 KiB at SF7 and BW 812 (4 MS/s), 18 KiB at SF9, 26 KiB at SF9 and BW 203 (2 MS/s).
+	  threads' stacks); the DRAM below the ring banks has no room. The receiver's six regions go
+	  here in priority order (history with the window scratch, resampler taps, FFT buffer,
+	  twiddles, cold tables with the interpolator taps, chip ring) as far as they fit; the PSRAM
+	  pool takes the rest.
 
 config APP_LORA_RX_PSRAM_KB
 	int "Live receiver: PSRAM pool, KiB"
@@ -90,8 +90,8 @@ config APP_LORA_RX_PSRAM_KB
 	range 4 4096
 	help
 	  Whatever the internal pool cannot hold: the ring of SF8 and up, everything at BW 203 and
-	  at SF12. SF9 and up keep 32 symbols of history (the work runs behind the input), SF12 at
-	  BW 203 kHz needs 524 KiB.
+	  at SF12. SF9 and up keep 32 symbols of history (48 from SF11; the work runs behind the input),
+	  SF12 at BW 203 kHz and 4 MS/s needs about 864 KiB of it.
 
 config APP_LORA_GAIN_MAX_X
 	int "Live receiver: largest digital gain of `--gain auto`, times"

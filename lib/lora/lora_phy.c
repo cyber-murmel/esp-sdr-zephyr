@@ -24,6 +24,16 @@
 #define LORA_HOT(fn)
 #endif
 
+const uint8_t lora_brt[256] = {
+#define R2(n) n, n + 128, n + 64, n + 192
+#define R4(n) R2(n), R2(n + 32), R2(n + 16), R2(n + 48)
+#define R6(n) R4(n), R4(n + 8), R4(n + 4), R4(n + 12)
+	R6(0), R6(2), R6(1), R6(3)
+#undef R2
+#undef R4
+#undef R6
+};
+
 #ifdef LORA_PHY_PROF
 /* Self time per part: a stack of the part that runs, the cycles since the last switch go to it. */
 struct lora_phy_prof lora_phy_prof;
@@ -78,6 +88,27 @@ void lora_phy_prof_reset(void)
 {
 }
 #define PROF_WINDOW(rx) ((void)0)
+#endif
+
+#ifdef LORA_PHY_PROF
+/* The peak search of a window as compiled for the receiver (in this file, -O3, IRAM): cycles of
+ * one call on the spectrum x of n bins, over reps calls (`slora pietest`). */
+uint32_t lora_phy_peak_probe(int16_t *x, uint32_t n, uint32_t reps, bool terr, float *sink)
+{
+	struct lora_peak p;
+	float acc = 0.0f;
+	uint32_t t0;
+
+	lora_peak_find_t(x, n, terr, &p); /* the caches warm */
+	t0 = prof_now();
+	for (uint32_t k = 0; k < reps; k++) {
+		x[1] = (int16_t)k;
+		lora_peak_find_t(x, n, terr, &p);
+		acc += p.bin + p.noise;
+	}
+	*sink = acc;
+	return (prof_now() - t0) / reps;
+}
 #endif
 
 #define HW 3.0		/* half width of the resampler in chips */
@@ -438,6 +469,10 @@ _Static_assert(INTERP_TAPS <= 9, "lora_pie_wdot holds two vectors of taps");
 #endif
 #define RING_PAD 16U /* samples past the ring's end that a vector load may read */
 #define MIN_HIST 14
+#define LMIN(a, b) ((a) < (b) ? (a) : (b))
+#ifndef MIN
+#define MIN(a, b) LMIN(a, b)
+#endif
 
 static bool cfg_ok(const struct lora_phy_cfg *c, uint32_t *nt_out)
 {
@@ -451,7 +486,9 @@ static bool cfg_ok(const struct lora_phy_cfg *c, uint32_t *nt_out)
 		return false;
 	}
 	r = c->fs_hz / c->bw_hz;
-	nt = (uint32_t)ceil(2 * HW * r) + 2;
+	/* the kernel (half width HW r input samples) around the centre of taps 2 floor(HW r) + 2 wide:
+	 * the centre is at tap floor(HW r) plus the phase */
+	nt = 2U * (uint32_t)floor(HW * r) + 2U;
 	if (nt > LORA_PHY_MAX_TAPS) {
 		return false;
 	}
@@ -461,8 +498,9 @@ static bool cfg_ok(const struct lora_phy_cfg *c, uint32_t *nt_out)
 	if (c->gain_q8 > 32767) {
 		return false;
 	}
-	/* the DC estimate is updated once a chunk of at most 2^(dc_shift - 6) samples: 6 to 14 (the updates are
-	 * in 32 bits: a chunk's sum times 256 and the mean times the chunk, 2^30 at most) */
+	/* the DC estimate is updated once a chunk of at most 2^(dc_shift - 6) samples: 6 to 14 (the
+	 * updates of the scalar front end are in 64 bits, those of the vector one count every eighth
+	 * sample and fit 32) */
 	if (c->dc_shift != 0U && (c->dc_shift < 6U || c->dc_shift > 14U)) {
 		return false;
 	}
@@ -477,7 +515,10 @@ static uint32_t ring_chips(const struct lora_phy_cfg *c)
 	return h * (1U << c->sf) + 64;
 }
 
-int lora_phy_mem_split(const struct lora_phy_cfg *cfg, size_t *hot, size_t *ring)
+/* The window's scratch planes hold a chunk of at most this many chips (lora_window_q works in chunks). */
+#define ZCH (LORA_WIN_ZCH)
+
+int lora_phy_mem_regions(const struct lora_phy_cfg *cfg, size_t size[LORA_REG_COUNT])
 {
 	uint32_t nt, N;
 
@@ -485,9 +526,30 @@ int lora_phy_mem_split(const struct lora_phy_cfg *cfg, size_t *hot, size_t *ring
 		return -EINVAL;
 	}
 	N = 1U << cfg->sf;
-	*hot = (size_t)(LORA_PHY_PHASES + 1) * (((nt + 7U) & ~7U) + INTERP_LD) * 2 + 4U * N + 2U * N +
-	       2U * N + 4U * HBUF * 2 + 4U * N + 4U * N + 4U * N + 128U + 16U;
-	*ring = (size_t)(ring_chips(cfg) + RING_PAD) * 4 + 16U;
+	/* each region carries 16 bytes to align itself */
+	/* the input history (two planes, mirrored), the front end's constants, the window's scratch planes */
+	size[LORA_REG_HIST] = 4U * HBUF * 2 + 128U + 2U * 2U * MIN(N, ZCH) + 16U;
+	/* + 16 bytes of pad: lora_pie_rs_g reads that far past the last row */
+	size[LORA_REG_TAPS] = (size_t)(LORA_PHY_PHASES + 1) * ((nt + 7U) & ~7U) * 2 + 16U + 16U;
+	size[LORA_REG_FFT] = 4U * N + 16U;
+	size[LORA_REG_TW] = 2U * N + 16U;
+	/* the interpolator taps (one row a window), the chirp phases (init and the ramp table), the
+	 * dechirp tables, plain and with the carrier offset ramp (one pass a window) */
+	size[LORA_REG_COLD] = (size_t)(LORA_PHY_PHASES + 1) * INTERP_LD * 2 + 2U * N + 6U * 2U * N + 16U;
+	size[LORA_REG_RING] = (size_t)(ring_chips(cfg) + RING_PAD) * 4 + 16U;
+	return 0;
+}
+
+int lora_phy_mem_split(const struct lora_phy_cfg *cfg, size_t *hot, size_t *ring)
+{
+	size_t sz[LORA_REG_COUNT];
+
+	if (lora_phy_mem_regions(cfg, sz) != 0) {
+		return -EINVAL;
+	}
+	*hot = sz[LORA_REG_HIST] + sz[LORA_REG_TAPS] + sz[LORA_REG_FFT] + sz[LORA_REG_TW] +
+	       sz[LORA_REG_COLD];
+	*ring = sz[LORA_REG_RING];
 	return 0;
 }
 
@@ -571,17 +633,45 @@ int lora_phy_init_split(struct lora_phy *rx, const struct lora_phy_cfg *cfg, voi
 			size_t hot_size, void *ring_mem, size_t ring_size, lora_phy_frame_cb_t cb,
 			void *user)
 {
-	uint32_t nt = 0, N;
-	uint8_t *m = hot_mem;
-	size_t hot, ring;
-	int64_t sq, hq;
+	size_t sz[LORA_REG_COUNT];
+	void *base[LORA_REG_COUNT];
+	size_t hot = 0;
 
-	if (lora_phy_mem_split(cfg, &hot, &ring) != 0) {
+	if (lora_phy_mem_regions(cfg, sz) != 0) {
 		return -EINVAL;
 	}
-	if (hot_mem == NULL || ring_mem == NULL || hot_size < hot || ring_size < ring ||
-	    ((uintptr_t)hot_mem & 3U) || ((uintptr_t)ring_mem & 3U)) {
+	if (hot_mem == NULL || ((uintptr_t)hot_mem & 3U)) {
 		return -ENOMEM;
+	}
+	for (int i = 0; i < LORA_REG_RING; i++) {
+		base[i] = (uint8_t *)hot_mem + hot;
+		hot += sz[i];
+	}
+	if (hot_size < hot) {
+		return -ENOMEM;
+	}
+	base[LORA_REG_RING] = ring_mem;
+	/* the sizes are multiples of 4: each region starts 4 byte aligned */
+	return lora_phy_init_regions(rx, cfg, base, sz, cb, user);
+}
+
+int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
+			  void *const base[LORA_REG_COUNT], const size_t size[LORA_REG_COUNT],
+			  lora_phy_frame_cb_t cb, void *user)
+{
+	uint32_t nt = 0, N;
+	uint8_t *m, *mt, *mf, *mw, *mc;
+	size_t need[LORA_REG_COUNT];
+	void *ring_mem = base[LORA_REG_RING];
+	int64_t sq, hq;
+
+	if (lora_phy_mem_regions(cfg, need) != 0) {
+		return -EINVAL;
+	}
+	for (int i = 0; i < LORA_REG_COUNT; i++) {
+		if (base[i] == NULL || size[i] < need[i] || ((uintptr_t)base[i] & 3U)) {
+			return -ENOMEM;
+		}
 	}
 	cfg_ok(cfg, &nt);
 	N = 1U << cfg->sf;
@@ -600,24 +690,23 @@ int lora_phy_init_split(struct lora_phy *rx, const struct lora_phy_cfg *cfg, voi
 	rx->tol_f = (float)rx->tol;
 	rx->bw_f = (float)cfg->bw_hz;
 	sq = (int64_t)llround(rx->r * 4294967296.0);
-	hq = (int64_t)llround(HW * rx->r * 4294967296.0);
+	hq = (int64_t)floor(HW * rx->r) << 32;
 	rx->step_int = sq >> 32;
 	rx->step_frac = (uint32_t)sq;
 	rx->hwr_int = hq >> 32;
 	rx->hwr_frac = (uint32_t)hq;
 	rx->gain = cfg->gain_q8 ? cfg->gain_q8 : 256;
 	rx->cap = ring_chips(cfg);
-	/* 16 byte aligned: the FFT kernel's table and buffer; all sizes up to hbuf are multiples
-	 * of 16 (N >= 32), so one alignment serves them all (the 16 spare bytes) */
-	m = (uint8_t *)(((uintptr_t)m + 15U) & ~(uintptr_t)15U);
-	rx->tw = (int16_t *)m;
-	lora_tw_init(rx->tw, N);
-	m += 2U * N;
-	rx->chirp = (uint16_t *)m;
-	lora_chirp_init(rx->chirp, N);
-	m += 2U * N;
-	rx->fft = (int16_t *)m;
-	m += 4U * N;
+	/* each region 16 byte aligned (the vector kernels' tables and buffers: all sizes are multiples
+	 * of 16, so one alignment serves a region; the 16 spare bytes) */
+#define ALIGN16(r) ((uint8_t *)(((uintptr_t)base[r] + 15U) & ~(uintptr_t)15U))
+	m = ALIGN16(LORA_REG_HIST);
+	mt = ALIGN16(LORA_REG_TAPS);
+	mf = ALIGN16(LORA_REG_FFT);
+	mw = ALIGN16(LORA_REG_TW);
+	mc = ALIGN16(LORA_REG_COLD);
+#undef ALIGN16
+	/* the input history */
 	rx->hbi = (int16_t *)m;
 	m += HBUF * 4;
 	rx->hbq = (int16_t *)m;
@@ -627,27 +716,38 @@ int lora_phy_init_split(struct lora_phy *rx, const struct lora_phy_cfg *cfg, voi
 	if (cfg->dc_shift != 0U && (1U << (cfg->dc_shift - 6U)) < rx->chunk_max) {
 		rx->chunk_max = 1U << (cfg->dc_shift - 6U);
 	}
-	rx->taps1 = (const int16_t *)m;
-	lora_taps_init((int16_t *)m, rx->r, nt, rx->nt1p, LORA_PHY_PHASES, HW, 0.5);
-	m += (size_t)(LORA_PHY_PHASES + 1) * rx->nt1p * 2;
-	rx->taps2 = (const int16_t *)m;
-	lora_taps_init((int16_t *)m, 1.0, INTERP_TAPS, INTERP_LD, LORA_PHY_PHASES, (double)IHW,
-		       INTERP_FC);
-	m += (size_t)(LORA_PHY_PHASES + 1) * INTERP_LD * 2;
 	rx->fe_k = (int16_t *)m;
 	m += 128U;
 	rx->zi = (int16_t *)m;
-	m += 2U * N;
+	m += 2U * MIN(N, ZCH);
 	rx->zq = (int16_t *)m;
-	m += 2U * N;
-	rx->cc = (int16_t *)m;
-	m += 2U * N;
-	rx->cs = (int16_t *)m;
-	m += 2U * N;
-	rx->rcc = (int16_t *)m;
-	m += 2U * N;
-	rx->rcs = (int16_t *)m;
-	m += 2U * N;
+	m += 2U * MIN(N, ZCH);
+	/* the taps of the resampler, the FFT buffer, the twiddles */
+	rx->taps1 = (const int16_t *)mt;
+	lora_taps_init((int16_t *)mt, rx->r, nt, rx->nt1p, LORA_PHY_PHASES, HW, 0.5, floor(HW * rx->r));
+	rx->fft = (int16_t *)mf;
+	rx->tw = (int16_t *)mw;
+	lora_tw_init(rx->tw, N);
+	/* the cold region */
+	rx->taps2 = (const int16_t *)mc;
+	lora_taps_init((int16_t *)mc, 1.0, INTERP_TAPS, INTERP_LD, LORA_PHY_PHASES, (double)IHW,
+		       INTERP_FC, (double)IHW);
+	mc += (size_t)(LORA_PHY_PHASES + 1) * INTERP_LD * 2;
+	rx->chirp = (uint16_t *)mc;
+	lora_chirp_init(rx->chirp, N);
+	mc += 2U * N;
+	rx->cc = (int16_t *)mc;
+	mc += 2U * N;
+	rx->cs = (int16_t *)mc;
+	mc += 2U * N;
+	rx->rcc = (int16_t *)mc;
+	mc += 2U * N;
+	rx->rcs = (int16_t *)mc;
+	mc += 2U * N;
+	rx->dcc = (int16_t *)mc;
+	mc += 2U * N;
+	rx->dcs = (int16_t *)mc;
+	mc += 2U * N;
 	lora_cos_init(rx->cos_tab);
 	for (uint32_t k = 0; k < N; k++) {
 		int32_t c, sn;
@@ -739,61 +839,53 @@ produced:
 }
 
 #if defined(LORA_PHY_PIE_KERN)
-#define RSN_MAX 64U
-#define LMIN(a, b) ((a) < (b) ? (a) : (b))
+_Static_assert(HBUF == LORA_HBUF, "lora_pie_rs_g's history index");
 
 /*
  * The outputs of the resampler that the input in the history allows, up to the one that wakes the
- * state machine (n_out reaches need_out), in one vector kernel call: the history indices and tap
- * phases are worked out here, the multiply-accumulates there. Returns how many (0: none, or the
- * output is at the stream's start or in the flush, where rs_produce() takes it).
+ * state machine (n_out reaches need_out), in one vector kernel call: the kernel steps the position
+ * and the tap phase itself. Returns how many (0: none, or the output is at the stream's start or in
+ * the flush, where rs_produce() takes it).
  */
 LORA_HOT(rs_batch) static uint32_t rs_batch(struct lora_phy *rx)
 {
-	uint32_t items[RSN_MAX];
-	const int64_t step_q = (int64_t)(((uint64_t)rx->step_int << 32) | rx->step_frac);
 	const int64_t t0 = rx->u_int - rx->hwr_int - (rx->u_frac < rx->hwr_frac ? 1 : 0);
-	int64_t x, r, m64, ui = rx->u_int;
-	uint32_t m, uf = rx->u_frac;
-	struct lora_pie_rsn job;
+	struct lora_pie_rsg job;
+	uint32_t m;
 	unsigned int key;
 
 	if (rx->flush || t0 < 0 || rx->n_pushed < rx->rdy_at) {
 		return 0;
 	}
-	/* outputs j with (u_q + j step_q - hwr_q) >> 32 <= n_pushed - nt1: */
-	x = (int64_t)rx->n_pushed - (int64_t)rx->nt1 + 1 - rx->u_int + rx->hwr_int;
-	r = (x << 32) - ((int64_t)rx->u_frac - (int64_t)rx->hwr_frac);
-	if (r <= 0) {
-		return 0;
-	}
-	m64 = (r + step_q - 1) / step_q;
-	m = m64 > (int64_t)RSN_MAX ? RSN_MAX : (uint32_t)m64;
+	m = rx->cap - rx->wpos;
 	if (rx->need_out > rx->n_out) {
-		m = LMIN(m, (uint32_t)LMIN(rx->need_out - rx->n_out, (uint64_t)RSN_MAX));
+		m = (uint32_t)LMIN(rx->need_out - rx->n_out, (uint64_t)m);
 	} else if (!rx->defer) {
 		/* the window must run before the next output: one at a time (lora_phy_ingest() has
 		 * no window to run in between) */
 		m = LMIN(m, 1U);
 	}
-	m = LMIN(m, rx->cap - rx->wpos);
-	for (uint32_t k = 0; k < m; k++) {
-		const uint32_t tf = uf - rx->hwr_frac;
-		const uint32_t fi = (uint32_t)(((uint64_t)tf + (1U << 24)) >> 25);
-		const int64_t ti = ui - rx->hwr_int - (uf < rx->hwr_frac ? 1 : 0);
-		const uint32_t nf = uf + rx->step_frac;
-
-		items[k] = ((uint32_t)ti & (HBUF - 1U)) | (fi << 16);
-		ui += rx->step_int + (nf < uf ? 1 : 0);
-		uf = nf;
-	}
-	job = (struct lora_pie_rsn){items, m, rx->hbi, rx->hbq, rx->taps1, rx->nt1p >> 3,
-				    &rx->ring_i[rx->wpos], &rx->ring_q[rx->wpos]};
+	/* the outputs j with ti_j <= n_pushed - nt1; the kernel's position word (see lora_pie.S) has
+	 * 22 bits of fraction: its steps are truncated, the position here is stepped exactly below */
+	job = (struct lora_pie_rsg){((uint32_t)t0 << 22) | ((rx->u_frac - rx->hwr_frac) >> 10),
+				    (rx->step_int << 22) | (rx->step_frac >> 10),
+				    ((uint32_t)(rx->n_pushed - rx->nt1) << 22) | 0x3FFFFFU, m, rx->hbi,
+				    rx->hbq, rx->taps1, rx->nt1p >> 3, &rx->ring_i[rx->wpos],
+				    &rx->ring_q[rx->wpos], 0};
 	key = lora_pie_begin();
-	lora_pie_rs_n(&job);
+	lora_pie_rs_g(&job);
 	lora_pie_end(key);
-	rx->u_int = ui;
-	rx->u_frac = uf;
+	m = job.n;
+	if (m == 0U) {
+		return 0;
+	}
+	/* the stream position advances by m steps, exactly */
+	{
+		const uint64_t sf = (uint64_t)m * rx->step_frac + rx->u_frac;
+
+		rx->u_frac = (uint32_t)sf;
+		rx->u_int += (int64_t)m * rx->step_int + (int64_t)(sf >> 32);
+	}
 	rx->n_out += m;
 	rx->wpos += m;
 	if (rx->wpos == rx->cap) {
@@ -888,11 +980,12 @@ static inline __attribute__((always_inline)) void fe_loop(struct lora_phy *rx, c
 			/* the first 2^sh samples: the running mean, so that a stream that starts with a
 			 * DC offset (times the gain: far above a weak frame) is centred within a few
 			 * symbols and not after the time constant */
-			dcr += ((sum_r * 256) - t * dcr) / (int32_t)seen;
-			dci += ((sum_i * 256) - t * dci) / (int32_t)seen;
+			dcr += (int32_t)((((int64_t)sum_r * 256) - (int64_t)t * dcr) / (int64_t)seen);
+			dci += (int32_t)((((int64_t)sum_i * 256) - (int64_t)t * dci) / (int64_t)seen);
 		} else {
-			dcr += ((sum_r * 256) - t * dcr) >> sh;
-			dci += ((sum_i * 256) - t * dci) >> sh;
+			/* 64 bits: a chunk of 2^(sh - 6) samples at sh 14 has sums beyond 2^31 */
+			dcr += (int32_t)((((int64_t)sum_r * 256) - (int64_t)t * dcr) >> sh);
+			dci += (int32_t)((((int64_t)sum_i * 256) - (int64_t)t * dci) >> sh);
 		}
 	}
 	rx->dc_r = dcr;
@@ -968,16 +1061,31 @@ LORA_HOT(fe_block) static void fe_block(struct lora_phy *rx, const int16_t *iq, 
 		uint32_t left = nb;
 		const int16_t *p = iq;
 
-		for (uint32_t k = 0; k < 8U; k++) {
-			const uint32_t idx = (k * dph + (1U << 21)) >> 22;
+		if (rx->fe_g != (uint32_t)g || rx->fe_dph != dph) {
+			/* the constants that do not change from chunk to chunk: built when the gain or the
+			 * NCO step does (at most once a frame) */
+			for (uint32_t k = 0; k < 8U; k++) {
+				const uint32_t idx = (k * dph + (1U << 21)) >> 22;
 
-			kc[k] = (int16_t)xl;
-			kc[8 + k] = (int16_t)-xl;
-			kc[16 + k] = (int16_t)lora_sat16(dr);
-			kc[24 + k] = (int16_t)lora_sat16(di);
-			kc[32 + k] = (int16_t)g;
-			kc[40 + k] = rx->cos_tab[idx & (LORA_COS_N - 1)];
-			kc[48 + k] = rx->cos_tab[(idx - 256U) & (LORA_COS_N - 1)];
+				kc[k] = (int16_t)xl;
+				kc[8 + k] = (int16_t)-xl;
+				kc[32 + k] = (int16_t)g;
+				kc[40 + k] = rx->cos_tab[idx & (LORA_COS_N - 1)];
+				kc[48 + k] = rx->cos_tab[(idx - 256U) & (LORA_COS_N - 1)];
+			}
+			rx->fe_g = (uint32_t)g;
+			rx->fe_dph = dph;
+		}
+		{
+			/* the DC, in every lane: two 16 bit halves a word */
+			const uint32_t wr = (uint16_t)lora_sat16(dr) * 0x10001U,
+				       wi = (uint16_t)lora_sat16(di) * 0x10001U;
+			uint32_t *kw = (uint32_t *)(void *)(kc + 16);
+
+			for (uint32_t k = 0; k < 4U; k++) {
+				kw[k] = wr;
+				kw[4U + k] = wi;
+			}
 		}
 		if (dc_on) {
 			for (uint32_t b = 0; b < nb; b++) {
@@ -1114,6 +1222,8 @@ struct pk {
 	float bin, pk, noise, terr;
 };
 
+static void ramp_build(struct lora_phy *rx, float cfo_hz, bool up);
+
 /* The window at integer chip position ip plus the Q32 fraction fq. */
 LORA_HOT(spec_peak_q) static void spec_peak_q(struct lora_phy *rx, int64_t ip, uint32_t fq, bool up,
 				 float cfo_hz, struct pk *o)
@@ -1124,13 +1234,35 @@ LORA_HOT(spec_peak_q) static void spec_peak_q(struct lora_phy *rx, int64_t ip, u
 		.chirp = rx->chirp, .cos_tab = rx->cos_tab, .tw = rx->tw, .ld = INTERP_LD, .ring_i = rx->ring_i,
 		.ring_q = rx->ring_q, .zi = rx->zi, .zq = rx->zq, .cc = rx->cc, .cs = rx->cs,
 		.cap = rx->cap, .n_in = rx->n_out, .sf = rx->cfg.sf,
+		.yield = rx->yield_now, .yield_ctx = rx->yield_ctx,
 	};
 	struct lora_peak p;
 
+#if defined(LORA_PHY_PIE_KERN) && defined(LORA_FFT_DIF)
+	/* A window with a carrier offset takes the vector path through a dechirp table with the ramp in
+	 * it: one table per direction and offset, built when the offset changes (cells and refinement
+	 * use one offset for a dozen windows; at SF11 the scalar window costs 10 times more). */
+	if (cfo_hz != 0.0f) {
+		if (up) {
+			if (!rx->ramp_ok || cfo_hz != rx->ramp_cfo) {
+				ramp_build(rx, cfo_hz, true);
+			}
+			w.rcc = rx->rcc;
+			w.rcs = rx->rcs;
+		} else {
+			if (!rx->dramp_ok || cfo_hz != rx->dramp_cfo) {
+				ramp_build(rx, cfo_hz, false);
+			}
+			w.rcc = rx->dcc;
+			w.rcs = rx->dcs;
+		}
+	}
+#else
 	if (up && rx->ramp_ok && cfo_hz == rx->ramp_cfo && cfo_hz != 0.0f) {
 		w.rcc = rx->rcc;
 		w.rcs = rx->rcs;
 	}
+#endif
 	PROF_WINDOW(rx);
 	rx->wcount++;
 	lora_window_q(&w, ip, fq, up, cfo_hz, rx->fft);
@@ -1293,7 +1425,7 @@ static void deliver(struct lora_phy *rx)
 /* End of the sync, after the two sync word windows (b1, b2 in bins): sync word, payload set up,
  * the NCO retuned to the estimate of the frame so that the carrier offset is out before the
  * BW / 2 filter for the samples that follow. */
-static void ramp_build(struct lora_phy *rx, float cfo_hz);
+static void ramp_build(struct lora_phy *rx, float cfo_hz, bool up);
 
 static void sync_done(struct lora_phy *rx, double b1, double b2)
 {
@@ -1321,14 +1453,14 @@ static void sync_done(struct lora_phy *rx, double b1, double b2)
 	 * window's ramp, as in the cells before: the NCO stays where it is, so that samples that
 	 * are in the chip ring already (lora_phy_ingest()) were conditioned like those that follow. */
 	rx->pay_cfo = (float)cfo_hz;
-	ramp_build(rx, rx->pay_cfo);
+	ramp_build(rx, rx->pay_cfo, true);
 	rx->state = ST_PAYLOAD;
 }
 
 /* The up dechirp table of the payload with the carrier offset ramp folded in: window k of the
  * scalar path multiplies by exp(j (ramp k - chirp k)), the kernel by cc - j cs, so cc = cos and cs
  * = -sin of that phase. The vector path then serves the payload with an offset too. */
-static void ramp_build(struct lora_phy *rx, float cfo_hz)
+static void ramp_build(struct lora_phy *rx, float cfo_hz, bool up)
 {
 	const uint32_t shift = 31U - rx->cfg.sf;
 	uint32_t dphi = cfo_hz == 0.0f ? 0U
@@ -1337,15 +1469,26 @@ static void ramp_build(struct lora_phy *rx, float cfo_hz)
 
 	for (uint32_t k = 0; k < rx->N; k++) {
 		int32_t c, sn;
-		uint32_t ph = (0U - ((uint32_t)rx->chirp[k] << shift)) + ramp;
+		const uint32_t ch = (uint32_t)rx->chirp[k] << shift;
+		uint32_t ph = (up ? 0U - ch : ch) + ramp;
 
 		lora_cs(rx->cos_tab, ph, &c, &sn);
-		rx->rcc[k] = (int16_t)c;
-		rx->rcs[k] = (int16_t)lora_sat16(-sn);
+		if (up) {
+			rx->rcc[k] = (int16_t)c;
+			rx->rcs[k] = (int16_t)lora_sat16(-sn);
+		} else {
+			rx->dcc[k] = (int16_t)c;
+			rx->dcs[k] = (int16_t)lora_sat16(sn);
+		}
 		ramp += dphi;
 	}
-	rx->ramp_cfo = cfo_hz;
-	rx->ramp_ok = true;
+	if (up) {
+		rx->ramp_cfo = cfo_hz;
+		rx->ramp_ok = true;
+	} else {
+		rx->dramp_cfo = cfo_hz;
+		rx->dramp_ok = true;
+	}
 }
 
 /* The two sync word windows, one per call (a window each: see lora_phy_work()). */
@@ -1829,11 +1972,19 @@ bool lora_phy_work(struct lora_phy *rx)
 		return false;
 	}
 	LORA_PROF_ENTER(LORA_PROF_REST);
+	rx->yield_now = rx->yield;
 	while ((more = step(rx)) && rx->wcount == w0) {
 	}
+	rx->yield_now = NULL;
 	LORA_PROF_LEAVE();
-	rx->pending = more;
+	rx->pending = rx->pending || more;
 	return more;
+}
+
+void lora_phy_set_yield(struct lora_phy *rx, void (*fn)(void *ctx), void *ctx)
+{
+	rx->yield = fn;
+	rx->yield_ctx = ctx;
 }
 
 int32_t lora_phy_slack(const struct lora_phy *rx)

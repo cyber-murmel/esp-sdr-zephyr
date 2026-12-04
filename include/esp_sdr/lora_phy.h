@@ -49,7 +49,7 @@
  * false preambles.
  *
  * Memory (lora_phy_mem_size(), caller allocated, plus sizeof(struct lora_phy) of about 10 kB):
- *   resampler taps  129 * nt * 2 bytes, nt = ceil(6 fs / BW) + 2 (BW 812 kHz at 4 MS/s 8.3 kB,
+ *   resampler taps  129 * nt * 2 bytes, nt = 2 floor(3 fs / BW) + 2 (BW 812 kHz at 4 MS/s 8.3 kB,
  *                   BW 406 16 kB, BW 203 31 kB; half of that at 2 MS/s)
  *   interpolator    129 * 14 * 2 = 3.6 kB, input history 2 kB
  *   FFT             buffer 4 N (16 byte aligned inside the memory, 16 bytes of slack are
@@ -259,7 +259,12 @@ struct lora_phy {
 	int16_t *rcc, *rcs;
 	float ramp_cfo;
 	bool ramp_ok;
+	/* the same for the down dechirp (the windows of the cells and the refinement) */
+	int16_t *dcc, *dcs;
+	float dramp_cfo;
+	bool dramp_ok;
 	int16_t *fe_k; /* the vector front end's constants */
+	uint32_t fe_dph, fe_g; /* the NCO step and gain fe_k was built for (fe_g 0: not built) */
 	uint32_t nt1p; /* taps per phase of the input resampler, a multiple of 8 */
 	uint32_t chunk_max; /* input samples conditioned in one go at most */
 	int16_t cos_tab[1024];
@@ -302,6 +307,9 @@ struct lora_phy {
 	double rf_eu[11], rf_ed[2], sd_b1;
 	/* lora_phy_ingest(): windows wait for lora_phy_work() */
 	bool defer, pending;
+	/* lora_phy_set_yield(): called inside a window of lora_phy_work() between its chunks */
+	void (*yield)(void *ctx), (*yield_now)(void *ctx);
+	void *yield_ctx;
 	uint32_t lost_short;
 	uint32_t wcount;
 	bool sync_ok;
@@ -334,7 +342,7 @@ void lora_phy_feed(struct lora_phy *rx, const int16_t *iq, size_t n);
  * evaluates the windows. A live receiver ingests whatever its sample stage holds first and works
  * in between, so that the stage never overflows while a burst of windows (the frame start has
  * about 25 in a row) is evaluated. The chip ring must then hold the backlog on top of the
- * preamble it looks back on (hist_syms 20 is enough for the bursts of a frame start). The same
+ * preamble it looks back on (hist_syms 24, 32 from SF9 on, hold the bursts of a frame start). The same
  * frames come out as with lora_phy_feed(); only the time they come out is later.
  */
 void lora_phy_ingest(struct lora_phy *rx, const int16_t *iq, size_t n);
@@ -347,6 +355,15 @@ void lora_phy_ingest(struct lora_phy *rx, const int16_t *iq, size_t n);
  *         receiver waits for more samples
  */
 bool lora_phy_work(struct lora_phy *rx);
+
+/**
+ * A function lora_phy_work() calls between the chunks of one window (a window of SF12 takes
+ * longer than the input stage holds). It may call lora_phy_slack() and lora_phy_ingest() and
+ * nothing else of the receiver, and must ingest only while the slack covers the block (the chips
+ * it makes plus the next window): the caller works exactly when the slack is low, and a block
+ * ingested then overwrites what the state looks back at. NULL: none.
+ */
+void lora_phy_set_yield(struct lora_phy *rx, void (*fn)(void *ctx), void *ctx);
 
 /**
  * Chips the ring can still take before it overwrites what the receiver's state looks back at (the
@@ -381,6 +398,36 @@ size_t lora_phy_decode_buffer(struct lora_phy *rx, const int16_t *iq, size_t n, 
  */
 int lora_phy_mem_split(const struct lora_phy_cfg *cfg, size_t *hot, size_t *ring);
 
+/** The regions of the receiver's memory, in the order of what a sample or a window touches most. */
+enum lora_phy_region {
+	/** Input history (two planes, mirrored), front end constants, window scratch: every input sample. */
+	LORA_REG_HIST,
+	/** Resampler taps (129 rows): one row an output. */
+	LORA_REG_TAPS,
+	/** FFT buffer: log2 N passes a window. */
+	LORA_REG_FFT,
+	/** FFT twiddles: read once a butterfly, small steps through the table. */
+	LORA_REG_TW,
+	/** Interpolator taps (one row a window), chirp phases, dechirp tables (one pass a window). */
+	LORA_REG_COLD,
+	/** The chip ring, 4 bytes * (hist_syms * N + 64): one write a chip, one read a window. */
+	LORA_REG_RING,
+	LORA_REG_COUNT,
+};
+
+/**
+ * The memory as separate regions, for a caller that has fast internal RAM for only some of it.
+ * Each size includes 16 bytes the receiver uses to align the region. lora_phy_mem_split() is the
+ * first five regions in one and the ring.
+ * @return 0 and the sizes, or -EINVAL.
+ */
+int lora_phy_mem_regions(const struct lora_phy_cfg *cfg, size_t size[LORA_REG_COUNT]);
+
+/** lora_phy_init() with the regions of lora_phy_mem_regions() (each 4 byte aligned, any place). */
+int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
+			  void *const base[LORA_REG_COUNT], const size_t size[LORA_REG_COUNT],
+			  lora_phy_frame_cb_t cb, void *user);
+
 /** lora_phy_init() with the two regions of lora_phy_mem_split(), each 4 byte aligned. */
 int lora_phy_init_split(struct lora_phy *rx, const struct lora_phy_cfg *cfg, void *hot_mem,
 			size_t hot_size, void *ring_mem, size_t ring_size, lora_phy_frame_cb_t cb,
@@ -411,6 +458,9 @@ struct lora_phy_prof {
 };
 
 extern struct lora_phy_prof lora_phy_prof;
+/** Cycles of one peak search over a spectrum of n bins (x is changed), a bench probe of a LORA_PHY_PROF build. */
+uint32_t lora_phy_peak_probe(int16_t *x, uint32_t n, uint32_t reps, bool terr, float *sink);
+
 /** Clear the profile (a no-op without LORA_PHY_PROF). */
 void lora_phy_prof_reset(void);
 

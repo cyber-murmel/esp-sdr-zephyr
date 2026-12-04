@@ -325,6 +325,28 @@ static void defer_cb(const struct lora_phy_frame *f, void *user)
 
 /* lora_phy_ingest() and lora_phy_work() (a window per block of input, the live receiver's
  * schedule) deliver the frame lora_phy_feed() does, with the longer chip ring they need. */
+/* The yield hook of a test: ingests the next 256 samples from inside a window while the slack
+ * covers them (the contract in lora_phy.h). */
+static struct yield_state {
+	struct lora_phy *rx;
+	const int16_t *x;
+	size_t i, n;
+	int32_t block;
+	unsigned calls, ingests;
+} yst;
+static bool yield_on;
+
+static void test_yield(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	yst.calls++;
+	if (yst.i < yst.n && lora_phy_slack(yst.rx) >= yst.block) {
+		lora_phy_ingest(yst.rx, yst.x + 2 * yst.i, MIN(256U, yst.n - yst.i));
+		yst.i += 256;
+		yst.ingests++;
+	}
+}
+
 static void defer_like(uint8_t sf, double bw, double fs, unsigned hist, unsigned works)
 {
 	uint8_t pay[8];
@@ -356,12 +378,14 @@ static void defer_like(uint8_t sf, double bw, double fs, unsigned hist, unsigned
 		/* the app's policy at the limit: input only while the chip ring can take its chips
 		 * without overwriting what the state still looks back at (lora_phy_slack()) */
 		const int32_t block = (int32_t)(256.0 * bw / fs) + 2 + 2 * (int32_t)(1U << sf);
-		size_t i = 0;
-
-		while (i < n) {
+		yst = (struct yield_state){&rx, x, 0, n, block, 0, 0};
+		if (yield_on) {
+			lora_phy_set_yield(&rx, test_yield, NULL);
+		}
+		while (yst.i < n) {
 			if (lora_phy_slack(&rx) >= block || !lora_phy_work(&rx)) {
-				lora_phy_ingest(&rx, x + 2 * i, MIN(256U, n - i));
-				i += 256;
+				lora_phy_ingest(&rx, x + 2 * yst.i, MIN(256U, n - yst.i));
+				yst.i += 256;
 			}
 		}
 	}
@@ -394,6 +418,68 @@ ZTEST(lora_phy, test_ingest_and_work)
 	defer_like(9, 203125, 2e6, 16, 0);
 	defer_like(7, 812500, 2e6, 16, 0);
 	defer_like(5, 812500, 2e6, 16, 0);
+	/* the ring of the live receiver below SF9 (apps/lora LIVE_HIST_SYMS: the sync looks back
+	 * (ntail + 11) symbols from a window up to 7 behind) */
+	defer_like(7, 812500, 2e6, 21, 8);
+	defer_like(7, 812500, 2e6, 21, 0);
+	defer_like(6, 812500, 2e6, 24, 1000);
+	defer_like(8, 406250, 2e6, 24, 0);
+	defer_like(5, 812500, 2e6, 24, 0);
+}
+
+/* The same through the yield hook: the work of a window ingests between its chunks (the fast
+ * window path of lora_window_q yields per 128 chips; SF9 has 512 chips a window). The hook must
+ * run, ingest, and the frame still decode with no state overwritten. */
+ZTEST(lora_phy, test_yield_ingest)
+{
+	test_rng_seed(14);
+	yield_on = true;
+	defer_like(9, 203125, 2e6, 32, 0);
+	zassert_true(yst.calls > 0U, "the window never yielded");
+	zassert_true(yst.ingests > 0U, "the hook never ingested");
+	defer_like(10, 812500, 2e6, 32, 0); /* the ring at 32 symbols of 1024 chips */
+	zassert_true(yst.ingests > 0U, "the hook never ingested at SF10");
+	yield_on = false;
+}
+
+/* The edge of a short ring (hist_syms 16): the finish of the sync looks back (ntail + 11)
+ * symbols. With lora_phy_feed() (a window as soon as it is ready) the frame still decodes at
+ * hist 20; the unit asks for at least 14, and a ring that is too short ends in a counted loss,
+ * not in a wrong frame. */
+ZTEST(lora_phy, test_short_ring_edge)
+{
+	test_rng_seed(13);
+	for (unsigned hist = 14; hist <= 22; hist += 2) {
+		uint8_t pay[8];
+		uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+		struct lora_phy_cfg cfg = cfg_of(7, 812500, 2e6, true);
+		struct mod m = {7, 812500, 2e6, true, -17000, 0, 0, 10.0, 12.0, 2.0};
+		int16_t *x;
+		size_t n, nf, need;
+		int ns;
+
+		for (size_t i = 0; i < sizeof(pay); i++) {
+			pay[i] = (uint8_t)(i * 29 + 7);
+		}
+		ns = lora_phy_encode(pay, sizeof(pay), 7, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+		zassert_true(ns > 0);
+		modulate(&m, syms, ns, &x, &n);
+		cfg.cfo_prior_hz = -17000;
+		cfg.hist_syms = hist;
+		need = lora_phy_mem_size(&cfg);
+		free(rx_mem);
+		rx_mem = aligned_alloc(16, (need + 15) & ~15UL);
+		zassert_not_null(rx_mem);
+		zassert_equal(lora_phy_init(&rx, &cfg, rx_mem, need, NULL, NULL), 0);
+		nf = lora_phy_decode_buffer(&rx, x, n, 256, frames, ARRAY_SIZE(frames));
+		if (nf == 1U) {
+			zassert_true(same(&frames[0], pay, sizeof(pay)), "hist %u: wrong payload", hist);
+		} else {
+			zassert_equal(nf, 0U, "hist %u: %zu frames", hist, nf);
+			zassert_true(hist < 20U, "hist %u lost the frame", hist);
+		}
+		free(x);
+	}
 }
 
 ZTEST(lora_phy, test_bench_like_stream)
@@ -531,11 +617,15 @@ ZTEST(lora_phy, test_memory_sizes)
 	for (size_t i = 0; i < ARRAY_SIZE(cfgs); i++) {
 		struct lora_phy_cfg c = cfg_of(cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, false);
 		double r = cfgs[i].fs / cfgs[i].bw;
-		size_t N = 1U << cfgs[i].sf, nt = (size_t)ceil(6 * r) + 2;
+		size_t N = 1U << cfgs[i].sf, nt = 2 * (size_t)floor(3 * r) + 2;
 		size_t taps = 129 * (((nt + 7) & ~7UL) + 8) * 2, ring = 4 * (16 * N + 64 + 16) + 16;
-		/* tables 2N + 2N, FFT 4N, scratch planes, chirp cos and sin, ramp table 6 x 2N, the two
-		 * planes of the mirrored input history 2 x 2 x 512 x 2 */
-		size_t want = taps + 20 * N + 4096 + 128 + ring + 16, got = lora_phy_mem_size(&c);
+		/* tables: twiddles 2N, chirp phases 2N, FFT 4N, dechirp cos and sin and the ramp table
+		 * 6 x 2N; the two scratch planes of at most LORA_WIN_ZCH chips; the two planes of the mirrored
+		 * input history 2 x 2 x 512 x 2; the front end's constants 128; 16 bytes of alignment
+		 * for each of the five regions but the ring (the ring counts its own), 16 of pad after the
+		 * resampler taps */
+		size_t zs = 4 * (N < LORA_WIN_ZCH ? N : LORA_WIN_ZCH);
+		size_t want = taps + 20 * N + zs + 4096 + 128 + ring + 96, got = lora_phy_mem_size(&c);
 
 		printk("SF%u BW%.0f fs%.0f: %zu bytes (taps %zu B, tables %zu B, ring %zu B)\n",
 		       cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, got, taps, 16 * N, ring);
@@ -874,6 +964,44 @@ ZTEST(lora_phy, test_peak_timing_error_is_unbiased_for_every_symbol)
 				     "s %d eps %+.2f: terr %+.3f", s, eps, (double)p.terr);
 		}
 	}
+}
+
+/* dc_shift 14: a chunk of 2^8 samples has sums of 2^31 once times 256, and the update subtracts
+ * chunk * estimate: after a step of the DC from -full scale to +full scale the difference is
+ * about 2^32, beyond int32 (the update works in 64 bits). Only the scalar front end sees whole
+ * chunks, so this runs in the variant without vector kernels (unit.esp_sdr.lora_phy.no_kern); with
+ * them the scalar code gets heads and tails under 24 samples and the test passes either way. The
+ * estimate must move towards the new DC, not wrap away from it. */
+ZTEST(lora_phy, test_dc_shift_14)
+{
+	struct lora_phy_cfg cfg = cfg_of(7, 812500, 2e6, false);
+	enum { NA = 20000, NB = 2048 };
+	int16_t *x = malloc(sizeof(int16_t) * 2 * (NA + NB));
+	size_t need;
+	void *mem;
+	int32_t before;
+
+	zassert_not_null(x);
+	for (int i = 0; i < NA + NB; i++) {
+		const int16_t v = i < NA ? -32767 : 32767;
+
+		x[2 * i] = v;
+		x[2 * i + 1] = (int16_t)-v;
+	}
+	cfg.dc_shift = 14;
+	cfg.cfo_prior_hz = 0;
+	cfg.gain_q8 = 256;
+	need = lora_phy_mem_size(&cfg);
+	mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_not_null(mem);
+	zassert_equal(lora_phy_init(&rx, &cfg, mem, need, defer_cb, NULL), 0);
+	lora_phy_feed(&rx, x, NA);
+	before = rx.dc_r;
+	zassert_within(before, -32767 * 256, 32767 * 256 / 100, "dc_r %d", (int)before);
+	lora_phy_feed(&rx, x + 2 * NA, NB);
+	zassert_true(rx.dc_r > before + 1000000, "dc_r %d after %d: wrapped", (int)rx.dc_r, (int)before);
+	free(mem);
+	free(x);
 }
 
 ZTEST_SUITE(lora_phy, NULL, NULL, NULL, NULL, NULL);

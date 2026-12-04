@@ -42,14 +42,21 @@ void lora_pie_rs_model(const int16_t *xi, const int16_t *xq, const int16_t *h, u
 	*oq = (int16_t)round15(aq);
 }
 
-void lora_pie_rs_n_model(const struct lora_pie_rsn *job)
+void lora_pie_rs_g_model(struct lora_pie_rsg *job)
 {
-	for (uint32_t k = 0; k < job->n; k++) {
-		const uint32_t ix = job->items[k] & 0xFFFFU, fi = job->items[k] >> 16;
+	uint32_t n = 0, pos = job->pos;
+
+	while (n < job->nmax && (int32_t)(pos - job->pmax) <= 0) {
+		const uint32_t fi = (((pos >> 14) & 0xFFU) + 1U) >> 1; /* 0..128 */
+		const uint32_t ix = (pos >> 22) & (LORA_HBUF - 1U);
 
 		lora_pie_rs_model(job->hbi + ix, job->hbq + ix, job->taps + (size_t)fi * 8U * job->nvec,
-				  job->nvec, &job->oi[k], &job->oq[k]);
+				  job->nvec, &job->oi[n], &job->oq[n]);
+		pos += job->step;
+		n++;
 	}
+	job->pos = pos;
+	job->n = n;
 }
 
 void lora_pie_wdot_model(const int16_t *xi, const int16_t *xq, const int16_t *row, uint32_t n,
@@ -128,6 +135,23 @@ void lora_pie_fe_model(const struct lora_pie_fe_job *job)
 			ph += job->ph_step;
 		}
 	}
+}
+
+uint64_t lora_pie_pkscan_model(const int16_t *x, uint32_t n)
+{
+	uint32_t bp = 0, bj = 0;
+
+	for (uint32_t j = 0; j < n; j++) {
+		const int32_t a = x[2U * j], b = x[2U * j + 1U];
+		uint32_t p = (uint32_t)(a * a) + (uint32_t)(b * b);
+
+		p = p > 0x7FFFFFFFU ? 0x7FFFFFFFU : p;
+		if ((int32_t)(bp - p) < 0) {
+			bp = p;
+			bj = j;
+		}
+	}
+	return (uint64_t)bp | ((uint64_t)bj << 32);
 }
 
 uint32_t lora_pie_powsum_model(const int16_t *x, uint32_t n)

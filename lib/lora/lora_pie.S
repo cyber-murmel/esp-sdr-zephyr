@@ -13,6 +13,13 @@
  *   8 nvec taps. xi, xq: any alignment (the same for both), reads up to one vector past the taps.
  *   h: 16 byte aligned, zero past the taps.
  *
+ * void lora_pie_rs_g(struct lora_pie_rsg *job): resampler outputs in a row, see below.
+ *
+ * uint64_t lora_pie_pkscan(const int16_t *x, uint32_t n);
+ *   The strongest of n complex bins (interleaved int16, any alignment to 2 bytes, n >= 1): the low
+ *   word of the result is its power re^2 + im^2 (capped at 2^31 - 1), the high word its index; the
+ *   first of equal powers wins. A scalar loop without branches (conditional moves).
+ *
  * void lora_pie_wdot(const int16_t *xi, const int16_t *xq, const int16_t *row, uint32_t n,
  *                    int16_t *zi, int16_t *zq);
  *   The interpolator over a window: zi[k] = sat16((sum_{i<9} h[i] xi[k + i] + 16384) >> 15), zq likewise,
@@ -73,73 +80,254 @@ lora_pie_rs:
 	.size	lora_pie_rs, . - lora_pie_rs
 
 /*
- * void lora_pie_rs_n(const struct lora_pie_rsn *job);  (struct in lora_dsp.h)
- *   n resampler outputs in a row: for item k (ix | fi << 16): the taps of phase fi (rows of 8 nvec
- *   int16 at taps) over the history planes from sample ix, as lora_pie_rs, into oi[k] and oq[k].
+ * void lora_pie_rs_g(struct lora_pie_rsg *job);  (struct in lora_dsp.h)
+ *   The resampler's outputs in a row, the positions worked out here. A position is one word: the
+ *   input index mod 1024 in bits 22 to 31, the fraction in bits 0 to 21; output k is at pos, its
+ *   tap phase is the top 8 bits of the fraction, plus 1, halved (0 to 128), the history index is
+ *   the index mod 512. Then pos += step. It stops after nmax outputs or when
+ *   (int32)(pos - pmax) > 0 (the callers keep the span of a call below 512 samples). Taps 8 nvec,
+ *   as lora_pie_rs. The data vectors come through the fused load and funnel shift
+ *   (ee.vmulas.accx.ld.ip.qup): one vector instruction and one tap load a vector of taps. nvec
+ *   2, 3 and 4 keep the taps in registers for both planes and loop without a counter register.
+ *   job: 0 pos (out), 4 step, 8 pmax, 12 nmax, 16 hbi, 20 hbq, 24 taps, 28 nvec, 32 oi, 36 oq,
+ *   40 n (out).
+ *   The tap table is read up to 16 bytes past its last row (the last vector load of a phase), so
+ *   the table must be padded by 16 bytes (lora_phy_mem_regions() does).
  */
-	.align	4
-	.global	lora_pie_rs_n
-	.type	lora_pie_rs_n, @function
-lora_pie_rs_n:
-	entry	a1, 32
-	l32i	a3, a2, 0		/* items */
-	l32i	a4, a2, 4		/* n */
-	l32i	a5, a2, 8		/* hbi */
-	l32i	a6, a2, 12		/* hbq */
-	l32i	a7, a2, 16		/* taps */
-	l32i	a8, a2, 20		/* nvec */
-	l32i	a9, a2, 24		/* oi */
-	l32i	a10, a2, 28		/* oq */
-	slli	a2, a8, 4		/* bytes of a phase's taps */
-	movi	a11, 14
-	beqz	a4, .Lrn_done
-.Lrn_out:
-	l32i	a12, a3, 0
-	addi	a3, a3, 4
-	extui	a15, a12, 0, 16
-	slli	a15, a15, 1
-	srli	a12, a12, 16
-	mull	a12, a12, a2
-	add	a14, a7, a12
-	/* I */
-	add	a13, a5, a15
-	mov	a12, a14
-	ee.zero.accx
-	ee.ld.128.usar.ip	q0, a13, 16
-	loopnez	a8, .Lrn_i
-	ee.ld.128.usar.ip	q1, a13, 16
-	ee.vld.128.ip	q2, a12, 16
-	ee.src.q.qup	q3, q0, q1
-	ee.vmulas.s16.accx	q3, q2
-.Lrn_i:
-	ee.srs.accx	a12, a11, 0
-	addi	a12, a12, 1
-	srai	a12, a12, 1
-	clamps	a12, a12, 15
-	s16i	a12, a9, 0
-	addi	a9, a9, 2
-	/* Q */
-	add	a13, a6, a15
-	mov	a12, a14
-	ee.zero.accx
-	ee.ld.128.usar.ip	q0, a13, 16
-	loopnez	a8, .Lrn_q
-	ee.ld.128.usar.ip	q1, a13, 16
-	ee.vld.128.ip	q2, a12, 16
-	ee.src.q.qup	q3, q0, q1
-	ee.vmulas.s16.accx	q3, q2
-.Lrn_q:
-	ee.srs.accx	a12, a11, 0
-	addi	a12, a12, 1
-	srai	a12, a12, 1
-	clamps	a12, a12, 15
-	s16i	a12, a10, 0
-	addi	a10, a10, 2
-	addi	a4, a4, -1
-	bnez	a4, .Lrn_out
-.Lrn_done:
+	.macro	RSG_END
+	s32i	a3, a2, 0
+	sub	a5, a8, a5
+	srli	a5, a5, 1
+	s32i	a5, a2, 40
 	retw.n
-	.size	lora_pie_rs_n, . - lora_pie_rs_n
+	.endm
+
+	.macro	RSG_SRS op
+	ee.srs.accx	a10, a14, 0
+	addi	a10, a10, 1
+	srai	a10, a10, 1
+	clamps	a10, a10, 15
+	s16i	a10, \op, 0
+	addi	\op, \op, 2
+	.endm
+
+	.macro	RSG_PLANE2 hb, op
+	add	a10, \hb, a11
+	ee.ld.128.usar.ip	q1, a10, 16
+	ee.ld.128.usar.ip	q2, a10, 16
+	ee.src.q.ld.ip	q3, a10, 16, q1, q2
+	ee.zero.accx
+	ee.vmulas.s16.accx.ld.ip.qup	q4, a10, 16, q5, q1, q2, q3
+	ee.vmulas.s16.accx.ld.ip.qup	q1, a10, 16, q6, q2, q3, q4
+	RSG_SRS	\op
+	.endm
+
+	.macro	RSG_PLANE3 hb, op
+	add	a10, \hb, a11
+	ee.ld.128.usar.ip	q1, a10, 16
+	ee.ld.128.usar.ip	q2, a10, 16
+	ee.src.q.ld.ip	q3, a10, 16, q1, q2
+	ee.zero.accx
+	ee.vmulas.s16.accx.ld.ip.qup	q4, a10, 16, q5, q1, q2, q3
+	ee.vmulas.s16.accx.ld.ip.qup	q1, a10, 16, q6, q2, q3, q4
+	ee.vmulas.s16.accx.ld.ip.qup	q2, a10, 16, q7, q3, q4, q1
+	RSG_SRS	\op
+	.endm
+
+	.macro	RSG_PLANE4 hb, op
+	add	a10, \hb, a11
+	ee.ld.128.usar.ip	q1, a10, 16
+	ee.ld.128.usar.ip	q2, a10, 16
+	ee.src.q.ld.ip	q3, a10, 16, q1, q2
+	ee.zero.accx
+	ee.vmulas.s16.accx.ld.ip.qup	q4, a10, 16, q5, q1, q2, q3
+	ee.vmulas.s16.accx.ld.ip.qup	q1, a10, 16, q6, q2, q3, q4
+	ee.vmulas.s16.accx.ld.ip.qup	q2, a10, 16, q7, q3, q4, q1
+	ee.vmulas.s16.accx.ld.ip.qup	q3, a10, 16, q0, q4, q1, q2
+	RSG_SRS	\op
+	.endm
+
+	/* one plane, any nvec: a11 the byte offset, a13 the tap row; a10 the data pointer, a12 the tap
+	 * pointer, a15 a counter */
+	.macro	RSG_PLANEN hbo, op
+	l32i	a10, a2, \hbo
+	add	a10, a10, a11
+	mov	a12, a13
+	ee.ld.128.usar.ip	q1, a10, 16
+	ee.ld.128.usar.ip	q2, a10, 16
+	ee.src.q.ld.ip	q3, a10, 16, q1, q2
+	ee.zero.accx
+	ee.vld.128.ip	q0, a12, 16
+	l32i	a15, a2, 28
+	srli	a15, a15, 2
+	loopnez	a15, 2f
+	ee.vld.128.ip	q5, a12, 16
+	ee.vmulas.s16.accx.ld.ip.qup	q4, a10, 16, q0, q1, q2, q3
+	ee.vld.128.ip	q0, a12, 16
+	ee.vmulas.s16.accx.ld.ip.qup	q1, a10, 16, q5, q2, q3, q4
+	ee.vld.128.ip	q5, a12, 16
+	ee.vmulas.s16.accx.ld.ip.qup	q2, a10, 16, q0, q3, q4, q1
+	ee.vld.128.ip	q0, a12, 16
+	ee.vmulas.s16.accx.ld.ip.qup	q3, a10, 16, q5, q4, q1, q2
+2:
+	l32i	a15, a2, 28
+	extui	a15, a15, 0, 2
+	beqz	a15, 3f
+	ee.vld.128.ip	q5, a12, 16
+	ee.vmulas.s16.accx.ld.ip.qup	q4, a10, 16, q0, q1, q2, q3
+	addi	a15, a15, -1
+	beqz	a15, 3f
+	ee.vld.128.ip	q0, a12, 16
+	ee.vmulas.s16.accx.ld.ip.qup	q1, a10, 16, q5, q2, q3, q4
+	addi	a15, a15, -1
+	beqz	a15, 3f
+	ee.vld.128.ip	q5, a12, 16
+	ee.vmulas.s16.accx.ld.ip.qup	q2, a10, 16, q0, q3, q4, q1
+3:
+	RSG_SRS	\op
+	.endm
+
+	.align	4
+	.global	lora_pie_rs_g
+	.type	lora_pie_rs_g, @function
+lora_pie_rs_g:
+	entry	a1, 32
+	l32i	a3, a2, 0		/* pos */
+	l32i	a4, a2, 4		/* step */
+	l32i	a7, a2, 8		/* pmax */
+	l32i	a6, a2, 12		/* nmax */
+	l32i	a8, a2, 32		/* oi */
+	l32i	a9, a2, 36		/* oq */
+	l32i	a10, a2, 28		/* nvec */
+	l32i	a12, a2, 16		/* hbi */
+	l32i	a13, a2, 20		/* hbq */
+	l32i	a15, a2, 24		/* taps */
+	mov	a5, a8			/* the first output, for the count */
+	movi	a14, 14
+	beqz	a6, .Lrg_end
+	beqi	a10, 2, .Lrg2
+	beqi	a10, 3, .Lrg3
+	beqi	a10, 4, .Lrg4
+	/* any nvec: a11 byte offset, a13 tap row */
+.Lrgn_top:
+	sub	a10, a3, a7
+	bgei	a10, 1, .Lrg_end
+	extui	a10, a3, 14, 8
+	addi	a10, a10, 1
+	srli	a10, a10, 1
+	l32i	a11, a2, 28
+	slli	a11, a11, 4
+	mull	a10, a10, a11
+	l32i	a13, a2, 24
+	add	a13, a13, a10
+	extui	a11, a3, 22, 9
+	slli	a11, a11, 1
+	RSG_PLANEN 16, a8
+	RSG_PLANEN 20, a9
+	add	a3, a3, a4
+	addi	a6, a6, -1
+	bnez	a6, .Lrgn_top
+.Lrg_end:
+	RSG_END
+
+.Lrg2:
+	loop	a6, .Lrg2_end
+	sub	a10, a3, a7
+	bgei	a10, 1, .Lrg2_out
+	extui	a10, a3, 14, 8
+	addi	a10, a10, 1
+	srli	a10, a10, 1
+	slli	a10, a10, 5
+	add	a10, a10, a15
+	ee.vld.128.ip	q5, a10, 16
+	ee.vld.128.ip	q6, a10, 16
+	extui	a11, a3, 22, 9
+	slli	a11, a11, 1
+	RSG_PLANE2 a12, a8
+	RSG_PLANE2 a13, a9
+	add	a3, a3, a4
+.Lrg2_end:
+	nop
+.Lrg2_out:
+	RSG_END
+
+.Lrg3:
+	loop	a6, .Lrg3_end
+	sub	a10, a3, a7
+	bgei	a10, 1, .Lrg3_out
+	extui	a10, a3, 14, 8
+	addi	a10, a10, 1
+	srli	a10, a10, 1
+	addx2	a10, a10, a10
+	slli	a10, a10, 4
+	add	a10, a10, a15
+	ee.vld.128.ip	q5, a10, 16
+	ee.vld.128.ip	q6, a10, 16
+	ee.vld.128.ip	q7, a10, 16
+	extui	a11, a3, 22, 9
+	slli	a11, a11, 1
+	RSG_PLANE3 a12, a8
+	RSG_PLANE3 a13, a9
+	add	a3, a3, a4
+.Lrg3_end:
+	nop
+.Lrg3_out:
+	RSG_END
+
+.Lrg4:
+	loop	a6, .Lrg4_end
+	sub	a10, a3, a7
+	bgei	a10, 1, .Lrg4_out
+	extui	a10, a3, 14, 8
+	addi	a10, a10, 1
+	srli	a10, a10, 1
+	slli	a10, a10, 6
+	add	a10, a10, a15
+	ee.vld.128.ip	q5, a10, 16
+	ee.vld.128.ip	q6, a10, 16
+	ee.vld.128.ip	q7, a10, 16
+	ee.vld.128.ip	q0, a10, 16
+	extui	a11, a3, 22, 9
+	slli	a11, a11, 1
+	RSG_PLANE4 a12, a8
+	RSG_PLANE4 a13, a9
+	add	a3, a3, a4
+.Lrg4_end:
+	nop
+.Lrg4_out:
+	RSG_END
+	.size	lora_pie_rs_g, . - lora_pie_rs_g
+
+	.align	4
+	.global	lora_pie_pkscan
+	.type	lora_pie_pkscan, @function
+lora_pie_pkscan:
+	entry	a1, 16
+	movi	a4, 0			/* best power */
+	movi	a5, 0			/* its index */
+	movi	a6, 0			/* index */
+	movi	a9, -1
+	srli	a9, a9, 1		/* 2^31 - 1 */
+	beqz	a3, .Lpk_out		/* n = 0: a zero count would run the loop 2^32 times */
+	loop	a3, .Lpk_end
+	l16si	a7, a2, 0
+	l16si	a8, a2, 2
+	addi	a2, a2, 4
+	mull	a7, a7, a7
+	mull	a8, a8, a8
+	add	a7, a7, a8
+	minu	a7, a7, a9
+	sub	a8, a4, a7
+	movltz	a4, a7, a8
+	movltz	a5, a6, a8
+	addi	a6, a6, 1
+.Lpk_end:
+	nop
+.Lpk_out:
+	mov	a2, a4
+	mov	a3, a5
+	retw.n
+	.size	lora_pie_pkscan, . - lora_pie_pkscan
 
 	.align	4
 	.global	lora_pie_wdot

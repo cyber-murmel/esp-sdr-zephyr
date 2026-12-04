@@ -25,3 +25,16 @@ tests:
       - native_sim/native/64
     integration_platforms:
       - native_sim/native/64
+  unit.esp_sdr.lora_phy.no_kern:
+    # The portable loops (no vector kernels): the scalar front end sees whole chunks.
+    timeout: 600
+    extra_args: LORA_PHY_NO_KERN=1
+    extra_configs:
+      - CONFIG_CBPRINTF_FP_SUPPORT=y
+    tags:
+      - esp-sdr
+      - lora
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64
