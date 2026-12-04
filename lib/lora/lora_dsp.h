@@ -283,7 +283,7 @@ struct lora_pie_fe_job {
 	uint32_t flags; /* bit 0: invert Q, bit 1: rotate */
 	uint32_t ph, ph_step; /* the first block's phase, the step of a block (8 samples) */
 	const int16_t *cos_tab;
-	const int16_t *consts; /* XLP, XLN, G, KI, KQ, C8, S8: 8 int16 each, 16 byte aligned */
+	const int16_t *consts; /* XLP, XLN, KI, KQ, G, C8, S8: 8 int16 each, 16 byte aligned */
 };
 void lora_pie_fe(const struct lora_pie_fe_job *job);
 /* The sum of re^2 + im^2 over n bins of an interleaved int16 spectrum (16 byte aligned, n a
@@ -344,6 +344,7 @@ struct lora_win {
 	const int16_t *ring_i, *ring_q; /* planar int16 */
 	int16_t *zi, *zq;	/* scratch planes, n each */
 	const int16_t *cc, *cs;	/* the chirp's cos and sin, Q15, n each */
+	const int16_t *rcc, *rcs; /* up only: the same with the ramp of cfo_hz in them, or NULL */
 	uint32_t cap;		/* ring size in samples */
 	uint64_t n_in;		/* samples written so far */
 	uint32_t sf;
@@ -409,7 +410,7 @@ static inline void lora_window_q(const struct lora_win *w, int64_t ip, uint32_t 
 		pos = (uint32_t)(m < 0 ? m + cap : m);
 	}
 #if defined(LORA_PHY_PIE_KERN) && defined(LORA_FFT_DIF)
-	if (dphi == 0U && all_in && pos + n + nt <= cap) {
+	if ((dphi == 0U || (up && w->rcc != NULL)) && all_in && pos + n + nt <= cap) {
 		/* The whole window in the ring, no ramp: the interpolation has one phase (the chip step
 		 * is 1), a filter over the ring; then the dechirp by a table. Vector kernels, in
 		 * chunks so that interrupts are not off for long. */
@@ -427,7 +428,8 @@ static inline void lora_window_q(const struct lora_win *w, int64_t ip, uint32_t 
 
 			lora_pie_wdot(w->ring_i + pos + c0, w->ring_q + pos + c0, row, cn, w->zi + c0,
 				      w->zq + c0);
-			lora_pie_dechirp(w->zi + c0, w->zq + c0, w->cc + c0, w->cs + c0, out + 2U * c0,
+			lora_pie_dechirp(w->zi + c0, w->zq + c0, (dphi ? w->rcc : w->cc) + c0,
+					 (dphi ? w->rcs : w->cs) + c0, out + 2U * c0,
 					 cn | (up ? 0x80000000U : 0U));
 			lora_pie_end(key);
 		}
@@ -549,7 +551,7 @@ static inline uint32_t lora_pow(const int16_t *x, uint32_t k)
 /* single precision only (the LX7 FPU has no double). x is the FFT output: natural order, or with
  * LORA_FFT_DIF bit reversed (bin k at lora_bitrev(k)); the peak is the first (lowest k) maximum
  * either way. */
-static inline void lora_peak_find(const int16_t *x, uint32_t n, struct lora_peak *o)
+static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr, struct lora_peak *o)
 {
 	uint64_t sum = 0;
 #if defined(LORA_PHY_PIE_KERN)
@@ -635,7 +637,7 @@ static inline void lora_peak_find(const int16_t *x, uint32_t n, struct lora_peak
 	 * Im((X[k-1] + X[k+1]) / X[k]) = -2 sin(2 pi k / N) eps: the inverse variance weighted
 	 * combination is unbiased for every symbol. */
 	o->terr = 0.0f;
-	if (x[2 * x_bk] != 0 || x[2 * x_bk + 1] != 0) {
+	if (want_terr && (x[2 * x_bk] != 0 || x[2 * x_bk + 1] != 0)) {
 		float xr = (float)x[2 * x_bk], xi = (float)x[2 * x_bk + 1], m2 = xr * xr + xi * xi;
 		float sr = (float)(x[2 * x_km] + x[2 * x_kp]), si = (float)(x[2 * x_km + 1] + x[2 * x_kp + 1]);
 		float dr2 = (float)(x[2 * x_km] - x[2 * x_kp]), di2 = (float)(x[2 * x_km + 1] - x[2 * x_kp + 1]);
@@ -660,6 +662,13 @@ static inline void lora_peak_find(const int16_t *x, uint32_t n, struct lora_peak
 		o->bin -= (float)n;
 	}
 #undef LORA_POS
+}
+
+/* The same with the timing error (a payload symbol's tracker); the other states leave it out: the
+ * sines and the divisions are a third of the peak search at SF5. */
+static inline void lora_peak_find(const int16_t *x, uint32_t n, struct lora_peak *o)
+{
+	lora_peak_find_t(x, n, true, o);
 }
 
 #endif /* LORA_DSP_H_ */

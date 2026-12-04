@@ -461,8 +461,9 @@ static bool cfg_ok(const struct lora_phy_cfg *c, uint32_t *nt_out)
 	if (c->gain_q8 > 32767) {
 		return false;
 	}
-	/* the DC estimate is updated once a chunk of at most 2^(dc_shift - 6) samples: 6 to 30 */
-	if (c->dc_shift != 0U && (c->dc_shift < 6U || c->dc_shift > 30U)) {
+	/* the DC estimate is updated once a chunk of at most 2^(dc_shift - 6) samples: 6 to 14 (the updates are
+	 * in 32 bits: a chunk's sum times 256 and the mean times the chunk, 2^30 at most) */
+	if (c->dc_shift != 0U && (c->dc_shift < 6U || c->dc_shift > 14U)) {
 		return false;
 	}
 	*nt_out = nt;
@@ -485,7 +486,7 @@ int lora_phy_mem_split(const struct lora_phy_cfg *cfg, size_t *hot, size_t *ring
 	}
 	N = 1U << cfg->sf;
 	*hot = (size_t)(LORA_PHY_PHASES + 1) * (((nt + 7U) & ~7U) + INTERP_LD) * 2 + 4U * N + 2U * N +
-	       2U * N + 4U * HBUF * 2 + 4U * N + 4U * N + 128U + 16U;
+	       2U * N + 4U * HBUF * 2 + 4U * N + 4U * N + 4U * N + 128U + 16U;
 	*ring = (size_t)(ring_chips(cfg) + RING_PAD) * 4 + 16U;
 	return 0;
 }
@@ -642,6 +643,10 @@ int lora_phy_init_split(struct lora_phy *rx, const struct lora_phy_cfg *cfg, voi
 	rx->cc = (int16_t *)m;
 	m += 2U * N;
 	rx->cs = (int16_t *)m;
+	m += 2U * N;
+	rx->rcc = (int16_t *)m;
+	m += 2U * N;
+	rx->rcs = (int16_t *)m;
 	m += 2U * N;
 	lora_cos_init(rx->cos_tab);
 	for (uint32_t k = 0; k < N; k++) {
@@ -968,9 +973,9 @@ LORA_HOT(fe_block) static void fe_block(struct lora_phy *rx, const int16_t *iq, 
 
 			kc[k] = (int16_t)xl;
 			kc[8 + k] = (int16_t)-xl;
-			kc[16 + k] = (int16_t)g;
-			kc[24 + k] = (int16_t)lora_sat16((dr * g + 128) >> 8);
-			kc[32 + k] = (int16_t)lora_sat16((di * g + 128) >> 8);
+			kc[16 + k] = (int16_t)lora_sat16(dr);
+			kc[24 + k] = (int16_t)lora_sat16(di);
+			kc[32 + k] = (int16_t)g;
 			kc[40 + k] = rx->cos_tab[idx & (LORA_COS_N - 1)];
 			kc[48 + k] = rx->cos_tab[(idx - 256U) & (LORA_COS_N - 1)];
 		}
@@ -1122,11 +1127,15 @@ LORA_HOT(spec_peak_q) static void spec_peak_q(struct lora_phy *rx, int64_t ip, u
 	};
 	struct lora_peak p;
 
+	if (up && rx->ramp_ok && cfo_hz == rx->ramp_cfo && cfo_hz != 0.0f) {
+		w.rcc = rx->rcc;
+		w.rcs = rx->rcs;
+	}
 	PROF_WINDOW(rx);
 	rx->wcount++;
 	lora_window_q(&w, ip, fq, up, cfo_hz, rx->fft);
 	LORA_PROF_ENTER(LORA_PROF_PEAK);
-	lora_peak_find(rx->fft, rx->N, &p);
+	lora_peak_find_t(rx->fft, rx->N, rx->state == ST_PAYLOAD, &p);
 	LORA_PROF_LEAVE();
 	o->bin = p.bin;
 	o->pk = p.pk;
@@ -1284,6 +1293,8 @@ static void deliver(struct lora_phy *rx)
 /* End of the sync, after the two sync word windows (b1, b2 in bins): sync word, payload set up,
  * the NCO retuned to the estimate of the frame so that the carrier offset is out before the
  * BW / 2 filter for the samples that follow. */
+static void ramp_build(struct lora_phy *rx, float cfo_hz);
+
 static void sync_done(struct lora_phy *rx, double b1, double b2)
 {
 	double N = rx->N, ns = rx->ns, bw = rx->cfg.bw_hz;
@@ -1310,7 +1321,31 @@ static void sync_done(struct lora_phy *rx, double b1, double b2)
 	 * window's ramp, as in the cells before: the NCO stays where it is, so that samples that
 	 * are in the chip ring already (lora_phy_ingest()) were conditioned like those that follow. */
 	rx->pay_cfo = (float)cfo_hz;
+	ramp_build(rx, rx->pay_cfo);
 	rx->state = ST_PAYLOAD;
+}
+
+/* The up dechirp table of the payload with the carrier offset ramp folded in: window k of the
+ * scalar path multiplies by exp(j (ramp k - chirp k)), the kernel by cc - j cs, so cc = cos and cs
+ * = -sin of that phase. The vector path then serves the payload with an offset too. */
+static void ramp_build(struct lora_phy *rx, float cfo_hz)
+{
+	const uint32_t shift = 31U - rx->cfg.sf;
+	uint32_t dphi = cfo_hz == 0.0f ? 0U
+		: (uint32_t)(int32_t)lora_roundf(-cfo_hz / rx->bw_f * 4294967296.0f);
+	uint32_t ramp = 0;
+
+	for (uint32_t k = 0; k < rx->N; k++) {
+		int32_t c, sn;
+		uint32_t ph = (0U - ((uint32_t)rx->chirp[k] << shift)) + ramp;
+
+		lora_cs(rx->cos_tab, ph, &c, &sn);
+		rx->rcc[k] = (int16_t)c;
+		rx->rcs[k] = (int16_t)lora_sat16(-sn);
+		ramp += dphi;
+	}
+	rx->ramp_cfo = cfo_hz;
+	rx->ramp_ok = true;
 }
 
 /* The two sync word windows, one per call (a window each: see lora_phy_work()). */
@@ -1814,8 +1849,10 @@ int32_t lora_phy_slack(const struct lora_phy *rx)
 		break;
 	case ST_SFD:
 	case ST_SFD_FIN:
+		/* the finish looks back from the first downchirp window, up to ntail windows behind
+		 * w: its REF state 12 symbols from there */
 		at = (int64_t)rx->w;
-		back = 13;
+		back = 14U + (unsigned)rx->ntail;
 		break;
 	case ST_CELL:
 		at = (int64_t)rx->q;

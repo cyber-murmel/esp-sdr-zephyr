@@ -115,7 +115,7 @@ struct lora_phy_cfg {
 	double cfo_prior_hz;
 	/** Input gain, Q8 (256 is 1.0), up to 32767. 0 means 256. Aim at 1500 to 6000 LSB rms. */
 	uint16_t gain_q8;
-	/** DC remover time constant 2^shift samples, 0 off. */
+	/** DC remover time constant 2^shift samples, 0 off, else 6 to 14. */
 	uint8_t dc_shift;
 	/** enum lora_phy_ldro. */
 	uint8_t ldro;
@@ -255,6 +255,10 @@ struct lora_phy {
 	int16_t *hbi, *hbq;
 	/* the window's scratch planes and the chirp's cos and sin planes (Q15) */
 	int16_t *zi, *zq, *cc, *cs;
+	/* the payload's dechirp table with the frame's residual carrier offset in it (see ramp_build) */
+	int16_t *rcc, *rcs;
+	float ramp_cfo;
+	bool ramp_ok;
 	int16_t *fe_k; /* the vector front end's constants */
 	uint32_t nt1p; /* taps per phase of the input resampler, a multiple of 8 */
 	uint32_t chunk_max; /* input samples conditioned in one go at most */

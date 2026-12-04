@@ -352,7 +352,20 @@ static void defer_like(uint8_t sf, double bw, double fs, unsigned hist, unsigned
 	rc = lora_phy_init(&rx, &cfg, rx_mem, need, defer_cb, NULL);
 	zassert_equal(rc, 0);
 	defer_n = 0;
-	for (size_t i = 0; i < n; i += 1024) {
+	if (works == 0U) {
+		/* the app's policy at the limit: input only while the chip ring can take its chips
+		 * without overwriting what the state still looks back at (lora_phy_slack()) */
+		const int32_t block = (int32_t)(256.0 * bw / fs) + 2 + 2 * (int32_t)(1U << sf);
+		size_t i = 0;
+
+		while (i < n) {
+			if (lora_phy_slack(&rx) >= block || !lora_phy_work(&rx)) {
+				lora_phy_ingest(&rx, x + 2 * i, MIN(256U, n - i));
+				i += 256;
+			}
+		}
+	}
+	for (size_t i = 0; works != 0U && i < n; i += 1024) {
 		lora_phy_ingest(&rx, x + 2 * i, MIN(1024U, n - i));
 		for (unsigned k = 0; k < works && lora_phy_work(&rx); k++) {
 		}
@@ -365,6 +378,8 @@ static void defer_like(uint8_t sf, double bw, double fs, unsigned hist, unsigned
 		      lora_phy_stats(&rx)->overrun, lora_phy_stats(&rx)->bad_sync, rx.state,
 		      (unsigned long long)rx.n_out, (int)lora_phy_slack(&rx));
 	zassert_true(same(&defer_f, pay, sizeof(pay)), "SF%u: payload", sf);
+	zassert_equal(lora_phy_stats(&rx)->overrun_state, 0U, "SF%u: the ring overwrote what a state needs",
+		      sf);
 	free(x);
 }
 
@@ -375,6 +390,10 @@ ZTEST(lora_phy, test_ingest_and_work)
 	defer_like(7, 812500, 2e6, 24, 8);
 	defer_like(9, 203125, 2e6, 24, 1);
 	defer_like(5, 812500, 2e6, 24, 1000);
+	/* the ring at its smallest, driven to the slack limit */
+	defer_like(9, 203125, 2e6, 16, 0);
+	defer_like(7, 812500, 2e6, 16, 0);
+	defer_like(5, 812500, 2e6, 16, 0);
 }
 
 ZTEST(lora_phy, test_bench_like_stream)
@@ -505,8 +524,8 @@ ZTEST(lora_phy, test_memory_sizes)
 		double bw, fs;
 		size_t max;
 	} cfgs[] = {{7, 812500, 4e6, 70000}, {7, 812500, 2e6, 50000}, {9, 406250, 4e6, 90000},
-		    {12, 203125, 2e6, 360000}, {12, 812500, 2e6, 350000},
-		    {12, 203125, 4e6, 380000}, {8, 1625000, 4e6, 60000}};
+		    {12, 203125, 2e6, 380000}, {12, 812500, 2e6, 370000},
+		    {12, 203125, 4e6, 400000}, {8, 1625000, 4e6, 60000}};
 	size_t ring12 = 0;
 
 	for (size_t i = 0; i < ARRAY_SIZE(cfgs); i++) {
@@ -514,9 +533,9 @@ ZTEST(lora_phy, test_memory_sizes)
 		double r = cfgs[i].fs / cfgs[i].bw;
 		size_t N = 1U << cfgs[i].sf, nt = (size_t)ceil(6 * r) + 2;
 		size_t taps = 129 * (((nt + 7) & ~7UL) + 8) * 2, ring = 4 * (16 * N + 64 + 16) + 16;
-		/* tables 2N + 2N, FFT 4N, scratch planes and chirp cos and sin 4 x 2N, the two
+		/* tables 2N + 2N, FFT 4N, scratch planes, chirp cos and sin, ramp table 6 x 2N, the two
 		 * planes of the mirrored input history 2 x 2 x 512 x 2 */
-		size_t want = taps + 16 * N + 4096 + 128 + ring + 16, got = lora_phy_mem_size(&c);
+		size_t want = taps + 20 * N + 4096 + 128 + ring + 16, got = lora_phy_mem_size(&c);
 
 		printk("SF%u BW%.0f fs%.0f: %zu bytes (taps %zu B, tables %zu B, ring %zu B)\n",
 		       cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, got, taps, 16 * N, ring);

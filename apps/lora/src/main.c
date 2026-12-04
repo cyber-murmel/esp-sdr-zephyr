@@ -35,6 +35,9 @@
 #if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_KERN)
 /* the kernels' prototypes and their C models */
 #define LORA_PHY_PIE_KERN 1
+#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT)
+#define LORA_PHY_PIE_FFT 1
+#endif
 #include "lora_dsp.h"
 #endif
 #endif
@@ -2131,9 +2134,9 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 
 				kc[k] = (int16_t)xl;
 				kc[8 + k] = (int16_t)-xl;
-				kc[16 + k] = (int16_t)g;
-				kc[24 + k] = (int16_t)lora_sat16((150 * g + 128) >> 8);
-				kc[32 + k] = (int16_t)lora_sat16((-90 * g + 128) >> 8);
+				kc[16 + k] = 150;
+				kc[24 + k] = -90;
+				kc[32 + k] = (int16_t)g;
 				kc[40 + k] = tab[idx & 1023];
 				kc[48 + k] = tab[(idx - 256) & 1023];
 			}
@@ -2166,6 +2169,34 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 			"powsum_diff=%u", bad_rs, bad_rsn, bad_w, bad_d, bad_fe, bad_ps);
 	shell_print(sh, "pietest: cyc_rs=%u cyc_wdot200=%u cyc_dechirp64=%u cyc_fe8blocks=%u "
 			"cyc_powsum1024=%u", U(cyc_rs), U(cyc_w), U(cyc_d), U(cyc_fe), U(cyc_ps));
+#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT)
+	/* The window FFT's bias: zero mean noise through it 512 times (N 512); the mean of bin 0 (stored
+	 * first) and of the other bins, real and imaginary parts, in 1/100 LSB. */
+	{
+		static const int32_t ranges[] = {2047, 100, 30};
+		const uint32_t n = 512, blocks = 512;
+
+		lora_tw_init(hk, n);
+		for (unsigned ri = 0; ri < ARRAY_SIZE(ranges); ri++) {
+			int64_t s0r = 0, s0i = 0, sor = 0, soi = 0;
+
+			for (uint32_t blk = 0; blk < blocks; blk++) {
+				pt_fill(k_out, 2 * n, ranges[ri], false);
+				lora_fft(k_out, n, hk);
+				s0r += k_out[0];
+				s0i += k_out[1];
+				for (uint32_t i = 1; i < n; i++) {
+					sor += k_out[2 * i];
+					soi += k_out[2 * i + 1];
+				}
+			}
+			shell_print(sh, "pietest: fft input +-%d: bin0_re_x100=%d bin0_im_x100=%d others_re_x100=%d others_im_x100=%d",
+				    (int)ranges[ri], (int)(s0r * 100 / blocks), (int)(s0i * 100 / blocks),
+				    (int)(sor * 100 / ((int64_t)blocks * (n - 1U))),
+				    (int)(soi * 100 / ((int64_t)blocks * (n - 1U))));
+		}
+	}
+#endif
 	if (bad_rs + bad_rsn + bad_w + bad_d + bad_fe + bad_ps != 0U) {
 		shell_print(sh, "pietest: FAIL");
 		return -EIO;

@@ -104,10 +104,12 @@ void lora_pie_fe_model(const struct lora_pie_fe_job *job)
 		for (uint32_t k = 0; k < 8U; k++) {
 			int32_t i = job->iq[2U * (8U * b + k)], q = job->iq[2U * (8U * b + k) + 1U];
 
+			i = s16(i - kc[16U + k]);
+			q = s16(q - kc[24U + k]);
 			i = i > kc[k] ? kc[k] : (i < kc[8U + k] ? kc[8U + k] : i);
 			q = q > kc[k] ? kc[k] : (q < kc[8U + k] ? kc[8U + k] : q);
-			i = s16(vmul(i, kc[16U + k], 8) - kc[24U + k]);
-			q = s16(vmul(q, kc[16U + k], 8) - kc[32U + k]);
+			i = s16(vmul(i, kc[32U + k], 8));
+			q = s16(vmul(q, kc[32U + k], 8));
 			if ((job->flags & 2U) != 0U) {
 				const int32_t c8 = kc[40U + k], s8 = kc[48U + k];
 				const int32_t yr = s16(vmul(i, c8, 15) + vmul(q, s8, 15));

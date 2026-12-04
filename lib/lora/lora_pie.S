@@ -252,10 +252,10 @@ lora_pie_dechirp:
  * void lora_pie_fe(const struct lora_pie_fe *job);  (struct in lora_dsp.h)
  *   The front end on blocks of 8 samples: iq (interleaved int16, 4 byte aligned, any alignment
  *   to a vector) to the history planes hbi and hbq (16 byte aligned, written again HBUF = 512
- *   samples on): x clamped to the range whose gain does not overflow, times the gain (Q8, SAR 8),
- *   less the DC times the gain (saturating), rotated by exp(-j phi) with phi = the block's phase
+ *   samples on): x less the DC (saturating), clamped to the range whose gain does not overflow,
+ *   times the gain (Q8, SAR 8, floored), rotated by exp(-j phi) with phi = the block's phase
  *   (table lookup, a broadcast phasor) + the 8 sample phases within the block (a vector of
- *   phasors), Q inverted. The constants (each 8 lanes, 16 byte aligned): XLP, XLN, G, KI, KQ,
+ *   phasors), Q inverted. The constants (each 8 lanes, 16 byte aligned): XLP, XLN, KI, KQ, G,
  *   C8, S8. The rotation is skipped when bit 1 of flags is 0, Q is inverted when bit 0 is 1.
  *   Reads past the end: the realigning loads fetch the vector after the one holding the last
  *   sample, so up to 16 bytes (12 beyond the last sample's own vector pair) past iq + 4 * 8 *
@@ -289,6 +289,10 @@ lora_pie_fe:
 	mov	a12, a11
 	ee.vld.128.ip	q4, a12, 16		/* XLP */
 	ee.vld.128.ip	q5, a12, 16		/* XLN */
+	ee.vld.128.ip	q6, a12, 16		/* KI: the DC */
+	ee.vld.128.ip	q7, a12, 16		/* KQ */
+	ee.vsubs.s16	q2, q2, q6		/* x - dc (saturating), then the range of the gain */
+	ee.vsubs.s16	q3, q3, q7
 	ee.vmin.s16	q2, q2, q4
 	ee.vmin.s16	q3, q3, q4
 	ee.vmax.s16	q2, q2, q5
@@ -297,10 +301,6 @@ lora_pie_fe:
 	ee.vld.128.ip	q4, a12, 16		/* G */
 	ee.vmul.s16	q2, q2, q4
 	ee.vmul.s16	q3, q3, q4
-	ee.vld.128.ip	q4, a12, 16		/* KI */
-	ee.vld.128.ip	q5, a12, 16		/* KQ */
-	ee.vsubs.s16	q2, q2, q4
-	ee.vsubs.s16	q3, q3, q5
 	bbci	a7, 1, .Lfe_nonco
 	ssai	15
 	ee.vld.128.ip	q4, a12, 16		/* C8 */
