@@ -17,12 +17,14 @@ the ESP32-S3's own Wi-Fi receiver (the ``esp-sdr`` gapless ring at 2 or 4 MS/s).
 the input of the software modem in ``tools/lora_ref.py``.
 
 Two boards, one source: the T3-S3 (``t3_s3_sx1280pa/esp32s3/procpu``) has the SX1280 (shell
-``slora sx ...``) and can also record; an ESP32-S3-DevKitC N16R8 (``esp32s3_devkitc/esp32s3/procpu``,
-8 MB octal PSRAM) has no SX1280 and is the receiver of the bench (RF switch load port 5 behind
-30 dB, the T3-S3's SX1280 on DUT port 6). The SX1280 code sits under
+``slora sx ...``) and can also record; a XIAO ESP32S3 (``xiao_esp32s3/esp32s3/procpu``, 8 MB octal
+PSRAM, U.FL antenna port) has no SX1280 and is the receiver of the bench (RF switch load port 5
+behind 30 dB, the T3-S3's SX1280 on DUT port 6). An ESP32-S3-DevKitC N16R8
+(``esp32s3_devkitc/esp32s3/procpu``) builds the same receiver. The SX1280 code sits under
 ``DT_HAS_ALIAS(lora0)``; the ring, the capture and the dump build on any ESP32-S3. The DevKitC
 takes ``boards/esp32s3_devkitc_procpu.overlay`` (PSRAM size) and ``.conf`` (octal PSRAM, 6 MiB
-capture buffer, 4 MS/s ``s16`` by default). The CDC shell devicetree is
+capture buffer, 4 MS/s ``s16`` by default); the XIAO takes the same ``.conf`` settings in
+``boards/xiao_esp32s3_procpu.conf`` (its board devicetree already sizes the PSRAM). The CDC shell devicetree is
 ``socs/esp32s3_procpu.overlay`` for every S3 board. A ring run that ends at its radio window
 (``ESP_SDR_RING_WINDOW``, return 0) or is refused (``-EBUSY``) ends the capture with
 ``-ECANCELED`` or ``-EBUSY`` and a message; neither is retried.
@@ -121,7 +123,8 @@ ring, a lapped reader) is counted and its place noted (``gaps``, ``first_gap``).
      - 4 MB/s
      - 393 ms
 
-The DevKitC's 8 MB octal PSRAM at 40 MHz is untested for ``s16`` at 4 MS/s (its default there).
+The XIAO's 8 MB octal PSRAM records ``s16`` at 4 MS/s gapless (160 ms, 2026-12-04); the DevKitC's
+is untested there.
 Measured on the T3-S3 (PSRAM at 40 MHz, quad): ``s16`` at 4 MS/s (16 MB/s) loses about half of the
 samples. ``s16`` at 2 MS/s and ``s8`` at 4 MS/s were gapless in the first captures, and
 ``lora_cap.py`` defaults to 2 MS/s ``s16``. Whether 80 MHz PSRAM (Kconfig ``SPIRAM_SPEED_80M``)

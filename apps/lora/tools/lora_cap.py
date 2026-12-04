@@ -217,7 +217,9 @@ class Shell:
             if time.monotonic() >= end:
                 self._held = buf
                 raise ToolError("no %r within %g s; got %r" % (text, timeout, buf[-200:]))
-            buf += self.ser.read(4096)
+            # Return as soon as anything arrives: read(4096) waits out the whole port timeout
+            # (0.1 s) and the send would follow the capture start that much late.
+            buf += self.ser.read(max(1, self.ser.in_waiting))
         self._held = buf
 
     def finish(self, line, timeout=10.0, check_echo=True):

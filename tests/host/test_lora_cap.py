@@ -177,6 +177,10 @@ class FakeShell:
         out, self.rx = self.rx[:n], self.rx[n:]
         return out
 
+    @property
+    def in_waiting(self):
+        return len(self.rx)
+
     def reset_input_buffer(self):
         self.rx = b""
 
@@ -385,6 +389,10 @@ class Repl:
     def read(self, n):
         out, self.rx = self.rx[:n], self.rx[n:]
         return out
+
+    @property
+    def in_waiting(self):
+        return len(self.rx)
 
     def reset_input_buffer(self):
         self.rx = b""
