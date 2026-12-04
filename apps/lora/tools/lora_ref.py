@@ -664,6 +664,27 @@ class Demod:
         noise = float(P[mask].mean()) if mask.any() else float(P.mean())
         return (k + delta) % N, float(P[k]), noise
 
+    @staticmethod
+    def timing_err(X):
+        """Window timing error in chips from the peak bin and its two neighbours.
+
+        A timing error eps moves the dechirped upchirp peak by cos(2 pi s / N) eps only: the part
+        of the window after the fold gets a phase step of 2 pi eps against the part before it, so
+        the gain of the frequency estimate runs from +1 (s = 0) through 0 (s = N/4) to -1 (s = N/2)
+        and averages to zero over random symbols; a tracker fed with it does not hold lock. The
+        neighbour sum has the complementary response Im((X[k-1] + X[k+1]) / X[k]) = -2 sin(2 pi s /
+        N) eps. Both are linear in eps, so their inverse variance weighted combination is unbiased
+        for every s (gain 1.00 to 1.14 at |eps| up to 0.4 chip, any s)."""
+        N = len(X)
+        k = int(np.argmax(X.real ** 2 + X.imag ** 2))
+        km, kp, x0 = X[(k - 1) % N], X[(k + 1) % N], X[k]
+        if abs(x0) == 0:
+            return 0.0
+        u = float(np.real((km - kp) / (2 * x0)))
+        v = float(np.imag((km + kp) / x0))
+        phi = TAU * k / N
+        return (math.cos(phi) * u - math.sin(phi) * v) / (1.0 + math.sin(phi) ** 2)
+
     def _snr_lin(self, pk, noise):
         if noise <= 0:
             return float("inf")
@@ -819,13 +840,14 @@ class Demod:
             if st + ns + 2 > len(x):
                 res.symbols = syms
                 return
-            b, pk, noise = self.peak(self.spectrum(x, st, True, cfo_hz))
+            X = self.spectrum(x, st, True, cfo_hz)
+            b, pk, noise = self.peak(X)
             if (k < 8 and pp.sf_first == pp.sf - 2) or (k >= 8 and pp.ldro_on):
                 grid = (4 * round((b - off) / 4.0) + off) % N
             else:
                 grid = round(b) % N
             syms.append(int(grid))
-            r = _wrap(b - grid, N)
+            r = _wrap(b - grid, N) if self.mode == "fw" else self.timing_err(X)
             snrs.append(self._snr_lin(pk, noise))
             rc = max(-0.4, min(0.4, r))
             e -= self.alpha * rc
@@ -844,7 +866,7 @@ class Demod:
                 res.header_ok = True
                 total = payload_symbol_count(pp.implicit_len, pp)
         res.symbols = syms
-        res.end = Ps + (total + e) * ns
+        res.end = Ps + (total * N + e) * spc  # e is in chips
         res.sfo_ppm = rho / N * 1e6
         res.snr_est_db = 10 * math.log10(float(np.median(snrs)))
         try:

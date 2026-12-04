@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+config ESP_SDR_LORA
+	bool "Soft LoRa receiver (PHY core)"
+	help
+	  Portable C receiver for 2.4 GHz LoRa (SX1280 style, SF5 to SF12,
+	  BW 203 to 1625 kHz, explicit header, CR 4/5 to 4/8, CRC), see
+	  include/esp_sdr/lora_phy.h. int16 samples at 2 or 4 MS/s in, frames
+	  out through a callback. The sample ring is allocated by the caller
+	  (lora_phy_mem_size()). No Zephyr dependency: the unit test
+	  tests/unit/lora_phy builds the same sources for native_sim.

@@ -44,6 +44,14 @@ Each table lists the ztest suites of one area and what they check.
 
 With `IEEE154_TABLES` set, both also print their sweep tables ([Sweep tables](#sweep-tables)).
 
+#### LoRa
+
+| Suite | Covers |
+|---|---|
+| `lora_phy` | the soft LoRa receiver (`lib/lora`): the coding chain against vectors of `apps/lora/tools/lora_ref.py` (`tests/unit/lora_phy/gen_vectors.py`), synthetic frames with carrier, timing and sample clock offsets and noise, and the five SX1280 recordings of `tests/host/data/lora` |
+
+With `LORA_MATRIX_DIR` set to a directory of the 18 capture matrix recordings (`.cs16` and `.json`, not in the repository), `lora_phy` also decodes those. With `LORA_SWEEP` set it prints the frame success over SNR of one configuration, to compare with `tests/unit/lora_phy/sweep.py` (lora_ref.py's receivers).
+
 #### Link codecs and modems
 
 `tests/unit/link` holds the link's codecs and modems:

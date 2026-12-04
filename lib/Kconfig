@@ -2,5 +2,6 @@
 
 rsource "esp_sdr/Kconfig"
 rsource "ieee802154/Kconfig"
+rsource "lora/Kconfig"
 rsource "zigbee/Kconfig"
 rsource "boot_select/Kconfig"

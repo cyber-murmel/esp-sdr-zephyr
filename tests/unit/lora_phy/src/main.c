@@ -1,0 +1,747 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Unit test of the soft LoRa receiver (lib/lora/lora_phy.c): the coding chain against vectors
+ * made by apps/lora/tools/lora_ref.py (vectors.h, gen_vectors.py), frames modulated here with a
+ * carrier offset, a fractional timing offset, a sample clock offset and noise, five SX1280
+ * recordings (tests/host/data/lora, converted at configure time) and, opt-in with
+ * LORA_MATRIX_DIR, the 18 recordings of the capture matrix, which are not in the repository.
+ */
+#include <errno.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <zephyr/ztest.h>
+
+#include <esp_sdr/lora_phy.h>
+#include <test_rng.h>
+
+#include "lora_dsp.h"
+#include "vectors.h"
+
+static struct lora_phy rx;
+
+/* ------------------------------------------------------------------ coding chain */
+
+ZTEST(lora_phy, test_vectors_encode_and_decode)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(lora_vecs); i++) {
+		const struct lora_vec *v = &lora_vecs[i];
+		uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+		struct lora_phy_decoded d;
+		int n, rc;
+
+		n = lora_phy_encode(&lora_vec_pay[v->pay_off], v->len, v->sf, v->cr, v->crc, v->ldro,
+				    syms, ARRAY_SIZE(syms));
+		zassert_equal(n, v->nsyms, "vec %zu SF%u CR%u len %u: %d symbols, want %u", i, v->sf,
+			      v->cr, v->len, n, v->nsyms);
+		zassert_equal(n, (int)lora_phy_symbol_count(v->len, v->sf, v->cr, v->crc, v->ldro));
+		zassert_mem_equal(syms, &lora_vec_sym[v->sym_off], n * sizeof(uint16_t),
+				  "vec %zu SF%u CR%u len %u: symbols differ", i, v->sf, v->cr, v->len);
+		rc = lora_phy_decode_symbols(&lora_vec_sym[v->sym_off], v->nsyms, v->sf, v->ldro, &d);
+		zassert_equal(rc, 0, "vec %zu: decode %d", i, rc);
+		zassert_equal(d.len, v->len);
+		zassert_equal(d.cr, v->cr);
+		zassert_equal(d.crc_present, v->crc != 0);
+		zassert_true(d.crc_ok, "vec %zu: crc", i);
+		zassert_equal(d.nibble_errors, 0);
+		zassert_mem_equal(d.payload, &lora_vec_pay[v->pay_off], v->len, "vec %zu", i);
+	}
+}
+
+ZTEST(lora_phy, test_decode_rejects_bad_input)
+{
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_decoded d;
+	const uint8_t pay[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+	int n = lora_phy_encode(pay, 16, 9, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+
+	zassert_true(n > 8);
+	zassert_equal(lora_phy_decode_symbols(syms, 4, 9, LORA_LDRO_AUTO, &d), -ENODATA);
+	zassert_equal(lora_phy_decode_symbols(syms, n - 1, 9, LORA_LDRO_AUTO, &d), -ENODATA);
+	/* a corrupt payload symbol (4/5 only detects): the CRC fails */
+	syms[10] = (syms[10] + 64) & 511;
+	zassert_equal(lora_phy_decode_symbols(syms, n, 9, LORA_LDRO_AUTO, &d), 0);
+	zassert_false(d.crc_ok);
+	/* a corrupt header symbol at 4/8 is corrected, at the cost of the CRC being right anyway */
+	n = lora_phy_encode(pay, 16, 9, 4, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+	syms[3] = (syms[3] + 4) & 511; /* +1 on the reduced rate grid: one bit */
+	zassert_equal(lora_phy_decode_symbols(syms, n, 9, LORA_LDRO_AUTO, &d), 0);
+	zassert_true(d.crc_ok);
+	zassert_mem_equal(d.payload, pay, 16);
+	zassert_equal(lora_phy_encode(pay, 300, 9, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms)), -EINVAL);
+	zassert_equal(lora_phy_encode(pay, 16, 9, 1, true, LORA_LDRO_AUTO, syms, 4), -ENOSPC);
+}
+
+ZTEST(lora_phy, test_header_checksum_and_crc_known_answers)
+{
+	/* the published example of LoRaPHY.m: payload "123" is not in the vectors, so check the
+	 * rules of the short payloads instead */
+	const uint8_t one[1] = {0xA5}, two[2] = {0x12, 0x34};
+
+	zassert_equal(lora_phy_payload_crc(NULL, 0), 0);
+	zassert_equal(lora_phy_payload_crc(one, 1), 0x00A5);
+	zassert_equal(lora_phy_payload_crc(two, 2), 0x1234);
+	zassert_equal(lora_phy_header_checksum(0, 0, 0), 0);
+	zassert_equal(lora_phy_header_checksum(8, 0, 0), 0x18); /* msb of nibble 0: rows 0 and 1 */
+}
+
+/* ------------------------------------------------------------------ modulator */
+
+struct chirp {
+	bool down;
+	unsigned val;
+	double len;
+};
+
+static double up_phase(double t, unsigned s, unsigned N)
+{
+	double ph = ((double)s / N - 0.5) * t + t * t / (2.0 * N);
+
+	return t >= (double)(N - s) ? ph - t : ph;
+}
+
+struct mod {
+	uint8_t sf;
+	double bw, fs;
+	bool iq_inverted;
+	double cfo_hz, sfo_ppm, timing, snr_db; /* snr_db > 100: no noise */
+	double noise_rms;			/* wanted rms per component of the noise, LSB */
+	double lead;				/* symbols of silence before and after */
+};
+
+/* lora_ref.modulate: phase continuous, every chirp at its exact chip time. The stream is
+ * appended to *buf (*n samples). */
+static size_t modulate(const struct mod *m, const uint16_t *syms, size_t ns, int16_t **buf,
+		       size_t *n_out)
+{
+	unsigned N = 1U << m->sf;
+	size_t nch = 12 + 2 + 3 + 2 + ns, c = 0;
+	struct chirp *ch = malloc(nch * sizeof(*ch));
+	double spc = m->fs / m->bw, fs_true = m->fs * (1.0 + m->sfo_ppm * 1e-6);
+	double cps = m->bw / fs_true, total = 0, t0 = 0, amp, sigma = 0;
+	size_t lead_n = (size_t)lrint(m->lead * N * spc), n_tot;
+	int16_t *x;
+
+	for (int i = 0; i < 12; i++) {
+		ch[c++] = (struct chirp){false, 0, N};
+	}
+	ch[c++] = (struct chirp){false, (1U << 3) % N, N};
+	ch[c++] = (struct chirp){false, (2U << 3) % N, N};
+	ch[c++] = (struct chirp){true, 0, N};
+	ch[c++] = (struct chirp){true, 0, N};
+	ch[c++] = (struct chirp){true, 0, N / 4.0};
+	if (m->sf < 7) {
+		ch[c++] = (struct chirp){false, 0, N};
+		ch[c++] = (struct chirp){false, 0, N};
+	}
+	for (size_t i = 0; i < ns; i++) {
+		ch[c++] = (struct chirp){false, syms[i] % N, N};
+	}
+	for (size_t i = 0; i < c; i++) {
+		total += ch[i].len;
+	}
+	n_tot = lead_n + (size_t)ceil(total / cps + fabs(m->timing)) + lead_n + 2;
+	x = malloc(n_tot * 2 * sizeof(int16_t));
+	if (m->snr_db > 100) {
+		amp = 8000;
+	} else {
+		double sg = sqrt(pow(10, -m->snr_db / 10) * spc / 2.0);
+
+		amp = m->noise_rms / sg;
+		sigma = m->noise_rms;
+	}
+	{
+		size_t k = 0;
+
+		for (size_t n = 0; n < n_tot; n++) {
+			double t = ((double)n - (double)lead_n - m->timing) * cps;
+			double re = 0, im = 0, ph, cr, ci;
+
+			while (k < c && t >= t0 + ch[k].len) {
+				t0 += ch[k].len;
+				k++;
+			}
+			if (t >= 0 && k < c) {
+				double tl = t - t0;
+
+				ph = ch[k].down ? -up_phase(tl, 0, N) : up_phase(tl, ch[k].val, N);
+				re = cos(ESP_SDR_TAU * ph);
+				im = sin(ESP_SDR_TAU * ph);
+				if (m->iq_inverted) {
+					im = -im;
+				}
+				cr = cos(ESP_SDR_TAU * m->cfo_hz * (double)n / fs_true);
+				ci = sin(ESP_SDR_TAU * m->cfo_hz * (double)n / fs_true);
+				{
+					double a = re * cr - im * ci, b = re * ci + im * cr;
+
+					re = a;
+					im = b;
+				}
+				re *= amp;
+				im *= amp;
+			}
+			if (sigma > 0) {
+				re += sigma * test_rng_gauss();
+				im += sigma * test_rng_gauss();
+			}
+			x[2 * n] = (int16_t)lrint(fmax(-32768, fmin(32767, re)));
+			x[2 * n + 1] = (int16_t)lrint(fmax(-32768, fmin(32767, im)));
+		}
+	}
+	free(ch);
+	*buf = x;
+	*n_out = n_tot;
+	return n_tot;
+}
+
+/* ------------------------------------------------------------------ receiver helpers */
+
+static void *rx_mem;
+
+static void rx_setup(struct lora_phy_cfg *cfg)
+{
+	size_t need = lora_phy_mem_size(cfg);
+
+	zassert_true(need > 0, "config rejected");
+	free(rx_mem);
+	rx_mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_not_null(rx_mem);
+	zassert_equal(lora_phy_init(&rx, cfg, rx_mem, need, NULL, NULL), 0);
+}
+
+static struct lora_phy_frame frames[8];
+
+static struct lora_phy_cfg cfg_of(uint8_t sf, double bw, double fs, bool inv)
+{
+	return (struct lora_phy_cfg){.sf = sf, .bw_hz = bw, .fs_hz = fs, .sync_word = 0x12,
+				     .iq_inverted = inv, .gain_q8 = 256};
+}
+
+static bool same(const struct lora_phy_frame *f, const uint8_t *pay, size_t len)
+{
+	return f->len == len && memcmp(f->payload, pay, len) == 0 && f->crc_ok;
+}
+
+/* The standard synthetic case: encode, modulate, decode, compare. */
+static void synth(uint8_t sf, double bw, double fs, uint8_t cr, size_t len, bool inv, double cfo,
+		  double timing, double sfo_ppm, double snr_db, double prior, size_t block)
+{
+	uint8_t pay[LORA_PHY_MAX_PAYLOAD];
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_cfg cfg = cfg_of(sf, bw, fs, inv);
+	struct mod m = {sf, bw, fs, inv, cfo, sfo_ppm, timing, snr_db, 2500, 2.5};
+	int16_t *x;
+	size_t n, nf;
+	int ns;
+
+	for (size_t i = 0; i < len; i++) {
+		pay[i] = (uint8_t)(i * 29 + sf + cr);
+	}
+	ns = lora_phy_encode(pay, len, sf, cr, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+	zassert_true(ns > 0);
+	modulate(&m, syms, ns, &x, &n);
+	cfg.cfo_prior_hz = prior;
+	rx_setup(&cfg);
+	nf = lora_phy_decode_buffer(&rx, x, n, block, frames, ARRAY_SIZE(frames));
+	zassert_equal(nf, 1, "SF%u BW%.0f fs%.0f CR%u cfo %.0f: %zu frames", sf, bw, fs, cr, cfo, nf);
+	{
+		/* Without noise the chirp values are those sent, but for the edge loss of the B front
+		 * end (the band edge of the filter), a few symbols of the longest frames (at most 1 in
+		 * 200 here; lora_ref.py's ideal receiver has the same). */
+		unsigned bad = 0;
+
+		for (int i = 0; i < ns && i < frames[0].nsyms; i++) {
+			bad += frames[0].syms[i] != syms[i];
+		}
+		if (bad) {
+			printk("SF%u BW%.0f fs%.0f: %u of %d symbols differ from those sent\n", sf, bw,
+			       fs, bad, ns);
+		}
+		if (snr_db > 100) {
+			zassert_true(bad <= (unsigned)ns / 200, "SF%u: %u of %d symbols wrong", sf, bad, ns);
+		}
+	}
+	zassert_true(same(&frames[0], pay, len),
+		     "SF%u BW%.0f fs%.0f CR%u: payload or CRC wrong (crc %d len %u)", sf, bw, fs, cr,
+		     frames[0].crc_ok, frames[0].len);
+	zassert_equal(frames[0].nsyms, ns);
+	zassert_equal(frames[0].cr, cr);
+	zassert_equal(frames[0].sf, sf);
+	zassert_true(frames[0].sync_ok);
+	zassert_true(fabs((double)frames[0].cfo_hz - cfo) < 0.01 * bw, "cfo %.0f want %.0f",
+		     (double)frames[0].cfo_hz, cfo);
+	free(x);
+}
+
+ZTEST(lora_phy, test_synth_clean_all_sf)
+{
+	test_rng_seed(1);
+	for (uint8_t sf = 5; sf <= 12; sf++) {
+		synth(sf, 812500, 2e6, 1 + sf % 4, 12, false, 21e3, 0.37, 0, 200, 0, 0);
+	}
+}
+
+ZTEST(lora_phy, test_synth_bandwidths_and_rates)
+{
+	test_rng_seed(2);
+	synth(8, 203125, 4e6, 2, 20, false, -15e3, 0.5, 0, 200, 0, 0);
+	synth(7, 406250, 2e6, 3, 20, true, 40e3, 0.81, 0, 200, 0, 0);
+	synth(7, 812500, 4e6, 4, 30, true, -90e3, 0.11, 0, 200, 0, 0);
+	synth(9, 1625000, 4e6, 1, 16, false, 250e3, 0.64, 0, 200, 0, 0);
+	synth(6, 1625000, 4e6, 4, 9, true, -300e3, 0.33, 0, 200, 0, 0);
+}
+
+ZTEST(lora_phy, test_synth_noise_cfo_timing_sfo)
+{
+	test_rng_seed(3);
+	/* about 4 dB above the SNR limits of the receiver, a few hundred symbols */
+	synth(7, 812500, 4e6, 1, 16, false, 37e3, 0.37, 0, -3.5, 0, 0);
+	synth(5, 812500, 4e6, 4, 10, true, -60e3, 0.62, 0, 2.0, 0, 0);
+	synth(8, 406250, 2e6, 2, 24, true, 20e3, 0.5, 30, 3.0, 0, 0);
+	synth(9, 203125, 1e6, 1, 16, false, 10e3, 0.25, 20, -8.0, 0, 0);
+	synth(12, 812500, 2e6, 1, 8, false, -12e3, 0.7, 0, -15.0, 0, 0);
+}
+
+ZTEST(lora_phy, test_synth_prior_beyond_the_range_and_odd_blocks)
+{
+	test_rng_seed(4);
+	/* 130 kHz against BW / 4 = 51 kHz: only with the prior */
+	synth(9, 203125, 1e6, 1, 16, true, -130.4e3, 0.4, 0, 0.0, -130e3, 4099);
+	synth(7, 812500, 4e6, 2, 16, false, 5e3, 0.9, 0, -2.0, 0, 1);
+}
+
+ZTEST(lora_phy, test_two_frames_in_a_stream_and_noise_only)
+{
+	uint8_t p1[16], p2[9];
+	uint16_t s1[LORA_PHY_MAX_SYMBOLS], s2[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_cfg cfg = cfg_of(7, 812500, 2e6, false);
+	struct mod m = {7, 812500, 2e6, false, 15e3, 0, 0.3, 0.0, 2500, 3.0};
+	int16_t *x1, *x2, *all;
+	size_t n1, n2, nf;
+	int a, b;
+
+	test_rng_seed(5);
+	for (int i = 0; i < 16; i++) {
+		p1[i] = (uint8_t)(i * 3 + 1);
+	}
+	for (int i = 0; i < 9; i++) {
+		p2[i] = (uint8_t)(200 - i);
+	}
+	a = lora_phy_encode(p1, 16, 7, 1, true, LORA_LDRO_AUTO, s1, ARRAY_SIZE(s1));
+	b = lora_phy_encode(p2, 9, 7, 4, true, LORA_LDRO_AUTO, s2, ARRAY_SIZE(s2));
+	modulate(&m, s1, a, &x1, &n1);
+	m.cfo_hz = -25e3;
+	m.timing = 0.7;
+	modulate(&m, s2, b, &x2, &n2);
+	all = malloc((n1 + n2) * 4);
+	memcpy(all, x1, n1 * 4);
+	memcpy(all + 2 * n1, x2, n2 * 4);
+	rx_setup(&cfg);
+	nf = lora_phy_decode_buffer(&rx, all, n1 + n2, 3000, frames, ARRAY_SIZE(frames));
+	zassert_equal(nf, 2, "%zu frames", nf);
+	zassert_true(same(&frames[0], p1, 16));
+	zassert_true(same(&frames[1], p2, 9));
+	zassert_true(frames[1].start_sample > frames[0].end_sample);
+	free(x1);
+	free(x2);
+
+	/* noise only: no frame, no false header */
+	for (size_t i = 0; i < n1; i++) {
+		all[2 * i] = (int16_t)lrint(2500 * test_rng_gauss());
+		all[2 * i + 1] = (int16_t)lrint(2500 * test_rng_gauss());
+	}
+	nf = lora_phy_decode_buffer(&rx, all, n1, 0, frames, ARRAY_SIZE(frames));
+	zassert_equal(nf, 0, "%zu false frames", nf);
+	free(all);
+}
+
+ZTEST(lora_phy, test_config_checks)
+{
+	struct lora_phy_cfg c = cfg_of(7, 812500, 4e6, false);
+	uint8_t mem[16];
+	struct lora_phy r;
+
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	c.sf = 4;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c = cfg_of(7, 812500, 400e3, false); /* fs below BW */
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c = cfg_of(7, 50e3, 4e6, false); /* more than 256 taps */
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c = cfg_of(7, 812500, 4e6, false);
+	zassert_equal(lora_phy_init(&r, &c, mem, sizeof(mem), NULL, NULL), -ENOMEM);
+	/* a forced low data rate optimisation is not defined at SF5 and SF6 */
+	c = cfg_of(6, 812500, 4e6, false);
+	c.ldro = LORA_LDRO_ON;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c.ldro = LORA_LDRO_OFF;
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	c.sf = 7;
+	c.ldro = LORA_LDRO_ON;
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	zassert_equal(lora_phy_encode(mem, 1, 6, 1, true, LORA_LDRO_ON, (uint16_t *)mem, 4), -EINVAL);
+}
+
+/* The memory of the header comment: resampler taps, interpolator, FFT 8 N, history, chip ring. */
+ZTEST(lora_phy, test_memory_sizes)
+{
+	static const struct {
+		uint8_t sf;
+		double bw, fs;
+		size_t max;
+	} cfgs[] = {{7, 812500, 4e6, 70000}, {7, 812500, 2e6, 50000}, {9, 406250, 4e6, 90000},
+		    {12, 203125, 2e6, 330000}, {12, 812500, 2e6, 320000},
+		    {12, 203125, 4e6, 345000}, {8, 1625000, 4e6, 60000}};
+	size_t ring12 = 0;
+
+	for (size_t i = 0; i < ARRAY_SIZE(cfgs); i++) {
+		struct lora_phy_cfg c = cfg_of(cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, false);
+		double r = cfgs[i].fs / cfgs[i].bw;
+		size_t N = 1U << cfgs[i].sf, nt = (size_t)ceil(6 * r) + 2;
+		size_t taps = 129 * (nt + 14) * 2, ring = 4 * (16 * N + 64);
+		size_t want = taps + 8 * N + 2048 + ring + 16, got = lora_phy_mem_size(&c);
+
+		printk("SF%u BW%.0f fs%.0f: %zu bytes (taps %zu B, FFT %zu B, ring %zu B)\n",
+		       cfgs[i].sf, cfgs[i].bw, cfgs[i].fs, got, taps, 8 * N, ring);
+		zassert_equal(got, want, "SF%u: %zu bytes, formula %zu", cfgs[i].sf, got, want);
+		zassert_true(got <= cfgs[i].max, "SF%u BW%.0f fs%.0f: %zu bytes over %zu", cfgs[i].sf,
+			     cfgs[i].bw, cfgs[i].fs, got, cfgs[i].max);
+		if (cfgs[i].sf == 12) {
+			/* the ring does not depend on fs and BW */
+			if (ring12) {
+				zassert_equal(ring, ring12);
+			}
+			ring12 = ring;
+			zassert_true(ring <= 270000);
+		}
+	}
+}
+
+/* ------------------------------------------------------------------ longest frames, overrun */
+
+ZTEST(lora_phy, test_longest_frames_sf5_and_sf7)
+{
+	test_rng_seed(6);
+	/* 255 bytes at CR 4/8: 832 symbols at SF5, the longest frame of all; IQ inverted, 40 ppm
+	 * sampling clock offset and a carrier offset of -30 kHz, the symbols exact */
+	synth(5, 812500, 2e6, 4, 255, true, -30e3, 0.3, 40, 200, 0, 0);
+	zassert_equal(frames[0].nsyms, LORA_PHY_MAX_SYMBOLS);
+	synth(5, 812500, 4e6, 4, 255, false, 12e3, 0.3, 0, 200, 0, 7000);
+	synth(7, 812500, 4e6, 4, 255, false, 20e3, 0.45, 20, 200, 0, 0);
+	/* 255 bytes at CR 4/6, noise at 2 dB, 40 ppm, inverted: the timing tracker holds lock for the
+	 * whole frame with the unbiased timing error of lora_peak_find */
+	synth(7, 812500, 2e6, 2, 255, true, 20e3, 0.2, 40, 2, 0, 0);
+	synth(7, 812500, 2e6, 2, 255, false, 20e3, 0.45, 0, 200, 0, 0);
+	zassert_equal(lora_phy_stats(&rx)->too_long, 0);
+}
+
+ZTEST(lora_phy, test_ring_overrun_is_counted_and_survived)
+{
+	uint8_t pay[16] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_cfg cfg = cfg_of(8, 812500, 2e6, false);
+	struct mod m = {8, 812500, 2e6, false, 10e3, 0, 0.3, 300.0, 2500, 2.5};
+	int16_t *x;
+	size_t n, nf;
+	int ns = lora_phy_encode(pay, 16, 8, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+
+	modulate(&m, syms, ns, &x, &n);
+	rx_setup(&cfg);
+	/* a ring of 8 symbols cannot revisit the preamble 11 symbols back */
+	rx.cap = 8 * rx.N + 64;
+	nf = lora_phy_decode_buffer(&rx, x, n, 1000, frames, ARRAY_SIZE(frames));
+	zassert_equal(nf, 0);
+	zassert_true(lora_phy_stats(&rx)->overrun >= 1, "overrun %u", lora_phy_stats(&rx)->overrun);
+	/* a receiver with the whole ring takes the same samples */
+	rx_setup(&cfg);
+	nf = lora_phy_decode_buffer(&rx, x, n, 1000, frames, ARRAY_SIZE(frames));
+	zassert_equal(nf, 1);
+	zassert_equal(lora_phy_stats(&rx)->overrun, 0);
+	zassert_equal(lora_phy_stats(&rx)->frames, 1);
+	free(x);
+}
+
+ZTEST(lora_phy, test_sf12_bw203_at_4_msps)
+{
+	test_rng_seed(7);
+	/* 4 MS/s at the narrowest bandwidth: 80 k samples a symbol, the biggest tap table */
+	synth(12, 203125, 4e6, 1, 4, false, -8e3, 0.4, 0, 200, 0, 20011);
+}
+
+/* ------------------------------------------------------------------ recordings */
+
+static int16_t *read_cs8(const char *path, size_t *n, double *rms)
+{
+	FILE *f = fopen(path, "rb");
+	int8_t *raw;
+	int16_t *x;
+	long len;
+	double acc = 0;
+
+	if (f == NULL) {
+		return NULL;
+	}
+	fseek(f, 0, SEEK_END);
+	len = ftell(f);
+	fseek(f, 0, SEEK_SET);
+	raw = malloc(len);
+	x = malloc(len * 2);
+	zassert_equal(fread(raw, 1, len, f), (size_t)len);
+	fclose(f);
+	for (long i = 0; i < len; i++) {
+		x[i] = (int16_t)(raw[i] * 256);
+		acc += (double)x[i] * x[i];
+	}
+	free(raw);
+	*n = len / 2;
+	*rms = sqrt(acc / len);
+	return x;
+}
+
+static const uint8_t PAY_3x[16] = {0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37,
+				   0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x3f};
+
+/*
+ * A recording of lora_recs (T3-S3 against the SX1280, -18 dBm, 2475 MHz, CR 4/5; the S3 sees the
+ * chip 52.7 ppm low): it must decode to the payload, and its chirp values must be those lora_ref.py's
+ * receiver demodulates, up to max_diff of them (the C front end is int16 and takes the carrier
+ * offset out before the filter, the reference after it).
+ */
+static void real_case(int idx, double cfo_want, unsigned max_diff)
+{
+	const struct lora_rec *rec = &lora_recs[idx];
+	char path[256];
+	size_t n = 0, nf;
+	double rms = 0;
+	int16_t *x;
+	unsigned diff = 0;
+	struct lora_phy_cfg cfg = cfg_of(rec->sf, rec->bw, rec->rate, true);
+
+	snprintf(path, sizeof(path), "%s/%s.cs8", LORA_TEST_DATA, rec->name);
+	x = read_cs8(path, &n, &rms);
+	zassert_not_null(x, "%s: the converted recording is missing (gen_vectors.py data failed)", path);
+	cfg.cfo_prior_hz = rec->prior_hz;
+	cfg.dc_shift = 14;
+	cfg.gain_q8 = lora_phy_gain_for(rms, 3000);
+	rx_setup(&cfg);
+	nf = lora_phy_decode_buffer(&rx, x, n, 5000, frames, ARRAY_SIZE(frames));
+	zassert_equal(nf, 1, "%s: %zu frames", rec->name, nf);
+	zassert_true(same(&frames[0], PAY_3x, 16), "%s: payload or CRC", rec->name);
+	zassert_equal(frames[0].cr, 1);
+	zassert_true(frames[0].sync_ok);
+	zassert_true(fabs((double)frames[0].cfo_hz - cfo_want) < 1500, "%s: cfo %.0f", rec->name,
+		     (double)frames[0].cfo_hz);
+	zassert_equal(frames[0].nsyms, rec->nsyms, "%s: %u symbols, reference %u", rec->name,
+		      frames[0].nsyms, rec->nsyms);
+	for (unsigned i = 0; i < rec->nsyms; i++) {
+		diff += frames[0].syms[i] != lora_rec_sym[rec->sym_off + i];
+	}
+	printk("%s: gain %u/256, cfo %.0f Hz, snr %.1f dB, sfo %.1f ppm, %u of %u symbols differ from "
+	       "lora_ref.py\n", rec->name, cfg.gain_q8, (double)frames[0].cfo_hz,
+	       (double)frames[0].snr_db, (double)frames[0].sfo_ppm, diff, rec->nsyms);
+	zassert_true(diff <= max_diff, "%s: %u symbols differ from lora_ref.py (bound %u)", rec->name,
+		     diff, max_diff);
+	free(x);
+}
+
+ZTEST(lora_phy, test_recording_sf5_bw812)
+{
+	real_case(0, -130.4e3, 0);
+}
+
+ZTEST(lora_phy, test_recording_sf6_bw812)
+{
+	real_case(1, -130.4e3, 0);
+}
+
+ZTEST(lora_phy, test_recording_sf7_bw812)
+{
+	real_case(2, -130.4e3, 2); /* one symbol of 38 on a half bin */
+}
+
+ZTEST(lora_phy, test_recording_sf9_bw203_with_the_prior)
+{
+	real_case(3, -130.4e3, 0);
+}
+
+ZTEST(lora_phy, test_recording_sf11_bw812)
+{
+	/* recorded at 2474.87 MHz: the offset is only a few hundred Hz */
+	real_case(4, -400, 0);
+}
+
+/* ------------------------------------------------------------------ opt-in: sweep, matrix */
+
+/*
+ * LORA_SWEEP set (to anything): frame success over SNR for SF8 at BW 406 kHz, 2 MS/s, CR 4/6, 24 bytes,
+ * 40 frames per point with a carrier offset and a fractional timing offset. Printed for comparison with
+ * lora_ref.py's receivers (tests/unit/lora_phy/sweep.py).
+ */
+ZTEST(lora_phy, test_snr_sweep)
+{
+	if (getenv("LORA_SWEEP") == NULL) {
+		ztest_test_skip();
+	}
+	for (double snr = -9; snr <= -1; snr += 1) {
+		int ok = 0;
+
+		for (int t = 0; t < 40; t++) {
+			uint8_t pay[24];
+			uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+			struct lora_phy_cfg cfg = cfg_of(8, 406250, 2e6, true);
+			struct mod m = {8, 406250, 2e6, true, 20e3, 0, (t % 10) / 10.0, snr, 2500, 2.5};
+			int16_t *x;
+			size_t n;
+			int ns;
+
+			test_rng_seed(1000 + t);
+			for (int i = 0; i < 24; i++) {
+				pay[i] = (uint8_t)(i * 29 + t);
+			}
+			ns = lora_phy_encode(pay, 24, 8, 2, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+			modulate(&m, syms, ns, &x, &n);
+			rx_setup(&cfg);
+			ok += lora_phy_decode_buffer(&rx, x, n, 0, frames, ARRAY_SIZE(frames)) == 1 &&
+			      same(&frames[0], pay, 24);
+			free(x);
+		}
+		printk("sweep SF8 BW406 fs2M snr %5.1f dB: %d of 40\n", snr, ok);
+	}
+}
+
+/* ------------------------------------------------------------------ opt-in: the capture matrix */
+
+static const char *const matrix[] = {
+	"sf5_bw203", "sf5_bw406", "sf5_bw812", "sf5_bw1625", "sf6_bw812", "sf7_bw203", "sf7_bw406",
+	"sf7_bw812", "sf7_bw1625", "sf9_bw203", "sf9_bw406", "sf9_bw812", "sf9_bw1625",
+	"sf11_bw812", "sf12_bw203", "sf12_bw406", "sf12_bw812", "sf12_bw1625",
+};
+
+static double json_num(const char *js, const char *key)
+{
+	const char *p = strstr(js, key);
+
+	return p ? atof(p + strlen(key)) : -1;
+}
+
+/*
+ * LORA_MATRIX_DIR set to the directory of the .cs16 and .json files of the capture matrix
+ * (tmp/lora/caps3/matrix in the workspace): each must decode to the payload 00 11 22 .. ff with
+ * the IQ sense inverted (the json says sx.iq 0, the spectrum is mirrored at the receiver), the
+ * carrier prior -17 kHz and the DC removed.
+ */
+ZTEST(lora_phy, test_matrix_recordings)
+{
+	const char *dir = getenv("LORA_MATRIX_DIR");
+	uint8_t want[16];
+	int ok = 0, tried = 0;
+
+	if (dir == NULL) {
+		ztest_test_skip();
+	}
+	for (int i = 0; i < 16; i++) {
+		want[i] = (uint8_t)(i * 0x11);
+	}
+	for (size_t i = 0; i < ARRAY_SIZE(matrix); i++) {
+		char path[512], js[4096];
+		FILE *f;
+		size_t n, got;
+		int16_t *x;
+		long len;
+		double bwk, rms, rate;
+		struct lora_phy_cfg cfg;
+		bool pass;
+
+		snprintf(path, sizeof(path), "%s/%s.json", dir, matrix[i]);
+		f = fopen(path, "rb");
+		if (f == NULL) {
+			continue;
+		}
+		got = fread(js, 1, sizeof(js) - 1, f);
+		js[got] = 0;
+		fclose(f);
+		bwk = json_num(js, "\"bw\": ");
+		rate = json_num(js, "\"rate_hz\": ");
+		snprintf(path, sizeof(path), "%s/%s.cs16", dir, matrix[i]);
+		f = fopen(path, "rb");
+		if (f == NULL) {
+			continue;
+		}
+		fseek(f, 0, SEEK_END);
+		len = ftell(f);
+		fseek(f, 0, SEEK_SET);
+		x = malloc(len);
+		zassert_equal(fread(x, 1, len, f), (size_t)len);
+		fclose(f);
+		n = len / 4;
+		{
+			double acc = 0;
+
+			for (size_t k = 0; k < 2 * n; k++) {
+				acc += (double)x[k] * x[k];
+			}
+			rms = sqrt(acc / (2 * n));
+		}
+		cfg = cfg_of((uint8_t)json_num(js, "\"sf\": "),
+			     bwk == 203 ? 203125 : bwk == 406 ? 406250 : bwk == 812 ? 812500 : 1625000,
+			     rate, true);
+		cfg.cfo_prior_hz = -17e3;
+		cfg.dc_shift = 14;
+		cfg.gain_q8 = lora_phy_gain_for(rms, 3000);
+		rx_setup(&cfg);
+		got = lora_phy_decode_buffer(&rx, x, n, 8192, frames, ARRAY_SIZE(frames));
+		pass = got >= 1 && same(&frames[0], want, 16);
+		printk("matrix %-11s fs %.0f gain %5u: %s%s\n", matrix[i], rate, cfg.gain_q8,
+		       pass ? "ok" : "FAIL", got > 1 ? " (more than one frame)" : "");
+		tried++;
+		ok += pass;
+		free(x);
+	}
+	zassert_true(tried > 0, "no recording found in %s", dir);
+	zassert_equal(ok, tried, "%d of %d matrix recordings decode", ok, tried);
+}
+
+/* lora_peak_find's timing error: a clean symbol s with the window shifted by eps chips gives the
+ * dechirped tone at (s + eps) / N with a phase step of -2 pi eps after the fold; terr must be eps
+ * for every s, where the peak shift alone (bin - s) is cos(2 pi s / N) eps. */
+ZTEST(lora_phy, test_peak_timing_error_is_unbiased_for_every_symbol)
+{
+	enum { N = 128 };
+	static int16_t x[2 * N];
+	const double tau = 6.283185307179586;
+
+	for (int q = 0; q < 4; q++) {
+		int s = q * N / 4;
+
+		for (int sg = -1; sg <= 1; sg += 2) {
+			double eps = 0.2 * sg;
+			struct lora_peak p;
+
+			for (int f = 0; f < N; f++) {
+				/* spectrum bin f of the model, by a direct DFT */
+				double re = 0, im = 0;
+
+				for (int k = 0; k < N; k++) {
+					double ph = tau * ((s + eps) * k / N - (double)f * k / N);
+
+					if (k >= N - s) {
+						ph -= tau * eps;
+					}
+					re += cos(ph);
+					im += sin(ph);
+				}
+				x[2 * f] = (int16_t)lrint(re * 10000.0 / N);
+				x[2 * f + 1] = (int16_t)lrint(im * 10000.0 / N);
+			}
+			lora_peak_find(x, N, &p);
+			zassert_true(fabs((double)p.terr - eps) <= 0.15 * fabs(eps),
+				     "s %d eps %+.2f: terr %+.3f", s, eps, (double)p.terr);
+		}
+	}
+}
+
+ZTEST_SUITE(lora_phy, NULL, NULL, NULL, NULL, NULL);

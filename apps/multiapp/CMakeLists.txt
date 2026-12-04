@@ -553,6 +553,8 @@ if(CONFIG_SOC_SERIES_ESP32S3)
 # (CONFIG_ESP_SDR_AS_EXTENSION).
 include(${apps_dir}/../lib/esp_sdr/sources.cmake)
 include(${apps_dir}/../lib/ieee802154/sources.cmake)
+# The soft LoRa receiver (lib/lora, no Zephyr dependency): sets LORA_SOURCES for the apps that load it.
+include(${apps_dir}/../lib/lora/sources.cmake)
 # The WMAC interrupt (0) is reserved on core 0, where the wifi module pins its task (ext/wifi.conf).
 # The host has no driver, so esp_cpu_intr.c would reserve it on core 1: the SDR's CPU in a coex boot.
 zephyr_compile_definitions(CONFIG_ESP32_WIFI_TASK_PINNED_TO_CORE_0=1)
