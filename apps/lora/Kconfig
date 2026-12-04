@@ -41,10 +41,17 @@ config APP_RX_GAIN
 config APP_CAP_KB
 	int "Capture buffer in PSRAM, KiB"
 	default 1536
-	range 64 1900
+	range 64 7600
 	help
-	  The 2 MiB of quad PSRAM less ESP_SPIRAM_HEAP_SIZE (64 KiB in prj.conf) and a margin.
-	  1536 KiB is 98 ms of int16 pairs at 4 MS/s, 197 ms as int8 pairs or at 2 MS/s.
+	  The PSRAM less ESP_SPIRAM_HEAP_SIZE (64 KiB in prj.conf) and a margin: 2 MiB quad on the
+	  T3-S3 (1536 KiB is 98 ms of int16 pairs at 4 MS/s, 197 ms as int8 pairs or at 2 MS/s),
+	  8 MiB octal on the DevKitC (boards/esp32s3_devkitc_procpu.conf).
+
+config APP_CAP_4MSPS
+	bool "Capture at 4 MS/s before any `slora fmt`, instead of 2"
+	help
+	  Off on the T3-S3, whose 40 MHz quad PSRAM cannot take 4 MS/s of int16 pairs; on for the
+	  octal PSRAM of the DevKitC.
 
 config APP_CAP_TX_DELAY_MS
 	int "`slora cap ... send`: SX1280 send this long after the first ring sample, ms"
@@ -58,8 +65,8 @@ config APP_RING_SUMS
 	  CPU's 15 cycles per pair; wpan keeps it off wherever it ACKs. Untested here with the unit
 	  length the staged ring needs.
 
-# USB shell and DFU (common/), as the other apps.
-rsource "../common/Kconfig"
+# USB shell and DFU (lib/app_common/), as the other apps.
+rsource "../../lib/app_common/Kconfig"
 source "samples/subsys/usb/common/Kconfig.sample_usbd"
 
 source "Kconfig.zephyr"

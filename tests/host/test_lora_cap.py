@@ -332,6 +332,237 @@ def test_run_refuses_transmitting_lines():
         lc.cmd_run(lc.Shell(FakeShell({})), a)
 
 
+# ---- Two boards: the T3-S3 sends, the DevKitC records, the C5 switches ----
+
+CAP_REPORT = (
+    "cap: running\r\n"
+    "cap: samples=4 fmt=s16 rate=4000000 us=1 gaps=0 lost=0 first_gap=-1 lapped=0 bad=0\r\n"
+    "cap: ring_ret=0 status=0 runs=1 units=1 abandoned=0 lost_pairs=0 late_max=0 cycles_x100=1\r\n"
+    "cap: peak=5 of 8192 mean_dbfs=-40.0 centre_khz=2425000 gain=8\r\n"
+    "cap: crc=0x%08x bytes=16 ret=0\r\n" % crc(S16))
+SEND_OK = "send: len=2 airtime_ms=9 ret=0\r\n"
+
+
+class Recorder(FakeShell):
+    """A FakeShell that logs (name, line) into a list shared by the boards, and dumps a frame."""
+
+    def __init__(self, name, events, answers, frame=None):
+        super().__init__(answers)
+        self.name, self.events, self.frame = name, events, frame
+
+    def write(self, data):
+        n = len(self.lines)
+        if self.frame is not None and data.strip() == b"slora dump":
+            self.lines.append("slora dump")
+            self.rx = b"slora dump\r\ndump: bytes=16\r\n" + self.frame + b"\r\ndump: end\r\n" + \
+                PROMPT.encode()
+        else:
+            super().write(data)
+        for line in self.lines[n:]:
+            self.events.append((self.name, line))
+
+
+class Repl:
+    """The C5's MicroPython REPL: echoes, answers print() of rfswitch calls."""
+
+    def __init__(self, path=(6, 5)):
+        self.path, self.rx, self.lines = path, b"", []
+
+    def write(self, data):
+        if data == b"\r\n":
+            self.lines.append("")
+            self.rx += b">>> "
+            return
+        for line in data.decode().replace("\x03", "").split("\r\n"):
+            if not line:
+                continue
+            self.lines.append(line)
+            self.rx += (line + "\r\n").encode()
+            if line.startswith("print"):
+                self.rx += b"PATH %s\r\n" % str(self.path).encode()
+            self.rx += b">>> "
+
+    def read(self, n):
+        out, self.rx = self.rx[:n], self.rx[n:]
+        return out
+
+    def reset_input_buffer(self):
+        self.rx = b""
+
+
+def two_boards(events, send=SEND_OK, sx=SX):
+    tx = Recorder("tx", events, {"slora show": sx, "slora sx send 0102": send})
+    rx = Recorder("rx", events, {"slora show": RX, "slora cap 60": CAP_REPORT},
+                  frame=make_frame(S16, 4))
+    return lc.Shell(tx), lc.Shell(rx)
+
+
+def two_args(tmp_path, *extra):
+    return lc.build_parser().parse_args(
+        ["--tx-port", "T", "--rx-port", "R", "--tx-delay", "0", "cap", "--ms", "60", "--sx", "2425",
+         "812", "7", "1", "--hex", "0102", "--tune", "2425", "--gain", "8",
+         "--out", str(tmp_path / "two"), *extra])
+
+
+def test_two_board_cap_arms_the_receiver_before_the_send(tmp_path, capsys):
+    events = []
+    tx, rx = two_boards(events)
+    a = two_args(tmp_path)
+    assert lc.two_board(a)
+    assert lc.cmd_cap_two(tx, rx, a) == 0
+    names = [e for e in events if e[1].startswith(("slora cap", "slora sx send", "slora dump"))]
+    assert names == [("rx", "slora cap 60"), ("tx", "slora sx send 0102"), ("rx", "slora dump")]
+    # The SX1280 was read back before the send, the receiver never got a send.
+    assert ("tx", "slora show") in events[:events.index(("tx", "slora sx send 0102"))]
+    assert not any(" send" in line for line in rx.ser.lines)
+    assert a.rate == 4 and ("rx", "slora fmt s16 4") in events
+    meta = json.load(open(str(tmp_path / "two.json")))
+    assert meta["two_board"] and meta["sx"]["sf"] == 7 and meta["frame"]["samples"] == 4
+    assert open(str(tmp_path / "two.cs16"), "rb").read() == S16
+
+
+def test_two_board_cap_needs_hex_and_sx(tmp_path):
+    tx, rx = two_boards([])
+    a = lc.build_parser().parse_args(["--tx-port", "T", "--rx-port", "R", "cap", "--ms", "20"])
+    with pytest.raises(lc.ToolError, match="--sx and --hex"):
+        lc.cmd_cap_two(tx, rx, a)
+    assert tx.ser.lines == [] and rx.ser.lines == []
+
+
+def test_two_board_power_guard_blocks_the_send(tmp_path):
+    events = []
+    tx, rx = two_boards(events, sx=SX.replace("pwr_dbm=-18", "pwr_dbm=3"))
+    with pytest.raises(lc.ToolError, match="max-power"):
+        lc.cmd_cap_two(tx, rx, two_args(tmp_path))
+    assert not any(e[1].startswith(("slora sx send", "slora cap")) for e in events)
+
+
+def test_two_board_readback_mismatch_blocks_the_send(tmp_path):
+    events = []
+    tx, rx = two_boards(events, sx=SX.replace("sf=7", "sf=8"))
+    with pytest.raises(lc.ToolError, match="sf"):
+        lc.cmd_cap_two(tx, rx, two_args(tmp_path))
+    assert not any(e[1].startswith(("slora sx send", "slora cap")) for e in events)
+
+
+def test_two_board_failed_send_is_an_error(tmp_path):
+    tx, rx = two_boards([], send="send failed: -5\r\nsend: len=2 airtime_ms=9 ret=-5\r\n")
+    with pytest.raises(lc.ToolError, match="send failed"):
+        lc.cmd_cap_two(tx, rx, two_args(tmp_path))
+
+
+def test_two_board_short_capture_is_refused_before_any_send(tmp_path, capsys):
+    events = []
+    tx, rx = two_boards(events)
+    a = two_args(tmp_path)
+    a.ms = 20  # airtime of SF7 BW812 plus the 20 ms margin does not fit
+    assert lc.cmd_cap_two(tx, rx, a, switch=Repl()) == 2
+    assert events == []
+    assert "refusing" in capsys.readouterr().err
+
+
+def test_airtime_ms_matches_the_reference_formula():
+    a = lc.build_parser().parse_args(["cap", "--ms", "1", "--sx", "2425", "812", "7", "1",
+                                      "--hex", "0102"])
+    lr = lc.load_ref()
+    p = lr.Params(sf=7, bw=812500.0, cr=1, explicit=True, crc=True, preamble=12)
+    assert lc.airtime_ms(a, 2) == pytest.approx(lr.time_on_air(2, p) * 1000.0)
+    a12 = lc.build_parser().parse_args(["cap", "--ms", "1", "--sx", "2425", "203", "12", "1"])
+    assert lc.airtime_ms(a12, 2) > 100 * lc.airtime_ms(a, 2)
+
+
+def test_two_board_waits_for_the_receiver_before_sending(tmp_path):
+    events = []
+    tx, rx = two_boards(events)
+    rx.ser.answers["slora cap 60"] = CAP_REPORT.replace("cap: running\r\n", "")
+    with pytest.raises(lc.ToolError, match="cap: running"):
+        lc.cmd_cap_two(tx, rx, two_args(tmp_path))  # waits 5 s
+    assert not any(e[1].startswith("slora sx send") for e in events)
+
+
+def test_two_board_with_the_switch_selects_first(tmp_path):
+    events = []
+    tx, rx = two_boards(events)
+    repl = Repl()
+    assert lc.cmd_cap_two(tx, rx, two_args(tmp_path), switch=repl) == 0
+    assert repl.lines[:2] == ["", "import rfswitch"]
+    assert 'rfswitch.select(dut="lora", load=5)' in repl.lines[2]
+    assert "rfswitch.path()" in repl.lines[3]
+    assert json.load(open(str(tmp_path / "two.json")))["switch"] == [6, 5]
+
+
+def test_switch_wrong_path_stops_before_any_command(tmp_path):
+    events = []
+    tx, rx = two_boards(events)
+    with pytest.raises(lc.ToolError, match="RF switch path"):
+        lc.cmd_cap_two(tx, rx, two_args(tmp_path), switch=Repl(path=(6, 4)))
+    assert events == []
+
+
+def test_switch_asks_with_a_bare_cr_and_no_ctrl_c_when_the_prompt_answers():
+    repl = Repl()
+    lc.select_switch(repl)
+    assert repl.lines[0] == ""
+    assert not any("\x03" in str(x) for x in repl.lines)
+
+
+def test_switch_sends_ctrl_c_only_without_a_prompt():
+    class Busy(Repl):
+        def __init__(self):
+            super().__init__()
+            self.ctrl_c = 0
+
+        def write(self, data):
+            if data == b"\r\n" and not self.ctrl_c:
+                return  # a running program, no prompt
+            if data == b"\x03":
+                self.ctrl_c += 1
+                self.rx += b"KeyboardInterrupt\r\n>>> "
+                return
+            super().write(data)
+
+    busy = Busy()
+    assert lc.select_switch(busy, prompt_wait=0.2) == (6, 5)
+    assert busy.ctrl_c == 1
+
+
+def test_switch_no_prompt_at_all():
+    class Dead(Repl):
+        def write(self, data):
+            self.lines.append(data)
+
+    with pytest.raises(lc.ToolError, match="no prompt"):
+        lc.select_switch(Dead(), prompt_wait=0.1, boot_wait=0.2)
+
+
+def test_switch_without_answer_times_out():
+    class Mute(Repl):
+        def write(self, data):
+            if data == b"\r\n":
+                self.rx += b">>> "
+            else:
+                self.lines.append(data)
+
+    with pytest.raises(lc.ToolError, match="no answer"):
+        lc.select_switch(Mute(), timeout=0.3)
+
+
+def test_two_board_options_need_both_ports():
+    a = lc.build_parser().parse_args(["--tx-port", "T", "cap", "--ms", "1"])
+    assert lc.two_board(a) and not a.rx_port
+    assert not lc.two_board(lc.build_parser().parse_args(["cap", "--ms", "1"]))
+
+
+def test_single_board_cap_still_works(tmp_path):
+    answers = {"slora show": SX + RX, "slora cap 20 send 0102":
+               CAP_REPORT + "cap: send triggered=1 at_sample=20000 send_ret=0 len=2 airtime_ms=9\r\n"}
+    port = Recorder("one", [], answers, frame=make_frame(S16, 4))
+    a = args("--sx", "2425", "812", "7", "1", "--hex", "0102", "--gain", "8", "--rate", "4",
+             "--out", str(tmp_path / "one"))
+    assert lc.cmd_cap(lc.Shell(port), a) == 0
+    assert "slora cap 20 send 0102" in port.lines
+
+
 # ---- Decode through lora_ref.py ----
 
 
@@ -496,3 +727,16 @@ def test_real_sf5_sf6_need_the_two_symbols_after_the_sfd(tmp_path):
                           quirks=lr.Quirks(sf56_sfd_gap=gap))
             fr = lr.Demod(p, meta["frame"]["rate_hz"]).decode(x)
             assert any(f.crc_ok and f.payload == PAYLOAD for f in fr) == ok, (name, gap)
+
+
+def test_max_power_defaults_to_the_overlay_cap():
+    assert lc.build_parser().parse_args(["show"]).max_power == -18
+
+
+def test_show_and_run_with_two_ports_name_the_options():
+    for cmd in (["show"], ["run", "slora show"]):
+        a = lc.build_parser().parse_args(["--tx-port", "T", "--rx-port", "R", *cmd])
+        with pytest.raises(lc.ToolError, match="--rx-port, --tx-port"):
+            lc.pick_port(a)
+    a = lc.build_parser().parse_args(["--rx-port", "R", "show"])
+    assert lc.pick_port(a) == "R"

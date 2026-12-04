@@ -6,9 +6,26 @@
 lora
 ####
 
+.. nav-start
+
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `usb_bulk_iq <../../samples/usb_bulk_iq/README.rst>`__
+
+.. nav-end
+
 The SX1280 on the LILYGO T3-S3 SX1280 PA as a reference 2.4 GHz LoRa transmitter, recorded by
 the ESP32-S3's own Wi-Fi receiver (the ``esp-sdr`` gapless ring at 2 or 4 MS/s). The captures are
 the input of the software modem in ``tools/lora_ref.py``.
+
+Two boards, one source: the T3-S3 (``t3_s3_sx1280pa/esp32s3/procpu``) has the SX1280 (shell
+``slora sx ...``) and can also record; an ESP32-S3-DevKitC N16R8 (``esp32s3_devkitc/esp32s3/procpu``,
+8 MB octal PSRAM) has no SX1280 and is the receiver of the bench (RF switch load port 5 behind
+30 dB, the T3-S3's SX1280 on DUT port 6). The SX1280 code sits under
+``DT_HAS_ALIAS(lora0)``; the ring, the capture and the dump build on any ESP32-S3. The DevKitC
+takes ``boards/esp32s3_devkitc_procpu.overlay`` (PSRAM size) and ``.conf`` (octal PSRAM, 6 MiB
+capture buffer, 4 MS/s ``s16`` by default). The CDC shell devicetree is
+``socs/esp32s3_procpu.overlay`` for every S3 board. A ring run that ends at its radio window
+(``ESP_SDR_RING_WINDOW``, return 0) or is refused (``-EBUSY``) ends the capture with
+``-ECANCELED`` or ``-EBUSY`` and a message; neither is retried.
 
 The S3 never transmits here: ``CONFIG_ESP_SDR_TX`` stays off and nothing calls a transmit
 function. The SX1280 sends only when a shell command says so, at the power fixed by
@@ -48,8 +65,8 @@ Shell
    * - ``slora sx show``, ``slora show``
      - settings as ``key=value`` lines (``sx:``, ``rx:``), which the host tool reads back
    * - ``slora tune <MHz> [gain|auto]``
-     - S3 receiver centre and gain index (default ``CONFIG_APP_RX_GAIN``, clamped to the table).
-       The LO sits 4 MHz below the centre (the ring's fs/4 mix)
+     - S3 receiver center and gain index (default ``CONFIG_APP_RX_GAIN``, clamped to the table).
+       The LO sits 4 MHz below the center (the ring's fs/4 mix)
    * - ``slora level``
      - 16 bursts of 16380 raw samples at 16 MS/s: mean (DC removed) and peak power in dBFS (0 dBFS
        is a full scale complex tone), max ``|I|``, ``|Q|`` of the 10 bit samples, ``clip=1`` at 511 or more.
@@ -60,7 +77,7 @@ Shell
      - gapless capture; with ``send``, the SX1280 sends ``CONFIG_APP_CAP_TX_DELAY_MS`` (5 ms) after
        the first sample, from CPU 0 while the ring runs on CPU 1
    * - ``slora dump``
-     - the last capture as one binary frame (below)
+     - the last capture as one raw frame (below)
    * - ``slora mem``, ``slora crash``
      - heap and PSRAM use, reset cause and last crash
 
@@ -104,7 +121,8 @@ ring, a lapped reader) is counted and its place noted (``gaps``, ``first_gap``).
      - 4 MB/s
      - 393 ms
 
-Measured on this board (PSRAM at 40 MHz, quad): ``s16`` at 4 MS/s (16 MB/s) loses about half of the
+The DevKitC's 8 MB octal PSRAM at 40 MHz is untested for ``s16`` at 4 MS/s (its default there).
+Measured on the T3-S3 (PSRAM at 40 MHz, quad): ``s16`` at 4 MS/s (16 MB/s) loses about half of the
 samples. ``s16`` at 2 MS/s and ``s8`` at 4 MS/s were gapless in the first captures, and
 ``lora_cap.py`` defaults to 2 MS/s ``s16``. Whether 80 MHz PSRAM (Kconfig ``SPIRAM_SPEED_80M``)
 would take 16 MB/s is not tried. The stage's 4 ms are the slack; the run reports ``lapped``,
@@ -113,13 +131,16 @@ would take 16 MB/s is not tried. The stage's 4 ms are the slack; the run reports
 Memory
 ******
 
-PSRAM, 2 MiB (2097152 bytes), quad. ``APP_CAP_KB`` 1536 KiB (1572864 bytes) as a static array
+DevKitC: 8 MiB octal, ``APP_CAP_KB`` 6144 (``.ext_ram`` bss ends at 0x3c640000, heap at 0x3c650000;
+ext_dram_seg 6464 KB with the 256 KiB the linker keeps below it), 384 ms of ``s16`` at 4 MS/s.
+Both builds (2026-12-04): DRAM image end 0x3fca7d50 (T3-S3) and 0x3fca7c48 (DevKitC), below
+0x3fcb0000, dram0_0_seg 34 %. T3-S3: PSRAM, 2 MiB (2097152 bytes), quad. ``APP_CAP_KB`` 1536 KiB (1572864 bytes) as a static array
 (``.ext_ram.bss``) and ``ESP_SPIRAM_HEAP_SIZE`` 64 KiB (the default 1 MiB would not fit next to
 it; nothing allocates from it): 458752 bytes left. A build assertion keeps both under the size
-less 16 KiB; ``slora mem`` prints the real ``.ext_ram`` sizes. The 1900 KiB of the Kconfig range
+less 16 KiB; ``slora mem`` prints the real ``.ext_ram`` sizes. The Kconfig range (to 7600 KiB, for the DevKitC)
 is the most the budget allows.
 
-Internal RAM (estimates from the configured sizes, no build yet): three 64 KiB dump banks,
+Internal RAM (the image ends at 0x3fca7d50 on the T3-S3, 0x3fca7c48 on the DevKitC): three 64 KiB dump memory banks,
 bank 2 as the stage, so the DRAM image has to end below 0x3fcb0000. In it: the 16128 byte heap
 (copied from wpan, to trim after ``slora mem``), shell 3072, logging 1536, main 1536, USB 2048,
 DWC2 1280, CDC-ACM 1024, ISR 1024 and idle 512 per CPU, the shell's 512 and 1024 byte rings,
@@ -143,7 +164,7 @@ Little endian, after the line ``dump: bytes=<n>`` and before ``dump: end``:
    * - 8, 12
      - data bytes, samples, u32
    * - 16, 20
-     - sample rate in Hz, centre in kHz, u32
+     - sample rate in Hz, center in kHz, u32
    * - 24
      - gain index, i16 (-1 auto)
    * - 26, 27
@@ -168,6 +189,18 @@ on any difference or on a power above ``--max-power``.
    tools/lora_cap.py cap --sx 2425 812 7 1 --hex 0102030405 --ms 60 --out run1 --decode
    tools/lora_cap.py decode run1.json --cfo-ppm 52.7
 
+Two boards, the T3-S3 sending and the DevKitC recording (``--switch`` is the C5 coordinator's
+MicroPython REPL, opened with DTR and RTS low; it selects ``rfswitch.select(dut="lora", load=5)``
+and reads the path back, expecting (6, 5)):
+
+.. code-block:: console
+
+   tools/lora_cap.py --tx-port /dev/ttyACM_T3 --rx-port /dev/ttyACM_DEVKIT --switch /dev/ttyACM_C5 \
+       cap --sx 2475 812 7 1 --hex 0102030405 --ms 100 --out run2 --decode
+
+The receiver is armed for ``--ms``, the SX1280 sends ``--tx-delay`` ms (default 30) later, then the
+report and dump come from the receiver. The power guard of the single-board mode applies.
+
 It writes ``run1.cs16`` (int16 I/Q, ``s8`` scaled by 64) and ``run1.json``; ``--decode`` calls
 ``lora_ref.py``. Host tests: ``tests/host/test_lora_cap.py`` (with five real recordings in
 ``tests/host/data/lora``) and ``tests/host/test_lora_ref.py``.
@@ -179,7 +212,7 @@ Measured on 38 recordings of this board (T3-S3, -18 dBm, 2475 MHz, 2026-11-24): 
 bandwidth 203 to 1625 kHz, coding rate 4/5 and 4/8, 16 byte payload 0x30 to 0x3f, explicit
 header, CRC on, sync word 0x12, preamble 12.
 
-* **IQ sense.** The SX1280 setting ``iq=0`` ("standard", register 0x40) sends *falling* chirps in
+* **I/Q sense.** The SX1280 setting ``iq=0`` ("standard", register 0x40) sends *falling* chirps in
   the S3's baseband, which ``lora_ref.py`` calls ``iq_inverted=True``. ``iq=1`` ("inverted")
   sends rising ones, which is standard LoRa (``iq_inverted=False``). ``lora_cap.py`` passes
   ``iq_inverted = not iq`` and keeps the fallback that tries both senses.
@@ -195,10 +228,16 @@ header, CRC on, sync word 0x12, preamble 12.
   and so does ``--cfo-search 150000``, which needs no prior knowledge: it tries offsets spaced
   BW/4 around 0 until a frame decodes with header and CRC, and is slower. ``--cfo-ppm`` defaults
   to 0, so nothing is assumed about a link unless asked. False alarms: every hypothesis (7 at
-  BW 203 kHz, 3 from 406 kHz up) and every IQ sense is another draw for a false header. With a
+  BW 203 kHz, 3 from 406 kHz up) and every I/Q sense is another draw for a false header. With a
   CRC the stop test is the 5 bit header checksum plus the 16 bit CRC, and 40 noise captures
   each for SF7 and SF9 at BW 203 and SF7 at BW 812 gave 0 false headers, with and without the
   search (a small sample, not a rate). A packet without CRC has only the header checksum.
 * **Not covered** by these recordings: implicit header, CRC off, other sync words, long
   interleaving, and SF10 to 12 at narrow bandwidth (SF12 only at BW 1625 kHz, with gaps in
   that recording).
+
+.. nav-start
+
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `usb_bulk_iq <../../samples/usb_bulk_iq/README.rst>`__
+
+.. nav-end

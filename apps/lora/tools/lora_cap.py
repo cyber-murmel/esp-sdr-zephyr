@@ -6,6 +6,8 @@
   lora_cap.py level [--tune MHZ] [--gain G]
   lora_cap.py tx  --sx MHZ BW SF CR (--hex HEX | --count N --len L --gap MS)
   lora_cap.py cap --ms N [--sx MHZ BW SF CR --hex HEX] [--out BASE] [--decode]
+  lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] cap --ms N --sx MHZ BW SF CR --hex HEX
+                                                      [--tx-delay MS] [--out BASE] [--decode]
   lora_cap.py decode BASE.json [--cfo HZ | --cfo-ppm PPM] [--cfo-search HZ]
   lora_cap.py run "slora show" ...        (lines that cannot transmit)
 
@@ -15,6 +17,14 @@ time and every line's echo is checked. Whatever transmits first reads the config
 (`slora show`) and aborts on any difference, or on an output power above --max-power.
 A capture writes BASE.cs16 (int16 I/Q, the lora_ref.py input) and BASE.json (what was set, what
 the board reported, the frame's header); --decode runs lora_ref.py (same directory) on it.
+
+Two boards (the T3-S3 only sends, a DevKitC records): --tx-port is the T3-S3's shell (configured
+and read back as above, with the power guard), --rx-port the receiver's. The receiver's capture is
+armed for --ms first, the SX1280 sends --tx-delay ms later (default 30), then the report and the dump
+come from the receiver; --ms must exceed the delay plus the airtime (a warning and exit 2 if not).
+--switch is the coordinator C5's MicroPython REPL: `rfswitch.select(dut="lora", load=5)` is sent
+before anything else and the path read back (6, 5) twice, else abort. That port is opened with
+DTR and RTS low so that the USB-Serial-JTAG chip is not reset.
 
 Decoding: the SX1280 setting iq=0 ("standard") sends falling chirps in the S3's baseband, which
 lora_ref.py calls iq_inverted=True; iq=1 ("inverted") sends rising ones. The tool passes
@@ -159,6 +169,7 @@ class Shell:
         self.prompt = re.compile(prompt)
         self.log = log or (lambda s: None)
         self.verified = False
+        self._held = b""
 
     def _read_to_prompt(self, timeout, need=None, pre=b""):
         """Read until the text ends in the prompt, and holds the echo (squashed) in need."""
@@ -181,6 +192,11 @@ class Shell:
 
     def command(self, line, timeout=10.0, check_echo=True):
         """Send one line and return the output lines (the echo and the prompt left out)."""
+        self.start(line)
+        return self.finish(line, timeout, check_echo)
+
+    def start(self, line):
+        """Send one line without waiting for its output; finish() collects it."""
         if len(line) > LINE_MAX or not line.isascii() or "\r" in line or "\n" in line:
             raise ToolError("not one short ASCII line: %r" % line[:60])
         if TRANSMITS.match(line) and not self.verified:
@@ -191,7 +207,23 @@ class Shell:
             self.ser.write(data[i:i + 32])
             time.sleep(0.002)
         self.ser.write(b"\r")
-        raw = self._read_to_prompt(timeout, squash(line) if check_echo else None)
+
+    def wait_for(self, text, timeout):
+        """Read until text appears in the output of the line start() sent; the bytes read are
+        kept for finish(). Raises ToolError on timeout."""
+        buf = self._held
+        end = time.monotonic() + timeout
+        while text not in ANSI.sub("", buf.decode(errors="replace")):
+            if time.monotonic() >= end:
+                self._held = buf
+                raise ToolError("no %r within %g s; got %r" % (text, timeout, buf[-200:]))
+            buf += self.ser.read(4096)
+        self._held = buf
+
+    def finish(self, line, timeout=10.0, check_echo=True):
+        """The output lines of the line start() sent (the echo and the prompt left out)."""
+        raw = self._read_to_prompt(timeout, squash(line) if check_echo else None, self._held)
+        self._held = b""
         text = ANSI.sub("", raw.decode(errors="replace")).replace("\r", "")
         lines = text.split("\n")
         want, acc, k = squash(line), "", 0
@@ -239,13 +271,88 @@ def open_shell(port, prompt=PROMPT, log=None):
     return sh
 
 
+SWITCH_LINES = ["import rfswitch",
+                'print("PATH", rfswitch.select(dut="lora", load=5))',
+                'print("PATH", rfswitch.path())']
+SWITCH_WANT = (6, 5)  # the ports `lora` (DUT) and 5 (load) are, see rfswitch.py on the C5
+PATH_RE = re.compile(r"PATH \((\d+), (\d+)\)")
+
+
+def open_serial_quiet(port):
+    """A serial port opened without DTR and RTS: built unopened, both set low, then opened, so
+    that a USB-Serial-JTAG chip sees no DTR-low/RTS-high glitch and is not reset."""
+    import serial  # pyserial
+
+    ser = serial.Serial()
+    ser.port, ser.baudrate, ser.timeout = port, 115200, 0.1
+    ser.rtscts = ser.dsrdtr = False
+    ser.dtr = False
+    ser.rts = False
+    ser.open()
+    return ser
+
+
+def _read_until_prompt(ser, wait):
+    """Bytes read until they end in the REPL prompt (">>>"), at most wait s: (bytes, found)."""
+    buf = b""
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        buf += ser.read(4096)
+        if ANSI.sub("", buf.decode(errors="replace")).rstrip().endswith(">>>"):
+            return buf, True
+    return buf, False
+
+
+def select_switch(ser, timeout=5.0, log=None, prompt_wait=0.5, boot_wait=3.0):
+    """Put the RF switch on the SX1280 (DUT) and the S3 receiver (load 5) through the C5's
+    MicroPython REPL on ser, read the path back with a second call, and return it.
+
+    A bare CR first: the REPL answers with a prompt within prompt_wait s. Only without one a
+    Ctrl-C goes out, and if the chip had printed anything meanwhile (boot text) it gets up to
+    boot_wait s to reach the prompt. Then plain REPL lines, one at a time (no raw REPL). Raises
+    ToolError if there is no prompt, if either answer is not (6, 5) or the REPL does not answer.
+    """
+    log = log or (lambda s: None)
+    ser.write(b"\r\n")
+    buf, ok = _read_until_prompt(ser, prompt_wait)
+    if not ok:
+        ser.write(b"\x03")
+        more, ok = _read_until_prompt(ser, boot_wait if buf else prompt_wait)
+        buf += more
+        if not ok:
+            raise ToolError("RF switch REPL: no prompt (CR, then Ctrl-C); got %r" % buf[-200:])
+    ser.reset_input_buffer()
+    seen = []
+    for line in SWITCH_LINES:
+        ser.write(line.encode() + b"\r\n")
+        buf = b""
+        end = time.monotonic() + timeout
+        want = line.startswith("print")
+        while time.monotonic() < end:
+            buf += ser.read(4096)
+            text = ANSI.sub("", buf.decode(errors="replace"))
+            m = PATH_RE.search(text)
+            if (want and m) or (not want and text.rstrip().endswith(">>>")):
+                break
+        else:
+            raise ToolError("RF switch REPL: no answer to %r within %g s; got %r" %
+                            (line, timeout, buf[-200:]))
+        log("switch> %s" % line)
+        if want:
+            seen.append((int(m.group(1)), int(m.group(2))))
+    if seen != [SWITCH_WANT, SWITCH_WANT]:
+        raise ToolError("RF switch path is %s after select and read-back, wanted %s twice" %
+                        (seen, SWITCH_WANT))
+    return seen[-1]
+
+
 def find_port(port=None):
     if port:
         return port
     ports = glob.glob("/dev/serial/by-id/*ESP-SDR_LoRa*")
     if len(ports) != 1:
-        raise ToolError("%d ports match /dev/serial/by-id/*ESP-SDR_LoRa*: pass --port"
-                        % len(ports))
+        raise ToolError("%d ports match /dev/serial/by-id/*ESP-SDR_LoRa*: pass --port, or "
+                        "--rx-port or --tx-port" % len(ports))
     return ports[0]
 
 
@@ -306,9 +413,10 @@ def configure_rx(sh, a):
     if a.gain is not None:
         line += " %s" % a.gain
     sh.command(line)
-    sh.command("slora fmt %s %d" % (a.fmt, a.rate))
+    rate = a.rate or 2
+    sh.command("slora fmt %s %d" % (a.fmt, rate))
     got = parse_kv(sh.command("slora show"), "rx:")
-    want = {"up": 1, "centre_khz": khz(centre), "fmt": a.fmt, "rate": a.rate * 1000000}
+    want = {"up": 1, "centre_khz": khz(centre), "fmt": a.fmt, "rate": rate * 1000000}
     if a.gain is not None and a.gain != "auto":
         want["gain"] = min(int(a.gain), got.get("gain_max", int(a.gain)))
     check_readback(got, want, "receiver settings")
@@ -404,6 +512,13 @@ def cmd_cap(sh, a):
         raise ToolError("capture failed: " + " | ".join(out))
     if a.hex and (stats.get("triggered") != 1 or stats.get("send_ret") != 0):
         raise ToolError("the send did not happen: " + " | ".join(out))
+    return capture_result(sh, a, meta, stats)
+
+
+def capture_result(sh, a, meta, stats):
+    """Fetch the dump of the capture whose report is stats, check, write and decode it."""
+    if stats.get("ret") != 0 or "crc" not in stats:
+        raise ToolError("capture failed: %r" % stats)
     frame = sh.fetch_dump()
     if frame.samples != stats.get("samples") or stats["crc"] != zlib.crc32(frame.data):
         raise ToolError("the dump does not match the capture's report")
@@ -426,6 +541,71 @@ def cmd_cap(sh, a):
                                cfo_search=a.cfo_search)
         print("\n".join(lines))
     return status
+
+
+MARGIN_MS = 20
+
+
+def airtime_ms(a, length):
+    """Airtime in ms of a `length` byte payload with the --sx settings (lora_ref's formula:
+    preamble, sync, SFD, the SF5/6 gap, LDRO from SF 11, header, payload, CRC)."""
+    lr = load_ref()
+    p = lr.Params(sf=int(a.sx[2]), bw=BW_HZ[int(a.sx[1])], cr=int(a.sx[3]),
+                  explicit=a.implicit is None, crc=not a.no_crc, preamble=a.preamble,
+                  implicit_len=a.implicit or 0)
+    return lr.time_on_air(length, p) * 1000.0
+
+
+def pick_port(a):
+    """The one shell of `show` and `run`: --port, or --rx-port, or --tx-port (not two)."""
+    given = [x for x in (a.port, a.rx_port, a.tx_port) if x]
+    if len(given) > 1:
+        raise ToolError("`%s` talks to one board: pass only one of --port, --rx-port, --tx-port"
+                        % a.cmd)
+    return find_port(given[0] if given else None)
+
+
+def two_board(a):
+    return bool(a.tx_port or a.rx_port or a.switch)
+
+
+def cmd_cap_two(tx, rx, a, switch=None):
+    """The SX1280 on the tx board (T3-S3), the S3 receiver on the rx board (DevKitC).
+
+    The receiver's capture is armed first (it runs for --ms), then after --tx-delay the tx board
+    sends, then the capture's report and the dump are fetched from the rx board. The SX1280 is
+    configured and read back (power guard) before anything is sent, as in the single-board mode.
+    """
+    if not a.sx or not a.hex:
+        raise ToolError("two-board capture needs --sx and --hex")
+    payload = bytes.fromhex(a.hex)
+    need = a.tx_delay + airtime_ms(a, len(payload)) + MARGIN_MS
+    if a.ms < need:
+        print("lora_cap: refusing: --ms %d is below tx-delay %g + airtime %.1f + margin %d = %.1f "
+              "ms; nothing sent" % (a.ms, a.tx_delay, airtime_ms(a, len(payload)), MARGIN_MS,
+                                    need), file=sys.stderr)
+        return 2
+    meta = {"tool": "lora_cap.py", "time": datetime.datetime.now().isoformat(timespec="seconds"),
+            "preamble": a.preamble, "full_scale": FULL_SCALE, "two_board": True}
+    if switch is not None:
+        meta["switch"] = list(select_switch(switch))
+    if a.rate is None:
+        a.rate = 4
+    meta["sx"] = configure_sx(tx, a)
+    meta["rx"] = configure_rx(rx, a)
+    rx_line = "slora cap %d" % a.ms
+    rx.start(rx_line)
+    # Closed loop: the app prints this when the first ring samples arrive.
+    rx.wait_for("cap: running", 5.0)
+    time.sleep(a.tx_delay / 1000.0)
+    out = tx.command("slora sx send " + a.hex, timeout=30)
+    sent = parse_kv(out, "send:")
+    meta["send"] = sent
+    stats = parse_kv(rx.finish(rx_line, timeout=a.ms / 1000 + 20), "cap:")
+    meta["cap"] = stats
+    if " ".join(out).find(" ret=0") < 0:
+        raise ToolError("the send failed: " + " | ".join(out))
+    return capture_result(rx, a, meta, stats)
 
 
 def cmd_level(sh, a):
@@ -489,9 +669,19 @@ def build_parser():
                                  formatter_class=argparse.RawDescriptionHelpFormatter,
                                  epilog=__doc__)
     ap.add_argument("--port", help="the shell's port (default: the one /dev/serial/by-id match)")
+    ap.add_argument("--tx-port", help="two-board `cap`: the shell of the board with the SX1280 "
+                                      "(T3-S3); it only sends")
+    ap.add_argument("--rx-port", help="two-board `cap` and `level`: the shell of the receiving "
+                                      "S3 (DevKitC)")
+    ap.add_argument("--switch", metavar="PORT",
+                    help="the RF switch coordinator's MicroPython REPL (C5): select DUT lora and "
+                         "load 5 first and read the path back")
+    ap.add_argument("--tx-delay", type=float, default=30.0, metavar="MS",
+                    help="two-board `cap`: send this long after the receiver was armed "
+                         "(default 30)")
     ap.add_argument("--prompt", default=PROMPT, help="shell prompt regex")
-    ap.add_argument("--max-power", type=int, default=-10,
-                    help="abort if the SX1280 reports more than this, dBm (default -10)")
+    ap.add_argument("--max-power", type=int, default=-18,
+                    help="abort if the SX1280 reports more than this, dBm (default -18, the T3-S3 overlay cap)")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every line exchanged")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -510,8 +700,9 @@ def build_parser():
         p.add_argument("--tune", help="S3 centre MHz (default: the SX1280's)")
         p.add_argument("--gain", help="S3 gain index or auto (default: the app's)")
         p.add_argument("--fmt", choices=["s16", "s8"], default="s16")
-        p.add_argument("--rate", type=int, choices=[4, 2], default=2,
-                       help="MS/s (s16 at 4 outruns the 40 MHz quad PSRAM: use s8)")
+        p.add_argument("--rate", type=int, choices=[4, 2], default=None,
+                       help="MS/s (default 2, or 4 in two-board mode; s16 at 4 outruns the "
+                            "T3-S3's 40 MHz quad PSRAM: use s8 there)")
 
     sub.add_parser("show", help="print the board's settings")
     p = sub.add_parser("run", help="send lines that do not transmit")
@@ -549,7 +740,22 @@ def main(argv=None):
             return cmd_decode(a)
         if a.cmd == "tx" and a.hex and len(a.hex) // 2 > 90:
             raise ToolError("payload over 90 bytes does not fit one short line")
-        sh = open_shell(find_port(a.port), a.prompt, print if a.verbose else None)
+        log = print if a.verbose else None
+        if a.cmd == "cap" and two_board(a):
+            if not (a.tx_port and a.rx_port) or a.port:
+                raise ToolError("two-board mode needs --tx-port and --rx-port (and no --port)")
+            sw = open_serial_quiet(a.switch) if a.switch else None
+            tx = open_shell(a.tx_port, a.prompt, log)
+            rx = open_shell(a.rx_port, a.prompt, log)
+            return cmd_cap_two(tx, rx, a, sw)
+        if a.cmd == "level" and a.rx_port:
+            return cmd_level(open_shell(a.rx_port, a.prompt, log), a)
+        if a.cmd == "tx" and a.tx_port:
+            return cmd_tx(open_shell(a.tx_port, a.prompt, log), a)
+        if a.switch or (a.cmd not in ("show", "run") and (a.tx_port or a.rx_port)):
+            raise ToolError("--switch is for two-board `cap`; --tx-port is for `cap` and `tx`, "
+                            "--rx-port for `cap` and `level`, either for `show` and `run`")
+        sh = open_shell(pick_port(a), a.prompt, log)
         if a.cmd == "show":
             print("\n".join(sh.command("slora show")))
             return 0

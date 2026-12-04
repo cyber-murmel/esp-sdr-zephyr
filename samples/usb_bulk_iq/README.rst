@@ -8,7 +8,7 @@ usb_bulk_iq
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
+Previous: `lora <../../apps/lora/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
 
 .. nav-end
 
@@ -79,6 +79,6 @@ Stream format: little endian int16 pairs I0 Q0 I1 Q1 ..., no framing, so a dropp
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
+Previous: `lora <../../apps/lora/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
 
 .. nav-end

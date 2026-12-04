@@ -1,0 +1,6 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#define APP_SHELL_LABEL "ESP-SDR LoRa shell"
+#include "../../../lib/app_common/dts/s3_cdc_shell.dtsi"

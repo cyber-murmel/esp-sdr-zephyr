@@ -51,6 +51,7 @@ to them too.
 | [osmosdr (ESP32-S31)](../../apps/osmosdr/doc/s31.rst) | The ESP32-S31 as a USB high-speed osmosdr device, its own radio up to 20 MS/s |
 | [vrt_49_2](../../apps/vrt_49_2/README.rst) | The ESP32-S31 CoreBoard as one half duplex VITA 49.2 radio on gigabit Ethernet: gapless receive up to 40 MS/s and the DAC streamed from the host (`vrt_tx`, SoapySDR) in one image, one at a time, one subscriber on UDP 4992; a switch takes milliseconds; protocol in [Transmit stream](../dev/txs.md) |
 | [chancap](../../apps/chancap/README.rst) | One capture per packet per channel of a grid, as VITA 49.2 over USB |
+| [lora](../../apps/lora/README.rst) | The T3-S3's SX1280 as a reference 2.4 GHz LoRa transmitter, recorded by a second S3 (ESP32-S3-DevKitC, or the T3-S3's own) through the gapless ring; host tool `lora_cap.py` |
 
 ### Code samples
 
@@ -248,6 +249,7 @@ osmosdr/s31
 vrt_49_2/index
 chancap
 chancap/index
+lora
 usb_bulk_iq
 link
 wpan

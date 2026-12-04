@@ -6,6 +6,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(lora)
 
 # USB shell and DFU on the OTG port, system thread pinning, crash records.
-include(${CMAKE_CURRENT_LIST_DIR}/../common/common.cmake)
+include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
 
 target_sources(app PRIVATE src/main.c)
+target_include_directories(app PRIVATE ../../include)

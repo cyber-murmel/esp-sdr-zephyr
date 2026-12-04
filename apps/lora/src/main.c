@@ -16,7 +16,6 @@
 #include <zephyr/device.h>
 #include <zephyr/devicetree.h>
 #include <zephyr/drivers/hwinfo.h>
-#include <zephyr/drivers/lora.h>
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/atomic.h>
@@ -30,7 +29,6 @@
 #include <esp_sdr/esp_sdr_place.h>
 #include <esp_sdr/esp_sdr_ring.h>
 #include <esp_sdr/esp_sdr_ring_stage.h>
-#include <esp_sdr/lora_sx128x.h>
 
 #include "app_cpu.h"
 #include "app_crash.h"
@@ -39,9 +37,19 @@
 
 #define U(x) ((unsigned int)(x))
 
+/* The SX1280 parts exist only on a board with the lora0 alias (the T3-S3); any other S3 board
+ * (the DevKitC) keeps the receiver, the capture and the dump.
+ */
+#define HAS_SX DT_HAS_ALIAS(lora0)
+
+#if HAS_SX
+#include <zephyr/drivers/lora.h>
+#include <esp_sdr/lora_sx128x.h>
+
 #define LORA_NODE DT_ALIAS(lora0)
 /* The board's clamp (the external PA's rated input). */
 #define SX_POWER_MAX_DBM DT_PROP(LORA_NODE, tx_power_max_dbm)
+#endif
 
 /* The ring's output rate, and the LO's distance below the stream's centre (the fs/4 mix). */
 #define RING_RATE_HZ  (ESP_SDR_RING_RATE_HZ / ESP_SDR_RING_DECIM_BOX4)
@@ -60,14 +68,18 @@
 #define SHELL_PAYLOAD_MAX 120U
 #define PAYLOAD_MAX   255U
 
-/* Static data in PSRAM plus its heap must fit the 2 MiB, with room for the library's own. */
+/* Static data in PSRAM plus its heap must fit the PSRAM (2 MiB quad, 8 MiB octal), with room for
+ * the library's own.
+ */
 BUILD_ASSERT(CONFIG_APP_CAP_KB + CONFIG_ESP_SPIRAM_HEAP_SIZE / 1024 <=
 		     CONFIG_ESP_SPIRAM_SIZE / 1024 - 16,
 	     "capture buffer and PSRAM heap do not fit the PSRAM");
 /* `level` captures into it, 4 bytes a sample. */
 BUILD_ASSERT(CAP_BYTES >= 4U * ESP_SDR_SAMPLES_MAX, "capture buffer smaller than a level burst");
 
+#if HAS_SX
 static const struct device *const lora = DEVICE_DT_GET(LORA_NODE);
+#endif
 
 ESP_SDR_BUF_DEFINE(BULK, uint8_t, cap_buf, [CAP_BYTES], 32, NONE);
 
@@ -80,6 +92,7 @@ enum cap_fmt {
 
 static const char *const fmt_name[] = {"s16", "s8"};
 
+#if HAS_SX
 /* The SX1280 as `slora sx` configured it; sx.ready once the chip has it. */
 static struct {
 	bool ready;
@@ -87,6 +100,7 @@ static struct {
 	struct sx128x_ext ext;
 	unsigned int bw_arg;
 } sx;
+#endif
 
 static struct {
 	bool up;
@@ -100,7 +114,7 @@ static struct {
 static bool shell_pinned;
 static enum cap_fmt cap_fmt;
 /* Pairs averaged: 2 MS/s instead of 4. */
-static bool cap_half = true;
+static bool cap_half = !IS_ENABLED(CONFIG_APP_CAP_4MSPS);
 
 /* The last capture, and what the dump says of it. */
 static struct {
@@ -125,12 +139,13 @@ static size_t fmt_bytes(enum cap_fmt f)
 /* ---- Threads: the ring on CPU 1, the SX1280's send on CPU 0 ---- */
 
 ESP_SDR_STACK_DEFINE(ring_stack, 2048);
+static struct k_thread ring_thread;
+#if HAS_SX
 ESP_SDR_STACK_DEFINE(tx_stack, 2048);
-static struct k_thread ring_thread, tx_thread;
+static struct k_thread tx_thread;
+#endif
 static K_SEM_DEFINE(ring_go, 0, 1);
 static K_SEM_DEFINE(ring_done, 0, 1);
-static K_SEM_DEFINE(tx_go, 0, 1);
-static K_SEM_DEFINE(tx_done, 0, 1);
 static atomic_t stop_req;
 
 /* What the runs of one capture add up to. */
@@ -140,9 +155,6 @@ static struct {
 	enum esp_sdr_ring_status status;
 } ring_tot;
 
-static uint8_t tx_buf[PAYLOAD_MAX];
-static uint32_t tx_len;
-static int tx_ret;
 
 /* One capture's ring: restarts after a late bank switch, ends at a stop request. */
 static void ring_fn(void *p1, void *p2, void *p3)
@@ -178,6 +190,10 @@ static void ring_fn(void *p1, void *p2, void *p3)
 			if (st.status != ESP_SDR_RING_OK) {
 				ring_tot.status = st.status;
 			}
+			/* -EIO (a late bank switch): start over. ESP_SDR_RING_WINDOW (return 0,
+			 * only with the radio arbiter) and -EBUSY (the arbiter holds the radio,
+			 * or another run does) end the capture; cmd_cap says which.
+			 */
 			if (ret != -EIO || ring_tot.runs >= RING_RESTARTS) {
 				break;
 			}
@@ -186,6 +202,13 @@ static void ring_fn(void *p1, void *p2, void *p3)
 		k_sem_give(&ring_done);
 	}
 }
+
+#if HAS_SX
+static K_SEM_DEFINE(tx_go, 0, 1);
+static K_SEM_DEFINE(tx_done, 0, 1);
+static uint8_t tx_buf[PAYLOAD_MAX];
+static uint32_t tx_len;
+static int tx_ret;
 
 static void tx_fn(void *p1, void *p2, void *p3)
 {
@@ -198,6 +221,7 @@ static void tx_fn(void *p1, void *p2, void *p3)
 		k_sem_give(&tx_done);
 	}
 }
+#endif
 
 /* ---- Parsing and formatting ---- */
 
@@ -239,6 +263,9 @@ static void db_str(char *out, size_t n, float ratio)
 	snprintk(out, n, "%s%d.%d", t < 0 ? "-" : "", abs(t) / 10, abs(t) % 10);
 }
 
+#if HAS_SX
+/* ---- SX1280 ---- */
+
 static int parse_hex(const struct shell *sh, const char *s, uint8_t *out, size_t max, size_t *len)
 {
 	size_t n = strlen(s);
@@ -250,8 +277,6 @@ static int parse_hex(const struct shell *sh, const char *s, uint8_t *out, size_t
 	*len = n / 2U;
 	return 0;
 }
-
-/* ---- SX1280 ---- */
 
 static int sx_need_ready(const struct shell *sh)
 {
@@ -440,6 +465,7 @@ static int cmd_sx_show(const struct shell *sh, size_t argc, char **argv)
 	print_sx(sh);
 	return 0;
 }
+#endif /* HAS_SX */
 
 /* ---- The S3 receiver ---- */
 
@@ -528,7 +554,9 @@ static int cmd_show(const struct shell *sh, size_t argc, char **argv)
 {
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
+#if HAS_SX
 	print_sx(sh);
+#endif
 	print_rx(sh);
 	return 0;
 }
@@ -674,20 +702,24 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 {
 	struct esp_sdr_stage_reader rd;
 	struct acc acc = {0};
-	const bool send = argc > 2;
+	const bool send = HAS_SX && argc > 2;
 	const uint32_t rate = cap_rate_hz();
 	const uint32_t max_samples = (uint32_t)(CAP_BYTES / fmt_bytes(cap_fmt));
-	const uint32_t trig_at = rate / 1000U * CONFIG_APP_CAP_TX_DELAY_MS;
 	uint32_t want, expect = 0, lapped = 0, bad = 0, gaps = 0, lost = 0, first_gap = NO_GAP;
+#if HAS_SX
+	const uint32_t trig_at = rate / 1000U * CONFIG_APP_CAP_TX_DELAY_MS;
 	uint32_t sent_at = 0;
-	bool triggered = false, first = true;
+	bool triggered = false;
+#endif
+	bool first = true;
 	char mean_s[16];
 	long ms;
 	int64_t t_prog;
 	int ret = 0;
 
-	if (argc != 2 && !(argc == 4 && strcmp(argv[2], "send") == 0)) {
-		shell_error(sh, "usage: slora cap <ms> [send <hex>]");
+	ARG_UNUSED(send);
+	if (argc != 2 && !(HAS_SX && argc == 4 && strcmp(argv[2], "send") == 0)) {
+		shell_error(sh, HAS_SX ? "usage: slora cap <ms> [send <hex>]" : "usage: slora cap <ms>");
 		return -EINVAL;
 	}
 	if (app_shell_long(sh, argv[1], 1, 1000, &ms) != 0) {
@@ -699,6 +731,7 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 			    fmt_name[cap_fmt], U(rate));
 		return -EINVAL;
 	}
+#if HAS_SX
 	if (send) {
 		size_t len;
 
@@ -712,6 +745,7 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 				   U(lora_airtime(lora, tx_len)));
 		}
 	}
+#endif
 	ret = rx_up(sh);
 	if (ret != 0) {
 		return ret;
@@ -727,7 +761,9 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 	esp_sdr_stage_reader_init(&rd);
 	atomic_set(&stop_req, 0);
 	k_sem_reset(&ring_done);
+#if HAS_SX
 	k_sem_reset(&tx_done);
+#endif
 	k_sem_give(&ring_go);
 
 	t_prog = k_uptime_get();
@@ -737,17 +773,28 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 		uint32_t got;
 
 		if (k_sem_count_get(&ring_done) != 0U) {
-			shell_error(sh, "ring ended early: ret=%d status=%d", ring_tot.ret,
-				    (int)ring_tot.status);
-			ret = -EIO;
+			if (ring_tot.ret == -EBUSY) {
+				shell_error(sh, "ring refused: the radio is busy (arbiter or another run)");
+				ret = -EBUSY;
+			} else if (ring_tot.status == ESP_SDR_RING_WINDOW) {
+				/* Not a failure of the ring: the radio window ended. */
+				shell_warn(sh, "radio window ended, capture is short");
+				ret = -ECANCELED;
+			} else {
+				shell_error(sh, "ring ended early: ret=%d status=%d", ring_tot.ret,
+					    (int)ring_tot.status);
+				ret = -EIO;
+			}
 			break;
 		}
+#if HAS_SX
 		if (send && !triggered && esp_sdr_stage_written() >= trig_at &&
 		    esp_sdr_stage_written() != 0U) {
 			triggered = true;
 			sent_at = esp_sdr_stage_written();
 			k_sem_give(&tx_go);
 		}
+#endif
 		got = esp_sdr_stage_peek(&rd, &w, &index, MIN(DRAIN_CHUNK, want - acc.n));
 		if (got == 0U) {
 			if (k_uptime_get() - t_prog > 200) {
@@ -764,6 +811,10 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 			lost += (uint32_t)(index - expect);
 			first_gap = MIN(first_gap, acc.n);
 		}
+		if (first) {
+			/* The host waits for this line before it commands the SX1280's send. */
+			shell_print(sh, "cap: running");
+		}
 		first = false;
 		expect = (uint32_t)index + got;
 		if (cap_fmt == FMT_S16) {
@@ -777,12 +828,14 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 	}
 	lapped = rd.lapped;
 	ring_stop_wait();
+#if HAS_SX
 	/* The send may still be on air, or not started if the capture was short. */
 	if (send && triggered) {
 		(void)k_sem_take(&tx_done, K_MSEC(2U * lora_airtime(lora, tx_len) + 1000U));
 	} else if (send) {
 		tx_ret = -ECANCELED;
 	}
+#endif
 
 	cap.samples = acc.n;
 	cap.fmt = cap_fmt;
@@ -810,10 +863,12 @@ static int cmd_cap(const struct shell *sh, size_t argc, char **argv)
 		    U(ring_tot.cycles_x100));
 	shell_print(sh, "cap: peak=%u of %u mean_dbfs=%s centre_khz=%u gain=%d", U(acc.peak),
 		    U(STAGE_FULL_SCALE), mean_s, U(rx.centre_khz), rx.gain);
+#if HAS_SX
 	if (send) {
 		shell_print(sh, "cap: send triggered=%u at_sample=%u send_ret=%d len=%u airtime_ms=%u",
 			    triggered, U(sent_at), tx_ret, U(tx_len), U(lora_airtime(lora, tx_len)));
 	}
+#endif
 	shell_print(sh, "cap: crc=0x%08x bytes=%u ret=%d", U(cap.crc), U(cap.bytes), ret);
 	return ret;
 }
@@ -903,21 +958,26 @@ static int cmd_crash(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+#if HAS_SX
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	sx_cmds,
 	SHELL_CMD_ARG(ext, NULL, "<implicit 0|1> <len> <crc 0|1> <iq 0|1> <sync>", cmd_sx_ext, 6, 0),
 	SHELL_CMD_ARG(send, NULL, "<hex>", cmd_sx_send, 2, 0),
 	SHELL_CMD_ARG(sendn, NULL, "<n> <len> <gap_ms>", cmd_sx_sendn, 4, 0),
 	SHELL_CMD(show, NULL, "The SX1280 settings", cmd_sx_show), SHELL_SUBCMD_SET_END);
+#endif
 
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	slora_cmds,
+#if HAS_SX
 	SHELL_CMD_ARG(sx, &sx_cmds, "<MHz> <bw 203|406|812|1625> <sf 5..12> <cr 1..4>", cmd_sx, 1,
 		      4),
+#endif
 	SHELL_CMD_ARG(tune, NULL, "<MHz> [gain|auto]: S3 receiver centre and gain", cmd_tune, 2, 1),
 	SHELL_CMD(level, NULL, "Short burst: mean and peak power, clipping", cmd_level),
 	SHELL_CMD_ARG(fmt, NULL, "<s16|s8> [4|2]: capture format and MS/s", cmd_fmt, 2, 1),
-	SHELL_CMD_ARG(cap, NULL, "<ms> [send <hex>]: gapless capture", cmd_cap, 2, 2),
+	SHELL_CMD_ARG(cap, NULL, "<ms>" IF_ENABLED(HAS_SX, (" [send <hex>]")) ": gapless capture", cmd_cap,
+		      2, HAS_SX ? 2 : 0),
 	SHELL_CMD(dump, NULL, "The last capture as a binary frame", cmd_dump),
 	SHELL_CMD(show, NULL, "SX1280 and receiver settings", cmd_show),
 	SHELL_CMD(mem, NULL, "Heap and PSRAM use", cmd_mem),
@@ -935,6 +995,7 @@ int main(void)
 	}
 	app_cpu_pin_system_threads(0);
 
+#if HAS_SX
 	/* Nothing transmits until a shell command says so. */
 	sx128x_ext_default(&sx.ext);
 	sx.cfg = (struct lora_modem_config){
@@ -950,6 +1011,7 @@ int main(void)
 	if (!device_is_ready(lora)) {
 		printk("lora: SX1280 not ready\n");
 	}
+#endif
 
 	k_thread_create(&ring_thread, ring_stack, K_KERNEL_STACK_SIZEOF(ring_stack), ring_fn, NULL,
 			NULL, NULL, K_PRIO_COOP(2), 0, K_FOREVER);
@@ -957,10 +1019,12 @@ int main(void)
 	(void)k_thread_cpu_pin(&ring_thread, 1);
 	k_thread_start(&ring_thread);
 
+#if HAS_SX
 	k_thread_create(&tx_thread, tx_stack, K_KERNEL_STACK_SIZEOF(tx_stack), tx_fn, NULL, NULL,
 			NULL, K_PRIO_PREEMPT(5), 0, K_FOREVER);
 	k_thread_name_set(&tx_thread, "lora_tx");
 	(void)k_thread_cpu_pin(&tx_thread, 0);
 	k_thread_start(&tx_thread);
+#endif
 	return 0;
 }

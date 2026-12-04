@@ -1,0 +1,10 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * ESP32-S3-DevKitC-1 N16R8 (16 MB flash, 8 MB octal PSRAM) as the soft receiver; there is no
+ * SX1280 on it. The board's devicetree declares no PSRAM.
+ */
+
+&psram0 {
+	size = <DT_SIZE_M(8)>;
+};

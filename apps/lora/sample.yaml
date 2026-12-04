@@ -7,8 +7,10 @@ common:
   tags: esp-sdr
   platform_allow:
     - t3_s3_sx1280pa/esp32s3/procpu
+    - esp32s3_devkitc/esp32s3/procpu
   integration_platforms:
     - t3_s3_sx1280pa/esp32s3/procpu
+    - esp32s3_devkitc/esp32s3/procpu
 tests:
   sample.esp_sdr.lora:
     build_only: true
