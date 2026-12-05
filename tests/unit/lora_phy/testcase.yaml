@@ -38,3 +38,16 @@ tests:
       - native_sim/native/64
     integration_platforms:
       - native_sim/native/64
+  unit.esp_sdr.lora_phy.dif_floor:
+    # The emulated kernel with its flooring FFT: noise must not form preambles (bin 0 bias).
+    timeout: 600
+    extra_args: LORA_PHY_DIF_EMU=1 LORA_PHY_FFT_FLOOR=1
+    extra_configs:
+      - CONFIG_CBPRINTF_FP_SUPPORT=y
+    tags:
+      - esp-sdr
+      - lora
+    platform_allow:
+      - native_sim/native/64
+    integration_platforms:
+      - native_sim/native/64

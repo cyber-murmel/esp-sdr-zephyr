@@ -115,6 +115,9 @@ struct lora_phy_cfg {
 	double cfo_prior_hz;
 	/** Input gain, Q8 (256 is 1.0), up to 32767. 0 means 256. Aim at 1500 to 6000 LSB rms. */
 	uint16_t gain_q8;
+	/** Rms of the input noise per component, LSB, as measured at the input (0: 13). Only sets the
+	 * level at which the receiver measures the bias of its FFT kernel (fft_bias_cal). */
+	double noise_rms;
 	/** DC remover time constant 2^shift samples, 0 off, else 6 to 14. */
 	uint8_t dc_shift;
 	/** enum lora_phy_ldro. */
@@ -245,6 +248,8 @@ uint16_t lora_phy_payload_crc(const uint8_t *payload, size_t len);
 struct lora_phy_stats {
 	/** Frames delivered. */
 	uint32_t frames;
+	/** Preambles detected (runs of consistent peaks), before sync and header. */
+	uint32_t detections;
 	/** Preambles whose header checksum failed (false alarms). */
 	uint32_t bad_header;
 	/** Frames dropped for a sync word mismatch (require_sync). */
@@ -311,6 +316,10 @@ struct lora_phy {
 	int16_t *tw;
 	uint16_t *chirp;
 	int16_t *fft;
+	bool fbias_on;
+	uint8_t fbias_k;
+	uint16_t fbias_stride;
+	int8_t fbias_t[256]; /* the FFT kernel's bias on the lowest fbias_k bins (storage order, I and Q) */
 	/* chip ring and input history, planar (I and Q apart: the vector kernels' layout); the history
 	 * is written twice (at i and i + HBUF) so that a filter window never wraps */
 	int16_t *ring_i, *ring_q;

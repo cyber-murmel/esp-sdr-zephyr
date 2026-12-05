@@ -256,6 +256,13 @@ static inline void lora_fft_i16(int16_t *x, uint32_t n, const int16_t *tw)
 }
 
 #if defined(LORA_FFT_DIF_EMU)
+/* LORA_FFT_FLOOR: floor instead of rounding in every stage, as the S3's kernel does (the bias of
+ * fft_bias_cal() in lora_phy.c), to test that on the host. */
+#ifdef LORA_FFT_FLOOR
+#define LORA_FFT_RND 0
+#else
+#define LORA_FFT_RND 1
+#endif
 /* The esp-dsp kernel's algorithm in C: natural order in, bit reversed out, scaled by 1/2 per
  * stage, group g of a stage uses table entry g (forward transform: b times conj(w)). */
 static inline void lora_fft_dif_i16(int16_t *x, uint32_t n, const int16_t *tw)
@@ -266,14 +273,14 @@ static inline void lora_fft_dif_i16(int16_t *x, uint32_t n, const int16_t *tw)
 
 			for (uint32_t i = 0; i < half; i++) {
 				int16_t *a = &x[2 * (2 * g * half + i)], *b = a + 2 * half;
-				int32_t tr = ((int32_t)b[0] * wr + (int32_t)b[1] * wi + 16384) >> 15;
-				int32_t ti = ((int32_t)b[1] * wr - (int32_t)b[0] * wi + 16384) >> 15;
+				int32_t tr = ((int32_t)b[0] * wr + (int32_t)b[1] * wi + 16384 * LORA_FFT_RND) >> 15;
+				int32_t ti = ((int32_t)b[1] * wr - (int32_t)b[0] * wi + 16384 * LORA_FFT_RND) >> 15;
 				int32_t ur = a[0], ui = a[1];
 
-				a[0] = lora_sat16((ur + tr + 1) >> 1);
-				a[1] = lora_sat16((ui + ti + 1) >> 1);
-				b[0] = lora_sat16((ur - tr + 1) >> 1);
-				b[1] = lora_sat16((ui - ti + 1) >> 1);
+				a[0] = lora_sat16((ur + tr + LORA_FFT_RND) >> 1);
+				a[1] = lora_sat16((ui + ti + LORA_FFT_RND) >> 1);
+				b[0] = lora_sat16((ur - tr + LORA_FFT_RND) >> 1);
+				b[1] = lora_sat16((ui - ti + LORA_FFT_RND) >> 1);
 			}
 		}
 	}

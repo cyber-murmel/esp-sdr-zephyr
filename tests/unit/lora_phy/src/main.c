@@ -1416,4 +1416,123 @@ ZTEST(lora_phy, test_dc_shift_14)
 	free(x);
 }
 
+/*
+ * Pure noise must not form preambles at any digital gain. The S3's FFT kernel floors in every stage,
+ * which puts a constant of about -10-10j (SF12) on bin 0 and a decaying one on the bins above,
+ * at every gain; the noise bins scale with the gain, so at a low gain bin 0 passed the detection
+ * threshold in every window and runs of four formed "preambles" (bad_header, frames lost behind
+ * them). The scenario with LORA_PHY_FFT_FLOOR emulates the kernel; the receiver measures the bias at
+ * init and takes it off (fft_bias_cal). The sweep covers the gains and the sizes (the bias depends on
+ * the level of the late stages); the control switches the correction off and must see the preambles.
+ */
+static unsigned noise_detections_at(uint8_t sf, double bw, double fs, uint16_t gain, bool correct)
+{
+	const size_t n = 400000;
+	struct lora_phy_cfg cfg;
+	int16_t *x = malloc(n * 4);
+	unsigned det;
+
+	zassert_not_null(x);
+	test_rng_seed(21 + sf);
+	for (size_t i = 0; i < 2 * n; i++) {
+		x[i] = (int16_t)lrint(13.0 * test_rng_gauss());
+	}
+	cfg_decim = 2;
+	cfg = cfg_of(sf, bw, fs, true);
+	cfg_decim = 0;
+	cfg.cfo_prior_hz = -17000;
+	cfg.dc_shift = 14;
+	cfg.gain_q8 = gain;
+	cfg.noise_rms = 13.0;
+	rx_setup(&cfg);
+#ifdef LORA_TEST_FFT_FLOOR
+	zassert_true(rx.fbias_on, "SF%u: the kernel's bias was not measured", sf);
+#endif
+	if (!correct) {
+		rx.fbias_on = false;
+	}
+	(void)lora_phy_decode_buffer(&rx, x, n, 1024, frames, ARRAY_SIZE(frames));
+	det = lora_phy_stats(&rx)->detections;
+	free(x);
+	return det;
+}
+
+static unsigned noise_detections(uint8_t sf, uint16_t gain, bool correct)
+{
+	return noise_detections_at(sf, 1625000, 4e6, gain, correct);
+}
+
+ZTEST(lora_phy, test_noise_forms_no_preamble_at_any_gain)
+{
+	static const uint8_t sfs[] = {5, 6, 7, 8, 9, 12};
+	static const uint16_t gains[] = {256, 600, 1200, 1800, 3000, 5100, 8000};
+	unsigned bad = 0;
+
+	for (size_t t = 0; t < ARRAY_SIZE(sfs); t++) {
+		for (size_t g = 0; g < ARRAY_SIZE(gains); g++) {
+			unsigned det = noise_detections(sfs[t], gains[g], true);
+
+			if (det != 0) {
+				printk("noise SF%u gain %u: %u detections\n", sfs[t], gains[g], det);
+			}
+			/* SF5 and 6 (32 and 64 bins, threshold ln N + 1 = 4.5) have false alarms of their own */
+			/* and below gain 1800 the spectrum is quantized to a LSB or two per bin (noise at the
+			 * FFT under 1 LSB per bin): peaks of one LSB pass the threshold whatever the FFT, a
+			 * gain the app does not pick (its auto gain aims at 1500 to 6000 LSB rms) */
+			if (sfs[t] >= 7 && gains[g] >= 1800) {
+				bad += det != 0;
+			}
+		}
+	}
+	zassert_equal(bad, 0, "%u of the SF7 and up configurations form preambles in noise", bad);
+	/* SF5 and 6: over the gains the correction does not make it worse (single runs are a handful
+	 * of chance detections either way) */
+	for (size_t t = 0; t < 2; t++) {
+		unsigned with = 0, without = 0;
+
+		for (size_t g = 0; g < ARRAY_SIZE(gains); g++) {
+			with += noise_detections(sfs[t], gains[g], true);
+			without += noise_detections(sfs[t], gains[g], false);
+		}
+		printk("noise SF%u over the gains: %u detections with the correction, %u without\n", sfs[t],
+		       with, without);
+		zassert_true(with <= without, "SF%u: %u detections with the correction, %u without",
+			     sfs[t], with, without);
+	}
+}
+
+/* BW 203 kHz at 2 and 4 MS/s: the filters leave a fifth of the noise rms of BW 1625, so the same
+ * floor bias needs a gain 2.8 times higher to stand where it did (1800 -> 5100) */
+ZTEST(lora_phy, test_noise_forms_no_preamble_at_narrow_bandwidth)
+{
+	static const uint8_t sfs[] = {7, 8, 9};
+	static const uint16_t gains[] = {5100, 8000};
+	static const double rates[] = {2e6, 4e6};
+
+	for (size_t r = 0; r < ARRAY_SIZE(rates); r++) {
+		for (size_t t = 0; t < ARRAY_SIZE(sfs); t++) {
+			for (size_t g = 0; g < ARRAY_SIZE(gains); g++) {
+				unsigned det = noise_detections_at(sfs[t], 203125, rates[r], gains[g], true);
+
+				zassert_equal(det, 0, "SF%u BW203 fs%.0f gain %u: %u preambles in noise", sfs[t],
+					      rates[r], gains[g], det);
+			}
+		}
+	}
+}
+
+ZTEST(lora_phy, test_noise_preambles_without_the_bias_correction)
+{
+#ifdef LORA_TEST_FFT_FLOOR
+	/* the control: the same noise with the correction off forms preambles at a low gain */
+	unsigned det = noise_detections(12, 1800, false);
+
+	printk("noise SF12 gain 1800 without the correction: %u detections\n", det);
+	zassert_true(det > 0, "the kernel's bias no longer makes preambles: the test proves nothing");
+	zassert_true(noise_detections(8, 600, false) > 0);
+#else
+	ztest_test_skip();
+#endif
+}
+
 ZTEST_SUITE(lora_phy, NULL, NULL, NULL, NULL, NULL);

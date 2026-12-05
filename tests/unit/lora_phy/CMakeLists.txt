@@ -39,6 +39,12 @@ if(LORA_PHY_DIF_EMU)
   list(APPEND PHY_DEFS LORA_FFT_DIF_EMU)
   list(APPEND TEST_DEFS LORA_TEST_DIF_EMU)
 endif()
+# LORA_PHY_FFT_FLOOR (with DIF_EMU): the emulated FFT floors in every stage like the kernel (a bias on
+# the lowest bins that the receiver measures and takes off, fft_bias_cal()).
+if(LORA_PHY_FFT_FLOOR)
+  list(APPEND PHY_DEFS LORA_FFT_FLOOR)
+  list(APPEND TEST_DEFS LORA_TEST_FFT_FLOOR)
+endif()
 set_source_files_properties(${PHY_DIR}/lora_phy.c ${PHY_DIR}/lora_pie_model.c
   PROPERTIES COMPILE_DEFINITIONS "${PHY_DEFS}")
 # the test's own copy of lora_peak_find() (natural order spectra) uses the models too

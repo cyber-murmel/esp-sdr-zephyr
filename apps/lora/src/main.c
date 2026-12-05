@@ -1194,6 +1194,7 @@ static void live_stream_restart(void)
 {
 	const struct lora_phy_stats *st = lora_phy_stats(&live_phy);
 
+	live.base.detections += st->detections;
 	live.base.bad_header += st->bad_header;
 	live.base.bad_sync += st->bad_sync;
 	live.base.too_long += st->too_long;
@@ -1543,6 +1544,7 @@ static void live_run(void)
 		if (live.auto_gain) {
 			live.cfg.gain_q8 = live_auto_gain(rms);
 		}
+		live.cfg.noise_rms = rms;
 		ret = lora_phy_init_regions(&live_phy, &live.cfg, live.pl.base, live.pl.size,
 					    live_frame_cb, NULL);
 	}
@@ -1785,9 +1787,10 @@ static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
 		    live.state == LIVE_RUNNING, live.cfg.sf, U(live.cfg.bw_hz), U(live.cfg.fs_hz),
 		    live.cfg.fe_decim == 2U ? 2U : 0U, live.cfg.gain_q8, U(live.pl.hot_b),
 		    U(live.pl.ring_b), live.pl.where, (int)live.cfg.cfo_prior_hz);
-	shell_print(sh, "stats: frames=%u ok=%u crc_fail=%u bad_header=%u bad_sync=%u too_long=%u "
+	shell_print(sh, "stats: frames=%u ok=%u crc_fail=%u detections=%u bad_header=%u bad_sync=%u too_long=%u "
 			"overrun=%u q_drop=%u overrun_state=%u overrun_short=%u",
-		    U(live.frames), U(live.ok), U(live.crc_fail), U(live.base.bad_header + st->bad_header),
+		    U(live.frames), U(live.ok), U(live.crc_fail), U(live.base.detections + st->detections),
+		    U(live.base.bad_header + st->bad_header),
 		    U(live.base.bad_sync + st->bad_sync), U(live.base.too_long + st->too_long),
 		    U(live.base.overrun + st->overrun), U(live.q_drop),
 		    U(st->overrun != 0U ? st->overrun_state : live.base.overrun_state),
@@ -2298,6 +2301,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	cfg.fs_hz = half ? RING_RATE_HZ / 2U : RING_RATE_HZ;
 	cfg.fe_decim = (uint8_t)(dec >= 0 ? dec : (LIVE_DEC_OK(cfg.bw_hz, cfg.fs_hz, cfg.cfo_prior_hz) ? 2 : 0));
 	cfg.gain_q8 = live_auto_gain(BENCH_NOISE_RMS);
+	cfg.noise_rms = BENCH_NOISE_RMS;
 	if (lora_phy_mem_size(&cfg) == 0U || live_place_mem(&cfg, &pl) != 0) {
 		shell_error(sh, "configuration refused or no memory");
 		return -EINVAL;

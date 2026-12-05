@@ -637,6 +637,8 @@ static uint64_t rx_wake_at(const struct lora_phy *rx)
 
 #define FE_BARRIER() __atomic_thread_fence(__ATOMIC_SEQ_CST)
 
+static void fft_bias_cal(struct lora_phy *rx);
+static inline void fft_bias_apply(const struct lora_phy *rx, int16_t *x);
 void lora_phy_reset(struct lora_phy *rx)
 {
 	rx->wpos = 0;
@@ -793,6 +795,7 @@ int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
 	rx->fft = (int16_t *)mf;
 	rx->tw = (int16_t *)mw;
 	lora_tw_init(rx->tw, N);
+	fft_bias_cal(rx);
 	/* the cold region */
 	rx->taps2 = (const int16_t *)mc;
 	lora_taps_init((int16_t *)mc, 1.0, INTERP_TAPS, INTERP_LD, LORA_PHY_PHASES, (double)IHW,
@@ -1534,6 +1537,7 @@ LORA_HOT(spec_peak_q) static void spec_peak_q(struct lora_phy *rx, int64_t ip, u
 	PROF_WINDOW(rx);
 	rx->wcount++;
 	lora_window_q(&w, ip, fq, up, cfo_hz, rx->fft);
+	fft_bias_apply(rx, rx->fft);
 	LORA_PROF_ENTER(LORA_PROF_PEAK);
 	lora_peak_find_t(rx->fft, rx->N, rx->state == ST_PAYLOAD, need, &p);
 	LORA_PROF_LEAVE();
@@ -2068,6 +2072,104 @@ __attribute__((noinline)) static bool step_cold(struct lora_phy *rx)
 	}
 }
 
+/*
+ * The FFT of the S3 (esp-dsp's kernel) floors in every stage: a bias of about -0.75 LSB per stage and
+ * component, which the later stages average but do not remove. A stage s deposits it on the bins below 2^s,
+ * so the lowest bins of every spectrum carry a constant of the order of -0.75 (log2 N - log2 k) (SF12: about
+ * -10-10j at bin 0, at every gain) while the noise bins scale with the digital gain: at a low gain
+ * bin 0 stood above the detection threshold in every window of pure noise, formed runs of "preambles"
+ * and cost a long sync and header attempt each (bad_header, frames lost behind them). The bias is a
+ * property of the kernel, not of the signal: measure it once, on noise through the same FFT, and
+ * take it off the lowest bins of every window (at most 128: more bins cost more than the ring of the
+ * S3 spares, and above them the bias is under the noise). A rounding FFT (the host) has a small
+ * bias too and gets the same measurement; it is not checked there beyond the noise test.
+ */
+#define FBIAS_RUNS 16U
+#define FBIAS_KMAX 128U
+
+/* the bins corrected: N / 8 (at least 4), at most 128 (SF5: 4, SF7: 16, SF12: 128) */
+static inline uint32_t fbias_bins(uint32_t n)
+{
+	const uint32_t k = n / 8U;
+
+	return k < 4U ? 4U : (k > FBIAS_KMAX ? FBIAS_KMAX : k);
+}
+
+/*
+ * The table is in storage order: the bins below K = fbias_bins() are, in the bit reversed storage of
+ * the kernel, the multiples of N / K (bin k at rev(k) * N / K), so the correction is a strided loop.
+ * The signal is cancelled exactly: every run transforms a noise window x and then -x, and the
+ * kernel's bias is half the sum of the two spectra (floor of x and of -x do not cancel, the signal does).
+ */
+static void fft_bias_cal(struct lora_phy *rx)
+{
+	const uint32_t N = rx->N, K = fbias_bins(N);
+	int32_t acc[FBIAS_KMAX][2] = {{0}};
+	/* the bias depends on the level (late stages near 0 and 1 LSB are not floored uniformly):
+	 * calibrate at the level the noise will have at the FFT: the input noise (per component)
+	 * times the digital gain, and times sqrt(bw / fs) for what the filters leave of its band */
+	const double nz = rx->cfg.noise_rms > 0.0 ? rx->cfg.noise_rms : 13.0;
+	const double lvl = nz * ((rx->cfg.gain_q8 > 0U ? rx->cfg.gain_q8 : 256U) / 256.0) *
+			   sqrt(rx->cfg.bw_hz / rx->cfg.fs_hz);
+	const int32_t rms = (int32_t)(lvl < 1.0 ? 1.0 : (lvl > 1000.0 ? 1000.0 : lvl));
+
+	memset(rx->fbias_t, 0, sizeof(rx->fbias_t));
+	rx->fbias_on = false;
+	rx->fbias_k = (uint8_t)K;
+#ifdef LORA_FFT_DIF
+	rx->fbias_stride = (uint16_t)(N / K);
+#else
+	rx->fbias_stride = 1U;
+#endif
+	for (uint32_t r = 0; r < FBIAS_RUNS; r++) {
+		for (uint32_t pass = 0; pass < 2U; pass++) {
+			uint32_t seed = 12345U + 7919U * r; /* the same noise in both passes */
+
+			for (uint32_t i = 0; i < 2U * N; i++) {
+				int32_t v = 0;
+
+				/* four uniforms: about Gaussian, rms 37837 before the scaling to rms */
+				for (int q = 0; q < 4; q++) {
+					seed = seed * 1664525U + 1013904223U;
+					v += (int32_t)(seed >> 16) - 32768;
+				}
+				v = (int32_t)((int64_t)v * rms / 37837);
+				rx->fft[i] = (int16_t)(pass ? -v : v);
+			}
+			lora_fft(rx->fft, N, rx->tw);
+			for (uint32_t j = 0; j < K; j++) {
+				const uint32_t sp = j * rx->fbias_stride;
+
+				acc[j][0] += rx->fft[2U * sp];
+				acc[j][1] += rx->fft[2U * sp + 1U];
+			}
+		}
+	}
+	for (uint32_t j = 0; j < K; j++) {
+		for (uint32_t c = 0; c < 2U; c++) {
+			const int32_t d = (int32_t)(2U * FBIAS_RUNS);
+			int32_t v = (acc[j][c] + (acc[j][c] >= 0 ? d / 2 : -d / 2)) / d;
+
+			rx->fbias_t[2U * j + c] = (int8_t)(v > 127 ? 127 : (v < -127 ? -127 : v));
+			rx->fbias_on = rx->fbias_on || v != 0;
+		}
+	}
+}
+
+static inline void fft_bias_apply(const struct lora_phy *rx, int16_t *x)
+{
+	const uint32_t K = rx->fbias_k, st = 2U * rx->fbias_stride;
+	const int8_t *t = rx->fbias_t;
+
+	if (!rx->fbias_on) {
+		return;
+	}
+	for (uint32_t j = 0; j < K; j++, x += st) {
+		x[0] = lora_sat16((int32_t)x[0] - t[2U * j]);
+		x[1] = lora_sat16((int32_t)x[1] - t[2U * j + 1U]);
+	}
+}
+
 LORA_HOT(step) static bool step(struct lora_phy *rx)
 {
 	double N = rx->N, ns = rx->ns;
@@ -2127,6 +2229,7 @@ LORA_HOT(step) static bool step(struct lora_phy *rx)
 			rx->sfd_pu = 0.0f;
 			rx->iter = 0;
 			rx->state = ST_SFD;
+			rx->stats.detections++;
 			return true;
 		}
 		rx->p0i += (int64_t)rx->N;
