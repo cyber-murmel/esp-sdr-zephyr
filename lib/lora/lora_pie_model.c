@@ -145,6 +145,23 @@ void lora_pie_fe_model(const struct lora_pie_fe_job *job)
 	}
 }
 
+/* Step 1 splits the blocks (lora_pie_hb's e and o may be the arrays ein and oin: all of it first), step 2 is
+ * lora_hb_one on each output. */
+void lora_pie_hb_model(const struct lora_pie_hb_job *job)
+{
+	for (uint32_t b = 0; b < job->nb; b++) {
+		for (uint32_t i = 0; i < 4U; i++) {
+			job->e[8U * b + 2U * i] = job->x[16U * b + 4U * i];
+			job->e[8U * b + 2U * i + 1U] = job->x[16U * b + 4U * i + 1U];
+			job->o[8U * b + 2U * i] = job->x[16U * b + 4U * i + 2U];
+			job->o[8U * b + 2U * i + 1U] = job->x[16U * b + 4U * i + 3U];
+		}
+	}
+	for (uint32_t j = 0; j < 4U * job->ng; j++) {
+		lora_hb_one(job->ein + 2U * j, job->oin + 2U * j, job->taps, job->out + 2U * j);
+	}
+}
+
 void lora_pie_cp_model(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n)
 {
 	for (uint32_t k = 0; k < 8U * n; k++) {

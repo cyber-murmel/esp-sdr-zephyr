@@ -716,6 +716,8 @@ def rx_start_line(sf, bw, fs, a, cr=None):
     line += " --sync 0x%02x" % sync_byte(a.sync)
     # The SX1280's standard IQ (iq=0) is iq_inverted in the S3's baseband.
     line += " --inv %d" % (0 if a.iq_inv else 1)
+    if getattr(a, "rx_opts", None):
+        line += " " + a.rx_opts
     return line
 
 
@@ -933,6 +935,7 @@ def build_parser():
     sub.add_parser("show", help="print the board's settings")
     p = sub.add_parser("per", help="packet error rate of the live receiver (two boards)")
     p.set_defaults(implicit=None, no_crc=False)
+    p.add_argument("--rx-opts", help="extra options for `slora rx start`, e.g. \"--dec 0 --fe 1\"")
     p.add_argument("--sf", type=int, choices=range(5, 13), metavar="SF")
     p.add_argument("--bw", type=int, choices=sorted(BW_HZ), help="kHz")
     p.add_argument("--cr", type=int, default=1, choices=range(1, 5))

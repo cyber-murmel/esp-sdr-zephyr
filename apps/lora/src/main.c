@@ -1308,7 +1308,9 @@ static struct {
  * on. A hole in the stream stops the job (paused) until this thread has noted it and reset the
  * receiver (a new epoch of live_fe).
  */
-#define LIVE_FE_RING  1024U  /* samples, two planes */
+#define LIVE_FE_RING  1024U  /* samples, two planes (decimated ones with --dec 2) */
+/* --dec 2 needs the band plus max(50 kHz, |offset prior| + 25 kHz) within the halfband's passband (lora_phy_cfg.fe_decim) */
+#define LIVE_DEC_OK(bw, fs, cfo) (0.5 * (bw) + fmax(50e3, fabs(cfo) + 25e3) <= 0.215625 * (fs) * (1.0 + 1e-9))
 #define LIVE_FE_BLOCK 128U  /* a call of the job: about 3000 cycles at 2 MS/s */
 /* without SMP there is no second CPU: no ring (--fe 1 falls back to 0) */
 #define LIVE_FE_BUF (IS_ENABLED(CONFIG_SMP) ? LIVE_FE_RING : 8U)
@@ -1472,7 +1474,7 @@ ESP_SDR_CODE(PACED_SAMPLE, live_yield) static void live_yield(void *ctx)
 		live.ing_cyc += t0;
 		live_y.cyc += t0;
 		live.ings++;
-		live.samples += got;
+		live.samples += got * (live.cfg.fe_decim == 2U ? 2U : 1U);
 		return;
 	}
 	if (live_y.bad || (esp_sdr_stage_written() - live_y.rd->pos) < LIVE_BLOCK ||
@@ -1505,6 +1507,9 @@ static void live_run(void)
 	double rms = 0.0;
 	int ret;
 	const bool off = live.fe1;
+	/* the ring of the front end on CPU 1 holds decimated samples: dec of them are an input sample's worth */
+	const uint32_t dec = live.cfg.fe_decim == 2U ? 2U : 1U;
+	const uint32_t rdec = off ? dec : 1U;
 	uint32_t gaps_seen = 0;
 
 	memset(&live.base, 0, sizeof(live.base));
@@ -1573,10 +1578,10 @@ static void live_run(void)
 	 * in the chip ring (hist_syms of them) stays small at the small SF. */
 	const uint32_t sym = (uint32_t)((uint64_t)fs << live.cfg.sf) / (uint32_t)live.cfg.bw_hz;
 	/* the front end's ring holds LIVE_FE_RING: a block of half of it at most */
-	const uint32_t block = CLAMP(4U * sym, 128U, off ? LIVE_FE_RING / 2U : LIVE_BLOCK);
+	const uint32_t block = CLAMP(4U * sym / rdec, 128U, off ? LIVE_FE_RING / 2U : LIVE_BLOCK);
 	const uint32_t work_below = MIN(6U * sym, LIVE_WORK_BELOW);
 	/* A block and a window's worth of chips must still fit the ring before the next evaluation. */
-	const int32_t slack_min = (int32_t)((uint64_t)block * (uint64_t)live.cfg.bw_hz / fs) + (int32_t)(2U << live.cfg.sf);
+	const int32_t slack_min = (int32_t)((uint64_t)block * rdec * (uint64_t)live.cfg.bw_hz / fs) + (int32_t)(2U << live.cfg.sf);
 
 	live_y.slack_min = (int32_t)((uint64_t)LIVE_BLOCK * (uint64_t)live.cfg.bw_hz / fs) + (int32_t)(2U << live.cfg.sf);
 
@@ -1611,7 +1616,7 @@ static void live_run(void)
 				continue;
 			}
 			got = (int)MIN(lora_phy_fe_avail(&live_phy), block);
-			backlog = (uint32_t)(esp_sdr_stage_written() - lfe.rd.pos) + (uint32_t)got;
+			backlog = (uint32_t)(esp_sdr_stage_written() - lfe.rd.pos) + (uint32_t)got * rdec;
 		} else {
 			got = (int)esp_sdr_stage_peek(&rd, &w, &index, block);
 			backlog = (uint32_t)(esp_sdr_stage_written() - rd.pos);
@@ -1707,7 +1712,7 @@ static void live_run(void)
 		}
 		live.cycles += d;
 		live_feed_note(d);
-		live.samples += (uint32_t)got;
+		live.samples += (uint32_t)got * rdec;
 		live.lapped = off ? lfe.rd.lapped : rd.lapped;
 		if (!off && !esp_sdr_stage_advance(&rd, (uint32_t)got)) {
 			/* The sink wrote over what was fed: the last block was not clean. */
@@ -1776,10 +1781,10 @@ static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
 	}
 	fmt_x10(rms_s, sizeof(rms_s), (int32_t)live.rms_x10);
 	fmt_x10(snr_s, sizeof(snr_s), live.snr_x10);
-	shell_print(sh, "stats: running=%u sf=%u bw_hz=%u fs=%u gain_q8=%u mem=%u+%u in=%s cfo_prior=%d",
+	shell_print(sh, "stats: running=%u sf=%u bw_hz=%u fs=%u dec=%u gain_q8=%u mem=%u+%u in=%s cfo_prior=%d",
 		    live.state == LIVE_RUNNING, live.cfg.sf, U(live.cfg.bw_hz), U(live.cfg.fs_hz),
-		    live.cfg.gain_q8, U(live.pl.hot_b), U(live.pl.ring_b), live.pl.where,
-		    (int)live.cfg.cfo_prior_hz);
+		    live.cfg.fe_decim == 2U ? 2U : 0U, live.cfg.gain_q8, U(live.pl.hot_b),
+		    U(live.pl.ring_b), live.pl.where, (int)live.cfg.cfo_prior_hz);
 	shell_print(sh, "stats: frames=%u ok=%u crc_fail=%u bad_header=%u bad_sync=%u too_long=%u "
 			"overrun=%u q_drop=%u overrun_state=%u overrun_short=%u",
 		    U(live.frames), U(live.ok), U(live.crc_fail), U(live.base.bad_header + st->bad_header),
@@ -1905,7 +1910,7 @@ static int cmd_rx_stop(const struct shell *sh, size_t argc, char **argv)
 }
 
 /* slora rx start <sf> <bw 203|406|812|1625> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz]
- *                [--sync 0x12] [--inv 0|1]
+ *                [--sync 0x12] [--inv 0|1] [--fe 0|1] [--dec 0|2]
  */
 static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 {
@@ -1919,6 +1924,7 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 		.require_sync = true,
 	};
 	bool half = false, auto_gain = true, fe1 = IS_ENABLED(CONFIG_SMP);
+	long dec = -1; /* --dec: -1 the default (2 when the band allows it) */
 	struct live_place place;
 	long sf, bw, v;
 	size_t need, k = 3;
@@ -1931,7 +1937,8 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 	if (argc < 3 || app_shell_long(sh, argv[1], 5, 12, &sf) != 0 ||
 	    app_shell_long(sh, argv[2], 203, 1625, &bw) != 0) {
 		shell_error(sh, "usage: slora rx start <sf 5..12> <bw 203|406|812|1625> [cr] "
-				"[--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1]");
+				"[--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1] "
+				"[--dec 0|2]");
 		return -EINVAL;
 	}
 	switch (bw) {
@@ -2009,12 +2016,20 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 				return -EINVAL;
 			}
 			cfg.iq_inverted = v != 0;
+		} else if (strcmp(argv[k], "--dec") == 0) {
+			/* 2: the halfband decimator at the end of the front end, 0: none */
+			if (strcmp(argv[k + 1], "0") != 0 && strcmp(argv[k + 1], "2") != 0) {
+				shell_error(sh, "--dec: 0 or 2");
+				return -EINVAL;
+			}
+			dec = argv[k + 1][0] - '0';
 		} else {
 			shell_error(sh, "unknown option: %s", argv[k]);
 			return -EINVAL;
 		}
 	}
 	cfg.fs_hz = half ? RING_RATE_HZ / 2U : RING_RATE_HZ;
+	cfg.fe_decim = (uint8_t)(dec >= 0 ? dec : (LIVE_DEC_OK(cfg.bw_hz, cfg.fs_hz, cfg.cfo_prior_hz) ? 2 : 0));
 	if (!fe1 && cfg.bw_hz >= 1625000.0) {
 		/* measured: the front end alone is 10 to 22 cycles a sample, the resampler 20, the windows
 		 * 10 to 40 more: 4 MS/s leave 60 */
@@ -2024,8 +2039,8 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 	}
 	need = lora_phy_mem_size(&cfg);
 	if (need == 0U) {
-		shell_error(sh, "configuration refused (fs %u must be at least the bandwidth)",
-			    U(cfg.fs_hz));
+		shell_error(sh, "configuration refused (fs %u must be at least the bandwidth; --dec 2 needs "
+				"BW/2 + max(50 kHz, |cfo| + 25 kHz) <= 0.2156 fs, try a smaller --cfo or --dec 0)", U(cfg.fs_hz));
 		return -EINVAL;
 	}
 	ret = live_place_mem(&cfg, &place);
@@ -2061,10 +2076,10 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 		shell_warn(sh, "rx: regions in PSRAM (in=%s): slower than all internal", place.where);
 	}
 	shell_print(sh, "rx: running sf=%u bw_hz=%u fs=%u gain_q8=%u auto=%u rms_in_x10=%u mem=%u+%u in=%s "
-			"cfo=%d sync=0x%02x inv=%u fe=%s",
+			"cfo=%d sync=0x%02x inv=%u fe=%s dec=%u",
 		    cfg.sf, U(cfg.bw_hz), U(cfg.fs_hz), live.cfg.gain_q8, auto_gain, U(live.rms_x10),
 		    U(place.hot_b), U(place.ring_b), place.where, (int)cfg.cfo_prior_hz, cfg.sync_word,
-		    cfg.iq_inverted, fe1 ? "cpu1" : "cpu0");
+		    cfg.iq_inverted, fe1 ? "cpu1" : "cpu0", cfg.fe_decim == 2U ? 2U : 0U);
 	return 0;
 }
 
@@ -2242,6 +2257,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	struct live_place pl;
 	struct lora_phy_prof pr;
 	bool frame = false, half = false, defer = false;
+	long dec = -1; /* --dec: -1 the default (2 when the band allows it) */
 	int16_t *x;
 	size_t n, max;
 	const char *bufname = "int";
@@ -2257,7 +2273,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	if (argc < 3 || app_shell_long(sh, argv[1], 5, 12, &sf) != 0 ||
 	    app_shell_long(sh, argv[2], 203, 1625, &bw) != 0) {
 		shell_error(sh, "usage: slora bench <sf 5..12> <bw 203|406|812|1625> [--fs 2|4] "
-				"[--frame]");
+				"[--dec 0|2] [--frame]");
 		return -EINVAL;
 	}
 	for (size_t k = 3; k < argc; k++) {
@@ -2267,6 +2283,8 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 			defer = true;
 		} else if (strcmp(argv[k], "--fs") == 0 && k + 1 < argc) {
 			half = strcmp(argv[++k], "2") == 0;
+		} else if (strcmp(argv[k], "--dec") == 0 && k + 1 < argc) {
+			dec = strcmp(argv[++k], "2") == 0 ? 2 : 0;
 		} else {
 			shell_error(sh, "unknown option: %s", argv[k]);
 			return -EINVAL;
@@ -2278,6 +2296,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	}
 	cfg.bw_hz = bw == 203 ? 203125.0 : bw == 406 ? 406250.0 : bw == 812 ? 812500.0 : 1625000.0;
 	cfg.fs_hz = half ? RING_RATE_HZ / 2U : RING_RATE_HZ;
+	cfg.fe_decim = (uint8_t)(dec >= 0 ? dec : (LIVE_DEC_OK(cfg.bw_hz, cfg.fs_hz, cfg.cfo_prior_hz) ? 2 : 0));
 	cfg.gain_q8 = live_auto_gain(BENCH_NOISE_RMS);
 	if (lora_phy_mem_size(&cfg) == 0U || live_place_mem(&cfg, &pl) != 0) {
 		shell_error(sh, "configuration refused or no memory");
@@ -2350,9 +2369,10 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 						 "done"};
 		uint32_t w_all = 0;
 
-		shell_print(sh, "bench: sf=%u bw_hz=%u fs=%u mode=%s buf=%s mem=%u+%u in=%s gain_q8=%u "
+		shell_print(sh, "bench: sf=%u bw_hz=%u fs=%u dec=%u mode=%s buf=%s mem=%u+%u in=%s gain_q8=%u "
 				"samples=%u symbols_x100=%u pie_fft=%u",
-			    cfg.sf, U(cfg.bw_hz), U(cfg.fs_hz), frame ? "frame" : "noise", bufname,
+			    cfg.sf, U(cfg.bw_hz), U(cfg.fs_hz), cfg.fe_decim == 2U ? 2U : 0U,
+			    frame ? "frame" : "noise", bufname,
 			    U(pl.hot_b), U(pl.ring_b), pl.where, cfg.gain_q8, U((uint32_t)total),
 			    U((uint32_t)(sym * 100.0)), IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT));
 		shell_print(sh, "bench: ingest_x100=%u (with --defer)",
@@ -2439,8 +2459,8 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 		*mq = b + 7040, *zi = b + 7168, *zq = b + 8192, *cc = b + 9216, *cs = b + 10240,
 		*k_out = b + 11264, *m_out = b + 13312, *hk = b + 15360, *hm = b + 17408,
 		*tab = b + 19456, *kc = b + 20480, *iq = b + 20608, *px = b + 22000;
-	unsigned int bad_rs = 0, bad_rsn = 0, bad_w = 0, bad_d = 0, bad_fe = 0, bad_cp = 0, bad_ps = 0, bad_pk = 0, key;
-	uint32_t t0, cyc_rsg[4] = {0}, cyc_rs = 0, cyc_w = 0, cyc_d = 0, cyc_fe = 0, cyc_cp = 0, cyc_ps = 0, cyc_pk32 = 0, cyc_pk4096 = 0, cyc_du = 0, cyc_du32 = 0, cyc_pk_parts[7] = {0}, cyc_pk32d = 0;
+	unsigned int bad_rs = 0, bad_rsn = 0, bad_w = 0, bad_d = 0, bad_fe = 0, bad_cp = 0, bad_ps = 0, bad_pk = 0, bad_hb = 0, key;
+	uint32_t cyc_hb = 0, t0, cyc_rsg[4] = {0}, cyc_rs = 0, cyc_w = 0, cyc_d = 0, cyc_fe = 0, cyc_cp = 0, cyc_ps = 0, cyc_pk32 = 0, cyc_pk4096 = 0, cyc_du = 0, cyc_du32 = 0, cyc_pk_parts[7] = {0}, cyc_pk32d = 0;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
@@ -2609,6 +2629,42 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 			bad_cp += pt_diff(hk, hm, 2048);
 		}
 	}
+	/* hb (the halfband decimator): nb blocks of 8 input samples split into evens and odds, ng groups of
+	 * 4 outputs, every alignment of the input (4 bytes), full range data and small; the scratch and the
+	 * guard words around the output are compared whole */
+	for (uint32_t nb = 0; nb <= 16; nb += (nb < 2 ? 1U : 7U)) {
+		for (uint32_t ng = 0; ng <= 16; ng += (ng < 2 ? 1U : 7U)) {
+			for (int off = 0; off < 4; off++) {
+				int16_t *wx = b + 26000, *tp = b + 31744;
+				int16_t *ke = b + 30400, *ko = b + 30800, *ky = b + 31200;
+				int16_t *me = b + 26400, *mo = b + 26800, *my = b + 27200;
+				static const int16_t tb[16] = {-584, 662, -1074, 1773, -3282, 10364, 10364, -3282, 1773,
+							       -1074, 662, -584, 16384, 0, 0, 0};
+				struct lora_pie_hb_job job, mj;
+
+				memcpy(tp, tb, sizeof(tb));
+				pt_fill(wx, 300, ((nb + ng) & 1U) ? 32767 : 4095, true);
+				pt_fill(ke, 384, ((nb + ng) & 2U) ? 32767 : 4095, true);
+				pt_fill(ko, 384, ((nb + ng) & 2U) ? 32767 : 4095, true);
+				memcpy(me, ke, 384 * 2);
+				memcpy(mo, ko, 384 * 2);
+				for (int z = 0; z < 160; z++) {
+					ky[z] = my[z] = 0x5a5a;
+				}
+				job = (struct lora_pie_hb_job){wx + 2 * off, nb, ke + 24, ko + 16, ng, ke, ko, ky + 8, tp};
+				mj = (struct lora_pie_hb_job){wx + 2 * off, nb, me + 24, mo + 16, ng, me, mo, my + 8, tp};
+				key = lora_pie_begin();
+				t0 = esp_sdr_ccount();
+				lora_pie_hb(&job);
+				if (nb == 16U && ng == 16U) {
+					cyc_hb = esp_sdr_ccount() - t0;
+				}
+				lora_pie_end(key);
+				lora_pie_hb_model(&mj);
+				bad_hb += pt_diff(ke, me, 384) + pt_diff(ko, mo, 384) + pt_diff(ky, my, 160);
+			}
+		}
+	}
 	/* powsum: the spectra of the receiver are small (the FFT divides by n); 64 to 1024 bins */
 	for (uint32_t n = 64; n <= 1024; n *= 4) {
 		pt_fill(px, 2 * n, 2047, false);
@@ -2750,7 +2806,8 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 	}
 	shell_print(sh, "pietest: cyc_peak32=%u cyc_peak32_detect=%u cyc_peak4096=%u (32 bins: powsum %u pkscanv %u begin_end %u irq %u enable %u pkscan %u pkidx %u)", U(cyc_pk32), U(cyc_pk32d), U(cyc_pk4096), U(cyc_pk_parts[0]), U(cyc_pk_parts[1]), U(cyc_pk_parts[2]), U(cyc_pk_parts[3]), U(cyc_pk_parts[4]), U(cyc_pk_parts[5]), U(cyc_pk_parts[6]));
 	shell_print(sh, "pietest: rs_diff=%u rs_g_diff=%u wdot_diff=%u dechirp_diff=%u fe_diff=%u "
-			"cp_diff=%u powsum_diff=%u pkscan_diff=%u", bad_rs, bad_rsn, bad_w, bad_d, bad_fe, bad_cp, bad_ps, bad_pk);
+			"cp_diff=%u powsum_diff=%u pkscan_diff=%u hb_diff=%u cyc_hb_128in=%u (64 outputs)", bad_rs, bad_rsn,
+		    bad_w, bad_d, bad_fe, bad_cp, bad_ps, bad_pk, bad_hb, U(cyc_hb));
 	shell_print(sh, "pietest: cyc_rs=%u cyc_rsg_nv2_x10=%u cyc_rsg_nv3_x10=%u cyc_rsg_nv4_x10=%u cyc_rsg_nv8_x10=%u cyc_wdot200=%u cyc_dechirp64=%u cyc_fe8blocks=%u "
 			"cyc_cp8blocks=%u cyc_powsum1024=%u cyc_dechirp_u32=%u", U(cyc_rs), U(cyc_rsg[0]), U(cyc_rsg[1]), U(cyc_rsg[2]), U(cyc_rsg[3]), U(cyc_w), U(cyc_d), U(cyc_fe), U(cyc_cp), U(cyc_ps), U(cyc_du32));
 #if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT)
@@ -2781,7 +2838,7 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 		}
 	}
 #endif
-	if (bad_rs + bad_rsn + bad_w + bad_d + bad_fe + bad_cp + bad_ps + bad_pk != 0U) {
+	if (bad_rs + bad_rsn + bad_w + bad_d + bad_fe + bad_cp + bad_ps + bad_pk + bad_hb != 0U) {
 		shell_print(sh, "pietest: FAIL");
 		return -EIO;
 	}
@@ -2794,8 +2851,8 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 SHELL_STATIC_SUBCMD_SET_CREATE(
 	live_cmds,
 	SHELL_CMD_ARG(start, NULL,
-		      "<sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1]",
-		      cmd_rx_start, 3, 12),
+		      "<sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1] [--dec 0|2]",
+		      cmd_rx_start, 3, 16),
 	SHELL_CMD(stop, NULL, "Stop the live receiver", cmd_rx_stop), SHELL_SUBCMD_SET_END);
 
 static void live_init(void)

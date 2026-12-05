@@ -299,6 +299,33 @@ static inline void lora_fft(int16_t *x, uint32_t n, const int16_t *tw)
 #endif
 }
 
+/*
+ * The halfband decimator (lora_phy.c, kernel lora_pie_hb): 23 taps h[0..22], the nonzero ones at the
+ * even indices (tab[0..11] = h[0], h[2] .. h[22]) and the centre h[11] (tab[12]). The input samples
+ * (complex, I and Q interleaved) of even and of odd index are kept apart: E[p] = x[2 p], O[p] = x[2 p + 1].
+ * Output m is the filter over x[2 m - 22 .. 2 m]: tab[k] E[m - 11 + k] (k < 12) and tab[12] O[m - 6]. In
+ * the scratch arrays the first new even sample is at index LORA_HB_HE and the first new odd one at
+ * LORA_HB_HO, so with e and o at the scratch index of output j: tab[k] e[j + 1 + k], tab[12] o[j + 2].
+ * Each part is the sum floored, shifted by 15 and saturated (no rounding: the DC remover that follows
+ * takes the half LSB out). The sum is exact in 32 bits: the taps' absolute sum is 51.9 k, times 32768
+ * is below 2^31.
+ */
+#define LORA_HB_TAPS 23U
+#define LORA_HB_HE   12U
+#define LORA_HB_HO   8U
+static inline void lora_hb_one(const int16_t *e, const int16_t *o, const int16_t *tab, int16_t *y)
+{
+	for (uint32_t c = 0; c < 2U; c++) {
+		int32_t acc = tab[12] * (int32_t)o[4U + c];
+
+		for (uint32_t k = 0; k < 12U; k++) {
+			acc += tab[k] * (int32_t)e[2U * (k + 1U) + c];
+		}
+		acc >>= 15;
+		y[c] = (int16_t)(acc > 32767 ? 32767 : (acc < -32768 ? -32768 : acc));
+	}
+}
+
 #if defined(LORA_PHY_PIE_KERN)
 /* lora_pie.S (the vector unit, interrupts off between begin and end), see there. */
 #if !defined(LORA_PHY_PIE_HOST)
@@ -336,6 +363,24 @@ struct lora_pie_fe_job {
 	uint32_t mirror; /* every block is stored a second time this many samples further (0: in place) */
 };
 void lora_pie_fe(const struct lora_pie_fe_job *job);
+/*
+ * lora_pie_hb's job, two steps in one call. 1: nb blocks of 8 input samples (x: interleaved I, Q, any 4
+ * byte alignment, reads up to 32 bytes past the last block) are split into the 4 even and the 4 odd
+ * samples of the block: the evens to e, the odds to o (16 byte aligned, 16 bytes a block). 2: ng groups
+ * of 4 outputs from the scratch arrays ein and oin (16 byte aligned, the window of output 0, see
+ * lora_hb_one): out (16 byte aligned) gets 4 samples, I and Q interleaved, a group. taps: lora_hb_one's
+ * table, 16 byte aligned.
+ */
+struct lora_pie_hb_job {
+	const int16_t *x;
+	uint32_t nb;
+	int16_t *e, *o;
+	uint32_t ng;
+	const int16_t *ein, *oin;
+	int16_t *out;
+	const int16_t *taps;
+};
+void lora_pie_hb(const struct lora_pie_hb_job *job);
 /* n blocks of 8 samples of two planes (16 byte aligned) to the history and its mirror 512 on. */
 void lora_pie_cp(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n);
 /* The sum of re^2 + im^2 over n bins of an interleaved int16 spectrum (16 byte aligned, n a
@@ -367,6 +412,7 @@ void lora_pie_dechirp_u_model(const int16_t *xi, const int16_t *xq, const int16_
 			      const int16_t *cs, int16_t *out, uint32_t n_up);
 void lora_pie_fe_model(const struct lora_pie_fe_job *job);
 void lora_pie_cp_model(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n);
+void lora_pie_hb_model(const struct lora_pie_hb_job *job);
 uint32_t lora_pie_powsum_model(const int16_t *x, uint32_t n);
 uint64_t lora_pie_pkscan_model(const int16_t *x, uint32_t n);
 uint32_t lora_pie_pkidx_model(const int16_t *x, uint32_t n, uint32_t sum);
@@ -381,6 +427,7 @@ uint64_t lora_pie_pkscanv_model(const int16_t *x, uint32_t n, uint32_t sum);
 #define lora_pie_dechirp_u lora_pie_dechirp_u_model
 #define lora_pie_fe lora_pie_fe_model
 #define lora_pie_cp lora_pie_cp_model
+#define lora_pie_hb lora_pie_hb_model
 #define lora_pie_powsum lora_pie_powsum_model
 #define lora_pie_pkscan lora_pie_pkscan_model
 #define lora_pie_pkidx lora_pie_pkidx_model

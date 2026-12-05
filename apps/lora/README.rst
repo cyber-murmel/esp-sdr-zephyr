@@ -82,7 +82,7 @@ Shell
      - the last capture as one raw frame (below)
    * - ``slora mem``, ``slora crash``
      - heap and PSRAM use, reset cause and last crash
-   * - ``slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1]``
+   * - ``slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1] [--dec 0|2]``
      - live soft LoRa receiver (``CONFIG_APP_LORA_RX``, XIAO only), below; ``slora rx stop``
    * - ``slora stats``, ``slora frames [n]``
      - the receiver's counters; print and drop up to n queued frames
@@ -173,12 +173,12 @@ Defaults are the bench's: ``--fs 4`` (2 halves the stage's rate and the cycles; 
 (``iq_inverted``: the SX1280's standard I/Q falls in the S3's baseband), a DC remover of 2^14 samples.
 ``--fe 1`` (default with SMP) runs the front end (15 to 25 cycles a sample) in the ring loop's idle polls on CPU 1
 (``esp_sdr_ring_set_idle()``) into a 1024 sample SPSC ring (``lora_phy_fe_*``; an epoch counter keeps a reset from
-mixing old and new samples) that the receiver on CPU 0 pumps; ``--fe 0``: in the receiver's thread. The coding rate argument is accepted and ignored: the explicit header carries it. ``auto`` measures
+mixing old and new samples) that the receiver on CPU 0 pumps; ``--fe 0``: in the receiver's thread. ``--dec 2`` (default when BW/2 + max(50 kHz, |CFO prior| + 25 kHz) <= 0.2156 of ``--fs``: BW 1625 at 4 with a prior up to 25 kHz; an explicit ``--dec 2`` that does not fit is an error) puts a 23 tap halfband filter and every second sample in front of the front end (``fe_decim``: the NCO, ring, resampler and positions run at fs/2; 34 dB against the fold, 0.35 dB ripple), ``--dec 0`` without. The coding rate argument is accepted and ignored: the explicit header carries it. ``auto`` measures
 the rms per component over the first 40 ms of stream (DC taken out) and sets the digital gain with
 ``lora_phy_gain_for(rms_in x 5.6, 3000)`` (15 dB of headroom for a frame over the noise, capped at
 ``CONFIG_APP_LORA_GAIN_MAX_X`` = 30x); a number is the Q8 gain (256 is 1.0).
 
-``slora bench <sf> <bw> [--fs 2|4] [--frame]`` (``CONFIG_APP_LORA_BENCH``, needs the receiver stopped)
+``slora bench <sf> <bw> [--fs 2|4] [--dec 0|2] [--frame]`` (``CONFIG_APP_LORA_BENCH``, needs the receiver stopped)
 feeds synthetic noise (or one frame) through the receiver with the CCOUNT profiling hooks of
 ``lib/lora`` (``CONFIG_ESP_SDR_LORA_PROF``) and prints ``bench:`` lines: cycles per input sample in total
 and by part (front end, window, FFT, peak search, rest), the share of real time and the budget (60 cycles
@@ -214,7 +214,7 @@ Memory: ``lora_phy_mem_size()`` (13 to 90 KiB for SF5 to SF9, 160 at SF10, 470 a
 SRAM above the bank: the DRAM image may not reach the ring banks). The pool is split in six regions placed in the order
 of ``slora place`` (default h history, t taps, f FFT buffer, w twiddles, c cold tables, r ring): the first ones that fit
 go internal, the rest to the PSRAM pool (``in=`` letters in the ``rx:`` line; ``CONFIG_APP_LORA_RX_PSRAM_KB``, 1024
-KiB). On the XIAO a second internal pool (``CONFIG_APP_LORA_RX_DRAM_KB``, 12 KiB freed by a 4 KiB heap) comes before the
+KiB). On the XIAO a second internal pool (``CONFIG_APP_LORA_RX_DRAM_KB``, 10 KiB freed by a 4 KiB heap) comes before the
 PSRAM, and 64 byte data cache lines speed the PSRAM streams. BW 1625 at 4 MS/s needs both CPUs (warning with
 ``--fe 0``).
 

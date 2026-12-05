@@ -474,18 +474,60 @@ _Static_assert(INTERP_TAPS <= 9, "lora_pie_wdot holds two vectors of taps");
 #define MIN(a, b) LMIN(a, b)
 #endif
 
+/* The decimation of the front end: 1 or 2. */
+static inline uint32_t dec_of(const struct lora_phy_cfg *c)
+{
+	return c->fe_decim == 2U ? 2U : 1U;
+}
+
+/*
+ * The halfband decimator: h = {-584 0 662 0 -1074 0 1773 0 -3282 0 10364 16384 10364 0 -3282 0 1773 0
+ * -1074 0 662 0 -584} / 32768 (23 taps, tmp/lora/design/halfband.py: flat within 0.18 dB to +-0.2156 fs, 33.8 dB
+ * against what folds onto it). The table is lora_hb_one's: the 12 taps of the even indices, then the centre.
+ * Output m is the filter over the input samples 2 m - 22 .. 2 m, centred on 2 m - 11: the decimated stream lags
+ * by HB_DELAY of its samples (the start of the stream is zeros before it).
+ */
+#define HB_DELAY 5.5
+#define HB_D	 11U /* the centre tap's index */
+static const int16_t hb_tab[16] = {-584, 662, -1074, 1773, -3282, 10364, 10364, -3282, 1773, -1074, 662, -584, 16384, 0, 0, 0};
+
+static void hb_reset(struct lora_hb *hb)
+{
+	memset(hb->e, 0, sizeof(hb->e));
+	memset(hb->o, 0, sizeof(hb->o));
+	hb->nin = 0;
+}
+
+static void hb_init(struct lora_hb *hb)
+{
+	memcpy(hb->taps, hb_tab, sizeof(hb_tab));
+	hb_reset(hb);
+}
+
+/* The lag of the stream the resampler sees against the input, in its own samples. */
+static inline double hb_lag(const struct lora_phy *rx)
+{
+	return rx->dec == 2U ? HB_DELAY : 0.0;
+}
+
 static bool cfg_ok(const struct lora_phy_cfg *c, uint32_t *nt_out)
 {
 	double r;
 	uint32_t nt;
 
-	if (c->sf < 5 || c->sf > 12 || !(c->bw_hz > 0) || !(c->fs_hz >= c->bw_hz)) {
+	if (c->sf < 5 || c->sf > 12 || !(c->bw_hz > 0) || !(c->fs_hz >= c->bw_hz) || c->fe_decim > 2U) {
+		return false;
+	}
+	/* the halfband passes +-0.2156 fs (what folds onto it is above 0.2844 fs): the signal's band at the
+	 * offset prior (the NCO runs after the filter) with 25 kHz around it (at least 50 kHz of margin) must fit */
+	if (c->fe_decim == 2U &&
+	    !(0.5 * c->bw_hz + fmax(50e3, fabs(c->cfo_prior_hz) + 25e3) <= 0.215625 * c->fs_hz * (1.0 + 1e-9))) {
 		return false;
 	}
 	if (!lora_phy_ldro_valid(c->sf, (enum lora_phy_ldro)c->ldro)) {
 		return false;
 	}
-	r = c->fs_hz / c->bw_hz;
+	r = c->fs_hz / (double)dec_of(c) / c->bw_hz;
 	/* the kernel (half width HW r input samples) around the centre of taps 2 floor(HW r) + 2 wide:
 	 * the centre is at tap floor(HW r) plus the phase */
 	nt = 2U * (uint32_t)floor(HW * r) + 2U;
@@ -528,7 +570,8 @@ int lora_phy_mem_regions(const struct lora_phy_cfg *cfg, size_t size[LORA_REG_CO
 	N = 1U << cfg->sf;
 	/* each region carries 16 bytes to align itself */
 	/* the input history (two planes, mirrored), the front end's constants, the window's scratch planes */
-	size[LORA_REG_HIST] = 4U * HBUF * 2 + 128U + 2U * 2U * MIN(N, ZCH) + 16U;
+	size[LORA_REG_HIST] = 4U * HBUF * 2 + 128U + 2U * 2U * MIN(N, ZCH) + 16U +
+			      (cfg->fe_decim == 2U ? sizeof(struct lora_hb) : 0U);
 	/* + 16 bytes of pad: lora_pie_rs_g reads that far past the last row */
 	size[LORA_REG_TAPS] = (size_t)(LORA_PHY_PHASES + 1) * ((nt + 7U) & ~7U) * 2 + 16U + 16U;
 	size[LORA_REG_FFT] = 4U * N + 16U;
@@ -606,6 +649,9 @@ void lora_phy_reset(struct lora_phy *rx)
 	rx->fe.nco_ph = 0;
 	rx->fe.nco_dph = rx->nco_dph_prior;
 	rx->fe.dc_r = rx->fe.dc_i = 0;
+	if (rx->fe.hb != NULL && rx->feo == NULL) {
+		hb_reset(rx->fe.hb); /* with a ring the producer's epoch does (it owns the state then) */
+	}
 	if (rx->feo != NULL) {
 		/* a new epoch: the producer starts over when it sees it, and nothing it made so far is
 		 * read (the consumer's count is 0 now) */
@@ -694,7 +740,8 @@ int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
 	rx->N = N;
 	rx->nt1 = nt;
 	rx->hist = cfg->hist_syms ? cfg->hist_syms : LORA_PHY_HIST_SYMS;
-	rx->r = cfg->fs_hz / cfg->bw_hz;
+	rx->dec = dec_of(cfg);
+	rx->r = cfg->fs_hz / (double)rx->dec / cfg->bw_hz;
 	rx->ns = N;
 	rx->tol = fmin(3.0, fmax(1.5, N / 32.0));
 	rx->thr = log((double)N) + DET_MARGIN;
@@ -734,6 +781,12 @@ int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
 	m += 2U * MIN(N, ZCH);
 	rx->zq = (int16_t *)m;
 	m += 2U * MIN(N, ZCH);
+	rx->hb = NULL;
+	if (rx->dec == 2U) {
+		rx->hb = (struct lora_hb *)(void *)m;
+		hb_init(rx->hb);
+		m += sizeof(struct lora_hb);
+	}
 	/* the taps of the resampler, the FFT buffer, the twiddles */
 	rx->taps1 = (const int16_t *)mt;
 	lora_taps_init((int16_t *)mt, rx->r, nt, rx->nt1p, LORA_PHY_PHASES, HW, 0.5, floor(HW * rx->r));
@@ -783,12 +836,14 @@ int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
 		rx->ring_i = (int16_t *)r;
 		rx->ring_q = (int16_t *)(r + 2U * (rx->cap + RING_PAD));
 	}
-	rx->nco_dph_prior = (uint32_t)(int32_t)lrint(cfg->cfo_prior_hz / cfg->fs_hz * 4294967296.0);
+	/* the NCO follows the decimator: it runs at fs_hz / dec */
+	rx->nco_dph_prior = (uint32_t)(int32_t)lrint(cfg->cfo_prior_hz * (double)rx->dec / cfg->fs_hz * 4294967296.0);
 	rx->feo = NULL;
 	rx->fe = (struct lora_fe){.nco_dph = rx->nco_dph_prior, .gain = rx->gain,
 				  .dc_shift = cfg->dc_shift, .chunk_max = rx->chunk_max,
 				  .inv = cfg->iq_inverted, .cos_tab = rx->cos_tab, .bi = rx->hbi,
-				  .bq = rx->hbq, .size = HBUF, .mirror = HBUF, .k = rx->fe_k};
+				  .bq = rx->hbq, .size = HBUF, .mirror = HBUF, .k = rx->fe_k,
+				  .hb = rx->hb};
 	lora_phy_reset(rx);
 	return 0;
 }
@@ -1166,6 +1221,102 @@ static inline void fe_block(struct lora_fe *fe, const int16_t *iq, uint32_t take
 }
 #endif
 
+/* The sample s (I, Q) of the input stream's index n into the scratch of its stream (even or odd index): mf is
+ * the first output of this block. */
+static inline void hb_put(struct lora_hb *hb, uint64_t n, uint64_t mf, const int16_t *s)
+{
+	int16_t *a = (n & 1U) != 0U ? hb->o : hb->e;
+	const uint32_t i = ((n & 1U) != 0U ? LORA_HB_HO : LORA_HB_HE) + (uint32_t)((n >> 1) - mf);
+
+	a[2U * i] = s[0];
+	a[2U * i + 1U] = s[1];
+}
+
+/*
+ * The halfband decimator for s raw samples (s <= LORA_HB_BLK): the decimated samples (I, Q) into hb->out, how
+ * many. Output m needs the inputs up to 2 m, so N samples so far made ceil(N / 2) outputs. The even and the
+ * odd input samples go to two scratch streams (even sample p of the stream at LORA_HB_HE + p - mf, odd one at
+ * LORA_HB_HO + p - mf, mf the first output of the block); the first sample of a block that starts at an odd
+ * index and the last ones after the whole blocks of 8 are put one at a time, the vector kernel splits the
+ * blocks (and filters the outputs, whole fours; the last ones are lora_hb_one). What the next block's first
+ * outputs look back on moves to the start of the scratch.
+ */
+LORA_HOT(hb_block) static uint32_t hb_block(struct lora_hb *hb, const int16_t *iq, uint32_t s)
+{
+	const uint64_t n0 = hb->nin, mf = (n0 + 1U) >> 1;
+	const uint32_t head = ((n0 & 1U) != 0U && s != 0U) ? 1U : 0U;
+	const uint32_t jn = (uint32_t)(((n0 + s + 1U) >> 1) - mf);
+	uint32_t nb = 0, ng = 0, i;
+
+#if defined(LORA_PHY_PIE_KERN)
+	nb = (s - head) >> 3;
+	ng = jn >> 2;
+#endif
+	if (head != 0U) {
+		hb_put(hb, n0, mf, iq);
+	}
+	for (i = head + 8U * nb; i < s; i++) {
+		hb_put(hb, n0 + i, mf, iq + 2U * i);
+	}
+#if defined(LORA_PHY_PIE_KERN)
+	if (nb != 0U || ng != 0U) {
+		const struct lora_pie_hb_job job = {iq + 2U * head, nb, hb->e + 2U * LORA_HB_HE,
+						    hb->o + 2U * LORA_HB_HO, ng, hb->e, hb->o, hb->out, hb->taps};
+		unsigned int key = lora_pie_begin();
+
+		lora_pie_hb(&job);
+		lora_pie_end(key);
+	}
+#endif
+	for (i = 4U * ng; i < jn; i++) {
+		lora_hb_one(hb->e + 2U * i, hb->o + 2U * i, hb->taps, hb->out + 2U * i);
+	}
+	if (jn != 0U) {
+		for (i = 0; i < 2U * HB_D; i++) {
+			hb->e[2U + i] = hb->e[2U * (jn + 1U) + i];
+		}
+		for (i = 0; i < 12U; i++) {
+			hb->o[4U + i] = hb->o[2U * (jn + 2U) + i];
+		}
+	}
+	hb->nin += s;
+	return jn;
+}
+
+/*
+ * The front end behind the decimator, for take input samples: the halfband of a block of at most LORA_HB_BLK,
+ * then the conditioning (fe_block) of what it made, at half the rate. fe->n counts the decimated samples.
+ */
+LORA_HOT(fe_dec) static void fe_dec(struct lora_fe *fe, const int16_t *iq, uint32_t take)
+{
+	struct lora_hb *hb = fe->hb;
+
+	while (take != 0U) {
+		const uint32_t s = LMIN(take, LORA_HB_BLK);
+		const uint32_t j = hb_block(hb, iq, s);
+
+		if (j != 0U) {
+			fe_block(fe, hb->out, j);
+		}
+		iq += 2U * s;
+		take -= s;
+	}
+}
+
+_Static_assert(LORA_HB_HE + LORA_HB_OUTN + 16U <= LORA_HB_SCR, "the scratch holds a block and the last group's reads");
+_Static_assert(LORA_HB_BLK / 2U <= LORA_HB_OUTN, "the output holds a block");
+_Static_assert(2U * (LORA_HB_OUTN + 2U) + 12U <= 2U * LORA_HB_SCR, "the history move reads inside the scratch");
+
+/* take input samples through the front end: fe->n advances by take, or by the decimated count. */
+static inline void fe_run(struct lora_fe *fe, const int16_t *iq, uint32_t take)
+{
+	if (fe->hb != NULL) {
+		fe_dec(fe, iq, take);
+	} else {
+		fe_block(fe, iq, take);
+	}
+}
+
 /*
  * A block of input in chunks that each end with the sample that makes the next resampler output
  * possible: the state machine wakes up at that output, and what it decides (the retune of the
@@ -1257,14 +1408,23 @@ LORA_HOT(ingest) static void ingest(struct lora_phy *rx, const int16_t *iq, size
 		if (take > rx->chunk_max) {
 			take = rx->chunk_max;
 		}
+		if (iq != NULL && rx->fe.hb != NULL) {
+			/* the decimator: n counts input samples, an output needs two of them (less the odd
+			 * one of the call before), at most chunk_max outputs */
+			const uint64_t o = need < rx->chunk_max ? need : rx->chunk_max;
+			/* the fewest samples that make o outputs: 2 o - 1 from an even count, 2 o from an odd one */
+			const uint64_t in = 2U * o - 1U + (rx->fe.hb->nin & 1U);
+
+			take = in < n ? (uint32_t)in : (uint32_t)n;
+		}
 
 		uint32_t t0 = PROF_T(), t1;
 
 		if (iq != NULL) {
 			rx->fe.n = rx->n_pushed;
-			fe_block(&rx->fe, iq, take);
+			fe_run(&rx->fe, iq, take);
+			rx->n_real += rx->fe.n - rx->n_pushed;
 			rx->n_pushed = rx->fe.n;
-			rx->n_real += take;
 			iq += 2U * take;
 		} else {
 			fe_take(rx, take);
@@ -1522,8 +1682,9 @@ static void deliver(struct lora_phy *rx)
 
 		f.snr_db = (float)(10.0 * log10(med));
 	}
-	f.start_sample = (uint64_t)fmax(rx->S * rx->r, 0.0);
-	f.end_sample = (uint64_t)fmax(rx->end_pos * rx->r, 0.0);
+	/* input samples: the decimated stream lags the input by HB_DELAY of its samples */
+	f.start_sample = (uint64_t)fmax((rx->S * rx->r - hb_lag(rx)) * (double)rx->dec, 0.0);
+	f.end_sample = (uint64_t)fmax((rx->end_pos * rx->r - hb_lag(rx)) * (double)rx->dec, 0.0);
 	rx->stats.frames++;
 	if (rx->cb) {
 		rx->cb(&f, rx->user);
@@ -2079,7 +2240,8 @@ void lora_phy_fe_attach(struct lora_phy *rx, struct lora_fe_ring *r, int16_t *bi
 	r->fe = (struct lora_fe){.nco_dph = rx->nco_dph_prior, .gain = rx->gain,
 				 .dc_shift = rx->cfg.dc_shift, .chunk_max = rx->chunk_max,
 				 .inv = rx->cfg.iq_inverted, .cos_tab = rx->cos_tab, .bi = bi, .bq = bq,
-				 .size = cap, .mirror = 0, .k = r->k};
+				 .size = cap, .mirror = 0, .k = r->k,
+					 .hb = rx->hb}; /* the decimator's state is the receiver's (its HIST region) */
 	r->wr = r->rd = r->ack = 0;
 	r->epoch = 1;
 	FE_BARRIER();
@@ -2105,6 +2267,9 @@ LORA_HOT(lora_phy_fe_produce) uint32_t lora_phy_fe_produce(struct lora_phy *rx, 
 		fe->n = 0;
 		fe->nco_ph = 0;
 		fe->dc_r = fe->dc_i = 0;
+		if (fe->hb != NULL) {
+			hb_reset(fe->hb);
+		}
 		r->wr = 0;
 		FE_BARRIER();
 		r->ack = e;
@@ -2117,8 +2282,15 @@ LORA_HOT(lora_phy_fe_produce) uint32_t lora_phy_fe_produce(struct lora_phy *rx, 
 		if (used >= fe->size) {
 			break; /* full (or the consumer reset: used is stale until the next call) */
 		}
-		take = LMIN(take, LMIN(fe->size - used, fe->chunk_max));
-		fe_block(fe, iq + 2U * done, take);
+		if (fe->hb != NULL) {
+			/* take and done count input samples: an output needs two (less the odd one before) */
+			const uint32_t o = LMIN(fe->size - used, fe->chunk_max);
+
+			take = LMIN(take, 2U * o + (uint32_t)(fe->hb->nin & 1U));
+		} else {
+			take = LMIN(take, LMIN(fe->size - used, fe->chunk_max));
+		}
+		fe_run(fe, iq + 2U * done, take);
 		done += take;
 	}
 	FE_BARRIER();
@@ -2247,6 +2419,24 @@ void lora_phy_flush(struct lora_phy *rx)
 	}
 	rx->flush = true;
 	rx->pending = false;
+	if (rx->fe.hb != NULL && rx->feo == NULL) {
+		/* the filter's tail: the signal's last HB_DELAY samples are still in it. 12 raw samples of the
+		 * DC estimate push them out; the conditioning then maps them to about zero but not exactly
+		 * (the DC remover's gain is 32102/32768 and everything floors), and they count as real */
+		int16_t z[24];
+		const int16_t dr = (int16_t)((rx->fe.dc_r + 128) >> 8), di = (int16_t)((rx->fe.dc_i + 128) >> 8);
+
+		for (uint32_t k = 0; k < 12U; k++) {
+			z[2U * k] = dr;
+			z[2U * k + 1U] = di;
+		}
+		rx->fe.n = rx->n_pushed;
+		fe_dec(&rx->fe, z, 12U);
+		rx->n_real += rx->fe.n - rx->n_pushed;
+		rx->n_pushed = rx->fe.n;
+		while (rs_produce(rx)) {
+		}
+	}
 	rx->end_chips = (double)rx->n_real / rx->r;
 	/* zeros after the end, like the reference's zero padded array: the outputs the last windows
 	 * read */

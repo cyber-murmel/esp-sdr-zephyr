@@ -92,7 +92,7 @@ lora_pie_rs:
  *   (int32)(pos - pmax) > 0 (the callers keep the span of a call below 512 samples). Taps 8 nvec,
  *   as lora_pie_rs. The data vectors come through the fused load and funnel shift
  *   (ee.vmulas.accx.ld.ip.qup): one vector instruction and one tap load a vector of taps. nvec
- *   2, 3 and 4 keep the taps in registers for both planes and loop without a counter register.
+ *   1, 2, 3 and 4 keep the taps in registers for both planes and loop without a counter register.
  *   job: 0 pos (out), 4 step, 8 pmax, 12 nmax, 16 hbi, 20 hbq, 24 taps, 28 nvec, 32 oi, 36 oq,
  *   40 n (out).
  *   The tap table is read up to 16 bytes past its last row (the last vector load of a phase), so
@@ -112,6 +112,16 @@ lora_pie_rs:
 	clamps	a10, a10, 15
 	s16i	a10, \op, 0
 	addi	\op, \op, 2
+	.endm
+
+	.macro	RSG_PLANE1 hb, op
+	add	a10, \hb, a11
+	ee.ld.128.usar.ip	q1, a10, 16
+	ee.ld.128.usar.ip	q2, a10, 16
+	ee.src.q	q1, q1, q2
+	ee.zero.accx
+	ee.vmulas.s16.accx	q5, q1
+	RSG_SRS	\op
 	.endm
 
 	.macro	RSG_PLANE2 hb, op
@@ -209,6 +219,7 @@ lora_pie_rs_g:
 	mov	a5, a8			/* the first output, for the count */
 	movi	a14, 15
 	beqz	a6, .Lrg_end
+	beqi	a10, 1, .Lrg1
 	beqi	a10, 2, .Lrg2
 	beqi	a10, 3, .Lrg3
 	beqi	a10, 4, .Lrg4
@@ -230,6 +241,24 @@ lora_pie_rs_g:
 	addi	a6, a6, -1
 	bnez	a6, .Lrgn_top
 .Lrg_end:
+	RSG_END
+
+.Lrg1:
+	loop	a6, .Lrg1_end
+	sub	a10, a3, a7
+	bgei	a10, 1, .Lrg1_out
+	extui	a10, a3, 15, 7
+	slli	a10, a10, 4
+	add	a10, a10, a15
+	ee.vld.128.ip	q5, a10, 16
+	extui	a11, a3, 22, 9
+	slli	a11, a11, 1
+	RSG_PLANE1 a12, a8
+	RSG_PLANE1 a13, a9
+	add	a3, a3, a4
+.Lrg1_end:
+	nop
+.Lrg1_out:
 	RSG_END
 
 .Lrg2:
@@ -854,6 +883,120 @@ lora_pie_cp:
 .Lcp_done:
 	retw.n
 	.size	lora_pie_cp, . - lora_pie_cp
+
+/*
+ * void lora_pie_hb(const struct lora_pie_hb_job *job);  (struct and arithmetic in lora_dsp.h)
+ *   The halfband decimator on raw samples, I and Q interleaved (a vector is 4 complex samples).
+ *   Step 1: per block of 8 input samples two funnel shifted vectors and ee.vunzip.32: the 4 even
+ *   samples to e, the 4 odd ones to o. Step 2: per group of 4 outputs the 4 vectors of the even
+ *   scratch (16 complex samples from ein + 16 g bytes) are held in q0 to q3; tap e (1 to 12) is the
+ *   window at an offset of e samples, a funnel shift of two of them by 4 e bytes (the SAR comes from a
+ *   dummy ee.ld.128.usar load whose address steps by 4, by 8 across the offsets 4, 8 that are plain
+ *   vectors): load, shift, multiply-accumulate with the next tap broadcast (ee.vldbc), 3 instructions
+ *   or 1. The centre tap is the odd scratch at an offset of 2 samples. The 13 products of a vector
+ *   sum in the QACC (4 outputs, I and Q), floored by 15, saturated, stored.
+ */
+	.align	4
+	.global	lora_pie_hb
+	.type	lora_pie_hb, @function
+/* a3 x (then the tap pointer), a4 blocks (then 15), a5 e, a6 o, a7 groups, a8 ein, a9 oin, a10 out,
+ * a12 the dummy load's address, a13 the vector pointer, a14 8, a15 4 */
+lora_pie_hb:
+	entry	a1, 32
+	l32i	a3, a2, 0		/* x */
+	l32i	a4, a2, 4		/* nb */
+	l32i	a5, a2, 8		/* e */
+	l32i	a6, a2, 12		/* o */
+	l32i	a7, a2, 16		/* ng */
+	l32i	a8, a2, 20		/* ein */
+	l32i	a9, a2, 24		/* oin */
+	l32i	a10, a2, 28		/* out */
+	beqz	a4, .Lhb_fir
+	ee.ld.128.usar.ip	q0, a3, 16
+	addi	a11, a4, -1
+	loopnez	a11, .Lhb_unz
+	ee.ld.128.usar.ip	q1, a3, 16
+	ee.src.q.qup	q2, q0, q1
+	ee.ld.128.usar.ip	q1, a3, 16
+	ee.src.q.qup	q3, q0, q1
+	ee.vunzip.32	q2, q3			/* q2: the 4 even samples, q3: the 4 odd ones */
+	ee.vst.128.ip	q2, a5, 16
+	ee.vst.128.ip	q3, a6, 16
+.Lhb_unz:
+	/* the last block: its third vector is read only when x is not 16 byte aligned (it holds the last
+	 * samples then); an aligned x would read 16 bytes past the input, and the shift is 0 */
+	ee.ld.128.usar.ip	q1, a3, 16
+	ee.src.q.qup	q2, q0, q1
+	extui	a11, a3, 0, 4
+	beqz	a11, .Lhb_noload
+	ee.ld.128.usar.ip	q1, a3, 16
+.Lhb_noload:
+	ee.src.q.qup	q3, q0, q1
+	ee.vunzip.32	q2, q3
+	ee.vst.128.ip	q2, a5, 16
+	ee.vst.128.ip	q3, a6, 16
+.Lhb_fir:
+	beqz	a7, .Lhb_done
+	movi	a4, 15
+	movi	a14, 8
+	movi	a15, 4
+.Lhb_group:
+	l32i	a3, a2, 32		/* the taps */
+	ee.zero.qacc
+	mov	a13, a8
+	ee.vld.128.ip	q0, a13, 16
+	ee.vld.128.ip	q1, a13, 16
+	ee.vld.128.ip	q2, a13, 16
+	ee.vld.128.ip	q3, a13, 16
+	addi	a12, a8, 4
+	ee.vldbc.16.ip	q4, a3, 2
+	ee.ld.128.usar.xp	q6, a12, a15	/* shift 1: SAR = 4 e */
+	ee.src.q	q6, q0, q1
+	ee.vmulas.s16.qacc.ldbc.incp	q5, a3, q6, q4
+	ee.ld.128.usar.xp	q6, a12, a15	/* shift 2: SAR = 4 e */
+	ee.src.q	q6, q0, q1
+	ee.vmulas.s16.qacc.ldbc.incp	q4, a3, q6, q5
+	ee.ld.128.usar.xp	q6, a12, a14	/* shift 3: SAR = 4 e */
+	ee.src.q	q6, q0, q1
+	ee.vmulas.s16.qacc.ldbc.incp	q5, a3, q6, q4
+	ee.vmulas.s16.qacc.ldbc.incp	q4, a3, q1, q5
+	ee.ld.128.usar.xp	q6, a12, a15	/* shift 5: SAR = 4 e */
+	ee.src.q	q6, q1, q2
+	ee.vmulas.s16.qacc.ldbc.incp	q5, a3, q6, q4
+	ee.ld.128.usar.xp	q6, a12, a15	/* shift 6: SAR = 4 e */
+	ee.src.q	q6, q1, q2
+	ee.vmulas.s16.qacc.ldbc.incp	q4, a3, q6, q5
+	ee.ld.128.usar.xp	q6, a12, a14	/* shift 7: SAR = 4 e */
+	ee.src.q	q6, q1, q2
+	ee.vmulas.s16.qacc.ldbc.incp	q5, a3, q6, q4
+	ee.vmulas.s16.qacc.ldbc.incp	q4, a3, q2, q5
+	ee.ld.128.usar.xp	q6, a12, a15	/* shift 9: SAR = 4 e */
+	ee.src.q	q6, q2, q3
+	ee.vmulas.s16.qacc.ldbc.incp	q5, a3, q6, q4
+	ee.ld.128.usar.xp	q6, a12, a15	/* shift 10: SAR = 4 e */
+	ee.src.q	q6, q2, q3
+	ee.vmulas.s16.qacc.ldbc.incp	q4, a3, q6, q5
+	ee.ld.128.usar.xp	q6, a12, a14	/* shift 11: SAR = 4 e */
+	ee.src.q	q6, q2, q3
+	ee.vmulas.s16.qacc.ldbc.incp	q5, a3, q6, q4
+	ee.vmulas.s16.qacc.ldbc.incp	q4, a3, q3, q5
+	/* the centre tap: the odd scratch at an offset of 2 samples */
+	mov	a13, a9
+	ee.vld.128.ip	q0, a13, 16
+	ee.vld.128.ip	q1, a13, 16
+	addi	a12, a9, 8
+	ee.ld.128.usar.xp	q6, a12, a15
+	ee.src.q	q6, q0, q1
+	ee.vmulas.s16.qacc	q6, q4
+	ee.srcmb.s16.qacc	q7, a4, 0
+	ee.vst.128.ip	q7, a10, 16
+	addi	a8, a8, 16
+	addi	a9, a9, 16
+	addi	a7, a7, -1
+	bnez	a7, .Lhb_group
+.Lhb_done:
+	retw.n
+	.size	lora_pie_hb, . - lora_pie_hb
 
 /*
  * uint32_t lora_pie_powsum(const int16_t *x, uint32_t n);

@@ -123,7 +123,33 @@ struct lora_phy_cfg {
 	bool require_sync;
 	/** History of the ring in symbols, 0 for LORA_PHY_HIST_SYMS (at least 14). */
 	uint8_t hist_syms;
+	/**
+	 * Decimation in front of the front end: 0 or 1 off, 2 a halfband filter on the raw samples and
+	 * every second one. The NCO, DC remover and gain then run at fs_hz / 2, and so does everything
+	 * behind them (the ring of the front end, the resampler, the frame positions); cfo_prior_hz is
+	 * still in Hz. The mix follows the filter, so the band of the signal, +-bw_hz/2 around the
+	 * carrier offset, must lie within the filter's passband +-0.2156 fs_hz: needs bw_hz / 2 + max(50 kHz, |cfo_prior_hz| + 25 kHz)
+	 * <= 0.2156 fs_hz (the check leaves 25 kHz of margin around the prior, 50 kHz at least; the band folded onto the
+	 * passband, above 0.2844 fs_hz, is attenuated by 33 dB). lora_phy_feed() and
+	 * lora_phy_fe_produce() still count input samples, the ring and lora_phy_fe_avail() the decimated
+	 * ones. The output lags the input by 11 input samples (the filter's group delay).
+	 */
+	uint8_t fe_decim;
 };
+
+/* The halfband decimator (lib/lora/lora_phy.c, kernel lora_pie_hb): 23 taps, Q15, 12 nonzero ones at
+ * the even indices and the centre. It works on blocks of at most LORA_HB_BLK input samples. */
+#define LORA_HB_BLK  128U
+#define LORA_HB_SCR  96U /* samples (complex) of each of the two scratch streams: even and odd input samples */
+#define LORA_HB_OUTN 64U /* decimated samples a block */
+/** The state of a halfband decimator and its scratch (16 byte aligned). */
+struct lora_hb {
+	int16_t taps[16] __attribute__((aligned(16))); /* 12 even taps, the centre, padding */
+	int16_t e[2U * LORA_HB_SCR] __attribute__((aligned(16))); /* the even input samples, I and Q */
+	int16_t o[2U * LORA_HB_SCR] __attribute__((aligned(16))); /* the odd ones */
+	int16_t out[2U * LORA_HB_OUTN] __attribute__((aligned(16))); /* the block's output, I and Q */
+	uint64_t nin; /* input samples of the epoch */
+} __attribute__((aligned(16)));
 
 /** A received frame. */
 struct lora_phy_frame {
@@ -249,6 +275,7 @@ struct lora_fe {
 	uint32_t mirror; /* the offset (samples) of a second copy of every sample, 0: none */
 	int16_t *k;	 /* the vector kernel's constants, 16 byte aligned */
 	uint32_t k_dph, k_g; /* the NCO step and gain k was built for (k_g 0: not built) */
+	struct lora_hb *hb;  /* the halfband decimator behind the conditioning, NULL: none */
 };
 
 /**
@@ -275,6 +302,7 @@ struct lora_phy {
 
 	/* private */
 	uint32_t N, nt1, cap, hist;
+	uint32_t dec; /* cfg.fe_decim as 1 or 2 */
 	double r, ns, tol, thr;
 	float thr_f, tol_f, bw_f;
 	/* input samples (n_pushed) the next resampler output needs */
@@ -299,6 +327,7 @@ struct lora_phy {
 	float dramp_cfo;
 	bool dramp_ok;
 	int16_t *fe_k; /* the vector front end's constants */
+	struct lora_hb *hb; /* the halfband decimator's state (cfg.fe_decim 2), the ring's producer uses it too */
 	uint32_t nt1p; /* taps per phase of the input resampler, a multiple of 8 */
 	uint32_t chunk_max; /* input samples conditioned in one go at most */
 	int16_t cos_tab[1024];
@@ -396,7 +425,8 @@ void lora_phy_ingest(struct lora_phy *rx, const int16_t *iq, size_t n);
 void lora_phy_fe_attach(struct lora_phy *rx, struct lora_fe_ring *r, int16_t *bi, int16_t *bq,
 			uint32_t cap);
 void lora_phy_fe_detach(struct lora_phy *rx);
-/** Producer: condition up to @p n samples from @p iq into the ring; how many were taken (fewer when the ring is full). */
+/** Producer: condition up to @p n samples from @p iq into the ring; how many were taken (fewer when the ring is full).
+ * Both counts are input samples; with cfg.fe_decim 2 the ring (and lora_phy_fe_avail()) counts half as many. */
 uint32_t lora_phy_fe_produce(struct lora_phy *rx, const int16_t *iq, uint32_t n);
 /** Consumer: the samples in the ring (0 right after a reset until the producer has started over). */
 uint32_t lora_phy_fe_avail(const struct lora_phy *rx);
@@ -430,7 +460,10 @@ void lora_phy_set_yield(struct lora_phy *rx, void (*fn)(void *ctx), void *ctx);
  */
 int32_t lora_phy_slack(const struct lora_phy *rx);
 
-/** End of the stream: decide what is left (a frame that is complete up to zeros). */
+/** End of the stream: decide what is left (a frame that is complete up to zeros). With cfg.fe_decim 2
+ * and no ring attached, the halfband's tail is pushed out first (12 input samples of the DC estimate, which
+ * the conditioning maps to about zero). With a ring attached (the front end on the other CPU) the last
+ * 5.5 samples still in the filter are not delivered. */
 void lora_phy_flush(struct lora_phy *rx);
 
 /** The counters. */

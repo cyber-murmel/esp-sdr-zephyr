@@ -215,10 +215,13 @@ static void rx_setup(struct lora_phy_cfg *cfg)
 
 static struct lora_phy_frame frames[8];
 
+/* cfg.fe_decim of what cfg_of() builds (the decimated variants of the cases set it to 2) */
+static uint8_t cfg_decim;
+
 static struct lora_phy_cfg cfg_of(uint8_t sf, double bw, double fs, bool inv)
 {
 	return (struct lora_phy_cfg){.sf = sf, .bw_hz = bw, .fs_hz = fs, .sync_word = 0x12,
-				     .iq_inverted = inv, .gain_q8 = 256};
+				     .iq_inverted = inv, .gain_q8 = 256, .fe_decim = cfg_decim};
 }
 
 static bool same(const struct lora_phy_frame *f, const uint8_t *pay, size_t len)
@@ -541,6 +544,171 @@ ZTEST(lora_phy, test_front_end_ring_full_and_reset_race)
 	zassert_equal(lora_phy_fe_avail(&rx), 24U, "the new epoch's samples only");
 }
 
+/*
+ * The decimator in front of the producer's front end: with the front end an identity (gain 1, no NCO, no
+ * DC remover, no inversion; it clamps to +-32767) the ring holds the filter of the raw input at every
+ * output (zeros before the start), whatever the sizes of the calls: one call, blocks of 8, odd
+ * multiples of 8 and any size. The call returns input samples, the ring's count is ceil(n / 2).
+ * Then a reset: the filter starts from zeros again.
+ */
+#define HB_N 1600
+static int16_t hb_x[2 * (HB_N + 32)];
+
+/* output m of the reference: x[2 m - 22 .. 2 m], tab[k] x[2 (m - 11 + k)] and the centre tab[12] x[2 (m - 6) + 1] */
+static void hb_ref(long m, int16_t *y)
+{
+	static const int16_t tab[13] = {-584, 662, -1074, 1773, -3282, 10364, 10364, -3282, 1773, -1074, 662, -584,
+					16384};
+
+	for (int c = 0; c < 2; c++) {
+		int32_t acc = 0;
+
+		for (int k = 0; k < 12; k++) {
+			const long p = 2 * (m - 11 + k);
+
+			acc += tab[k] * (p < 0 ? 0 : hb_x[2 * p + c]);
+		}
+		{
+			const long p = 2 * (m - 6) + 1;
+
+			acc += tab[12] * (p < 0 ? 0 : hb_x[2 * p + c]);
+		}
+		acc >>= 15;
+		y[c] = (int16_t)(acc > 32767 ? 32767 : (acc < -32767 ? -32767 : acc));
+	}
+}
+
+enum { HB_RING = 1024 };
+static int16_t bi[HB_RING], bq[HB_RING];
+
+static void hb_producer(unsigned mode, uint32_t total)
+{
+	enum { RING = HB_RING };
+	static struct lora_fe_ring link;
+	struct lora_phy_cfg cfg = cfg_of(7, 1625000, 4e6, false);
+	size_t need, pos = 0, calls = 0;
+	unsigned seed = 5;
+
+	cfg.fe_decim = 2;
+	need = lora_phy_mem_size(&cfg);
+	free(rx_mem);
+	rx_mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_not_null(rx_mem);
+	zassert_equal(lora_phy_init(&rx, &cfg, rx_mem, need, NULL, NULL), 0);
+	lora_phy_fe_attach(&rx, &link, bi, bq, RING);
+	while (pos < total) {
+		uint32_t want;
+
+		seed = seed * 1103515245U + 12345U;
+		switch (mode) {
+		case 0:
+			want = total;
+			break;
+		case 1:
+			want = 8;
+			break;
+		case 2:
+			want = 8U * (2U * ((seed >> 16) % 9U) + 1U); /* odd multiples of 8: 8 to 136 */
+			break;
+		default:
+			want = 1U + (seed >> 16) % 40U; /* any count, odd ones too */
+			break;
+		}
+		want = MIN((size_t)want, total - pos);
+		zassert_equal(lora_phy_fe_produce(&rx, hb_x + 2 * pos, want), want, "mode %u at %zu", mode, pos);
+		pos += want;
+		calls++;
+		zassert_equal(lora_phy_fe_avail(&rx), (uint32_t)((pos + 1U) / 2U), "outputs after %zu inputs", pos);
+	}
+	for (size_t m = 0; m < (total + 1U) / 2U; m++) {
+		int16_t y[2];
+
+		hb_ref((long)m, y);
+		zassert_equal(bi[m], y[0], "mode %u: I %zu of %zu calls", mode, m, calls);
+		zassert_equal(bq[m], y[1], "mode %u: Q %zu of %zu calls", mode, m, calls);
+	}
+}
+
+ZTEST(lora_phy, test_decimator_history_across_calls)
+{
+	test_rng_seed(11);
+	for (size_t i = 0; i < ARRAY_SIZE(hb_x); i++) {
+		hb_x[i] = (int16_t)lrint(9000 * test_rng_gauss());
+	}
+	for (int k = 0; k < 6; k++) { /* the extremes: saturation of the sum */
+		hb_x[2 * (700 + k)] = (k & 1) ? -32767 : 32767;
+		hb_x[2 * (700 + k) + 1] = (k & 1) ? 32767 : -32767;
+	}
+	for (unsigned mode = 0; mode < 4; mode++) {
+		hb_producer(mode, HB_N);
+	}
+	hb_producer(3, HB_N + 1U); /* an odd total */
+	/* a reset starts over: the same input gives the same ring */
+	{
+		const uint32_t first = lora_phy_fe_avail(&rx);
+
+		lora_phy_reset(&rx);
+		zassert_equal(lora_phy_fe_avail(&rx), 0U);
+		zassert_equal(lora_phy_fe_produce(&rx, hb_x, 256), 256U);
+		zassert_equal(lora_phy_fe_avail(&rx), 128U);
+		zassert_true(first == (HB_N + 2U) / 2U);
+		/* the filter started from zeros again: the ring holds the reference of the start of the input */
+		for (long m = 0; m < 128; m++) {
+			int16_t y[2];
+
+			hb_ref(m, y);
+			zassert_equal(bi[m], y[0], "after the reset: I %ld", m);
+			zassert_equal(bq[m], y[1], "after the reset: Q %ld", m);
+		}
+	}
+}
+
+/* The same input through the single core feed path and through the ring producer, in different chunks: the
+ * conditioned samples are the same bit for bit. The conditioning is the one that does not depend on how the
+ * input is cut into blocks (the vector kernel's gain and NCO round per block of 8: gain 1, no NCO, no DC
+ * remover; the IQ inversion is on); what is compared is the decimator's history across the calls. */
+ZTEST(lora_phy, test_decimated_feed_and_producer_agree)
+{
+	static struct lora_phy rf;
+	static struct lora_fe_ring link;
+	struct lora_phy_cfg cfg = cfg_of(7, 812500, 4e6, true);
+	enum { NIN = 800 };
+	void *mem;
+	size_t need, pos = 0;
+	unsigned seed = 3;
+
+	test_rng_seed(21);
+	for (size_t i = 0; i < 2 * NIN; i++) {
+		hb_x[i] = (int16_t)lrint(2000 * test_rng_gauss());
+	}
+	cfg.fe_decim = 2;
+	cfg.dc_shift = 0;
+	need = lora_phy_mem_size(&cfg);
+	mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_not_null(mem);
+	zassert_equal(lora_phy_init(&rf, &cfg, mem, need, NULL, NULL), 0);
+	lora_phy_feed(&rf, hb_x, NIN);
+	free(rx_mem);
+	rx_mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_not_null(rx_mem);
+	zassert_equal(lora_phy_init(&rx, &cfg, rx_mem, need, NULL, NULL), 0);
+	lora_phy_fe_attach(&rx, &link, bi, bq, HB_RING);
+	while (pos < NIN) {
+		uint32_t want;
+
+		seed = seed * 1103515245U + 12345U;
+		want = MIN((size_t)(1U + (seed >> 16) % 150U), NIN - pos);
+		zassert_equal(lora_phy_fe_produce(&rx, hb_x + 2 * pos, want), want);
+		pos += want;
+	}
+	zassert_equal(lora_phy_fe_avail(&rx), NIN / 2U);
+	for (size_t m = 0; m < NIN / 2U; m++) {
+		zassert_equal(rf.hbi[m & 511U], bi[m], "I %zu", m);
+		zassert_equal(rf.hbq[m & 511U], bq[m], "Q %zu", m);
+	}
+	free(mem);
+}
+
 ZTEST(lora_phy, test_ingest_and_work)
 {
 	test_rng_seed(12);
@@ -645,6 +813,29 @@ ZTEST(lora_phy, test_synth_bandwidths_and_rates)
 	synth(6, 1625000, 4e6, 4, 9, true, -300e3, 0.33, 0, 200, 0, 0);
 }
 
+/* Synthetic frames through the decimator (fe_decim 2): every bandwidth that allows it, with a carrier
+ * offset (the NCO at the input rate), noise, the prior, and blocks of 1 and of odd sizes. */
+ZTEST(lora_phy, test_synth_decimated)
+{
+	test_rng_seed(7);
+	cfg_decim = 2;
+	synth(8, 203125, 4e6, 2, 20, false, -15e3, 0.5, 0, 200, 0, 0);
+	synth(7, 406250, 2e6, 3, 20, true, 40e3, 0.81, 0, 200, 0, 0);
+	synth(7, 812500, 4e6, 4, 30, true, -90e3, 0.11, 0, 200, 0, 0);
+	synth(9, 1625000, 4e6, 1, 16, false, 40e3, 0.64, 0, 200, 0, 0);
+	synth(6, 1625000, 4e6, 4, 9, true, -40e3, 0.33, 0, 200, 0, 0);
+	synth(5, 812500, 4e6, 1, 10, false, 21e3, 0.37, 0, 200, 0, 0);
+	for (uint8_t sf = 5; sf <= 12; sf += 7) {
+		synth(sf, 812500, 4e6, 1 + sf % 4, 12, false, 21e3, 0.37, 0, 200, 0, 0);
+	}
+	synth(7, 1625000, 4e6, 1, 16, false, 37e3, 0.37, 0, -3.5, 0, 0);
+	synth(5, 812500, 4e6, 4, 10, true, -60e3, 0.62, 0, 2.0, 0, 0);
+	synth(9, 203125, 2e6, 1, 16, true, -130.4e3, 0.4, 0, 0.0, -130e3, 4099);
+	synth(7, 812500, 4e6, 2, 16, false, 5e3, 0.9, 0, -2.0, 0, 1);
+	synth(8, 406250, 4e6, 2, 16, false, 5e3, 0.9, 0, 200, 0, 7);
+	cfg_decim = 0;
+}
+
 ZTEST(lora_phy, test_synth_noise_cfo_timing_sfo)
 {
 	test_rng_seed(3);
@@ -724,6 +915,41 @@ ZTEST(lora_phy, test_config_checks)
 	zassert_equal(lora_phy_mem_size(&c), 0);
 	c = cfg_of(7, 812500, 4e6, false);
 	zassert_equal(lora_phy_init(&r, &c, mem, sizeof(mem), NULL, NULL), -ENOMEM);
+	/* the decimator: 2 at most, and the signal's band (+-BW/2) and 50 kHz of offset within +-0.2156 fs */
+	c = cfg_of(7, 1625000, 4e6, false);
+	c.fe_decim = 2;
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	c.fe_decim = 3;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c = cfg_of(7, 1625000, 3.9e6, false); /* 812.5 + 50 kHz above 0.2156 fs */
+	c.fe_decim = 2;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c = cfg_of(7, 812500, 2e6, false);
+	c.fe_decim = 2;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c.fe_decim = 0;
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	/* the offset prior moves the band within the passband: the band plus max(50 kHz, |prior| + 25 kHz) must fit */
+	c = cfg_of(7, 812500, 4e6, false);
+	c.fe_decim = 2;
+	c.cfo_prior_hz = -431.25e3; /* 406.25 + 456.25 = 862.5 kHz: the limit */
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	c.cfo_prior_hz = 431.26e3;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c.cfo_prior_hz = -431.26e3;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c.fe_decim = 0;
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	c = cfg_of(7, 1625000, 4e6, false);
+	c.fe_decim = 2;
+	c.cfo_prior_hz = -17e3;
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	c.cfo_prior_hz = 25e3;
+	zassert_true(lora_phy_mem_size(&c) > 0);
+	c.cfo_prior_hz = 25001;
+	zassert_equal(lora_phy_mem_size(&c), 0);
+	c.cfo_prior_hz = -25001;
+	zassert_equal(lora_phy_mem_size(&c), 0);
 	/* a forced low data rate optimisation is not defined at SF5 and SF6 */
 	c = cfg_of(6, 812500, 4e6, false);
 	c.ldro = LORA_LDRO_ON;
@@ -867,6 +1093,9 @@ static const uint8_t PAY_3x[16] = {0x30, 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x3
  * receiver demodulates, up to max_diff of them (the C front end is int16 and takes the carrier
  * offset out before the filter, the reference after it).
  */
+/* zero stuffed recordings (2: twice the rate, the images fold into the decimator's stop band) */
+static unsigned rec_stuff = 1;
+
 static void real_case(int idx, double cfo_want, unsigned max_diff)
 {
 	const struct lora_rec *rec = &lora_recs[idx];
@@ -875,11 +1104,26 @@ static void real_case(int idx, double cfo_want, unsigned max_diff)
 	double rms = 0;
 	int16_t *x;
 	unsigned diff = 0;
-	struct lora_phy_cfg cfg = cfg_of(rec->sf, rec->bw, rec->rate, true);
+	struct lora_phy_cfg cfg = cfg_of(rec->sf, rec->bw, (double)rec->rate * rec_stuff, true);
 
 	snprintf(path, sizeof(path), "%s/%s.cs8", LORA_TEST_DATA, rec->name);
 	x = read_cs8(path, &n, &rms);
 	zassert_not_null(x, "%s: the converted recording is missing (gen_vectors.py data failed)", path);
+	if (rec_stuff == 2U) {
+		int16_t *x2 = calloc(n * 4U, sizeof(int16_t));
+		double acc = 0;
+
+		zassert_not_null(x2);
+		for (size_t i = 0; i < n; i++) {
+			x2[4 * i] = x[2 * i];
+			x2[4 * i + 1] = x[2 * i + 1];
+			acc += (double)x[2 * i] * x[2 * i] + (double)x[2 * i + 1] * x[2 * i + 1];
+		}
+		free(x);
+		x = x2;
+		rms = sqrt(acc / (double)(4U * n)) * 2.0;
+		n *= 2U;
+	}
 	cfg.cfo_prior_hz = rec->prior_hz;
 	cfg.dc_shift = 14;
 	cfg.gain_q8 = lora_phy_gain_for(rms, 3000);
@@ -928,6 +1172,28 @@ ZTEST(lora_phy, test_recording_sf11_bw812)
 {
 	/* recorded at 2474.87 MHz: the offset is only a few hundred Hz */
 	real_case(4, -400, 0);
+}
+
+/* The recordings through the halfband decimator (fe_decim 2). The mix follows the filter, so the band must
+ * lie within +-0.2156 fs: the three BW 812.5 kHz recordings at 2 MS/s (offset -130 kHz) are zero stuffed to
+ * 4 MS/s (the images fold into the stop band), decode to the same payload and (within a symbol or two on
+ * a half bin) the same chirp values. The SF9 and SF11 ones at their own rates are refused. */
+ZTEST(lora_phy, test_recordings_decimated)
+{
+	cfg_decim = 2;
+	rec_stuff = 2;
+	real_case(0, -130.4e3, 0);
+	real_case(1, -130.4e3, 0);
+	real_case(2, -130.4e3, 2);
+	rec_stuff = 1;
+	{
+		struct lora_phy_cfg c = cfg_of(9, 203125, 500e3, true);
+
+		zassert_equal(lora_phy_mem_size(&c), 0, "BW/2 + 50 kHz above 0.2156 fs");
+		c = cfg_of(11, 812500, 1e6, true);
+		zassert_equal(lora_phy_mem_size(&c), 0, "fs/2 below BW");
+	}
+	cfg_decim = 0;
 }
 
 /* ------------------------------------------------------------------ opt-in: sweep, matrix */
