@@ -440,7 +440,12 @@ size_t lora_phy_mem_size(const struct lora_phy_cfg *cfg);
 
 /**
  * Initialise a receiver.
+ * @param rx The receiver state to set up.
+ * @param cfg The configuration, copied.
  * @param mem At least lora_phy_mem_size() bytes, 4 byte aligned, kept by the receiver.
+ * @param mem_size Bytes at @p mem.
+ * @param cb Called with every delivered frame.
+ * @param user Passed to @p cb.
  * @return 0, or a negative errno.
  */
 int lora_phy_init(struct lora_phy *rx, const struct lora_phy_cfg *cfg, void *mem, size_t mem_size,
