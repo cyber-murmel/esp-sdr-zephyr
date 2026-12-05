@@ -454,6 +454,8 @@ static inline void lora_pie_end(unsigned int key)
 #define LORA_WIN_MAX_TAPS 16U
 /* Chips of a window the vector path takes in one chunk (and the size of its scratch planes). */
 #define LORA_WIN_ZCH 128U
+/* From this many chips on a window yields once more after its FFT (no lock held, the output stays). */
+#define LORA_YIELD_FFT_MIN_N 1024U
 
 /* Window geometry and tables of one receiver. p0 stays double: a stream position needs more than
  * 24 bits; it is used once per window. */
@@ -661,6 +663,10 @@ static inline void lora_window_q(const struct lora_win *w, int64_t ip, uint32_t 
 		} else {
 			out[1] = lora_sat16((int32_t)out[1] + 1);
 		}
+		/* A big FFT is a stretch of its own: drain the input ring (out is not touched by it). */
+		if (w->yield != NULL && n >= LORA_YIELD_FFT_MIN_N) {
+			w->yield(w->yield_ctx);
+		}
 		return;
 	}
 #endif
@@ -744,6 +750,9 @@ static inline void lora_window_q(const struct lora_win *w, int64_t ip, uint32_t 
 	LORA_PROF_ENTER(2); /* LORA_PROF_FFT */
 	lora_fft(out, n, w->tw);
 	LORA_PROF_LEAVE();
+	if (w->yield != NULL && n >= LORA_YIELD_FFT_MIN_N) {
+		w->yield(w->yield_ctx);
+	}
 }
 
 /* The same for a position in chips as a double (the states that are not per symbol). */
