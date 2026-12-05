@@ -317,6 +317,9 @@ jobs:
       # The unit test of the sender's core runs under AddressSanitizer and UBSan (the runner's gcc
       # ships both libraries); the entropy of the address space layout is lowered first, as
       # the sanitizers of gcc 13 need on some runner kernels (a known failure at start-up).
+      # MS40=info as above: the 40 MS/s cases and iq8-20-real (the real board's credit depth) are
+      # only reported; the other runs that should be clean use a deep model board (see DEEP in
+      # loopback_tx.sh; net.core.rmem_max stays raised from the step above).
       - name: Transmit tool tests
         env:
           MS40: info
