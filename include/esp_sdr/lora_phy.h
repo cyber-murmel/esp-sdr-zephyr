@@ -110,7 +110,7 @@ enum lora_phy_ldro {
  *  DELIVER     pos = Ps, a = first two payload bytes (big endian) or -1 if shorter,
  *              b = sync_ok | crc_ok << 1 | len << 8
  *  DECODE_FAIL pos = Ps, a = symbol count, b = lora_phy_decode_symbols() return code
- *  BAD_SYNC    pos = Ps, a = as DELIVER, b = crc_ok << 1 | len << 8
+ *  BAD_SYNC    pos = Ps, a and b = the two sync bins * 16, rounded (the frame is dropped there)
  *  LOST        pos = samples produced so far (n_out), a = receiver state (lora_phy.c enum), b = lost_short
  * The receiver's own gap record (apps/lora) has its own event number and positions restart at 0 after
  * every GAP (the PHY stream restarts).
@@ -164,7 +164,7 @@ struct lora_phy_cfg {
 	uint8_t dc_shift;
 	/** enum lora_phy_ldro. */
 	uint8_t ldro;
-	/** Drop frames whose two sync symbols do not match sync_word. */
+	/** Drop frames whose two sync symbols do not match sync_word: dropped at the sync, before the header. */
 	bool require_sync;
 	/** History of the ring in symbols, 0 for LORA_PHY_HIST_SYMS (at least 14). */
 	uint8_t hist_syms;
@@ -294,7 +294,7 @@ struct lora_phy_stats {
 	uint32_t detections;
 	/** Preambles whose header checksum failed (false alarms). */
 	uint32_t bad_header;
-	/** Frames dropped for a sync word mismatch (require_sync). */
+	/** Preambles dropped for a sync word mismatch (require_sync), before the header. */
 	uint32_t bad_sync;
 	/** Frames dropped because the header announces more symbols than LORA_PHY_MAX_SYMBOLS. */
 	uint32_t too_long;

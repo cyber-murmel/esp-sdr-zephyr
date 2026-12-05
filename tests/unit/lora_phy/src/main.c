@@ -881,6 +881,67 @@ ZTEST(lora_phy, test_trace_events)
 	zassert_true(same(&frames[0], pay, sizeof(pay)));
 }
 
+/* The sync word is checked at the end of the sync: a frame sent with sync word 0x12 to a receiver
+ * set to 0x34 is dropped before its header is demodulated (the modulator always sends 0x12). */
+static void sync_mismatch(uint8_t sf)
+{
+	static struct trace_log log;
+	uint8_t pay[12];
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct mod m = {sf, 812500, 2e6, false, 0, 0, 0.3, 200, 2500, 2.5};
+	int16_t *x;
+	size_t n, nf;
+	int ns, bs = -1;
+
+	for (size_t i = 0; i < sizeof(pay); i++) {
+		pay[i] = (uint8_t)(i * 29 + 5);
+	}
+	ns = lora_phy_encode(pay, sizeof(pay), sf, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+	zassert_true(ns > 0);
+	modulate(&m, syms, ns, &x, &n);
+
+	for (int pass = 0; pass < 2; pass++) {
+		struct lora_phy_cfg cfg = cfg_of(sf, 812500, 2e6, false);
+
+		memset(&log, 0, sizeof(log));
+		cfg.sync_word = 0x34;
+		cfg.require_sync = pass == 0;
+		cfg.trace = trace_rec_fn;
+		cfg.trace_ctx = &log;
+		rx_setup(&cfg);
+		nf = lora_phy_decode_buffer(&rx, x, n, 0, frames, ARRAY_SIZE(frames));
+		if (pass == 0) {
+			zassert_equal(nf, 0, "SF%u: %zu frames", sf, nf);
+			zassert_equal(lora_phy_stats(&rx)->bad_sync, 1U);
+			zassert_equal(lora_phy_stats(&rx)->bad_header, 0U);
+			for (int i = 0; i < log.n; i++) {
+				if (log.ev[i] == LORA_PHY_EV_BAD_SYNC) {
+					bs = i;
+				}
+				zassert_not_equal(log.ev[i], LORA_PHY_EV_DELIVER);
+				zassert_not_equal(log.ev[i], LORA_PHY_EV_HDR_BAD);
+			}
+			zassert_true(bs >= 0, "BAD_SYNC trace event");
+			/* sent 0x12: bins 1 << 3 and 2 << 3, times 16 */
+			zassert_within(log.a[bs], 8 * 16, 2 * 16, "sync bin 1 %d", log.a[bs]);
+			zassert_within(log.b[bs], 16 * 16, 2 * 16, "sync bin 2 %d", log.b[bs]);
+		} else {
+			zassert_equal(nf, 1, "SF%u: %zu frames without require_sync", sf, nf);
+			zassert_false(frames[0].sync_ok);
+			zassert_true(same(&frames[0], pay, sizeof(pay)));
+			zassert_equal(lora_phy_stats(&rx)->bad_sync, 0U);
+		}
+	}
+	free(x);
+}
+
+ZTEST(lora_phy, test_sync_word_mismatch_dropped_before_the_header)
+{
+	test_rng_seed(1);
+	sync_mismatch(7);
+	sync_mismatch(5);
+}
+
 ZTEST(lora_phy, test_synth_bandwidths_and_rates)
 {
 	test_rng_seed(2);

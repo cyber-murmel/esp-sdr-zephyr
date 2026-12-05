@@ -1682,12 +1682,6 @@ static void deliver(struct lora_phy *rx)
 	}
 	TRACE(rx, LORA_PHY_EV_DELIVER, rx->Ps, d.len >= 2 ? (d.payload[0] << 8) | d.payload[1] : -1,
 	      (rx->sync_ok ? 1 : 0) | (d.crc_ok ? 2 : 0) | ((int32_t)d.len << 8));
-	if (rx->cfg.require_sync && !rx->sync_ok) {
-		TRACE(rx, LORA_PHY_EV_BAD_SYNC, rx->Ps, d.len >= 2 ? (d.payload[0] << 8) | d.payload[1] : -1,
-		      (d.crc_ok ? 2 : 0) | ((int32_t)d.len << 8));
-		rx->stats.bad_sync++;
-		return;
-	}
 	memset(&f, 0, sizeof(f));
 	memcpy(f.payload, d.payload, d.len);
 	f.len = d.len;
@@ -1736,6 +1730,16 @@ static void sync_done(struct lora_phy *rx, double b1, double b2)
 	rx->sync_ok = fabs(wrapn(b1 - exp_hi, N)) <= 2.0 && fabs(wrapn(b2 - exp_lo, N)) <= 2.0;
 	rx->cfo_hz_out = (rx->cfg.iq_inverted ? -cfo_hz : cfo_hz) + rx->cfg.cfo_prior_hz;
 	rx->Ps = rx->S + (2.25 + (rx->cfg.sf < 7 ? SFD_GAP56 : 0)) * ns;
+	if (rx->cfg.require_sync && !rx->sync_ok) {
+		/* false preamble or another network: dropped before the header, the search resumes
+		 * after the SFD */
+		rx->stats.bad_sync++;
+		TRACE(rx, LORA_PHY_EV_BAD_SYNC, rx->Ps, (int32_t)lora_roundf((float)(b1 * 16.0)),
+		      (int32_t)lora_roundf((float)(b2 * 16.0)));
+		rx->end_pos = rx->Ps;
+		restart(rx, rx->end_pos);
+		return;
+	}
 	rx->e = 0.0f;
 	rx->rho = (float)rx->rho0;
 	{

@@ -2088,8 +2088,11 @@ static void trace_print(const struct shell *sh, uint32_t i, const struct trace_r
 	case LORA_PHY_EV_TOO_LONG:
 		shell_print(sh, "%u TOO_LONG pos=%lld nsyms=%d len=%d", U(i), pos, r->a, r->b);
 		break;
-	case LORA_PHY_EV_DELIVER:
 	case LORA_PHY_EV_BAD_SYNC:
+		shell_print(sh, "%u BAD_SYNC pos=%lld bins=%d.%02d %d.%02d", U(i), pos, r->a / 16,
+			    (r->a % 16) * 100 / 16, r->b / 16, (r->b % 16) * 100 / 16);
+		break;
+	case LORA_PHY_EV_DELIVER:
 		shell_print(sh, "%u %s pos=%lld first=%04x sync=%u crc=%u len=%u", U(i),
 			    nm[r->ev], pos, U(ua & 0xffffU), U(ub & 1U), U((ub >> 1) & 1U), U(ub >> 8));
 		if (r->a < 0) {
