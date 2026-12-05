@@ -311,6 +311,7 @@ void esp_sdr_stage_reader_init(struct esp_sdr_stage_reader *r)
 	restart(r);
 }
 
+ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_stage_peek)
 uint32_t esp_sdr_stage_peek(struct esp_sdr_stage_reader *r, const uint32_t **w, uint64_t *index,
 			    uint32_t max)
 {
@@ -369,6 +370,7 @@ uint32_t esp_sdr_stage_peek(struct esp_sdr_stage_reader *r, const uint32_t **w, 
 	return 0U;
 }
 
+ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_stage_advance)
 bool esp_sdr_stage_advance(struct esp_sdr_stage_reader *r, uint32_t n)
 {
 	uint32_t wr;

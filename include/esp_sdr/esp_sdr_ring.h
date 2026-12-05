@@ -225,6 +225,8 @@ struct esp_sdr_ring_stats {
 	/* Added last so that the offsets above stay (a module built before shares this struct). */
 	/** CPU cycles of poll rounds in which the loop did nothing at all (what the CPU has to spare). */
 	uint64_t idle_cycles;
+	/** CPU cycles in the idle job's calls (esp_sdr_ring_set_idle()). */
+	uint64_t idle_job_cycles;
 };
 
 /**
@@ -277,6 +279,19 @@ int esp_sdr_ring_bench(const struct esp_sdr_ring_cfg *cfg, unsigned int units,
  * sees the change.
  */
 void esp_sdr_ring_stop(void);
+
+/**
+ * @brief Work for the idle polls of a run (a second job for the run's CPU).
+ *
+ * Called from the poll loop of esp_sdr_ring_run(), on its CPU with interrupts masked, when a
+ * poll finds nothing else to do and a call of the longest recent cost (a few thousand cycles at
+ * most: keep each call short) still ends before the unit must be switched. Returns whether it did
+ * something (false: nothing to do, the poll goes on). Set before a run or while one is active;
+ * NULL removes it. The function runs inside the run's time budget: it must not block, take
+ * locks or call anything that can reschedule.
+ */
+typedef bool (*esp_sdr_ring_idle_t)(void *user);
+void esp_sdr_ring_set_idle(esp_sdr_ring_idle_t fn, void *user);
 
 /** @return Whether esp_sdr_ring_run() is running. */
 bool esp_sdr_ring_active(void);

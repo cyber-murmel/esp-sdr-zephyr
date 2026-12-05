@@ -439,8 +439,8 @@ lora_pie_dechirp:
 /*
  * void lora_pie_fe(const struct lora_pie_fe *job);  (struct in lora_dsp.h)
  *   The front end on blocks of 8 samples: iq (interleaved int16, 4 byte aligned, any alignment
- *   to a vector) to the history planes hbi and hbq (16 byte aligned, written again HBUF = 512
- *   samples on): x less the DC (saturating), clamped to the range whose gain does not overflow,
+ *   to a vector) to the planes hbi and hbq (16 byte aligned, every block written again `mirror` samples
+ *   on, the history's 512 or 0): x less the DC (saturating), clamped to the range whose gain does not overflow,
  *   times the gain (Q8, SAR 8, floored), rotated by exp(-j phi) with phi = the block's phase
  *   (table lookup, a broadcast phasor) + the 8 sample phases within the block (a vector of
  *   phasors), Q inverted. The constants (each 8 lanes, 16 byte aligned): XLP, XLN, KI, KQ, G,
@@ -464,6 +464,8 @@ lora_pie_fe:
 	l32i	a9, a2, 24		/* phase step a block */
 	l32i	a10, a2, 28		/* cos table, 1024 int16 */
 	l32i	a11, a2, 32		/* constants */
+	l32i	a2, a2, 36		/* the mirror's offset, samples */
+	slli	a2, a2, 1		/* bytes */
 	beqz	a4, .Lfe_done
 	movi	a14, 1
 	slli	a14, a14, 21
@@ -520,8 +522,8 @@ lora_pie_fe:
 	ee.zero.q	q4
 	ee.vsubs.s16	q3, q4, q3
 .Lfe_noinv:
-	addmi	a13, a5, 1024
-	addmi	a15, a6, 1024
+	add	a13, a5, a2
+	add	a15, a6, a2
 	ee.vst.128.ip	q2, a13, 0
 	ee.vst.128.ip	q3, a15, 0
 	ee.vst.128.ip	q2, a5, 16
@@ -531,6 +533,31 @@ lora_pie_fe:
 .Lfe_done:
 	retw.n
 	.size	lora_pie_fe, . - lora_pie_fe
+
+/*
+ * void lora_pie_cp(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n);
+ *   n blocks of 8 samples of two planes (all four pointers 16 byte aligned) to di and dq, and again
+ *   at di + 512 and dq + 512 samples (the receiver's mirrored history, HBUF).
+ */
+	.align	4
+	.global	lora_pie_cp
+	.type	lora_pie_cp, @function
+lora_pie_cp:
+	entry	a1, 16
+	addmi	a7, a4, 1024
+	addmi	a8, a5, 1024
+	beqz	a6, .Lcp_done
+	loop	a6, .Lcp_end
+	ee.vld.128.ip	q0, a2, 16
+	ee.vld.128.ip	q1, a3, 16
+	ee.vst.128.ip	q0, a4, 16
+	ee.vst.128.ip	q0, a7, 16
+	ee.vst.128.ip	q1, a5, 16
+	ee.vst.128.ip	q1, a8, 16
+.Lcp_end:
+.Lcp_done:
+	retw.n
+	.size	lora_pie_cp, . - lora_pie_cp
 
 /*
  * uint32_t lora_pie_powsum(const int16_t *x, uint32_t n);

@@ -592,6 +592,8 @@ static uint64_t rx_wake_at(const struct lora_phy *rx)
 	return ti < 0 ? 0U : (uint64_t)ti;
 }
 
+#define FE_BARRIER() __atomic_thread_fence(__ATOMIC_SEQ_CST)
+
 void lora_phy_reset(struct lora_phy *rx)
 {
 	rx->wpos = 0;
@@ -599,9 +601,19 @@ void lora_phy_reset(struct lora_phy *rx)
 	rx->need_out = 0;
 	rx->u_int = 0;
 	rx->u_frac = 0;
-	rx->nco_ph = 0;
-	rx->nco_dph = rx->nco_dph_prior;
-	rx->dc_r = rx->dc_i = 0;
+	rx->fe.n = 0;
+	rx->n_filled = rx->fe_limit = 0;
+	rx->fe.nco_ph = 0;
+	rx->fe.nco_dph = rx->nco_dph_prior;
+	rx->fe.dc_r = rx->fe.dc_i = 0;
+	if (rx->feo != NULL) {
+		/* a new epoch: the producer starts over when it sees it, and nothing it made so far is
+		 * read (the consumer's count is 0 now) */
+		rx->feo->rd = 0;
+		FE_BARRIER();
+		rx->feo->epoch = rx->feo->epoch + 1U;
+		FE_BARRIER();
+	}
 	rx->flush = false;
 	rx->defer = rx->pending = false;
 	rx->rf_t = rx->rf_nu = rx->rf_nd = rx->sd_ph = 0;
@@ -763,6 +775,11 @@ int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
 		rx->ring_q = (int16_t *)(r + 2U * (rx->cap + RING_PAD));
 	}
 	rx->nco_dph_prior = (uint32_t)(int32_t)lrint(cfg->cfo_prior_hz / cfg->fs_hz * 4294967296.0);
+	rx->feo = NULL;
+	rx->fe = (struct lora_fe){.nco_dph = rx->nco_dph_prior, .gain = rx->gain,
+				  .dc_shift = cfg->dc_shift, .chunk_max = rx->chunk_max,
+				  .inv = cfg->iq_inverted, .cos_tab = rx->cos_tab, .bi = rx->hbi,
+				  .bq = rx->hbq, .size = HBUF, .mirror = HBUF, .k = rx->fe_k};
 	lora_phy_reset(rx);
 	return 0;
 }
@@ -916,23 +933,24 @@ static void push(struct lora_phy *rx, int32_t xr, int32_t xi)
  * that removes the carrier offset, the IQ inversion. The three switches are constants of an
  * instance, so that the loop has no branch on them.
  */
-static inline __attribute__((always_inline)) void fe_loop(struct lora_phy *rx, const int16_t *iq,
+static inline __attribute__((always_inline)) void fe_loop(struct lora_fe *fe, const int16_t *iq,
 							  uint32_t take, const bool dc_on,
 							  const bool gain_on, const bool nco_on)
 {
-	int32_t dcr = rx->dc_r, dci = rx->dc_i;
+	int32_t dcr = fe->dc_r, dci = fe->dc_i;
 	/* The DC estimate (Q8) is rounded once per chunk and the mean is updated per chunk: for the
 	 * 2^14 sample time constant that is the per sample recursion with 16 instructions less a
 	 * sample. The gain and the DC are one step: sat16(((x - dc) g + 128) >> 8). */
 	const int32_t dr = dc_on ? (dcr + 128) >> 8 : 0, di = dc_on ? (dci + 128) >> 8 : 0;
 	int32_t sum_r = 0, sum_i = 0;
-	uint32_t ph = rx->nco_ph;
-	const uint32_t dph = rx->nco_dph, sh = rx->cfg.dc_shift;
-	const int32_t g = rx->gain;
-	const bool inv = rx->cfg.iq_inverted;
-	const int16_t *tab = rx->cos_tab;
-	int16_t *hbi = rx->hbi, *hbq = rx->hbq;
-	uint32_t hp = (uint32_t)(rx->n_pushed & (HBUF - 1U));
+	uint32_t ph = fe->nco_ph;
+	const uint32_t dph = fe->nco_dph, sh = fe->dc_shift;
+	const int32_t g = (int32_t)fe->gain;
+	const bool inv = fe->inv;
+	const int16_t *tab = fe->cos_tab;
+	int16_t *hbi = fe->bi, *hbq = fe->bq;
+	const uint32_t mask = fe->size - 1U, mir = fe->mirror;
+	uint32_t hp = (uint32_t)(fe->n & mask);
 
 	for (uint32_t j = 0; j < take; j++) {
 		int32_t xr = iq[2U * j], xi = iq[2U * j + 1U];
@@ -967,14 +985,14 @@ static inline __attribute__((always_inline)) void fe_loop(struct lora_phy *rx, c
 		if (inv) {
 			xi = lora_sat16(-xi);
 		}
-		hbi[hp] = hbi[hp + HBUF] = (int16_t)xr;
-		hbq[hp] = hbq[hp + HBUF] = (int16_t)xi;
-		hp = (hp + 1U) & (HBUF - 1U);
+		hbi[hp] = hbi[hp + mir] = (int16_t)xr;
+		hbq[hp] = hbq[hp + mir] = (int16_t)xi;
+		hp = (hp + 1U) & mask;
 	}
 	if (dc_on) {
 		const int32_t t = (int32_t)take;
 
-		const uint64_t seen = rx->n_pushed + (uint64_t)take;
+		const uint64_t seen = fe->n + (uint64_t)take;
 
 		if (seen < (1ULL << sh)) {
 			/* the first 2^sh samples: the running mean, so that a stream that starts with a
@@ -988,44 +1006,43 @@ static inline __attribute__((always_inline)) void fe_loop(struct lora_phy *rx, c
 			dci += (int32_t)((((int64_t)sum_i * 256) - (int64_t)t * dci) >> sh);
 		}
 	}
-	rx->dc_r = dcr;
-	rx->dc_i = dci;
-	rx->nco_ph = ph;
+	fe->dc_r = dcr;
+	fe->dc_i = dci;
+	fe->nco_ph = ph;
 }
 
-LORA_HOT(fe_scalar) static void fe_scalar(struct lora_phy *rx, const int16_t *iq, uint32_t take)
+LORA_HOT(fe_scalar) static void fe_scalar(struct lora_fe *fe, const int16_t *iq, uint32_t take)
 {
-	unsigned sel = (rx->cfg.dc_shift ? 4U : 0U) | (rx->gain != 256 ? 2U : 0U) |
-		       (rx->nco_dph ? 1U : 0U);
+	unsigned sel = (fe->dc_shift ? 4U : 0U) | (fe->gain != 256 ? 2U : 0U) |
+		       (fe->nco_dph ? 1U : 0U);
 
 	switch (sel) {
 	case 0:
-		fe_loop(rx, iq, take, false, false, false);
+		fe_loop(fe, iq, take, false, false, false);
 		break;
 	case 1:
-		fe_loop(rx, iq, take, false, false, true);
+		fe_loop(fe, iq, take, false, false, true);
 		break;
 	case 2:
-		fe_loop(rx, iq, take, false, true, false);
+		fe_loop(fe, iq, take, false, true, false);
 		break;
 	case 3:
-		fe_loop(rx, iq, take, false, true, true);
+		fe_loop(fe, iq, take, false, true, true);
 		break;
 	case 4:
-		fe_loop(rx, iq, take, true, false, false);
+		fe_loop(fe, iq, take, true, false, false);
 		break;
 	case 5:
-		fe_loop(rx, iq, take, true, false, true);
+		fe_loop(fe, iq, take, true, false, true);
 		break;
 	case 6:
-		fe_loop(rx, iq, take, true, true, false);
+		fe_loop(fe, iq, take, true, true, false);
 		break;
 	default:
-		fe_loop(rx, iq, take, true, true, true);
+		fe_loop(fe, iq, take, true, true, true);
 		break;
 	}
-	rx->n_pushed += take;
-	rx->n_real += take;
+	fe->n += take;
 }
 
 #if defined(LORA_PHY_PIE_KERN)
@@ -1035,33 +1052,33 @@ LORA_HOT(fe_scalar) static void fe_scalar(struct lora_phy *rx, const int16_t *iq
  * of the vector part is the mean of every 8th sample (lane 0 of the blocks): its time constant is
  * the same, its noise a little more.
  */
-LORA_HOT(fe_block) static void fe_block(struct lora_phy *rx, const int16_t *iq, uint32_t take)
+LORA_HOT(fe_block) static void fe_block(struct lora_fe *fe, const int16_t *iq, uint32_t take)
 {
-	const uint32_t hp0 = (uint32_t)(rx->n_pushed & (HBUF - 1U));
+	const uint32_t hp0 = (uint32_t)(fe->n & (fe->size - 1U));
 	const uint32_t head = (8U - (hp0 & 7U)) & 7U;
-	uint32_t nb, sh = rx->cfg.dc_shift;
+	uint32_t nb, sh = fe->dc_shift;
 
 	if (take < head + 16U) {
-		fe_scalar(rx, iq, take);
+		fe_scalar(fe, iq, take);
 		return;
 	}
 	if (head != 0U) {
-		fe_scalar(rx, iq, head);
+		fe_scalar(fe, iq, head);
 		iq += 2U * head;
 		take -= head;
 	}
 	nb = take >> 3;
 	{
-		const bool dc_on = sh != 0U, nco_on = rx->nco_dph != 0U;
-		const int32_t g = rx->gain, xl = LMIN(32767, 32767 * 256 / g);
-		const int32_t dr = dc_on ? (rx->dc_r + 128) >> 8 : 0, di = dc_on ? (rx->dc_i + 128) >> 8 : 0;
-		const uint32_t dph = rx->nco_dph;
-		int16_t *kc = rx->fe_k;
+		const bool dc_on = sh != 0U, nco_on = fe->nco_dph != 0U;
+		const int32_t g = (int32_t)fe->gain, xl = LMIN(32767, 32767 * 256 / g);
+		const int32_t dr = dc_on ? (fe->dc_r + 128) >> 8 : 0, di = dc_on ? (fe->dc_i + 128) >> 8 : 0;
+		const uint32_t dph = fe->nco_dph;
+		int16_t *kc = fe->k;
 		int32_t sum_r = 0, sum_i = 0;
 		uint32_t left = nb;
 		const int16_t *p = iq;
 
-		if (rx->fe_g != (uint32_t)g || rx->fe_dph != dph) {
+		if (fe->k_g != (uint32_t)g || fe->k_dph != dph) {
 			/* the constants that do not change from chunk to chunk: built when the gain or the
 			 * NCO step does (at most once a frame) */
 			for (uint32_t k = 0; k < 8U; k++) {
@@ -1070,11 +1087,11 @@ LORA_HOT(fe_block) static void fe_block(struct lora_phy *rx, const int16_t *iq, 
 				kc[k] = (int16_t)xl;
 				kc[8 + k] = (int16_t)-xl;
 				kc[32 + k] = (int16_t)g;
-				kc[40 + k] = rx->cos_tab[idx & (LORA_COS_N - 1)];
-				kc[48 + k] = rx->cos_tab[(idx - 256U) & (LORA_COS_N - 1)];
+				kc[40 + k] = fe->cos_tab[idx & (LORA_COS_N - 1)];
+				kc[48 + k] = fe->cos_tab[(idx - 256U) & (LORA_COS_N - 1)];
 			}
-			rx->fe_g = (uint32_t)g;
-			rx->fe_dph = dph;
+			fe->k_g = (uint32_t)g;
+			fe->k_dph = dph;
 		}
 		{
 			/* the DC, in every lane: two 16 bit halves a word */
@@ -1094,45 +1111,44 @@ LORA_HOT(fe_block) static void fe_block(struct lora_phy *rx, const int16_t *iq, 
 			}
 		}
 		while (left != 0U) {
-			const uint32_t hp = (uint32_t)(rx->n_pushed & (HBUF - 1U));
-			const uint32_t run = LMIN(left, (HBUF - hp) >> 3);
+			const uint32_t hp = (uint32_t)(fe->n & (fe->size - 1U));
+			const uint32_t run = LMIN(left, (fe->size - hp) >> 3);
 			const struct lora_pie_fe_job job = {
-				p, run, rx->hbi + hp, rx->hbq + hp,
-				(rx->cfg.iq_inverted ? 1U : 0U) | (nco_on ? 2U : 0U), rx->nco_ph,
-				8U * dph, rx->cos_tab, kc};
+				p, run, fe->bi + hp, fe->bq + hp,
+				(fe->inv ? 1U : 0U) | (nco_on ? 2U : 0U), fe->nco_ph,
+				8U * dph, fe->cos_tab, kc, fe->mirror};
 			unsigned int key = lora_pie_begin();
 
 			lora_pie_fe(&job);
 			lora_pie_end(key);
-			rx->nco_ph += 8U * dph * run;
-			rx->n_pushed += 8U * run;
-			rx->n_real += 8U * run;
+			fe->nco_ph += 8U * dph * run;
+			fe->n += 8U * run;
 			p += 16U * run;
 			left -= run;
 		}
 		if (dc_on) {
 			const int32_t t = (int32_t)nb;
-			const uint64_t seen = rx->n_pushed;
+			const uint64_t seen = fe->n;
 
 			if (seen < (1ULL << sh)) {
 				const int32_t d = (int32_t)(seen >> 3) + 1;
 
-				rx->dc_r += ((sum_r * 256) - t * rx->dc_r) / d;
-				rx->dc_i += ((sum_i * 256) - t * rx->dc_i) / d;
+				fe->dc_r += ((sum_r * 256) - t * fe->dc_r) / d;
+				fe->dc_i += ((sum_i * 256) - t * fe->dc_i) / d;
 			} else {
-				rx->dc_r += ((sum_r * 256) - t * rx->dc_r) >> (sh - 3U);
-				rx->dc_i += ((sum_i * 256) - t * rx->dc_i) >> (sh - 3U);
+				fe->dc_r += ((sum_r * 256) - t * fe->dc_r) >> (sh - 3U);
+				fe->dc_i += ((sum_i * 256) - t * fe->dc_i) >> (sh - 3U);
 			}
 		}
 	}
 	if ((take & 7U) != 0U) {
-		fe_scalar(rx, iq + 16U * nb, take & 7U);
+		fe_scalar(fe, iq + 16U * nb, take & 7U);
 	}
 }
 #else
-static inline void fe_block(struct lora_phy *rx, const int16_t *iq, uint32_t take)
+static inline void fe_block(struct lora_fe *fe, const int16_t *iq, uint32_t take)
 {
-	fe_scalar(rx, iq, take);
+	fe_scalar(fe, iq, take);
 }
 #endif
 
@@ -1141,6 +1157,77 @@ static inline void fe_block(struct lora_phy *rx, const int16_t *iq, uint32_t tak
  * possible: the state machine wakes up at that output, and what it decides (the retune of the
  * NCO) applies to the next input sample, not to a block.
  */
+/* n samples of a plane to d and again HBUF samples on (the history is mirrored), in words: d and s
+ * are 4 byte aligned or both 2 bytes off (a memcpy would take the halfwords one at a time). */
+static inline void copy2(int16_t *d, const int16_t *s, uint32_t n)
+{
+	if (((uintptr_t)d & 2U) != 0U && n != 0U) {
+		d[0] = d[HBUF] = s[0];
+		d++;
+		s++;
+		n--;
+	}
+	{
+		uint32_t *dw = (uint32_t *)(void *)d;
+		const uint32_t *sw = (const uint32_t *)(const void *)s;
+
+		for (uint32_t i = 0; i < n / 2U; i++) {
+			const uint32_t v = sw[i];
+
+			dw[i] = v;
+			dw[i + HBUF / 2U] = v;
+		}
+	}
+	if ((n & 1U) != 0U) {
+		d[n - 1U] = d[n - 1U + HBUF] = s[n - 1U];
+	}
+}
+
+/* The samples the front end on the other CPU made, into the history: a chunk of the resampler at a
+ * time is as far ahead as the history allows (chunk_max, the rule of a chunk of input), so a
+ * chunk that a wake cuts short is only a count. The ring's count and the history's index both
+ * come from the epoch's sample count (0 at a reset). */
+static void fe_take(struct lora_phy *rx, uint32_t take)
+{
+	struct lora_fe_ring *r = rx->feo;
+	const uint64_t end = rx->n_pushed + take;
+
+	if (rx->n_filled < end) {
+		const uint64_t upto = LMIN(rx->fe_limit, rx->n_pushed + rx->chunk_max);
+
+		while (rx->n_filled < upto) {
+			const uint32_t sp = (uint32_t)rx->n_filled & (r->fe.size - 1U);
+			const uint32_t hp = (uint32_t)(rx->n_filled & (HBUF - 1U));
+			const uint32_t room =
+				(uint32_t)LMIN(upto - rx->n_filled, LMIN(r->fe.size - sp, HBUF - hp));
+			const uint32_t al = (uint32_t)rx->n_filled & 7U;
+			uint32_t seg;
+
+#if defined(LORA_PHY_PIE_KERN)
+			if (al == 0U && room >= 8U) {
+				/* whole blocks of 8 on the vector unit */
+				unsigned int key = lora_pie_begin();
+
+				lora_pie_cp(r->fe.bi + sp, r->fe.bq + sp, rx->hbi + hp, rx->hbq + hp, room >> 3);
+				lora_pie_end(key);
+				seg = room & ~7U;
+			} else
+#endif
+			{
+				seg = al != 0U ? LMIN(room, 8U - al) : room;
+				copy2(rx->hbi + hp, r->fe.bi + sp, seg);
+				copy2(rx->hbq + hp, r->fe.bq + sp, seg);
+			}
+			rx->n_filled += seg;
+		}
+		FE_BARRIER();
+		r->rd = (uint32_t)rx->n_filled;
+	}
+	rx->n_pushed = end;
+	rx->n_real += take;
+}
+
+/* iq NULL: the n samples are in the ring of the front end on the other CPU. */
 LORA_HOT(ingest) static void ingest(struct lora_phy *rx, const int16_t *iq, size_t n)
 {
 	LORA_PROF_ENTER(LORA_PROF_FRONT);
@@ -1159,8 +1246,15 @@ LORA_HOT(ingest) static void ingest(struct lora_phy *rx, const int16_t *iq, size
 
 		uint32_t t0 = PROF_T(), t1;
 
-		fe_block(rx, iq, take);
-		iq += 2U * take;
+		if (iq != NULL) {
+			rx->fe.n = rx->n_pushed;
+			fe_block(&rx->fe, iq, take);
+			rx->n_pushed = rx->fe.n;
+			rx->n_real += take;
+			iq += 2U * take;
+		} else {
+			fe_take(rx, take);
+		}
 		n -= take;
 		t1 = PROF_T();
 		LORA_PROF_FE(t1 - t0);
@@ -1355,7 +1449,6 @@ static void restart(struct lora_phy *rx, double p0)
 	rx->p0q = q >= 4294967296LL ? 0xFFFFFFFFU : (uint32_t)q;
 	rx->nrun = 0;
 	rx->rf_t = rx->rf_nu = rx->rf_nd = rx->sd_ph = 0;
-	rx->nco_dph = rx->nco_dph_prior;
 	rx->state = ST_DETECT;
 }
 
@@ -1961,6 +2054,106 @@ void lora_phy_ingest(struct lora_phy *rx, const int16_t *iq, size_t n)
 		ingest(rx, iq, n);
 		rx->defer = false;
 	}
+}
+
+void lora_phy_fe_attach(struct lora_phy *rx, struct lora_fe_ring *r, int16_t *bi, int16_t *bq,
+			uint32_t cap)
+{
+	r->fe = (struct lora_fe){.nco_dph = rx->nco_dph_prior, .gain = rx->gain,
+				 .dc_shift = rx->cfg.dc_shift, .chunk_max = rx->chunk_max,
+				 .inv = rx->cfg.iq_inverted, .cos_tab = rx->cos_tab, .bi = bi, .bq = bq,
+				 .size = cap, .mirror = 0, .k = r->k};
+	r->wr = r->rd = r->ack = 0;
+	r->epoch = 1;
+	FE_BARRIER();
+	rx->feo = r;
+	lora_phy_reset(rx);
+}
+
+void lora_phy_fe_detach(struct lora_phy *rx)
+{
+	rx->feo = NULL;
+}
+
+LORA_HOT(lora_phy_fe_produce) uint32_t lora_phy_fe_produce(struct lora_phy *rx, const int16_t *iq, uint32_t n)
+{
+	struct lora_fe_ring *r = rx->feo;
+	struct lora_fe *fe = &r->fe;
+	const uint32_t e = r->epoch;
+	uint32_t done = 0;
+
+	FE_BARRIER();
+	if (r->ack != e) {
+		/* a new epoch: start over, and say so only when the count the consumer reads is 0 */
+		fe->n = 0;
+		fe->nco_ph = 0;
+		fe->dc_r = fe->dc_i = 0;
+		r->wr = 0;
+		FE_BARRIER();
+		r->ack = e;
+		FE_BARRIER();
+	}
+	while (done < n) {
+		const uint32_t used = (uint32_t)fe->n - r->rd;
+		uint32_t take = n - done;
+
+		if (used >= fe->size) {
+			break; /* full (or the consumer reset: used is stale until the next call) */
+		}
+		take = LMIN(take, LMIN(fe->size - used, fe->chunk_max));
+		fe_block(fe, iq + 2U * done, take);
+		done += take;
+	}
+	FE_BARRIER();
+	if (r->epoch == e) {
+		r->wr = (uint32_t)fe->n;
+	}
+	return done;
+}
+
+uint32_t lora_phy_fe_avail(const struct lora_phy *rx)
+{
+	const struct lora_fe_ring *r = rx->feo;
+	const uint32_t e = r->epoch;
+	uint32_t w, d;
+
+	FE_BARRIER();
+	if (r->ack != e) {
+		return 0;
+	}
+	FE_BARRIER();
+	w = r->wr;
+	d = w - (uint32_t)rx->n_pushed;
+	/* the ring's size and what the consumer has copied ahead into the history */
+	return d > r->fe.size + HBUF ? 0U : d;
+}
+
+size_t lora_phy_pump(struct lora_phy *rx, size_t max)
+{
+	size_t n = lora_phy_fe_avail(rx);
+
+	if (rx->flush || n == 0U) {
+		return 0;
+	}
+	n = n < max ? n : max;
+	rx->fe_limit = rx->n_pushed + lora_phy_fe_avail(rx);
+	ingest(rx, NULL, n);
+	return n;
+}
+
+size_t lora_phy_pump_ingest(struct lora_phy *rx, size_t max)
+{
+	size_t n = lora_phy_fe_avail(rx);
+
+	if (rx->flush || n == 0U) {
+		return 0;
+	}
+	n = n < max ? n : max;
+	rx->fe_limit = rx->n_pushed + lora_phy_fe_avail(rx);
+	rx->defer = true;
+	ingest(rx, NULL, n);
+	rx->defer = false;
+	return n;
 }
 
 bool lora_phy_work(struct lora_phy *rx)

@@ -232,6 +232,40 @@ struct lora_phy_stats {
 	uint32_t overrun_state, overrun_short;
 };
 
+/**
+ * The front end (DC remover, digital gain, NCO, IQ inversion) as a stage of its own: its state and
+ * the ring of samples it writes. Inside the receiver it writes the input history; with
+ * lora_phy_fe_attach() a second one, on another CPU, writes a ring that the receiver reads.
+ */
+struct lora_fe {
+	uint64_t n; /* samples conditioned: the position in the ring */
+	uint32_t nco_ph, nco_dph;
+	int32_t dc_r, dc_i;
+	uint32_t gain, dc_shift, chunk_max;
+	bool inv;
+	const int16_t *cos_tab;
+	int16_t *bi, *bq;
+	uint32_t size;	 /* ring size in samples, a power of two, a multiple of 8 */
+	uint32_t mirror; /* the offset (samples) of a second copy of every sample, 0: none */
+	int16_t *k;	 /* the vector kernel's constants, 16 byte aligned */
+	uint32_t k_dph, k_g; /* the NCO step and gain k was built for (k_g 0: not built) */
+};
+
+/**
+ * The link of a front end on another CPU: a single producer, single consumer ring of conditioned
+ * samples, with an epoch so that a reset never mixes old and new samples. The consumer bumps
+ * `epoch` (lora_phy_reset()); the producer answers with `ack` after it has started over, and the
+ * consumer sees no samples before that. Aligned to 16 bytes (the vector constants).
+ */
+struct lora_fe_ring {
+	struct lora_fe fe; /* the producer's */
+	int16_t k[64] __attribute__((aligned(16)));
+	volatile uint32_t wr;	 /* samples published in the epoch ack */
+	volatile uint32_t ack;	 /* the epoch the producer works in */
+	volatile uint32_t rd;	 /* samples taken, in the epoch the consumer is in */
+	volatile uint32_t epoch; /* the epoch the consumer wants */
+} __attribute__((aligned(16)));
+
 /** Receiver state. Fields below `private` are for lora_phy.c only. */
 struct lora_phy {
 	struct lora_phy_cfg cfg;
@@ -264,7 +298,6 @@ struct lora_phy {
 	float dramp_cfo;
 	bool dramp_ok;
 	int16_t *fe_k; /* the vector front end's constants */
-	uint32_t fe_dph, fe_g; /* the NCO step and gain fe_k was built for (fe_g 0: not built) */
 	uint32_t nt1p; /* taps per phase of the input resampler, a multiple of 8 */
 	uint32_t chunk_max; /* input samples conditioned in one go at most */
 	int16_t cos_tab[1024];
@@ -275,8 +308,10 @@ struct lora_phy {
 	uint32_t u_frac, step_frac, hwr_frac;
 	uint64_t n_real, n_pushed, n_out, need_out;
 	double end_chips;
-	uint32_t nco_ph, nco_dph, nco_dph_prior;
-	int32_t dc_r, dc_i;
+	uint32_t nco_dph_prior;
+	struct lora_fe fe; /* the front end into the history (the receiver's own) */
+	struct lora_fe_ring *feo; /* or the ring of a front end elsewhere (lora_phy_fe_attach()) */
+	uint64_t n_filled, fe_limit; /* of it: copied into the history, and readable now (epoch counts) */
 	bool flush;
 	int state;
 
@@ -346,6 +381,27 @@ void lora_phy_feed(struct lora_phy *rx, const int16_t *iq, size_t n);
  * frames come out as with lora_phy_feed(); only the time they come out is later.
  */
 void lora_phy_ingest(struct lora_phy *rx, const int16_t *iq, size_t n);
+
+/**
+ * The front end on another CPU. lora_phy_fe_attach() gives the receiver a ring (@p cap samples, a
+ * power of two and a multiple of 8, in the two planes @p bi and @p bq) that lora_phy_fe_produce()
+ * fills, and lora_phy_pump() / lora_phy_pump_ingest() empty in place of lora_phy_feed() /
+ * lora_phy_ingest(). The producer may run on any CPU, from the first call after the attach on; one
+ * producer, one consumer. lora_phy_reset() starts a new epoch: samples produced before are never
+ * seen, and the producer starts over (DC estimate, NCO phase) at its next call. The NCO of the
+ * producer stays at the prior (nothing retunes it), the consumer's windows take out the rest.
+ * Without a second CPU the producer is a plain call in the same thread, and the result the same.
+ */
+void lora_phy_fe_attach(struct lora_phy *rx, struct lora_fe_ring *r, int16_t *bi, int16_t *bq,
+			uint32_t cap);
+void lora_phy_fe_detach(struct lora_phy *rx);
+/** Producer: condition up to @p n samples from @p iq into the ring; how many were taken (fewer when the ring is full). */
+uint32_t lora_phy_fe_produce(struct lora_phy *rx, const int16_t *iq, uint32_t n);
+/** Consumer: the samples in the ring (0 right after a reset until the producer has started over). */
+uint32_t lora_phy_fe_avail(const struct lora_phy *rx);
+/** Consumer: up to @p max of them like lora_phy_feed() (windows run) or lora_phy_ingest(); how many were taken. */
+size_t lora_phy_pump(struct lora_phy *rx, size_t max);
+size_t lora_phy_pump_ingest(struct lora_phy *rx, size_t max);
 
 /**
  * Evaluate the next window (or the states of the frame start that need none) of the stream

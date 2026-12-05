@@ -297,8 +297,11 @@ struct lora_pie_fe_job {
 	uint32_t ph, ph_step; /* the first block's phase, the step of a block (8 samples) */
 	const int16_t *cos_tab;
 	const int16_t *consts; /* XLP, XLN, KI, KQ, G, C8, S8: 8 int16 each, 16 byte aligned */
+	uint32_t mirror; /* every block is stored a second time this many samples further (0: in place) */
 };
 void lora_pie_fe(const struct lora_pie_fe_job *job);
+/* n blocks of 8 samples of two planes (16 byte aligned) to the history and its mirror 512 on. */
+void lora_pie_cp(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n);
 /* The sum of re^2 + im^2 over n bins of an interleaved int16 spectrum (16 byte aligned, n a
  * multiple of 4), exact up to 2^31 - 1 and that beyond; within lora_pie_begin(). */
 uint32_t lora_pie_powsum(const int16_t *x, uint32_t n);
@@ -317,6 +320,7 @@ void lora_pie_wdot_model(const int16_t *xi, const int16_t *xq, const int16_t *ro
 void lora_pie_dechirp_model(const int16_t *zi, const int16_t *zq, const int16_t *cc,
 			    const int16_t *cs, int16_t *out, uint32_t n_up);
 void lora_pie_fe_model(const struct lora_pie_fe_job *job);
+void lora_pie_cp_model(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n);
 uint32_t lora_pie_powsum_model(const int16_t *x, uint32_t n);
 uint64_t lora_pie_pkscan_model(const int16_t *x, uint32_t n);
 
@@ -327,6 +331,7 @@ uint64_t lora_pie_pkscan_model(const int16_t *x, uint32_t n);
 #define lora_pie_wdot lora_pie_wdot_model
 #define lora_pie_dechirp lora_pie_dechirp_model
 #define lora_pie_fe lora_pie_fe_model
+#define lora_pie_cp lora_pie_cp_model
 #define lora_pie_powsum lora_pie_powsum_model
 #define lora_pie_pkscan lora_pie_pkscan_model
 static inline unsigned int lora_pie_begin(void)

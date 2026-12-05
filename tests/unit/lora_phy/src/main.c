@@ -407,6 +407,140 @@ static void defer_like(uint8_t sf, double bw, double fs, unsigned hist, unsigned
 	free(x);
 }
 
+/* The front end on another CPU (lora_phy_fe_*): the producer and the consumer take turns in one
+ * thread, in odd sizes, the ring small. A reset in the middle of a frame must not let a sample of
+ * before it into the frame after it. */
+static void fe_offload_run(uint8_t sf, double bw, double fs, bool defer)
+{
+	enum { RING = 512 };
+	static int16_t bi[RING], bq[RING];
+	static struct lora_fe_ring link;
+	uint8_t pay[8];
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_cfg cfg = cfg_of(sf, bw, fs, true);
+	struct mod m = {sf, bw, fs, true, -17000, 0, 0, 10.0, 12.0, 2.0};
+	int16_t *x;
+	size_t n, need, pi = 0;
+	unsigned seed = 1;
+	int ns;
+
+	for (size_t i = 0; i < sizeof(pay); i++) {
+		pay[i] = (uint8_t)(i * 31 + sf);
+	}
+	ns = lora_phy_encode(pay, sizeof(pay), sf, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+	zassert_true(ns > 0);
+	modulate(&m, syms, ns, &x, &n);
+	cfg.cfo_prior_hz = -17000;
+	cfg.dc_shift = 12;
+	cfg.gain_q8 = 256;
+	cfg.hist_syms = defer ? 48 : 24;
+	need = lora_phy_mem_size(&cfg);
+	free(rx_mem);
+	rx_mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_not_null(rx_mem);
+	zassert_equal(lora_phy_init(&rx, &cfg, rx_mem, need, defer_cb, NULL), 0);
+	lora_phy_fe_attach(&rx, &link, bi, bq, RING);
+	zassert_equal(lora_phy_fe_avail(&rx), 0U, "nothing before the producer has run");
+	defer_n = 0;
+	/* a start that is thrown away: the first third of the recording, half consumed, then the reset */
+	for (int round = 0; round < 2; round++) {
+		const size_t stop = round == 0 ? n / 3U : n;
+
+		pi = 0;
+		while (pi < stop || lora_phy_fe_avail(&rx) != 0U) {
+			seed = seed * 1103515245U + 12345U;
+			if (pi < stop) {
+				const uint32_t want = 8U + (seed >> 16) % 300U;
+
+				pi += lora_phy_fe_produce(&rx, x + 2 * pi, MIN((size_t)want, stop - pi));
+			}
+			seed = seed * 1103515245U + 12345U;
+			if (round == 0 && pi >= stop / 2U) {
+				break;
+			}
+			if (defer) {
+				lora_phy_pump_ingest(&rx, 8U + (seed >> 16) % 500U);
+				while (lora_phy_work(&rx)) {
+				}
+			} else {
+				lora_phy_pump(&rx, 8U + (seed >> 16) % 500U);
+			}
+		}
+		if (round == 0) {
+			zassert_true(lora_phy_fe_avail(&rx) != 0U, "samples were waiting");
+			lora_phy_reset(&rx);
+			zassert_equal(lora_phy_fe_avail(&rx), 0U, "none of before the reset");
+		}
+	}
+	while (lora_phy_work(&rx)) {
+	}
+	lora_phy_flush(&rx);
+	zassert_equal(defer_n, 1, "SF%u: %u frames (bad_header %u overrun %u)", sf, defer_n,
+		      lora_phy_stats(&rx)->bad_header, lora_phy_stats(&rx)->overrun);
+	zassert_true(same(&defer_f, pay, sizeof(pay)), "SF%u: payload", sf);
+	free(x);
+}
+
+ZTEST(lora_phy, test_front_end_on_another_cpu)
+{
+	test_rng_seed(13);
+	fe_offload_run(5, 812500, 2e6, false);
+	fe_offload_run(7, 812500, 2e6, false);
+	fe_offload_run(7, 1625000, 4e6, false);
+	fe_offload_run(9, 203125, 2e6, true);
+}
+
+/* A producer on a full ring takes nothing and publishes nothing new; a consumer's reset that lands
+ * between the producer's epoch read and its publish (rd reset, no ack yet) leaves nothing stale
+ * for the consumer: the epoch is what counts. */
+ZTEST(lora_phy, test_front_end_ring_full_and_reset_race)
+{
+	enum { RING = 512 };
+	static int16_t bi[RING], bq[RING];
+	static struct lora_fe_ring link;
+	struct lora_phy_cfg cfg = cfg_of(7, 812500, 2e6, true);
+	static int16_t x[2 * 4096];
+	size_t need, took, total = 0;
+	uint32_t wr_full;
+
+	for (size_t i = 0; i < ARRAY_SIZE(x); i++) {
+		x[i] = (int16_t)(i * 7);
+	}
+	cfg.cfo_prior_hz = 0;
+	cfg.dc_shift = 12;
+	cfg.gain_q8 = 256;
+	need = lora_phy_mem_size(&cfg);
+	free(rx_mem);
+	rx_mem = aligned_alloc(16, (need + 15) & ~15UL);
+	zassert_equal(lora_phy_init(&rx, &cfg, rx_mem, need, defer_cb, NULL), 0);
+	lora_phy_fe_attach(&rx, &link, bi, bq, RING);
+	/* fill: takes exactly the ring, then nothing */
+	while ((took = lora_phy_fe_produce(&rx, x, 64)) != 0U) {
+		total += took;
+		zassert_true(total <= RING);
+	}
+	zassert_equal(total, RING, "full ring: %zu", total);
+	zassert_equal(lora_phy_fe_avail(&rx), (uint32_t)RING);
+	wr_full = link.wr;
+	zassert_equal(lora_phy_fe_produce(&rx, x, 64), 0U);
+	zassert_equal(link.wr, wr_full, "nothing published on a full ring");
+	/* the consumer takes some: room again, the count goes on */
+	zassert_equal(lora_phy_pump(&rx, 100), 100U);
+	zassert_true(lora_phy_fe_produce(&rx, x, 64) > 0U);
+	/* the race: rd reset by the consumer's reset, the producer has not seen the epoch yet */
+	while (lora_phy_fe_produce(&rx, x, 64) != 0U) {
+	}
+	link.rd = 0;
+	wr_full = link.wr;
+	zassert_equal(lora_phy_fe_produce(&rx, x, 64), 0U, "stale used count: no room");
+	zassert_equal(link.wr, wr_full);
+	/* the reset itself: nothing visible until the producer has acked, then only new samples */
+	lora_phy_reset(&rx);
+	zassert_equal(lora_phy_fe_avail(&rx), 0U);
+	zassert_equal(lora_phy_fe_produce(&rx, x, 24), 24U);
+	zassert_equal(lora_phy_fe_avail(&rx), 24U, "the new epoch's samples only");
+}
+
 ZTEST(lora_phy, test_ingest_and_work)
 {
 	test_rng_seed(12);
@@ -996,10 +1130,10 @@ ZTEST(lora_phy, test_dc_shift_14)
 	zassert_not_null(mem);
 	zassert_equal(lora_phy_init(&rx, &cfg, mem, need, defer_cb, NULL), 0);
 	lora_phy_feed(&rx, x, NA);
-	before = rx.dc_r;
+	before = rx.fe.dc_r;
 	zassert_within(before, -32767 * 256, 32767 * 256 / 100, "dc_r %d", (int)before);
 	lora_phy_feed(&rx, x + 2 * NA, NB);
-	zassert_true(rx.dc_r > before + 1000000, "dc_r %d after %d: wrapped", (int)rx.dc_r, (int)before);
+	zassert_true(rx.fe.dc_r > before + 1000000, "dc_r %d after %d: wrapped", (int)rx.fe.dc_r, (int)before);
 	free(mem);
 	free(x);
 }

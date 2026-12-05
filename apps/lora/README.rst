@@ -82,7 +82,7 @@ Shell
      - the last capture as one raw frame (below)
    * - ``slora mem``, ``slora crash``
      - heap and PSRAM use, reset cause and last crash
-   * - ``slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1]``
+   * - ``slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1]``
      - live soft LoRa receiver (``CONFIG_APP_LORA_RX``, XIAO only), below; ``slora rx stop``
    * - ``slora stats``, ``slora frames [n]``
      - the receiver's counters; print and drop up to n queued frames
@@ -171,7 +171,9 @@ Defaults are the bench's: ``--fs 4`` (2 halves the stage's rate and the cycles; 
 ``--gain auto``, ``--cfo`` ``CONFIG_APP_LORA_CFO_HZ`` (-17000: the XIAO sees the T3-S3's SX1280 about
 17 kHz low), ``--sync 0x12`` (the byte of the SX1280's 0x1424, ``lora_cap.py``'s default), ``--inv 1``
 (``iq_inverted``: the SX1280's standard I/Q falls in the S3's baseband), a DC remover of 2^14 samples.
-The coding rate argument is accepted and ignored: the explicit header carries it. ``auto`` measures
+``--fe 1`` (default with SMP) runs the front end (15 to 25 cycles a sample) in the ring loop's idle polls on CPU 1
+(``esp_sdr_ring_set_idle()``) into a 512 sample SPSC ring (``lora_phy_fe_*``; an epoch counter keeps a reset from
+mixing old and new samples) that the receiver on CPU 0 pumps; ``--fe 0``: in the receiver's thread. The coding rate argument is accepted and ignored: the explicit header carries it. ``auto`` measures
 the rms per component over the first 40 ms of stream (DC taken out) and sets the digital gain with
 ``lora_phy_gain_for(rms_in x 5.6, 3000)`` (15 dB of headroom for a frame over the noise, capped at
 ``CONFIG_APP_LORA_GAIN_MAX_X`` = 30x); a number is the Q8 gain (256 is 1.0).
@@ -187,12 +189,10 @@ models (``lib/lora/lora_pie_model.c``, which the host build runs too) and prints
 diffs 0) and the cycles of each.
 
 The S3 build runs the hot loops on the vector unit (PIE; ``CONFIG_ESP_SDR_LORA_PIE_FFT`` for the FFT,
-``CONFIG_ESP_SDR_LORA_PIE_KERN`` for the kernels, ``CONFIG_ESP_SDR_LORA_IRAM`` puts the hot code in
-IRAM): the front end on blocks of 8 samples (gain, DC, rotation by the carrier offset, history), the
-resampler's multiply-accumulates (ACCX, 40 bits), the window's interpolator and the dechirp, the
-power sum and the strongest bin of the peak search. Input and chip ring are planar (I/Q apart) for them. The host build
-(and ``tests/unit/lora_phy``) runs bit exact C models of the kernels (``lora_pie_model.c``); ``slora pietest`` checks the kernels against them on the board. Interrupts are off while the vector registers are live (at most about
-0.1 ms for a 1024 chip stretch of a window).
+``CONFIG_ESP_SDR_LORA_PIE_KERN`` for the kernels, ``CONFIG_ESP_SDR_LORA_IRAM`` puts the hot code in IRAM): the front
+end on blocks of 8 samples, the resampler, the window's interpolator and dechirp, the history copy of ``--fe 1``, the
+power sum and the strongest bin of the peak search; input and chip ring are planar. The host build (and
+``tests/unit/lora_phy``) runs bit exact C models of the kernels; interrupts are off while vector registers are live.
 
 ``slora stats`` prints ``stats:`` lines of ``key=value``: ``frames ok crc_fail bad_header bad_sync
 too_long overrun`` (the receiver's own counters, kept over stream restarts), ``q_drop``, ``gaps lost
@@ -211,7 +211,7 @@ priority and yields after each block, so the shell stays alive. A frame that spa
 
 Memory: ``lora_phy_mem_size()`` (about 13 to 90 KiB for SF5 to SF9, 130 to 160 KiB at SF10, 430 to 470
 KiB at SF11 (48 symbols of history from SF11), 800 to 885 KiB at SF12, rising with fs and falling BW) plus ``struct lora_phy`` (7.5 KiB, always in DRAM). The
-internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (27 KiB, in the high SRAM above the bank: the DRAM image may not reach the ring banks). The pool is split in six
+internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (25 KiB, in the high SRAM above the bank: the DRAM image may not reach the ring banks). The pool is split in six
 regions placed in the order of ``slora place`` (default h history with the window scratch, t resampler taps, f FFT
 buffer, w twiddles, c cold tables, r ring): the first ones that fit go internal, the rest to the PSRAM pool (``in=``
 letters in the ``rx:`` line; ``CONFIG_APP_LORA_RX_PSRAM_KB``, 1024 KiB).

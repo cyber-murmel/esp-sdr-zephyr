@@ -128,12 +128,20 @@ void lora_pie_fe_model(const struct lora_pie_fe_job *job)
 			if ((job->flags & 1U) != 0U) {
 				q = s16(-q);
 			}
-			job->hbi[8U * b + k] = job->hbi[8U * b + k + 512U] = (int16_t)i;
-			job->hbq[8U * b + k] = job->hbq[8U * b + k + 512U] = (int16_t)q;
+			job->hbi[8U * b + k] = job->hbi[8U * b + k + job->mirror] = (int16_t)i;
+			job->hbq[8U * b + k] = job->hbq[8U * b + k + job->mirror] = (int16_t)q;
 		}
 		if ((job->flags & 2U) != 0U) {
 			ph += job->ph_step;
 		}
+	}
+}
+
+void lora_pie_cp_model(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n)
+{
+	for (uint32_t k = 0; k < 8U * n; k++) {
+		di[k] = di[k + LORA_HBUF] = si[k];
+		dq[k] = dq[k + LORA_HBUF] = sq[k];
 	}
 }
 

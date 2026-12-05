@@ -97,6 +97,25 @@ static ALWAYS_INLINE bool stall_poll(void)
 
 static atomic_t stop_req;
 static atomic_t active;
+/* The idle work (esp_sdr_ring_set_idle()), and the slowest recent call of it. */
+struct idle_job {
+	esp_sdr_ring_idle_t fn;
+	void *user;
+};
+static struct idle_job idle_slot[2];
+static struct idle_job *idle_cur; /* read once per poll: the function and its argument are a pair */
+
+void esp_sdr_ring_set_idle(esp_sdr_ring_idle_t fn, void *user)
+{
+	struct idle_job *j = NULL;
+
+	if (fn != NULL) {
+		j = &idle_slot[idle_cur == &idle_slot[0] ? 1 : 0];
+		j->fn = fn;
+		j->user = user;
+	}
+	__atomic_store_n(&idle_cur, j, __ATOMIC_SEQ_CST);
+}
 
 static inline uint32_t *bank_ptr(unsigned int b)
 {
@@ -452,7 +471,7 @@ static struct {
 	 * from slices it had time for, and with about 10 % to spare it then dropped part of every
 	 * unit for good.
 	 */
-	uint32_t slice_cost, decay_pairs;
+	uint32_t slice_cost, decay_pairs, idle_cost;
 	uint64_t fir_cycles, fir_pairs;
 	/* The interrupt key of the run, for the windows in irq_window(). */
 	unsigned int irq_key;
@@ -1487,6 +1506,21 @@ static void ring_loop(void)
 				bst.gen_slice_max_cyc = MAX(bst.gen_slice_max_cyc, dt);
 				continue; /* work, not idle */
 			}
+			const struct idle_job *ij = __atomic_load_n(&idle_cur, __ATOMIC_SEQ_CST);
+
+			if (ij != NULL &&
+			    (int32_t)(written + rs.idle_cost / cpp + 64U) < limit) {
+				uint32_t t0 = esp_sdr_ccount(), dt;
+				const bool did = ij->fn(ij->user);
+
+				dt = esp_sdr_ccount() - t0;
+				/* never decays (the floor is the first guess), and a call that did nothing is timed too */
+				rs.idle_cost = MAX(rs.idle_cost, dt);
+				if (did) {
+					st->idle_job_cycles += dt;
+					continue; /* work, not idle */
+				}
+			}
 			/* Nothing done this time round: the CPU had nothing to do (idle_cycles). */
 			st->idle_cycles += esp_sdr_ccount() - t_iter;
 		}
@@ -1683,6 +1717,7 @@ int esp_sdr_ring_run(const struct esp_sdr_ring_cfg *cfg, struct esp_sdr_ring_sta
 	rs.next_pair = ~0ULL;
 	/* About 8 cycles per pair until the slices have been timed. */
 	rs.slice_cost = 8U * rs.g.slice;
+	rs.idle_cost = 4000U; /* a floor: about 128 samples of the FE job at 2 MS/s plus slack */
 	fir_rot = cfg->shift_fs4;
 	fir_setup(d);
 	atomic_set(&stop_req, 0);
