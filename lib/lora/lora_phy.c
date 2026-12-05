@@ -93,17 +93,17 @@ void lora_phy_prof_reset(void)
 #ifdef LORA_PHY_PROF
 /* The peak search of a window as compiled for the receiver (in this file, -O3, IRAM): cycles of
  * one call on the spectrum x of n bins, over reps calls (`slora pietest`). */
-uint32_t lora_phy_peak_probe(int16_t *x, uint32_t n, uint32_t reps, bool terr, float *sink)
+uint32_t lora_phy_peak_probe(int16_t *x, uint32_t n, uint32_t reps, bool terr, float need, float *sink)
 {
 	struct lora_peak p;
 	float acc = 0.0f;
 	uint32_t t0;
 
-	lora_peak_find_t(x, n, terr, &p); /* the caches warm */
+	lora_peak_find_t(x, n, terr, need, &p); /* the caches warm */
 	t0 = prof_now();
 	for (uint32_t k = 0; k < reps; k++) {
 		x[1] = (int16_t)k;
-		lora_peak_find_t(x, n, terr, &p);
+		lora_peak_find_t(x, n, terr, need, &p);
 		acc += p.bin + p.noise;
 	}
 	*sink = acc;
@@ -760,6 +760,15 @@ int lora_phy_init_regions(struct lora_phy *rx, const struct lora_phy_cfg *cfg,
 	mc += 2U * N;
 	rx->dcs = (int16_t *)mc;
 	mc += 2U * N;
+	{
+		/* the interpolator's phase 0: centre tap 1 (Q15, saturated), the others 0 */
+		const int16_t *t0 = rx->taps2;
+
+		rx->delta0 = t0[IHW] == 32767;
+		for (uint32_t i = 0; i < INTERP_TAPS; i++) {
+			rx->delta0 = rx->delta0 && (i == IHW || t0[i] == 0);
+		}
+	}
 	lora_cos_init(rx->cos_tab);
 	for (uint32_t k = 0; k < N; k++) {
 		int32_t c, sn;
@@ -791,16 +800,17 @@ static void run(struct lora_phy *rx);
 /* One output of the resampler, if the input it needs is in: the stream at the chip rate. */
 LORA_HOT(rs_produce) static bool rs_produce(struct lora_phy *rx)
 {
-	int64_t ti = rx->u_int - rx->hwr_int;
-	int64_t tf = (int64_t)rx->u_frac - (int64_t)rx->hwr_frac;
+	int64_t ti, tf;
 	const uint32_t nt = rx->nt1;
 	const int16_t *h;
-	int32_t ar = 16384, ai = 16384;
+	int32_t ar = 0, ai = 0; /* floored like the vector kernels (lora_pie_rs) */
 	uint32_t fi, carry;
 
 	if (rx->n_pushed < rx->rdy_at) {
 		return false;
 	}
+	ti = rx->u_int - rx->hwr_int;
+	tf = (int64_t)rx->u_frac - (int64_t)rx->hwr_frac;
 	if (tf < 0) {
 		tf += 1LL << 32;
 		ti--;
@@ -866,12 +876,16 @@ _Static_assert(HBUF == LORA_HBUF, "lora_pie_rs_g's history index");
  */
 LORA_HOT(rs_batch) static uint32_t rs_batch(struct lora_phy *rx)
 {
-	const int64_t t0 = rx->u_int - rx->hwr_int - (rx->u_frac < rx->hwr_frac ? 1 : 0);
+	int64_t t0;
 	struct lora_pie_rsg job;
 	uint32_t m;
 	unsigned int key;
 
-	if (rx->flush || t0 < 0 || rx->n_pushed < rx->rdy_at) {
+	if (rx->n_pushed < rx->rdy_at || rx->flush) {
+		return 0;
+	}
+	t0 = rx->u_int - rx->hwr_int - (rx->u_frac < rx->hwr_frac ? 1 : 0);
+	if (t0 < 0) {
 		return 0;
 	}
 	m = rx->cap - rx->wpos;
@@ -1320,14 +1334,14 @@ static void ramp_build(struct lora_phy *rx, float cfo_hz, bool up);
 
 /* The window at integer chip position ip plus the Q32 fraction fq. */
 LORA_HOT(spec_peak_q) static void spec_peak_q(struct lora_phy *rx, int64_t ip, uint32_t fq, bool up,
-				 float cfo_hz, struct pk *o)
+				 float cfo_hz, float need, struct pk *o)
 {
 	struct lora_win w = {
 		.n = rx->N, .nt = INTERP_TAPS, .phases = LORA_PHY_PHASES, .step_q = 1LL << 32,
 		.hwr_q = (int64_t)IHW << 32, .bw_f = rx->bw_f, .taps = rx->taps2,
 		.chirp = rx->chirp, .cos_tab = rx->cos_tab, .tw = rx->tw, .ld = INTERP_LD, .ring_i = rx->ring_i,
 		.ring_q = rx->ring_q, .zi = rx->zi, .zq = rx->zq, .cc = rx->cc, .cs = rx->cs,
-		.cap = rx->cap, .n_in = rx->n_out, .sf = rx->cfg.sf,
+		.cap = rx->cap, .n_in = rx->n_out, .sf = rx->cfg.sf, .delta0 = rx->delta0,
 		.yield = rx->yield_now, .yield_ctx = rx->yield_ctx,
 	};
 	struct lora_peak p;
@@ -1361,7 +1375,7 @@ LORA_HOT(spec_peak_q) static void spec_peak_q(struct lora_phy *rx, int64_t ip, u
 	rx->wcount++;
 	lora_window_q(&w, ip, fq, up, cfo_hz, rx->fft);
 	LORA_PROF_ENTER(LORA_PROF_PEAK);
-	lora_peak_find_t(rx->fft, rx->N, rx->state == ST_PAYLOAD, &p);
+	lora_peak_find_t(rx->fft, rx->N, rx->state == ST_PAYLOAD, need, &p);
 	LORA_PROF_LEAVE();
 	o->bin = p.bin;
 	o->pk = p.pk;
@@ -1378,7 +1392,7 @@ static void spec_peak(struct lora_phy *rx, double P, bool up, double cfo_hz, str
 	if (fq >= 4294967296LL) {
 		fq = 4294967295LL;
 	}
-	spec_peak_q(rx, (int64_t)ipd, (uint32_t)fq, up, (float)cfo_hz, o);
+	spec_peak_q(rx, (int64_t)ipd, (uint32_t)fq, up, (float)cfo_hz, 0.0f, o);
 }
 
 /* win_state() for an integer position and a Q32 fraction: no double unless the stream ended. */
@@ -1445,8 +1459,11 @@ static void restart(struct lora_phy *rx, double p0)
 	double f = floor(p0);
 	int64_t q = (int64_t)((p0 - f) * 4294967296.0);
 
+	/* The detect windows sit on a whole chip (the scan's origin is arbitrary anyway): the interpolator's phase 0
+	 * is the identity, and lora_window_q reads the chip ring in place. */
+	(void)q;
 	rx->p0i = (int64_t)f;
-	rx->p0q = q >= 4294967296LL ? 0xFFFFFFFFU : (uint32_t)q;
+	rx->p0q = 0;
 	rx->nrun = 0;
 	rx->rf_t = rx->rf_nu = rx->rf_nd = rx->sd_ph = 0;
 	rx->state = ST_DETECT;
@@ -1915,8 +1932,8 @@ LORA_HOT(step) static bool step(struct lora_phy *rx)
 			lost_reset(rx);
 			return true;
 		}
-		spec_peak_q(rx, ip, fq, true, 0.0f, &pk);
-		good = pk.noise > 0.0f && pk.pk / pk.noise >= rx->thr_f;
+		spec_peak_q(rx, ip, fq, true, 0.0f, rx->thr_f, &pk);
+		good = pk.noise > 0.0f && pk.pk >= rx->thr_f * pk.noise; /* no division */
 		if (!good) {
 			rx->nrun = 0;
 		} else {
@@ -1982,7 +1999,7 @@ LORA_HOT(step) static bool step(struct lora_phy *rx)
 			lost_reset(rx);
 			return true;
 		}
-		spec_peak_q(rx, ip, fq, true, rx->pay_cfo, &pk);
+		spec_peak_q(rx, ip, fq, true, rx->pay_cfo, 0.0f, &pk);
 		b = pk.bin;
 		reduced = (rx->k < 8 && lora_phy_sf_first(rx->cfg.sf) == rx->cfg.sf - 2) ||
 			  (rx->k >= 8 && hdr_ldro);

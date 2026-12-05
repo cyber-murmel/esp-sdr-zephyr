@@ -38,6 +38,12 @@ ESP_SDR_CODE(PACED_SAMPLE, lora_fft_pie) __attribute__((noinline)) void lora_fft
 	arch_irq_unlock(key);
 }
 
+/* The transform inside lora_pie_begin()/lora_pie_end(): the caller holds the interrupt lock and has the unit on. */
+ESP_SDR_CODE(PACED_SAMPLE, lora_fft_pie_held) __attribute__((noinline)) void lora_fft_pie_held(int16_t *x, uint32_t n, const int16_t *tw)
+{
+	(void)dsps_fft2r_sc16_aes3_(x, (int)n, (int16_t *)tw);
+}
+
 /* The vector unit for a run of kernel calls (lora_pie.S): interrupts off, unit enabled. */
 ESP_SDR_CODE(PACED_SAMPLE, lora_pie_begin) unsigned int lora_pie_begin(void)
 {

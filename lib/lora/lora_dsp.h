@@ -284,6 +284,8 @@ static inline void lora_fft_dif_i16(int16_t *x, uint32_t n, const int16_t *tw)
 /* lora_fft_pie.c: the vector unit enabled, interrupts off for the transform. x is 16 byte
  * aligned. */
 void lora_fft_pie(int16_t *x, uint32_t n, const int16_t *tw);
+/* The same inside lora_pie_begin()/lora_pie_end() (the vector unit is on and interrupts are off already). */
+void lora_fft_pie_held(int16_t *x, uint32_t n, const int16_t *tw);
 #endif
 
 static inline void lora_fft(int16_t *x, uint32_t n, const int16_t *tw)
@@ -342,10 +344,16 @@ uint32_t lora_pie_powsum(const int16_t *x, uint32_t n);
 /* The same result, vector coarse pass: 16 byte aligned, n a multiple of 32, 0 < sum < 2^31 - 1 the powsum. */
 uint64_t lora_pie_pkscanv(const int16_t *x, uint32_t n, uint32_t sum);
 uint64_t lora_pie_pkscan(const int16_t *x, uint32_t n);
+/* The strongest bin by a coarse power (one vector pass, see lora_pie.S): x 16 byte aligned, n a multiple of 8,
+ * 0 < sum < 2^31 - 1 the powsum. */
+uint32_t lora_pie_pkidx(const int16_t *x, uint32_t n, uint32_t sum);
 void lora_pie_wdot(const int16_t *xi, const int16_t *xq, const int16_t *row, uint32_t n,
 		   int16_t *zi, int16_t *zq);
 void lora_pie_dechirp(const int16_t *zi, const int16_t *zq, const int16_t *cc, const int16_t *cs,
 		      int16_t *out, uint32_t n_up);
+/* The same on samples of any 2 byte alignment (the ring in place), reading up to 8 samples past n. */
+void lora_pie_dechirp_u(const int16_t *xi, const int16_t *xq, const int16_t *cc, const int16_t *cs,
+			int16_t *out, uint32_t n_up);
 
 /* lora_pie_model.c: each kernel in C, bit for bit (`slora pietest` compares them on the board). */
 void lora_pie_rs_model(const int16_t *xi, const int16_t *xq, const int16_t *h, uint32_t nvec,
@@ -355,10 +363,13 @@ void lora_pie_wdot_model(const int16_t *xi, const int16_t *xq, const int16_t *ro
 			 int16_t *zi, int16_t *zq);
 void lora_pie_dechirp_model(const int16_t *zi, const int16_t *zq, const int16_t *cc,
 			    const int16_t *cs, int16_t *out, uint32_t n_up);
+void lora_pie_dechirp_u_model(const int16_t *xi, const int16_t *xq, const int16_t *cc,
+			      const int16_t *cs, int16_t *out, uint32_t n_up);
 void lora_pie_fe_model(const struct lora_pie_fe_job *job);
 void lora_pie_cp_model(const int16_t *si, const int16_t *sq, int16_t *di, int16_t *dq, uint32_t n);
 uint32_t lora_pie_powsum_model(const int16_t *x, uint32_t n);
 uint64_t lora_pie_pkscan_model(const int16_t *x, uint32_t n);
+uint32_t lora_pie_pkidx_model(const int16_t *x, uint32_t n, uint32_t sum);
 uint64_t lora_pie_pkscanv_model(const int16_t *x, uint32_t n, uint32_t sum);
 
 #if defined(LORA_PHY_PIE_HOST)
@@ -367,10 +378,12 @@ uint64_t lora_pie_pkscanv_model(const int16_t *x, uint32_t n, uint32_t sum);
 #define lora_pie_rs_g lora_pie_rs_g_model
 #define lora_pie_wdot lora_pie_wdot_model
 #define lora_pie_dechirp lora_pie_dechirp_model
+#define lora_pie_dechirp_u lora_pie_dechirp_u_model
 #define lora_pie_fe lora_pie_fe_model
 #define lora_pie_cp lora_pie_cp_model
 #define lora_pie_powsum lora_pie_powsum_model
 #define lora_pie_pkscan lora_pie_pkscan_model
+#define lora_pie_pkidx lora_pie_pkidx_model
 #define lora_pie_pkscanv lora_pie_pkscanv_model
 static inline unsigned int lora_pie_begin(void)
 {
@@ -409,6 +422,7 @@ struct lora_win {
 	uint32_t cap;		/* ring size in samples */
 	uint64_t n_in;		/* samples written so far */
 	uint32_t sf;
+	bool delta0;		/* the taps of phase 0 are the identity (centre tap 1, the rest 0): a window on a whole chip is the ring */
 	void (*yield)(void *ctx); /* optional: called between the chunks of a window */
 	void *yield_ctx;
 };
@@ -530,28 +544,60 @@ static inline void lora_window_q(const struct lora_win *w, int64_t ip, uint32_t 
 		const uint32_t fi = (tf > 0xFFFFFFFFU - (1U << 24)) ? 128U : (tf + (1U << 24)) >> 25;
 		const int16_t *h = w->taps + (size_t)fi * w->ld;
 
-		memset(row, 0, sizeof(row));
-		for (uint32_t i = 0; i < nt; i++) {
-			row[8U + i] = h[i];
+		/* A window on a whole chip (phase 0, the detect state's): the ring is the chip stream, the
+		 * dechirp reads it in place (no interpolation: 12 cycles a chip less) if it does not wrap. */
+		const bool raw = fi == 0U && w->delta0 && pos + (uint32_t)hwr_i + n <= cap;
+
+		if (!raw) {
+			memset(row, 0, sizeof(row));
+			for (uint32_t i = 0; i < nt; i++) {
+				row[8U + i] = h[i];
+			}
 		}
+		bool fft_done = false;
+
 		for (uint32_t c0 = 0; c0 < n; c0 += LORA_WIN_ZCH) {
 			const uint32_t cn = n - c0 < LORA_WIN_ZCH ? n - c0 : LORA_WIN_ZCH;
 			unsigned int key = lora_pie_begin();
 
-			lora_wdot_ring(w, pos + c0 >= cap ? pos + c0 - cap : pos + c0, row, cn, w->zi,
-				       w->zq);
-			lora_pie_dechirp(w->zi, w->zq, (dphi ? w->rcc : w->cc) + c0,
-					 (dphi ? w->rcs : w->cs) + c0, out + 2U * c0,
-					 cn | (up ? 0x80000000U : 0U));
+			if (raw) {
+				const uint32_t src = pos + (uint32_t)hwr_i + c0;
+
+				lora_pie_dechirp_u(w->ring_i + src, w->ring_q + src,
+						   (dphi ? w->rcc : w->cc) + c0,
+						   (dphi ? w->rcs : w->cs) + c0, out + 2U * c0,
+						   cn | (up ? 0x80000000U : 0U));
+			} else {
+				lora_wdot_ring(w, pos + c0 >= cap ? pos + c0 - cap : pos + c0, row, cn,
+					       w->zi, w->zq);
+				lora_pie_dechirp(w->zi, w->zq, (dphi ? w->rcc : w->cc) + c0,
+						 (dphi ? w->rcs : w->cs) + c0, out + 2U * c0,
+						 cn | (up ? 0x80000000U : 0U));
+			}
+#if defined(LORA_PHY_PIE_FFT)
+			if (c0 + cn >= n) {
+				/* the last chunk: the FFT under the same lock (a lock and the unit's enable less) */
+				LORA_PROF_LEAVE();
+				LORA_PROF_ENTER(2); /* LORA_PROF_FFT */
+				lora_fft_pie_held(out, n, w->tw);
+				lora_pie_end(key);
+				fft_done = true;
+				break;
+			}
+#endif
 			lora_pie_end(key);
 			if (w->yield != NULL && c0 + cn < n) {
 				w->yield(w->yield_ctx);
 			}
 		}
-		LORA_PROF_LEAVE();
-		LORA_PROF_ENTER(2); /* LORA_PROF_FFT */
-		lora_fft(out, n, w->tw);
-		LORA_PROF_LEAVE();
+		if (fft_done) {
+			LORA_PROF_LEAVE();
+		} else {
+			LORA_PROF_LEAVE();
+			LORA_PROF_ENTER(2); /* LORA_PROF_FFT */
+			lora_fft(out, n, w->tw);
+			LORA_PROF_LEAVE();
+		}
 		/* The dechirp floors its products (mean -1/2 each): the sum of two of them is a constant
 		 * -1 in the real part of every chip (up) or the imaginary part (down), and the FFT, scaled
 		 * by 1/n, puts it into bin 0 (stored first) as -1: put it back, or bin 0 is favoured by
@@ -597,6 +643,13 @@ static inline void lora_window_q(const struct lora_win *w, int64_t ip, uint32_t 
 		}
 		zr = lora_sat16(ar >> 15);
 		zi = lora_sat16(ai >> 15);
+		if (fi == 0U && w->delta0) {
+			/* the identity: the vector path above reads the ring itself */
+			const bool in = all_in && pos + nt <= cap;
+
+			zr = in ? w->ring_i[pos + (uint32_t)hwr_i] : tmp[2 * hwr_i];
+			zi = in ? w->ring_q[pos + (uint32_t)hwr_i] : tmp[2 * hwr_i + 1];
+		}
 
 		ph = (uint32_t)w->chirp[k] << shift;
 		ph = (up ? 0U - ph : ph) + ph_ramp;
@@ -666,16 +719,23 @@ static inline uint32_t lora_pow(const int16_t *x, uint32_t k)
 	return (uint32_t)(a * a) + (uint32_t)(b * b);
 }
 
+/* Below this many bins the scalar scan (12 cycles a bin) beats the vector pass (its exact second pass of a
+ * 32 bin block is 600 cycles). */
+#define LORA_PKV_MIN_N 128U
+
 /* single precision only (the LX7 FPU has no double). x is the FFT output: natural order, or with
  * LORA_FFT_DIF bit reversed (bin k at lora_bitrev(k)); the peak is the first maximum in storage
  * order (with DIF not always the lowest k: ties are a clipped spectrum, a loss anyway). */
-static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr, struct lora_peak *o)
+static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr, float need,
+				    struct lora_peak *o)
 {
 	uint64_t sum = 0;
 #if defined(LORA_PHY_PIE_KERN)
 	bool pie_sum_ok = true;
 	uint64_t vr = 0;
 	bool vdone = false;
+	uint32_t vidx = 0;
+	bool vi_done = false;
 #endif
 	uint32_t best = 0, bk = 0;
 	float delta = 0.0f, den2;
@@ -695,8 +755,12 @@ static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr
 		unsigned int key = lora_pie_begin();
 		uint32_t s = lora_pie_powsum(x, n);
 
-		/* the strongest bin by the vector coarse pass (the scalar scan below is 12 cycles a bin) */
-		if (s != 0U && s < 0x7FFFFFFFU && (n & 31U) == 0U) {
+		/* the detect state (need > 0) takes the bin of the strongest coarse power: one vector pass */
+		if (need > 0.0f && s != 0U && s < 0x7FFFFFFFU && (n & 7U) == 0U) {
+			vidx = lora_pie_pkidx(x, n, s);
+			vi_done = true;
+		} else if (s != 0U && s < 0x7FFFFFFFU && (n & 31U) == 0U && n >= LORA_PKV_MIN_N) {
+			/* the strongest bin by the vector coarse pass (the scalar scan below is 12 cycles a bin) */
 			vr = lora_pie_pkscanv(x, n, s);
 			vdone = true;
 		}
@@ -716,7 +780,15 @@ static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr
 	 */
 #if defined(LORA_PHY_PIE_KERN)
 	{
-		const uint64_t r = vdone ? vr : lora_pie_pkscan(x, n);
+		uint64_t r;
+
+		if (vi_done) {
+			const uint32_t p = lora_pow(x, vidx);
+
+			r = (uint64_t)(p > 0x7FFFFFFFU ? 0x7FFFFFFFU : p) | ((uint64_t)vidx << 32);
+		} else {
+			r = vdone ? vr : lora_pie_pkscan(x, n);
+		}
 
 		best = (uint32_t)r;
 		bk = (uint32_t)(r >> 32);
@@ -761,6 +833,23 @@ static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr
 	kp = (bk + 1) & (n - 1);
 	x_km = LORA_POS(km);
 	x_kp = LORA_POS(kp);
+	/* the peak and its 4 neighbours (n >= 8): the three known positions and the two outer ones */
+	excl = (uint64_t)lora_pow(x, x_bk) + lora_pow(x, x_km) + lora_pow(x, x_kp) +
+	       lora_pow(x, LORA_POS((bk + 2U) & (n - 1U))) + lora_pow(x, LORA_POS((bk + n - 2U) & (n - 1U)));
+	o->pk = (float)best;
+	{
+		const uint64_t rest = sum - excl;
+
+		/* 32 bit conversions are the cheap ones: the sum without the peak is below 2^32 in all but the
+		 * loudest spectra */
+		o->noise = ((rest >> 32) ? (float)rest : (float)(uint32_t)rest) * lora_recipf2((float)(n - 5));
+	}
+	if (need > 0.0f && !(o->noise > 0.0f && o->pk >= 0.99f * need * o->noise)) {
+		/* the detect state: not a preamble symbol, nobody reads the bin or the timing error */
+		o->bin = 0.0f;
+		o->terr = 0.0f;
+		return;
+	}
 	dr = (float)(2 * x[2 * x_bk] - x[2 * x_km] - x[2 * x_kp]);
 	di = (float)(2 * x[2 * x_bk + 1] - x[2 * x_km + 1] - x[2 * x_kp + 1]);
 	nr = (float)(x[2 * x_km] - x[2 * x_kp]);
@@ -786,17 +875,6 @@ static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr
 
 		o->terr = (cs * u - sn * v) * lora_recipf(1.0f + sn * sn);
 	}
-	/* the peak and its 4 neighbours (n >= 8): the three known positions and the two outer ones */
-	excl = (uint64_t)lora_pow(x, x_bk) + lora_pow(x, x_km) + lora_pow(x, x_kp) +
-	       lora_pow(x, LORA_POS((bk + 2U) & (n - 1U))) + lora_pow(x, LORA_POS((bk + n - 2U) & (n - 1U)));
-	o->pk = (float)best;
-	{
-		const uint64_t rest = sum - excl;
-
-		/* 32 bit conversions are the cheap ones: the sum without the peak is below 2^32 in all but the
-		 * loudest spectra */
-		o->noise = ((rest >> 32) ? (float)rest : (float)(uint32_t)rest) * lora_recipf2((float)(n - 5));
-	}
 	o->bin = (float)bk + delta;
 	if (o->bin < 0.0f) {
 		o->bin += (float)n;
@@ -811,7 +889,7 @@ static inline void lora_peak_find_t(const int16_t *x, uint32_t n, bool want_terr
  * sines and the divisions are a third of the peak search at SF5. */
 static inline void lora_peak_find(const int16_t *x, uint32_t n, struct lora_peak *o)
 {
-	lora_peak_find_t(x, n, true, o);
+	lora_peak_find_t(x, n, true, 0.0f, o);
 }
 
 #endif /* LORA_DSP_H_ */

@@ -38,16 +38,17 @@ void lora_pie_rs_model(const int16_t *xi, const int16_t *xq, const int16_t *h, u
 		ar += (int32_t)xi[n] * h[n];
 		aq += (int32_t)xq[n] * h[n];
 	}
-	*oi = (int16_t)round15(ar);
-	*oq = (int16_t)round15(aq);
+	*oi = (int16_t)s16(ar >> 15);
+	*oq = (int16_t)s16(aq >> 15);
 }
 
 void lora_pie_rs_g_model(struct lora_pie_rsg *job)
 {
-	uint32_t n = 0, pos = job->pos;
+	/* the kernel works on pos + 2^14: the tap phase (rounded to 1/128) is then bits 15 to 21 */
+	uint32_t n = 0, pos = job->pos + 0x4000U;
 
 	while (n < job->nmax && (int32_t)(pos - job->pmax) <= 0) {
-		const uint32_t fi = (((pos >> 14) & 0xFFU) + 1U) >> 1; /* 0..128 */
+		const uint32_t fi = (pos >> 15) & 0x7FU; /* 0..127 */
 		const uint32_t ix = (pos >> 22) & (LORA_HBUF - 1U);
 
 		lora_pie_rs_model(job->hbi + ix, job->hbq + ix, job->taps + (size_t)fi * 8U * job->nvec,
@@ -55,7 +56,7 @@ void lora_pie_rs_g_model(struct lora_pie_rsg *job)
 		pos += job->step;
 		n++;
 	}
-	job->pos = pos;
+	job->pos = pos - 0x4000U;
 	job->n = n;
 }
 
@@ -92,6 +93,13 @@ void lora_pie_dechirp_model(const int16_t *zi, const int16_t *zq, const int16_t 
 			out[2U * k + 1U] = (int16_t)s16(d + c);
 		}
 	}
+}
+
+/* The kernel's products are those of lora_pie_dechirp: only the loads differ. */
+void lora_pie_dechirp_u_model(const int16_t *xi, const int16_t *xq, const int16_t *cc,
+			      const int16_t *cs, int16_t *out, uint32_t n_up)
+{
+	lora_pie_dechirp_model(xi, xq, cc, cs, out, n_up);
 }
 
 void lora_pie_fe_model(const struct lora_pie_fe_job *job)
@@ -168,6 +176,25 @@ uint64_t lora_pie_pkscanv_model(const int16_t *x, uint32_t n, uint32_t sum)
 {
 	(void)sum;
 	return lora_pie_pkscan_model(x, n);
+}
+
+/* The coarse power of a bin: two floored squares >> s, added with saturation; the first strongest wins. */
+uint32_t lora_pie_pkidx_model(const int16_t *x, uint32_t n, uint32_t sum)
+{
+	const int bits = 32 - __builtin_clz(sum);
+	const unsigned sh = bits > 15 ? (unsigned)(bits - 15) : 0U;
+	int32_t best = 0;
+	uint32_t idx = 0;
+
+	for (uint32_t k = 0; k < n; k++) {
+		const int32_t p = s16((int32_t)vmul(x[2U * k], x[2U * k], sh) + (int32_t)vmul(x[2U * k + 1U], x[2U * k + 1U], sh));
+
+		if (p > best) {
+			best = p;
+			idx = k;
+		}
+	}
+	return idx;
 }
 
 uint32_t lora_pie_powsum_model(const int16_t *x, uint32_t n)

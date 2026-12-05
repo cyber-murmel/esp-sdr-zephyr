@@ -202,22 +202,23 @@ ring's ``ring_runs ring_abandoned ring_lost_pairs``, the last frame's ``cfo`` (H
 ``lora_phy_feed()`` calls per input sample, and those cycles at the input rate as a share of the
 CPU's 240 MHz; a higher-priority thread or interrupt inside a call counts too).
 
-From SF9 the thread calls ``lora_phy_ingest()`` and ``lora_phy_work()`` (one window a call) in the
-order ``lora_phy_slack()`` allows, so the frame start's 25 windows do not stall the input; between
-the chunks of a window (128 chips) ``lora_phy_set_yield()``'s hook drains the stage too, while the slack covers a block. Real time is
-not guaranteed: when the PHY falls behind, the 16240 sample stage (4 ms at 4 MS/s) is lapped. The receiver counts it (``gaps``, ``lost``, ``lapped``), restarts its stream with
-``lora_phy_reset()``, sleeps 1 ms and carries on; the thread runs at the lowest app
-priority and yields after each block, so the shell stays alive. A frame that spans a hole is lost.
+From SF9 the thread calls ``lora_phy_ingest()`` and ``lora_phy_work()`` (one window a call) in the order
+``lora_phy_slack()`` allows, so the frame start's 25 windows do not stall the input; between the chunks of a window (128
+chips) ``lora_phy_set_yield()``'s hook drains the stage too, while the slack covers a block. Real time is not
+guaranteed: when the PHY falls behind, the 16240 sample stage (4 ms at 4 MS/s) is lapped. The receiver counts it
+(``gaps``, ``lost``, ``lapped``), restarts its stream with ``lora_phy_reset()``, sleeps 1 ms and carries on; the thread
+runs at the lowest app priority and yields after each block, so the shell stays alive.
 
-Memory: ``lora_phy_mem_size()`` (about 13 to 90 KiB for SF5 to SF9, 130 to 160 KiB at SF10, 430 to 470
-KiB at SF11 (48 symbols of history from SF11), 800 to 885 KiB at SF12, rising with fs and falling BW) plus ``struct lora_phy`` (7.5 KiB, always in DRAM). The
-internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (25 KiB, in the high SRAM above the bank: the DRAM image may not reach the ring banks). The pool is split in six
-regions placed in the order of ``slora place`` (default h history with the window scratch, t resampler taps, f FFT
-buffer, w twiddles, c cold tables, r ring): the first ones that fit go internal, the rest to the PSRAM pool (``in=``
-letters in the ``rx:`` line; ``CONFIG_APP_LORA_RX_PSRAM_KB``, 1024 KiB).
+Memory: ``lora_phy_mem_size()`` (13 to 90 KiB for SF5 to SF9, 160 at SF10, 470 at SF11, 885 at SF12) plus
+``struct lora_phy`` (7.5 KiB, always in DRAM). The internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (25 KiB, in the high
+SRAM above the bank: the DRAM image may not reach the ring banks). The pool is split in six regions placed in the order
+of ``slora place`` (default h history, t taps, f FFT buffer, w twiddles, c cold tables, r ring): the first ones that fit
+go internal, the rest to the PSRAM pool (``in=`` letters in the ``rx:`` line; ``CONFIG_APP_LORA_RX_PSRAM_KB``, 1024
+KiB). On the XIAO a second internal pool (``CONFIG_APP_LORA_RX_DRAM_KB``, 12 KiB freed by a 4 KiB heap) comes before the
+PSRAM, and 64 byte data cache lines speed the PSRAM streams. BW 1625 at 4 MS/s needs both CPUs (warning with
+``--fe 0``).
 
-``tools/lora_cap.py per`` measures the packet error rate with the T3-S3 as sender (settings read
-back, power guard, as ``cap``):
+``tools/lora_cap.py per`` measures the packet error rate with the T3-S3 as sender (settings read back, power guard, as ``cap``):
 
 .. code-block:: console
 
@@ -225,23 +226,22 @@ back, power guard, as ``cap``):
        per --sf 7 --bw 812 --n 50 --len 16
    tools/lora_cap.py --tx-port ... --rx-port ... --switch ... per --matrix --csv per.csv
 
-Per configuration it tunes the receiver to ``--freq`` (2450 MHz, ``--gain`` 8), arms ``slora rx
-start``, has the SX1280 send ``--n`` frames (at most 128) with ``slora sx sendn`` (payload: a big
-endian sequence number, then a counting fill; ``--hex`` sends that fixed payload n times instead),
-``--gap`` ms apart (50), reads ``slora frames`` and ``slora stats`` and prints one row: SF, BW, fs,
-sent, ok (CRC good and the payload one that was sent, each sequence once), CRC fail, PER, mean CFO
-and SNR of the ok frames, cycles per sample and percent of real time. ``--matrix`` runs SF5, 7, 9
-and 12 at 203, 406, 812 and 1625 kHz plus SF6 and SF11 at 812 (``tmp/lora/matrix3.sh``'s list) at
-2 MS/s up to BW 812 and 4 above, and writes ``lora_per_<date>.csv`` (the columns above plus
-``bad_header bad_sync overrun gaps lapped q_drop gain_q8``). A configuration takes ``--n`` times
-its airtime plus the gap: SF12 at 203 kHz is about 47 s for 50 frames.
+Per configuration it tunes the receiver to ``--freq`` (2450 MHz, ``--gain`` 8), arms ``slora rx start``, has the
+SX1280 send ``--n`` frames (at most 128) with ``slora sx sendn`` (payload: a big endian sequence number, then a
+counting fill; ``--hex`` sends that fixed payload n times instead), ``--gap`` ms apart (50), reads ``slora frames``
+and ``slora stats`` and prints one row: SF, BW, fs, sent, ok (CRC good and the payload one that was sent, each
+sequence once), CRC fail, PER, mean CFO and SNR of the ok frames, cycles per sample and percent of real time.
+``--matrix`` runs SF5, 7, 9 and 12 at 203, 406, 812 and 1625 kHz plus SF6 and SF11 at 812 (``tmp/lora/matrix3.sh``'s
+list) at 2 MS/s up to BW 812 and 4 above, and writes ``lora_per_<date>.csv`` (the columns above plus
+``bad_header bad_sync overrun gaps lapped q_drop gain_q8``). A configuration takes ``--n`` times its airtime plus the
+gap: SF12 at 203 kHz is about 47 s for 50 frames.
 
 Host tool
 *********
 
-``tools/lora_cap.py`` (pyserial) drives the shell without resetting the board and sends one short
-line at a time, checking each echo. Whatever transmits first reads ``slora show`` back and aborts
-on any difference or on a power above ``--max-power``.
+``tools/lora_cap.py`` (pyserial) drives the shell without resetting the board and sends one short line at a time,
+checking each echo. Whatever transmits first reads ``slora show`` back and aborts on any difference or on a power
+above ``--max-power``.
 
 .. code-block:: console
 

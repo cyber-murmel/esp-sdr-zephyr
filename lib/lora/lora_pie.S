@@ -2,14 +2,15 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * Vector kernels (ESP32-S3 PIE) of the soft LoRa receiver. Planar int16 data (I and Q apart), the
- * accumulator is ACCX (or QACC in lora_pie_wdot), 40 bits: no product sum overflows. The sums are rounded (the ACCX shifted
- * by 14, plus 1, shifted by 1); the elementwise products of the dechirp and the front end are
+ * accumulator is ACCX (or QACC in lora_pie_wdot), 40 bits: no product sum overflows. The sums of lora_pie_wdot are rounded (+16384
+ * in the QACC); those of the resampler (lora_pie_rs, _rs_g) are floored (ACCX shifted by 15: a mean of half an LSB
+ * less, saves two instructions a plane; the dechirp and the vector window FFT leave that far below the noise); the elementwise products of the dechirp and the front end are
  * floored (ee.vmul.s16). lora_pie_model.c has every kernel in C, bit for bit. The callers have the vector unit enabled
  * and interrupts off (lora_pie_begin()); no vector register lives across a call.
  *
  * void lora_pie_rs(const int16_t *xi, const int16_t *xq, const int16_t *h, uint32_t nvec,
  *                  int16_t *oi, int16_t *oq);
- *   One output of the input resampler: oi = sat16((sum h[n] xi[n] + 16384) >> 15), oq likewise, over
+ *   One output of the input resampler: oi = sat16((sum h[n] xi[n]) >> 15) (floored), oq likewise, over
  *   8 nvec taps. xi, xq: any alignment (the same for both), reads up to one vector past the taps.
  *   h: 16 byte aligned, zero past the taps.
  *
@@ -49,7 +50,7 @@
 	.type	lora_pie_rs, @function
 lora_pie_rs:
 	entry	a1, 32
-	movi	a8, 14
+	movi	a8, 15
 	/* I */
 	ee.zero.accx
 	mov	a9, a2
@@ -62,8 +63,6 @@ lora_pie_rs:
 	ee.vmulas.s16.accx	q3, q2
 .Lrs_i:
 	ee.srs.accx	a11, a8, 0
-	addi	a11, a11, 1
-	srai	a11, a11, 1
 	clamps	a11, a11, 15
 	s16i	a11, a6, 0
 	/* Q */
@@ -78,8 +77,6 @@ lora_pie_rs:
 	ee.vmulas.s16.accx	q3, q2
 .Lrs_q:
 	ee.srs.accx	a11, a8, 0
-	addi	a11, a11, 1
-	srai	a11, a11, 1
 	clamps	a11, a11, 15
 	s16i	a11, a7, 0
 	retw.n
@@ -89,8 +86,9 @@ lora_pie_rs:
  * void lora_pie_rs_g(struct lora_pie_rsg *job);  (struct in lora_dsp.h)
  *   The resampler's outputs in a row, the positions worked out here. A position is one word: the
  *   input index mod 1024 in bits 22 to 31, the fraction in bits 0 to 21; output k is at pos, its
- *   tap phase is the top 8 bits of the fraction, plus 1, halved (0 to 128), the history index is
- *   the index mod 512. Then pos += step. It stops after nmax outputs or when
+ *   tap phase is the fraction rounded to 1/128 (0 to 128), the history index is the index mod 512.
+ *   The kernel works on pos + 2^14, where the phase is bits 15 to 21 and a phase of 128 is the
+ *   next position at phase 0 (the tap rows 0 and 128 are shifted copies: the same sum). Then pos += step. It stops after nmax outputs or when
  *   (int32)(pos - pmax) > 0 (the callers keep the span of a call below 512 samples). Taps 8 nvec,
  *   as lora_pie_rs. The data vectors come through the fused load and funnel shift
  *   (ee.vmulas.accx.ld.ip.qup): one vector instruction and one tap load a vector of taps. nvec
@@ -101,6 +99,7 @@ lora_pie_rs:
  *   the table must be padded by 16 bytes (lora_phy_mem_regions() does).
  */
 	.macro	RSG_END
+	addmi	a3, a3, -0x4000
 	s32i	a3, a2, 0
 	sub	a5, a8, a5
 	srli	a5, a5, 1
@@ -110,8 +109,6 @@ lora_pie_rs:
 
 	.macro	RSG_SRS op
 	ee.srs.accx	a10, a14, 0
-	addi	a10, a10, 1
-	srai	a10, a10, 1
 	clamps	a10, a10, 15
 	s16i	a10, \op, 0
 	addi	\op, \op, 2
@@ -199,6 +196,7 @@ lora_pie_rs:
 lora_pie_rs_g:
 	entry	a1, 32
 	l32i	a3, a2, 0		/* pos */
+	addmi	a3, a3, 0x4000		/* + half a tap phase (2^14 of the 22 bit fraction): the phase is then a plain field */
 	l32i	a4, a2, 4		/* step */
 	l32i	a7, a2, 8		/* pmax */
 	l32i	a6, a2, 12		/* nmax */
@@ -209,7 +207,7 @@ lora_pie_rs_g:
 	l32i	a13, a2, 20		/* hbq */
 	l32i	a15, a2, 24		/* taps */
 	mov	a5, a8			/* the first output, for the count */
-	movi	a14, 14
+	movi	a14, 15
 	beqz	a6, .Lrg_end
 	beqi	a10, 2, .Lrg2
 	beqi	a10, 3, .Lrg3
@@ -218,9 +216,7 @@ lora_pie_rs_g:
 .Lrgn_top:
 	sub	a10, a3, a7
 	bgei	a10, 1, .Lrg_end
-	extui	a10, a3, 14, 8
-	addi	a10, a10, 1
-	srli	a10, a10, 1
+	extui	a10, a3, 15, 7
 	l32i	a11, a2, 28
 	slli	a11, a11, 4
 	mull	a10, a10, a11
@@ -240,9 +236,7 @@ lora_pie_rs_g:
 	loop	a6, .Lrg2_end
 	sub	a10, a3, a7
 	bgei	a10, 1, .Lrg2_out
-	extui	a10, a3, 14, 8
-	addi	a10, a10, 1
-	srli	a10, a10, 1
+	extui	a10, a3, 15, 7
 	slli	a10, a10, 5
 	add	a10, a10, a15
 	ee.vld.128.ip	q5, a10, 16
@@ -261,9 +255,7 @@ lora_pie_rs_g:
 	loop	a6, .Lrg3_end
 	sub	a10, a3, a7
 	bgei	a10, 1, .Lrg3_out
-	extui	a10, a3, 14, 8
-	addi	a10, a10, 1
-	srli	a10, a10, 1
+	extui	a10, a3, 15, 7
 	addx2	a10, a10, a10
 	slli	a10, a10, 4
 	add	a10, a10, a15
@@ -284,9 +276,7 @@ lora_pie_rs_g:
 	loop	a6, .Lrg4_end
 	sub	a10, a3, a7
 	bgei	a10, 1, .Lrg4_out
-	extui	a10, a3, 14, 8
-	addi	a10, a10, 1
-	srli	a10, a10, 1
+	extui	a10, a3, 15, 7
 	slli	a10, a10, 6
 	add	a10, a10, a15
 	ee.vld.128.ip	q5, a10, 16
@@ -479,6 +469,82 @@ lora_pie_pkscanv:
 	j	.Lpv_next
 	.size	lora_pie_pkscanv, . - lora_pie_pkscanv
 
+/*
+ * uint32_t lora_pie_pkidx(const int16_t *x, uint32_t n, uint32_t sum);
+ *   The index of the strongest of n complex bins (interleaved int16, 16 byte aligned, n a multiple of 8, 0 < sum <
+ *   2^31 - 1 the sum of all powers) by one vector pass: the power of a bin is the sum of two floored squares >> s
+ *   (s as in lora_pie_pkscanv: the 16 bit lanes never saturate), the strongest by that coarse power, the lowest
+ *   index of equal ones. Bins whose powers differ by less than 2^(s+1) may be taken for each other (the detect
+ *   state's peak: the power of the bin itself is read exactly afterwards).
+ */
+	.align	4
+	.global	lora_pie_pkidx
+	.type	lora_pie_pkidx, @function
+lora_pie_pkidx:
+	entry	a1, 16
+	nsau	a5, a4			/* leading zeros of the sum */
+	movi	a6, 17
+	sub	a6, a6, a5		/* bits - 15 */
+	movi	a7, 0
+	max	a6, a6, a7
+	ssr	a6			/* s */
+	srli	a5, a3, 3		/* blocks of 8 bins */
+	ee.zero.q	q7		/* the lane maxima */
+	ee.zero.q	q6		/* the block of each lane's maximum */
+	ee.zero.q	q5		/* the block number */
+	movi	a8, 1
+	slli	a9, a8, 16
+	or	a8, a8, a9
+	ee.movi.32.q	q4, a8, 0
+	ee.movi.32.q	q4, a8, 1
+	ee.movi.32.q	q4, a8, 2
+	ee.movi.32.q	q4, a8, 3	/* 1 in every lane */
+	mov	a8, a2
+	loopnez	a5, .Lpi_end
+	ee.vld.128.ip	q0, a8, 16
+	ee.vld.128.ip	q1, a8, 16
+	ee.vunzip.16	q0, q1
+	ee.vmul.s16	q2, q0, q0
+	ee.vmul.s16	q3, q1, q1
+	ee.vadds.s16	q2, q2, q3
+	ee.vcmp.gt.s16	q3, q2, q7	/* lanes above their maximum so far */
+	ee.vmax.s16	q7, q7, q2
+	ee.andq	q0, q3, q5
+	ee.notq	q1, q3
+	ee.andq	q1, q1, q6
+	ee.orq	q6, q0, q1
+	ee.vadds.s16	q5, q5, q4
+.Lpi_end:
+	/* the best lane: key = (maximum << 16) - bin over the 8 lanes, in a2; the low 16 bits of the largest are
+	 * 65536 - bin. Word i of the two vectors holds lanes 2i (low half) and 2i + 1. */
+	movi	a2, 0
+	.macro PI_WORD i
+	ee.movi.32.a	q7, a8, \i
+	ee.movi.32.a	q6, a9, \i
+	sext	a11, a8, 15
+	extui	a12, a9, 0, 16
+	slli	a12, a12, 3
+	addi	a12, a12, 2 * \i
+	slli	a11, a11, 16
+	sub	a11, a11, a12
+	max	a2, a2, a11
+	srai	a11, a8, 16
+	srli	a12, a9, 16
+	slli	a12, a12, 3
+	addi	a12, a12, 2 * \i + 1
+	slli	a11, a11, 16
+	sub	a11, a11, a12
+	max	a2, a2, a11
+	.endm
+	PI_WORD	0
+	PI_WORD	1
+	PI_WORD	2
+	PI_WORD	3
+	neg	a2, a2
+	extui	a2, a2, 0, 16
+	retw.n
+	.size	lora_pie_pkidx, . - lora_pie_pkidx
+
 	.align	4
 	.global	lora_pie_wdot
 	.type	lora_pie_wdot, @function
@@ -606,6 +672,65 @@ lora_pie_dechirp:
 .Ld_down_end:
 	retw.n
 	.size	lora_pie_dechirp, . - lora_pie_dechirp
+
+/*
+ * void lora_pie_dechirp_u(const int16_t *xi, const int16_t *xq, const int16_t *cc, const int16_t *cs,
+ *                         int16_t *out, uint32_t n_up);
+ *   lora_pie_dechirp on samples that are not 16 byte aligned: the chip ring read in place, no
+ *   interpolation (the detect windows sit on a whole chip, where the interpolator's phase 0 is the
+ *   identity). xi, xq any alignment (the same for both), read up to 8 samples past the n; cc, cs, out 16
+ *   byte aligned; n a multiple of 8. The same products as lora_pie_dechirp (fused loads and funnel shifts).
+ */
+	.align	4
+	.global	lora_pie_dechirp_u
+	.type	lora_pie_dechirp_u, @function
+lora_pie_dechirp_u:
+	entry	a1, 32
+	srli	a8, a7, 31
+	slli	a7, a7, 1
+	srli	a7, a7, 4
+	ssai	15
+	ee.ld.128.usar.ip	q0, a2, 16	/* xi, first block */
+	ee.ld.128.usar.ip	q7, a3, 16	/* xq, first block */
+	beqz	a8, .Ldu_down
+	loopnez	a7, .Ldu_up_end
+	ee.ld.128.usar.ip	q1, a2, 16
+	ee.src.q.qup	q2, q0, q1	/* zr */
+	ee.ld.128.usar.ip	q3, a3, 16
+	ee.src.q.qup	q4, q7, q3	/* zi */
+	ee.vld.128.ip	q5, a4, 16	/* c */
+	ee.vld.128.ip	q6, a5, 16	/* s */
+	ee.vmul.s16	q1, q2, q5
+	ee.vmul.s16	q3, q4, q6
+	ee.vadds.s16	q1, q1, q3	/* zr c + zi s */
+	ee.vmul.s16	q3, q4, q5
+	ee.vmul.s16	q2, q2, q6
+	ee.vsubs.s16	q3, q3, q2	/* zi c - zr s */
+	ee.vzip.16	q1, q3
+	ee.vst.128.ip	q1, a6, 16
+	ee.vst.128.ip	q3, a6, 16
+.Ldu_up_end:
+	retw.n
+.Ldu_down:
+	loopnez	a7, .Ldu_down_end
+	ee.ld.128.usar.ip	q1, a2, 16
+	ee.src.q.qup	q2, q0, q1
+	ee.ld.128.usar.ip	q3, a3, 16
+	ee.src.q.qup	q4, q7, q3
+	ee.vld.128.ip	q5, a4, 16
+	ee.vld.128.ip	q6, a5, 16
+	ee.vmul.s16	q1, q2, q5
+	ee.vmul.s16	q3, q4, q6
+	ee.vsubs.s16	q1, q1, q3	/* zr c - zi s */
+	ee.vmul.s16	q3, q4, q5
+	ee.vmul.s16	q2, q2, q6
+	ee.vadds.s16	q3, q3, q2	/* zi c + zr s */
+	ee.vzip.16	q1, q3
+	ee.vst.128.ip	q1, a6, 16
+	ee.vst.128.ip	q3, a6, 16
+.Ldu_down_end:
+	retw.n
+	.size	lora_pie_dechirp_u, . - lora_pie_dechirp_u
 
 /*
  * void lora_pie_fe(const struct lora_pie_fe *job);  (struct in lora_dsp.h)

@@ -84,6 +84,16 @@ config APP_LORA_RX_INT_KB
 	  twiddles, cold tables with the interpolator taps, chip ring) as far as they fit; the PSRAM
 	  pool takes the rest.
 
+config APP_LORA_RX_DRAM_KB
+	int "Live receiver: second internal pool in the DRAM image, KiB"
+	default 0
+	range 0 13
+	help
+	  Zeroed .bss below the ring banks, where the system heap was (prj.conf: HEAP_MEM_POOL_SIZE,
+	  peak use 2 KiB of 16). The regions that do not fit the high SRAM pool go here before the
+	  PSRAM pool (SF12: the twiddles). The image must still link: about 13 KiB are free below the banks
+	  with the heap at 4 KiB. Set per board (xiao_esp32s3_procpu.conf), where the heap was measured.
+
 config APP_LORA_RX_PSRAM_KB
 	int "Live receiver: PSRAM pool, KiB"
 	default 1024

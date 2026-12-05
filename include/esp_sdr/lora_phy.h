@@ -293,6 +293,7 @@ struct lora_phy {
 	int16_t *rcc, *rcs;
 	float ramp_cfo;
 	bool ramp_ok;
+	bool delta0; /* the second interpolator's phase 0 is the identity (lora_win) */
 	/* the same for the down dechirp (the windows of the cells and the refinement) */
 	int16_t *dcc, *dcs;
 	float dramp_cfo;
@@ -515,7 +516,7 @@ struct lora_phy_prof {
 
 extern struct lora_phy_prof lora_phy_prof;
 /** Cycles of one peak search over a spectrum of n bins (x is changed), a bench probe of a LORA_PHY_PROF build. */
-uint32_t lora_phy_peak_probe(int16_t *x, uint32_t n, uint32_t reps, bool terr, float *sink);
+uint32_t lora_phy_peak_probe(int16_t *x, uint32_t n, uint32_t reps, bool terr, float need, float *sink);
 
 /** Clear the profile (a no-op without LORA_PHY_PROF). */
 void lora_phy_prof_reset(void);
