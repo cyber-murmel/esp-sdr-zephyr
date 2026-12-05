@@ -1100,6 +1100,18 @@ ZTEST(lora_phy, test_peak_timing_error_is_unbiased_for_every_symbol)
 	}
 }
 
+#ifdef LORA_TEST_DIF_EMU
+uint32_t lora_phy_wrap_selftest(void);
+
+/* A window across the wrap of the chip ring takes the vector path (lora_wdot_ring: part of the
+ * outputs before the wrap, a gathered copy around it, the rest from the ring's start); it must equal
+ * the filter over the linear stream at every start and chunk size. */
+ZTEST(lora_phy, test_window_across_the_chip_ring_wrap)
+{
+	zassert_equal(lora_phy_wrap_selftest(), 0U, "wrapped wdot differs from the linear one");
+}
+#endif
+
 /* dc_shift 14: a chunk of 2^8 samples has sums of 2^31 once times 256, and the update subtracts
  * chunk * estimate: after a step of the DC from -full scale to +full scale the difference is
  * about 2^32, beyond int32 (the update works in 64 bits). Only the scalar front end sees whole

@@ -172,7 +172,7 @@ Defaults are the bench's: ``--fs 4`` (2 halves the stage's rate and the cycles; 
 17 kHz low), ``--sync 0x12`` (the byte of the SX1280's 0x1424, ``lora_cap.py``'s default), ``--inv 1``
 (``iq_inverted``: the SX1280's standard I/Q falls in the S3's baseband), a DC remover of 2^14 samples.
 ``--fe 1`` (default with SMP) runs the front end (15 to 25 cycles a sample) in the ring loop's idle polls on CPU 1
-(``esp_sdr_ring_set_idle()``) into a 512 sample SPSC ring (``lora_phy_fe_*``; an epoch counter keeps a reset from
+(``esp_sdr_ring_set_idle()``) into a 1024 sample SPSC ring (``lora_phy_fe_*``; an epoch counter keeps a reset from
 mixing old and new samples) that the receiver on CPU 0 pumps; ``--fe 0``: in the receiver's thread. The coding rate argument is accepted and ignored: the explicit header carries it. ``auto`` measures
 the rms per component over the first 40 ms of stream (DC taken out) and sets the digital gain with
 ``lora_phy_gain_for(rms_in x 5.6, 3000)`` (15 dB of headroom for a frame over the noise, capped at

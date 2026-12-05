@@ -37,6 +37,7 @@ if(LORA_PHY_NO_KERN)
 endif()
 if(LORA_PHY_DIF_EMU)
   list(APPEND PHY_DEFS LORA_FFT_DIF_EMU)
+  list(APPEND TEST_DEFS LORA_TEST_DIF_EMU)
 endif()
 set_source_files_properties(${PHY_DIR}/lora_phy.c ${PHY_DIR}/lora_pie_model.c
   PROPERTIES COMPILE_DEFINITIONS "${PHY_DEFS}")

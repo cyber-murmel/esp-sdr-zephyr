@@ -983,12 +983,12 @@ static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
  * its stream) instead of anything wedging. Frames go to a k_msgq, `slora frames` prints them.
  *
  * Memory of the receiver (lora_phy_mem_size() plus sizeof(struct lora_phy) in internal RAM): six
- * regions, each in the internal pool (APP_LORA_RX_INT_KB, 25 KiB in the high SRAM) while it fits, in
+ * regions, each in the internal pool (APP_LORA_RX_INT_KB, 25 KiB default, in the high SRAM) while it fits, in
  * the order of `slora place`, else in PSRAM (APP_LORA_RX_PSRAM_KB; SF12 at BW 203 and 4 MS/s needs about 885 KiB, 864 of them in PSRAM).
  */
 /* Chip ring history: the 11 symbols the frame start looks back on from its first downchirp window, the
  * up to 7 it has read on by then, and below SF9 a few more (24; 21 at SF7, where more would not fit
- * the internal pool with the ring); SF9 and up also hold the backlog of windows that waits while the
+ * the 25 KiB internal pool); SF9 and up also hold the backlog of windows that waits while the
  * stage is drained. */
 #define LIVE_HIST_SYMS(sf) ((sf) >= 11U ? 48U : ((sf) >= 9U ? 32U : ((sf) == 7U ? 21U : 24U)))
 #define LIVE_BLOCK       1024U
@@ -1048,9 +1048,8 @@ static struct {
 } live;
 
 static struct lora_phy live_phy;
-/* The internal pool is in the high SRAM above the capture bank (about 27 KiB are free there: the pool and the front end's ring, 2 KiB); the
- * DRAM below the ring banks is full.
- */
+/* The internal pool is in the high SRAM above the capture bank (about 27 KiB are free there); the front end's
+ * ring (4 KiB) is split over the high SRAM and the DRAM image, see live_fe_bi. */
 ESP_SDR_BUF_DEFINE(STATE, uint8_t, live_mem_int, [CONFIG_APP_LORA_RX_INT_KB * 1024U], 16, NOINIT);
 ESP_SDR_BUF_DEFINE(BULK, uint8_t, live_mem_ps, [CONFIG_APP_LORA_RX_PSRAM_KB * 1024U], 16, NONE);
 ESP_SDR_BUF_DEFINE(BULK, uint8_t, live_q_buf, [LIVE_FRAMES * sizeof(struct live_frame)], 4, NONE);
@@ -1296,11 +1295,14 @@ static struct {
  * on. A hole in the stream stops the job (paused) until this thread has noted it and reset the
  * receiver (a new epoch of live_fe).
  */
-#define LIVE_FE_RING  512U  /* samples, two planes */
+#define LIVE_FE_RING  1024U  /* samples, two planes */
 #define LIVE_FE_BLOCK 128U  /* a call of the job: about 3000 cycles at 2 MS/s */
 /* without SMP there is no second CPU: no ring (--fe 1 falls back to 0) */
 #define LIVE_FE_BUF (IS_ENABLED(CONFIG_SMP) ? LIVE_FE_RING : 8U)
-ESP_SDR_BUF_DEFINE(STATE, int16_t, live_fe_bi, [LIVE_FE_BUF], 16, NOINIT);
+/* The SF7 receiver needs 24.1 KiB of the high SRAM pool (INT_KB 25), which leaves 2 KiB there: one plane of the
+ * ring (2 KiB) goes there, the other into the DRAM image (a few hundred bytes of the libc arena are free below the
+ * ring banks with BENCH off, 4 KiB would not link; zeroed .bss, raw noinit is not allowed by the place lint). */
+static int16_t live_fe_bi[LIVE_FE_BUF] __aligned(16);
 ESP_SDR_BUF_DEFINE(STATE, int16_t, live_fe_bq, [LIVE_FE_BUF], 16, NOINIT);
 static struct lora_fe_ring live_fe;
 static struct {
@@ -2577,6 +2579,55 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 			lora_pie_end(key);
 			r2 = lora_pie_pkscan_model(px, n);
 			bad_pk += r1 != r2;
+		}
+	}
+	/* pkscanv: the vector coarse pass returns the scalar scan's result; spectra of noise with and without
+	 * a peak, flat, a single bin, ties, and the powers near the 16 bit lanes' limits (the sum picks s) */
+	{
+		static const int32_t amps[] = {1, 3, 20, 200, 2047, 11000, 32767};
+
+		for (uint32_t n = 32; n <= 1024; n *= 2U) {
+			for (unsigned ai = 0; ai < ARRAY_SIZE(amps); ai++) {
+				for (int rep = 0; rep < 12; rep++) {
+					uint64_t r1, r2;
+					uint32_t s;
+
+					pt_fill(px, 2 * n, amps[ai], rep & 1);
+					if (rep >= 2 && rep < 6) {
+						/* a peak (rep 2), a second equal one (3), two equal and near (4), flat (5) */
+						px[2 * (n / 3)] = (int16_t)(amps[ai] * (rep == 5 ? 1 : 4));
+						px[2 * (n / 3) + 1] = 0;
+						if (rep == 3 || rep == 4) {
+							const uint32_t o = rep == 3 ? n / 2 : n / 3 + 1;
+
+							px[2 * o] = px[2 * (n / 3)];
+							px[2 * o + 1] = 0;
+						}
+						if (rep == 5) {
+							for (uint32_t k = 0; k < 2U * n; k++) {
+								px[k] = (int16_t)amps[ai];
+							}
+						}
+					}
+					if (rep >= 6) {
+						/* only the last bin, only the first, one in the noise at 1/8 of the amplitude */
+						for (uint32_t k = 0; k < 2U * n; k++) {
+							px[k] = (int16_t)(px[k] / 8);
+						}
+						px[rep == 6 ? 2 * (n - 1) : (rep == 7 ? 0 : 2 * (n / 2) + 1)] = (int16_t)amps[ai];
+					}
+					key = lora_pie_begin();
+					s = lora_pie_powsum(px, n);
+					if (s != 0U && s < 0x7FFFFFFFU) {
+						r1 = lora_pie_pkscanv(px, n, s);
+						lora_pie_end(key);
+						r2 = lora_pie_pkscan_model(px, n);
+						bad_pk += r1 != r2;
+					} else {
+						lora_pie_end(key);
+					}
+				}
+			}
 		}
 	}
 	/* n = 0 returns zero (a zero count would run the zero overhead loop 2^32 times) */

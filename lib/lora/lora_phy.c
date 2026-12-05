@@ -619,7 +619,7 @@ void lora_phy_reset(struct lora_phy *rx)
 	rx->rf_t = rx->rf_nu = rx->rf_nd = rx->sd_ph = 0;
 	rx->end_chips = 0;
 	rx->state = ST_DETECT;
-	rx->p0i = 0;
+	rx->p0i = IHW; /* a window from chip 0 would reach before the stream: the scalar path (SF11: 6 ms) */
 	rx->p0q = 0;
 	rx->nrun = 0;
 	rx_rdy(rx);
@@ -2282,3 +2282,52 @@ uint16_t lora_phy_gain_for(double rms_in, double target)
 
 	return (uint16_t)fmin(32767.0, fmax(1.0, rint(g)));
 }
+
+#if defined(LORA_FFT_DIF_EMU) && defined(LORA_PHY_PIE_KERN)
+/*
+ * Test hook (unit.esp_sdr.lora_phy.dif_emu): lora_wdot_ring over a ring of 100 chips at every start and
+ * for chunk sizes 8 to 64 against lora_pie_wdot_model on the linear stream, so that every case of the
+ * wrap (taps across it, outputs on both sides, a chunk wholly past it) occurs. Returns the number of
+ * mismatching outputs.
+ */
+uint32_t lora_phy_wrap_selftest(void)
+{
+	enum { CAP = 100, LIN = 4 * CAP + 64 };
+	static int16_t lin_i[LIN] __attribute__((aligned(16))), lin_q[LIN] __attribute__((aligned(16)));
+	static int16_t ri[CAP + 64] __attribute__((aligned(16))), rq[CAP + 64] __attribute__((aligned(16)));
+	static int16_t zi[64] __attribute__((aligned(16))), zq[64] __attribute__((aligned(16)));
+	static int16_t mi[64], mq[64];
+	int16_t row[40] __attribute__((aligned(16))) = {0};
+	struct lora_win w = {0};
+	uint32_t bad = 0, seed = 12345;
+
+	for (int i = 0; i < LIN; i++) {
+		seed = seed * 1664525U + 1013904223U;
+		lin_i[i] = (int16_t)(seed >> 16);
+		seed = seed * 1664525U + 1013904223U;
+		lin_q[i] = (int16_t)(seed >> 16);
+	}
+	for (int i = 0; i < 9; i++) {
+		row[8 + i] = (int16_t)(3000 + 1111 * i);
+	}
+	w.nt = 9;
+	w.cap = CAP;
+	w.ring_i = ri;
+	w.ring_q = rq;
+	for (uint32_t base = 0; base < CAP; base++) {
+		for (int i = 0; i < CAP; i++) {
+			/* the ring holds the stream from ring index base on, wrapped: lin[j] sits at (base + j) mod CAP */
+			ri[(base + (uint32_t)i) % CAP] = lin_i[i];
+			rq[(base + (uint32_t)i) % CAP] = lin_q[i];
+		}
+		for (uint32_t cn = 8; cn <= 64; cn += 8) {
+			lora_wdot_ring(&w, base, row, cn, zi, zq);
+			lora_pie_wdot_model(lin_i, lin_q, row, cn, mi, mq);
+			for (uint32_t k = 0; k < cn; k++) {
+				bad += zi[k] != mi[k] || zq[k] != mq[k];
+			}
+		}
+	}
+	return bad;
+}
+#endif

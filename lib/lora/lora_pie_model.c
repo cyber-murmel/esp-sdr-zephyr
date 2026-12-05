@@ -162,6 +162,14 @@ uint64_t lora_pie_pkscan_model(const int16_t *x, uint32_t n)
 	return (uint64_t)bp | ((uint64_t)bj << 32);
 }
 
+/* The vector kernel returns the scalar scan's result by construction (the coarse pass only skips groups that
+ * cannot hold the maximum): its model is the scan. */
+uint64_t lora_pie_pkscanv_model(const int16_t *x, uint32_t n, uint32_t sum)
+{
+	(void)sum;
+	return lora_pie_pkscan_model(x, n);
+}
+
 uint32_t lora_pie_powsum_model(const int16_t *x, uint32_t n)
 {
 	uint64_t s = 0;
