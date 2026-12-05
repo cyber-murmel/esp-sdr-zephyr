@@ -1633,9 +1633,26 @@ static void restart(struct lora_phy *rx, double p0)
 	rx->state = ST_DETECT;
 }
 
+/* two symbols, 16 bits each, first symbol in the low half */
+static int32_t hdr_pack(const uint16_t *s)
+{
+	return (int32_t)((uint32_t)s[0] | ((uint32_t)s[1] << 16));
+}
+
+/* Diagnostic trace (cfg.trace, NULL = off): one call per event, positions in chip rate samples. */
+#define TRACE(rx, ev, pos, a, b)                                                                   \
+	do {                                                                                       \
+		if ((rx)->cfg.trace) {                                                             \
+			(rx)->cfg.trace((rx)->cfg.trace_ctx, (ev), (int64_t)(pos), (int32_t)(a),   \
+					(int32_t)(b));                                             \
+		}                                                                                  \
+	} while (0)
+
 static void lost_reset(struct lora_phy *rx)
 {
 	double p = (double)rx->n_out - 4.0 * rx->ns;
+
+	TRACE(rx, LORA_PHY_EV_LOST, rx->n_out, (int32_t)rx->state, rx->lost_short);
 
 	rx->stats.overrun++;
 	rx->stats.overrun_state = (uint32_t)rx->state;
@@ -1660,9 +1677,14 @@ static void deliver(struct lora_phy *rx)
 
 	rc = lora_phy_decode_symbols(rx->syms, n, rx->cfg.sf, (enum lora_phy_ldro)rx->cfg.ldro, &d);
 	if (rc != 0) {
+		TRACE(rx, LORA_PHY_EV_DECODE_FAIL, rx->Ps, n, rc);
 		return;
 	}
+	TRACE(rx, LORA_PHY_EV_DELIVER, rx->Ps, d.len >= 2 ? (d.payload[0] << 8) | d.payload[1] : -1,
+	      (rx->sync_ok ? 1 : 0) | (d.crc_ok ? 2 : 0) | ((int32_t)d.len << 8));
 	if (rx->cfg.require_sync && !rx->sync_ok) {
+		TRACE(rx, LORA_PHY_EV_BAD_SYNC, rx->Ps, d.len >= 2 ? (d.payload[0] << 8) | d.payload[1] : -1,
+		      (d.crc_ok ? 2 : 0) | ((int32_t)d.len << 8));
 		rx->stats.bad_sync++;
 		return;
 	}
@@ -1971,6 +1993,7 @@ __attribute__((noinline)) static bool step_cold(struct lora_phy *rx)
 		double Pd, dbin, xx, cc, tau, T0, qq;
 
 		if (rx->ntail == 0) {
+			TRACE(rx, LORA_PHY_EV_SFD_FAIL, rx->Pu, LORA_PHY_SFD_NO_DOWN, rx->iter);
 			restart(rx, rx->resume);
 			return true;
 		}
@@ -1981,6 +2004,7 @@ __attribute__((noinline)) static bool step_cold(struct lora_phy *rx)
 		}
 		if (!is_down(rx, rx->tail[best].pd, rx->tail[best].nd, rx->tail[best].pu,
 			     rx->tail[best].nu)) {
+			TRACE(rx, LORA_PHY_EV_SFD_FAIL, rx->Pu, LORA_PHY_SFD_NOT_DOWN, rx->ntail);
 			restart(rx, rx->w);
 			return true;
 		}
@@ -2230,6 +2254,7 @@ LORA_HOT(step) static bool step(struct lora_phy *rx)
 			rx->iter = 0;
 			rx->state = ST_SFD;
 			rx->stats.detections++;
+			TRACE(rx, LORA_PHY_EV_DET, rx->Pu, (int32_t)(rx->ubin * 16.0 + 0.5), rx->nrun);
 			return true;
 		}
 		rx->p0i += (int64_t)rx->N;
@@ -2288,6 +2313,10 @@ LORA_HOT(step) static bool step(struct lora_phy *rx)
 			if (!header_of(rx->syms, rx->cfg.sf, hn, &len, &cr, &crc)) {
 				/* false preamble: the header checksum rejects it */
 				rx->stats.bad_header++;
+				TRACE(rx, LORA_PHY_EV_HDR_BAD, rx->Ps, hdr_pack(rx->syms),
+				      hdr_pack(rx->syms + 2));
+				TRACE(rx, LORA_PHY_EV_HDR_BAD2, rx->Ps, hdr_pack(rx->syms + 4),
+				      hdr_pack(rx->syms + 6));
 				rx->end_pos = rx->Ps + 8 * ns;
 				restart(rx, rx->end_pos);
 				return true;
@@ -2296,6 +2325,7 @@ LORA_HOT(step) static bool step(struct lora_phy *rx)
 				len, rx->cfg.sf, cr, crc, (enum lora_phy_ldro)rx->cfg.ldro);
 			if (rx->total > LORA_PHY_MAX_SYMBOLS) {
 				rx->stats.too_long++;
+				TRACE(rx, LORA_PHY_EV_TOO_LONG, rx->Ps, rx->total, len);
 				restart(rx, rx->Ps + 8 * ns);
 				return true;
 			}

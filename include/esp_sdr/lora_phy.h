@@ -99,8 +99,50 @@ enum lora_phy_ldro {
 	LORA_LDRO_ON = 2,
 };
 
+/** Diagnostic trace events (lora_phy_cfg.trace). pos is in chip rate samples (the decimated stream,
+ * the units of the receiver's window positions), a and b per event:
+ *  DET         pos = Pu (first preamble window), a = preamble bin * 16 rounded, b = windows in the run
+ *  SFD_FAIL    pos = Pu, a = LORA_PHY_SFD_*, b = windows walked (NO_DOWN) or tail windows (NOT_DOWN)
+ *  HDR_BAD     pos = Ps, a = header symbols 0, 1 and b = symbols 2, 3 (raw values, 16 bits each,
+ *              the first in the low half); followed at once by
+ *  HDR_BAD2    the same pos, a = symbols 4, 5 and b = symbols 6, 7
+ *  TOO_LONG    pos = Ps, a = announced symbol count, b = announced payload length
+ *  DELIVER     pos = Ps, a = first two payload bytes (big endian) or -1 if shorter,
+ *              b = sync_ok | crc_ok << 1 | len << 8
+ *  DECODE_FAIL pos = Ps, a = symbol count, b = lora_phy_decode_symbols() return code
+ *  BAD_SYNC    pos = Ps, a = as DELIVER, b = crc_ok << 1 | len << 8
+ *  LOST        pos = samples produced so far (n_out), a = receiver state (lora_phy.c enum), b = lost_short
+ * The receiver's own gap record (apps/lora) has its own event number and positions restart at 0 after
+ * every GAP (the PHY stream restarts).
+ * A window the ring no longer holds ends a search with LOST (the state tells where). */
+enum lora_phy_trace_ev {
+	LORA_PHY_EV_DET = 1,
+	LORA_PHY_EV_SFD_FAIL,
+	LORA_PHY_EV_HDR_BAD,
+	LORA_PHY_EV_TOO_LONG,
+	LORA_PHY_EV_DELIVER,
+	LORA_PHY_EV_DECODE_FAIL,
+	LORA_PHY_EV_BAD_SYNC,
+	LORA_PHY_EV_LOST,
+	LORA_PHY_EV_HDR_BAD2,
+};
+
+/** SFD_FAIL reasons. */
+enum lora_phy_sfd_fail {
+	/** The SFD walk ended without a downchirp window (the preamble ran out or 70000 windows). */
+	LORA_PHY_SFD_NO_DOWN = 1,
+	/** The best tail window is not a downchirp. */
+	LORA_PHY_SFD_NOT_DOWN = 2,
+};
+
+/** Trace hook type. */
+typedef void (*lora_phy_trace_fn)(void *ctx, uint8_t ev, int64_t pos, int32_t a, int32_t b);
+
 /** Receiver configuration. */
 struct lora_phy_cfg {
+	/** Optional diagnostic trace (NULL = off, one test per event). Not in IRAM, no blocking. */
+	lora_phy_trace_fn trace;
+	void *trace_ctx;
 	/** Spreading factor, 5 to 12. */
 	uint8_t sf;
 	/** Bandwidth in Hz (203125, 406250, 812500, 1625000). */

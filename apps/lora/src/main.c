@@ -978,9 +978,10 @@ static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
  *
  * The ring runs on CPU 1 into the stage (as for a capture); one PHY thread on CPU 0 reads the
  * stage in place and feeds lora_phy_feed() in blocks, the way lib/ieee802154's glue runs its PHY.
- * The thread sits at the lowest application priority and yields after every block: when the PHY
- * cannot keep up, the shell still runs and the stage is lapped (counted, the receiver restarts
- * its stream) instead of anything wedging. Frames go to a k_msgq, `slora frames` prints them.
+ * The thread sits one step above the shell (the lowest application priority) and yields after every
+ * block: the shell runs while the PHY waits for samples, so printing (`slora stats`) no longer holds
+ * the drain off for milliseconds and laps the stream. When the PHY cannot keep up, every lap sleeps
+ * 1 ms, so the shell still runs and nothing wedges. Frames go to a k_msgq, `slora frames` prints them.
  *
  * Memory of the receiver (lora_phy_mem_size() plus sizeof(struct lora_phy) in internal RAM): six
  * regions, each in the internal pool (APP_LORA_RX_INT_KB, 25 KiB default, in the high SRAM) while it fits, in
@@ -1538,7 +1539,7 @@ static void live_fe_disarm(void)
 }
 
 /* The same for the samples the front end on the other CPU has conditioned (live_fe). */
-static int live_wait_fe(uint32_t min)
+static int live_wait_fe(uint32_t min, uint32_t gaps_seen)
 {
 	int64_t t0 = k_uptime_get();
 
@@ -1555,8 +1556,8 @@ static int live_wait_fe(uint32_t min)
 		if (got >= MAX(min, 1U)) {
 			return (int)got;
 		}
-		if (lfe.paused && lfe.gaps != 0U) {
-			return (int)got; /* a hole: what there is, then the loop handles it */
+		if (lfe.paused && lfe.gaps != gaps_seen) {
+			return (int)got; /* an unhandled hole: what there is, then the loop handles it */
 		}
 		if (k_uptime_get() - t0 > 500) {
 			return got != 0U ? (int)got : -ETIMEDOUT;
@@ -1565,8 +1566,54 @@ static int live_wait_fe(uint32_t min)
 	}
 }
 
+/*
+ * Diagnostic event trace (slora trace): the PHY's lora_phy_cfg.trace events and the front end gaps, in a ring in
+ * PSRAM. Positions are the PHY's own, chip rate samples (lora_phy.n_out for a gap). One writer (the PHY thread).
+ */
+#define TRACE_N      512U
+#define TRACE_EV_GAP 16U
+
+struct trace_rec {
+	uint32_t pos_lo;
+	int32_t a, b;
+	uint16_t pos_hi; /* pos bits 32..47 */
+	uint8_t ev, pad;
+};
+BUILD_ASSERT(sizeof(struct trace_rec) == 16, "trace record size");
+
+/* All in PSRAM (the internal RAM has no room): the control words and the ring in one region */
+struct trace_buf {
+	volatile uint32_t wr; /* records written since the last clear */
+	volatile uint32_t on;
+	struct trace_rec rec[TRACE_N];
+};
+ESP_SDR_BUF_DEFINE(BULK, struct trace_buf, trace_buf, [1], 8, NONE);
+#define trace_ring (trace_buf[0].rec)
+#define trace_wr   (trace_buf[0].wr)
+#define trace_on   (trace_buf[0].on)
+
+static void live_trace(void *ctx, uint8_t ev, int64_t pos, int32_t a, int32_t b)
+{
+	struct trace_rec *r;
+
+	ARG_UNUSED(ctx);
+	if (!trace_on) {
+		return;
+	}
+	r = &trace_ring[trace_wr % TRACE_N];
+	r->pos_lo = (uint32_t)pos;
+	r->pos_hi = (uint16_t)((uint64_t)pos >> 32);
+	r->ev = ev;
+	r->a = a;
+	r->b = b;
+	__asm__ volatile("" ::: "memory"); /* the record before the count */
+	trace_wr = trace_wr + 1U;
+}
+
 static void live_gap_note(uint32_t lost)
 {
+	/* pos: the PHY's chip sample count (what the PHY events use); gap_at below counts input samples */
+	live_trace(NULL, TRACE_EV_GAP, (int64_t)live_phy.n_out, (int32_t)lost, (int32_t)live.samples);
 	if (live.gaps < 4U) {
 		live.gap_at[live.gaps] = (uint32_t)live.samples;
 		live.gap_state[live.gaps] = (uint32_t)live_phy.state;
@@ -1811,7 +1858,7 @@ static void live_run(void)
 		/* A feed call costs about 2500 cycles of set-up: whole blocks only (the stage's 100 us polls
 		 * would hand over about 140 samples at 2 MS/s). The deferred mode drains whatever it finds. */
 		if (got == 0 || (!defer && (uint32_t)got < block)) {
-			got = off ? live_wait_fe(defer ? 1U : block)
+			got = off ? live_wait_fe(defer ? 1U : block, gaps_seen)
 				  : live_wait_min(&rd, &w, &index, block, defer ? 1U : block);
 			if (off && got > 0) {
 				got = (int)MIN((uint32_t)got, block);
@@ -1860,7 +1907,7 @@ static void live_run(void)
 		live.lapped = off ? lfe.rd.lapped : rd.lapped;
 		if (!off && !esp_sdr_stage_advance(&rd, (uint32_t)got)) {
 			/* The sink wrote over what was fed: the last block was not clean. */
-			live.gaps++;
+			live_gap_note(0U);
 			live_stream_restart();
 			more = false;
 			k_msleep(1);
@@ -2014,6 +2061,90 @@ static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static void trace_print(const struct shell *sh, uint32_t i, const struct trace_rec *r)
+{
+	static const char *const nm[] = {"?", "DET", "SFD_FAIL", "HDR_BAD", "TOO_LONG", "DELIVER",
+					 "DECODE_FAIL", "BAD_SYNC", "LOST", "HDR_BAD2"};
+	const long long pos = (long long)(((uint64_t)r->pos_hi << 32) | r->pos_lo);
+	const uint32_t ua = (uint32_t)r->a, ub = (uint32_t)r->b;
+
+	switch (r->ev) {
+	case LORA_PHY_EV_DET:
+		shell_print(sh, "%u DET pos=%lld bin=%d.%02d run=%d", U(i), pos, r->a / 16,
+			    (r->a % 16) * 100 / 16, r->b);
+		break;
+	case LORA_PHY_EV_SFD_FAIL:
+		shell_print(sh, "%u SFD_FAIL pos=%lld reason=%d(%s) n=%d", U(i), pos, r->a,
+			    r->a == LORA_PHY_SFD_NO_DOWN ? "no_down" : "not_down", r->b);
+		break;
+	case LORA_PHY_EV_HDR_BAD:
+		shell_print(sh, "%u HDR_BAD pos=%lld syms=%u %u %u %u (+4 in the next)", U(i), pos,
+			    U(ua & 0xffffU), U(ua >> 16), U(ub & 0xffffU), U(ub >> 16));
+		break;
+	case LORA_PHY_EV_HDR_BAD2:
+		shell_print(sh, "%u HDR_BAD2 pos=%lld syms=%u %u %u %u", U(i), pos, U(ua & 0xffffU),
+			    U(ua >> 16), U(ub & 0xffffU), U(ub >> 16));
+		break;
+	case LORA_PHY_EV_TOO_LONG:
+		shell_print(sh, "%u TOO_LONG pos=%lld nsyms=%d len=%d", U(i), pos, r->a, r->b);
+		break;
+	case LORA_PHY_EV_DELIVER:
+	case LORA_PHY_EV_BAD_SYNC:
+		shell_print(sh, "%u %s pos=%lld first=%04x sync=%u crc=%u len=%u", U(i),
+			    nm[r->ev], pos, U(ua & 0xffffU), U(ub & 1U), U((ub >> 1) & 1U), U(ub >> 8));
+		if (r->a < 0) {
+			shell_print(sh, "  (first bytes: none)");
+		}
+		break;
+	case LORA_PHY_EV_DECODE_FAIL:
+		shell_print(sh, "%u DECODE_FAIL pos=%lld nsyms=%d rc=%d", U(i), pos, r->a, r->b);
+		break;
+	case LORA_PHY_EV_LOST:
+		shell_print(sh, "%u LOST pos=%lld state=%d short=%d", U(i), pos, r->a, r->b);
+		break;
+	case TRACE_EV_GAP:
+		shell_print(sh, "%u GAP pos=%lld lost=%d at_in=%u", U(i), pos, r->a, U(ub));
+		break;
+	default:
+		shell_print(sh, "%u ev%u pos=%lld a=%d b=%d", U(i), r->ev, pos, r->a, r->b);
+		break;
+	}
+}
+
+/* slora trace [on|off|clear|<n>]: the last n records (default 32), oldest first */
+static int cmd_trace(const struct shell *sh, size_t argc, char **argv)
+{
+	long n = 32;
+	uint32_t wr = trace_wr, first;
+
+	if (argc > 1 && strcmp(argv[1], "on") == 0) {
+		trace_on = 1U;
+		shell_print(sh, "trace on");
+		return 0;
+	}
+	if (argc > 1 && strcmp(argv[1], "off") == 0) {
+		trace_on = 0U;
+		shell_print(sh, "trace off (%u records)", U(wr));
+		return 0;
+	}
+	if (argc > 1 && strcmp(argv[1], "clear") == 0) {
+		trace_wr = 0U;
+		shell_print(sh, "trace cleared");
+		return 0;
+	}
+	if (argc > 1 && app_shell_long(sh, argv[1], 1, TRACE_N, &n) != 0) {
+		return -EINVAL;
+	}
+	n = MIN((long)n, (long)MIN(wr, TRACE_N));
+	first = wr - (uint32_t)n;
+	shell_print(sh, "trace %s: %u written, showing %ld (pos in PHY chip samples)",
+		    trace_on ? "on" : "off", U(wr), n);
+	for (uint32_t i = first; i != wr; i++) {
+		trace_print(sh, i, &trace_ring[i % TRACE_N]);
+	}
+	return 0;
+}
+
 static int cmd_frames(const struct shell *sh, size_t argc, char **argv)
 {
 	static char hex[2U * PAYLOAD_MAX + 1U];
@@ -2109,6 +2240,7 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "bad bandwidth: %ld (203, 406, 812 or 1625 kHz)", bw);
 		return -EINVAL;
 	}
+	cfg.trace = live_trace;
 	cfg.sf = (uint8_t)sf;
 	/* The windows of a frame start wait in the chip ring (lora_phy_ingest()). */
 	cfg.hist_syms = LIVE_HIST_SYMS(cfg.sf);
@@ -3011,7 +3143,7 @@ static void live_init(void)
 {
 	k_msgq_init(&live_q, (char *)live_q_buf, sizeof(struct live_frame), LIVE_FRAMES);
 	k_thread_create(&live_thread, live_stack, K_KERNEL_STACK_SIZEOF(live_stack), live_fn, NULL,
-			NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO, 0, K_FOREVER);
+			NULL, NULL, K_LOWEST_APPLICATION_THREAD_PRIO - 1, 0, K_FOREVER);
 	k_thread_name_set(&live_thread, "lora_phy");
 	PIN_CPU(&live_thread, 0);
 	k_thread_start(&live_thread);
@@ -3117,6 +3249,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD(pietest, NULL, "vector kernels against C, with cycles", cmd_pietest),
 #endif
 #endif
+	SHELL_CMD_ARG(trace, NULL, "[on|off|clear|n]: event trace of the receiver", cmd_trace, 1, 1),
 	SHELL_CMD_ARG(frames, NULL, "[n]: print and drop received frames", cmd_frames, 1, 1),
 #endif
 	SHELL_CMD(show, NULL, "SX1280 and receiver settings", cmd_show),

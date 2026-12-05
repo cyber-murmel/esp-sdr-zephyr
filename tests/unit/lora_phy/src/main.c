@@ -803,6 +803,84 @@ ZTEST(lora_phy, test_synth_clean_all_sf)
 	}
 }
 
+struct trace_log {
+	int n;
+	uint8_t ev[16];
+	int64_t pos[16];
+	int32_t a[16], b[16];
+	int ctx_ok;
+};
+
+static void trace_rec_fn(void *ctx, uint8_t ev, int64_t pos, int32_t a, int32_t b)
+{
+	struct trace_log *l = ctx;
+
+	if (l->n < 16) {
+		l->ev[l->n] = ev;
+		l->pos[l->n] = pos;
+		l->a[l->n] = a;
+		l->b[l->n] = b;
+		l->n++;
+	}
+}
+
+static size_t trace_frame(struct trace_log *log, uint8_t *pay, size_t len)
+{
+	const uint8_t sf = 7;
+	uint16_t syms[LORA_PHY_MAX_SYMBOLS];
+	struct lora_phy_cfg cfg = cfg_of(sf, 812500, 2e6, false);
+	struct mod m = {sf, 812500, 2e6, false, 0, 0, 0.3, 200, 2500, 2.5};
+	int16_t *x;
+	size_t n, nf;
+	int ns;
+
+	for (size_t i = 0; i < len; i++) {
+		pay[i] = (uint8_t)(i * 29 + 5);
+	}
+	ns = lora_phy_encode(pay, len, sf, 1, true, LORA_LDRO_AUTO, syms, ARRAY_SIZE(syms));
+	zassert_true(ns > 0);
+	modulate(&m, syms, ns, &x, &n);
+	if (log) {
+		cfg.trace = trace_rec_fn;
+		cfg.trace_ctx = log;
+	}
+	rx_setup(&cfg);
+	nf = lora_phy_decode_buffer(&rx, x, n, 0, frames, ARRAY_SIZE(frames));
+	free(x);
+	return nf;
+}
+
+ZTEST(lora_phy, test_trace_events)
+{
+	static struct trace_log log;
+	uint8_t pay[12];
+	int det = -1, del = -1;
+
+	test_rng_seed(1);
+	memset(&log, 0, sizeof(log));
+	zassert_equal(trace_frame(&log, pay, sizeof(pay)), 1);
+	zassert_true(same(&frames[0], pay, sizeof(pay)));
+	for (int i = 0; i < log.n; i++) {
+		if (log.ev[i] == LORA_PHY_EV_DET && det < 0) {
+			det = i;
+		}
+		if (log.ev[i] == LORA_PHY_EV_DELIVER) {
+			del = i;
+		}
+	}
+	zassert_true(det >= 0 && del > det, "DET then DELIVER (%d, %d of %d)", det, del, log.n);
+	zassert_true(log.b[det] > 0, "run length");
+	zassert_equal(log.a[del], (pay[0] << 8) | pay[1]);
+	zassert_equal(log.b[del] & 1, 1, "sync_ok");
+	zassert_equal((log.b[del] >> 1) & 1, 1, "crc_ok");
+	zassert_equal(log.b[del] >> 8, (int32_t)sizeof(pay), "len");
+	zassert_true(log.pos[del] > log.pos[det]);
+
+	/* trace NULL: still decodes */
+	zassert_equal(trace_frame(NULL, pay, sizeof(pay)), 1);
+	zassert_true(same(&frames[0], pay, sizeof(pay)));
+}
+
 ZTEST(lora_phy, test_synth_bandwidths_and_rates)
 {
 	test_rng_seed(2);

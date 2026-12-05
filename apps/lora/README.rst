@@ -84,8 +84,8 @@ Shell
      - heap and PSRAM use, reset cause and last crash
    * - ``slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1] [--dec 0|2]``
      - live soft LoRa receiver (``CONFIG_APP_LORA_RX``, XIAO only), below; ``slora rx stop``
-   * - ``slora stats``, ``slora frames [n]``
-     - the receiver's counters; print and drop up to n queued frames
+   * - ``slora stats``, ``slora frames [n]``, ``slora trace [on|off|clear|n]``
+     - counters; print and drop up to n queued frames; event trace (512 in PSRAM, off by default, pos restarts at 0 after a GAP)
 
 ``slora sx <MHz> ...`` has subcommands (``ext``, ``send``, ``sendn``, ``show``) next to its own
 arguments. A ``cap`` or ``level`` brings the PHY up on first use (at ``CONFIG_APP_RX_FREQ_MHZ``);
@@ -207,7 +207,7 @@ From SF9 the thread calls ``lora_phy_ingest()`` and ``lora_phy_work()`` (one win
 chips) ``lora_phy_set_yield()``'s hook drains the stage too, while the slack covers a block. Real time is not
 guaranteed: when the PHY falls behind, the 16240 sample stage (4 ms at 4 MS/s) is lapped. The receiver counts it
 (``gaps``, ``lost``, ``lapped``), restarts its stream with ``lora_phy_reset()``, sleeps 1 ms and carries on; the thread
-runs at the lowest app priority and yields after each block, so the shell stays alive.
+runs one step above the shell: the shell runs while the PHY waits for samples, every lap sleeps 1 ms.
 
 Memory: ``lora_phy_mem_size()`` (13 to 90 KiB for SF5 to SF9, 160 at SF10, 470 at SF11, 885 at SF12) plus
 ``struct lora_phy`` (7.5 KiB, always in DRAM). The internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (25 KiB, in the high
