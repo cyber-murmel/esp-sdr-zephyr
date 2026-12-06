@@ -21,7 +21,7 @@ Four groups of calls matter:
 - Gain calls force the receive gain index and, on the S3, a transmit gain step and the force-transmit bit.
 - Wi-Fi driver calls set power save off, promiscuous mode and channel 1. NULL mode accepts a channel only in promiscuous mode.
 
-The register pages state that the engine and the PHY calls need the Wi-Fi driver up. `CONFIG_ESP_SDR_PHY_ONLY` brings the PHY up without the driver on the S3, C6 and S31 ([Samples in and out](../../samples/index.md)).
+The register pages state that the engine and the PHY calls need the Wi-Fi driver up. `CONFIG_ESP_SDR_PHY_ONLY` brings the PHY up without the driver on the S3, C6 and S31 ([Samples in and out](../../samples/chain.md#radio-without-the-wi-fi-driver)).
 :::
 
 ## Per chip

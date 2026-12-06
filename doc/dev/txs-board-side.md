@@ -178,7 +178,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   `esp_sdr_diag16.c`) are in `RXMODE` and made at each start. With the 80 MS/s mode (`CONFIG_ESP_SDR_DIAG16_WIDE4`) the first
   object of `RXMODE` must be `w4_mem_buf` of the same file (checked too): its start-up test's stream goes there, and so does
   `esp_sdr_diag16_ring_burst()`'s snapshot beside a running ring, which has no other bank in this layout
-  ([rings](../samples/rings-s31-diag.md#diag16-at-80-mss-44-bit)). Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
+  ([rings](../samples/rings-s31-diag.md#the-80-mss-mode)). Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
   the diag start gives it group 2 or no group (`CONFIG_ESP_SDR_S31_HDX_DIAG_OWNER_*`), takes no pause of the other
   CPU and is flash code. `scripts/tcm_groups.py --hdx` (a post-link step of `apps/vrt_49_2`) fails
   the build when groups 1 and 2 hold anything else, when the library's objects are not where they belong, or when

@@ -1,7 +1,7 @@
 # Analog I2C
 
 <!-- nav-start -->
-Previous: [Transceiver registers](transceiver-registers.md) · Up: [Reference](index.md) · Next: [Vendor PHY](vendor-phy.md)
+Previous: [Transmit registers](transmit-registers.md) · Up: [Reference](index.md) · Next: [Vendor PHY](vendor-phy.md)
 <!-- nav-end -->
 
 This page holds how the library reaches the analog blocks over the internal I2C bus on the ESP32-S3 and ESP32-C6: routing, locking, cost and a block map. The blocks sit behind the bus, not in the memory map. Two ROM functions read and write their 8-bit registers: `rom_chip_i2c_readReg(block, host, reg)` and `rom_chip_i2c_writeReg(block, host, reg, value)`.
@@ -99,5 +99,5 @@ the dump's strings, the C6 names the HAL's comment.
 - [ESP32-S3 registers](registers-esp32s3.md#analog-i2c-master) and [ESP32-C6 registers](registers-esp32c6.md#analog-i2c-master): the masters' registers.
 
 <!-- nav-start -->
-Previous: [Transceiver registers](transceiver-registers.md) · Up: [Reference](index.md) · Next: [Vendor PHY](vendor-phy.md)
+Previous: [Transmit registers](transmit-registers.md) · Up: [Reference](index.md) · Next: [Vendor PHY](vendor-phy.md)
 <!-- nav-end -->

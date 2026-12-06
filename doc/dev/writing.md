@@ -38,11 +38,11 @@ At most 60 words before the first section heading: what the reader learns and wh
 
 ### R2 No addresses
 
-On L0 and L1 pages, and in their cells, no memory addresses, flash offsets, ROM addresses, serials or hashes, and no `block:reg[bits]`, analog block numbers or bit fields (see the table above). Code spans count; fenced code is exempt. Detail belongs where only the reader who wants it looks. Checked by test.
+On L0 and L1 pages, and in their cells, no memory addresses, flash offsets, ROM addresses, serials or hashes, and no `block:reg[bits]`, analog block numbers or bit fields (see the table above). Code spans count; fenced code is exempt. Link targets (the URL part of `[text](target)`) are exempt, so an anchor may carry an address. Detail belongs where only the reader who wants it looks. Checked by test.
 
 ### R3 Results
 
-Grade every result with the scale defined in the glossary: these grades, defined in the [Result grades](#result-grades) section. The qualifiers are in the same section. Dates and serials stay out of the main path (test); the rest is review. A results table holds one quantity.
+Grade every result with the scale defined in the glossary: these grades, defined in the [Result grades](#result-grades) section. The qualifiers are in the same section. Dates and serials stay out of the main path (test); link targets are exempt; the rest is review. A results table holds one quantity.
 
 This scale grades results on guide pages. The five confidence levels of the register pages (measured, working, upstream, decompile, speculative, see [Reference](index.md#confidence-levels)) grade reverse-engineered register statements. Do not mix them.
 

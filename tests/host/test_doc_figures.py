@@ -10,7 +10,6 @@ from conftest import REPO, doc_sources, is_fragment, load, page_of
 
 # SVGs generated but not yet embedded. An entry leaves the list when the SVG is embedded.
 PENDING = {
-    "doc/samples/rates-best.svg",  # leaves the list when doc/samples/rates.md embeds it
 }
 
 SKIP_DIRS = ("logo", "_build", "_doxygen", "_extra")

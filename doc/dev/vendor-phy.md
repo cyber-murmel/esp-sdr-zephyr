@@ -60,7 +60,7 @@ dump engine's registers (*decompile*: S3 `mac_common.o`).
 
 - The register pages state that the engine and the PHY calls need the Wi-Fi driver up.
 - `CONFIG_ESP_SDR_PHY_ONLY` brings the PHY up without the driver on the S3, C6 and S31
-  ([Samples in and out](../samples/index.md)).
+  ([Samples in and out](../samples/chain.md#radio-without-the-wi-fi-driver)).
 - NULL mode accepts a channel only in promiscuous mode.
 
 ## Taught in

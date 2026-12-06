@@ -61,7 +61,7 @@ With 100-byte frames on channels 11 to 25 at 1024: average about 118 us, maxima 
 #### Unit size
 
 The ring keeps up at 1024-sample units after a faster downsampling path
-([Unit size and cost](../../samples/rings-s3.md#unit-size-and-cost)). The driver now runs 1024-sample
+([Unit size and cost](../../samples/rings-s3.md#decimation-by-four)). The driver now runs 1024-sample
 units always: with the faster path, 12288-sample units arrive as one burst larger than the PHY's
 "fell behind" margin, and 73 of 200 frames were lost that way.
 

@@ -4,81 +4,81 @@
 Previous: [ESP32-S31 dump-engine ring](rings-s31-dump.md) · Up: [Gapless receive](rings.md) · Next: [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md)
 <!-- nav-end -->
 
-This page is one of the rings of [Gapless receive](rings.md); the others are [ESP32-S3 ring](rings-s3.md), [ESP32-C6 gapless 80 MS/s](rings-c6.md), [ESP32-S31 dump-engine ring](rings-s31-dump.md) and [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md).
+The C5 streams 40 MS/s gapless by reading the modem's diagnostic bus through the GPIO matrix into a parallel input and a DMA ring. This page shows how that path works and what was measured. It is one ring of [Gapless receive](rings.md).
 
-`ESP_SDR_DIAG` (`esp_sdr_diag.h`, `CONFIG_ESP_SDR_DIAG`) streams 40 MS/s gapless. The method
-is ESPsoup's (github.com/pit711/espsoup-firmware), itself after ESP-SDR's S31 streaming and <!-- term-ok -->
-Twotoz/C5VRX. Every piece below was measured.
+## Status
 
-## Free-running engine
+| Property | Value |
+|---|---|
+| Library call | `ESP_SDR_DIAG` (`esp_sdr_diag.h`, `CONFIG_ESP_SDR_DIAG`) |
+| Rate | 40 MS/s |
+| Source | the modem's diagnostic bus, four bits each of I/Q |
+| Sampler | PARLIO RX, 8 bits wide |
+| Transfer | GDMA ring of 16 descriptors |
 
-- The dump engine runs free: source 15, rate index 0, count `0x1ffff`.
-- The counter is 17 bits, and counts above 65535 never reach DONE, so it never stops.
-- It is started with RUN and a trigger pulse. Then the SRAM usage register is written back, so that
-  the CPU owns block 1 again.
-- The engine writes nothing into the block afterwards, but the diagnostic bus keeps carrying the
-  dump word.
+The method is ESPsoup's (github.com/pit711/espsoup-firmware), itself after ESP-SDR's S31 streaming and Twotoz/C5VRX. <!-- term-ok -->
 
-## Lanes through the GPIO matrix
+## How it works
 
-- `MODEM_DIAG[9:0]` (signal index 106 + lane) is the Q field of the dump word and `[19:10]` the I
-  field, as in the capture's words.
-- Eight lanes, a window of 4 bits of each (`lsb` to `lsb + 3` and `10 + lsb` to `10 + lsb + 3`),
-  go through the GPIO matrix to eight pads and straight back into `PARL_RX_DATA0..7` (signal
-  index 48).
-- The pads have output enabled by `esp_rom_gpio_connect_out_signal()` and input enabled. No wire is
-  needed.
-- The pads really toggle at up to 40 MHz, so nothing may be connected to GPIO 0, 1, 3, 4, 5, 7, 10
-  and 23 (ESPsoup's pads). The board files here use none of them; the C5-Zero's schematic was not
-  checked.
+### Free-running engine
 
-## PARLIO sampling
+The dump engine runs free and never stops, so the diagnostic bus keeps carrying the dump word. It is started with RUN and a trigger pulse. Then the SRAM usage register is written back, so that the CPU owns block 1 again. The engine writes nothing into the block afterwards.
 
-- PARLIO RX takes PLL_F240M / 6 = 40 MHz, 8 bits wide, rising edge, LSB first, with a soft
-  delimiter and EOF at the ring length.
-- It takes every second sample of the 80 MS/s bus, as a Q nibble (bits 3:0) and an I nibble
-  (bits 7:4) per byte.
-- The lane order was settled against the 10-bit capture: I + jQ gives a tone at +f, as the capture
-  does.
-- There is no filter before the sampling: narrow the low-pass to 20 MHz or less
-  ([Filters](../radio/filters.md)).
+### Lanes through the GPIO matrix
 
-## GDMA ring
+- Eight lanes, a window of 4 bits of each of I/Q, go through the GPIO matrix to eight pads.
+- From there they go straight back into the eight PARLIO data inputs. No wire is needed.
+- The pads have output enabled and input enabled.
 
-- A GDMA RX channel (AHB, channel 0, trigger 9, owner check off) runs over a circular ring of 16
-  descriptors of 3584 bytes (the length field holds 4095 at most).
-- The ring sits in the lower half of block 1 (57344 bytes at 0x40820000).
-- The hardware writes the received length back into every finished descriptor. The interrupt walks
-  the ring from the last one seen and clears the length, so interrupts that merge lose nothing.
-- The last 8 KiB of that half hold the descriptors and the consumer's buffers. The `osmosdr-serial`
-  image has 144 bytes of RAM margin without the mode.
+The pads really toggle at up to 40 MHz, so nothing may be connected to the eight pads ESPsoup uses. The board files here use none of them; the C5-Zero's schematic was not checked.
 
-## Level and clipping
+### PARLIO sampling
 
-- The nibble window needs the level: a signal that exceeds `8 << lsb` counts wraps.
-- At RX gain 60 on a hot link the front end clips and every window is useless.
-- From index 48 up the C5 clips a tone that sits 10 dB below full scale at index 40.
+PARLIO RX runs at 40 MHz, 8 bits wide, on the rising edge, with a soft delimiter and EOF at the ring length. It takes every second sample of the 80 MS/s bus, as a Q nibble and an I nibble per byte.
 
-## Ablation
+- The lane order was settled against the 10-bit capture: I + jQ gives a tone at +f, as the capture does.
+- There is no filter before the sampling: narrow the low-pass to 20 MHz or less ([Filters](../radio/filters.md)).
 
-With a tone from the C6 present:
+### GDMA ring
 
-- Only the lane word matters: `0x600a9018` = lanes 24 to 27 with bit 24 set. Without bit 24, or
-  with other lane numbers, the bus carries no I/Q.
-- The I/Q stays with RUN cleared after the start, with source 0 or 3 instead of 15, with either
-  clock force (`0x600a9c04`, `0x600a0800` bit 2) cleared, or with `0x600a901c` zeroed.
-- The selector pair `0x600a9404`/`0x600a9408` reads 0 on the working path.
+A GDMA RX channel runs over a circular ring of 16 descriptors of 3584 bytes, in the lower half of block 1. The hardware writes the received length back into every finished descriptor.
 
-## Measured
+- The interrupt walks the ring from the last descriptor seen and clears the length, so interrupts that merge lose nothing.
+- The last 8 KiB of that half hold the descriptors and the consumer's buffers.
+- The `osmosdr-serial` image has 144 bytes of RAM margin without the mode.
 
-- 40 MB/s for 40 s, 0 skipped blocks, +0.15 ppm against the system timer. A byte lost per ring
-  wrap would show as -17 ppm.
-- box16 (a boxcar of 16, SWAR on four words) and a third-order CIC cost 4.1 to 4.4 CPU cycles per
-  byte at 240 MHz (budget 6.0); with the USB service of `osmosdr-serial`, 5.7.
-- `osmosdr-serial`'s 250 kS/s stream ran 60 s with no index jump.
+:::{dropdown} Lanes, pads, GDMA and ablation
+Register words, signal indexes, pad numbers and the ablation of the lane word are in [Ring measurements](../dev/ring-measurements.md#c5-diagnostic-bus-ring-addresses-and-ablation). In short:
+
+- The dump engine's count is 17 bits and counts above 65535 never reach DONE.
+- `MODEM_DIAG[9:0]` is the Q field and `[19:10]` the I field.
+- Only the lane word matters: without its enable bit, or with other lane numbers, the bus carries no I/Q.
+- The I/Q stays with RUN cleared after the start and with either clock force cleared.
+:::
+
+## Pitfalls
+
+### Level and clipping
+
+- **Problem.** The nibble window needs the level: a signal that exceeds `8 << lsb` counts wraps.
+- **Symptom.** At RX gain 60 on a hot link the front end clips and every window is useless.
+- **Fix.** Lower the gain: from index 48 up the C5 clips a tone that sits 10 dB below full scale at index 40.
+- **Check.** No check is recorded.
+
+## Results
+
+- 40 MB/s for 40 s: 0 skipped blocks and +0.15 ppm against the system timer (M, [log](../dev/ring-measurements.md#c5-diagnostic-bus-ring-addresses-and-ablation)). A byte lost per ring wrap would show as -17 ppm.
+- A boxcar of 16 and a third-order CIC cost 4.1 to 4.4 CPU cycles per byte at 240 MHz, against a budget of 6.0 (M, same log). The boxcar is SWAR on four words. With the USB service of `osmosdr-serial` the cost is 5.7 (M, same log).
+- `osmosdr-serial`'s 250 kS/s stream ran 60 s with no index jump (M, same log).
 - `tests/regression/stream_gapless` runs both receive paths against a C6 transmitter.
-- How the USB-Serial-JTAG FIFO must be served to carry the stream is in
-  [Host transports](transports.md#usb-serial-jtag).
+
+How the USB-Serial-JTAG FIFO must be served to carry the stream is in [Host transports](transports.md#usb-serial-jtag).
+
+## Further reading
+
+- **Go deeper:** [Host transports](transports.md): serving the USB FIFO.
+- **Evidence:** [Ring measurements](../dev/ring-measurements.md): addresses, ablation and runs.
+- **Look up:** [Filters](../radio/filters.md): the low-pass before the sampling.
 
 <!-- nav-start -->
 Previous: [ESP32-S31 dump-engine ring](rings-s31-dump.md) · Up: [Gapless receive](rings.md) · Next: [ESP32-S31 diagnostic-bus ring](rings-s31-diag.md)

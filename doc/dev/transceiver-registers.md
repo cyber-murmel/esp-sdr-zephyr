@@ -1,7 +1,7 @@
 # Transceiver registers
 
 <!-- nav-start -->
-Previous: [Chip notes](chips.md) · Up: [Reference](index.md) · Next: [Analog I2C](analog-i2c.md)
+Previous: [Chip notes](chips.md) · Up: [Reference](index.md) · Next: [Transmit registers](transmit-registers.md)
 <!-- nav-end -->
 
 This page holds the register addresses behind the [Transceiver](../radio/transceiver.md) guide, per chip, for the ESP32-C5, ESP32-S31 and ESP32 too. A dash means no register is known. Fields: [ESP32-S3](registers-esp32s3.md), [ESP32-C6](registers-esp32c6.md); blocks: [Analog I2C](analog-i2c.md); calls: [Vendor PHY](vendor-phy.md).
@@ -91,5 +91,5 @@ Where the five diagrams differ:
 - [Tuning](../radio/tuning.md): the LO registers at work.
 
 <!-- nav-start -->
-Previous: [Chip notes](chips.md) · Up: [Reference](index.md) · Next: [Analog I2C](analog-i2c.md)
+Previous: [Chip notes](chips.md) · Up: [Reference](index.md) · Next: [Transmit registers](transmit-registers.md)
 <!-- nav-end -->

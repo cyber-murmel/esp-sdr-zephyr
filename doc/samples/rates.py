@@ -27,15 +27,15 @@ HERE = Path(__file__).resolve().parent
 
 CAPTION = ("Only the S31 CoreBoard carries its full on-chip receive rate to the host, 80 MS/s over "
            "Ethernet. Over USB the host links stay at 2 MS/s or less, except the S31 boards at "
-           "20 MS/s over USB high speed, and in transmit only Ethernet on the S31 CoreBoard "
+           "20 MS/s over USB high speed. In transmit only Ethernet on the S31 CoreBoard "
            "passes 400 kS/s.")
 ALT = ("Dot plot of the best sample rate per board on a log axis from 100 kS/s to 100 MS/s, in a "
        "receive panel and a transmit panel, each with the rate on the chip and the rate to or from "
        "the host. Values are measured unless marked stated or derived. Receive, chip then host: "
        "XIAO ESP32S3 16 MS/s and 500 kS/s over USB; XIAO ESP32C6 80 MS/s with burst gating and "
        "250 kS/s over USB (stated); ESP32-C5-Zero 40 MS/s and 250 kS/s over USB; S31 CoreBoard "
-       "80 MS/s and 80 MS/s over Ethernet; VIEWE ES31S 20 MS/s (derived, the table gives no "
-       "separate chip figure) and 20 MS/s over USB; MCH2022 badge snapshots only and 449.6 kS/s "
+       "80 MS/s and 80 MS/s over Ethernet; VIEWE ES31S no chip figure (as the CoreBoard where "
+       "the pads allow) and 20 MS/s over USB; MCH2022 badge snapshots only and 449.6 kS/s "
        "over USB, not gapless; WHY2025 badge 80 MS/s with burst gating as the C6 (stated) and "
        "2 MS/s over USB. Transmit, chip then host: S3 80 MS/s loop and 400 kS/s over USB; C6 "
        "250 kS/s paced (stated) and 125 kS/s over USB; C5 80 MS/s loop and 125 kS/s over USB; S31 "
@@ -64,62 +64,61 @@ CELLS = {
     # Receive table. Column "Gapless receive into RAM" is on the chip, column "Best gapless link
     # to the host without Ethernet" or "Gapless to the host over Ethernet" is the host.
     ("S3", REC, "chip"): ("16 MS/s", "", "measured",
-                          "16 MS/s, 10+10 bit, three-bank ring (measured)"),
+                          "16 MS/s, 10+10 bit (M)"),
     ("S3", REC, "host"): ("500 kS/s", "USB", "measured",
-                          "500 kS/s of 8 or 4-bit I/Q, gapless in 5 s runs"),
+                          "500 kS/s over USB full speed (M)"),
     # C6: 80 MS/s of the radio (not the 1.07 to 1.87 MS/s kept after burst gating).
     ("C6", REC, "chip"): ("80 MS/s", "burst gating", "measured",
-                          "80 MS/s, 10+10 bit sent as int8, gapless at the radio for 120 s (measured)"),
+                          "80 MS/s, 10+10 bit sent as int8, 120 s (M)"),
     # C6 host: 250 kS/s of 8-bit I/Q (the 125 kS/s of 16 bit is the lower one).
     ("C6", REC, "host"): ("250 kS/s", "USB", "stated",
-                          "USB-Serial-JTAG: 250 kS/s of 8-bit I/Q, 125 kS/s of 16 bit (stated)"),
+                          "250 kS/s of 8-bit I/Q over USB (S)"),
     ("C5", REC, "chip"): ("40 MS/s", "", "measured",
-                          "40 MS/s, 4+4 bit, 40 MB/s for 40 s, none skipped (measured)"),
+                          "40 MS/s, 4+4 bit, 40 s (M)"),
     ("C5", REC, "host"): ("250 kS/s", "USB", "measured",
-                          "USB-Serial-JTAG: 250 kS/s of 8-bit I/Q for 60 s without an index jump (measured)"),
+                          "250 kS/s of 8-bit I/Q over USB, 60 s (M)"),
     # S31 chip: 80 MS/s of 4+4 bit (wide4) beats the 40 MS/s of 8+8 bit.
     ("S31", REC, "chip"): ("80 MS/s", "", "measured",
-                           "80 MS/s, 4+4 bit (`wide4`) (measured)"),
+                           "80 MS/s, 4+4 bit (M)"),
     # S31 host: Ethernet, 80 MS/s of 4+4 bit on the two-core image (not the 40 MS/s lines).
     ("S31", REC, "host"): ("80 MS/s", "Ethernet", "measured",
-                           "80 MS/s of 4+4 bit on the two-core image for 10 min, 0 lost (measured)"),
+                           "80 MS/s of 4+4 bit, 10 min, 0 lost (M)"),
     # VIEWE: the table gives 20 MS/s only over USB and no separate chip number; the chip cell points
     # to the CoreBoard where the pads allow, so the same 20 MS/s is plotted for the chip, graded
     # derived (outline), not measured on the chip.
-    ("VIEWE", REC, "chip"): ("20 MS/s", "", "derived", "20 MS/s over USB gapless (measured)"),
-    ("VIEWE", REC, "host"): ("20 MS/s", "USB", "measured", "20 MS/s over USB gapless (measured)"),
+    ("VIEWE", REC, "chip"): "as the CoreBoard, no figure",
+    ("VIEWE", REC, "host"): ("20 MS/s", "USB", "measured", "20 MS/s over USB, gapless (M)"),
     ("MCH", REC, "chip"): "snapshots only",
     # MCH host: the cell says "Not gapless", so the qualifier says it too.
     ("MCH", REC, "host"): ("449.6 kS/s", "USB, not gapless", "measured",
-                           "Not gapless. Through the FPGA and the RP2040 over USB full speed: "
-                           "449.6 kS/s"),
+                           "449.6 kS/s over USB with 2 MS/s decimation, not gapless (M)"),
     # WHY chip: the cell holds no number, only "As the XIAO ESP32C6: the radio is the C6's", so
     # the C6 value (80 MS/s, burst gating) is carried over and graded stated, not measured here.
     ("WHY", REC, "chip"): ("80 MS/s", "burst gating, as C6", "stated",
-                           "As the XIAO ESP32C6: the radio is the C6's."),
+                           "As the XIAO ESP32C6: the radio is the C6's"),
     ("WHY", REC, "host"): ("2 MS/s", "USB", "measured",
-                           "2 MS/s gapless in 5 s runs, 4.0 MB/s (measured)"),
+                           "2 MS/s over USB high speed, 5 s runs (M)"),
     # Transmit table. Columns "Gapless transmit from memory" (chip) and "Best link from the host
     # without Ethernet" or "Gapless from the host over Ethernet" (host).
     ("S3", TRA, "chip"): ("80 MS/s", "loop", "measured",
-                          "Loop transmit, 80 or 40 MS/s, gapless for periodic content (measured)"),
+                          "Loop transmit, 80 or 40 MS/s, periodic content (M)"),
     ("S3", TRA, "host"): ("400 kS/s", "USB", "measured",
-                          "8-bit 400 kS/s, 100 % on air (measured)"),
+                          "400 kS/s over the USB network, 100 % on air (M)"),
     # C6 chip: no loop transmit, so the paced DAC rate of the next column.
     ("C6", TRA, "chip"): ("250 kS/s", "paced", "stated",
-                          "Paced transmit, DAC up to 250 kS/s (stated)"),
+                          "No loop transmit; paced, DAC up to 250 kS/s (S)"),
     ("C6", TRA, "host"): ("125 kS/s", "USB", "measured",
-                          "USB-Serial-JTAG: 125 kS/s is reliable, at 250 kS/s about 10 % arrives late (measured)"),
+                          "125 kS/s over USB is reliable (M)"),
     ("C5", TRA, "chip"): ("80 MS/s", "loop", "measured",
-                          "Loop or repeat, 80 or 40 MS/s, about 80 MS/s measured as cycles (measured)"),
+                          "Loop, 80 or 40 MS/s, measured at about 80 MS/s (M)"),
     # C5 host: 125 kS/s is the reliable rate; 250 kS/s has conflicting sources.
     ("C5", TRA, "host"): ("125 kS/s", "USB", "measured",
-                          "125 kS/s is the reliable rate; USB OUT delivers about 239 kS/s"),
+                          "125 kS/s over USB is reliable (M, "),
     ("S31", TRA, "chip"): ("80 MS/s", "loop", "measured",
-                           "Loop, 80, 40 or 20 MS/s, about 80 MS/s (measured)"),
+                           "Loop, 80, 40 or 20 MS/s, measured at about 80 MS/s (M)"),
     # S31 host: 40 MS/s over Ethernet as in the README; the table calls it marginal, 20 MS/s clean.
     ("S31", TRA, "host"): ("40 MS/s", "Ethernet, marginal", "measured",
-                           "20 MS/s clean, 40 MS/s is marginal"),
+                           "20 MS/s clean, 40 MS/s is marginal (M)"),
     ("VIEWE", TRA, "chip"): "not measured",
     ("VIEWE", TRA, "host"): "not measured",
     ("MCH", TRA, "chip"): "none",
@@ -128,19 +127,20 @@ CELLS = {
     # is stated at 250 kS/s (the internal SDIO hop P4 to C6, also 250 kS/s, is measured but is
     # not the link from the host, so it is not plotted).
     ("WHY", TRA, "chip"): ("250 kS/s", "paced", "stated",
-                           "The C6's paced transmit, 250 kS/s (stated)"),
+                           "The C6's paced transmit, 250 kS/s (S)"),
     ("WHY", TRA, "host"): ("250 kS/s", "USB", "stated",
-                           "USB high speed through the P4, forwarded to the C6: 250 kS/s (stated)"),
+                           "250 kS/s over USB high speed through the P4 (S)"),
 }
 # Cells without a number must occur in the table too: their source text.
 TEXT_CELLS = {
-    ("MCH", REC, "chip"): ("measured", "No gapless path. Snapshots at 80, 40 or 16 MS/s (stated)"),
+    ("VIEWE", REC, "chip"): ("none", "As the CoreBoard where the pads allow"),
+    ("MCH", REC, "chip"): ("measured", "No gapless path; snapshots at 80, 40 or 16 MS/s (S)"),
     ("VIEWE", TRA, "chip"): ("none", "As the CoreBoard (same chip). Not measured on this board."),
     ("VIEWE", TRA, "host"): ("none", "| Not measured |"),
     ("MCH", TRA, "chip"): ("none", "None: no transmit."),
-    ("MCH", TRA, "host"): ("none", "| None | No Ethernet | None |"),
+    ("MCH", TRA, "host"): ("none", "| No Ethernet | None |"),
 }
-NUMBER_ELSEWHERE = {("WHY", REC, "chip")}  # the cell points to another board's value
+NUMBER_ELSEWHERE = {("WHY", REC, "chip"), ("VIEWE", REC, "chip")}  # the cell points to another board's value
 DATA = []
 for _k, _c in CELLS.items():
     _key = "/".join(_k)

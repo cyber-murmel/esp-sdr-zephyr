@@ -1,42 +1,41 @@
 # Facts that moved, were dropped or were added on purpose (see doc/facts.py).
 # One entry per line, tab separated: kind (moved, dropped, added), token class (hex, number,
 # date, code, link), token, unit path or "*", reason. An entry that excuses nothing is stale.
-added	hex	0x64	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	-16 dBFS	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-dropped	number	1 MHz	*	S2 facts review: a false or off-topic sentence cut from the Tuning page
-added	number	12 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	1800 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	1828 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	1865 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	2150 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	2205 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-dropped	number	2400 MHz	*	S2 facts review: a false or off-topic sentence cut from the Tuning page
-added	number	2793 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	2856 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	2870 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	2884 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	2890 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-dropped	number	4 MS/s	*	S2 facts review: a false or off-topic sentence cut from the Tuning page
-added	number	40 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	40 MS/s	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-added	number	5 MHz	*	S2 facts review: restored or added on the Tuning, Transceiver or chip pages
-dropped	code	SDR_RETUNE_SETTLE_US	doc/radio/tuning.md	L1 text names the action, not the blob symbol
-dropped	link	doc/radio/_tuning/transceiver.md	doc/radio/tuning.md	link re-pointed to the Vendor PHY page
-dropped	link	doc/hw/s31-dual-rgmii/README.md	doc/dev/s31-link.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/samples/rates.md	doc/radio/comparison.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/apps/micropython/README.rst	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/apps/osmosdr/README.rst	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/apps/osmosdr/doc/serial.rst	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/_tuning/concepts.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/_tuning/crystal-calibration.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/apps/ubertooth-internals.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/dev/registers-esp32c6.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/dev/registers-esp32s3.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/dev/testing.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/dev/tuning-measurements.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/modem/channelizer.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/modem/ieee802154.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/samples/rings.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	link	doc/radio/samples/transmit.md	doc/radio/tuning.md	broken target: fragment link re-based to the fragment's file
-dropped	number	100 MHz	doc/radio/tuning.md	API range removed from the tuning figure and its alt text; still in "What the call returns"
-dropped	number	6000 MHz	doc/radio/tuning.md	API range removed from the tuning figure and its alt text; still in "What the call returns"
+added	number	-4379 ppb	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	-45 dBFS	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	-47 dBFS	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	-50.9 dBFS	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	-75 dBFS	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	-77.7 dBFS	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	1 ppb	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	1 ppb	doc/radio/crystal-calibration.md	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	100 %	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	1100 ppb	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	1100 ppb	doc/radio/crystal-calibration.md	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	16 MS/s	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	17 dB	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	2 MHz	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	20 MS/s	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	200 MHz	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	205 us	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	2400 MHz	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	250 MHz	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	3.2 MS/s	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	30 dB	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	4 bit	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	40 MS/s	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	400 kS/s	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	48 KiB	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	48 dB	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	48 dB	doc/radio/impairments.md	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	50 dB	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	64 KiB	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	8 MS/s	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	8 bit	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	8 dB	*	S3 readability pass: grade, headline or restored setup detail added to the page
+added	number	80 MS/s	*	S3 readability pass: grade, headline or restored setup detail added to the page
+dropped	number	-51 dBFS	*	S3 readability pass: reworded to give the measured values with their setup, or moved to the linked log
+dropped	number	-51 dBFS	doc/radio/impairments.md	S3 readability pass: reworded to give the measured values with their setup, or moved to the linked log
+dropped	number	-78 dBFS	*	S3 readability pass: reworded to give the measured values with their setup, or moved to the linked log
+dropped	number	-78 dBFS	doc/radio/impairments.md	S3 readability pass: reworded to give the measured values with their setup, or moved to the linked log
+dropped	number	30 s	*	S3 readability pass: reworded to give the measured values with their setup, or moved to the linked log

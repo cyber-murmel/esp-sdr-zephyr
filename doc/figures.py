@@ -16,6 +16,7 @@ SCRIPTS = [
     "doc/radio/transceiver.py",
     "doc/radio/filters.py",
     "doc/radio/tuning.py",
+    "doc/radio/gain.py",
     "doc/radio/lo-placement.py",
     "doc/dev/tuning-measurements.py",
     "doc/samples/rates.py",

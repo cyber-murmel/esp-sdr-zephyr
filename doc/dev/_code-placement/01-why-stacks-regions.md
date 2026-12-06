@@ -45,7 +45,7 @@ loader's sections.
 | `ESP_SDR_FLASH` | nothing | Flash text |
 | `ESP_SDR_DRAM` | `DRAM_ATTR` | The DRAM image, data |
 | `ESP_SDR_DEFAULT` | nothing | `.data` and `.bss` |
-| `ESP_SDR_HIGH` | `ESP_SDR_HIGH_RAM` (`.esp_sdr_high`, one per file), its buffer and stack forms | S3 internal RAM above the banks ([SRAM bank ownership](../../samples/index.md#sram-bank-ownership)), C6 block 3, C5 and ESP32 DRAM; an extension's host area |
+| `ESP_SDR_HIGH` | `ESP_SDR_HIGH_RAM` (`.esp_sdr_high`, one per file), its buffer and stack forms | S3 internal RAM above the banks ([SRAM bank ownership](../../samples/chain.md#sram-bank-ownership)), C6 block 3, C5 and ESP32 DRAM; an extension's host area |
 | `ESP_SDR_PSRAM` | `EXT_RAM_BSS_ATTR` | S3 and ESP32 PSRAM; nothing on the others, whose HAL leaves it empty |
 | `ESP_SDR_PSRAM_FILE` | `.ext_ram.bss`, one per file | PSRAM on the P4 and the S31 |
 | `ESP_SDR_NOINIT`, `ESP_SDR_PSRAM_NOINIT` | `__noinit`, `.ext_ram_noinit.<n>` on the S31 (its `EXT_RAM_NOINIT_ATTR` is internal RAM; `ESP_SDR_PSRAM_NOINIT_ATTR`, also for `ESP_SDR_BUF_DEFINE()` and `ESP_SDR_STACK_DEFINE()`) | Not zeroed at boot |
@@ -133,7 +133,7 @@ The S3's ROM calls PHY code, also with the cache off.
 ### ESP32-C5 image split
 
 On the C5 the dump engine owns all of SRAM block 1
-([SRAM bank ownership](../../samples/index.md#sram-bank-ownership)), so the image is split around
+([SRAM bank ownership](../../samples/chain.md#sram-bank-ownership)), so the image is split around
 it. `esp_sdr_bank_c5.ld` is a `RAM_SECTIONS` snippet:
 
 | Block | What links there |

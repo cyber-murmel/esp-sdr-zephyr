@@ -81,7 +81,7 @@ Board details, crystals, flash sizes, the bench setups and the S31 boot path are
 
 [Tuning](tuning.md) gives the PLL lock range and LO reach per chip with their measurements, and which
 chips have the 5/6 divider. [Transceiver](transceiver.md) explains the 40 MS/s dispute of the C6.
-[Samples in and out](../samples/index.md) covers the radio without the Wi-Fi driver
+[Samples in and out](../samples/chain.md#radio-without-the-wi-fi-driver) covers the radio without the Wi-Fi driver
 (`CONFIG_ESP_SDR_PHY_ONLY`).
 
 ## Further reading
