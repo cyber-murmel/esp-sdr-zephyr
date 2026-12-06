@@ -7,7 +7,9 @@
 Per image (MCUboot and the app with sysbuild, the app alone without):
 <image>.elf, <image>.bin, <image>.signed.bin (the USB DFU image),
 <image>.signed.confirmed.bin (padded, confirmed: what the merged image takes) and
-<image>.config. multiapp adds its FAT volume and the llext files. All of them
+<image>.config and <image>.map (the linker's map file). The app also gets <app>.ram_report.txt and
+<app>.rom_report.txt (Zephyr's ram_report and rom_report targets, without colours) and their
+<app>.ram.json and <app>.rom.json. multiapp adds its FAT volume and the llext files. All of them
 at their flash offsets (from the runners' --esp-app-address) go into
 flash_args, for "esptool --chip CHIP write-flash @flash_args" in OUT_DIR, and
 are merged into merged.bin, to be written at 0x0. An ESP32-S31 image that loads content into the SRAM
@@ -24,6 +26,19 @@ import sys
 from pathlib import Path
 
 import yaml
+
+
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def size_reports(build_dir, app, out):
+    """The app's RAM and ROM reports: Zephyr's size_report (anytree, pyelftools and colorama) prints a
+    coloured tree, kept as <app>.<ram|rom>_report.txt, and writes <ram|rom>.json to the build directory."""
+    for kind in ("ram", "rom"):
+        run = subprocess.run(["cmake", "--build", str(build_dir), "--target", f"{kind}_report"],
+                             check=True, capture_output=True, text=True)
+        (out / f"{app}.{kind}_report.txt").write_text(ANSI.sub("", run.stdout))
+        shutil.copy(build_dir / f"{kind}.json", out / f"{app}.{kind}.json")
 
 
 def fat_offset(zephyr_dir):
@@ -92,6 +107,8 @@ def main():
         for src, dst in (("zephyr.elf", "elf"), ("zephyr.bin", "bin"), (".config", "config"),
                          ("zephyr.uf2", "uf2")):
             shutil.copy(zephyr / src, out / f"{app}.{dst}")
+        shutil.copy(zephyr / "zephyr.map", out / f"{app}.map")
+        size_reports(build, app, out)
         return
 
     domains = build / "domains.yaml"
@@ -107,6 +124,7 @@ def main():
         shutil.copy(zephyr / "zephyr.elf", out / f"{name}.elf")
         shutil.copy(zephyr / "zephyr.bin", out / f"{name}.bin")
         shutil.copy(zephyr / ".config", out / f"{name}.config")
+        shutil.copy(zephyr / "zephyr.map", out / f"{name}.map")
         image = f"{name}.bin"
         if (zephyr / "zephyr.signed.bin").exists():
             image = f"{name}.signed.bin"
@@ -117,6 +135,8 @@ def main():
             image = f"{name}.signed.confirmed.bin"
             shutil.copy(zephyr / "zephyr.signed.confirmed.bin", out / image)
         segments.append((runner_args(zephyr)["esp-app-address"], image))
+
+    size_reports(dirs[app], app, out)
 
     if chip == "esp32s31":
         if "mcuboot" not in dirs:
