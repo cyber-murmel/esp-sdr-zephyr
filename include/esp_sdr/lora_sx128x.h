@@ -79,6 +79,14 @@ int sx128x_write_reg(const struct device *dev, uint16_t addr, uint8_t val);
 int sx128x_get_packet_status(const struct device *dev, int16_t *rssi_dbm, int8_t *snr_qdb);
 
 /**
+ * @brief Receptions dropped for a CRC or a header error
+ *
+ * Counters since boot. lora_recv() reports both as -EIO; the counters tell which. After a CRC
+ * error sx128x_get_packet_status() holds the values of the dropped packet.
+ */
+int sx128x_get_rx_errors(const struct device *dev, uint32_t *crc_errors, uint32_t *header_errors);
+
+/**
  * @brief Frequency error of the last received packet
  *
  * @param bw_hz Actual bandwidth of the packet in Hz: 203125, 406250, 812500 or 1625000

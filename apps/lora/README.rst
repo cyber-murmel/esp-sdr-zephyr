@@ -85,6 +85,11 @@ Shell
      - one packet, up to 120 bytes
    * - ``slora sx sendn <n> <len> <gap_ms>``
      - ``n`` (up to 1000) packets of ``len`` bytes: a big endian count, then 2, 3, 4, ...
+   * - ``slora sx rx <n> <timeout_ms>``
+     - receive only, never transmits: up to ``n`` frames or until ``timeout_ms`` has passed, with the
+       ``sx`` and ``sx ext`` settings. One line per frame, ``SXRX <idx> len=<n> crc=<ok|bad> rssi=<dBm>
+       snr=<dB> data=<hex>`` (a bad CRC drops the payload: ``len=0``), then ``SXRX done rx=<k>
+       crc_bad=<m> hdr_bad=<h> timeout=<0|1>``
    * - ``slora sx show``, ``slora show``
      - settings as ``key=value`` lines (``sx:``, ``rx:``), which the host tool reads back
    * - ``slora tune <MHz> [gain|auto]``

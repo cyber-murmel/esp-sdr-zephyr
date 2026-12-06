@@ -492,6 +492,70 @@ static int cmd_sx_sendn(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+/* slora sx rx <n> <timeout_ms>: receive only, never transmits (the driver switches the RF path). */
+static int cmd_sx_rx(const struct shell *sh, size_t argc, char **argv)
+{
+	static uint8_t buf[255];
+	long count, timeout;
+	long idx = 0;
+	uint32_t crc0, hdr0, crc1, hdr1;
+	uint32_t crc_bad = 0, hdr_bad = 0;
+	int64_t end;
+	bool timed_out = false;
+
+	ARG_UNUSED(argc);
+	if (sx_need_ready(sh) != 0 || app_shell_long(sh, argv[1], 1, 1000, &count) != 0 ||
+	    app_shell_long(sh, argv[2], 1, 600000, &timeout) != 0) {
+		return -EINVAL;
+	}
+	end = k_uptime_get() + timeout;
+	while (idx < count) {
+		int64_t left = end - k_uptime_get();
+		int16_t rssi = 0;
+		int8_t snr = 0;
+		int len;
+
+		if (left <= 0) {
+			timed_out = true;
+			break;
+		}
+		(void)sx128x_get_rx_errors(lora, &crc0, &hdr0);
+		len = lora_recv(lora, buf, sizeof(buf), K_MSEC(left), &rssi, &snr);
+		if (len == -EAGAIN) {
+			timed_out = true;
+			break;
+		}
+		if (len == -EIO) {
+			int16_t bad_rssi;
+			int8_t bad_snr;
+
+			(void)sx128x_get_rx_errors(lora, &crc1, &hdr1);
+			hdr_bad += hdr1 - hdr0;
+			if (crc1 != crc0) {
+				crc_bad += crc1 - crc0;
+				(void)sx128x_get_packet_status(lora, &bad_rssi, &bad_snr);
+				shell_print(sh, "SXRX %ld len=0 crc=bad rssi=%d snr=%d data=", idx++,
+					    bad_rssi, bad_snr / 4);
+			}
+			continue;
+		}
+		if (len < 0) {
+			shell_error(sh, "recv failed: %d", len);
+			break;
+		}
+		shell_fprintf(sh, SHELL_NORMAL, "SXRX %ld len=%d crc=ok rssi=%d snr=%d data=", idx++,
+			      len, rssi, snr);
+		for (int i = 0; i < len; i++) {
+			shell_fprintf(sh, SHELL_NORMAL, "%02x", buf[i]);
+		}
+		shell_print(sh, "");
+	}
+	(void)sx128x_standby(lora);
+	shell_print(sh, "SXRX done rx=%ld crc_bad=%u hdr_bad=%u timeout=%u", idx - (long)crc_bad,
+		    U(crc_bad), U(hdr_bad), timed_out);
+	return 0;
+}
+
 static void print_sx(const struct shell *sh)
 {
 	shell_print(sh, "sx: ready=%u f_khz=%u bw=%u sf=%u cr=%u implicit=%u len=%u crc=%u iq=%u "
@@ -3766,6 +3830,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(ext, NULL, "<implicit 0|1> <len> <crc 0|1> <iq 0|1> <sync>", cmd_sx_ext, 6, 0),
 	SHELL_CMD_ARG(send, NULL, "<hex>", cmd_sx_send, 2, 0),
 	SHELL_CMD_ARG(sendn, NULL, "<n> <len> <gap_ms>", cmd_sx_sendn, 4, 0),
+	SHELL_CMD_ARG(rx, NULL, "<n> <timeout_ms>", cmd_sx_rx, 3, 0),
 	SHELL_CMD(show, NULL, "The SX1280 settings", cmd_sx_show), SHELL_SUBCMD_SET_END);
 #endif
 

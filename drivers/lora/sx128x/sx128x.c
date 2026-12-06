@@ -99,6 +99,9 @@ struct sx128x_data {
 	uint8_t rx_buf[SX128X_MAX_PAYLOAD_LEN];
 	int16_t rssi_dbm;
 	int8_t snr_qdb;
+	/* Receptions that ended in a CRC or a header error, since boot */
+	uint32_t crc_errors;
+	uint32_t header_errors;
 };
 
 static int bandwidth_info(enum lora_signal_bandwidth bandwidth, uint8_t *reg,
@@ -586,7 +589,17 @@ static int sx128x_read_packet(const struct device *dev, uint16_t irq)
 	uint8_t len;
 	int ret;
 
-	if ((irq & (SX128X_IRQ_CRC_ERROR | SX128X_IRQ_HEADER_ERROR)) != 0) {
+	if ((irq & SX128X_IRQ_HEADER_ERROR) != 0) {
+		data->header_errors++;
+		return -EIO;
+	}
+	if ((irq & SX128X_IRQ_CRC_ERROR) != 0) {
+		data->crc_errors++;
+		/* The packet is dropped, but its signal quality is still of interest */
+		if (sx128x_read_cmd(dev, SX128X_CMD_GET_PACKET_STATUS, status, sizeof(status)) == 0) {
+			data->rssi_dbm = -((int16_t)status[0]) / 2;
+			data->snr_qdb = (int8_t)status[1];
+		}
 		return -EIO;
 	}
 
@@ -1091,6 +1104,15 @@ int sx128x_get_packet_status(const struct device *dev, int16_t *rssi_dbm, int8_t
 
 	*rssi_dbm = data->rssi_dbm;
 	*snr_qdb = data->snr_qdb;
+	return 0;
+}
+
+int sx128x_get_rx_errors(const struct device *dev, uint32_t *crc_errors, uint32_t *header_errors)
+{
+	struct sx128x_data *data = dev->data;
+
+	*crc_errors = data->crc_errors;
+	*header_errors = data->header_errors;
 	return 0;
 }
 
