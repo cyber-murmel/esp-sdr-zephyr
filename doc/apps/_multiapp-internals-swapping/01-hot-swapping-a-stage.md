@@ -37,7 +37,7 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
 - Why idle exists: `probe ring` runs on the shell's thread, and a swap is asked for on the shell's
   thread too. A stage that is quiescent only inside the app's own call could never ack a swap that the
   shell is waiting for.
-- The S31 multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up snapshots to land in a
+- Limit on the S31: the multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up snapshots to land in a
   group the ring is not in, and with `ESP_SDR_S31_GROUP2` (this loader: TCM group 2 is the diag16 ring, the DAC reader's
   bank and the snapshot bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
   `osmosdr`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
@@ -132,7 +132,7 @@ commands), `src/apps.c` (`multiapp_kernel_load()` and `_unload()`).
   kernel is unloaded and the shell says that the app never reached its sync point. After the ack
   the previous kernel is unloaded (its use count of 1 is checked first, as for any extension).
 - **Latency:** request to installation, from the cycle counter at both ends: a few microseconds when
-  idle, up to the app's pass when busy. It is printed with the kernel's regions and where it runs.
+  idle, up to the app's pass when busy (M).  It is printed with the kernel's regions and where it runs.
 - **Revert** swaps to the default the same way and unloads the kernel; with no kernel it is an
   error that changes nothing.
 - **The app's unload** (`app_unload()`): after the app's `main()` has ended and before it is cut off,
@@ -208,7 +208,7 @@ function pointer is used, whichever app drives the radio.
   descriptors they export: the kernel against the verbatim old generator (the golden walks of the
   library) and against `ieee154_dsp_tx_gen()` directly; `tx_gen_alt` against the library on a frame with
   that one chip inverted, whole and in chunks.
-- **Sizes** (2026-11-26 build, `esp32s3_devkitc`): `tx_gen_ref` 667 bytes of IRAM-placed code in
+- **Sizes** (M, 2026-11-26 build, `esp32s3_devkitc`): `tx_gen_ref` 667 bytes of IRAM-placed code in
   `module_heap` (file with trailer 2028 B), `tx_gen_alt` 1047 B (file 2400 B); no data or bss of their
   own. The module grew by 32 B of IRAM (the trampoline) and 28 B of data (the stage object and the
   synced pointer).
@@ -240,7 +240,7 @@ answers checked against what was sent.
   badly, and the command tries once more after 200 ms. It answers `-EBUSY` when the host's access does
   not end within 2 s (a copy that does not pause): wait, `sync`, unmount on the host and ask again.
 - `module_heap` has to hold an INTERNAL kernel, and two while one replaces the other. On the S31 it
-  has about 6 KB free under `osmosdr`, about 113 KB under `rfprobe`; `multiapp info` shows it.
+  has about 6 KB free under `osmosdr`, about 113 KB under `rfprobe` (M, from `multiapp info`).
 - A function that never returns is not detected as such: the old function is never unloaded under a
   running call, but the stage then never reaches its sync point and the next swap times out.
 

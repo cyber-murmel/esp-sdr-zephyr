@@ -9,7 +9,7 @@ This is the fifth and last part of the docs. It holds what you look up while wor
 ## Start here
 
 - Look up a register: [ESP32-S3 registers](registers-esp32s3.md) or [ESP32-C6 registers](registers-esp32c6.md).
-- Find the log behind a number: the bench logs are items 9 to 16 of the list below, one per guide.
+- Find the log behind a number: the bench logs are items 9 to 19 of the list below, one per guide or bench app.
 - Test a change: [Testing](testing.md) names the five tiers.
 - Write or review a page: [Writing the docs](writing.md) has the rules.
 
@@ -50,36 +50,39 @@ Do not mix the two: "measured" on a register page is a confidence level, "measur
 14. [Channelizer measurements](channelizer-measurements.md): the bench log behind the channelizer: cycle budget, CPU 0 costs, the P4 bench and the design note.
 15. [QAM and OFDM measurements](qam-ofdm-measurements.md): setups and tables behind the QAM and OFDM modems.
 16. [802.15.4 measurements](ieee802154-measurements.md): the dated bench entries behind the 802.15.4 PHY: verdict latency, ACKs, losses and CPU share.
-17. [Testing](testing.md): the five test tiers from unit tests to smoke tests, CI and the git
+17. [PTP chain measurements](ptp-chain-measurements.md): the dated bench runs of the PTP chain clock-offset bench.
+18. [rxbench measurements](rxbench-measurements.md): the UDP receive bench runs on the S31 CoreBoard's Ethernet.
+19. [802.15.4 sniffer measurements](wpan-sniffer-measurements.md): the dated bench entries of the wpan test shell sniffer.
+20. [Testing](testing.md): the five test tiers from unit tests to smoke tests, CI and the git
    hooks.
-18. [Writing the docs](writing.md): the rules for a page: reader levels, what may stand where, result
+21. [Writing the docs](writing.md): the rules for a page: reader levels, what may stand where, result
    grades, page kinds and the checks.
-19. [ZigBit reference](zigbit.md): a plan for an RF233 reference radio to check the software
+22. [ZigBit reference](zigbit.md): a plan for an RF233 reference radio to check the software
    802.15.4 radio against.
-20. [DMA chains](dma-chains.md): a roadmap for moving I/Q with descriptor lists: how each chip does
+23. [DMA chains](dma-chains.md): a roadmap for moving I/Q with descriptor lists: how each chip does
    it today, four levers, a common layer and the experiments.
-21. [Hot loops](hot-loops.md): where retro and demoscene tricks could still speed up a hot loop,
+24. [Hot loops](hot-loops.md): where retro and demoscene tricks could still speed up a hot loop,
    ranked, with locations and status.
-22. [Ideas from elsewhere](ideas-from-elsewhere.md): what was taken or left from six outside
+25. [Ideas from elsewhere](ideas-from-elsewhere.md): what was taken or left from six outside
    projects (cnlohr, bitluni, WCH).
-23. [S31 PHY-less Ethernet links](s31-link.md): a design (not built or measured) for MAC-to-MAC
+26. [S31 PHY-less Ethernet links](s31-link.md): a design (not built or measured) for MAC-to-MAC
    links between S31 boards: two jumper setups in MII, a dual-module RGMII board, a one-way ring
    and N boards behind one RJ45 port.
-24. [S31 to host at 80 MS/s](s31-fpga-bridge.md): a plan (not built) for a Colorlight 5A-75B
+27. [S31 to host at 80 MS/s](s31-fpga-bridge.md): a plan (not built) for a Colorlight 5A-75B
    bridge that taps the S31's diag bus at 80 MS/s and sends it over gigabit Ethernet.
-25. [S31 receive at 80 MS/s](s31-rx80.md): what the spike found and why: the synchroniser edge test
+28. [S31 receive at 80 MS/s](s31-rx80.md): what the spike found and why: the synchroniser edge test
    at every start, the pads' drive 0, the check of a live run.
-26. [Transmit stream](txs.md): the S31 streaming DAC transmit (txs): position model, flips,
+29. [Transmit stream](txs.md): the S31 streaming DAC transmit (txs): position model, flips,
    credits and the network feed.
-27. [Network services](network-services.md): the S31 loader on Ethernet: buffers and
+30. [Network services](network-services.md): the S31 loader on Ethernet: buffers and
    memory placement, the board findings, MCUmgr over UDP, the SSH server, MicroPython's REPL over SSH, and why SFTP
    and the Ethernet streamers as extensions were left out.
-28. [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the
+31. [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the
    browser app through a GRWire daemon and the esdr Soapy module to an S31, hosted on GitHub
    Pages.
-29. [ESP32-S3 registers](registers-esp32s3.md): the undocumented S3 radio registers the library
+32. [ESP32-S3 registers](registers-esp32s3.md): the undocumented S3 radio registers the library
    relies on, with fields and evidence.
-30. [ESP32-C6 registers](registers-esp32c6.md): the same for the ESP32-C6.
+33. [ESP32-C6 registers](registers-esp32c6.md): the same for the ESP32-C6.
 
 ```{toctree}
 :maxdepth: 1
@@ -101,6 +104,9 @@ coexistence-measurements
 channelizer-measurements
 qam-ofdm-measurements
 ieee802154-measurements
+ptp-chain-measurements
+rxbench-measurements
+wpan-sniffer-measurements
 testing
 writing
 zigbit

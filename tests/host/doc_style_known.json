@@ -1,9 +1,7 @@
 {
  "R1": {
   "README.rst": 1,
-  "doc/apps/mch2022.md": 1,
   "doc/apps/multiapp-internals.md": 1,
-  "doc/apps/ubertooth-internals.md": 1,
   "doc/dev/chips.md": 1,
   "doc/dev/code-placement.md": 1,
   "doc/dev/dma-chains.md": 1,
@@ -17,21 +15,10 @@
   "doc/dev/testing.md": 1,
   "doc/dev/txs-library.md": 1,
   "doc/dev/txs.md": 1,
-  "doc/dev/zigbit.md": 1,
-  "samples/tx_tone/README.rst": 1,
-  "tests/bench/ptp_chain/README.rst": 1,
-  "tests/bench/rxbench/README.rst": 1
+  "doc/dev/zigbit.md": 1
  },
  "R2": {
   "doc/radio/_comparison/02c-stream.md": 2,
-  "samples/capture/README.rst": 2,
-  "tests/bench/ptp_chain/README.rst": 4,
-  "tests/bench/rfprobe/README.rst": 4,
-  "tests/bench/rxbench/README.rst": 7,
-  "tests/bench/wpan/README.rst": 1
- },
- "R3": {
-  "tests/bench/ptp_chain/README.rst": 5,
   "tests/bench/wpan/README.rst": 1
  },
  "R5": {
@@ -61,13 +48,12 @@
   "doc/samples/rings-c6.md": 2,
   "doc/samples/snapshots.md": 2,
   "doc/samples/transmit.md": 3,
-  "samples/capture/README.rst": 2,
-  "samples/tx_tone/README.rst": 6,
-  "samples/usb_bulk_iq/README.rst": 3,
-  "tests/bench/ptp_chain/README.rst": 31,
-  "tests/bench/rfprobe/README.rst": 3,
-  "tests/bench/rxbench/README.rst": 19,
-  "tests/bench/wpan/README.rst": 4
+  "samples/capture/README.rst": 1,
+  "samples/usb_bulk_iq/README.rst": 1,
+  "tests/bench/ptp_chain/README.rst": 4,
+  "tests/bench/rfprobe/README.rst": 1,
+  "tests/bench/rxbench/README.rst": 5,
+  "tests/bench/wpan/README.rst": 1
  },
  "R6": {
   "doc/overview-dependencies.md": 3,
@@ -77,19 +63,10 @@
   "doc/radio/gain.md": 1,
   "doc/radio/impairments.md": 1,
   "doc/samples/modes.md": 1,
-  "samples/capture/README.rst": 3,
-  "samples/tx_tone/README.rst": 1,
-  "samples/usb_bulk_iq/README.rst": 1,
-  "tests/bench/ptp_chain/README.rst": 7,
-  "tests/bench/rfprobe/README.rst": 13,
-  "tests/bench/rxbench/README.rst": 8,
-  "tests/bench/wpan/README.rst": 4
+  "samples/capture/README.rst": 1,
+  "tests/bench/wpan/README.rst": 2
  },
  "R8": {
-  "doc/apps/flasher.md": 1,
-  "samples/tx_tone/README.rst": 1,
-  "samples/usb_bulk_iq/README.rst": 1,
-  "tests/bench/ptp_chain/README.rst": 1,
-  "tests/bench/rxbench/README.rst": 1
+  "doc/apps/flasher.md": 1
  }
 }

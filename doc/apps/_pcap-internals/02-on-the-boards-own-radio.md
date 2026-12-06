@@ -1,20 +1,6 @@
-### A second analysis worker, 2026-11-03
-
-A second generic analysis worker on CPU 1: the same overlay, ambient traffic, 30 s runs, one and
-two workers alternated, at 40 MS/s:
-
-| | One worker | Two workers |
-| --- | --- | --- |
-| Bursts analyzed | 5874 and 6356 | 13 827 and 14 067 |
-| Skipped | 35 105 and 27 950 | 22 365 and 22 311 |
-| Filterbank, cycles a pair | 81 to 83 | 83 to 85 |
-| CPU 1 idle | 46 to 58 % | 4 to 7 % |
-
-- No burst was lost and no radio block dropped either way.
-- At 80 MS/s one worker already analyzed nearly everything: 655 to 2033 skipped, 213 to 1070 with
-  two.
-
 ## On the board's own radio
+
+Status: implemented. Figures are measured (M); the measurements of 2026-11-09 are in the [log](#measurements-2026-11-09).
 
 `apps/micropython/eggs/pcap` (the Pcap section of [micropython](../../../apps/micropython/README.rst))
 runs the channel mode on a MicroPython board's own radio. It shows the packets in a table with
@@ -113,69 +99,3 @@ The P4 (the WHY2025 badge) has the engine too:
   within the reader's slack.
 - The gapless channelizer (`esdr_gl.c`, PIE) runs on CPU 1 as well, switching PIE on there itself:
   68 to 73 cycles a pair, nothing dropped at 8 MB/s kept.
-
-#### One CPU against two
-
-Alternated runs of 15 s, the same hour, ambient traffic:
-
-| | One CPU | Two CPUs |
-| --- | --- | --- |
-| Bluetooth LE packets | 778 to 962 | 727 to 1221 |
-| Bursts without a buffer | 0 to 1652 | none in 7 of 8 runs |
-| CPU time of the threads | 8.3 to 10.1 s (preempted by the link: wall time) | 4.6 to 5.7 s of CPU 1 |
-
-- One run (of 8) lost input (9 gaps) and stalled the loop for 1.1 s, unexplained.
-- Flash writes during a capture cost some 15 gaps on either image.
-
-### Measurements, 2026-11-09
-
-#### XIAO ESP32S3
-
-multiapp, an office full of Wi-Fi, channel 37, automatic gain. Bluetooth LE packets at each step:
-
-| Step | Packets | Before |
-| --- | --- | --- |
-| The detector alone on its thread | 1207 in 15 s | 347 |
-| The detector alone, the display drawing | 1551 in 20 s | 222 |
-| The decoders on their thread | 2088 in 15 s | |
-| The decoders on their thread, the display drawing | some 2400 in 20 s | |
-| The multiapp image's PSRAM at 80 MHz, the display drawing | 2914 in 20 s | |
-| The packets made in C | 3412 | |
-| The records of numbers alone shed while the ring is half full | 3758 in 20 s | |
-
-- The "before" counts are the [first version](#the-first-version)'s.
-- Detector alone: the ring lost no input.
-- Detector alone: the detector took 37 % of CPU 0 and the decoders 18 %.
-- Detector alone, the display drawing: the table drew 3 frames a second.
-- PSRAM at 80 MHz: 40 before; the modules, MicroPython and the decoders among them run from it.
-- Packets made in C: the table redrawn 1.8 times a second while the loop spent a quarter of its
-  time waiting.
-- The packets were advertising, scan requests and responses, extended advertising and named
-  devices.
-- 802.15.4 decodes on 11, 15 and 25, the networks in range: acknowledgements, data frames and
-  commands.
-
-#### XIAO ESP32S3 buffers
-
-The two accounts of the runs, side by side:
-
-- One account: CPU 0 is the limit; in the busiest moments some 5000 bursts in 15 s find no free
-  buffer (mostly the band's Wi-Fi edges, among them some packets).
-- The other: with the decoders on their thread and the analyses capped, no burst was without a
-  buffer (some 5000 in 15 s before).
-
-A busier hour:
-
-- The ring of packets filled: 1023 bursts without a buffer in 20 s, the decoders waiting 127 times.
-- With the records of numbers alone shed (the table's last row): 272 of them shed.
-- With them shed: no burst without a buffer and no wait.
-
-#### Other boards
-
-- The Communicator badge: 584 packets in 20 s with its display (detector thread only), more noise
-  bursts at its receiver.
-- The VIEWE board: 3530 to 3704 in 20 s with its display (800 by 480), no burst without a buffer,
-  the stream gapless.
-- The WHY2025 badge's P4, no display: 1407 to 1635 in 15 s on one CPU, all of the stream seen, 12
-  bursts without a buffer (228 before the shedding). On two CPUs see
-  [ESP32-P4: two CPUs](#esp32-p4-two-cpus).

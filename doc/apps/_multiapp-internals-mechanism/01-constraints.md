@@ -213,7 +213,7 @@ controller is high-speed capable). The endpoints each profile ends up with:
   words are the 896 the controller has, and no FIFO is deeper than its power-on 512. EP1's 16
   words make it interrupt-only (CDC's notification); EP3's 288 keep osmosdr's stream above the
   256 words it needs; EP4's 128 are one 512-byte packet, the least a bulk IN endpoint has. The
-  table was `<16 128 400 16 16 16 16>`, which left MSC no bulk endpoint next to the stream.
+  table was `<16 128 400 16 16 16 16>`, which left MSC no bulk endpoint next to the stream (history).
 - `tests/host/test_multiapp_drive.py` does this arithmetic from the devicetree's FIFO tables
   and the apps' masks, and also shows that `vrt_49_2` has no room for the drive.
 

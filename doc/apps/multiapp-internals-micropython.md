@@ -4,12 +4,14 @@
 Previous: [multiapp internals: hot-swapping, apps as files and drivers](multiapp-internals-swapping.md) · Up: [multiapp internals](multiapp-internals.md) · Next: [multiapp internals: measurements](multiapp-internals-measurements.md)
 <!-- nav-end -->
 
-This is a part of [multiapp internals](multiapp-internals.md); the other pages are [constraints and mechanism](multiapp-internals-mechanism.md), [hot-swapping, apps as files and drivers](multiapp-internals-swapping.md), [measurements](multiapp-internals-measurements.md), [other chips, bugs, Zephyr changes and risks](multiapp-internals-chips-bugs.md).
+How MicroPython is built and booted as a multiapp extension, and where the loader's internal RAM and PSRAM go. Read it before you change the MicroPython app or the loader's memory. It assumes the [mechanism](multiapp-internals-mechanism.md) page.
+
+Status: current design; dated figures are builds or runs (M), sums are D.
 
 ## MicroPython as an app
 
 (On the ESP32-S31 the same sources build as a RISC-V extension with the REPL on an SSH session too:
-[MicroPython on the S31](multiapp-internals-measurements.md#micropython-on-the-s31).)
+[MicroPython on the S31](multiapp-internals-micropython-measurements.md#micropython-on-the-s31).)
 
 The app is built by `micropython.cmake` and `ext/mp/`. The loader stays `CONFIG_MICROPYTHON=n`, so the
 module's own build does not run.
@@ -44,7 +46,7 @@ module's own build does not run.
 
 - On the S3, Zephyr's `shell_dummy.c` is built into the extension, its stack and buffers in PSRAM, so every
   other boot pays nothing. (The S31's extension has none: `esdr.shell()` calls the loader's `multiapp_shell_exec()`,
-  [MicroPython on the S31](multiapp-internals-measurements.md#micropython-on-the-s31).)
+  [MicroPython on the S31](multiapp-internals-micropython-measurements.md#micropython-on-the-s31).)
 - `west dfu` drives the loader's commands through it, as standalone.
 - It must not become a log backend (`CONFIG_SHELL_DUMMY_INIT_LOG_LEVEL_NONE`), since the loader's list
   of those cannot take one.
@@ -111,9 +113,9 @@ The stack stays in internal RAM, in the area, because Python writes the flash: `
   more boards; off, the image shrinks by 340 KB. `wifi` has none: at 540 KB it would be most of the
   image.
 
-### Memory budget
+## Memory budget
 
-## The loader
+Sizes read from a build, from `multiapp info` or from `kernel thread stacks` are M; sums of them are D. Dates name the build. The memory of the other apps and the bench runs are in the [measurements](multiapp-internals-measurements.md) log.
 
 ### Internal RAM
 
@@ -251,9 +253,9 @@ download in `multiapp crash`. In bytes:
 - Python's own check stops recursion at about 15520, and C code called from Python at that depth
   has about 860 bytes left.
 
-## The standalone apps, 2026-10-09
+### History: the standalone apps, 2026-10-09
 
-Each app's S3 build, read from `zephyr.elf`. The gap is from the end of the DRAM image to the first
+Each app's S3 build (M), read from `zephyr.elf`. The gap is from the end of the DRAM image to the first
 bank the app reserves.
 
 | App | IRAM | DRAM | Gap to first bank | High region | Flash code | Flash rodata | PSRAM |

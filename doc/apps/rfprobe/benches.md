@@ -1,33 +1,51 @@
 # Shell benches
 
 <!-- nav-start -->
-Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [tx_tone](../../../samples/tx_tone/README.rst)
+Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [Shell command details](commands.md)
 <!-- nav-end -->
 
-Part of the reference of [rfprobe](../../../tests/bench/rfprobe/README.rst).
+The `probe` shell commands of the [rfprobe](../../../tests/bench/rfprobe/README.rst) bench that measure single mechanisms: the S3's I2S divider, its two DMAs, the crystal calibration and the gapless rings of the S31 and C5. Read it to find a command's arguments and what its output means. Part of the reference of rfprobe.
 
 ## I2S divider bench (S3)
 
 `probe i2s <bck_div> [pattern hex] [slot bits] [src MHz]` programs I2S0 TX straight through the
-hal LL (not Zephyr's I2S driver): source clock 160 (PLL_F160M, default), 240 (PLL_F240M) or 40
-(XTAL) MHz, mclk divider fixed at 2, bit clock divider `bck_div` (the hal writes the field as
-`bck_div - 1`, so 1 puts 0 in `tx_bck_div_num`), slot width 1 to 32 bits (default 32), the
-pattern word (default `55555555`, the data pad toggles every bit) from a one-descriptor GDMA
-ring on channel 0. Bit rate = source / (2 * bck_div). The data goes to GPIO4 and its GPIO-matrix
-inverse (`inv_sel`) to GPIO5; nothing may be wired to them (free on the DevKitC: no strapping,
-flash, PSRAM, USB or UART pin, I2C1 and TWAI are disabled). Both pads are read back through the
-matrix into four PCNT units (D edges, D edges while DN is high, DN edges while D is high, DN edges)
-and into one `GPIO.in` snapshot per sample. The `esp32s3_devkitc` build needs no PSRAM overlay.
+hal LL, not Zephyr's I2S driver.
 
-Output: configured and expected rates, measured rising edges per second on both pads, the measured
-bit rate (edges * 32 / rising edges per word), held-1 and held-0 pad levels, same-level samples,
-PCNT overlap per mille, `complementary: yes|no` (held levels swap, same-level and overlap each
-under 1 %), and the registers with `tx_bck_div_num` read back. Limits: PCNT counts on the 80 MHz
-APB clock and needs pulses of at least one APB cycle, so rising edges beyond about 40 MHz (bit
-rates above 80 Mb/s for the alternating pattern) are not counted reliably; measure at a larger
-`bck_div` and extrapolate, and the pad itself is limited to about 40 MHz through the matrix.
-Counts wrap at 32767 and the gate loop (10 ms, interrupts locked) folds in the limit events. The
-overlap figures are only meaningful where the edges are well inside the PCNT limit.
+### Settings
+
+- Source clock: 160 (PLL_F160M, default), 240 (PLL_F240M) or 40 (XTAL) MHz.
+- The mclk divider is fixed at 2.
+- The bit clock divider is `bck_div`. The hal writes the field as `bck_div - 1`, so 1 puts 0 in
+  `tx_bck_div_num`.
+- Slot width: 1 to 32 bits (default 32).
+- The pattern word (default `55555555`, the data pad toggles every bit) comes from a one-descriptor
+  GDMA ring on channel 0.
+- Bit rate = source / (2 * bck_div).
+- The data goes to GPIO4 and its GPIO-matrix inverse (`inv_sel`) to GPIO5. Nothing may be wired to
+  them: they are free on the DevKitC (no strapping, flash, PSRAM, USB or UART pin; I2C1 and TWAI are
+  disabled).
+- The `esp32s3_devkitc` build needs no PSRAM overlay.
+
+### Readback and output
+
+Both pads are read back through the matrix into four PCNT units (D edges, D edges while DN is high,
+DN edges while D is high, DN edges) and into one `GPIO.in` snapshot per sample. The output holds:
+
+- configured and expected rates;
+- measured rising edges per second on both pads;
+- the measured bit rate (edges * 32 / rising edges per word);
+- held-1 and held-0 pad levels, same-level samples and PCNT overlap per mille;
+- `complementary: yes|no` (held levels swap, same-level and overlap each under 1 %);
+- the registers, with `tx_bck_div_num` read back.
+
+### Limits
+
+- PCNT counts on the 80 MHz APB clock and needs pulses of at least one APB cycle. So rising edges
+  beyond about 40 MHz (bit rates above 80 Mb/s for the alternating pattern) are not counted
+  reliably: measure at a larger `bck_div` and extrapolate.
+- The pad itself is limited to about 40 MHz through the matrix.
+- Counts wrap at 32767, and the gate loop (10 ms, interrupts locked) folds in the limit events.
+- The overlap figures are only meaningful where the edges are well inside the PCNT limit.
 
 ## DMA benches (S3)
 
@@ -78,5 +96,5 @@ How the measurement works is in [Crystal calibration](../../radio/crystal-calibr
 | `probe diag regs` | 0x600a9000, 0x600a9400 and 0x600a9c00 (64 words each) as the last run had them right after the pokes |
 
 <!-- nav-start -->
-Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [tx_tone](../../../samples/tx_tone/README.rst)
+Previous: [rfprobe reference](index.md) · Up: [rfprobe reference](index.md) · Next: [Shell command details](commands.md)
 <!-- nav-end -->

@@ -11,9 +11,9 @@
   loads it from there. An in-place switch reads the next app's file the same way, under a read
   claim ([Writers and readers of the volume](#writers-and-readers-of-the-volume)).
 - The FATFS object (564 bytes), the flash disk's cache and the drive's SCSI buffer are in internal
-  RAM but not in bank 0, so the volume can be read while an app's ring runs. The object was in
-  bank 0 until 2026-11-26: moving it and the proxy's state took the S3's gap between the image and
-  bank 0 from 4360 to 3672 bytes.
+  RAM but not in bank 0, so the volume can be read while an app's ring runs. History: the object was in
+  bank 0 until 2026-11-26. Moving it and the proxy's state took the S3's gap between the image and
+  bank 0 from 4360 to 3672 bytes (M).
 - Reads go in 256-byte chunks through the FATFS window, so the flash driver never gets a PSRAM
   buffer.
 
@@ -128,8 +128,8 @@ precedent for the hiding.
   cache off on both chips: 0.7 ms per 4 KiB read on the S3 (the ring's late restarts show it), an
   erase of a 4 KiB page tens of ms. A copy while a stream runs is maintenance, not free: on the
   S31 CoreBoard a 100 KB copy plus `sync` during a 20 MS/s osmosdr stream cost 4 gaps, 7.6 M
-  samples (0.38 s), all within one second. The drive stays visible while streaming on purpose:
-  copy between streams. With the drive enumerated and idle, 300 s at 20 MS/s had 0 gaps, and a
+  samples (0.38 s), all within one second (M). The drive stays visible while streaming on purpose:
+  copy between streams. With the drive enumerated and idle, 300 s at 20 MS/s had 0 gaps (M), and a
   device read of a kernel file while the host had the drive mounted left it mounted and visible.
 - **The scan is not live.** `multiapp list` prints what the boot's scan found; `multiapp info` says
   where the loaded app's file came from.

@@ -128,7 +128,7 @@ The Ethernet variants are described on these pages:
 
 - `The ESP32-S31 over Ethernet: vrt=<address> <../../doc/apps/osmosdr/ethernet-receive.md>`__
 - `Transmit over Ethernet: a transmit-only board <../../doc/apps/osmosdr/ethernet-transmit.md>`__
-- `Half duplex over Ethernet: the vrt_49_2 board <../../doc/apps/osmosdr/ethernet-receive.md#half-duplex-over-ethernet-the-vrt_49_2-board>`__
+- `Half duplex over Ethernet: the vrt_49_2 board <../../doc/apps/osmosdr/ethernet-receive.md>`__
 
 gqrx
 ----

@@ -8,7 +8,7 @@ multiapp
 
 .. nav-start
 
-Previous: `pcap internals <../../doc/apps/pcap-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
+Previous: `Receive bench internals <../../doc/apps/rxbench-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
 
 .. nav-end
 
@@ -293,6 +293,6 @@ See also
 
 .. nav-start
 
-Previous: `pcap internals <../../doc/apps/pcap-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
+Previous: `Receive bench internals <../../doc/apps/rxbench-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `multiapp reference <../../doc/apps/multiapp/index.md>`__
 
 .. nav-end

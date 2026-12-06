@@ -1,10 +1,10 @@
 # ubertooth internals: demodulator bugs and bench logs
 
 <!-- nav-start -->
-Previous: [ubertooth internals: demodulator studies](ubertooth-internals-demod.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [ubertooth internals: measurements, bugs and status](ubertooth-internals-results.md)
+Previous: [ubertooth internals: demodulator studies](ubertooth-internals-demod.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [ubertooth internals: first measurements and other bugs](ubertooth-internals-results.md)
 <!-- nav-end -->
 
-The dated bench runs and the two demodulator bugs behind [GFSK and Bluetooth LE](../modem/gfsk.md). The studies themselves (stages, simulator tables, cycle budget) are in [demodulator studies](ubertooth-internals-demod.md); the other bugs and the first measurements of the app are in [measurements, bugs and status](ubertooth-internals-results.md). Every value is {term}`measured` (M) unless it says otherwise.
+The dated bench runs and the demodulator bugs behind [GFSK and Bluetooth LE](../modem/gfsk.md). The studies themselves (stages, simulator tables, cycle budget) are in [demodulator studies](ubertooth-internals-demod.md); the other bugs and the first measurements of the app are in [first measurements and other bugs](ubertooth-internals-results.md). Every value is {term}`measured` (M) unless it says otherwise.
 
 ## Study dates and setups
 
@@ -18,6 +18,24 @@ The dated bench runs and the two demodulator bugs behind [GFSK and Bluetooth LE]
 | [Channel at DC](#channel-at-dc-on-air) | 2026-11-12, night | the C6 far from the S3, the host's adapter beside |
 | [Squelch gate after a retune](#squelch-gate-after-a-retune) | 2026-11-12, night | the C6 at -15 dBm on channel 39, gain 40 |
 | [Modulator on air](#modulator-on-air) | 2026-11-24 | XIAO, the host's Bluetooth adapter |
+
+## Demodulator bugs
+
+The demodulator's own bugs, all fixed, each with a unit test. The squelch floor and the squelch gate after a retune have their own sections above; the bugs of the rest of the app are in [first measurements and other bugs](ubertooth-internals-results.md#bugs-found).
+
+### Look-ahead after a gap
+
+- Problem: the demodulator sliced the look-ahead after a gap, up to the far side of the gap, out of
+  stale ring entries.
+- Symptom: some 250 made-up symbols a gap.
+- Fix: fixed, with a unit test.
+
+### The noise floor tracker
+
+- Problem: the first group after every gap seeded the tracker again. It could also wrap at full
+  scale.
+- Symptom: a Wi-Fi burst set the squelch up to 30 dB high; once, nothing passed.
+- Fix: fixed, with a unit test.
 
 ## Squelch floor
 
@@ -124,5 +142,5 @@ The C6 far, alternating the images, two rounds of five connections at each gain,
 2026-11-24. The XIAO's BTLE_SLAVE advertising (an ADV_IND every 100 ms on 2402 MHz) is seen by a host's Bluetooth adapter (`bluetoothctl scan on`) with the loop transmit path and with the computed path (`CONFIG_APP_UBERTOOTH_GFSK_REPLAY=n`). One 20 s loop transmit scan missed it and a 30 s one found it, so treat that as reception, not as a delivery rate. The paths are described in [Modulator: reused symbols](ubertooth-internals-demod.md#modulator-reused-symbols).
 
 <!-- nav-start -->
-Previous: [ubertooth internals: demodulator studies](ubertooth-internals-demod.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [ubertooth internals: measurements, bugs and status](ubertooth-internals-results.md)
+Previous: [ubertooth internals: demodulator studies](ubertooth-internals-demod.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [ubertooth internals: first measurements and other bugs](ubertooth-internals-results.md)
 <!-- nav-end -->

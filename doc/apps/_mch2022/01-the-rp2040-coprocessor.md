@@ -1,6 +1,6 @@
 ## The RP2040 coprocessor
 
-Design note, 2026-11-03/04. [mch2022_coproc](../../../apps/mch2022_coproc/README.rst) replaces the
+[mch2022_coproc](../../../apps/mch2022_coproc/README.rst) replaces the
 stock firmware of the badge's RP2040 (`boards/badgeteam/mch2022_rp2040`), so that <!-- term-ok -->
 [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) is no longer limited by the link. The app's
 README says how to build and install it;
@@ -12,9 +12,9 @@ ways back to the stock firmware. <!-- term-ok -->
 - The ESP32 reaches USB through the RP2040's UART bridge.
 - The stock firmware polls both UARTs from one main loop, without DMA, with their 32-byte FIFOs <!-- term-ok -->
   and 256-byte USB buffers.
-- 2 Mbaud worked, at 200 kB/s; 3 Mbaud got no answer.
-- At 2 MS/s the ESP32's library makes some 676 kS/s on average (2044 samples a 3.025 ms snapshot,
-  [Snapshot timing on the ESP32](#snapshot-timing-on-the-esp32)), 1.35 MB/s even as 8-bit pairs.
+- 2 Mbaud worked, at 200 kB/s; 3 Mbaud got no answer (M).
+- At 2 MS/s the ESP32's library makes some 676 kS/s on average (D: 2044 samples a 3.025 ms snapshot,
+  [Snapshot timing on the ESP32](#snapshot-timing-on-the-esp32)), 1.35 MB/s (D) even as 8-bit pairs.
 
 ### Compatibility with the stock firmware <!-- term-ok -->
 
@@ -40,9 +40,9 @@ The firmware answers the WebUSB class requests 0x22 to 0x27 and stalls the rest.
 #### Reset by DTR and RTS
 
 - The stock sequences reset the ESP32, in app or download mode, with the reset lock.
-- `west flash` connects in 3.6 s (20 of 20) and writes as fast as with the stock firmware. <!-- term-ok -->
+- `west flash` connects in 3.6 s (M, 20 of 20) and writes as fast as with the stock firmware. <!-- term-ok -->
 - `COPROC_RESET_CIRCUIT` is the usual two-transistor circuit instead: esptool's first sequence
-  works and it connects in 1.4 s (20 of 20).
+  works and it connects in 1.4 s (M, 20 of 20).
 
 #### I2C registers
 
@@ -137,13 +137,14 @@ refilled it. The host gets a NAK and comes back much later.
 
 #### The DesignWare race
 
-- The interrupt can be 100 us late, with code running from flash; where that comes from was not
-  found.
-- That is three bytes at 400 kHz, and the ESP32's load writes, reads and writes with little time
-  between.
-- The DesignWare driver then took one transaction's pointer for the last one's data, in 5 to 15 %
-  of the boots, which left the FPGA unloaded.
-- Our Zephyr tells transactions apart by the flag on a first byte.
+- **Problem:** the interrupt can be 100 us late, with code running from flash; where that comes
+  from was not found. That is three bytes at 400 kHz, and the ESP32's load writes, reads and writes
+  with little time between.
+- **Symptom:** the DesignWare driver took one transaction's pointer for the last one's data, in 5
+  to 15 % of the boots, which left the FPGA unloaded.
+- **Fix:** our Zephyr tells transactions apart by the flag on a first byte.
+- **Check:** the bitstream loaded at 240 of 240 resets of the ESP32 (M) under the
+  integration test ([Checked by test](#checked-by-test)).
 
 ### SELECT, boot and watchdog
 

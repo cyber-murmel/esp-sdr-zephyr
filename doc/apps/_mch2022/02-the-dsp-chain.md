@@ -14,7 +14,7 @@ Per frame:
 
 #### Throughput on the badge
 
-Measured on the badge (N = 512, 30 MHz):
+Measured (M) on the badge (N = 512, 30 MHz):
 
 | | |
 |---|---|
@@ -42,7 +42,7 @@ Measured on the badge (N = 512, 30 MHz):
 ### Sample formats
 
 `gateware/tools/bfp_eval.py` compares formats on real snapshots (`fpga dump`): eight snapshots at 16, 40
-and 80 MS/s, spectra at N = 512 against the lossless 10 bits, worst case: <!-- term-ok -->
+and 80 MS/s, spectra at N = 512 against the lossless 10 bits, worst case (M): <!-- term-ok -->
 
 | Format | Bits per pair | Floor shift | Worst error, top 40 dB | Weak tone's margin lost |
 |---|---|---|---|---|
@@ -60,7 +60,7 @@ and IQ8 and no block formats.
 
 ### Fitting the UP5K
 
-- The gateware fills 4982 of 5280 logic cells (all 4 SPRAMs, 18 of 30 block RAMs, 3 of 8
+- The gateware fills 4982 of 5280 logic cells (M, build report) (all 4 SPRAMs, 18 of 30 block RAMs, 3 of 8
   multipliers) at 32 MHz.
 - To fit, the FFT stops at 512 points (the screen has 320 columns), and it halves every stage
   instead of keeping a block exponent.
@@ -218,7 +218,7 @@ ESP32 --SPI3 DMA, 40 MHz--> FPGA 32 KiB FIFO --15 Mbaud--> RP2040 PIO --DMA--> 3
 
 ### Link throughput
 
-On the badge, the ESP32 sending and checking a counter on its UART through the firmware to the <!-- term-ok -->
+Measured (M) on the badge, the ESP32 sending and checking a counter on its UART through the firmware to the <!-- term-ok -->
 host, 5 s per case (`uart_overrun` and `ring_overrun` 0 throughout; nothing lost in any case):
 
 | rate | ESP32 to host, CDC | host to ESP32, CDC | ESP32 to host, interface 6 | host to ESP32, interface 6 |
@@ -230,4 +230,4 @@ host, 5 s per case (`uart_overrun` and `ring_overrun` 0 throughout; nothing lost
 - A longer run, 60 s each way at 2 and 5 Mbaud on both routes, 168 MB in all, lost nothing either.
 - 5 Mbaud is the ESP32's limit.
 - USB alone (`COPROC_TEST_SOURCE`, a counter from the firmware to a host reading 64 KiB at a time) <!-- term-ok -->
-  gives 928 kB/s, no word lost.
+  gives 928 kB/s (M), no word lost.

@@ -94,6 +94,7 @@ An image that is never confirmed is reset by a watchdog, and MCUboot reverts to 
 build-and-flash
 flasher
 capture
+capture-internals
 rfprobe
 rfprobe/index
 tx_tone
@@ -118,6 +119,10 @@ ubertooth-internals
 pcap
 pcap/index
 pcap-internals
+ptp_chain
+ptp-chain-internals
+rxbench
+rxbench-internals
 multiapp
 multiapp/index
 multiapp-internals

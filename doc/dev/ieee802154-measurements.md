@@ -1,7 +1,7 @@
 # IEEE 802.15.4 bench
 
 <!-- nav-start -->
-Previous: [QAM and OFDM measurements](qam-ofdm-measurements.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [QAM and OFDM measurements](qam-ofdm-measurements.md) · Up: [Reference](index.md) · Next: [PTP chain measurements](ptp-chain-measurements.md)
 <!-- nav-end -->
 
 This log holds the setups, dates and bench tables behind [IEEE 802.15.4](../modem/ieee802154.md). The summary comes first, then one entry per run. An entry says "date not recorded" where its source gives none.
@@ -127,5 +127,5 @@ Setup: captures of the C6's channel 26 transmit. The summary is on [Channel 26](
 - A carrier line sits 6 to 8 dB below the modulation, and the spectrum is wider.
 
 <!-- nav-start -->
-Previous: [QAM and OFDM measurements](qam-ofdm-measurements.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [QAM and OFDM measurements](qam-ofdm-measurements.md) · Up: [Reference](index.md) · Next: [PTP chain measurements](ptp-chain-measurements.md)
 <!-- nav-end -->

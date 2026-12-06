@@ -15,15 +15,15 @@ Previous: `link <../../../apps/link/README.rst>`__ · Up: `Apps <../../../doc/ap
 App type: standalone (see `Operating modes <../../../doc/samples/modes.md>`__ and the `glossary <../../../doc/glossary.md>`__).
 
 An IEEE 802.15.4 test shell for the ESP32-C6 and the ESP32-S3: it sends and receives test frames
-through any Zephyr 802.15.4 radio driver.
+through any Zephyr 802.15.4 radio driver. Read it to flash the shell, send test frames between
+boards and capture frames for Wireshark. You need an ESP32-C6 or ESP32-S3 board.
 
 Overview
 ********
 
 The ``wpan`` shell compares radios against each other: the C6's native radio and the S3's
-``esp-sdr`` software radio, whose PHY and driver are in
-`IEEE 802.15.4 <../../../doc/modem/ieee802154.md>`__. Both send and count the same test frames
-(`Test frames`_).
+``esp-sdr`` software radio, whose PHY and driver are in `IEEE 802.15.4
+<../../../doc/modem/ieee802154.md>`__. Both send and count the same test frames (`Test frames`_).
 
 Hardware
 ********
@@ -42,8 +42,8 @@ Hardware
      - the ``esp-sdr`` software radio (``CONFIG_ESP_SDR_IEEE802154``, device ``esp_sdr_154``),
        without the L2; frames come through ``ieee154_esp_sdr_set_rx_cb()``
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 ESP32-C6, native radio, over USB-Serial-JTAG:
 
@@ -60,8 +60,8 @@ ESP32-S3, software radio, with the shell on the OTG port and DFU updates as the 
    west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/tests/bench/wpan
    west flash                    # first install; later: west dfu -s <usb serial>
 
-The S3 build uses the gapless ring receive (three banks), so its thread stacks and tables
-live in ``ESP_SDR_HIGH_RAM`` (`Code placement <../../../doc/dev/code-placement.md>`__).
+The S3 build uses the gapless ring receive with three banks. So its thread stacks and tables live in
+``ESP_SDR_HIGH_RAM`` (`Code placement <../../../doc/dev/code-placement.md>`__).
 
 Usage
 *****
@@ -69,8 +69,8 @@ Usage
 Shell
 =====
 
-The commands follow the shared pattern (`Build and flash <../../../doc/apps/build-and-flash.md>`__, "Shell
-conventions").
+The commands follow the shared pattern (`Build and flash <../../../doc/apps/build-and-flash.md>`__,
+"Shell conventions").
 
 .. list-table::
    :header-rows: 1
@@ -78,8 +78,8 @@ conventions").
    * - Command
      - Effect
    * - ``wpan status``
-     - radio, settings, receive and transmit counters (and the software radio's counters on the
-       S3, the ACK counters among them)
+     - radio, settings, receive and transmit counters; on the S3 also the software radio's, ACK
+       counters included
    * - ``wpan set [<key> <value> ...]``
      - settings, several at once; without arguments the keys (`Settings`_)
    * - ``wpan clear``
@@ -101,16 +101,22 @@ conventions").
    * - ``wpan bench acktx [seq]``
      - one ACK on the air now (S3, receiving)
    * - ``wpan bench [units] [subsample]|phy|ack``
-     - ring decimation by 4 and PHY cost on synthetic data, or the ACK waveform build and front end
-       switch times (S3, radio off after one ``wpan on``)
+     - S3: ring decimation, PHY cost and ACK waveform benches (see the notes below)
    * - ``wpan bench dma [ack]``
-     - the ACK tail (289 slots from slot 416) gathered from the templates into bank 2 by the GDMA
-       (S3, ``CONFIG_ESP_SDR_DMA``, radio off but one ``wpan on`` since boot), compared word for word
-       with the CPU build, plain and with 16 byte bursts. The SRAM, register and backup DMA benches
-       are ``probe dma`` in `rfprobe <../rfprobe/README.rst>`__. Design and numbers:
-       ``doc/dev/dma-chains.md``.
+     - S3: the ACK tail gathered into bank 2 by the GDMA, checked against the CPU build
    * - ``sniffer start|stop|channel|speed|stats|stats_reset``
      - capture every frame as a text line for Wireshark (`Sniffer`_)
+
+Notes on the bench commands:
+
+- ``wpan bench [units] [subsample]|phy|ack``: ring decimation by 4 and PHY cost on synthetic
+  data, or the ACK waveform build and front end switch times. S3 only, with the radio off after
+  one ``wpan on``.
+- ``wpan bench dma [ack]``: the ACK tail (289 slots from slot 416) is gathered from the templates
+  into bank 2 by the GDMA, then compared word for word with the CPU build, plain and with 16 byte
+  bursts. It needs an S3 with ``CONFIG_ESP_SDR_DMA``, one ``wpan on`` since boot and the radio off.
+- The SRAM, register and backup DMA benches are ``probe dma`` in `rfprobe <../rfprobe/README.rst>`__.
+  Design and numbers: `DMA chains <../../../doc/dev/dma-chains.md>`__.
 
 Settings
 --------
@@ -142,10 +148,7 @@ Settings
    * - ``rxgain``
      - auto, <index>
      - S3
-   * - ``rxinvert``
-     - 0, 1
-     - S3
-   * - ``txinvert``
+   * - ``rxinvert``, ``txinvert``
      - 0, 1
      - S3
    * - ``lo``
@@ -176,8 +179,8 @@ Sniffer
 
 The ``sniffer`` commands make any of the boards a one-channel 802.15.4 sniffer for Wireshark.
 The image commands, their replies and the capture lines match Zephyr's
-``samples/net/ieee802154/sniffer`` (Zephyr ``cf45cd71868``), so that sample's extcap also works with
-these boards.
+``samples/net/ieee802154/sniffer`` (Zephyr ``cf45cd71868``), so that sample's extcap also works
+with these boards.
 
 .. list-table::
    :header-rows: 1
@@ -215,23 +218,12 @@ Capture is off at boot. Each frame then comes out on the shell's port as one lin
 - ``power`` is ``-32768`` when the radio has no RSSI: always on the S3's software radio.
 - ``time`` is the C6 driver's receive timestamp. The S3's software radio has none, so its frames
   carry the time they reached the app, a few hundred microseconds after the frame ended.
-- The lines go through the shell, so a prompt or terminal codes can precede ``psdu:``; the host
-  tool searches for the pattern and ignores everything else.
-- While capturing, ``wpan set print`` lines are left out; the ``wpan status`` counters keep
-  counting.
-- Frames the port cannot keep up with are dropped at the queue and counted as ``drop`` in
-  ``sniffer stats``; compare ``enq`` with ``wpan status``'s received frames.
-
-Measured on an ESP32-S3-DevKitC (N16R8) and a XIAO ESP32C6, each sending ``wpan tx`` test frames
-to the other on channel 15 (2026-11-23):
-
-- S3 sniffing: 200 of 200 frames of 31 bytes at 100 frames/s in the pcap. With 111-byte frames
-  every 5 ms, a nearly full channel, the radio took all 400 but the CDC-ACM port printed 211: some
-  25 KB/s of lines, about 100 longest frames a second, with the PHY busy on the same CPU.
-- C6 sniffing: every frame the radio took reached the pcap (queue high-water mark 0 to 1), RSSI
-  included.
-- The shell's TX ring is 1024 bytes (``prj.conf``): with Zephyr's default 8 the S3 printed only
-  161 of 199 frames at 100 frames/s.
+- The lines go through the shell, so a prompt or terminal codes can precede ``psdu:``; the host tool
+  searches for the pattern and ignores everything else.
+- While capturing, ``wpan set print`` lines are left out; the ``wpan status`` counters count on.
+- Frames the port cannot keep up with are dropped at the queue and counted as ``drop``. Compare
+  ``enq`` in ``sniffer stats`` with the received frames of ``wpan status``.
+- The shell's TX ring is 1024 bytes (``prj.conf``). Zephyr's default is 8.
 
 Wireshark
 ---------
@@ -240,8 +232,8 @@ Wireshark
 writes pcap with the 802.15.4 TAP link type (283), carrying channel, RSSI and LQI. It is Zephyr's
 ``scripts/ieee802154_sniffer.py`` with these changes:
 
-- On Linux it opens the port raw, without touching DTR and RTS: pySerial's open resets a C6 on
-  USB-Serial-JTAG.
+- On Linux it opens the port raw, without touching DTR and RTS (pySerial's open resets a C6 on
+  USB-Serial-JTAG).
 - It lists only these boards: ``wpan sniffer, ESP32-S3 software radio`` for the S3's CDC-ACM port,
   ``wpan sniffer, USB-Serial-JTAG`` for a C6, whose port has the same USB IDs as any Espressif
   chip's USB-Serial-JTAG. The WHY2025 badge's C6 appears there once the P4 has handed J8 to it
@@ -262,8 +254,7 @@ It needs Python 3.10 and pySerial. Standalone, for example on channel 15 into a 
        --extcap-interface /dev/serial/by-id/usb-Zephyr_Project_ESP-SDR_802.15.4_<serial>-if00 \
        --channel 15 --log-file sniffer.log --fifo capture.pcap
 
-``src/sniffer.c``, ``src/sniffer_line.c`` and ``tools/wpan_sniffer.py`` come from that Zephyr
-sample and keep its Apache-2.0 licence.
+``src/sniffer.c``, ``src/sniffer_line.c`` and ``tools/wpan_sniffer.py`` are from that sample: Apache-2.0.
 
 Output format
 *************
@@ -272,10 +263,26 @@ Test frames
 ===========
 
 - Test frames are data frames (PAN ID compression, short addresses).
-- Their payload starts with the magic ``X154`` and a 32-bit counter, followed by a pattern derived
-  from the counter.
+- Their payload starts with the magic ``X154`` and a 32-bit counter, then a pattern derived from it.
 - The receiver checks the pattern and counts frames, test frames, corrupt ones, duplicates and
   counter gaps (lost frames).
+
+Results
+*******
+
+The `sniffer measurements <../../../doc/dev/wpan-sniffer-measurements.md>`__ have the setup: an
+ESP32-S3-DevKitC (N16R8) and a XIAO ESP32C6 sent ``wpan tx`` test frames to each other on channel 15.
+
+- S3 sniffing: 200 of 200 frames of 31 bytes at 100 frames/s reached the pcap (M).
+- S3 sniffing with 111-byte frames every 5 ms: the radio took all 400, but the CDC-ACM port printed
+  211 (M).
+- C6 sniffing: every frame the radio took reached the pcap, RSSI included (M).
+- With Zephyr's default TX ring of 8 the S3 printed only 161 of 199 frames at 100 frames/s (M).
+
+Limitations
+***********
+
+- The S3's software radio has no RSSI and no driver receive timestamp (see Sniffer).
 
 See also
 ********
@@ -284,6 +291,7 @@ See also
 - `Testing <../../../doc/dev/testing.md>`__: the regression tests that use these frames.
 - `zstack <../../../apps/zstack/README.rst>`__: a Zigbee coordinator on the C6's radio.
 - `Build and flash <../../../doc/apps/build-and-flash.md>`__: shell conventions, DFU updates and USB access.
+- `Sniffer measurements <../../../doc/dev/wpan-sniffer-measurements.md>`__: the runs behind the results.
 
 .. nav-start
 

@@ -22,7 +22,7 @@
 - How the demodulator reads the 8-bit samples, and where its own sums put their nulls, is in
   [GFSK and Bluetooth LE](../../modem/gfsk.md).
 
-### Earlier placements
+### History: earlier placements
 
 - Until 2026-11-12 the channel sat at +1 MHz: the LO 5 MHz below, the demodulator's sum after a
   derotation by 1 MHz. There the bands 3 and 5 MHz off folded in past the nulls.

@@ -50,12 +50,12 @@ changes.
   `stats`, `window`, `chan`, `rx`), the commands of the former `coexbench` app, plus `rx`. `espnow.ver` exports that API and
   `esp_now_*`; a root command needs a `PROXY(espnow)` in `src/apps.c`.
 - Nothing is in internal RAM (not `INTERNAL`, no `IRAM` sections in `espnow.o`): 6806 bytes of code,
-  1261 of blob data and 2380 of bss, a 19 KB file, so `coex`'s boot, whose `module_heap` the `phy` and
+  1261 of blob data and 2380 of bss, a 19 KB file (M, from the build), so `coex`'s boot, whose `module_heap` the `phy` and
   `wifi` modules fill and whose bank 2 holds `sdr`, takes it without the internal RAM changing.
   The file has no built-in copy (`FILE_ONLY`).
 - The apps: `coex` requires it, and `espnowtest` (`ext/espnowtest.c`, no code of its own) boots
   `phy`, `wifi` and `espnow` without joining an access point.
-- `wifi` itself grew: it exports what `espnow.o` calls, so the linker keeps more of `manatick.o` and
+- History: `wifi` itself grew when `espnow.o` was split off: it exports what `espnow.o` calls, so the linker keeps more of `manatick.o` and
   `net80211` (code 256669 to 268465 bytes, read-only 43746 to 46578, all PSRAM), and its internal
   bytes by 116 (data 3592 to 3596, bss 15432 to 15544; code 2529 as before). Its internal total is
   22.8 KB, `phy` 10.7 KB, so `wifi` and `phy` still take 33.6 of `module_heap`'s 35.8 KB.

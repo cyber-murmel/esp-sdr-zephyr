@@ -21,19 +21,30 @@ never runs the ring, so bank 0 is free in its boots.
   (`area_claim()`, `-EBUSY`) and an extension with a region inside the area (`area_check()`,
   `-EFAULT`); `ieee154` gets no area when anything owns it. `tests/host/test_exports.py` covers
   the first.
-- What went wrong in `coex`: `ESP_SDR_STACK_DEFINE()` follows `ESP_SDR_PLACE_STACK`, the high
-  region on the S3, which in an extension is `ESP_SDR_HIGH_STACK_DEFINE()`: a loader object in the
-  area at offset 0. `coex`'s worker stack (3 KB, painted 0xaa when the thread started) overlaid
-  the Wi-Fi module's heap. It is pinned to PSRAM now (`place.h`). `wifitest` has no such object.
+
+##### Bug story: `coex` worker stack in the area
+
+- **Problem:** `ESP_SDR_STACK_DEFINE()` follows `ESP_SDR_PLACE_STACK`, the high region on the S3,
+  which in an extension is `ESP_SDR_HIGH_STACK_DEFINE()`: a loader object in the area at offset 0.
+- **Symptom:** `coex`'s worker stack (3 KB, painted 0xaa when the thread started) overlaid the
+  Wi-Fi module's heap.
+- **Fix:** the stack is pinned to PSRAM (`place.h`). `wifitest` has no such object.
+- **Check:** the area-owner check above fails the build for such an object in an extension that
+  does not own the area.
+
 - `multiapp run` reboots when the USB profile or the area's owner changes.
 
 ### Unloading
 
 Replacing the running app without a reboot (`CONFIG_MULTIAPP_UNLOAD`, on by default on the
-ESP32-S3 and the ESP32-S31). The code is in `src/apps.c`. The S3's is soaked on the board
-(`tmp/coex/t6soak.py`, see the end of this section); the S31's in-place switches ran on the CoreBoard in the hot-swap round (2026-11-26: 100 cycles rfprobe and hello, `capture`,
-20 restarts of `osmosdr`, no reboot, flat heaps) and were not run again after the network host
-([The ESP32-S31, in place](#the-esp32-s31-in-place)).
+ESP32-S3 and the ESP32-S31). The code is in `src/apps.c`.
+
+Evidence (bench numbers in [The soak](#the-soak); other switch results in the [measurements](../multiapp-internals-measurements.md) log):
+
+- S3: soaked on the board (`tmp/coex/t6soak.py`).
+- S31: the in-place switches ran on the CoreBoard in the hot-swap round (2026-11-26: 100 cycles
+  rfprobe and hello, `capture`, 20 restarts of `osmosdr`, no reboot, flat heaps) (M). They were not
+  run again after the network host ([The ESP32-S31, in place](#the-esp32-s31-in-place)).
 
 #### When it applies
 
@@ -206,7 +217,7 @@ join, `multiapp run rfprobe`, `probe rx 1024`, the matrix and `multiapp info`. A
 the uptime going down. It prints the cycles that passed, reboots and the drift of each heap's free
 and largest block.
 
-Run on the DevKitC (2026-11-24, 100 cycles): 100 of 100 passed, no reboot, every join on the first
+Run on the DevKitC (2026-11-24, 100 cycles; M; this is the home of these numbers, the switches of the other rounds are in the [measurements](../multiapp-internals-measurements.md) log): 100 of 100 passed, no reboot, every join on the first
 try, about 6 s a cycle. Every heap (kernel, `module_heap`, the high region, PSRAM code and data)
 ended at the same free and largest block it had after the first cycle. The MAC row sat on CPU 0
 line 0 while Wi-Fi ran, and the Wi-Fi sources were parked after each unload. Switches into and out

@@ -1,20 +1,22 @@
 ### Stream rates
 
-[osmosdr serial](../../../apps/osmosdr/doc/serial.rst) by its average rate of samples, in 4 to 14 s
-at the desk (all blocks whole):
+Average rate of samples of an [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) stream, each
+run 4 to 14 s at the desk with all blocks whole (M). The headline is also in
+[Rate measurements](../../dev/rate-measurements.md#mch2022-badge):
 
 | Stream | Plain, 2 Mbaud | Framed, 2 Mbaud | Framed, 5 Mbaud | Framed, FPGA |
 |---|---|---|---|---|
-| 2 MS/s | 46.4 kS/s | 82.2 kS/s | 157.8 kS/s | 449.6 kS/s |
-| 1 MS/s | 44.8 kS/s | 77.7 kS/s | 139.7 kS/s | 415.8 kS/s |
-| 500 kS/s | 22.8 kS/s | 70.4 kS/s | 113.6 kS/s | 236.0 kS/s |
-| 250 kS/s | 11.5 kS/s | 59.1 kS/s | 82.6 kS/s | 126.1 kS/s |
-| 125 kS/s | not measured (a single failed start, see [A failed start](#a-failed-start)) | 44.7 kS/s | 53.0 kS/s | 64.8 kS/s |
+| 2 MS/s, today | 89.1 kS/s | not given | 178.9 kS/s | 449.6 kS/s |
+| 2 MS/s, before the snapshot cuts | 46.4 kS/s | 82.2 kS/s | 157.8 kS/s | 449.6 kS/s |
+| 1 MS/s, before the cuts | 44.8 kS/s | 77.7 kS/s | 139.7 kS/s | 415.8 kS/s |
+| 500 kS/s, before the cuts | 22.8 kS/s | 70.4 kS/s | 113.6 kS/s | 236.0 kS/s |
+| 250 kS/s, before the cuts | 11.5 kS/s | 59.1 kS/s | 82.6 kS/s | 126.1 kS/s |
+| 125 kS/s, before the cuts | not measured (a single failed start, see [A failed start](#a-failed-start)) | 44.7 kS/s | 53.0 kS/s | 64.8 kS/s |
 
 - The FPGA's column is through SoapySDR.
-- The other columns were measured before the snapshot cycle got shorter
-  ([Snapshot timing on the ESP32](#snapshot-timing-on-the-esp32)). At 2 MS/s they now reach 89.1 kS/s
-  plain and 178.9 kS/s framed at 5 Mbaud.
+- The "before" rows were measured before the snapshot cycle got shorter
+  ([Snapshot timing on the ESP32](#snapshot-timing-on-the-esp32)). Today's values are given for the
+  2 MS/s row only, for the plain and the 5 Mbaud columns.
 
 #### Through the FPGA
 
@@ -23,13 +25,14 @@ at the desk (all blocks whole):
 - A minute through SoapySDR: 443 kS/s, none dropped.
 - A minute with every frame checked: no bad or lost frame, no framing error, the ready line never
   low.
-- Another figure for the fast line: with the link bitstream, about 700 kB/s of osmosdr serial's
-  blocks, where the UART takes 300. It disagrees with the 450 kS/s, some 900 kB/s, measured above.
+- Disputed: another figure for the fast line, with the link bitstream, about 700 kB/s of osmosdr serial's
+  blocks, where the UART takes 300. It disagrees with the 450 kS/s, some 900 kB/s, measured above
+  ([the disagreement](../../dev/rate-measurements.md#conflicting-figures)).
 
 ### Snapshot timing on the ESP32
 
 Below 2 MS/s the ESP32 sets the pace. What a snapshot takes (16380 samples at 16 MS/s, in
-microseconds):
+microseconds, M):
 
 | | 2 MS/s | 1 MS/s | 500 kS/s | 125 kS/s |
 |---|---|---|---|---|
@@ -46,8 +49,8 @@ microseconds):
 
 #### Snapshot time cuts
 
-It was 5.9 ms a snapshot at 2 MS/s before these changes, each measured with cycle counters on the
-badge:
+History: it was 5.9 ms a snapshot at 2 MS/s before these changes, each measured (M) with cycle
+counters on the badge:
 
 - The ESP32's SPI driver spun through every transfer: its interrupt mode set the interrupt flag
   itself and did the whole transfer inside the handler, 860 us with the CPU stopped. It now starts

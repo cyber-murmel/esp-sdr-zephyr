@@ -8,7 +8,7 @@ pcap
 
 .. nav-start
 
-Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
+Previous: `ubertooth internals: first measurements and other bugs <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
 
 .. nav-end
 
@@ -295,6 +295,6 @@ See also
 
 .. nav-start
 
-Previous: `ubertooth internals: measurements, bugs and status <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
+Previous: `ubertooth internals: first measurements and other bugs <../../doc/apps/ubertooth-internals-results.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `pcap reference <../../doc/apps/pcap/index.md>`__
 
 .. nav-end

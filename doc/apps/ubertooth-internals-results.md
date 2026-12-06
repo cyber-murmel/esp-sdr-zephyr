@@ -1,12 +1,51 @@
-# ubertooth internals: measurements, bugs and status
+# ubertooth internals: first measurements and other bugs
 
 <!-- nav-start -->
 Previous: [ubertooth internals: demodulator bugs and bench logs](ubertooth-internals-bugs.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [pcap](../../apps/pcap/README.rst)
 <!-- nav-end -->
 
-This is a part of [ubertooth internals](ubertooth-internals.md); the other pages are [design](ubertooth-internals-design.md), [demodulator studies](ubertooth-internals-demod.md) and [demodulator bugs and bench logs](ubertooth-internals-bugs.md).
+First measurements, the bugs that are not the demodulator's and the open points of the [ubertooth](../../apps/ubertooth/README.rst) app, oldest run first. Read it to see the runs behind the README's figures and each bug with its fix.
+
+Part of [ubertooth internals](ubertooth-internals.md). Figures are measured (M) on a board unless marked otherwise.
+
+## Summary
+
+| Entry | Date | Headline | Grade |
+| --- | --- | --- | --- |
+| [Spectrum analyzer and advertiser](#spectrum-analyzer-and-advertiser-2026-10-14) | 2026-10-14 | about 84 sweeps/s; a host adapter lists the advertiser | M |
+| [Modes with the upstream tools](#modes-with-the-upstream-tools-2026-11-11) | 2026-11-11 | every mode ran; 1662 and 1845 packets in 15 s of sniffing | M |
+| [Levels](#levels) | 2026-11-11 | stream at -52 dBFS a bin at gain 60; RSSI and spectrum calibration | M; calibration not measured |
+| [Following connections](#following-connections-2026-11-11) | 2026-11-11 | a packet in 59 % of a 1M connection's events (README: 60 to 80 %, disputed) | M |
+| [Boxcar against every 4th pair](#boxcar-against-every-4th-pair-2026-11-12) | 2026-11-12 | some 3 dB at the edge of sensitivity | M |
+| [The modes' retune](#the-modes-retune-2026-11-12) | 2026-11-12 | 8.8 ms down to 5.8 to 6.0 ms | M |
+| [Caught CONNECT_INDs](#caught-connect_inds-date-not-recorded) | not recorded | the README's figure; no counts kept | M (as reported) |
+| [Bugs found](#bugs-found) | mostly undated | five bugs, all fixed (the demodulator's are in [the bench logs](ubertooth-internals-bugs.md#demodulator-bugs)) | n/a |
+
+The 59 % and the README's 60 to 80 % are one disagreement. Its home is the [following entry](#following-connections-2026-11-11).
+
+## Status and open points
+
+- Every mode the radio can do runs on a board, connection following included (1M PHY, as an
+  Ubertooth One).
+- The ring's boxcar fits CPU 1's budget: 9 of 15 cycles a pair.
+- Following catches as many CONNECT_INDs as sniffing (about 90 %, [no counts kept](#caught-connect_inds-date-not-recorded)) and misses about 1 % of a
+  connection's events (the C6 close by; M, 0.9 % against 9.7 % before the fix in [Fix and result](ubertooth-internals-bugs.md#fix-and-result), and about 12 % and 10.6 % in the [boxcar comparison](#boxcar-against-every-4th-pair-2026-11-12)).
+- CPU 0's hot flash code sits in a block of its own at a fixed instruction cache position, and the
+  stream it loses no longer follows the rest of the layout.
+- The demodulator's place against its cycle budget and against the simulator's genie is in
+  [GFSK and Bluetooth LE](../modem/gfsk.md).
+
+### Not done
+
+- A gain control for nearby transmitters that is measured working. The clip guard
+  (`ubt rx gain guard`) holds longer for sources in bursts now; the channel at DC needs it more.
+- The hot block's list from the BR and promiscuous modes.
+- RSSI and spectrum level calibration with a source of known power.
+- The demodulator's timing and estimation: [GFSK and Bluetooth LE](../modem/gfsk.md).
 
 ## Measurements
+
+Oldest first.
 
 ### Spectrum analyzer and advertiser, 2026-10-14
 
@@ -53,24 +92,6 @@ demodulator's cycles per sample.
 
 The demodulator's cycles in these modes are in [GFSK and Bluetooth LE](../modem/gfsk.md).
 
-### Boxcar against every 4th pair, 2026-11-12
-
-The ring's two decimations on the board, the night the boxcar replaced every 4th pair (why and at
-what CPU cost: [Gapless receive](../samples/rings.md)). `ubt rx sum off` restored the earlier ring
-for the comparison.
-
-| | Every 4th pair (LO +3 MHz) | Boxcar (LO -5 MHz, units of 2048; 3072 since) |
-| --- | --- | --- |
-| Noise floor, `ubt rx floor`, 2480 MHz, gain 60 | -63.6 / -64.4 dBFS a bin | -67.2 / -67.4 |
-| The C6 at -15 dBm on channel 39, gain 27 (the edge), good advertisements in 10 s, four runs | 20, 13, 16, 9 | 73, 74, 62, 78 |
-| Gain 30 | 104 to 116 | 108 |
-| Busy channels 37 and 38, gain 60, good packets in 4 x 15 s | 9528 | 10658 |
-| Following: events, missed; CONNECT_INDs caught | 737, 12.8 %; 15 of 24 | 764, 10.6 %; 16 of 24 |
-
-- Some 3 dB at the edge of sensitivity: the knee moved by about 3 gain steps (the low steps are not
-  quite 1 dB each).
-- More packets on busy channels, following as before.
-
 ### Levels
 
 On the same board, 2026-11-11:
@@ -101,13 +122,31 @@ The C6 pins every second connection to the 1M PHY; left alone, the host moves ea
 | CONNECT_INDs caught, gain 40 | sniffing 55 of 70 (79 %); following 28 of 97 before the fix ([Bugs found](#bugs-found)), 1 to 5 of 6 per minute after it, as sniffing then |
 | Long (37 byte PDU) against short (24) advertisements | 335 against 365 a minute at gain 40, 274 against 305 at gain 60: length costs some 10 % |
 
-The README's figure of about 90 % of the CONNECT_INDs caught, by following and by sniffing, was measured in an office at night, gain 40.
+The ubertooth README quotes a packet in 60 to 80 % of the events of such a connection and marks it disputed against this entry's 59 %. This entry holds the count; the log has no second run to settle it.
 
 The gain against level and the noise floor measured on this bench are in [Gain](../radio/gain.md).
 
-#### The modes' retune
+### Boxcar against every 4th pair, 2026-11-12
 
-Measured 2026-11-12, night:
+The ring's two decimations on the board, the night the boxcar replaced every 4th pair (why and at
+what CPU cost: [Gapless receive](../samples/rings.md)). `ubt rx sum off` restored the earlier ring
+for the comparison.
+
+| | Every 4th pair (LO +3 MHz) | Boxcar (LO -5 MHz, units of 2048; 3072 since) |
+| --- | --- | --- |
+| Noise floor, `ubt rx floor`, 2480 MHz, gain 60 | -63.6 / -64.4 dBFS a bin | -67.2 / -67.4 |
+| The C6 at -15 dBm on channel 39, gain 27 (the edge), good advertisements in 10 s, four runs | 20, 13, 16, 9 | 73, 74, 62, 78 |
+| Gain 30 | 104 to 116 | 108 |
+| Busy channels 37 and 38, gain 60, good packets in 4 x 15 s | 9528 | 10658 |
+| Following: events, missed; CONNECT_INDs caught | 737, 12.8 %; 15 of 24 | 764, 10.6 %; 16 of 24 |
+
+- Some 3 dB at the edge of sensitivity: the knee moved by about 3 gain steps (the low steps are not
+  quite 1 dB each).
+- More packets on busy channels, following as before.
+
+### The modes' retune, 2026-11-12
+
+Measured at night:
 
 - A retune of the modes (tune request to the stream's first sample) took 8.8 ms, of which the
   library's retune is 4.2: its 3 ms of settling and a calibration.
@@ -121,80 +160,57 @@ Measured 2026-11-12, night:
   The cause was the squelch's gate after a retune, in
   [Squelch gate after a retune](ubertooth-internals-bugs.md#squelch-gate-after-a-retune).
 
+### Caught CONNECT_INDs, date not recorded
+
+The ubertooth README quotes about 90 % of the CONNECT_INDs caught, by following and by sniffing, in an office at night at gain 40 (M as reported). The log has no counts, run lengths or date for it. The counted runs at gain 40 are in the [following entry](#following-connections-2026-11-11) (sniffing 79 %, following before the fix) and in [Fix and result](ubertooth-internals-bugs.md#fix-and-result) (29 of 32 after it).
+
 ## Bugs found
 
-All of these are fixed; the demodulator's fixes came with unit tests. The squelch floor that the
-modes took from the tracker's mean is in [Squelch floor](ubertooth-internals-bugs.md#squelch-floor).
-
-### Demodulator
-
-#### Look-ahead after a gap
-
-The demodulator sliced the look-ahead after a gap, up to the far side of the gap, out of stale ring
-entries: some 250 made-up symbols a gap.
-
-#### The noise floor tracker
-
-- The tracker was seeded again by the first group after every gap. A Wi-Fi burst set the squelch
-  up to 30 dB high; once, nothing passed.
-- It could also wrap at full scale.
+All of these are fixed. The demodulator's bugs (the look-ahead after a gap, the noise floor tracker, the squelch gate) and the squelch floor are with the bench logs in [demodulator bugs](ubertooth-internals-bugs.md#demodulator-bugs).
 
 ### Sample ring reader
 
 #### Three reads of the writer's position
 
-The reader read the writer's position three times when it dropped a damaged chunk. The gap it
-reported and its new position disagreed, and the demodulator's time drifted.
+- Problem: the reader read the writer's position three times when it dropped a damaged chunk.
+- Symptom: the gap it reported and its new position disagreed, and the demodulator's time drifted.
+- Fix: fixed.
 
 #### A hole recorded in between
 
-Found 2026-11-12, night:
+Found 2026-11-12, night.
 
-- The reader read the writer's position before the record of a hole in the stream. A hole recorded
-  in between put the reader ahead of the writer.
-- The sink records one at the start of every run: its first unit begins a little after pair 0.
-- The next read took that as a lap, a gap of some 2^32 samples. The stream's clock, and with it the
-  follower's, was off by a thousand seconds, and once a follow never retuned again.
-- It came with the hundreds of retunes of a follow. The follow runs on this page are after the fix.
+- Problem: the reader read the writer's position before the record of a hole in the stream. A hole
+  recorded in between put the reader ahead of the writer. The sink records one at the start of every
+  run: its first unit begins a little after pair 0.
+- Symptom: the next read took that as a lap, a gap of some 2^32 samples. The stream's clock, and
+  with it the follower's, was off by a thousand seconds, and once a follow never retuned again. It
+  came with the hundreds of retunes of a follow.
+- Fix: fixed.
+- Check: the follow runs on this page are after the fix.
 
 ### Threads and callbacks
 
 #### Pinned too late
 
-The mode thread was pinned after it had started, which fails silently: it could run on CPU 1.
+- Problem: the mode thread was pinned after it had started, which fails silently.
+- Symptom: it could run on CPU 1.
+- Fix: fixed.
 
 #### The clock callback's context
 
-The BLE finder's clock callback got the promiscuous mode's context: a division by zero.
+- Problem: the BLE finder's clock callback got the promiscuous mode's context.
+- Symptom: a division by zero.
+- Fix: fixed.
 
 #### le_conn's clock conversion
 
-- In follow mode le_conn's clock conversion (two 64 bit divisions, some 800 cycles) ran on every
-  poll, even without a packet or a connection.
-- On the advertising channel that margin decided whether the ring overflowed during an
+- Problem: in follow mode le_conn's clock conversion (two 64 bit divisions, some 800 cycles) ran on
+  every poll, even without a packet or a connection.
+- Symptom: on the advertising channel that margin decided whether the ring overflowed during an
   advertisement and the CONNECT_IND behind it: samples lost 3.6 % sniffing, 11.7 % following;
   CONNECT_INDs 15 of 24 against 3 of 24, interleaved.
-- It runs only when there is something for it now.
-
-## Status and open points
-
-- Every mode the radio can do runs on a board, connection following included (1M PHY, as an
-  Ubertooth One).
-- The ring's boxcar fits CPU 1's budget: 9 of 15 cycles a pair.
-- Following catches as many CONNECT_INDs as sniffing (about 90 %) and misses about 1 % of a
-  connection's events (the C6 close by).
-- CPU 0's hot flash code sits in a block of its own at a fixed instruction cache position, and the
-  stream it loses no longer follows the rest of the layout.
-- The demodulator's place against its cycle budget and against the simulator's genie is in
-  [GFSK and Bluetooth LE](../modem/gfsk.md).
-
-### Not done
-
-- A gain control for nearby transmitters that is measured working. The clip guard
-  (`ubt rx gain guard`) holds longer for sources in bursts now; the channel at DC needs it more.
-- The hot block's list from the BR and promiscuous modes.
-- RSSI and spectrum level calibration with a source of known power.
-- The demodulator's timing and estimation: [GFSK and Bluetooth LE](../modem/gfsk.md).
+- Fix: it runs only when there is something for it now.
 
 <!-- nav-start -->
 Previous: [ubertooth internals: demodulator bugs and bench logs](ubertooth-internals-bugs.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [pcap](../../apps/pcap/README.rst)

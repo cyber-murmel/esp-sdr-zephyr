@@ -4,7 +4,9 @@
 Previous: [multiapp internals](multiapp-internals.md) · Up: [multiapp internals](multiapp-internals.md) · Next: [multiapp internals: hot-swapping, apps as files and drivers](multiapp-internals-swapping.md)
 <!-- nav-end -->
 
-This is a part of [multiapp internals](multiapp-internals.md); the other pages are [hot-swapping, apps as files and drivers](multiapp-internals-swapping.md), [MicroPython and the memory budget](multiapp-internals-micropython.md), [measurements](multiapp-internals-measurements.md), [other chips, bugs, Zephyr changes and risks](multiapp-internals-chips-bugs.md).
+How a multiapp boot loads, runs and unloads extensions. Read it before you change the loader, a module or the USB profiles. It assumes [multiapp internals](multiapp-internals.md) and the [multiapp README](../../apps/multiapp/README.rst).
+
+Status: current design on the ESP32-S3; the ESP32-S31 differences are marked. Bench results are graded and link to the [measurements](multiapp-internals-measurements.md) log; history is labeled.
 
 ```{include} _multiapp-internals-mechanism/01-constraints.md
 ```

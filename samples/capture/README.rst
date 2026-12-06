@@ -8,14 +8,15 @@ capture
 
 .. nav-start
 
-Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `rfprobe <../../tests/bench/rfprobe/README.rst>`__
+Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `Capture sample internals <../../doc/apps/capture-internals.md>`__
 
 .. nav-end
 
 App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
 
 A fixed survey of raw I/Q snapshots from the Wi-Fi receiver, printed as numbers and a text
-spectrum, on ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and ESP32 boards.
+spectrum, on ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and ESP32 boards. Read it to run the survey,
+read its output and see which steps each chip skips. You need one of those boards.
 
 Overview
 ********
@@ -50,12 +51,10 @@ Attach an antenna to see more than the receiver noise floor. The survey adapts t
      - every step
    * - ``xiao_esp32c6/esp32c6/hpcore``
      - ESP32-C6
-     - captures at 80 MS/s only: skips the 40 and 16 MS/s steps; clamps the filter
-       bandwidths to its 12 to 54 MHz range
+     - captures at 80 MS/s only: skips the 40 and 16 MS/s steps; the sample clamps filters to 12 to 54 MHz
    * - ``waveshare_esp32c5_zero/esp32c5/hpcore``
      - ESP32-C5
-     - skips the 16 MS/s step; clamps to 11 to 48 MHz; no divided LO and no lock below 2150 MHz,
-       so it skips the 1900 MHz step
+     - skips the 16 MS/s and 1900 MHz steps; the sample clamps to 11 to 48 MHz; no divided LO, no lock below 2150 MHz (see Tuning)
    * - ``esp32s31_function_coreboard/esp32s31/hpcore``
      - ESP32-S31
      - skips the 16 MS/s step; no divided LO, so no 1900 MHz step
@@ -69,10 +68,10 @@ Attach an antenna to see more than the receiver noise floor. The survey adapts t
      - ESP32-S3 (Hackaday Communicator), ESP32-C6 (the WHY2025 badge's)
      - as the XIAO ESP32S3 and the XIAO ESP32C6 above
 
-`Filters <../../doc/radio/filters.md>`__ has the low-pass ranges of each chip.
+`Filters <../../doc/radio/filters.md>`__ has the low-pass ranges of each chip, and `Tuning <../../doc/radio/tuning.md>`__ the lock ranges.
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 .. code-block:: console
 
@@ -83,15 +82,10 @@ Building and flashing
    west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/samples/capture
    west flash
 
-The ESP32-S31 images boot through MCUboot (sysbuild, ``Kconfig.sysbuild``, ``sysbuild.cmake``; ``sample.yaml``'s
-``sample.esp_sdr.capture.s31`` has ``sysbuild: true``, the other boards stay as they were): ``west flash`` writes MCUboot at
-0x2000 and the signed image into slot 0 at 0x20000 (the build's ``merged.bin`` holds both, to write at 0x0). The flash layout
-and MCUboot's trimmed configuration are ``apps/multiapp``'s (``socs/esp32s31_hpcore.overlay`` includes the layout too):
-Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
-development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another. The
-app has no software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so nothing has to stop the dump engine before a
-CPU reset, which does not reset it: the bank is TCM group 3, where MCUboot's second stage is loaded. A fatal
-error halts.
+The ESP32-S31 images boot through MCUboot, built by sysbuild, and ``west flash`` writes both
+(`Flash layout <../../doc/dev/flash-layout.md>`__). The app has no software reset, no shell and no
+watchdog: a fatal error halts. The `internals <../../doc/apps/capture-internals.md>`__ say why that
+is safe.
 
 `Build and flash <../../doc/apps/build-and-flash.md>`__ has the steps all apps share.
 
@@ -136,6 +130,20 @@ From a XIAO ESP32S3 without antenna: receiver noise shaped by the analog low-pas
      |.... . .....  .....:.:+#%@%@@%%@@@@@%%%%#=-:... ....  .... .....| -77..-51 dBFS/bin
    esp-sdr rx: survey done, 0 failed
 
+Results
+*******
+
+The sample output above is one survey on a XIAO ESP32S3 without antenna (M). The mean power is
+-26.1 dBFS at 2412 MHz and 80 MS/s with the PHY's low-pass (``lpf -1``) and -20.6 dBFS with the
+widest one (``lpf 0``). The 1900 MHz step shows a DC offset of +252.3/-128.1 (M).
+
+Limitations
+***********
+
+- Without an antenna the survey shows only the receiver noise floor.
+- Each chip skips the steps listed under Hardware.
+- The S31 images have no shell and no watchdog, so a fatal error halts them.
+
 See also
 ********
 
@@ -143,9 +151,10 @@ See also
 - `Filters <../../doc/radio/filters.md>`__: the analog low-pass filter and its codes.
 - `Impairments <../../doc/radio/impairments.md>`__: the DC offset, as at 1900 MHz above.
 - `rfprobe <../../tests/bench/rfprobe/README.rst>`__: the radio bench probe.
+- `Flash layout <../../doc/dev/flash-layout.md>`__: the S31 partition table.
 
 .. nav-start
 
-Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `rfprobe <../../tests/bench/rfprobe/README.rst>`__
+Previous: `Web flasher <../../doc/apps/flasher.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `Capture sample internals <../../doc/apps/capture-internals.md>`__
 
 .. nav-end
