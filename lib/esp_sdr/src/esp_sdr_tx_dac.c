@@ -300,6 +300,10 @@ static uint64_t sess_t0, out_base;
 static uint32_t loop_t0;
 static uint32_t cyc_per_sample;
 static uint64_t played_out, dropped_out;
+/* Cycles the last loop start took to fill its bank: a cold PSRAM ring takes over 1 ms. */
+static uint32_t loop_fill_cyc;
+/* The first output sample is due this long after the first bank is full. */
+#define START_LEAD_US 100U
 
 static inline uint64_t out_now(void)
 {
@@ -501,9 +505,20 @@ static bool loop_start(uint64_t out)
 	unsigned int key;
 	uint32_t zero_filled, zeros;
 
+	uint32_t fill_start_cyc = k_cycle_get_32();
+
 	out_base = out;
 	/* Outside MIN(): it evaluates its arguments twice, which filled the bank a second time. */
 	zero_filled = fill_block(bank, 0, LOOP_STEP + LOOP_TAIL);
+	loop_fill_cyc = k_cycle_get_32() - fill_start_cyc;
+	if (out == 0U) {
+		/*
+		 * The session's origin follows the first fill, however long it took: set ahead of
+		 * it, a slow fill missed the start and each restart missed again (a whole frame
+		 * went by unplayed).
+		 */
+		sess_t0 = k_cycle_get_64() + k_us_to_cyc_ceil64(START_LEAD_US);
+	}
 	zeros = MIN(zero_filled, LOOP_STEP);
 	played_out -= zeros;
 	/* Real time on the 64-bit clock, to this core's CCOUNT for the spin. */
@@ -523,10 +538,13 @@ static bool loop_start(uint64_t out)
 	return true;
 }
 
-/* Output sample to (re)start at: some fill time from now, a multiple of 4. */
+/* Output sample to (re)start at: 1 ms or twice the last loop fill from now, a multiple of 4. */
 static uint64_t restart_point(void)
 {
-	return ROUND_UP(out_now() + (uint64_t)esp_sdr_tx_rate_hz(DAC_RATE) / 1000U, 4U);
+	uint64_t lead = MAX((uint64_t)esp_sdr_tx_rate_hz(DAC_RATE) / 1000U,
+			    2U * (uint64_t)loop_fill_cyc / cyc_per_sample);
+
+	return ROUND_UP(out_now() + lead, 4U);
 }
 
 /*
@@ -578,8 +596,7 @@ static void leader(void)
 	uint32_t switch_cycles = 0;
 	bool first = true;
 
-	/* Output sample 0 (the first input) is due a little later: time to fill. */
-	sess_t0 = k_cycle_get_64() + k_ms_to_cyc_ceil64(1);
+	/* loop_start(0) sets the origin once its bank is full. */
 	if (!loop_start(0)) {
 		do {
 			stats.restarts++;

@@ -659,6 +659,28 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+/* The DAC player's statistics of the last frame: why samples came late. */
+static int cmd_dac(const struct shell *sh, size_t argc, char **argv)
+{
+	struct esp_sdr_tx_dac_stats dac;
+
+	ARG_UNUSED(argc);
+	ARG_UNUSED(argv);
+	esp_sdr_tx_dac_get_stats(&dac);
+	shell_print(sh, "dac: played=%u dropped=%u underruns=%u overruns=%u switches=%u errors=%u "
+			"restarts=%u interp=%u elapsed_us=%u simd=%u",
+		    U(dac.played), U(dac.dropped), U(dac.underruns), U(dac.overruns),
+		    U(dac.switches), U(dac.errors), U(dac.restarts), U(dac.interp),
+		    U(dac.elapsed_us), dac.simd);
+	shell_print(sh, "dac: fill_us=%u/%u blocks=%u/%u cpu=%u/%u fill_us_max=%u slack_us_min=%d "
+			"wake_late_us_max=%u idle_us_max=%u switch_us_max=%u start_margin_us=%d",
+		    U(dac.fill_us[0]), U(dac.fill_us[1]), U(dac.fill_blocks[0]),
+		    U(dac.fill_blocks[1]), U(dac.fill_cpu[0]), U(dac.fill_cpu[1]),
+		    U(dac.fill_us_max), (int)dac.slack_us_min, U(dac.wake_late_us_max),
+		    U(dac.idle_us_max), U(dac.switch_us_max), (int)dac.start_margin_us);
+	return 0;
+}
+
 static const struct shell_static_entry s3tx_entries[] = {
 	SHELL_CMD_ARG(cfg, NULL, "<MHz> <sf 5..12> <bw 203|406|812|1625> <cr 1..4>", cmd_cfg, 5, 0),
 	SHELL_CMD_ARG(opt, NULL, "<gain> <inv 0|1> <cfo_hz> <sync> <amp 1..511>", cmd_opt, 6, 0),
@@ -667,6 +689,7 @@ static const struct shell_static_entry s3tx_entries[] = {
 	SHELL_CMD_ARG(sendn, NULL, "<n> <len> <gap_ms>: n frames, byte 0 is the sequence", cmd_sendn,
 		      4, 0),
 	SHELL_CMD(bench, NULL, "Cycles per sample of the renderer, no RF", cmd_bench),
+	SHELL_CMD(dac, NULL, "The DAC player's statistics of the last frame", cmd_dac),
 	SHELL_SUBCMD_SET_END};
 
 const union shell_cmd_entry lora_s3tx_cmds = {.entry = s3tx_entries};
