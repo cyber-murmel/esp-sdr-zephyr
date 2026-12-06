@@ -98,6 +98,7 @@ KIND_TABLE = {
     "doc/apps/vrt_49_2/measurements.md": "log",
     "doc/apps/ubertooth-internals-bugs.md": "log",
     "doc/dev/txs-board-findings.md": "log",
+    "doc/dev/code-style.md": "design",
     "doc/dev/code-placement.md": "design",
     "doc/dev/s31-rx80.md": "design",
     "doc/dev/chips.md": "lookup",

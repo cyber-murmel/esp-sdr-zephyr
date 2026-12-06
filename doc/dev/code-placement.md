@@ -1,7 +1,7 @@
 # Code placement
 
 <!-- nav-start -->
-Previous: [Writing the docs](writing.md) · Up: [Reference](index.md) · Next: [Chip notes](chips.md)
+Previous: [Code style for C sources](code-style.md) · Up: [Reference](index.md) · Next: [Chip notes](chips.md)
 <!-- nav-end -->
 
 Status: in use. The rules and tools below describe the current build.
@@ -27,5 +27,5 @@ that check and measure a placement.
 ```
 
 <!-- nav-start -->
-Previous: [Writing the docs](writing.md) · Up: [Reference](index.md) · Next: [Chip notes](chips.md)
+Previous: [Code style for C sources](code-style.md) · Up: [Reference](index.md) · Next: [Chip notes](chips.md)
 <!-- nav-end -->

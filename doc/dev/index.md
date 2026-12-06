@@ -36,6 +36,7 @@ Do not mix the two: "measured" on a register page is a confidence level, "measur
 
 - [Testing](testing.md): the five test tiers from unit tests to smoke tests, CI and the git hooks.
 - [Writing the docs](writing.md): the rules for a page: reader levels, what may stand where, result grades, page kinds and the checks.
+- [Code style](code-style.md): the rules for C sources: speaking names, flat control flow, short functions, helpers and hot code, and the check for converted modules.
 - [Code placement](code-placement.md): memory regions, usage categories and placement rules, and the tools that check and measure where code and data went.
 
 ### Look-up
@@ -88,6 +89,7 @@ Do not mix the two: "measured" on a register page is a confidence level, "measur
 
 testing
 writing
+code-style
 code-placement
 chips
 flash-layout
