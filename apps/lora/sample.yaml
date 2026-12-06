@@ -5,6 +5,7 @@ sample:
     own Wi-Fi receiver through the esp-sdr gapless ring
 common:
   tags: esp-sdr
+  sysbuild: true
   platform_allow:
     - t3_s3_sx1280pa/esp32s3/procpu
     - esp32s3_devkitc/esp32s3/procpu
