@@ -141,6 +141,7 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 	bool dr0, dr1, dr2;
 	int64_t t0;
 	unsigned int bad;
+	struct tx_tune fresh;
 	int ret, ret2 = 0;
 
 	if (mhz < 2200U || mhz > 2900U) {
@@ -177,8 +178,10 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "tx init: tune %u MHz (the first tune runs dump_setup() with group 2 as owner)...",
 			    mhz);
 		/* exactly this MHz: set_freq() would keep the offset of the last receive tuning */
+		/* tuned without the lock (16 to 160 ms: the gate on vrt_ctl must not wait); rx_lock keeps other writers out */
+		ret2 = tx_tune_init(&fresh, mhz, esp_sdr_set_lo);
 		k_mutex_lock(&carrier_lock, K_FOREVER);
-		ret2 = tx_tune_init(&tx_carrier, mhz, esp_sdr_set_lo);
+		tx_carrier = fresh;
 		k_mutex_unlock(&carrier_lock);
 		own2 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
 		dr2 = esp_sdr_s31_dump_ready();
@@ -214,10 +217,19 @@ bool tx_shell_inited(void)
 
 int tx_shell_retune(void)
 {
+	struct tx_tune t;
 	int ret;
 
+	/* A copy is tuned without the lock. `tx init`, the only writer, holds rx_lock as the mode owner does here, so the
+	 * record cannot change meanwhile; the check before the publish is for safety, not for a known case. */
 	k_mutex_lock(&carrier_lock, K_FOREVER);
-	ret = tx_tune_apply(&tx_carrier, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
+	t = tx_carrier;
+	k_mutex_unlock(&carrier_lock);
+	ret = tx_tune_apply(&t, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
+	k_mutex_lock(&carrier_lock, K_FOREVER);
+	if (tx_carrier.valid == t.valid && tx_carrier.mhz == t.mhz && tx_carrier.khz == t.khz) {
+		tx_carrier.lo_ok = t.lo_ok;
+	}
 	k_mutex_unlock(&carrier_lock);
 	return ret;
 }

@@ -677,9 +677,17 @@ ZTEST(vrt_disp, test_an_image_that_cannot_transmit_says_so_to_every_txgo)
 	e.start_ret = -ENODEV;
 	txgo(&a, 6, T0);
 	zassert_equal(e.last_ak.code, TXP_NO_RESOURCE);
-	/* the gate said no at the start (a tx init changed the carrier since it was asked) */
+}
+
+ZTEST(vrt_disp, test_a_start_the_rf_gate_refuses_is_answered_rf_refused)
+{
+	const struct peer a = mkpeer(5, 5000);
+
+	subscribe(&a, T0);
+	pump();
+	/* the gate said no at the run start (a tx init changed the carrier since the TXGO was accepted): -EACCES */
 	e.start_ret = -EACCES;
-	txgo(&a, 7, T0);
+	txgo(&a, 1, T0);
 	zassert_equal(e.last_ak.code, TXP_RF_REFUSED);
 }
 

@@ -77,7 +77,9 @@ struct tx_stats;
 /**
  * Start a transmit run: the receive mode stops first. Blocks until the owner has done it (a few ms; up to a
  * second or two when the receive threads are slow to leave): 0, -EBUSY (a run goes on or is asked, or the
- * receive mode would not stop), or what tx_stream_start() says. `done(stats)` runs on the stream's control
+ * receive mode would not stop), -EACCES (the RF gate, asked again at the start, refused: a `tx init`
+ * changed the carrier), the retune's error to the `tx init` frequency (-ERANGE, -EINVAL, ...), -ETIMEDOUT (the owner did not answer
+ * in 15 s: cancelled), or what tx_stream_start() says. `done(stats)` runs on the stream's control
  * thread at the end of the run, as for tx_stream_start().
  */
 int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *s));

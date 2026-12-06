@@ -48,7 +48,10 @@ ZTEST(vrt_tune, test_rx_then_tx_then_rx)
 {
 	struct tx_tune t;
 
+	/* the radio still has the offset of a receive tuning: tx init must not keep it */
+	radio.khz = 300;
 	zassert_equal(tx_tune_init(&t, 2450U, fake_set_lo), 0);
+	zassert_equal(radio.khz, 0, "tx init tunes exactly its MHz");
 	/* a receive start at 2412.3 moves the LO (radio_apply() does this with esp_sdr_set_lo()) */
 	zassert_equal(fake_set_lo(2412U, 300), 0);
 	radio.calls = 0U;

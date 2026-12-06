@@ -51,7 +51,7 @@ enum txp_code {
 	TXP_BAD_RATE = 2,   /* rate is not 20 or 40 */
 	TXP_BAD_FMT = 3,
 	TXP_BAD_FLAGS = 4,  /* flags outside TXP_GO_FLAGS */
-	TXP_RF_REFUSED = 5, /* not armed on the UART, or txs_rf_ok() says no */
+	TXP_RF_REFUSED = 5, /* not armed on the UART, or txs_rf_ok() says no (asked at the TXGO and again at the run start) */
 	TXP_NOT_SUB = 6,    /* the sender is not the subscriber */
 	TXP_NO_RESOURCE = 7,
 	TXP_UNSUPPORTED = 8, /* this image does not transmit: one core only, or built without the transmit mode */
