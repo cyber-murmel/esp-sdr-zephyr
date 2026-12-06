@@ -19,7 +19,7 @@
  * float library), never inlined into a caller placed elsewhere. */
 #include <esp_sdr/esp_sdr_place.h>
 #ifdef LORA_PHY_IRAM
-#define LORA_HOT(fn) ESP_SDR_CODE(PACED_SAMPLE, fn) __attribute__((noinline, noclone))
+#define LORA_HOT(fn) ESP_SDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)
 #else
 #define LORA_HOT(fn)
 #endif

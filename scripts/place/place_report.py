@@ -13,8 +13,9 @@ linker.cmd), and the flash hot block against its budget when the image has one.
 
 With the build's compile_commands.json (--sources, found next to the build directory's zephyr/ by
 default) it adds the usage categories (include/esp_sdr/esp_sdr_place.h): every ESP_SDR_CODE(),
-ESP_SDR_DATA*(), ESP_SDR_BUF_DEFINE(), ESP_SDR_STACK_DEFINE() and ESP_SDR_ASM_SECTION() of the
-compiled sources, also through a file's wrapper macros (#define HOT(cat, fn) ESP_SDR_CODE(cat, fn)
+ESP_SDR_HOT(), ESP_SDR_HOT_WITH(), ESP_SDR_DATA*(), ESP_SDR_BUF_DEFINE(), ESP_SDR_STACK_DEFINE() and ESP_SDR_ASM_SECTION() of the
+compiled sources, also through a file's wrapper macros (#define HOT(cat, fn) ESP_SDR_HOT(cat, fn), or a wrapper of
+ESP_SDR_CODE() or ESP_SDR_HOT_WITH(), with a fixed category or more attributes
 ...), with the symbols each became and the region they are in, as bytes per category and region,
 and the tags with no symbol in the image: removed by the linker (unused), or with no symbol in the
 object either (inlined, or left out by #if). An assembler tag stands for the symbols of the input
@@ -92,10 +93,11 @@ def load(elf_path):
 
 
 TAG = re.compile(
-    r"\b(?P<macro>ESP_SDR_CODE|ESP_SDR_DATA_F2|ESP_SDR_DATA_F|ESP_SDR_DATA|ESP_SDR_BUF_DEFINE"
+    r"\b(?P<macro>ESP_SDR_CODE|ESP_SDR_HOT_WITH|ESP_SDR_HOT|ESP_SDR_DATA_F2|ESP_SDR_DATA_F"
+    r"|ESP_SDR_DATA|ESP_SDR_BUF_DEFINE"
     r"|ESP_SDR_STACK_DEFINE|ESP_SDR_ASM_SECTION)\s*\((?P<args>[^()]*(?:\([^()]*\)[^()]*)*)\)")
 WRAPPER = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(?P<name>\w+)(?:\((?P<params>[^)]*)\))?[ \t]+"
-                     r"ESP_SDR_CODE\((?P<cat>\w+),\s*(?P<fn>\w+)\)", re.M)
+                     r"ESP_SDR_(?:CODE|HOT_WITH|HOT)\((?P<cat>\w+),\s*(?P<fn>\w+)\s*(?:,[^)]*)?\)", re.M)
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 DEFINE_LINE = re.compile(r"^[ \t]*#[ \t]*define\b.*?(?<!\\)$", re.M | re.S)
 FILE_Q = re.compile(r"^[ \t]*#[ \t]*define[ \t]+ESP_SDR_PLACE_FILE[ \t]+(\w+)", re.M)
@@ -163,7 +165,9 @@ def tags_in(text, wrappers):
             out.append({"macro": macro, "cat": "STACK", "name": args[0], "flags": [],
                         "line": line_at(m.start())})
         elif len(args) >= 2:
-            out.append({"macro": macro, "cat": args[0], "name": args[1], "flags": args[2:],
+            is_hot = macro.startswith("ESP_SDR_HOT")  # ESP_SDR_HOT_WITH's rest is attributes
+            out.append({"macro": macro, "cat": args[0], "name": args[1],
+                        "flags": [] if is_hot else args[2:],
                         "line": line_at(m.start())})
     for name, (cat, fn, group) in wrappers.items():
         if group:

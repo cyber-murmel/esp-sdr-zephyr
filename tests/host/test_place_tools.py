@@ -129,6 +129,19 @@ def test_report_finds_tags_through_wrappers():
         static void fill(void) {}
         APP_HOT(feed)
         static void feed(void) {}
+        #define GL_HOT(cat, fn) ESP_SDR_HOT_WITH(cat, fn, hot)
+        GL_HOT(PACED_SAMPLE, gl_fill)
+        static void gl_fill(void) {}
+        ESP_SDR_HOT(PACED_CHUNK, o3_fill)
+        static void o3_fill(void) {}
+        ESP_SDR_HOT_WITH(PACED_SAMPLE, direct_with, optimize("O3"))
+        static void direct_with(void) {}
+        #define LORA_HOT(fn) ESP_SDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)
+        LORA_HOT(lora_sym)
+        static void lora_sym(void) {}
+        #define W_HOT(cat, fn) ESP_SDR_HOT(cat, fn)
+        W_HOT(PACED_CHUNK, w_fill)
+        static void w_fill(void) {}
         ESP_SDR_CODE(EVENT, done)
         static void done(void) {}
         static ESP_SDR_DATA_F2(STATE, sk, NOINIT, ATOMIC) struct { int a; } sk;
@@ -141,6 +154,9 @@ def test_report_finds_tags_through_wrappers():
     got = sorted((t["cat"], t["name"], tuple(t["flags"])) for t in tags)
     assert got == sorted([
         ("PACED_SAMPLE", "fill", ()), ("PACED_CHUNK", "feed", ()), ("EVENT", "done", ()),
+        ("PACED_SAMPLE", "gl_fill", ()), ("PACED_CHUNK", "o3_fill", ()),
+        ("PACED_SAMPLE", "direct_with", ()), ("PACED_SAMPLE", "lora_sym", ()),
+        ("PACED_CHUNK", "w_fill", ()),
         ("STATE", "sk", ("NOINIT", "ATOMIC")), ("BULK", "ring", ()),
         ("SCRATCH", "heap", ("NOINIT",)), ("STACK", "rx_stack", ()),
         ("STACK", "tx_stack", ("NOINIT",)),

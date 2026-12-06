@@ -28,7 +28,6 @@
 #include <esp_sdr/esp_sdr_place.h>
 #include <esp_sdr/esp_sdr_rx.h>
 
-#define ESP_SDR_SORT_INLINE static ALWAYS_INLINE
 #include "esp_sdr_gapless_servo.h"
 #include "esp_sdr_gapless_sort.h"
 #include "esp_sdr_mark.h"
@@ -217,7 +216,7 @@ struct staged {
 
 /* Pins of this file: ESP_SDR_PIN_*_gapless_<name>; GL_HOT: the run's code (esp_sdr_place.h). */
 #define ESP_SDR_PLACE_FILE gapless
-#define GL_HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((hot))
+#define GL_HOT(cat, fn) ESP_SDR_HOT_WITH(cat, fn, hot)
 
 static uint32_t stage[STAGE_WORDS] __aligned(16) ESP_SDR_DATA_F(STATE, stage, NOINIT);
 

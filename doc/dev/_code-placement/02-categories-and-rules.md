@@ -21,8 +21,9 @@ static __attribute__((optimize("O3"))) void fir_feed(const uint32_t *p, uint32_t
 
 - An assembler function's `.section` line is `ESP_SDR_ASM_SECTION(cat, fn)`.
 - Attributes for the code generator (`noinline`, `optimize("O3")`, `hot`) stay at the site.
-- A file may wrap both in a macro of its own:
-  `#define HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((optimize("O3")))`.
+- A hot function is tagged `ESP_SDR_HOT(cat, fn)`, which adds `optimize("O3")`, or
+  `ESP_SDR_HOT_WITH(cat, fn, attributes)` with other attributes (`hot`, `noinline, noclone`). A file
+  may wrap either in a macro of its own, such as `#define GL_HOT(cat, fn) ESP_SDR_HOT_WITH(cat, fn, hot)`.
 
 ### Data
 

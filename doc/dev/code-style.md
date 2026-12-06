@@ -82,7 +82,7 @@ Checked by review.
 
 ### C6 Hot code
 
-Hot code is a function tagged `ESP_SDR_CODE` with `PACED_*`, `SAMPLE` or `CHUNK`. Its helpers are `ALWAYS_INLINE`, its placement tags stay, and a zero-overhead loop body is never split into a called function. [Hot loops](hot-loops.md) and [Code placement](code-placement.md) say why. A change is proven by `scripts/place/place_diff.py` (no region move, no inner-loop growth) and a board A/B run of the regression suites. Checked by review.
+Hot code is a function tagged `ESP_SDR_CODE` or `ESP_SDR_HOT` (`ESP_SDR_CODE` plus `optimize("O3")`) with `PACED_*`, `SAMPLE` or `CHUNK`. Its helpers are `ALWAYS_INLINE`, its placement tags stay, and a zero-overhead loop body is never split into a called function. [Hot loops](hot-loops.md) and [Code placement](code-placement.md) say why. A change is proven by `scripts/place/place_diff.py` (no region move, no inner-loop growth) and a board A/B run of the regression suites. Checked by review.
 
 ### C7 Chip differences
 

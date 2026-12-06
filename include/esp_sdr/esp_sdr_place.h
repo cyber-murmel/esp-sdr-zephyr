@@ -494,6 +494,19 @@
 
 #endif /* CONFIG_SOC_FAMILY_ESPRESSIF_ESP32 */
 
+/**
+ * @def ESP_SDR_HOT_WITH(cat, fn, ...)
+ * @brief ESP_SDR_CODE(cat, fn) plus the compiler attributes `__VA_ARGS__` (before a definition).
+ *
+ * @def ESP_SDR_HOT(cat, fn)
+ * @brief A hot function: ESP_SDR_CODE(cat, fn) compiled at -O3 whatever the build's level.
+ *
+ * The attribute applies also where nothing is placed (native_sim). Files whose hot code needs
+ * other attributes name them through ESP_SDR_HOT_WITH().
+ */
+#define ESP_SDR_HOT_WITH(cat, fn, ...) ESP_SDR_CODE(cat, fn) __attribute__((__VA_ARGS__))
+#define ESP_SDR_HOT(cat, fn)           ESP_SDR_HOT_WITH(cat, fn, optimize("O3"))
+
 /** @} */
 
 #endif /* ESP_SDR_PLACE_H_ */

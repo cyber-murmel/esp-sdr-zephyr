@@ -3,13 +3,15 @@
  *
  * Z-Stack MT (monitor and test) serial framing, as ZNP hosts such as zigpy-znp and
  * zigbee2mqtt speak it: SOF 0xFE, length, CMD0 (type in bits 7..5, subsystem in 4..0),
- * CMD1, payload, XOR of everything between SOF and FCS. Portable C, no Zephyr.
+ * CMD1, payload, XOR of everything between SOF and FCS. Plain C on Zephyr's byteorder helpers.
  */
 #ifndef ZIGBEE_MT_H_
 #define ZIGBEE_MT_H_
 
 #include <stddef.h>
 #include <stdint.h>
+
+#include <zephyr/sys/byteorder.h>
 
 #define MT_SOF         0xFE
 #define MT_MAX_PAYLOAD 250
@@ -94,27 +96,25 @@ enum mt_feed mt_parser_feed(struct mt_parser *p, uint8_t byte);
 /* Serialise @p f to @p out (at least f->len + 5 bytes); returns the byte count. */
 size_t mt_encode(const struct mt_frame *f, uint8_t *out);
 
+/* Pointer first, as callers wrote it before; sys_put_le*() takes the value first. */
 static inline uint16_t mt_get_u16(const uint8_t *p)
 {
-	return (uint16_t)(p[0] | (p[1] << 8));
+	return sys_get_le16(p);
 }
 
 static inline uint32_t mt_get_u32(const uint8_t *p)
 {
-	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) |
-	       ((uint32_t)p[3] << 24);
+	return sys_get_le32(p);
 }
 
 static inline void mt_put_u16(uint8_t *p, uint16_t v)
 {
-	p[0] = (uint8_t)v;
-	p[1] = (uint8_t)(v >> 8);
+	sys_put_le16(v, p);
 }
 
 static inline void mt_put_u32(uint8_t *p, uint32_t v)
 {
-	mt_put_u16(p, (uint16_t)v);
-	mt_put_u16(p + 2, (uint16_t)(v >> 16));
+	sys_put_le32(v, p);
 }
 
 #endif /* ZIGBEE_MT_H_ */

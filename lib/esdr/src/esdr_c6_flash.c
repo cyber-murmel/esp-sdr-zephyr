@@ -23,6 +23,7 @@
 #include <esp_sdr/esdr_c6_flash.h>
 #include <esp_sdr/esdr_c6_pins.h>
 #include <esp_sdr/esdr_c6_rom.h>
+#include <esp_sdr/util/check.h>
 
 LOG_MODULE_REGISTER(esdr_c6_flash, LOG_LEVEL_INF);
 
@@ -277,10 +278,8 @@ static int rom_session(bool force, bool *written)
 	char b[33];
 	int ret;
 
-	ret = esdr_c6_md5_parse((const uint8_t *)ESDR_C6_IMAGE_MD5, strlen(ESDR_C6_IMAGE_MD5), want);
-	if (ret != 0) {
-		return ret;
-	}
+	ESP_SDR_RETURN_IF_ERROR(
+		esdr_c6_md5_parse((const uint8_t *)ESDR_C6_IMAGE_MD5, strlen(ESDR_C6_IMAGE_MD5), want));
 	ret = sync_rom();
 	if (ret != 0) {
 		LOG_ERR("the C6's ROM loader does not answer (%d)", ret);
@@ -323,10 +322,7 @@ static int rom_session(bool force, bool *written)
 	}
 	LOG_INF("C6 image %s: flash MD5 %s, image %s: writing %u bytes", force ? "forced" : "differs",
 		a, b, (unsigned int)sizeof(image));
-	ret = rom_write();
-	if (ret != 0) {
-		return ret;
-	}
+	ESP_SDR_RETURN_IF_ERROR(rom_write());
 	ret = rom_md5(have);
 	if (ret != 0) {
 		LOG_ERR("C6 MD5 after the write failed (%d)", ret);

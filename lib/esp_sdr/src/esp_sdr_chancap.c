@@ -45,7 +45,6 @@ LOG_MODULE_DECLARE(esp_sdr, CONFIG_ESP_SDR_LOG_LEVEL);
 
 /* Pins of this file: ESP_SDR_PIN_*_chancap_<name> (esp_sdr_place.h). */
 #define ESP_SDR_PLACE_FILE chancap
-#define HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((optimize("O3")))
 
 #define FS_HZ        ESP_SDR_RING_RATE_HZ
 #define CHANNELS_MAX ESP_SDR_CHANCAP_CHANNELS_MAX
@@ -291,7 +290,7 @@ static bool ho_written(uint64_t *written)
 }
 
 /* n pairs into a ring of @p size pairs at pos, wrapping; [0, HO_MIRROR) mirrored past the end. */
-HOT(PACED_SAMPLE, ho_copy)
+ESP_SDR_HOT(PACED_SAMPLE, ho_copy)
 static void ho_copy(const int16_t *src, int16_t *dst, uint32_t pos, uint32_t n, uint32_t size)
 {
 	/* All multiples of 8 pairs: the chunks, their positions and the mirror. */
@@ -316,7 +315,7 @@ static void ho_copy(const int16_t *src, int16_t *dst, uint32_t pos, uint32_t n, 
  * j's window starts FAST_HIST pairs before its first new pair, in the ring's history in front
  * of i and q (ESP_SDR_RING_RAW_HISTORY).
  */
-HOT(PACED_SAMPLE, sink_sums)
+ESP_SDR_HOT(PACED_SAMPLE, sink_sums)
 static void sink_sums(const int16_t *i, const int16_t *q, uint64_t index, uint32_t n)
 {
 	uint32_t f = (uint32_t)(index >> 3), left = n / 8U;
@@ -340,7 +339,7 @@ static void sink_sums(const int16_t *i, const int16_t *q, uint64_t index, uint32
 }
 #endif
 
-HOT(PACED_SAMPLE, sink)
+ESP_SDR_HOT(PACED_SAMPLE, sink)
 static void sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
 {
 	struct bank2 *b2 = snk.b2;

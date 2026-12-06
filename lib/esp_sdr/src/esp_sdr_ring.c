@@ -45,8 +45,6 @@
 #include "esp_sdr_priv.h"
 #include "esp_sdr_prof_priv.h"
 
-#define HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((optimize("O3")))
-
 #define DUMP_WRITE_INDEX_REG 0x60033d60U
 
 #define RING_BANKS     3U
@@ -137,7 +135,7 @@ static inline void select_bank(uint32_t saved, uint32_t mask)
 /* ---- sentinel windows ---- */
 
 /* Ring indices [at, at + count) of bank b, wrapping; 128-bit stores (eSpDR). */
-HOT(PACED_CHUNK, fill_sentinels)
+ESP_SDR_HOT(PACED_CHUNK, fill_sentinels)
 static void fill_sentinels(unsigned int b, unsigned int at, unsigned int count)
 {
 	at &= RING_MASK;
@@ -175,14 +173,14 @@ static void fill_sentinels(unsigned int b, unsigned int at, unsigned int count)
 }
 
 /* First written pair in [origin, origin + guard): sentinels up to the unit start. */
-HOT(PACED_CHUNK, find_first)
+ESP_SDR_HOT(PACED_CHUNK, find_first)
 static uint32_t find_first(unsigned int b, unsigned int origin, unsigned int guard)
 {
 	return esp_sdr_mark_first(bank_ptr(b), RING_MASK, origin, guard);
 }
 
 /* One past the last written pair in [origin, origin + guard), from the last index seen. */
-HOT(PACED_CHUNK, find_end)
+ESP_SDR_HOT(PACED_CHUNK, find_end)
 static uint32_t find_end(unsigned int b, unsigned int origin, unsigned int wi,
 			     unsigned int guard)
 {
@@ -349,7 +347,7 @@ static void fstage_reset(struct fstage *s, uint64_t start)
  * samples before their start with tap set 1, the filter shifted by 4 taps: the kernel alternates
  * the sets, the aligned start moving 16 q bytes after a set 0 output and 16 (q + 1) after a set 1.
  */
-HOT(PACED_SAMPLE, fstage_two)
+ESP_SDR_HOT(PACED_SAMPLE, fstage_two)
 static void fstage_two(const struct fstage *s, uint32_t off, uint32_t no, int16_t *oi,
 			   int16_t *oq)
 {
@@ -364,7 +362,7 @@ static void fstage_two(const struct fstage *s, uint32_t off, uint32_t no, int16_
 }
 
 /* All complete outputs to oi/oq; returns their count; drops consumed history. */
-HOT(PACED_SAMPLE, fstage_run)
+ESP_SDR_HOT(PACED_SAMPLE, fstage_run)
 static uint32_t fstage_run(struct fstage *s, int16_t *oi, int16_t *oq)
 {
 	uint32_t no = 0, keep;
@@ -407,7 +405,7 @@ static uint32_t fstage_run(struct fstage *s, int16_t *oi, int16_t *oq)
 
 #if defined(CONFIG_ESP_SDR_RING_FIR) || defined(CONFIG_ESP_SDR_RING_RAW)
 /* One ring word into stage 1 (the unaligned head and tail of a chunk). */
-HOT(PACED_SAMPLE, fir_scalar)
+ESP_SDR_HOT(PACED_SAMPLE, fir_scalar)
 static void fir_scalar(uint32_t w)
 {
 	int16_t i = (int16_t)(((int32_t)(w << 22) >> 22) * 64);
@@ -652,7 +650,7 @@ static inline void b4_reset(void)
 static const int16_t sum4_ones[8] __aligned(16) ESP_SDR_DATA(TABLE, sum4_ones) = {
 	1, 1, 1, 1, 1, 1, 1, 1};
 
-HOT(PACED_SAMPLE, box4_feed)
+ESP_SDR_HOT(PACED_SAMPLE, box4_feed)
 static void box4_feed(const uint32_t *p, uint32_t a, uint32_t m)
 {
 	const uint32_t *w = p + a;
@@ -834,7 +832,7 @@ BUILD_ASSERT(ESP_SDR_RING_RAW_HISTORY + 8U + FIR_CHUNK <= FS1_CAP, "ring: raw wi
  * the next 4-byte boundary. Not memmove(): that is the ROM's, at about 12 cycles a byte, 6 per
  * pair here.
  */
-HOT(PACED_SAMPLE, raw_move)
+ESP_SDR_HOT(PACED_SAMPLE, raw_move)
 static inline void raw_move(int16_t *dst, const int16_t *src, uint32_t n)
 {
 	uint32_t *d = (uint32_t *)dst;
@@ -861,7 +859,7 @@ static void raw_reset(uint64_t start)
  * ESP_SDR_RING_RAW_HISTORY pairs stay in front of the next chunk, for a sink that filters in
  * place.
  */
-HOT(PACED_SAMPLE, raw_feed)
+ESP_SDR_HOT(PACED_SAMPLE, raw_feed)
 static void raw_feed(const uint32_t *p, uint32_t a, uint32_t m)
 {
 	while (m != 0U) {
@@ -916,7 +914,7 @@ static void raw_feed(const uint32_t *p, uint32_t a, uint32_t m)
 #endif /* CONFIG_ESP_SDR_RING_RAW */
 
 /* m contiguous ring pairs from position a (no wrap) through both stages. */
-HOT(PACED_SAMPLE, fir_feed)
+ESP_SDR_HOT(PACED_SAMPLE, fir_feed)
 static void fir_feed(const uint32_t *p, uint32_t a, uint32_t m)
 {
 #if defined(CONFIG_ESP_SDR_RING_RAW)
@@ -1020,7 +1018,7 @@ static void fir_setup(unsigned int d)
 #endif
 }
 
-HOT(PACED_CHUNK, unit_abandon)
+ESP_SDR_HOT(PACED_CHUNK, unit_abandon)
 static void unit_abandon(struct unit *u)
 {
 	rs.st->lost_pairs += u->count - u->pos;
@@ -1028,7 +1026,7 @@ static void unit_abandon(struct unit *u)
 	rs.next_pair = ~0ULL;
 }
 
-HOT(PACED_CHUNK, queue_pop)
+ESP_SDR_HOT(PACED_CHUNK, queue_pop)
 static void queue_pop(void)
 {
 	rs.q_len--;
@@ -1038,7 +1036,7 @@ static void queue_pop(void)
 }
 
 /* Bank b is about to be overwritten: drop what it still holds. */
-HOT(PACED_CHUNK, release_bank)
+ESP_SDR_HOT(PACED_CHUNK, release_bank)
 static void release_bank(unsigned int b)
 {
 	for (unsigned int k = 0; k < rs.q_len;) {
@@ -1065,7 +1063,7 @@ static inline bool bank_idle(unsigned int b)
 }
 
 /* A unit that does not continue the filtered stream restarts it on the decimation grid. */
-HOT(PACED_CHUNK, unit_begin)
+ESP_SDR_HOT(PACED_CHUNK, unit_begin)
 static bool unit_begin(struct unit *u)
 {
 	/* Raw: on the vector groups' grid of 8, for the mix's phase. */
@@ -1105,7 +1103,7 @@ static bool unit_begin(struct unit *u)
 }
 
 /* Filter up to n pairs of the oldest unit; returns whether work remains. */
-HOT(PACED_CHUNK, fir_slice)
+ESP_SDR_HOT(PACED_CHUNK, fir_slice)
 static bool fir_slice(uint32_t n)
 {
 	struct unit *u;
@@ -1155,7 +1153,7 @@ static inline void fail(enum esp_sdr_ring_status code, uint32_t detail)
 }
 
 /* Prepare bank nb for the unit after the one now expected at e. */
-HOT(PACED_CHUNK, prepare)
+ESP_SDR_HOT(PACED_CHUNK, prepare)
 static void prepare(unsigned int nb, uint32_t e, uint32_t *start_probe, uint32_t *end_probe)
 {
 	/* Two banks: nb still holds the unit before, released at the switch. */
@@ -1394,7 +1392,7 @@ static __attribute__((noinline)) void engine_start(uint32_t ctrl, uint32_t saved
 	*w0 = write_index();
 }
 
-HOT(PACED_CHUNK, ring_loop)
+ESP_SDR_HOT(PACED_CHUNK, ring_loop)
 static void ring_loop(void)
 {
 	const uint32_t cpp = sys_clock_hw_cycles_per_sec() / ESP_SDR_RING_RATE_HZ;

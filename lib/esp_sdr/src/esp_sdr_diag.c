@@ -32,6 +32,7 @@
 #include <esp_sdr/esp_sdr_paced.h>
 
 #include "esp_sdr_diag_dsp.h"
+#include "esp_sdr_dma_desc.h"
 #include "esp_sdr_priv.h"
 
 LOG_MODULE_DECLARE(esp_sdr, CONFIG_ESP_SDR_LOG_LEVEL);
@@ -182,12 +183,8 @@ static void pads_release(const int8_t *pins)
 static void ring_init(void)
 {
 	for (unsigned int i = 0; i < NODES; i++) {
-		memset(&desc[i], 0, sizeof(desc[i]));
-		desc[i].buffer = ring + i * NODE_BYTES;
-		desc[i].dw0.size = NODE_BYTES;
-		desc[i].dw0.length = 0;
-		desc[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-		desc[i].next = &desc[(i + 1U) % NODES];
+		ESP_SDR_DMA_DESC_ARM(&desc[i], ring + i * NODE_BYTES, NODE_BYTES,
+				     ESP_SDR_DMA_RING_NEXT(desc, NODES, i));
 	}
 }
 

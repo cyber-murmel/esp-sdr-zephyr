@@ -20,6 +20,8 @@
 #endif
 #include <esp_sdr/esp_sdr_cal.h>
 #include <esp_sdr/esp_sdr_place.h>
+#include <esp_sdr/util/check.h>
+#include <esp_sdr/util/lock.h>
 #include <esp_sdr/esp_sdr_rx.h>
 #if defined(CONFIG_ESP_SDR_RING)
 #include <esp_sdr/esp_sdr_ring.h>
@@ -555,7 +557,6 @@ static void arb_register(void)
 int esp_sdr_init(void)
 {
 	uint32_t usage;
-	int ret = 0;
 
 #if !defined(CONFIG_ESP_SDR_PHY_ONLY)
 	if (!device_is_ready(DEVICE_DT_GET(DT_NODELABEL(wifi)))) {
@@ -568,23 +569,17 @@ int esp_sdr_init(void)
 		return -ENOMEM;
 	}
 
-	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
+	ESP_SDR_MUTEX_GUARD(&esp_sdr_lock);
 	if (esp_sdr_ready) {
-		goto out;
+		return 0;
 	}
-	ret = radio_up();
-	if (ret != 0) {
-		goto out;
-	}
+	ESP_SDR_RETURN_IF_ERROR(radio_up());
 #if defined(CONFIG_ESP_SDR_ARB)
 	arb_register();
 #if defined(CONFIG_ESP_SDR_AS_EXTENSION)
 	if (!esp_sdr_arb_wifi_attached()) {
 		/* No Wi-Fi in this boot: the radio stays the SDR's, as without the arbiter. */
-		ret = esp_sdr_arb_claim(K_NO_WAIT, NULL);
-		if (ret != 0) {
-			goto out;
-		}
+		ESP_SDR_RETURN_IF_ERROR(esp_sdr_arb_claim(K_NO_WAIT, NULL));
 	}
 #endif
 #endif
@@ -601,9 +596,7 @@ int esp_sdr_init(void)
 	}
 	esp_sdr_ready = true;
 	LOG_INF("receiver ready, bank %p", (void *)__esp_sdr_bank_start);
-out:
-	k_mutex_unlock(&esp_sdr_lock);
-	return ret;
+	return 0;
 }
 
 #if defined(CONFIG_SOC_SERIES_ESP32S31) && defined(CONFIG_ESP_SDR_PHY_ONLY)

@@ -16,7 +16,13 @@
 #include <stdint.h>
 
 #ifndef ESP_SDR_SORT_INLINE
+#ifdef ALWAYS_INLINE
+/* A Zephyr build: whatever the toolchain makes of it (nothing in a coverage build). */
+#define ESP_SDR_SORT_INLINE static ALWAYS_INLINE
+#else
+/* The unit test builds this header with the host compiler alone. */
 #define ESP_SDR_SORT_INLINE static inline __attribute__((always_inline))
+#endif
 #endif
 
 /* Samples a chunk holds (a window), points one apart, the lags. */

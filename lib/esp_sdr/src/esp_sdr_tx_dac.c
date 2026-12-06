@@ -185,7 +185,6 @@ static int32_t pie_vec[24] __aligned(16) ESP_SDR_DATA(TABLE, pie_vec) = {
  * with interrupts locked, as they are from 5 us before a switch to
  * esp_sdr_dac_select().
  */
-#define HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((optimize("O3")))
 
 /* Input for the block being filled, copied from the PSRAM ring. */
 #define STAGE_WORDS 512U
@@ -195,7 +194,7 @@ static const uint32_t *src;
 static uint32_t src_base, src_mask;
 
 /* cnt DAC words of one linear segment: start (ai, aq), step (di, dq) per sample. */
-HOT(PACED_SAMPLE, ramp)
+ESP_SDR_HOT(PACED_SAMPLE, ramp)
 static void ramp(uint32_t *dst, uint32_t cnt, int32_t ai,
 						 int32_t aq, int32_t di, int32_t dq)
 {
@@ -246,7 +245,7 @@ scalar:
  * sample o lies between input samples o / interp and o / interp + 1. One
  * division for the start, then segment by segment.
  */
-HOT(PACED_SAMPLE, fill)
+ESP_SDR_HOT(PACED_SAMPLE, fill)
 static void fill(uint32_t *dst, uint64_t out, uint32_t n)
 {
 	if (gen_fn != NULL) {
@@ -306,7 +305,7 @@ static inline uint64_t out_now(void)
 }
 
 /* Output samples [out, out + n) into bank at offset s % BLOCK_WORDS, wrapping. */
-HOT(PACED_SAMPLE, fill_wrapped)
+ESP_SDR_HOT(PACED_SAMPLE, fill_wrapped)
 static void fill_wrapped(uint32_t *bank, uint64_t s, uint32_t n, bool zero)
 {
 	uint32_t off = (uint32_t)(s % BLOCK_WORDS);
@@ -333,7 +332,7 @@ static struct {
 } half_job;
 
 /* Loop samples [s, s + n) with input for the first `data` of them, zeros after. */
-HOT(PACED_SAMPLE, fill_part)
+ESP_SDR_HOT(PACED_SAMPLE, fill_part)
 static void fill_part(uint32_t *bank, uint64_t s, uint32_t n, uint32_t data)
 {
 	data = MIN(data, n);
@@ -446,7 +445,7 @@ static uint32_t fill_block(uint32_t *bank, uint64_t s, uint32_t n)
 }
 
 /* Spin on this core's cycle counter until t; IRAM, so a flash operation cannot stall it. */
-HOT(PACED_CHUNK, spin_until)
+ESP_SDR_HOT(PACED_CHUNK, spin_until)
 static void spin_until(uint32_t t)
 {
 	while ((int32_t)(t - esp_sdr_ccount()) > 0) {

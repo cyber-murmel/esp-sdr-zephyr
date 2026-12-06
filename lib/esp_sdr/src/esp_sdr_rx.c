@@ -14,6 +14,8 @@
 
 #include <esp_sdr/esp_sdr.h>
 #include <esp_sdr/esp_sdr_place.h>
+#include <esp_sdr/util/lock.h>
+#include <esp_sdr/util/reg.h>
 
 /* Upstream helpers, used unmodified. */
 #include "rx_bandwidth.h"
@@ -22,6 +24,20 @@
 #endif
 
 #include "esp_sdr_priv.h"
+
+/*
+ * The baseband top's registers, for a caller inside the regi2c critical section. Here and not in
+ * esp_sdr_priv.h: the ROM accessors are declared per chip, by what this file includes.
+ */
+static ALWAYS_INLINE unsigned int esp_sdr_bbtop_read_locked(unsigned int reg)
+{
+	return rom_chip_i2c_readReg(BBTOP_BLOCK, BBTOP_HOST, reg);
+}
+
+static ALWAYS_INLINE void esp_sdr_bbtop_write_locked(unsigned int reg, unsigned int value)
+{
+	rom_chip_i2c_writeReg(BBTOP_BLOCK, BBTOP_HOST, reg, value);
+}
 
 /* A burst's words, past the engine's settling ones. */
 #if defined(CONFIG_SOC_SERIES_ESP32S31)
@@ -182,8 +198,7 @@ static void lpf_apply_locked(void)
 	if (lpf_code < 0) {
 		if (lpf_forced) {
 			for (unsigned int j = 0; j < ARRAY_SIZE(lpf_saved); j++) {
-				rom_chip_i2c_writeReg(BBTOP_BLOCK, BBTOP_HOST, BBTOP_LPF_REG + j,
-						      lpf_saved[j]);
+				esp_sdr_bbtop_write_locked(BBTOP_LPF_REG + j, lpf_saved[j]);
 			}
 			lpf_forced = false;
 		}
@@ -193,10 +208,10 @@ static void lpf_apply_locked(void)
 		unsigned int reg = BBTOP_LPF_REG + j;
 
 		if (!lpf_forced) {
-			lpf_saved[j] = rom_chip_i2c_readReg(BBTOP_BLOCK, BBTOP_HOST, reg);
+			lpf_saved[j] = esp_sdr_bbtop_read_locked(reg);
 		}
-		rom_chip_i2c_writeReg(BBTOP_BLOCK, BBTOP_HOST, reg,
-				      (lpf_saved[j] & ~BBTOP_LPF_DCAP) | (unsigned int)lpf_code);
+		esp_sdr_bbtop_write_locked(reg, (lpf_saved[j] & ~BBTOP_LPF_DCAP) |
+							(unsigned int)lpf_code);
 	}
 	lpf_forced = true;
 }
@@ -389,8 +404,7 @@ uint32_t esp_sdr_dump_arm(uint32_t usage)
 	REG_WRITE(DUMP_CLK_FORCE1_REG, UINT32_MAX);
 #endif
 	REG_WRITE(DUMP_CONFIG_REG, (REG_READ(DUMP_CONFIG_REG) & ~DUMP_CONFIG_LANES) | DUMP_CONFIG_IQ);
-	REG_WRITE(DUMP_MODE_REG, (REG_READ(DUMP_MODE_REG) & ~DUMP_MODE_SOURCE) |
-					 FIELD_PREP(DUMP_MODE_SOURCE, DUMP_SOURCE_IQ));
+	esp_sdr_reg_set_field((volatile uint32_t *)DUMP_MODE_REG, DUMP_MODE_SOURCE, DUMP_SOURCE_IQ);
 #if !defined(CONFIG_SOC_SERIES_ESP32C5)
 	REG_CLR_BIT(DUMP_GATE_REG, DUMP_GATE_BIT);
 #endif
@@ -844,17 +858,15 @@ static void tx_lpf_apply_locked(void)
 
 			if (tx_lpf[p] < 0) {
 				if (tx_lpf_forced[p]) {
-					rom_chip_i2c_writeReg(BBTOP_BLOCK, BBTOP_HOST, reg,
-							      tx_lpf_saved[p][j]);
+					esp_sdr_bbtop_write_locked(reg, tx_lpf_saved[p][j]);
 				}
 				continue;
 			}
 			if (!tx_lpf_forced[p]) {
-				tx_lpf_saved[p][j] = rom_chip_i2c_readReg(BBTOP_BLOCK, BBTOP_HOST, reg);
+				tx_lpf_saved[p][j] = esp_sdr_bbtop_read_locked(reg);
 			}
-			rom_chip_i2c_writeReg(BBTOP_BLOCK, BBTOP_HOST, reg,
-					      (tx_lpf_saved[p][j] & ~BBTOP_LPF_DCAP) |
-						      (unsigned int)tx_lpf[p]);
+			esp_sdr_bbtop_write_locked(reg, (tx_lpf_saved[p][j] & ~BBTOP_LPF_DCAP) |
+							(unsigned int)tx_lpf[p]);
 		}
 		tx_lpf_forced[p] = tx_lpf[p] >= 0;
 	}
@@ -887,23 +899,21 @@ int esp_sdr_tx_set_lpf(int code_a, int code_b)
 
 int esp_sdr_bbtop_read(unsigned int reg)
 {
-	int v;
+	int value;
 
-	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
+	ESP_SDR_MUTEX_GUARD(&esp_sdr_lock);
 	regi2c_enter_critical();
-	v = (int)rom_chip_i2c_readReg(BBTOP_BLOCK, BBTOP_HOST, reg);
+	value = (int)esp_sdr_bbtop_read_locked(reg);
 	regi2c_exit_critical();
-	k_mutex_unlock(&esp_sdr_lock);
-	return v;
+	return value;
 }
 
 void esp_sdr_bbtop_write(unsigned int reg, unsigned int val)
 {
-	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
+	ESP_SDR_MUTEX_GUARD(&esp_sdr_lock);
 	regi2c_enter_critical();
-	rom_chip_i2c_writeReg(BBTOP_BLOCK, BBTOP_HOST, reg, val);
+	esp_sdr_bbtop_write_locked(reg, val);
 	regi2c_exit_critical();
-	k_mutex_unlock(&esp_sdr_lock);
 }
 
 
@@ -924,8 +934,7 @@ void esp_sdr_rx_arb_restore(uint32_t wifi_mhz, unsigned int wifi_cbw)
 	regi2c_enter_critical();
 	if (lpf_forced) {
 		for (unsigned int j = 0; j < ARRAY_SIZE(lpf_saved); j++) {
-			rom_chip_i2c_writeReg(BBTOP_BLOCK, BBTOP_HOST, BBTOP_LPF_REG + j,
-					      lpf_saved[j]);
+			esp_sdr_bbtop_write_locked(BBTOP_LPF_REG + j, lpf_saved[j]);
 		}
 		lpf_forced = false;
 	}

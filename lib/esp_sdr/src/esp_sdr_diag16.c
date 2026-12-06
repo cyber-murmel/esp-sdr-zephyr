@@ -46,6 +46,7 @@
 #include <esp_sdr/esdr_dma_ring.h>
 #include <esp_sdr/esp_sdr_diag16.h>
 
+#include "esp_sdr_dma_desc.h"
 #include "esp_sdr_priv.h"
 
 BUILD_ASSERT(!IS_ENABLED(CONFIG_DISPLAY_ESP32_LCD_RGB),
@@ -869,12 +870,8 @@ static void pads_release(const int8_t *pins)
 static void desc_build(void)
 {
 	for (unsigned int i = 0; i < NODES; i++) {
-		memset(&desc[i], 0, sizeof(desc[i]));
-		desc[i].buffer = esdr_dma_ring_node(&pool, i) + ESP_SDR_DIAG16_HOLE;
-		desc[i].dw0.size = ESP_SDR_DIAG16_PAYLOAD;
-		desc[i].dw0.length = 0;
-		desc[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-		desc[i].next = &desc[(i + 1U) % NODES];
+		ESP_SDR_DMA_DESC_ARM(&desc[i], esdr_dma_ring_node(&pool, i) + ESP_SDR_DIAG16_HOLE,
+				     ESP_SDR_DIAG16_PAYLOAD, ESP_SDR_DMA_RING_NEXT(desc, NODES, i));
 	}
 }
 
@@ -1088,11 +1085,9 @@ static int w4_window(const int8_t *pins, unsigned int edge, bool falling, struct
 
 	*w = (struct w4_win){0};
 	for (unsigned int i = 0; i < W4_NODES + 1U; i++) {
-		memset(&desc[i], 0, sizeof(desc[i]));
-		desc[i].buffer = i < W4_NODES ? mem + i * W4_NODE : dummy;
-		desc[i].dw0.size = i < W4_NODES ? W4_NODE : DMA_BURST;
-		desc[i].dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-		desc[i].next = &desc[i < W4_NODES ? i + 1U : i];
+		ESP_SDR_DMA_DESC_ARM(&desc[i], i < W4_NODES ? mem + i * W4_NODE : dummy,
+				     i < W4_NODES ? W4_NODE : DMA_BURST,
+				     &desc[i < W4_NODES ? i + 1U : i]);
 	}
 	barrier_dmem_fence_full();
 	esp_sdr_s31_diag_start();
