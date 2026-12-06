@@ -29,32 +29,32 @@ struct sink {
 	bool full;
 };
 
-static void put(struct sink *s, uint8_t b)
+static void put(struct sink *out_sink, uint8_t byte)
 {
-	if (s->len >= s->size) {
-		s->full = true;
+	if (out_sink->len >= out_sink->size) {
+		out_sink->full = true;
 		return;
 	}
-	s->out[s->len++] = b;
+	out_sink->out[out_sink->len++] = byte;
 }
 
-static void put_escaped(struct sink *s, uint8_t b)
+static void put_escaped(struct sink *out_sink, uint8_t byte)
 {
-	if (b == SLIP_END) {
-		put(s, SLIP_ESC);
-		put(s, SLIP_ESC_END);
-	} else if (b == SLIP_ESC) {
-		put(s, SLIP_ESC);
-		put(s, SLIP_ESC_ESC);
+	if (byte == SLIP_END) {
+		put(out_sink, SLIP_ESC);
+		put(out_sink, SLIP_ESC_END);
+	} else if (byte == SLIP_ESC) {
+		put(out_sink, SLIP_ESC);
+		put(out_sink, SLIP_ESC_ESC);
 	} else {
-		put(s, b);
+		put(out_sink, byte);
 	}
 }
 
 size_t esdr_c6_req_frame(uint8_t *out, size_t out_size, uint8_t cmd, uint32_t chk,
 			 const uint8_t *data, size_t len)
 {
-	struct sink s = {.out = out, .size = out_size};
+	struct sink out_sink = {.out = out, .size = out_size};
 	uint8_t hdr[ESDR_C6_REQ_HDR];
 
 	if (len > UINT16_MAX) {
@@ -65,15 +65,15 @@ size_t esdr_c6_req_frame(uint8_t *out, size_t out_size, uint8_t cmd, uint32_t ch
 	sys_put_le16((uint16_t)len, &hdr[2]);
 	sys_put_le32(chk, &hdr[4]);
 
-	put(&s, SLIP_END);
+	put(&out_sink, SLIP_END);
 	for (size_t i = 0; i < sizeof(hdr); i++) {
-		put_escaped(&s, hdr[i]);
+		put_escaped(&out_sink, hdr[i]);
 	}
 	for (size_t i = 0; i < len; i++) {
-		put_escaped(&s, data[i]);
+		put_escaped(&out_sink, data[i]);
 	}
-	put(&s, SLIP_END);
-	return s.full ? 0 : s.len;
+	put(&out_sink, SLIP_END);
+	return out_sink.full ? 0 : out_sink.len;
 }
 
 uint32_t esdr_c6_checksum(const uint8_t *data, size_t len)
@@ -172,42 +172,42 @@ size_t esdr_c6_pl_flash_data(uint8_t *out, const uint8_t *block, size_t len, uin
 	return ESDR_C6_FLASH_DATA_HDR + ESDR_C6_BLOCK;
 }
 
-int esdr_c6_rx_feed(struct esdr_c6_rx *rx, uint8_t byte)
+int esdr_c6_rx_feed(struct esdr_c6_rx *rx_state, uint8_t byte)
 {
-	if (!rx->in_frame) {
+	if (!rx_state->in_frame) {
 		if (byte == SLIP_END) {
-			rx->in_frame = true;
-			rx->esc = false;
-			rx->len = 0;
+			rx_state->in_frame = true;
+			rx_state->esc = false;
+			rx_state->len = 0;
 		}
 		return ESDR_C6_RX_MORE;
 	}
-	if (rx->esc) {
-		rx->esc = false;
+	if (rx_state->esc) {
+		rx_state->esc = false;
 		if (byte == SLIP_ESC_END) {
 			byte = SLIP_END;
 		} else if (byte == SLIP_ESC_ESC) {
 			byte = SLIP_ESC;
 		} else {
-			rx->in_frame = false;
+			rx_state->in_frame = false;
 			return -EPROTO;
 		}
 	} else if (byte == SLIP_ESC) {
-		rx->esc = true;
+		rx_state->esc = true;
 		return ESDR_C6_RX_MORE;
 	} else if (byte == SLIP_END) {
-		if (rx->len == 0) {
+		if (rx_state->len == 0) {
 			/* Back-to-back delimiters: the next frame's start. */
 			return ESDR_C6_RX_MORE;
 		}
-		rx->in_frame = false;
+		rx_state->in_frame = false;
 		return ESDR_C6_RX_FRAME;
 	}
-	if (rx->len >= rx->size) {
-		rx->in_frame = false;
+	if (rx_state->len >= rx_state->size) {
+		rx_state->in_frame = false;
 		return -EMSGSIZE;
 	}
-	rx->buf[rx->len++] = byte;
+	rx_state->buf[rx_state->len++] = byte;
 	return ESDR_C6_RX_MORE;
 }
 
@@ -247,16 +247,16 @@ int esdr_c6_resp_status(const struct esdr_c6_resp *resp, size_t data_len, uint8_
 	return 0;
 }
 
-static int hex_val(uint8_t c)
+static int hex_val(uint8_t digit)
 {
-	if (c >= '0' && c <= '9') {
-		return c - '0';
+	if (digit >= '0' && digit <= '9') {
+		return digit - '0';
 	}
-	if (c >= 'a' && c <= 'f') {
-		return c - 'a' + 10;
+	if (digit >= 'a' && digit <= 'f') {
+		return digit - 'a' + 10;
 	}
-	if (c >= 'A' && c <= 'F') {
-		return c - 'A' + 10;
+	if (digit >= 'A' && digit <= 'F') {
+		return digit - 'A' + 10;
 	}
 	return -1;
 }
@@ -267,13 +267,13 @@ int esdr_c6_md5_parse(const uint8_t *hex, size_t len, uint8_t md5[16])
 		return -EINVAL;
 	}
 	for (size_t i = 0; i < 16U; i++) {
-		int hi = hex_val(hex[2U * i]);
-		int lo = hex_val(hex[2U * i + 1U]);
+		int high_nibble = hex_val(hex[2U * i]);
+		int low_nibble = hex_val(hex[2U * i + 1U]);
 
-		if (hi < 0 || lo < 0) {
+		if (high_nibble < 0 || low_nibble < 0) {
 			return -EINVAL;
 		}
-		md5[i] = (uint8_t)((hi << 4) | lo);
+		md5[i] = (uint8_t)((high_nibble << 4) | low_nibble);
 	}
 	return 0;
 }

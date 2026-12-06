@@ -47,29 +47,29 @@ static int64_t next_recover;
 /* A frame being written: DMA from internal RAM. */
 static uint8_t wbuf[ROUND_UP(sizeof(struct esdr_ser_hdr) + ESDR_BLOCK_BYTES, 4)] __aligned(64);
 
-/* N bytes (a multiple of 4) through the window: whole blocks, then the rest in byte mode. */
-static int slc_xfer(bool write, uint8_t *p, uint32_t n)
+/* bytes_left bytes (a multiple of 4) through the window: whole blocks, then the rest in byte mode. */
+static int slc_xfer(bool write, uint8_t *bytes, uint32_t bytes_left)
 {
-	while (n > 0U) {
-		uint32_t k = n >= SLC_BLOCK ? n / SLC_BLOCK * SLC_BLOCK : n;
-		int ret = write ? sdio_write_addr(&f1, SLC_END_ADDR - n, p, k)
-				: sdio_read_addr(&f1, SLC_END_ADDR - n, p, k);
+	while (bytes_left > 0U) {
+		uint32_t k = bytes_left >= SLC_BLOCK ? bytes_left / SLC_BLOCK * SLC_BLOCK : bytes_left;
+		int ret = write ? sdio_write_addr(&f1, SLC_END_ADDR - bytes_left, bytes, k)
+				: sdio_read_addr(&f1, SLC_END_ADDR - bytes_left, bytes, k);
 
 		if (ret != 0) {
 			return ret;
 		}
-		p += k;
-		n -= k;
+		bytes += k;
+		bytes_left -= k;
 	}
 	return 0;
 }
 
-static int slc_reg(uint32_t reg, uint32_t *v)
+static int slc_reg(uint32_t reg, uint32_t *value)
 {
-	uint8_t le[4];
-	int ret = sdio_read_addr(&f1, reg, le, sizeof(le));
+	uint8_t raw_le[4];
+	int ret = sdio_read_addr(&f1, reg, raw_le, sizeof(raw_le));
 
-	*v = sys_get_le32(le);
+	*value = sys_get_le32(raw_le);
 	return ret;
 }
 
@@ -158,29 +158,30 @@ out:
 
 int esdr_sdio_read(uint8_t *buf, uint32_t max)
 {
-	uint32_t len, n = 0;
+	uint32_t len, read_bytes = 0;
 	int ret;
 
 	k_mutex_lock(&bus_lock, K_FOREVER);
 	ret = slc_reg(SLC_PKT_LEN, &len);
 	if (ret == 0) {
-		n = MIN((len - rx_got) & 0xFFFFFU, max) & ~3U;
-		if (n > 0U) {
-			ret = slc_xfer(false, buf, n);
+		read_bytes = MIN((len - rx_got) & 0xFFFFFU, max) & ~3U;
+		if (read_bytes > 0U) {
+			ret = slc_xfer(false, buf, read_bytes);
 		}
 	}
 	if (ret == 0) {
-		rx_got += n;
+		rx_got += read_bytes;
 	} else {
 		recover();
 	}
 	k_mutex_unlock(&bus_lock);
-	return ret == 0 ? (int)n : ret;
+	return ret == 0 ? (int)read_bytes : ret;
 }
 
-int esdr_sdio_send(const void *a, size_t na, const void *b, size_t nb, uint32_t timeout_ms)
+int esdr_sdio_send(const void *first, size_t first_len, const void *second, size_t second_len,
+		   uint32_t timeout_ms)
 {
-	size_t n = na + nb, padded = ROUND_UP(n, 4U);
+	size_t total_bytes = first_len + second_len, padded = ROUND_UP(total_bytes, 4U);
 	uint32_t need = DIV_ROUND_UP(padded, SLC_RX_BUF);
 	int64_t end = k_uptime_get() + timeout_ms;
 	int ret = -ETIMEDOUT;
@@ -192,11 +193,11 @@ int esdr_sdio_send(const void *a, size_t na, const void *b, size_t nb, uint32_t 
 		return -ENODEV;
 	}
 	k_mutex_lock(&send_lock, K_FOREVER);
-	memcpy(wbuf, a, na);
-	if (nb > 0U) {
-		memcpy(wbuf + na, b, nb);
+	memcpy(wbuf, first, first_len);
+	if (second_len > 0U) {
+		memcpy(wbuf + first_len, second, second_len);
 	}
-	memset(wbuf + n, 0, padded - n);
+	memset(wbuf + total_bytes, 0, padded - total_bytes);
 	while (k_uptime_get() <= end) {
 		uint32_t token;
 		bool room;

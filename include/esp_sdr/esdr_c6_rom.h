@@ -77,7 +77,7 @@ struct esdr_c6_rx {
 /* One received byte. ESDR_C6_RX_FRAME: buf holds a frame of len bytes, and the next byte starts a
  * new one. Outside a frame bytes are ignored (the ROM's boot text). Negative: -EPROTO a bad
  * escape, -EMSGSIZE a frame over size; the frame is dropped. */
-int esdr_c6_rx_feed(struct esdr_c6_rx *rx, uint8_t byte);
+int esdr_c6_rx_feed(struct esdr_c6_rx *rx_state, uint8_t byte);
 
 struct esdr_c6_resp {
 	uint8_t cmd;

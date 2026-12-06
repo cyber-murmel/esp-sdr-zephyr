@@ -23,7 +23,7 @@
 #define DET_RELEARN 2048U
 
 /* Radices in stage order, the largest first: stage 1 runs without twiddles. */
-static inline unsigned int esdr_pfb_plan(unsigned int m, uint8_t radix[4])
+static inline unsigned int esdr_pfb_plan(unsigned int channels, uint8_t radix[4])
 {
 	static const uint8_t tab[][5] = {
 		{16, 4, 4, 0, 0}, {20, 5, 4, 0, 0}, {32, 4, 4, 2, 0},
@@ -31,27 +31,27 @@ static inline unsigned int esdr_pfb_plan(unsigned int m, uint8_t radix[4])
 	};
 
 	for (size_t i = 0; i < sizeof(tab) / sizeof(tab[0]); i++) {
-		if (tab[i][0] == m) {
-			unsigned int s = 0;
+		if (tab[i][0] == channels) {
+			unsigned int stage_count = 0;
 
-			for (; s < 4U && tab[i][s + 1U] != 0U; s++) {
-				radix[s] = tab[i][s + 1U];
+			for (; stage_count < 4U && tab[i][stage_count + 1U] != 0U; stage_count++) {
+				radix[stage_count] = tab[i][stage_count + 1U];
 			}
-			return s;
+			return stage_count;
 		}
 	}
 	return 0;
 }
 
-/* Twiddles of stage @p s (complex): column j = 1 .. span - 1, then q = 1 .. radix - 1. */
-static inline size_t esdr_pfb_tw_count(const uint8_t *radix, unsigned int s)
+/* Twiddles of stage @p stage_index (complex): column j = 1 .. span - 1, then q = 1 .. radix - 1. */
+static inline size_t esdr_pfb_tw_count(const uint8_t *radix, unsigned int stage_index)
 {
 	size_t span = 1;
 
-	for (unsigned int i = 0; i < s; i++) {
+	for (unsigned int i = 0; i < stage_index; i++) {
 		span *= radix[i];
 	}
-	return (span - 1U) * (radix[s] - 1U);
+	return (span - 1U) * (radix[stage_index] - 1U);
 }
 
 /* Where natural input i sits for the stages: the last stage's digit is the most significant. */
@@ -61,29 +61,29 @@ static inline unsigned int esdr_pfb_digit_rev(const uint8_t *radix, unsigned int
 	unsigned int span[4], pos = 0;
 
 	span[0] = 1;
-	for (unsigned int s = 1; s < stages; s++) {
-		span[s] = span[s - 1U] * radix[s - 1U];
+	for (unsigned int stage_index = 1; stage_index < stages; stage_index++) {
+		span[stage_index] = span[stage_index - 1U] * radix[stage_index - 1U];
 	}
-	for (unsigned int s = stages; s-- > 0U;) {
-		pos += (i % radix[s]) * span[s];
-		i /= radix[s];
+	for (unsigned int stage_index = stages; stage_index-- > 0U;) {
+		pos += (i % radix[stage_index]) * span[stage_index];
+		i /= radix[stage_index];
 	}
 	return pos;
 }
 
 /* The lower quartile of a channel's learning blocks (sorts them). */
-static inline float esdr_det_lower_quartile(float *v)
+static inline float esdr_det_lower_quartile(float *values)
 {
 	for (unsigned int i = 1; i < ESDR_DET_LEARN; i++) {
-		float x = v[i];
+		float value = values[i];
 		unsigned int j = i;
 
-		for (; j > 0U && v[j - 1U] > x; j--) {
-			v[j] = v[j - 1U];
+		for (; j > 0U && values[j - 1U] > value; j--) {
+			values[j] = values[j - 1U];
 		}
-		v[j] = x;
+		values[j] = value;
 	}
-	return v[ESDR_DET_LEARN / 4U];
+	return values[ESDR_DET_LEARN / 4U];
 }
 
 #endif /* ESDR_PFB_IMPL_H_ */

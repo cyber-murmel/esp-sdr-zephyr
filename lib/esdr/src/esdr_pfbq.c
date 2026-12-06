@@ -30,6 +30,8 @@
 #include <math.h>
 #include <string.h>
 
+#include <zephyr/toolchain.h>
+
 #include <esp_sdr/esp_sdr_dsp.h>
 
 #include "esdr_pfb_impl.h"
@@ -98,235 +100,247 @@ struct esdr_pfbq_kern {
 	void (*move)(int16_t *dst, const int16_t *src, uint32_t n16);
 };
 
-static inline int16_t sat16(int64_t v)
+static inline int16_t sat16(int64_t value)
 {
-	return (int16_t)(v > INT16_MAX ? INT16_MAX : v < INT16_MIN ? INT16_MIN : v);
+	return (int16_t)(value > INT16_MAX ? INT16_MAX : value < INT16_MIN ? INT16_MIN : value);
 }
 
 /* v >> s rounding down, as the PIE shifts do (C leaves >> of negatives to the compiler). */
-static inline int64_t asr(int64_t v, unsigned int s)
+static inline int64_t asr(int64_t value, unsigned int shift)
 {
-	return v >= 0 ? v >> s : -(int64_t)((uint64_t)(-(v + 1)) >> s) - 1;
+	return value >= 0 ? value >> shift : -(int64_t)((uint64_t)(-(value + 1)) >> shift) - 1;
 }
 
-static void conv_c(int16_t *dst, const int8_t *src, uint32_t pairs, const int16_t *kv)
+static void conv_c(int16_t *dst, const int8_t *src, uint32_t pairs, const int16_t *conv_vec)
 {
 	for (uint32_t i = 0; i < 2U * pairs; i++) {
-		dst[i] = sat16((int32_t)sat16((int32_t)src[i] * kv[0]) + kv[8U + (i & 1U)]);
+		dst[i] = sat16((int32_t)sat16((int32_t)src[i] * conv_vec[0]) + conv_vec[8U + (i & 1U)]);
 	}
 }
 
-static void branch_c(const struct bk_args *a)
+/* The taps' multiply-accumulate of one quad, one lane per int16 of a vector. */
+static ALWAYS_INLINE void branch_mac(int64_t acc[VEC], const int16_t *tap_vec,
+				     const int16_t *sample_vec, uint32_t taps, ptrdiff_t tap_stride)
 {
-	const ptrdiff_t dp = a->dstep / 2, tp = a->tstep / 2;
+	for (uint32_t tap_index = 0; tap_index < taps; tap_index++, tap_vec += VEC) {
+		for (unsigned int i = 0; i < VEC; i++) {
+			acc[i] += (int32_t)tap_vec[i] * sample_vec[i];
+		}
+		sample_vec += tap_stride;
+	}
+}
 
-	for (uint32_t g = 0; g < a->groups; g++) {
+static void branch_c(const struct bk_args *args)
+{
+	const ptrdiff_t quad_stride = args->dstep / 2, tap_stride = args->tstep / 2;
+
+	for (uint32_t group = 0; group < args->groups; group++) {
 		for (unsigned int q = 0; q < 4U; q++) {
-			const int16_t *x = a->x0 + (ptrdiff_t)q * dp - 8 * (ptrdiff_t)g;
-			const int16_t *h = a->taps + (size_t)g * a->t * VEC;
+			const int16_t *sample_vec =
+				args->x0 + (ptrdiff_t)q * quad_stride - 8 * (ptrdiff_t)group;
+			const int16_t *tap_vec = args->taps + (size_t)group * args->t * VEC;
 			int64_t acc[VEC];
 
 			for (unsigned int i = 0; i < VEC; i++) {
-				acc[i] = a->rnd[i];
+				acc[i] = args->rnd[i];
 			}
-			for (uint32_t t = 0; t < a->t; t++, h += VEC, x += tp) {
-				for (unsigned int i = 0; i < VEC; i++) {
-					acc[i] += (int32_t)h[i] * x[i];
-				}
-			}
+			branch_mac(acc, tap_vec, sample_vec, args->t, tap_stride);
 			for (unsigned int j = 0; j < 4U; j++) {
-				int16_t *o = a->work + a->off[4U * g + j] / 2U + 2U * q;
+				int16_t *out_pair = args->work + args->off[4U * group + j] / 2U + 2U * q;
 
-				o[0] = sat16(asr(acc[2U * j], a->sh));
-				o[1] = sat16(asr(acc[2U * j + 1U], a->sh));
+				out_pair[0] = sat16(asr(acc[2U * j], args->sh));
+				out_pair[1] = sat16(asr(acc[2U * j + 1U], args->sh));
 			}
 		}
 	}
 }
 
-static void v_add(int16_t *d, const int16_t *a, const int16_t *b)
+static void v_add(int16_t *dst, const int16_t *lhs, const int16_t *rhs)
 {
 	for (unsigned int i = 0; i < VEC; i++) {
-		d[i] = sat16((int32_t)a[i] + b[i]);
+		dst[i] = sat16((int32_t)lhs[i] + rhs[i]);
 	}
 }
 
-static void v_sub(int16_t *d, const int16_t *a, const int16_t *b)
+static void v_sub(int16_t *dst, const int16_t *lhs, const int16_t *rhs)
 {
 	for (unsigned int i = 0; i < VEC; i++) {
-		d[i] = sat16((int32_t)a[i] - b[i]);
+		dst[i] = sat16((int32_t)lhs[i] - rhs[i]);
 	}
 }
 
 /* d = a b per complex lane, b in Q15 (the cmul's two halves at SAR 15). */
-static void v_cmul(int16_t *d, const int16_t *a, const int16_t *b)
+static void v_cmul(int16_t *dst, const int16_t *lhs, const int16_t *rhs)
 {
-	int16_t o[VEC];
+	int16_t out_vec[VEC];
 
-	for (unsigned int c = 0; c < VEC; c += 2U) {
-		int64_t ar = a[c], ai = a[c + 1U], br = b[c], bi = b[c + 1U];
+	for (unsigned int lane = 0; lane < VEC; lane += 2U) {
+		int64_t lhs_re = lhs[lane], lhs_im = lhs[lane + 1U], rhs_re = rhs[lane], rhs_im = rhs[lane + 1U];
 
-		o[c] = sat16(asr(ar * br - ai * bi, 15U));
-		o[c + 1U] = sat16(asr(ar * bi + ai * br, 15U));
+		out_vec[lane] = sat16(asr(lhs_re * rhs_re - lhs_im * rhs_im, 15U));
+		out_vec[lane + 1U] = sat16(asr(lhs_re * rhs_im + lhs_im * rhs_re, 15U));
 	}
-	memcpy(d, o, sizeof(o));
+	memcpy(dst, out_vec, sizeof(out_vec));
 }
 
-/* Radix 4: X0 = t0 + t2, X2 = t0 - t2, X1 = t1 - j t3, X3 = t1 + j t3. */
-static void bf4_c(int16_t *x0, int16_t *x1, int16_t *x2, int16_t *x3, const int16_t *tw,
-		  const struct consts *c)
+/*
+ * Radix 4: X0 = even_sum + odd_sum, X2 = even_sum - odd_sum, X1 = even_diff - j odd_diff,
+ * X3 = even_diff + j odd_diff (even = leg0 +/- rot2, odd = rot1 +/- rot3).
+ */
+static void bf4_c(int16_t *leg0, int16_t *leg1, int16_t *leg2, int16_t *leg3,
+		  const int16_t *twiddles, const struct consts *kconsts)
 {
-	int16_t a1[VEC], a2[VEC], a3[VEC], t0[VEC], t1[VEC], t2[VEC], t3[VEC];
+	int16_t rot1[VEC], rot2[VEC], rot3[VEC], even_sum[VEC], even_diff[VEC], odd_sum[VEC], odd_diff[VEC];
 
-	memcpy(a1, x1, sizeof(a1));
-	memcpy(a2, x2, sizeof(a2));
-	memcpy(a3, x3, sizeof(a3));
-	if (tw != NULL) {
-		v_cmul(a1, a1, tw);
-		v_cmul(a2, a2, tw + VEC);
-		v_cmul(a3, a3, tw + 2U * VEC);
+	memcpy(rot1, leg1, sizeof(rot1));
+	memcpy(rot2, leg2, sizeof(rot2));
+	memcpy(rot3, leg3, sizeof(rot3));
+	if (twiddles != NULL) {
+		v_cmul(rot1, rot1, twiddles);
+		v_cmul(rot2, rot2, twiddles + VEC);
+		v_cmul(rot3, rot3, twiddles + 2U * VEC);
 	}
-	v_add(t0, x0, a2);
-	v_sub(t1, x0, a2);
-	v_add(t2, a1, a3);
-	v_sub(t3, a1, a3);
-	v_cmul(t3, t3, c->j);
-	v_add(x0, t0, t2);
-	v_sub(x2, t0, t2);
-	v_add(x1, t1, t3);
-	v_sub(x3, t1, t3);
+	v_add(even_sum, leg0, rot2);
+	v_sub(even_diff, leg0, rot2);
+	v_add(odd_sum, rot1, rot3);
+	v_sub(odd_diff, rot1, rot3);
+	v_cmul(odd_diff, odd_diff, kconsts->j);
+	v_add(leg0, even_sum, odd_sum);
+	v_sub(leg2, even_sum, odd_sum);
+	v_add(leg1, even_diff, odd_diff);
+	v_sub(leg3, even_diff, odd_diff);
 }
 
-static void r4f_c(int16_t *dst, const int16_t *src, uint32_t n, const struct consts *c)
+static void r4f_c(int16_t *dst, const int16_t *src, uint32_t butterflies, const struct consts *kconsts)
 {
-	for (uint32_t b = 0; b < n; b++, src += 4U * VEC, dst += 4U * VEC) {
+	for (uint32_t bfly = 0; bfly < butterflies; bfly++, src += 4U * VEC, dst += 4U * VEC) {
 		memmove(dst, src, 4U * VEC * sizeof(int16_t));
-		bf4_c(dst, dst + VEC, dst + 2U * VEC, dst + 3U * VEC, NULL, c);
+		bf4_c(dst, dst + VEC, dst + 2U * VEC, dst + 3U * VEC, NULL, kconsts);
 	}
 }
 
-static void r4_c(int16_t *buf, uint32_t m, uint32_t span, const int16_t *tw,
-		 const struct consts *c)
+static void r4_c(int16_t *buf, uint32_t channels, uint32_t span, const int16_t *twiddles,
+		 const struct consts *kconsts)
 {
-	const size_t s = (size_t)span * VEC;
+	const size_t stride = (size_t)span * VEC;
 
 	for (uint32_t j = 0; j < span; j++) {
-		const int16_t *w = j == 0U ? NULL : tw + (size_t)(j - 1U) * 3U * VEC;
+		const int16_t *col_tw = j == 0U ? NULL : twiddles + (size_t)(j - 1U) * 3U * VEC;
 
-		for (uint32_t g = j; g < m; g += 4U * span) {
-			int16_t *x = buf + (size_t)g * VEC;
+		for (uint32_t group = j; group < channels; group += 4U * span) {
+			int16_t *group_ptr = buf + (size_t)group * VEC;
 
-			bf4_c(x, x + s, x + 2U * s, x + 3U * s, w, c);
+			bf4_c(group_ptr, group_ptr + stride, group_ptr + 2U * stride, group_ptr + 3U * stride, col_tw, kconsts);
 		}
 	}
 }
 
-static void r2_c(int16_t *buf, uint32_t m, uint32_t span, const int16_t *tw)
+static void r2_c(int16_t *buf, uint32_t channels, uint32_t span, const int16_t *twiddles)
 {
-	const size_t s = (size_t)span * VEC;
+	const size_t stride = (size_t)span * VEC;
 
 	for (uint32_t j = 0; j < span; j++) {
-		for (uint32_t g = j; g < m; g += 2U * span) {
-			int16_t *x = buf + (size_t)g * VEC, b[VEC];
+		for (uint32_t group = j; group < channels; group += 2U * span) {
+			int16_t *group_ptr = buf + (size_t)group * VEC, scratch_vec[VEC];
 
-			memcpy(b, x + s, sizeof(b));
+			memcpy(scratch_vec, group_ptr + stride, sizeof(scratch_vec));
 			if (j != 0U) {
-				v_cmul(b, b, tw + (size_t)(j - 1U) * VEC);
+				v_cmul(scratch_vec, scratch_vec, twiddles + (size_t)(j - 1U) * VEC);
 			}
-			v_sub(x + s, x, b);
-			v_add(x, x, b);
+			v_sub(group_ptr + stride, group_ptr, scratch_vec);
+			v_add(group_ptr, group_ptr, scratch_vec);
 		}
 	}
 }
 
 /* One output lane of a radix-5 butterfly: the five products summed exactly, rounded once. */
-static inline int16_t r5_lane(const struct consts *c, int16_t a0, int16_t b1, int k1, int16_t b2,
-			      int k2, int16_t j1, int k3, int16_t j2, int k4)
+static inline int16_t r5_lane(const struct consts *kconsts, int16_t in0, int16_t sum14, int sum14_coef, int16_t sum23,
+			      int sum23_coef, int16_t rot14, int rot14_coef, int16_t rot23, int rot23_coef)
 {
-	int64_t s = c->r5[0];
+	int64_t acc = kconsts->r5[0];
 
-	s += (int32_t)a0 * c->k5[K5_ONE];
-	s += (int32_t)b1 * c->k5[k1];
-	s += (int32_t)b2 * c->k5[k2];
-	s += (int32_t)j1 * c->k5[k3];
-	s += (int32_t)j2 * c->k5[k4];
-	return sat16(asr(s, R5_SHIFT));
+	acc += (int32_t)in0 * kconsts->k5[K5_ONE];
+	acc += (int32_t)sum14 * kconsts->k5[sum14_coef];
+	acc += (int32_t)sum23 * kconsts->k5[sum23_coef];
+	acc += (int32_t)rot14 * kconsts->k5[rot14_coef];
+	acc += (int32_t)rot23 * kconsts->k5[rot23_coef];
+	return sat16(asr(acc, R5_SHIFT));
 }
 
 /*
- * Radix 5 (esdr_pfb_ref.c's bfly5): with b1, d1 = a1 +/- a4, b2, d2 = a2 +/- a3 and j1, j2 =
- * -j d1, -j d2: X1, X4 = a0 + C1 b1 + C2 b2 +/- (S1 j1 + S2 j2), X2, X3 = a0 + C2 b1 + C1 b2
- * +/- (S2 j1 - S1 j2).
+ * Radix 5 (esdr_pfb_ref.c's bfly5): with sum14, diff14 = a1 +/- a4, sum23, diff23 = a2 +/- a3
+ * and rot14, rot23 = -j diff14, -j diff23 (in0 = a0): X1, X4 = in0 + C1 sum14 + C2 sum23 +/-
+ * (S1 rot14 + S2 rot23), X2, X3 = in0 + C2 sum14 + C1 sum23 +/- (S2 rot14 - S1 rot23).
  */
-static void r5_c(int16_t *dst, const int16_t *src, uint32_t n, const struct consts *c)
+static void r5_c(int16_t *dst, const int16_t *src, uint32_t butterflies, const struct consts *kconsts)
 {
-	for (uint32_t b = 0; b < n; b++, src += 5U * VEC, dst += 5U * VEC) {
-		const int16_t *a0 = src;
-		int16_t b1[VEC], d1[VEC], b2[VEC], d2[VEC], x0[VEC];
+	for (uint32_t bfly = 0; bfly < butterflies; bfly++, src += 5U * VEC, dst += 5U * VEC) {
+		const int16_t *in0 = src;
+		int16_t sum14[VEC], diff14[VEC], sum23[VEC], diff23[VEC], dc_out[VEC];
 
-		v_add(b1, src + VEC, src + 4U * VEC);
-		v_sub(d1, src + VEC, src + 4U * VEC);
-		v_add(b2, src + 2U * VEC, src + 3U * VEC);
-		v_sub(d2, src + 2U * VEC, src + 3U * VEC);
-		v_cmul(d1, d1, c->j);
-		v_cmul(d2, d2, c->j);
-		v_add(x0, a0, b1);
-		v_add(x0, x0, b2);
+		v_add(sum14, src + VEC, src + 4U * VEC);
+		v_sub(diff14, src + VEC, src + 4U * VEC);
+		v_add(sum23, src + 2U * VEC, src + 3U * VEC);
+		v_sub(diff23, src + 2U * VEC, src + 3U * VEC);
+		v_cmul(diff14, diff14, kconsts->j);
+		v_cmul(diff23, diff23, kconsts->j);
+		v_add(dc_out, in0, sum14);
+		v_add(dc_out, dc_out, sum23);
 		for (unsigned int i = 0; i < VEC; i++) {
-			int16_t o1 = r5_lane(c, a0[i], b1[i], K5_C1, b2[i], K5_C2, d1[i], K5_S1, d2[i],
+			int16_t out1 = r5_lane(kconsts, in0[i], sum14[i], K5_C1, sum23[i], K5_C2, diff14[i], K5_S1, diff23[i],
 					     K5_S2);
-			int16_t o4 = r5_lane(c, a0[i], b1[i], K5_C1, b2[i], K5_C2, d1[i], K5_NS1,
-					     d2[i], K5_NS2);
-			int16_t o2 = r5_lane(c, a0[i], b1[i], K5_C2, b2[i], K5_C1, d1[i], K5_S2, d2[i],
+			int16_t out4 = r5_lane(kconsts, in0[i], sum14[i], K5_C1, sum23[i], K5_C2, diff14[i], K5_NS1,
+					     diff23[i], K5_NS2);
+			int16_t out2 = r5_lane(kconsts, in0[i], sum14[i], K5_C2, sum23[i], K5_C1, diff14[i], K5_S2, diff23[i],
 					     K5_NS1);
-			int16_t o3 = r5_lane(c, a0[i], b1[i], K5_C2, b2[i], K5_C1, d1[i], K5_NS2,
-					     d2[i], K5_S1);
+			int16_t out3 = r5_lane(kconsts, in0[i], sum14[i], K5_C2, sum23[i], K5_C1, diff14[i], K5_NS2,
+					     diff23[i], K5_S1);
 
-			dst[VEC + i] = o1;
-			dst[4U * VEC + i] = o4;
-			dst[2U * VEC + i] = o2;
-			dst[3U * VEC + i] = o3;
+			dst[VEC + i] = out1;
+			dst[4U * VEC + i] = out4;
+			dst[2U * VEC + i] = out2;
+			dst[3U * VEC + i] = out3;
 		}
-		memcpy(dst, x0, sizeof(x0));
+		memcpy(dst, dc_out, sizeof(dc_out));
 	}
 }
 
-static void flip_c(int16_t *buf, uint32_t m, const struct consts *c)
+static void flip_c(int16_t *buf, uint32_t channels, const struct consts *kconsts)
 {
-	for (uint32_t k = 1; k < m; k += 2U) {
-		int16_t *y = buf + (size_t)k * VEC;
+	for (uint32_t k = 1; k < channels; k += 2U) {
+		int16_t *vec = buf + (size_t)k * VEC;
 
 		for (unsigned int i = 0; i < VEC; i++) {
-			y[i] = sat16((int32_t)y[i] * c->sign[i]);
+			vec[i] = sat16((int32_t)vec[i] * kconsts->sign[i]);
 		}
 	}
 }
 
-static void power4_c(const int16_t *const *q, uint32_t m, uint32_t *pw)
+static void power4_c(const int16_t *const *q, uint32_t channels, uint32_t *power)
 {
-	for (uint32_t k = 0; k < m; k++) {
-		int64_t s = 0;
+	for (uint32_t k = 0; k < channels; k++) {
+		int64_t acc = 0;
 
 		for (unsigned int j = 0; j < 4U; j++) {
-			const int16_t *y = q[j] + (size_t)k * VEC;
+			const int16_t *vec = q[j] + (size_t)k * VEC;
 
 			for (unsigned int i = 0; i < VEC; i++) {
-				s += (int32_t)y[i] * y[i];
+				acc += (int32_t)vec[i] * vec[i];
 			}
 		}
-		s = asr(s, POWER_SHIFT);
-		pw[k] = s > INT32_MAX ? (uint32_t)INT32_MAX : (uint32_t)s;
+		acc = asr(acc, POWER_SHIFT);
+		power[k] = acc > INT32_MAX ? (uint32_t)INT32_MAX : (uint32_t)acc;
 	}
 }
 
-static void r4l_c(int16_t *buf, uint32_t span, const int16_t *tw, const struct consts *c)
+static void r4l_c(int16_t *buf, uint32_t span, const int16_t *twiddles, const struct consts *kconsts)
 {
-	r4_c(buf, 4U * span, span, tw, c);
+	r4_c(buf, 4U * span, span, twiddles, kconsts);
 }
 
-static void r2l_c(int16_t *buf, uint32_t span, const int16_t *tw)
+static void r2l_c(int16_t *buf, uint32_t span, const int16_t *twiddles)
 {
-	r2_c(buf, 2U * span, span, tw);
+	r2_c(buf, 2U * span, span, twiddles);
 }
 
 static void move_c(int16_t *dst, const int16_t *src, uint32_t n16)
@@ -396,12 +410,12 @@ void esdr_pfbq_core_init(void)
 #endif
 }
 
-int esdr_pfbq_kernels(struct esdr_pfbq *p, bool pie)
+int esdr_pfbq_kernels(struct esdr_pfbq *pfb, bool pie)
 {
 	if (pie && !esdr_pfbq_pie()) {
 		return -ENOTSUP;
 	}
-	p->k = pie ? KERN : &kern_c;
+	pfb->k = pie ? KERN : &kern_c;
 	return 0;
 }
 
@@ -412,177 +426,219 @@ struct layout {
 	uint32_t cap;
 };
 
-static bool check_cfg(const struct esdr_pfbq_cfg *cfg, unsigned int *t, uint8_t radix[4],
+static bool check_cfg(const struct esdr_pfbq_cfg *cfg, unsigned int *taps_per_branch, uint8_t radix[4],
 		      unsigned int *stages)
 {
-	*t = cfg->taps != 0U ? cfg->taps : ESDR_PFB_T_DEFAULT;
+	*taps_per_branch = cfg->taps != 0U ? cfg->taps : ESDR_PFB_T_DEFAULT;
 	*stages = esdr_pfb_plan(cfg->channels, radix);
-	return *stages != 0U && *t % 4U == 0U && *t <= ESDR_PFBQ_T_MAX && cfg->stop_db >= 0.0f &&
+	return *stages != 0U && *taps_per_branch % 4U == 0U && *taps_per_branch <= ESDR_PFBQ_T_MAX && cfg->stop_db >= 0.0f &&
 	       cfg->gain >= 0.0f && (cfg->chunk == 0U || cfg->chunk >= 4U * cfg->channels) &&
 	       cfg->chunk <= (1U << 24);
 }
 
-static bool get_layout(const struct esdr_pfbq_cfg *cfg, struct layout *lo)
+static bool get_layout(const struct esdr_pfbq_cfg *cfg, struct layout *layout)
 {
 	uint8_t radix[4];
-	unsigned int t, stages;
-	size_t m, l, d, chunk, quads, tw = 0;
+	unsigned int taps_per_branch, stages;
+	size_t channels, length_taps, hop_pairs, chunk, quads, twiddle_vecs = 0;
 
-	if (cfg == NULL || !check_cfg(cfg, &t, radix, &stages)) {
+	if (cfg == NULL || !check_cfg(cfg, &taps_per_branch, radix, &stages)) {
 		return false;
 	}
-	m = cfg->channels;
-	l = m * t;
-	d = m / 2U;
-	chunk = cfg->chunk != 0U ? cfg->chunk : 2U * l;
+	channels = cfg->channels;
+	length_taps = channels * taps_per_branch;
+	hop_pairs = channels / 2U;
+	chunk = cfg->chunk != 0U ? cfg->chunk : 2U * length_taps;
 	quads = cfg->quads != 0U ? cfg->quads : 1U;
-	for (unsigned int s = 0; s < stages; s++) {
-		tw += esdr_pfb_tw_count(radix, s);
+	for (unsigned int stage = 0; stage < stages; stage++) {
+		twiddle_vecs += esdr_pfb_tw_count(radix, stage);
 	}
 	/* A run's first quad reaches 4 D before its start; 3 pairs of alignment. */
-	lo->cap = (uint32_t)(l - 1U + 4U * d + 3U + chunk);
-	lo->taps = 0;
-	lo->hist = lo->taps + ALIGN16(m * t * 2U * sizeof(int16_t));
+	layout->cap = (uint32_t)(length_taps - 1U + 4U * hop_pairs + 3U + chunk);
+	layout->taps = 0;
+	layout->hist = layout->taps + ALIGN16(channels * taps_per_branch * 2U * sizeof(int16_t));
 	/* A flush writes up to 4 D zeros past the fill; the prototype is designed in here. */
-	lo->work = lo->hist + ALIGN16(2U * (lo->cap + 4U * d) * sizeof(int16_t) + l * sizeof(float));
-	lo->ring = lo->work + m * VEC * sizeof(int16_t);
-	lo->tw = lo->ring + quads * m * VEC * sizeof(int16_t);
-	lo->off = lo->tw + tw * VEC * sizeof(int16_t);
-	lo->rnd = lo->off + ALIGN16(m * sizeof(uint16_t));
-	lo->total = lo->rnd + VEC * sizeof(int16_t);
+	layout->work = layout->hist + ALIGN16(2U * (layout->cap + 4U * hop_pairs) * sizeof(int16_t) + length_taps * sizeof(float));
+	layout->ring = layout->work + channels * VEC * sizeof(int16_t);
+	layout->tw = layout->ring + quads * channels * VEC * sizeof(int16_t);
+	layout->off = layout->tw + twiddle_vecs * VEC * sizeof(int16_t);
+	layout->rnd = layout->off + ALIGN16(channels * sizeof(uint16_t));
+	layout->total = layout->rnd + VEC * sizeof(int16_t);
 	return true;
 }
 
 size_t esdr_pfbq_mem_size(const struct esdr_pfbq_cfg *cfg)
 {
-	struct layout lo;
+	struct layout layout;
 
-	return get_layout(cfg, &lo) ? lo.total + 16U : 0U;
+	return get_layout(cfg, &layout) ? layout.total + 16U : 0U;
 }
 
-static int16_t q15(double v)
+static int16_t q15(double value)
 {
-	double s = floor(v * 32768.0 + 0.5);
+	double scaled = floor(value * 32768.0 + 0.5);
 
-	return (int16_t)(s > 32767.0 ? 32767 : s < -32768.0 ? -32768 : (int)s);
+	return (int16_t)(scaled > 32767.0 ? 32767 : scaled < -32768.0 ? -32768 : (int)scaled);
 }
 
-int esdr_pfbq_init(struct esdr_pfbq *p, const struct esdr_pfbq_cfg *cfg, void *mem, size_t len)
+/* The largest scale up to 14 that keeps the taps in int16 (the rounding addend too), or -EINVAL. */
+static int taps_scale_shift(const float *proto, unsigned int length_taps)
 {
-	struct layout lo;
-	unsigned int t, stages, qt;
+	float top = 0.0f;
+	unsigned int tap_shift;
+
+	for (unsigned int tap_index = 0; tap_index < length_taps; tap_index++) {
+		top = fabsf(proto[tap_index]) > top ? fabsf(proto[tap_index]) : top;
+	}
+	for (tap_shift = 14U;
+	     tap_shift > 0U && (double)top * (double)(1U << tap_shift) > 32767.0; tap_shift--) {
+	}
+	if ((double)top * (double)(1U << tap_shift) > 32767.0) {
+		return -EINVAL;
+	}
+	return (int)tap_shift;
+}
+
+/* The taps in the branch kernel's order: groups of 4 channels, I and Q lanes alike. */
+static void quantize_taps(struct esdr_pfbq *pfb, const float *proto, unsigned int tap_shift)
+{
+	for (unsigned int group = 0; group < pfb->m / 4U; group++) {
+		for (unsigned int k = 0; k < pfb->t; k++) {
+			int16_t *tap_vec = pfb->taps + (size_t)(group * pfb->t + k) * VEC;
+
+			for (unsigned int j = 0; j < 4U; j++) {
+				double scaled = (double)proto[4U * group + 3U - j + k * pfb->m] *
+						(double)(1U << tap_shift);
+				int16_t tap = (int16_t)floor(scaled + 0.5);
+
+				tap_vec[2U * j] = tap;
+				tap_vec[2U * j + 1U] = tap;
+			}
+		}
+	}
+}
+
+/* One stage's twiddles (columns 1 .. span - 1, then 1 .. radix - 1), each replicated over the 4
+ * frames; returns where the next stage starts.
+ */
+static int16_t *stage_twiddles(int16_t *twiddles, unsigned int span, unsigned int radix)
+{
+	const unsigned int stage_span = span * radix;
+
+	for (unsigned int j = 1; j < span; j++) {
+		for (unsigned int branch = 1; branch < radix; branch++) {
+			double angle = -ESP_SDR_TAU * (double)((branch * j) % stage_span) / (double)stage_span;
+			int16_t cos_q15 = q15(cos(angle)), sin_q15 = q15(sin(angle));
+
+			for (unsigned int i = 0; i < VEC; i += 2U) {
+				twiddles[i] = cos_q15;
+				twiddles[i + 1U] = sin_q15;
+			}
+			twiddles += VEC;
+		}
+	}
+	return twiddles;
+}
+
+/* Twiddles of the stages after the first, each stage's start in tws[]. */
+static void init_twiddles(struct esdr_pfbq *pfb)
+{
+	int16_t *twiddles = pfb->tw;
+
+	for (unsigned int stage = 0, span = 1; stage < pfb->stages;
+	     span *= pfb->radix[stage], stage++) {
+		pfb->tws[stage] = twiddles;
+		twiddles = stage_twiddles(twiddles, span, pfb->radix[stage]);
+	}
+}
+
+/* Where each channel's FFT output lands in the work vectors (digit reversal). */
+static void init_offsets(struct esdr_pfbq *pfb)
+{
+	for (unsigned int group = 0; group < pfb->m / 4U; group++) {
+		for (unsigned int j = 0; j < 4U; j++) {
+			unsigned int channel = 4U * group + 3U - j;
+			unsigned int pos = esdr_pfb_digit_rev(pfb->radix, pfb->stages,
+							      (pfb->m - channel) % pfb->m);
+
+			pfb->off[4U * group + j] = (uint16_t)(pos * VEC * sizeof(int16_t));
+		}
+	}
+}
+
+int esdr_pfbq_init(struct esdr_pfbq *pfb, const struct esdr_pfbq_cfg *cfg, void *mem, size_t len)
+{
+	struct layout layout;
+	unsigned int taps_per_branch, stages;
 	uint8_t *base;
-	float *h, top = 0.0f;
-	int16_t *tw;
+	float *proto;
+	int tap_shift;
 
-	if (p == NULL || mem == NULL || ((uintptr_t)mem & 3U) != 0U || !get_layout(cfg, &lo)) {
+	if (pfb == NULL || mem == NULL || ((uintptr_t)mem & 3U) != 0U ||
+	    !get_layout(cfg, &layout)) {
 		return -EINVAL;
 	}
 	base = (uint8_t *)ALIGN16((uintptr_t)mem);
-	if ((size_t)(base - (uint8_t *)mem) + lo.total > len) {
+	if ((size_t)(base - (uint8_t *)mem) + layout.total > len) {
 		return -ENOMEM;
 	}
-	memset(p, 0, sizeof(*p));
-	(void)check_cfg(cfg, &t, p->radix, &stages);
-	p->stages = (uint8_t)stages;
-	p->m = cfg->channels;
-	p->d = (uint16_t)(p->m / 2U);
-	p->t = (uint16_t)t;
-	p->l = (uint16_t)(p->m * t);
-	p->quads = cfg->quads != 0U ? cfg->quads : 1U;
-	p->cap = lo.cap;
-	p->taps = (int16_t *)(base + lo.taps);
-	p->hist = (int16_t *)(base + lo.hist);
-	p->work = (int16_t *)(base + lo.work);
-	p->ring = (int16_t *)(base + lo.ring);
-	p->tw = (int16_t *)(base + lo.tw);
-	p->off = (uint16_t *)(base + lo.off);
+	memset(pfb, 0, sizeof(*pfb));
+	(void)check_cfg(cfg, &taps_per_branch, pfb->radix, &stages);
+	pfb->stages = (uint8_t)stages;
+	pfb->m = cfg->channels;
+	pfb->d = (uint16_t)(pfb->m / 2U);
+	pfb->t = (uint16_t)taps_per_branch;
+	pfb->l = (uint16_t)(pfb->m * taps_per_branch);
+	pfb->quads = cfg->quads != 0U ? cfg->quads : 1U;
+	pfb->cap = layout.cap;
+	pfb->taps = (int16_t *)(base + layout.taps);
+	pfb->hist = (int16_t *)(base + layout.hist);
+	pfb->work = (int16_t *)(base + layout.work);
+	pfb->ring = (int16_t *)(base + layout.ring);
+	pfb->tw = (int16_t *)(base + layout.tw);
+	pfb->off = (uint16_t *)(base + layout.off);
 
 	/* The prototype, in the history's room (scratch until the first push). */
-	h = (float *)(void *)(p->hist + 2U * (p->cap + 4U * p->d));
-	esdr_pfb_proto(h, p->m, t, cfg->stop_db != 0.0f ? cfg->stop_db : 60.0f,
+	proto = (float *)(void *)(pfb->hist + 2U * (pfb->cap + 4U * pfb->d));
+	esdr_pfb_proto(proto, pfb->m, taps_per_branch, cfg->stop_db != 0.0f ? cfg->stop_db : 60.0f,
 		       cfg->gain != 0.0f ? cfg->gain : 1.0f);
-	for (unsigned int n = 0; n < p->l; n++) {
-		top = fabsf(h[n]) > top ? fabsf(h[n]) : top;
+	tap_shift = taps_scale_shift(proto, pfb->l);
+	if (tap_shift < 0) {
+		return tap_shift;
 	}
-	/* The largest scale up to 14 that keeps the taps in int16 (the rounding addend too). */
-	for (qt = 14U; qt > 0U && (double)top * (double)(1U << qt) > 32767.0; qt--) {
-	}
-	if ((double)top * (double)(1U << qt) > 32767.0) {
-		return -EINVAL;
-	}
-	p->sh = (uint8_t)(qt + 1U);
-	for (unsigned int g = 0; g < p->m / 4U; g++) {
-		for (unsigned int k = 0; k < t; k++) {
-			int16_t *v = p->taps + (size_t)(g * t + k) * VEC;
-
-			for (unsigned int j = 0; j < 4U; j++) {
-				double x = (double)h[4U * g + 3U - j + k * p->m] * (double)(1U << qt);
-				int16_t q = (int16_t)floor(x + 0.5);
-
-				v[2U * j] = q;
-				v[2U * j + 1U] = q;
-			}
-		}
-	}
-	p->rnd = (int16_t *)(base + lo.rnd);
+	pfb->sh = (uint8_t)(tap_shift + 1U);
+	quantize_taps(pfb, proto, (unsigned int)tap_shift);
+	pfb->rnd = (int16_t *)(base + layout.rnd);
 	for (unsigned int i = 0; i < VEC; i++) {
-		p->rnd[i] = (int16_t)(1U << (p->sh - 1U));
+		pfb->rnd[i] = (int16_t)(1U << (pfb->sh - 1U));
 	}
-
-	/* Twiddles of the stages after the first, each replicated over the 4 frames. */
-	tw = p->tw;
-	for (unsigned int s = 0, span = 1; s < stages; span *= p->radix[s], s++) {
-		unsigned int rdx = p->radix[s], ls = span * rdx;
-
-		p->tws[s] = tw;
-		for (unsigned int j = 1; j < span; j++) {
-			for (unsigned int q = 1; q < rdx; q++) {
-				double a = -ESP_SDR_TAU * (double)((q * j) % ls) / (double)ls;
-				int16_t wr = q15(cos(a)), wi = q15(sin(a));
-
-				for (unsigned int i = 0; i < VEC; i += 2U) {
-					tw[i] = wr;
-					tw[i + 1U] = wi;
-				}
-				tw += VEC;
-			}
-		}
-	}
-	for (unsigned int g = 0; g < p->m / 4U; g++) {
-		for (unsigned int j = 0; j < 4U; j++) {
-			unsigned int r = 4U * g + 3U - j;
-			unsigned int pos =
-				esdr_pfb_digit_rev(p->radix, p->stages, (p->m - r) % p->m);
-
-			p->off[4U * g + j] = (uint16_t)(pos * VEC * sizeof(int16_t));
-		}
-	}
+	init_twiddles(pfb);
+	init_offsets(pfb);
 #if defined(ESDR_PFBQ_PIE)
 	esdr_pfbq_pie_on();
 #endif
-	p->k = KERN;
+	pfb->k = KERN;
 	return 0;
 }
 
-int16_t esdr_pfbq_tap(const struct esdr_pfbq *p, unsigned int n)
+int16_t esdr_pfbq_tap(const struct esdr_pfbq *pfb, unsigned int tap_index)
 {
-	unsigned int r = n % p->m, k = n / p->m;
+	unsigned int channel = tap_index % pfb->m, k = tap_index / pfb->m;
 
-	if (n >= p->l) {
+	if (tap_index >= pfb->l) {
 		return 0;
 	}
-	return p->taps[(size_t)((r / 4U) * p->t + k) * VEC + 2U * (3U - r % 4U)];
+	return pfb->taps[(size_t)((channel / 4U) * pfb->t + k) * VEC + 2U * (3U - channel % 4U)];
 }
 
-unsigned int esdr_pfbq_qt(const struct esdr_pfbq *p)
+unsigned int esdr_pfbq_qt(const struct esdr_pfbq *pfb)
 {
-	return p->sh - 1U;
+	return pfb->sh - 1U;
 }
 
-void esdr_pfbq_reset(struct esdr_pfbq *p)
+void esdr_pfbq_reset(struct esdr_pfbq *pfb)
 {
-	p->live = false;
+	pfb->live = false;
 }
 
 /* ---- running ---- */
@@ -600,104 +656,104 @@ uint64_t esdr_pfbq_prof[5];
 #endif
 
 /* The FFT of the branch sums in work into @p out, natural order, odd frames' signs undone. */
-static void fft(const struct esdr_pfbq *p, int16_t *out)
+static void fft(const struct esdr_pfbq *pfb, int16_t *out)
 {
-	const struct esdr_pfbq_kern *k = p->k;
-	unsigned int span = p->radix[0];
+	const struct esdr_pfbq_kern *k = pfb->k;
+	unsigned int span = pfb->radix[0];
 
-	if (p->radix[0] == 5U) {
-		k->r5(out, p->work, p->m / 5U, &kc);
+	if (pfb->radix[0] == 5U) {
+		k->r5(out, pfb->work, pfb->m / 5U, &kc);
 	} else {
-		k->r4f(out, p->work, p->m / 4U, &kc);
+		k->r4f(out, pfb->work, pfb->m / 4U, &kc);
 	}
-	for (unsigned int s = 1; s < p->stages; span *= p->radix[s], s++) {
-		const bool last = s + 1U == p->stages;
+	for (unsigned int stage = 1; stage < pfb->stages; span *= pfb->radix[stage], stage++) {
+		const bool last = stage + 1U == pfb->stages;
 
-		if (p->radix[s] == 4U) {
+		if (pfb->radix[stage] == 4U) {
 			if (last) {
-				k->r4l(out, span, p->tws[s], &kc);
+				k->r4l(out, span, pfb->tws[stage], &kc);
 			} else {
-				k->r4(out, p->m, span, p->tws[s], &kc);
+				k->r4(out, pfb->m, span, pfb->tws[stage], &kc);
 			}
 		} else if (last) {
-			k->r2l(out, span, p->tws[s]);
+			k->r2l(out, span, pfb->tws[stage]);
 		} else {
-			k->r2(out, p->m, span, p->tws[s]);
+			k->r2(out, pfb->m, span, pfb->tws[stage]);
 		}
 	}
-	k->flip(out, p->m, &kc);
+	k->flip(out, pfb->m, &kc);
 }
 
 /* The quad nq: its frames' windows are in the history (or the zeros a flush put after it). */
-static void quad(struct esdr_pfbq *p, esdr_pfbq_quad_cb cb, void *user)
+static void quad(struct esdr_pfbq *pfb, esdr_pfbq_quad_cb callback, void *user)
 {
-	const uint8_t valid = (uint8_t)(~p->inval & 0xFU);
-	const uint8_t complete = (uint8_t)(valid & ~p->incompl & 0xFU);
-	const uint64_t m0 = p->nq;
+	const uint8_t valid = (uint8_t)(~pfb->inval & 0xFU);
+	const uint8_t complete = (uint8_t)(valid & ~pfb->incompl & 0xFU);
+	const uint64_t first_frame = pfb->nq;
 
-	p->nq += ESDR_PFBQ_FRAMES;
-	p->inval >>= ESDR_PFBQ_FRAMES;
-	p->incompl >>= ESDR_PFBQ_FRAMES;
+	pfb->nq += ESDR_PFBQ_FRAMES;
+	pfb->inval >>= ESDR_PFBQ_FRAMES;
+	pfb->incompl >>= ESDR_PFBQ_FRAMES;
 	if (valid == 0U) {
 		/* All in a gap: nothing to send. */
 		return;
 	}
 
-	/* Position of pair m0 D: fill less the pairs from it to next (fewer than 4 D past it). */
-	const uint32_t pos = (uint32_t)((int64_t)p->fill - (int64_t)(p->next - m0 * p->d));
-	int16_t *out = p->ring + (size_t)p->slot * p->m * VEC;
-	const struct bk_args a = {
-		.x0 = p->hist + 2U * (pos - 3U),
-		.work = p->work,
-		.taps = p->taps,
-		.off = p->off,
-		.rnd = p->rnd,
-		.dstep = 4 * (int32_t)p->d,
-		.tstep = -4 * (int32_t)p->m,
-		.groups = p->m / 4U,
-		.t = p->t,
-		.sh = p->sh,
+	/* Position of pair first_frame D: fill less the pairs from it to next (fewer than 4 D past it). */
+	const uint32_t pos = (uint32_t)((int64_t)pfb->fill - (int64_t)(pfb->next - first_frame * pfb->d));
+	int16_t *out = pfb->ring + (size_t)pfb->slot * pfb->m * VEC;
+	const struct bk_args args = {
+		.x0 = pfb->hist + 2U * (pos - 3U),
+		.work = pfb->work,
+		.taps = pfb->taps,
+		.off = pfb->off,
+		.rnd = pfb->rnd,
+		.dstep = 4 * (int32_t)pfb->d,
+		.tstep = -4 * (int32_t)pfb->m,
+		.groups = pfb->m / 4U,
+		.t = pfb->t,
+		.sh = pfb->sh,
 	};
 
 	{
 		PROF_START();
-		p->k->branch(&a);
+		pfb->k->branch(&args);
 		PROF_END(0);
 	}
 	{
 		PROF_START();
-		fft(p, out);
+		fft(pfb, out);
 		PROF_END(1);
 	}
-	p->slot = (uint16_t)(p->slot + 1U == p->quads ? 0U : p->slot + 1U);
-	if (cb != NULL) {
-		cb(m0, out, valid, complete, user);
+	pfb->slot = (uint16_t)(pfb->slot + 1U == pfb->quads ? 0U : pfb->slot + 1U);
+	if (callback != NULL) {
+		callback(first_frame, out, valid, complete, user);
 	}
 }
 
 /* The quads whose last frame's newest pair is in the history. */
-static int produce(struct esdr_pfbq *p, esdr_pfbq_quad_cb cb, void *user)
+static int produce(struct esdr_pfbq *pfb, esdr_pfbq_quad_cb callback, void *user)
 {
-	int n = 0;
+	int quads_made = 0;
 
-	while ((p->nq + 3U) * p->d < p->next) {
-		quad(p, cb, user);
-		n++;
+	while ((pfb->nq + 3U) * pfb->d < pfb->next) {
+		quad(pfb, callback, user);
+		quads_made++;
 	}
-	return n;
+	return quads_made;
 }
 
 /*
  * Keeps the window of the next quad: pairs from nq D - L + 1, positions moved by 4 pairs (whole
  * vectors, the last one past the fill too: the room after it is free).
  */
-static void slide(struct esdr_pfbq *p)
+static void slide(struct esdr_pfbq *pfb)
 {
-	const uint32_t keep = (uint32_t)(p->next + p->l - 1U - p->nq * p->d);
-	const uint32_t src = (p->fill - keep) & ~3U;
+	const uint32_t keep = (uint32_t)(pfb->next + pfb->l - 1U - pfb->nq * pfb->d);
+	const uint32_t src = (pfb->fill - keep) & ~3U;
 
-	p->k->move(p->hist, p->hist + 2U * src, (p->fill - src + 3U) / 4U);
-	p->fill -= src;
+	pfb->k->move(pfb->hist, pfb->hist + 2U * src, (pfb->fill - src + 3U) / 4U);
+	pfb->fill -= src;
 }
 
 /*
@@ -705,109 +761,109 @@ static void slide(struct esdr_pfbq *p)
  * before not valid; zeros from that quad's window on, placed so that pair i sits at a position
  * of i + 3 mod 4.
  */
-static void start(struct esdr_pfbq *p, uint64_t index)
+static void start(struct esdr_pfbq *pfb, uint64_t index)
 {
-	const uint64_t mf = (index + p->d - 1U) / p->d;
-	const uint64_t mfull = (index + p->l - 1U + p->d - 1U) / p->d;
-	uint32_t z, e;
+	const uint64_t first_frame = (index + pfb->d - 1U) / pfb->d;
+	const uint64_t mfull = (index + pfb->l - 1U + pfb->d - 1U) / pfb->d;
+	uint32_t zero_pairs, align_pairs;
 
-	p->nq = mf - mf % ESDR_PFBQ_FRAMES;
-	p->inval = (1ULL << (mf - p->nq)) - 1U;
-	p->incompl = (1ULL << (mfull - p->nq)) - 1U;
-	z = (uint32_t)(index - p->nq * p->d) + p->l - 1U;
-	e = ((uint32_t)(index & 3U) + 7U - (z & 3U)) & 3U;
-	memset(p->hist, 0, 2U * (e + z) * sizeof(int16_t));
-	p->fill = e + z;
-	p->next = index;
-	p->live = true;
+	pfb->nq = first_frame - first_frame % ESDR_PFBQ_FRAMES;
+	pfb->inval = (1ULL << (first_frame - pfb->nq)) - 1U;
+	pfb->incompl = (1ULL << (mfull - pfb->nq)) - 1U;
+	zero_pairs = (uint32_t)(index - pfb->nq * pfb->d) + pfb->l - 1U;
+	align_pairs = ((uint32_t)(index & 3U) + 7U - (zero_pairs & 3U)) & 3U;
+	memset(pfb->hist, 0, 2U * (align_pairs + zero_pairs) * sizeof(int16_t));
+	pfb->fill = align_pairs + zero_pairs;
+	pfb->next = index;
+	pfb->live = true;
 }
 
 /* A gap shorter than L up to @p index: zeros; its frames not valid, those after not complete. */
-static int fill_gap(struct esdr_pfbq *p, uint64_t index, esdr_pfbq_quad_cb cb, void *user)
+static int fill_gap(struct esdr_pfbq *pfb, uint64_t index, esdr_pfbq_quad_cb callback, void *user)
 {
-	uint32_t g = (uint32_t)(index - p->next);
-	int n = 0;
+	uint32_t gap_pairs = (uint32_t)(index - pfb->next);
+	int quads_made = 0;
 
-	for (uint64_t m = (p->next + p->d - 1U) / p->d; m * p->d < index + p->l - 1U; m++) {
-		uint64_t b = m - p->nq;
+	for (uint64_t frame = (pfb->next + pfb->d - 1U) / pfb->d; frame * pfb->d < index + pfb->l - 1U; frame++) {
+		uint64_t frame_bit = frame - pfb->nq;
 
-		if (b < 64U) {
-			p->incompl |= 1ULL << b;
-			if (m * p->d < index) {
-				p->inval |= 1ULL << b;
+		if (frame_bit < 64U) {
+			pfb->incompl |= 1ULL << frame_bit;
+			if (frame * pfb->d < index) {
+				pfb->inval |= 1ULL << frame_bit;
 			}
 		}
 	}
-	while (g > 0U) {
-		uint32_t k;
+	while (gap_pairs > 0U) {
+		uint32_t zero_pairs;
 
-		if (p->fill == p->cap) {
-			slide(p);
+		if (pfb->fill == pfb->cap) {
+			slide(pfb);
 		}
-		k = p->cap - p->fill < g ? p->cap - p->fill : g;
-		memset(p->hist + 2U * p->fill, 0, 2U * k * sizeof(int16_t));
-		p->fill += k;
-		p->next += k;
-		g -= k;
-		n += produce(p, cb, user);
+		zero_pairs = pfb->cap - pfb->fill < gap_pairs ? pfb->cap - pfb->fill : gap_pairs;
+		memset(pfb->hist + 2U * pfb->fill, 0, 2U * zero_pairs * sizeof(int16_t));
+		pfb->fill += zero_pairs;
+		pfb->next += zero_pairs;
+		gap_pairs -= zero_pairs;
+		quads_made += produce(pfb, callback, user);
 	}
-	return n;
+	return quads_made;
 }
 
-int esdr_pfbq_flush(struct esdr_pfbq *p, esdr_pfbq_quad_cb cb, void *user)
+int esdr_pfbq_flush(struct esdr_pfbq *pfb, esdr_pfbq_quad_cb callback, void *user)
 {
 	uint32_t ext;
 
-	if (!p->live || p->nq * p->d >= p->next) {
+	if (!pfb->live || pfb->nq * pfb->d >= pfb->next) {
 		return 0;
 	}
 	/* Zeros past the fill, up to the quad's last pair; the input will overwrite them. */
-	ext = (uint32_t)((p->nq + 3U) * p->d + 1U - p->next);
+	ext = (uint32_t)((pfb->nq + 3U) * pfb->d + 1U - pfb->next);
 	for (unsigned int q = 0; q < ESDR_PFBQ_FRAMES; q++) {
-		if ((p->nq + q) * p->d >= p->next) {
-			p->inval |= 1ULL << q;
+		if ((pfb->nq + q) * pfb->d >= pfb->next) {
+			pfb->inval |= 1ULL << q;
 		}
 	}
-	memset(p->hist + 2U * p->fill, 0, 2U * ext * sizeof(int16_t));
-	quad(p, cb, user);
+	memset(pfb->hist + 2U * pfb->fill, 0, 2U * ext * sizeof(int16_t));
+	quad(pfb, callback, user);
 	return 1;
 }
 
 /* Twice the raw units: item * 2^(shift + 1) + 2^shift - 1 - 2 dc. */
-static void kv_set(int16_t *kv, unsigned int shift, int32_t dc_i, int32_t dc_q)
+static void kv_set(int16_t *conv_vec, unsigned int shift, int32_t dc_i, int32_t dc_q)
 {
 	const int32_t half = (int32_t)(1U << shift) - 1;
 
 	for (unsigned int i = 0; i < VEC; i += 2U) {
-		kv[i] = (int16_t)(2U << shift);
-		kv[i + 1U] = (int16_t)(2U << shift);
-		kv[VEC + i] = sat16(half - 2 * (int64_t)dc_i);
-		kv[VEC + i + 1U] = sat16(half - 2 * (int64_t)dc_q);
+		conv_vec[i] = (int16_t)(2U << shift);
+		conv_vec[i + 1U] = (int16_t)(2U << shift);
+		conv_vec[VEC + i] = sat16(half - 2 * (int64_t)dc_i);
+		conv_vec[VEC + i + 1U] = sat16(half - 2 * (int64_t)dc_q);
 	}
 }
 
-/* @p n pairs to the history at the fill: the kernel for whole aligned vectors, C for the ends. */
-static void convert(struct esdr_pfbq *p, const int8_t *src, uint32_t n, const int16_t *kv)
+/* @p pairs pairs to the history at the fill: the kernel for whole aligned vectors, C for the ends. */
+static void convert(struct esdr_pfbq *pfb, const int8_t *src, uint32_t pairs, const int16_t *conv_vec)
 {
-	int16_t *dst = p->hist + 2U * p->fill;
+	int16_t *dst = pfb->hist + 2U * pfb->fill;
 	uint32_t head = (uint32_t)((16U - ((uintptr_t)dst & 15U)) & 15U) / 4U, body;
 
-	head = head < n ? head : n;
-	conv_c(dst, src, head, kv);
+	head = head < pairs ? head : pairs;
+	conv_c(dst, src, head, conv_vec);
 	dst += 2U * head;
 	src += 2U * head;
-	n -= head;
-	body = n & ~7U;
+	pairs -= head;
+	body = pairs & ~7U;
 	if (body != 0U) {
-		p->k->conv(dst, src, body, kv);
+		pfb->k->conv(dst, src, body, conv_vec);
 	}
-	conv_c(dst + 2U * body, src + 2U * body, n - body, kv);
+	conv_c(dst + 2U * body, src + 2U * body, pairs - body, conv_vec);
 }
 
-int esdr_pfbq_push(struct esdr_pfbq *p, uint64_t index, const int8_t *iq, size_t pairs,
-		   unsigned int shift, int32_t dc_i, int32_t dc_q, esdr_pfbq_quad_cb cb, void *user)
+int esdr_pfbq_push(struct esdr_pfbq *pfb, uint64_t index, const int8_t *src_iq, size_t pairs,
+		   unsigned int shift, int32_t dc_i, int32_t dc_q, esdr_pfbq_quad_cb callback, void *user)
 {
-	int16_t kv[2U * VEC] __attribute__((aligned(16)));
+	int16_t conv_vec[2U * VEC] __attribute__((aligned(16)));
 	int quads = 0;
 
 	if (shift > ESDR_PFBQ_SHIFT_MAX) {
@@ -816,37 +872,37 @@ int esdr_pfbq_push(struct esdr_pfbq *p, uint64_t index, const int8_t *iq, size_t
 	if (pairs == 0U) {
 		return 0;
 	}
-	if (!p->live) {
-		start(p, index);
-	} else if (index != p->next) {
-		if (index < p->next) {
+	if (!pfb->live) {
+		start(pfb, index);
+	} else if (index != pfb->next) {
+		if (index < pfb->next) {
 			return -ERANGE;
 		}
-		if (index - p->next >= p->l) {
-			quads += esdr_pfbq_flush(p, cb, user);
-			start(p, index);
+		if (index - pfb->next >= pfb->l) {
+			quads += esdr_pfbq_flush(pfb, callback, user);
+			start(pfb, index);
 		} else {
-			quads += fill_gap(p, index, cb, user);
+			quads += fill_gap(pfb, index, callback, user);
 		}
 	}
-	kv_set(kv, shift, dc_i, dc_q);
+	kv_set(conv_vec, shift, dc_i, dc_q);
 	while (pairs > 0U) {
-		uint32_t n;
+		uint32_t chunk_pairs;
 
-		if (p->fill == p->cap) {
-			slide(p);
+		if (pfb->fill == pfb->cap) {
+			slide(pfb);
 		}
-		n = (uint32_t)(p->cap - p->fill < pairs ? p->cap - p->fill : pairs);
+		chunk_pairs = (uint32_t)(pfb->cap - pfb->fill < pairs ? pfb->cap - pfb->fill : pairs);
 		{
 			PROF_START();
-			convert(p, iq, n, kv);
+			convert(pfb, src_iq, chunk_pairs, conv_vec);
 			PROF_END(2);
 		}
-		p->fill += n;
-		p->next += n;
-		iq += 2U * n;
-		pairs -= n;
-		quads += produce(p, cb, user);
+		pfb->fill += chunk_pairs;
+		pfb->next += chunk_pairs;
+		src_iq += 2U * chunk_pairs;
+		pairs -= chunk_pairs;
+		quads += produce(pfb, callback, user);
 	}
 	return quads;
 }
@@ -858,104 +914,104 @@ struct det_layout {
 		total;
 };
 
-static bool det_layout(const struct esdr_detq_cfg *cfg, struct det_layout *lo)
+static bool det_layout(const struct esdr_detq_cfg *cfg, struct det_layout *layout)
 {
-	size_t m, b, ns;
+	size_t channels, block_frames, slot_count;
 
 	if (cfg == NULL || cfg->channels == 0U || cfg->channels > ESDR_PFB_M_MAX ||
 	    cfg->channels % 4U != 0U || cfg->block % 4U != 0U || cfg->block > 1024U ||
 	    cfg->open_ratio < 0.0f) {
 		return false;
 	}
-	m = cfg->channels;
-	b = cfg->block != 0U ? cfg->block : 16U;
-	ns = 2U * b / ESDR_PFBQ_FRAMES;
-	lo->slot = 0;
-	lo->sent = lo->slot + ALIGN16(ns * sizeof(struct esdr_detq_slot));
-	lo->use = lo->sent + ALIGN16(m * sizeof(uint64_t));
-	lo->zero = lo->use + ALIGN16(ns * sizeof(const int16_t *));
+	channels = cfg->channels;
+	block_frames = cfg->block != 0U ? cfg->block : 16U;
+	slot_count = 2U * block_frames / ESDR_PFBQ_FRAMES;
+	layout->slot = 0;
+	layout->sent = layout->slot + ALIGN16(slot_count * sizeof(struct esdr_detq_slot));
+	layout->use = layout->sent + ALIGN16(channels * sizeof(uint64_t));
+	layout->zero = layout->use + ALIGN16(slot_count * sizeof(const int16_t *));
 	/* Masked copies: a block holds B / 4 quads. */
-	lo->scratch = lo->zero + m * VEC * sizeof(int16_t);
-	lo->floor = lo->scratch + (b / ESDR_PFBQ_FRAMES) * m * VEC * sizeof(int16_t);
-	lo->thr = lo->floor + ALIGN16(m * sizeof(float));
-	lo->learn = lo->thr + ALIGN16(m * sizeof(float));
-	lo->pw = lo->learn + ALIGN16(m * ESDR_DET_LEARN * sizeof(float));
-	lo->sum = lo->pw + ALIGN16(m * sizeof(float));
-	lo->loud = lo->sum + ALIGN16(m * sizeof(uint32_t));
-	lo->quiet = lo->loud + ALIGN16(m * sizeof(uint32_t));
-	lo->learnt = lo->quiet + ALIGN16(m * sizeof(uint16_t));
-	lo->open = lo->learnt + ALIGN16(m);
-	lo->total = lo->open + ALIGN16(m);
+	layout->scratch = layout->zero + channels * VEC * sizeof(int16_t);
+	layout->floor = layout->scratch + (block_frames / ESDR_PFBQ_FRAMES) * channels * VEC * sizeof(int16_t);
+	layout->thr = layout->floor + ALIGN16(channels * sizeof(float));
+	layout->learn = layout->thr + ALIGN16(channels * sizeof(float));
+	layout->pw = layout->learn + ALIGN16(channels * ESDR_DET_LEARN * sizeof(float));
+	layout->sum = layout->pw + ALIGN16(channels * sizeof(float));
+	layout->loud = layout->sum + ALIGN16(channels * sizeof(uint32_t));
+	layout->quiet = layout->loud + ALIGN16(channels * sizeof(uint32_t));
+	layout->learnt = layout->quiet + ALIGN16(channels * sizeof(uint16_t));
+	layout->open = layout->learnt + ALIGN16(channels);
+	layout->total = layout->open + ALIGN16(channels);
 	return true;
 }
 
 size_t esdr_detq_mem_size(const struct esdr_detq_cfg *cfg)
 {
-	struct det_layout lo;
+	struct det_layout layout;
 
-	return det_layout(cfg, &lo) ? lo.total + 16U : 0U;
+	return det_layout(cfg, &layout) ? layout.total + 16U : 0U;
 }
 
-int esdr_detq_init(struct esdr_detq *d, const struct esdr_detq_cfg *cfg, void *mem, size_t len)
+int esdr_detq_init(struct esdr_detq *det, const struct esdr_detq_cfg *cfg, void *mem, size_t len)
 {
-	struct det_layout lo;
+	struct det_layout layout;
 	uint8_t *base;
 
-	if (d == NULL || mem == NULL || ((uintptr_t)mem & 3U) != 0U || !det_layout(cfg, &lo)) {
+	if (det == NULL || mem == NULL || ((uintptr_t)mem & 3U) != 0U || !det_layout(cfg, &layout)) {
 		return -EINVAL;
 	}
 	base = (uint8_t *)ALIGN16((uintptr_t)mem);
-	if ((size_t)(base - (uint8_t *)mem) + lo.total > len) {
+	if ((size_t)(base - (uint8_t *)mem) + layout.total > len) {
 		return -ENOMEM;
 	}
-	memset(d, 0, sizeof(*d));
-	d->m = cfg->channels;
-	d->b = cfg->block != 0U ? cfg->block : 16U;
-	d->hang = cfg->hang != 0U ? cfg->hang : 4U;
-	d->nslot = (uint16_t)(2U * d->b / ESDR_PFBQ_FRAMES);
-	d->ratio = cfg->open_ratio != 0.0f ? cfg->open_ratio : 4.0f;
-	d->slot = (struct esdr_detq_slot *)(base + lo.slot);
-	d->sent = (uint64_t *)(base + lo.sent);
-	d->use = (const int16_t **)(base + lo.use);
-	d->zero = (int16_t *)(base + lo.zero);
-	memset(d->zero, 0, d->m * VEC * sizeof(int16_t));
-	d->scratch = (int16_t *)(base + lo.scratch);
-	d->floor = (float *)(base + lo.floor);
-	d->thr = (float *)(base + lo.thr);
-	d->learn = (float *)(base + lo.learn);
-	d->pw = (float *)(base + lo.pw);
-	d->sum = (uint32_t *)(base + lo.sum);
-	d->loud = (uint32_t *)(base + lo.loud);
-	d->quiet = (uint16_t *)(base + lo.quiet);
-	d->learnt = base + lo.learnt;
-	d->open = base + lo.open;
-	esdr_detq_reset(d);
+	memset(det, 0, sizeof(*det));
+	det->m = cfg->channels;
+	det->b = cfg->block != 0U ? cfg->block : 16U;
+	det->hang = cfg->hang != 0U ? cfg->hang : 4U;
+	det->nslot = (uint16_t)(2U * det->b / ESDR_PFBQ_FRAMES);
+	det->ratio = cfg->open_ratio != 0.0f ? cfg->open_ratio : 4.0f;
+	det->slot = (struct esdr_detq_slot *)(base + layout.slot);
+	det->sent = (uint64_t *)(base + layout.sent);
+	det->use = (const int16_t **)(base + layout.use);
+	det->zero = (int16_t *)(base + layout.zero);
+	memset(det->zero, 0, det->m * VEC * sizeof(int16_t));
+	det->scratch = (int16_t *)(base + layout.scratch);
+	det->floor = (float *)(base + layout.floor);
+	det->thr = (float *)(base + layout.thr);
+	det->learn = (float *)(base + layout.learn);
+	det->pw = (float *)(base + layout.pw);
+	det->sum = (uint32_t *)(base + layout.sum);
+	det->loud = (uint32_t *)(base + layout.loud);
+	det->quiet = (uint16_t *)(base + layout.quiet);
+	det->learnt = base + layout.learnt;
+	det->open = base + layout.open;
+	esdr_detq_reset(det);
 #if defined(ESDR_PFBQ_PIE)
 	esdr_pfbq_pie_on();
 #endif
 	return 0;
 }
 
-void esdr_detq_reset(struct esdr_detq *d)
+void esdr_detq_reset(struct esdr_detq *det)
 {
-	for (unsigned int k = 0; k < d->m; k++) {
-		d->floor[k] = 0.0f;
-		d->thr[k] = THR_SLOW;
-		d->learnt[k] = 0;
-		d->open[k] = 0;
-		d->quiet[k] = 0;
-		d->loud[k] = 0;
-		d->sent[k] = 0;
+	for (unsigned int k = 0; k < det->m; k++) {
+		det->floor[k] = 0.0f;
+		det->thr[k] = THR_SLOW;
+		det->learnt[k] = 0;
+		det->open[k] = 0;
+		det->quiet[k] = 0;
+		det->loud[k] = 0;
+		det->sent[k] = 0;
 	}
-	d->have_cur = false;
-	d->have_prev = false;
-	d->have_last = false;
-	d->wr = 0;
+	det->have_cur = false;
+	det->have_prev = false;
+	det->have_last = false;
+	det->wr = 0;
 }
 
-static inline uint16_t det_wrap(const struct esdr_detq *d, uint32_t s)
+static inline uint16_t det_wrap(const struct esdr_detq *det, uint32_t slot_index)
 {
-	return (uint16_t)(s >= d->nslot ? s - d->nslot : s);
+	return (uint16_t)(slot_index >= det->nslot ? slot_index - det->nslot : slot_index);
 }
 
 /*
@@ -963,50 +1019,50 @@ static inline uint16_t det_wrap(const struct esdr_detq *d, uint32_t s)
  * four at a time by the kernel (the zero quad fills a short group); a quad with frames that are
  * not complete goes in as a copy with those zeroed.
  */
-static void block_power(struct esdr_detq *d, unsigned int n)
+static void block_power(struct esdr_detq *det, unsigned int complete_frames)
 {
-	const float scale = (float)(1U << POWER_SHIFT) / (float)n;
+	const float scale = (float)(1U << POWER_SHIFT) / (float)complete_frames;
 	unsigned int nuse = 0, nscratch = 0;
 
-	for (unsigned int i = 0; i < d->cur_n; i++) {
-		const struct esdr_detq_slot *s = &d->slot[det_wrap(d, d->cur_first + i)];
+	for (unsigned int i = 0; i < det->cur_n; i++) {
+		const struct esdr_detq_slot *slot = &det->slot[det_wrap(det, det->cur_first + i)];
 		uint32_t keep[ESDR_PFBQ_FRAMES];
 		const uint32_t *src;
 		uint32_t *dst;
 
-		if (s->complete == 0xFU) {
-			d->use[nuse++] = s->iq;
+		if (slot->complete == 0xFU) {
+			det->use[nuse++] = slot->iq;
 			continue;
 		}
-		if (s->complete == 0U) {
+		if (slot->complete == 0U) {
 			continue;
 		}
 		/* A frame's I and Q are one word of each channel's vector. */
 		for (unsigned int q = 0; q < ESDR_PFBQ_FRAMES; q++) {
-			keep[q] = (s->complete & (1U << q)) != 0U ? UINT32_MAX : 0U;
+			keep[q] = (slot->complete & (1U << q)) != 0U ? UINT32_MAX : 0U;
 		}
-		src = (const uint32_t *)(const void *)s->iq;
-		dst = (uint32_t *)(void *)(d->scratch + (size_t)nscratch++ * d->m * VEC);
-		for (unsigned int k = 0; k < d->m; k++, src += 4, dst += 4) {
+		src = (const uint32_t *)(const void *)slot->iq;
+		dst = (uint32_t *)(void *)(det->scratch + (size_t)nscratch++ * det->m * VEC);
+		for (unsigned int k = 0; k < det->m; k++, src += 4, dst += 4) {
 			dst[0] = src[0] & keep[0];
 			dst[1] = src[1] & keep[1];
 			dst[2] = src[2] & keep[2];
 			dst[3] = src[3] & keep[3];
 		}
-		d->use[nuse++] = (const int16_t *)(const void *)(dst - 4U * d->m);
+		det->use[nuse++] = (const int16_t *)(const void *)(dst - 4U * det->m);
 	}
 	/* A block of B frames is B / 4 quads: one group of four for the usual B of 16. */
 	for (unsigned int i = 0; i < nuse; i += 4U) {
 		const int16_t *q[4];
 
 		for (unsigned int j = 0; j < 4U; j++) {
-			q[j] = i + j < nuse ? d->use[i + j] : d->zero;
+			q[j] = i + j < nuse ? det->use[i + j] : det->zero;
 		}
-		KERN->power4(q, d->m, d->sum);
-		for (unsigned int k = 0; k < d->m; k++) {
-			float v = (float)d->sum[k] * scale;
+		KERN->power4(q, det->m, det->sum);
+		for (unsigned int k = 0; k < det->m; k++) {
+			float channel_power = (float)det->sum[k] * scale;
 
-			d->pw[k] = i == 0U ? v : d->pw[k] + v;
+			det->pw[k] = i == 0U ? channel_power : det->pw[k] + channel_power;
 		}
 	}
 }
@@ -1015,309 +1071,345 @@ static void block_power(struct esdr_detq *d, unsigned int n)
  * Channel @p k's quads of the current block, with @p pre the block before too, less what it
  * sent already.
  */
-static void det_send(struct esdr_detq *d, unsigned int k, uint16_t flags, bool pre, float power,
-		     esdr_detq_cb cb, void *user)
+static void det_send(struct esdr_detq *det, unsigned int k, uint16_t flags, bool pre, float power,
+		     esdr_detq_cb callback, void *user)
 {
-	struct esdr_detq_ev ev = {
+	struct esdr_detq_ev event = {
 		.chan = (uint16_t)k,
 		.flags = flags,
-		.first = pre ? d->prev_first : d->cur_first,
-		.n = pre ? (uint32_t)d->prev_n + d->cur_n : d->cur_n,
+		.first = pre ? det->prev_first : det->cur_first,
+		.n = pre ? (uint32_t)det->prev_n + det->cur_n : det->cur_n,
 		.power = power,
-		.floor = d->floor[k],
+		.floor = det->floor[k],
 	};
 
 	/* A channel that closed and opened again: those quads went out. */
-	while (ev.n > 0U && d->slot[ev.first].m0 < d->sent[k]) {
-		ev.first = det_wrap(d, ev.first + 1U);
-		ev.n--;
+	while (event.n > 0U && det->slot[event.first].m0 < det->sent[k]) {
+		event.first = det_wrap(det, event.first + 1U);
+		event.n--;
 	}
-	if (cb != NULL) {
-		cb(d, &ev, user);
+	if (callback != NULL) {
+		callback(det, &event, user);
 	}
-	d->sent[k] = d->cur_start + d->b;
+	det->sent[k] = det->cur_start + det->b;
 	if ((flags & ESDR_DET_CLOSE) != 0U) {
-		d->open[k] = 0;
-		d->thr[k] = d->learnt[k] == ESDR_DET_LEARN ? d->floor[k] * d->ratio : THR_SLOW;
+		det->open[k] = 0;
+		det->thr[k] = det->learnt[k] == ESDR_DET_LEARN ? det->floor[k] * det->ratio : THR_SLOW;
 	}
+}
+
+/* The complete frames of the current block. */
+static ALWAYS_INLINE unsigned int count_complete_frames(const struct esdr_detq *det)
+{
+	unsigned int complete_frames = 0;
+
+	for (unsigned int i = 0; i < det->cur_n; i++) {
+		uint8_t complete_mask = det->slot[det_wrap(det, det->cur_first + i)].complete;
+
+		complete_frames += (complete_mask & 1U) + ((complete_mask >> 1) & 1U) +
+				   ((complete_mask >> 2) & 1U) + ((complete_mask >> 3) & 1U);
+	}
+	return complete_frames;
+}
+
+/*
+ * Most channels, most of the time, are closed, learnt and quiet: they only move their floor.
+ * All of them first, against thr[] (floor * ratio, THR_SLOW for a channel open or learning: one
+ * comparison a channel), the others after, one by one, in channel order. A quiet block far below
+ * the floor replaces it: the floor came from bursts (a pruned stream may hold nothing quieter at
+ * first). The channels that need a decision go to @p slow; returns how many.
+ */
+static ALWAYS_INLINE unsigned int follow_floors(struct esdr_detq *det, uint8_t *slow)
+{
+	const float *const power = det->pw;
+	float *const floors = det->floor, *const thr = det->thr;
+	const float ratio = det->ratio, follow = 1.0f / DET_FOLLOW;
+	const unsigned int channels = det->m;
+	unsigned int slow_count = 0;
+
+	/*
+	 * Four channels at a time, written out so that their float latencies overlap (the core
+	 * issues in order): when all four are quiet and none is far below its floor, one branch.
+	 * Otherwise the four again, one by one; nothing was stored yet.
+	 */
+	for (unsigned int k = 0; k < channels; k += 4U) {
+		const float power0 = power[k], power1 = power[k + 1U], power2 = power[k + 2U];
+		const float power3 = power[k + 3U];
+		const float floor0 = floors[k], floor1 = floors[k + 1U], floor2 = floors[k + 2U];
+		const float floor3 = floors[k + 3U];
+		const float next0 = floor0 + (power0 - floor0) * follow;
+		const float next1 = floor1 + (power1 - floor1) * follow;
+		const float next2 = floor2 + (power2 - floor2) * follow;
+		const float next3 = floor3 + (power3 - floor3) * follow;
+		const bool loud = (power0 > thr[k]) | (power1 > thr[k + 1U]) |
+				  (power2 > thr[k + 2U]) | (power3 > thr[k + 3U]);
+		const bool low = (power0 * DET_SNAP < floor0) | (power1 * DET_SNAP < floor1) |
+				 (power2 * DET_SNAP < floor2) | (power3 * DET_SNAP < floor3);
+
+		if (__builtin_expect(!(loud | low), 1)) {
+			floors[k] = next0;
+			floors[k + 1U] = next1;
+			floors[k + 2U] = next2;
+			floors[k + 3U] = next3;
+			thr[k] = next0 * ratio;
+			thr[k + 1U] = next1 * ratio;
+			thr[k + 2U] = next2 * ratio;
+			thr[k + 3U] = next3 * ratio;
+			continue;
+		}
+		for (unsigned int j = k; j < k + 4U; j++) {
+			const float channel_power = power[j], channel_floor = floors[j];
+			float next_floor;
+
+			if (channel_power > thr[j]) {
+				slow[slow_count++] = (uint8_t)j;
+				continue;
+			}
+			next_floor = channel_power * DET_SNAP < channel_floor ?
+					     channel_power :
+					     channel_floor + (channel_power - channel_floor) * follow;
+			floors[j] = next_floor;
+			thr[j] = next_floor * ratio;
+		}
+	}
+	return slow_count;
+}
+
+/* A block that decides nothing: only the open channels need their events. */
+static ALWAYS_INLINE unsigned int collect_open_channels(const struct esdr_detq *det, uint8_t *slow)
+{
+	unsigned int slow_count = 0;
+
+	for (unsigned int k = 0; k < det->m; k++) {
+		if (det->open[k] != 0U) {
+			slow[slow_count++] = (uint8_t)k;
+		}
+	}
+	return slow_count;
+}
+
+/* A closed channel's power joins its learning blocks; the last one sets floor and threshold. */
+static ALWAYS_INLINE void learn_block(struct esdr_detq *det, unsigned int k, float channel_power)
+{
+	det->learn[k * ESDR_DET_LEARN + det->learnt[k]++] = channel_power;
+	if (det->learnt[k] == ESDR_DET_LEARN) {
+		det->floor[k] = esdr_det_lower_quartile(&det->learn[k * ESDR_DET_LEARN]);
+		det->thr[k] = det->floor[k] * det->ratio;
+	}
+}
+
+/* One channel's decision for the block, and its event if it has one. */
+static ALWAYS_INLINE void decide_channel(struct esdr_detq *det, unsigned int k, bool valid,
+					 bool adjacent, esdr_detq_cb callback, void *user)
+{
+	const float channel_power = valid ? det->pw[k] : 0.0f;
+	const bool loud = channel_power > det->floor[k] * det->ratio;
+	uint16_t flags = 0;
+
+	if (det->open[k] == 0U) {
+		if (!valid) {
+			return;
+		}
+		if (det->learnt[k] < ESDR_DET_LEARN) {
+			learn_block(det, k, channel_power);
+			return;
+		}
+		det->open[k] = 1;
+		det->thr[k] = THR_SLOW;
+		det->quiet[k] = 0;
+		det->loud[k] = 1;
+		flags = ESDR_DET_OPEN;
+	} else if (!valid) {
+		/* Nothing to decide: the quads go out. */
+	} else if (loud) {
+		det->quiet[k] = 0;
+		if (++det->loud[k] >= DET_RELEARN) {
+			/* Loud for too long: what it hears is the floor now. */
+			det->learnt[k] = 0;
+			flags = ESDR_DET_CLOSE;
+		}
+	} else if (++det->quiet[k] >= det->hang) {
+		flags = ESDR_DET_CLOSE;
+	}
+	det_send(det, k, flags, adjacent && flags == ESDR_DET_OPEN, channel_power, callback, user);
 }
 
 /* The current block's decisions and events; it becomes the previous one. */
-static void finish(struct esdr_detq *d, esdr_detq_cb cb, void *user)
+static void finish(struct esdr_detq *det, esdr_detq_cb callback, void *user)
 {
-	const bool adj = d->have_prev && d->prev_start + d->b == d->cur_start;
-	unsigned int ncomp = 0;
-	bool valid;
-
-	for (unsigned int i = 0; i < d->cur_n; i++) {
-		uint8_t c = d->slot[det_wrap(d, d->cur_first + i)].complete;
-
-		ncomp += (c & 1U) + ((c >> 1) & 1U) + ((c >> 2) & 1U) + ((c >> 3) & 1U);
-	}
+	const bool adjacent = det->have_prev && det->prev_start + det->b == det->cur_start;
+	const unsigned int complete_frames = count_complete_frames(det);
 	/* Blocks of mostly transients (a run's first frames) decide nothing. */
-	valid = 2U * ncomp >= d->b;
+	const bool valid = 2U * complete_frames >= det->b;
+
 	if (valid) {
 		PROF_START();
-		block_power(d, ncomp);
+		block_power(det, complete_frames);
 		PROF_END(3);
-		d->decided++;
-		d->decided_start = d->cur_start;
+		det->decided++;
+		det->decided_start = det->cur_start;
 	}
 	PROF_START();
 	uint8_t slow[ESDR_PFB_M_MAX];
-	unsigned int nslow = 0;
+	unsigned int slow_count = valid ? follow_floors(det, slow) : collect_open_channels(det, slow);
 
-	/*
-	 * Most channels, most of the time, are closed, learnt and quiet: they only move their floor.
-	 * All of them first, against thr[] (floor * ratio, THR_SLOW for a channel open or learning:
-	 * one comparison a channel), the others after, one by one, in channel order. A quiet block
-	 * far below the floor replaces it: the floor came from bursts (a pruned stream may hold
-	 * nothing quieter at first).
-	 */
-	if (valid) {
-		const float *const pw = d->pw;
-		float *const fl = d->floor, *const thr = d->thr;
-		const float ratio = d->ratio, follow = 1.0f / DET_FOLLOW;
-		const unsigned int m = d->m;
-
-		/*
-		 * Four channels at a time, written out so that their float latencies overlap (the
-		 * core issues in order): when all four are quiet and none is far below its floor, one
-		 * branch. Otherwise the four again, one by one; nothing was stored yet.
-		 */
-		for (unsigned int k = 0; k < m; k += 4U) {
-			const float p0 = pw[k], p1 = pw[k + 1U], p2 = pw[k + 2U], p3 = pw[k + 3U];
-			const float f0 = fl[k], f1 = fl[k + 1U], f2 = fl[k + 2U], f3 = fl[k + 3U];
-			const float u0 = f0 + (p0 - f0) * follow, u1 = f1 + (p1 - f1) * follow;
-			const float u2 = f2 + (p2 - f2) * follow, u3 = f3 + (p3 - f3) * follow;
-			const bool loud = (p0 > thr[k]) | (p1 > thr[k + 1U]) | (p2 > thr[k + 2U]) |
-					  (p3 > thr[k + 3U]);
-			const bool low = (p0 * DET_SNAP < f0) | (p1 * DET_SNAP < f1) |
-					 (p2 * DET_SNAP < f2) | (p3 * DET_SNAP < f3);
-
-			if (__builtin_expect(!(loud | low), 1)) {
-				fl[k] = u0;
-				fl[k + 1U] = u1;
-				fl[k + 2U] = u2;
-				fl[k + 3U] = u3;
-				thr[k] = u0 * ratio;
-				thr[k + 1U] = u1 * ratio;
-				thr[k + 2U] = u2 * ratio;
-				thr[k + 3U] = u3 * ratio;
-				continue;
-			}
-			for (unsigned int j = k; j < k + 4U; j++) {
-				const float p = pw[j], f = fl[j];
-				float nf;
-
-				if (p > thr[j]) {
-					slow[nslow++] = (uint8_t)j;
-					continue;
-				}
-				nf = p * DET_SNAP < f ? p : f + (p - f) * follow;
-				fl[j] = nf;
-				thr[j] = nf * ratio;
-			}
-		}
-	} else {
-		for (unsigned int k = 0; k < d->m; k++) {
-			if (d->open[k] != 0U) {
-				slow[nslow++] = (uint8_t)k;
-			}
-		}
-	}
-	for (unsigned int i = 0; i < nslow; i++) {
-		const unsigned int k = slow[i];
-		const float pw = valid ? d->pw[k] : 0.0f;
-		const bool loud = pw > d->floor[k] * d->ratio;
-		uint16_t flags = 0;
-
-		if (d->open[k] == 0U) {
-			if (!valid) {
-				continue;
-			}
-			if (d->learnt[k] < ESDR_DET_LEARN) {
-				d->learn[k * ESDR_DET_LEARN + d->learnt[k]++] = pw;
-				if (d->learnt[k] == ESDR_DET_LEARN) {
-					d->floor[k] = esdr_det_lower_quartile(
-						&d->learn[k * ESDR_DET_LEARN]);
-					d->thr[k] = d->floor[k] * d->ratio;
-				}
-				continue;
-			}
-			d->open[k] = 1;
-			d->thr[k] = THR_SLOW;
-			d->quiet[k] = 0;
-			d->loud[k] = 1;
-			flags = ESDR_DET_OPEN;
-		} else if (!valid) {
-			/* Nothing to decide: the quads go out. */
-		} else if (loud) {
-			d->quiet[k] = 0;
-			if (++d->loud[k] >= DET_RELEARN) {
-				/* Loud for too long: what it hears is the floor now. */
-				d->learnt[k] = 0;
-				flags = ESDR_DET_CLOSE;
-			}
-		} else if (++d->quiet[k] >= d->hang) {
-			flags = ESDR_DET_CLOSE;
-		}
-		det_send(d, k, flags, adj && flags == ESDR_DET_OPEN, pw, cb, user);
+	for (unsigned int i = 0; i < slow_count; i++) {
+		decide_channel(det, slow[i], valid, adjacent, callback, user);
 	}
 	PROF_END(4);
-	d->prev_start = d->cur_start;
-	d->prev_first = d->cur_first;
-	d->prev_n = d->cur_n;
-	d->have_prev = true;
-	d->have_cur = false;
+	det->prev_start = det->cur_start;
+	det->prev_first = det->cur_first;
+	det->prev_n = det->cur_n;
+	det->have_prev = true;
+	det->have_cur = false;
 }
 
-void esdr_detq_quad(struct esdr_detq *d, uint64_t m0, const int16_t *iq, uint8_t valid,
-		    uint8_t complete, esdr_detq_cb cb, void *user)
+void esdr_detq_quad(struct esdr_detq *det, uint64_t first_frame, const int16_t *quad_iq, uint8_t valid,
+		    uint8_t complete, esdr_detq_cb callback, void *user)
 {
-	if (d->have_last && m0 <= d->last_m) {
+	if (det->have_last && first_frame <= det->last_m) {
 		/* The stream went back (a new stream): no block or quad of before applies. */
-		if (d->have_cur) {
-			finish(d, cb, user);
+		if (det->have_cur) {
+			finish(det, callback, user);
 		}
-		d->have_prev = false;
-		for (unsigned int k = 0; k < d->m; k++) {
-			d->sent[k] = 0;
+		det->have_prev = false;
+		for (unsigned int k = 0; k < det->m; k++) {
+			det->sent[k] = 0;
 		}
-	} else if (d->have_cur && m0 >= d->cur_start + d->b) {
-		finish(d, cb, user);
+	} else if (det->have_cur && first_frame >= det->cur_start + det->b) {
+		finish(det, callback, user);
 	}
-	if (!d->have_cur) {
-		uint64_t pend = d->prev_start + d->b;
+	if (!det->have_cur) {
+		uint64_t pend = det->prev_start + det->b;
 
-		d->cur_start = d->have_prev && m0 >= pend && m0 < pend + d->b ? pend : m0 - m0 % d->b;
-		d->cur_first = d->wr;
-		d->cur_n = 0;
-		d->have_cur = true;
+		det->cur_start = det->have_prev && first_frame >= pend && first_frame < pend + det->b ? pend : first_frame - first_frame % det->b;
+		det->cur_first = det->wr;
+		det->cur_n = 0;
+		det->have_cur = true;
 	}
-	d->slot[d->wr] = (struct esdr_detq_slot){
-		.iq = iq, .m0 = m0, .valid = valid, .complete = complete,
+	det->slot[det->wr] = (struct esdr_detq_slot){
+		.iq = quad_iq, .m0 = first_frame, .valid = valid, .complete = complete,
 	};
-	d->wr = det_wrap(d, d->wr + 1U);
-	d->cur_n++;
-	d->last_m = m0;
-	d->have_last = true;
+	det->wr = det_wrap(det, det->wr + 1U);
+	det->cur_n++;
+	det->last_m = first_frame;
+	det->have_last = true;
 }
 
-void esdr_detq_flush(struct esdr_detq *d, esdr_detq_cb cb, void *user)
+void esdr_detq_flush(struct esdr_detq *det, esdr_detq_cb callback, void *user)
 {
-	if (d->have_cur) {
-		finish(d, cb, user);
+	if (det->have_cur) {
+		finish(det, callback, user);
 	}
 }
 
-uint32_t esdr_detq_decided(const struct esdr_detq *d, uint64_t *start)
+uint32_t esdr_detq_decided(const struct esdr_detq *det, uint64_t *start)
 {
 	if (start != NULL) {
-		*start = d->decided_start;
+		*start = det->decided_start;
 	}
-	return d->decided;
+	return det->decided;
 }
 
-const float *esdr_detq_power(const struct esdr_detq *d)
+const float *esdr_detq_power(const struct esdr_detq *det)
 {
-	return d->pw;
+	return det->pw;
 }
 
-const float *esdr_detq_floor(const struct esdr_detq *d)
+const float *esdr_detq_floor(const struct esdr_detq *det)
 {
-	return d->floor;
+	return det->floor;
 }
 
-const uint8_t *esdr_detq_open(const struct esdr_detq *d)
+const uint8_t *esdr_detq_open(const struct esdr_detq *det)
 {
-	return d->open;
+	return det->open;
 }
 
-bool esdr_detq_block(const struct esdr_detq *d, unsigned int k, int16_t *iq)
+bool esdr_detq_block(const struct esdr_detq *det, unsigned int k, int16_t *out_iq)
 {
-	const size_t c = (size_t)k * VEC;
-	uint32_t *o = (uint32_t *)(void *)iq;
+	const size_t channel_offset = (size_t)k * VEC;
+	uint32_t *out_words = (uint32_t *)(void *)out_iq;
 
-	if (k >= d->m || d->cur_n != d->b / ESDR_PFBQ_FRAMES) {
+	if (k >= det->m || det->cur_n != det->b / ESDR_PFBQ_FRAMES) {
 		return false;
 	}
-	for (unsigned int i = 0; i < d->cur_n; i++) {
-		const struct esdr_detq_slot *s = &d->slot[det_wrap(d, d->cur_first + i)];
-		const uint32_t *w = (const uint32_t *)(const void *)&s->iq[c];
+	for (unsigned int i = 0; i < det->cur_n; i++) {
+		const struct esdr_detq_slot *slot = &det->slot[det_wrap(det, det->cur_first + i)];
+		const uint32_t *words = (const uint32_t *)(const void *)&slot->iq[channel_offset];
 
-		if (s->valid != 0xFU || s->complete != 0xFU ||
-		    s->m0 != d->cur_start + ESDR_PFBQ_FRAMES * i) {
+		if (slot->valid != 0xFU || slot->complete != 0xFU ||
+		    slot->m0 != det->cur_start + ESDR_PFBQ_FRAMES * i) {
 			return false;
 		}
-		o[4U * i] = w[0];
-		o[4U * i + 1U] = w[1];
-		o[4U * i + 2U] = w[2];
-		o[4U * i + 3U] = w[3];
+		out_words[4U * i] = words[0];
+		out_words[4U * i + 1U] = words[1];
+		out_words[4U * i + 2U] = words[2];
+		out_words[4U * i + 3U] = words[3];
 	}
 	return true;
 }
 
-unsigned int esdr_detq_take(const struct esdr_detq *d, const struct esdr_detq_ev *ev,
-			    uint32_t *pos, int16_t *iq, unsigned int max, uint64_t *m0,
+unsigned int esdr_detq_take(const struct esdr_detq *det, const struct esdr_detq_ev *event,
+			    uint32_t *pos, int16_t *out_iq, unsigned int max, uint64_t *first_frame,
 			    uint32_t *flags)
 {
-	const size_t c = (size_t)ev->chan * VEC;
-	const uint32_t end = ev->n * ESDR_PFBQ_FRAMES;
-	unsigned int n = 0;
+	const size_t channel_offset = (size_t)event->chan * VEC;
+	const uint32_t end = event->n * ESDR_PFBQ_FRAMES;
+	unsigned int taken = 0;
 	uint64_t want = 0;
 	bool done = false;
 
-	while (*pos < end && n < max) {
-		const struct esdr_detq_slot *s = &d->slot[det_wrap(d, ev->first + *pos / 4U)];
+	while (*pos < end && taken < max) {
+		const struct esdr_detq_slot *slot = &det->slot[det_wrap(det, event->first + *pos / 4U)];
 		const unsigned int q = *pos % 4U;
-		uint64_t m = s->m0 + q;
+		uint64_t frame = slot->m0 + q;
 		bool comp;
 
 		/* A whole quad of one completeness, all valid: its 4 samples at once. */
-		if (q == 0U && s->valid == 0xFU && (s->complete == 0U || s->complete == 0xFU) &&
-		    max - n >= 4U) {
-			comp = s->complete != 0U;
-			if (n == 0U) {
-				*m0 = m;
+		if (q == 0U && slot->valid == 0xFU && (slot->complete == 0U || slot->complete == 0xFU) &&
+		    max - taken >= 4U) {
+			comp = slot->complete != 0U;
+			if (taken == 0U) {
+				*first_frame = frame;
 				*flags = comp ? ESDR_PFB_COMPLETE : 0U;
 				done = comp;
-			} else if (m != want || comp != done) {
+			} else if (frame != want || comp != done) {
 				break;
 			}
 			/* Words: the build's memcpy() is slow (the P4's ROM). */
-			const uint32_t *w = (const uint32_t *)(const void *)&s->iq[c];
-			uint32_t *o = (uint32_t *)(void *)&iq[2U * n];
+			const uint32_t *words = (const uint32_t *)(const void *)&slot->iq[channel_offset];
+			uint32_t *out_words = (uint32_t *)(void *)&out_iq[2U * taken];
 
-			o[0] = w[0];
-			o[1] = w[1];
-			o[2] = w[2];
-			o[3] = w[3];
-			n += 4U;
-			want = m + 4U;
+			out_words[0] = words[0];
+			out_words[1] = words[1];
+			out_words[2] = words[2];
+			out_words[3] = words[3];
+			taken += 4U;
+			want = frame + 4U;
 			*pos += 4U;
 			continue;
 		}
-		comp = (s->complete & (1U << q)) != 0U;
-		if ((s->valid & (1U << q)) == 0U) {
-			if (n > 0U) {
+		comp = (slot->complete & (1U << q)) != 0U;
+		if ((slot->valid & (1U << q)) == 0U) {
+			if (taken > 0U) {
 				break;
 			}
 			(*pos)++;
 			continue;
 		}
-		if (n == 0U) {
-			*m0 = m;
+		if (taken == 0U) {
+			*first_frame = frame;
 			*flags = comp ? ESDR_PFB_COMPLETE : 0U;
 			done = comp;
-		} else if (m != want || comp != done) {
+		} else if (frame != want || comp != done) {
 			break;
 		}
-		iq[2U * n] = s->iq[c + 2U * q];
-		iq[2U * n + 1U] = s->iq[c + 2U * q + 1U];
-		n++;
-		want = m + 1U;
+		out_iq[2U * taken] = slot->iq[channel_offset + 2U * q];
+		out_iq[2U * taken + 1U] = slot->iq[channel_offset + 2U * q + 1U];
+		taken++;
+		want = frame + 1U;
 		(*pos)++;
 	}
-	return n;
+	return taken;
 }

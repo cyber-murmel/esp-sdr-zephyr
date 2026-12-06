@@ -100,30 +100,31 @@ size_t esdr_pfbq_mem_size(const struct esdr_pfbq_cfg *cfg);
  * (esdr_pfbq_mem_size() bytes, 4-byte aligned). 0, -EINVAL for an unsupported @p cfg (or a gain
  * the taps do not fit in int16 for), -ENOMEM if @p len is short.
  */
-int esdr_pfbq_init(struct esdr_pfbq *p, const struct esdr_pfbq_cfg *cfg, void *mem, size_t len);
+int esdr_pfbq_init(struct esdr_pfbq *pfb, const struct esdr_pfbq_cfg *cfg, void *mem, size_t len);
 
 /* Forgets the history without sending anything: the next push starts a new run. */
-void esdr_pfbq_reset(struct esdr_pfbq *p);
+void esdr_pfbq_reset(struct esdr_pfbq *pfb);
 
 /*
  * One segment: @p pairs pairs from absolute index @p index, int8 I then Q, a sample
- * (item << @p shift) + ((1 << @p shift) - 1) / 2 - dc (esdr_pfb.h's raw units). Calls @p cb for
+ * (item << @p shift) + ((1 << @p shift) - 1) / 2 - dc (esdr_pfb.h's raw units). Calls @p callback for
  * every quad it completes, in order, before it returns. Returns the quads produced, -ERANGE if
  * @p index lies before the end of the last segment, -EINVAL for a shift above
  * ESDR_PFBQ_SHIFT_MAX.
  */
-int esdr_pfbq_push(struct esdr_pfbq *p, uint64_t index, const int8_t *iq, size_t pairs,
-		   unsigned int shift, int32_t dc_i, int32_t dc_q, esdr_pfbq_quad_cb cb, void *user);
+int esdr_pfbq_push(struct esdr_pfbq *pfb, uint64_t index, const int8_t *src_iq, size_t pairs,
+		   unsigned int shift, int32_t dc_i, int32_t dc_q, esdr_pfbq_quad_cb callback,
+		   void *user);
 
 /*
  * Sends the quad the input stopped in, its frames after the last pair not valid; the run goes
  * on. Returns the quads produced (0 or 1).
  */
-int esdr_pfbq_flush(struct esdr_pfbq *p, esdr_pfbq_quad_cb cb, void *user);
+int esdr_pfbq_flush(struct esdr_pfbq *pfb, esdr_pfbq_quad_cb callback, void *user);
 
-/* Taps the bank runs with: tap @p n (0 .. L - 1) as int16 and the scale qt (tap = h 2^qt). */
-int16_t esdr_pfbq_tap(const struct esdr_pfbq *p, unsigned int n);
-unsigned int esdr_pfbq_qt(const struct esdr_pfbq *p);
+/* Taps the bank runs with: tap @p tap_index (0 .. L - 1) as int16 and the scale qt (tap = h 2^qt). */
+int16_t esdr_pfbq_tap(const struct esdr_pfbq *pfb, unsigned int tap_index);
+unsigned int esdr_pfbq_qt(const struct esdr_pfbq *pfb);
 
 /*
  * The clock of the profile (esdr_pfbq_prof[]) of a build with ESDR_PFBQ_PROFILE: the app
@@ -157,8 +158,8 @@ bool esdr_pfbq_pie(void);
  */
 void esdr_pfbq_core_init(void);
 
-/* Runs @p p on the PIE kernels (@p pie) or the C ones: 0, -ENOTSUP without PIE. For tests. */
-int esdr_pfbq_kernels(struct esdr_pfbq *p, bool pie);
+/* Runs @p pfb on the PIE kernels (@p pie) or the C ones: 0, -ENOTSUP without PIE. For tests. */
+int esdr_pfbq_kernels(struct esdr_pfbq *pfb, bool pie);
 
 /* ---- burst detector on quads ---- */
 
@@ -238,21 +239,22 @@ struct esdr_detq {
 size_t esdr_detq_mem_size(const struct esdr_detq_cfg *cfg);
 
 /* 0, -EINVAL for an unsupported @p cfg, -ENOMEM if @p len is short. */
-int esdr_detq_init(struct esdr_detq *d, const struct esdr_detq_cfg *cfg, void *mem, size_t len);
+int esdr_detq_init(struct esdr_detq *det, const struct esdr_detq_cfg *cfg, void *mem,
+		   size_t len);
 
 /* Forgets the floors and the blocks: every channel learns again. */
-void esdr_detq_reset(struct esdr_detq *d);
+void esdr_detq_reset(struct esdr_detq *det);
 
 /*
- * One quad of the channelizer (esdr_pfbq_quad_cb's arguments). @p iq must stay valid until
+ * One quad of the channelizer (esdr_pfbq_quad_cb's arguments). @p quad_iq must stay valid until
  * 2 B / 4 newer quads have been passed in (ESDR_DETQ_QUADS()). A quad in a new block ends the
- * current one: its decisions come as @p cb calls, one per channel with quads to send.
+ * current one: its decisions come as @p callback calls, one per channel with quads to send.
  */
-void esdr_detq_quad(struct esdr_detq *d, uint64_t m0, const int16_t *iq, uint8_t valid,
-		    uint8_t complete, esdr_detq_cb cb, void *user);
+void esdr_detq_quad(struct esdr_detq *det, uint64_t first_frame, const int16_t *quad_iq,
+		    uint8_t valid, uint8_t complete, esdr_detq_cb callback, void *user);
 
 /* Ends the current block now (the stream stopped). */
-void esdr_detq_flush(struct esdr_detq *d, esdr_detq_cb cb, void *user);
+void esdr_detq_flush(struct esdr_detq *det, esdr_detq_cb callback, void *user);
 
 /*
  * For a consumer that watches every channel, not only the ones that open: blocks decided so
@@ -261,27 +263,26 @@ void esdr_detq_flush(struct esdr_detq *d, esdr_detq_cb cb, void *user);
  * channel is open (1) after it, M entries each. Valid until the next esdr_detq_quad() or
  * esdr_detq_flush().
  */
-uint32_t esdr_detq_decided(const struct esdr_detq *d, uint64_t *start);
-const float *esdr_detq_power(const struct esdr_detq *d);
-const float *esdr_detq_floor(const struct esdr_detq *d);
-const uint8_t *esdr_detq_open(const struct esdr_detq *d);
+uint32_t esdr_detq_decided(const struct esdr_detq *det, uint64_t *start);
+const float *esdr_detq_power(const struct esdr_detq *det);
+const float *esdr_detq_floor(const struct esdr_detq *det);
+const uint8_t *esdr_detq_open(const struct esdr_detq *det);
 
 /*
- * Up to @p max samples of @p ev's channel from its frame @p *pos on (frames counted over the
- * event's quads, 4 each), consecutive in m, valid and of one completeness, to @p iq (I then Q,
- * 4-byte aligned);
- * their first frame index to @p m0, ESDR_PFB_COMPLETE in @p flags if they are complete. Advances
+ * Up to @p max samples of @p event's channel from its frame @p *pos on (frames counted over the
+ * event's quads, 4 each), consecutive in m, valid and of one completeness, to @p out_iq (I then
+ * Q, 4-byte aligned); their first frame index to @p first_frame, ESDR_PFB_COMPLETE in @p flags if they are complete. Advances
  * @p *pos past them and past frames that are not valid; returns the count, 0 at the end.
  */
-unsigned int esdr_detq_take(const struct esdr_detq *d, const struct esdr_detq_ev *ev,
-			    uint32_t *pos, int16_t *iq, unsigned int max, uint64_t *m0,
-			    uint32_t *flags);
+unsigned int esdr_detq_take(const struct esdr_detq *det, const struct esdr_detq_ev *event,
+			    uint32_t *pos, int16_t *out_iq, unsigned int max,
+			    uint64_t *first_frame, uint32_t *flags);
 
 /*
- * From @p cb: channel @p k's B frames of the block being decided (an event's last ones) to
- * @p iq (I then Q, 4-byte aligned) if they were all produced and are complete; false
+ * From @p callback: channel @p k's B frames of the block being decided (an event's last ones) to
+ * @p out_iq (I then Q, 4-byte aligned) if they were all produced and are complete; false
  * otherwise. A look at one block of any channel, cheaper than esdr_detq_take().
  */
-bool esdr_detq_block(const struct esdr_detq *d, unsigned int k, int16_t *iq);
+bool esdr_detq_block(const struct esdr_detq *det, unsigned int k, int16_t *out_iq);
 
 #endif /* ESDR_PFBQ_H_ */

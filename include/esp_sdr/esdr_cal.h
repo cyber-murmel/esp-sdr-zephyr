@@ -15,10 +15,10 @@
 int esdr_cal_get(uint8_t *buf, size_t max);
 
 /*
- * ESDR_REQ_SET_CAL with wValue op and its data: 0 once applied (what storing it gave is
+ * ESDR_REQ_SET_CAL with wValue @p opcode and its data: 0 once applied (what storing it gave is
  * struct esdr_cal last_store), -EINVAL for a bad request or a correction out of range.
  * It retunes: call it while the radio is idle.
  */
-int esdr_cal_set(uint16_t op, const uint8_t *data, size_t len);
+int esdr_cal_set(uint16_t opcode, const uint8_t *data, size_t len);
 
 #endif /* APP_ESDR_CAL_H_ */

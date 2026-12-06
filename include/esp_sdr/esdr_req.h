@@ -129,11 +129,11 @@ struct esdr_req_ctx {
 };
 
 /* ESDR_REQ_x of the OUT direction: 0 or -errno. */
-int esdr_req_out(const struct esdr_req_ctx *r, uint8_t req, uint16_t value, const uint8_t *data,
-		 uint16_t len);
+int esdr_req_out(const struct esdr_req_ctx *req_ctx, uint8_t req, uint16_t value,
+		 const uint8_t *data, uint16_t len);
 
 /* An IN request: the reply's length (at most max) or -errno. */
-int esdr_req_in(const struct esdr_req_ctx *r, uint8_t req, uint16_t value, uint8_t *buf,
+int esdr_req_in(const struct esdr_req_ctx *req_ctx, uint8_t req, uint16_t value, uint8_t *buf,
 		uint16_t max);
 
 /* The LO of a host frequency under a crystal correction (S31, serial). */
@@ -146,9 +146,9 @@ struct esdr_lo_split {
 };
 
 /*
- * A fast crystal puts the LO high: hz - hz * ppb / 1e9 in int64, the MHz rounded to the nearest
+ * A fast crystal puts the LO high: freq_hz - freq_hz * ppb / 1e9 in int64, the MHz rounded to the nearest
  * and the rest in kHz, half away from zero.
  */
-void esdr_lo_split(uint64_t hz, int32_t ppb, struct esdr_lo_split *out);
+void esdr_lo_split(uint64_t freq_hz, int32_t ppb, struct esdr_lo_split *out);
 
 #endif /* ESDR_REQ_H_ */

@@ -39,38 +39,38 @@ static void rec_out(const struct esp_sdr_cal_record *rec, struct esdr_cal_rec *o
 	}
 }
 
-static void rec_in(const struct esdr_cal_rec *in, struct esp_sdr_cal_record *rec)
+static void rec_in(const struct esdr_cal_rec *wire_rec, struct esp_sdr_cal_record *rec)
 {
 	*rec = (struct esp_sdr_cal_record){
-		.ppb = in->ppb,
-		.spread_ppb = in->spread_ppb,
-		.carrier_khz = in->carrier_khz,
-		.cell_id = in->cell_id,
-		.estimates = in->estimates,
-		.temp_dc = in->temp_dc,
-		.points = MIN(in->points, (uint8_t)ESP_SDR_CAL_POINTS),
+		.ppb = wire_rec->ppb,
+		.spread_ppb = wire_rec->spread_ppb,
+		.carrier_khz = wire_rec->carrier_khz,
+		.cell_id = wire_rec->cell_id,
+		.estimates = wire_rec->estimates,
+		.temp_dc = wire_rec->temp_dc,
+		.points = MIN(wire_rec->points, (uint8_t)ESP_SDR_CAL_POINTS),
 	};
 	for (uint8_t i = 0; i < rec->points; i++) {
-		rec->point[i].temp_dc = in->point[i].temp_dc;
-		rec->point[i].ppb = in->point[i].ppb;
+		rec->point[i].temp_dc = wire_rec->point[i].temp_dc;
+		rec->point[i].ppb = wire_rec->point[i].ppb;
 	}
 }
 
 int esdr_cal_get(uint8_t *buf, size_t max)
 {
 	struct esp_sdr_cal_record rec, stored;
-	struct esdr_cal c = {0};
-	int16_t dc;
+	struct esdr_cal cal = {0};
+	int16_t temp_dc_reading;
 
 	esp_sdr_get_freq_corr_model(&rec);
-	c.corr_ppb = esp_sdr_get_freq_corr_ppb();
-	c.lo_residual_hz = esp_sdr_get_lo_residual_hz();
-	c.temp_dc = esp_sdr_get_temp_dc(&dc) == 0 ? dc : ESDR_TEMP_UNKNOWN;
-	c.stored = (int16_t)esp_sdr_cal_load(&stored);
-	c.last_store = last_store;
-	rec_out(&rec, &c.rec);
-	memcpy(buf, &c, MIN(max, sizeof(c)));
-	return (int)MIN(max, sizeof(c));
+	cal.corr_ppb = esp_sdr_get_freq_corr_ppb();
+	cal.lo_residual_hz = esp_sdr_get_lo_residual_hz();
+	cal.temp_dc = esp_sdr_get_temp_dc(&temp_dc_reading) == 0 ? temp_dc_reading : ESDR_TEMP_UNKNOWN;
+	cal.stored = (int16_t)esp_sdr_cal_load(&stored);
+	cal.last_store = last_store;
+	rec_out(&rec, &cal.rec);
+	memcpy(buf, &cal, MIN(max, sizeof(cal)));
+	return (int)MIN(max, sizeof(cal));
 }
 
 /* -ERANGE from the library is applied, the VCO outside its window (esp_sdr_set_freq()). */
@@ -79,25 +79,25 @@ static int applied(int ret)
 	return ret == -ERANGE ? 0 : ret;
 }
 
-int esdr_cal_set(uint16_t op, const uint8_t *data, size_t len)
+int esdr_cal_set(uint16_t opcode, const uint8_t *data, size_t len)
 {
 	struct esp_sdr_cal_record rec = {.cell_id = -1, .temp_dc = ESP_SDR_CAL_TEMP_UNKNOWN};
 	int ret;
 
-	switch (op) {
+	switch (opcode) {
 	case ESDR_CAL_ADD: {
-		struct esdr_cal_meas m;
+		struct esdr_cal_meas meas;
 
-		if (len != sizeof(m)) {
+		if (len != sizeof(meas)) {
 			return -EINVAL;
 		}
-		memcpy(&m, data, sizeof(m));
-		rec.ppb = m.ppb;
-		rec.spread_ppb = m.spread_ppb;
-		rec.carrier_khz = m.carrier_khz;
-		rec.cell_id = m.cell_id;
-		rec.estimates = m.estimates;
-		rec.temp_dc = m.temp_dc;
+		memcpy(&meas, data, sizeof(meas));
+		rec.ppb = meas.ppb;
+		rec.spread_ppb = meas.spread_ppb;
+		rec.carrier_khz = meas.carrier_khz;
+		rec.cell_id = meas.cell_id;
+		rec.estimates = meas.estimates;
+		rec.temp_dc = meas.temp_dc;
 		break;
 	}
 	case ESDR_CAL_SET:
@@ -114,16 +114,16 @@ int esdr_cal_set(uint16_t op, const uint8_t *data, size_t len)
 		last_store = (int16_t)esp_sdr_cal_clear();
 		return applied(ret);
 	case ESDR_CAL_LOAD: {
-		struct esdr_cal_rec in;
+		struct esdr_cal_rec wire_rec;
 
-		if (len != sizeof(in)) {
+		if (len != sizeof(wire_rec)) {
 			return -EINVAL;
 		}
-		memcpy(&in, data, sizeof(in));
-		if (in.ppb < -ESP_SDR_FREQ_CORR_MAX_PPB || in.ppb > ESP_SDR_FREQ_CORR_MAX_PPB) {
+		memcpy(&wire_rec, data, sizeof(wire_rec));
+		if (wire_rec.ppb < -ESP_SDR_FREQ_CORR_MAX_PPB || wire_rec.ppb > ESP_SDR_FREQ_CORR_MAX_PPB) {
 			return -EINVAL;
 		}
-		rec_in(&in, &rec);
+		rec_in(&wire_rec, &rec);
 		ret = esp_sdr_set_freq_corr_model(&rec);
 		if (ret != 0 && ret != -ERANGE) {
 			return ret;

@@ -33,10 +33,11 @@ int esdr_sdio_open(const struct device *sdhc, uint32_t ready_ms);
 int esdr_sdio_read(uint8_t *buf, uint32_t max);
 
 /*
- * One frame, @p a then @p b (@p nb may be 0), zero padded to whole words, as one write once
- * the radio has buffers for it; at most a request frame with a block of data. 0, -EMSGSIZE,
- * -ETIMEDOUT after @p timeout_ms, or the bus's errno.
+ * One frame, @p first then @p second (@p second_len may be 0), zero padded to whole words, as
+ * one write once the radio has buffers for it; at most a request frame with a block of data. 0,
+ * -EMSGSIZE, -ETIMEDOUT after @p timeout_ms, or the bus's errno.
  */
-int esdr_sdio_send(const void *a, size_t na, const void *b, size_t nb, uint32_t timeout_ms);
+int esdr_sdio_send(const void *first, size_t first_len, const void *second,
+		   size_t second_len, uint32_t timeout_ms);
 
 #endif /* ESDR_SDIO_HOST_H_ */

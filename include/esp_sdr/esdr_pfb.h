@@ -50,10 +50,12 @@
 #define ESDR_PFB_GAP      0x02U
 
 /*
- * The prototype of a bank of @p m channels and @p t taps a branch (the one the banks design):
- * L = m t taps to @p h in natural order, DC gain @p gain, for a stop band of @p stop_db.
+ * The prototype of a bank of @p channels channels and @p taps_per_branch taps a branch (the one
+ * the banks design): channels * taps_per_branch taps to @p taps in natural order, DC gain
+ * @p gain, for a stop band of @p stop_db.
  */
-void esdr_pfb_proto(float *h, unsigned int m, unsigned int t, float stop_db, float gain);
+void esdr_pfb_proto(float *taps, unsigned int channels, unsigned int taps_per_branch,
+		    float stop_db, float gain);
 
 /* ---- burst detector ---- */
 

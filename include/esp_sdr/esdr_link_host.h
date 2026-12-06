@@ -59,7 +59,7 @@ struct esdr_link {
 	bool in_blk;
 };
 
-void esdr_link_init(struct esdr_link *l);
+void esdr_link_init(struct esdr_link *link);
 
 /*
  * Request @p req with @p value: an OUT request with @p len bytes of @p data, or with @p reply
@@ -67,20 +67,20 @@ void esdr_link_init(struct esdr_link *l);
  * -ETIMEDOUT or send()'s errno. One request at a time; a reply that comes after its request
  * gave up is dropped.
  */
-int esdr_link_request(struct esdr_link *l, uint8_t req, uint16_t value, const void *data,
+int esdr_link_request(struct esdr_link *link, uint8_t req, uint16_t value, const void *data,
 		      uint16_t len, void *reply, uint16_t reply_max);
 
 /* A transmit frame (ESDR_SER_TX_DATA) of @p len bytes of samples. 0 or send()'s errno. */
-int esdr_link_send_tx(struct esdr_link *l, const void *data, size_t len);
+int esdr_link_send_tx(struct esdr_link *link, const void *data, size_t len);
 
-/* The next @p n bytes of the radio's stream. */
-void esdr_link_feed(struct esdr_link *l, const uint8_t *p, size_t n);
+/* The next @p bytes_left bytes of the radio's stream. */
+void esdr_link_feed(struct esdr_link *link, const uint8_t *bytes, size_t bytes_left);
 
 /*
  * Drops the frame or block in hand (it lost bytes: the radio sends one in a go). Returns the
  * buffer of a block cut short, the app's again, or NULL.
  */
-uint8_t *esdr_link_abort(struct esdr_link *l);
+uint8_t *esdr_link_abort(struct esdr_link *link);
 
 /* Whether a frame or block is in hand. */
 static inline bool esdr_link_busy(const struct esdr_link *l)

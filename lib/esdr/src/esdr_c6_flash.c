@@ -78,14 +78,14 @@ static int set_uart(uint32_t baud, uint8_t flow)
 
 static void drain(uint32_t quiet_ms)
 {
-	uint8_t c;
+	uint8_t byte;
 	int64_t now = k_uptime_get();
 	int64_t until = now + quiet_ms;
 	/* A chattering C6 must not hold the boot up: at most 10 quiet periods in all. */
 	const int64_t limit = now + 10 * (int64_t)quiet_ms;
 
 	while ((now = k_uptime_get()) < until && now < limit) {
-		if (uart_poll_in(uart, &c) == 0) {
+		if (uart_poll_in(uart, &byte) == 0) {
 			until = now + quiet_ms;
 		} else {
 			k_msleep(1);
@@ -94,17 +94,17 @@ static void drain(uint32_t quiet_ms)
 }
 
 /* The next response frame within timeout_ms: 0, -ETIMEDOUT, or a framing error. */
-static int read_frame(struct esdr_c6_rx *rx, int32_t timeout_ms)
+static int read_frame(struct esdr_c6_rx *rx_state, int32_t timeout_ms)
 {
 	int64_t deadline = k_uptime_get() + timeout_ms;
 	uint32_t gap_us = 0;
-	uint8_t c;
+	uint8_t byte;
 
-	rx->in_frame = false;
-	rx->len = 0;
+	rx_state->in_frame = false;
+	rx_state->len = 0;
 	for (;;) {
-		if (uart_poll_in(uart, &c) == 0) {
-			int ret = esdr_c6_rx_feed(rx, c);
+		if (uart_poll_in(uart, &byte) == 0) {
+			int ret = esdr_c6_rx_feed(rx_state, byte);
 
 			if (ret == ESDR_C6_RX_FRAME) {
 				return 0;
@@ -113,7 +113,7 @@ static int read_frame(struct esdr_c6_rx *rx, int32_t timeout_ms)
 				return ret;
 			}
 			gap_us = 0;
-		} else if (rx->in_frame) {
+		} else if (rx_state->in_frame) {
 			/* In a reply: spin, the FIFO fills at a byte per 5 to 90 us. */
 			k_busy_wait(10);
 			gap_us += 10;
@@ -129,20 +129,20 @@ static int read_frame(struct esdr_c6_rx *rx, int32_t timeout_ms)
 }
 
 /* One request and its reply with data_len bytes of data before the status. */
-static int command(uint8_t cmd, const uint8_t *pl, size_t pl_len, uint32_t chk,
+static int command(uint8_t cmd, const uint8_t *payload, size_t pl_len, uint32_t chk,
 		   int32_t timeout_ms, size_t data_len, struct esdr_c6_resp *out)
 {
-	struct esdr_c6_rx rx = {.buf = rx_buf, .size = sizeof(rx_buf)};
+	struct esdr_c6_rx rx_state = {.buf = rx_buf, .size = sizeof(rx_buf)};
 	struct esdr_c6_resp resp;
 	int64_t deadline = k_uptime_get() + timeout_ms;
-	size_t n = esdr_c6_req_frame(tx_buf, sizeof(tx_buf), cmd, chk, pl, pl_len);
+	size_t frame_len = esdr_c6_req_frame(tx_buf, sizeof(tx_buf), cmd, chk, payload, pl_len);
 	int ret;
 
-	if (n == 0) {
+	if (frame_len == 0) {
 		return -EMSGSIZE;
 	}
 	drain(2);
-	for (size_t i = 0; i < n; i++) {
+	for (size_t i = 0; i < frame_len; i++) {
 		uart_poll_out(uart, tx_buf[i]);
 	}
 	for (;;) {
@@ -151,11 +151,11 @@ static int command(uint8_t cmd, const uint8_t *pl, size_t pl_len, uint32_t chk,
 		if (left <= 0) {
 			return -ETIMEDOUT;
 		}
-		ret = read_frame(&rx, (int32_t)left);
+		ret = read_frame(&rx_state, (int32_t)left);
 		if (ret == -ETIMEDOUT) {
 			return ret;
 		}
-		if (ret != 0 || esdr_c6_resp_parse(rx.buf, rx.len, &resp) != 0 ||
+		if (ret != 0 || esdr_c6_resp_parse(rx_state.buf, rx_state.len, &resp) != 0 ||
 		    resp.cmd != cmd) {
 			/* Noise or the tail of an earlier reply (SYNC answers eight times). */
 			continue;
@@ -177,11 +177,11 @@ static int command(uint8_t cmd, const uint8_t *pl, size_t pl_len, uint32_t chk,
 	}
 }
 
-static int cmd_simple(uint8_t cmd, const uint8_t *pl, size_t len, int32_t timeout_ms)
+static int cmd_simple(uint8_t cmd, const uint8_t *payload, size_t len, int32_t timeout_ms)
 {
 	struct esdr_c6_resp resp;
 
-	return command(cmd, pl, len, 0, timeout_ms, 0, &resp);
+	return command(cmd, payload, len, 0, timeout_ms, 0, &resp);
 }
 
 static void c6_reset(bool rom)
@@ -195,12 +195,12 @@ static void c6_reset(bool rom)
 
 static int sync_rom(void)
 {
-	uint8_t pl[ESDR_C6_SYNC_LEN];
+	uint8_t payload[ESDR_C6_SYNC_LEN];
 	struct esdr_c6_resp resp;
-	size_t n = esdr_c6_pl_sync(pl);
+	size_t payload_len = esdr_c6_pl_sync(payload);
 
 	for (int i = 0; i < SYNC_TRIES; i++) {
-		if (command(ESDR_C6_CMD_SYNC, pl, n, 0, SYNC_TIMEOUT_MS, 0, &resp) == 0) {
+		if (command(ESDR_C6_CMD_SYNC, payload, payload_len, 0, SYNC_TIMEOUT_MS, 0, &resp) == 0) {
 			/* The other seven answers. */
 			drain(30);
 			return 0;
@@ -211,11 +211,11 @@ static int sync_rom(void)
 
 static int rom_md5(uint8_t md5[16])
 {
-	uint8_t pl[16];
+	uint8_t payload[16];
 	struct esdr_c6_resp resp;
 	/* esptool: 8 s per MB for the ROM, at least its 3 s. */
 	int32_t timeout = MAX(CMD_TIMEOUT_MS, (int32_t)(8000ULL * sizeof(image) / 1000000ULL) + 2000);
-	int ret = command(ESDR_C6_CMD_SPI_FLASH_MD5, pl, esdr_c6_pl_md5(pl, 0, sizeof(image)), 0,
+	int ret = command(ESDR_C6_CMD_SPI_FLASH_MD5, payload, esdr_c6_pl_md5(payload, 0, sizeof(image)), 0,
 			  timeout, ESDR_C6_MD5_HEX, &resp);
 
 	return ret != 0 ? ret : esdr_c6_md5_parse(resp.data, resp.len, md5);
@@ -223,13 +223,13 @@ static int rom_md5(uint8_t md5[16])
 
 static int rom_write(void)
 {
-	uint8_t pl[ESDR_C6_FLASH_BEGIN_LEN];
+	uint8_t payload[ESDR_C6_FLASH_BEGIN_LEN];
 	/* The ROM erases what it is told, up to the 4 bytes it programs at a time. */
 	uint32_t size = ROUND_UP(sizeof(image), 4U);
 	uint32_t blocks = esdr_c6_blocks(size);
 	/* esptool: 40 s per MB of erase, at least its 3 s. */
 	int32_t timeout = MAX(CMD_TIMEOUT_MS, (int32_t)(40000ULL * size / 1000000ULL) + 2000);
-	int ret = cmd_simple(ESDR_C6_CMD_FLASH_BEGIN, pl, esdr_c6_pl_flash_begin(pl, size, 0),
+	int ret = cmd_simple(ESDR_C6_CMD_FLASH_BEGIN, payload, esdr_c6_pl_flash_begin(payload, size, 0),
 			     timeout);
 
 	if (ret != 0) {
@@ -240,10 +240,10 @@ static int rom_write(void)
 		size_t len = MIN((size_t)ESDR_C6_BLOCK, sizeof(image) - off);
 		uint32_t chk;
 		struct esdr_c6_resp resp;
-		size_t n = esdr_c6_pl_flash_data(blk_buf, &image[off], len, seq, &chk);
+		size_t block_len = esdr_c6_pl_flash_data(blk_buf, &image[off], len, seq, &chk);
 
-		for (int t = 0; t < BLOCK_TRIES; t++) {
-			ret = command(ESDR_C6_CMD_FLASH_DATA, blk_buf, n, chk, CMD_TIMEOUT_MS, 0,
+		for (int attempt = 0; attempt < BLOCK_TRIES; attempt++) {
+			ret = command(ESDR_C6_CMD_FLASH_DATA, blk_buf, block_len, chk, CMD_TIMEOUT_MS, 0,
 				      &resp);
 			if (ret == 0) {
 				break;
@@ -273,9 +273,9 @@ static int rom_session(bool force, bool *written)
 {
 	uint8_t want[16];
 	uint8_t have[16];
-	uint8_t pl[ESDR_C6_SPI_PARAMS_LEN];
-	char a[33];
-	char b[33];
+	uint8_t payload[ESDR_C6_SPI_PARAMS_LEN];
+	char have_str[33];
+	char want_str[33];
 	int ret;
 
 	ESP_SDR_RETURN_IF_ERROR(
@@ -289,8 +289,8 @@ static int rom_session(bool force, bool *written)
 	(void)gpio_pin_set_dt(&strap, 0);
 	if (CONFIG_ESDR_C6_ROM_BAUDRATE != ROM_BAUD) {
 		/* The reply comes at the old rate. */
-		ret = cmd_simple(ESDR_C6_CMD_CHANGE_BAUDRATE, pl,
-				 esdr_c6_pl_baud(pl, CONFIG_ESDR_C6_ROM_BAUDRATE), CMD_TIMEOUT_MS);
+		ret = cmd_simple(ESDR_C6_CMD_CHANGE_BAUDRATE, payload,
+				 esdr_c6_pl_baud(payload, CONFIG_ESDR_C6_ROM_BAUDRATE), CMD_TIMEOUT_MS);
 		if (ret == 0) {
 			ret = set_uart(CONFIG_ESDR_C6_ROM_BAUDRATE, UART_CFG_FLOW_CTRL_NONE);
 			k_msleep(50);
@@ -298,12 +298,12 @@ static int rom_session(bool force, bool *written)
 		}
 	}
 	if (ret == 0) {
-		ret = cmd_simple(ESDR_C6_CMD_SPI_ATTACH, pl, esdr_c6_pl_spi_attach(pl),
+		ret = cmd_simple(ESDR_C6_CMD_SPI_ATTACH, payload, esdr_c6_pl_spi_attach(payload),
 				 CMD_TIMEOUT_MS);
 	}
 	if (ret == 0) {
-		ret = cmd_simple(ESDR_C6_CMD_SPI_SET_PARAMS, pl,
-				 esdr_c6_pl_spi_params(pl, FLASH_SIZE), CMD_TIMEOUT_MS);
+		ret = cmd_simple(ESDR_C6_CMD_SPI_SET_PARAMS, payload,
+				 esdr_c6_pl_spi_params(payload, FLASH_SIZE), CMD_TIMEOUT_MS);
 	}
 	if (ret != 0) {
 		LOG_ERR("C6 ROM setup failed (%d)", ret);
@@ -314,14 +314,14 @@ static int rom_session(bool force, bool *written)
 		LOG_ERR("C6 MD5 failed (%d)", ret);
 		return ret;
 	}
-	md5_str(have, a);
-	md5_str(want, b);
+	md5_str(have, have_str);
+	md5_str(want, want_str);
 	if (memcmp(have, want, sizeof(have)) == 0 && !force) {
-		LOG_INF("C6 image matches (MD5 %s, %u bytes)", a, (unsigned int)sizeof(image));
+		LOG_INF("C6 image matches (MD5 %s, %u bytes)", have_str, (unsigned int)sizeof(image));
 		return 0;
 	}
 	LOG_INF("C6 image %s: flash MD5 %s, image %s: writing %u bytes", force ? "forced" : "differs",
-		a, b, (unsigned int)sizeof(image));
+		have_str, want_str, (unsigned int)sizeof(image));
 	ESP_SDR_RETURN_IF_ERROR(rom_write());
 	ret = rom_md5(have);
 	if (ret != 0) {
@@ -329,8 +329,8 @@ static int rom_session(bool force, bool *written)
 		return ret;
 	}
 	if (memcmp(have, want, sizeof(have)) != 0) {
-		md5_str(have, a);
-		LOG_ERR("C6 flash MD5 after the write is %s, not %s", a, b);
+		md5_str(have, have_str);
+		LOG_ERR("C6 flash MD5 after the write is %s, not %s", have_str, want_str);
 		return -EIO;
 	}
 	*written = true;
@@ -348,7 +348,7 @@ static void restore_uart(void)
 
 int esdr_c6_update(bool force)
 {
-	int64_t t0 = k_uptime_get();
+	int64_t start_ms = k_uptime_get();
 	bool written = false;
 	int ret;
 
@@ -369,11 +369,11 @@ int esdr_c6_update(bool force)
 	/* The strap back to inactive for the reset into the app. */
 	(void)esdr_c6_restart();
 	if (ret != 0) {
-		LOG_ERR("C6 update failed (%d) after %d ms", ret, (int)(k_uptime_get() - t0));
+		LOG_ERR("C6 update failed (%d) after %d ms", ret, (int)(k_uptime_get() - start_ms));
 		return ret;
 	}
 	LOG_INF("C6 %s in %d ms", written ? "written, MD5 verified" : "checked",
-		(int)(k_uptime_get() - t0));
+		(int)(k_uptime_get() - start_ms));
 	return written ? ESDR_C6_UPDATE_WRITTEN : ESDR_C6_UPDATE_MATCHED;
 }
 
