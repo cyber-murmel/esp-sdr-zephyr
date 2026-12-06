@@ -63,9 +63,9 @@ so and does nothing (it used to print ``start failed: -134``).
     not tuned (``tx tone`` refuses until a tune succeeds).
     The frequency is the carrier of every transmit run after it: each receive start tunes the LO to the receive
     frequency, so the mode owner puts it back to this one before a run starts (not when the LO is there already, and
-    again after a retune that said out of window). The cost on the switch from receive to transmit is not measured:
-    the closest reading is the retune of a receive start, 16 to 23 ms and once 160 ms (``../README.rst``), and a
-    different MHz also recalibrates the receiver. The RF gate (``tx tone ... rf``, a network run with RF) judges this
+    again after a retune that said out of window). On cb1 (2026-12-07) that retune took 9 to 10 ms,
+    and TXGO to TXAK went from 3.0 to 3.1 ms (carrier already tuned) to 11.8 to 13.1 ms (from 2412 to 2450 or
+    2480 MHz, six cycles each); a different MHz also recalibrates the receiver. The RF gate (``tx tone ... rf``, a network run with RF) judges this
     carrier, not where the LO is, and the mode owner asks it again when the run starts. ``tx init`` is refused
     while a run is asked or goes on. The next receive start tunes to the receive frequency again. The network has no
     frequency of its own for a run (``setFrequency(TX)`` of the Soapy module is only noted): it is this one.
