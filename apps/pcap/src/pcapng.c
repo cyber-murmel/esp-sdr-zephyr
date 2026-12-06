@@ -25,9 +25,9 @@
 #define OPT_END_SIZE 4U
 
 /* Rounded up to a multiple of 4. */
-static uint64_t pad4(uint64_t n)
+static uint64_t pad4(uint64_t bytes)
 {
-	return (n + 3U) & ~(uint64_t)3U;
+	return (bytes + 3U) & ~(uint64_t)3U;
 }
 
 /* Bytes an option of @p len value bytes takes: code, length and the padded value. */
@@ -36,96 +36,96 @@ static uint64_t opt_size(uint64_t len)
 	return 4U + pad4(len);
 }
 
-static void put_u16(uint8_t *p, uint16_t v)
+static void put_u16(uint8_t *cursor, uint16_t value)
 {
-	p[0] = (uint8_t)v;
-	p[1] = (uint8_t)(v >> 8);
+	cursor[0] = (uint8_t)value;
+	cursor[1] = (uint8_t)(value >> 8);
 }
 
-static void put_u32(uint8_t *p, uint32_t v)
+static void put_u32(uint8_t *cursor, uint32_t value)
 {
-	p[0] = (uint8_t)v;
-	p[1] = (uint8_t)(v >> 8);
-	p[2] = (uint8_t)(v >> 16);
-	p[3] = (uint8_t)(v >> 24);
+	cursor[0] = (uint8_t)value;
+	cursor[1] = (uint8_t)(value >> 8);
+	cursor[2] = (uint8_t)(value >> 16);
+	cursor[3] = (uint8_t)(value >> 24);
 }
 
-static void put_u64(uint8_t *p, uint64_t v)
+static void put_u64(uint8_t *cursor, uint64_t value)
 {
-	put_u32(p, (uint32_t)v);
-	put_u32(p + 4, (uint32_t)(v >> 32));
+	put_u32(cursor, (uint32_t)value);
+	put_u32(cursor + 4, (uint32_t)(value >> 32));
 }
 
 /* A timestamp as the blocks carry it: the high 32 bits, then the low. */
-static void put_ts(uint8_t *p, uint64_t ts)
+static void put_ts(uint8_t *cursor, uint64_t timestamp)
 {
-	put_u32(p, (uint32_t)(ts >> 32));
-	put_u32(p + 4, (uint32_t)ts);
+	put_u32(cursor, (uint32_t)(timestamp >> 32));
+	put_u32(cursor + 4, (uint32_t)timestamp);
 }
 
 /* One option: @p len value bytes from @p val, zero padded to 4. Returns the next position. */
-static uint8_t *opt_put(uint8_t *p, uint16_t code, const void *val, size_t len)
+static uint8_t *opt_put(uint8_t *cursor, uint16_t code, const void *val, size_t len)
 {
 	size_t padded = (size_t)pad4(len);
 
-	put_u16(p, code);
-	put_u16(p + 2, (uint16_t)len);
-	memcpy(p + 4, val, len);
-	memset(p + 4 + len, 0, padded - len);
-	return p + 4 + padded;
+	put_u16(cursor, code);
+	put_u16(cursor + 2, (uint16_t)len);
+	memcpy(cursor + 4, val, len);
+	memset(cursor + 4 + len, 0, padded - len);
+	return cursor + 4 + padded;
 }
 
-static uint8_t *opt_str(uint8_t *p, uint16_t code, const char *s)
+static uint8_t *opt_str(uint8_t *cursor, uint16_t code, const char *text)
 {
-	return opt_put(p, code, s, strlen(s));
+	return opt_put(cursor, code, text, strlen(text));
 }
 
-static uint8_t *opt_u8(uint8_t *p, uint16_t code, uint8_t v)
+static uint8_t *opt_u8(uint8_t *cursor, uint16_t code, uint8_t value)
 {
-	return opt_put(p, code, &v, 1U);
+	return opt_put(cursor, code, &value, 1U);
 }
 
-static uint8_t *opt_u32(uint8_t *p, uint16_t code, uint32_t v)
+static uint8_t *opt_u32(uint8_t *cursor, uint16_t code, uint32_t value)
 {
-	uint8_t le[4];
+	uint8_t value_le[4];
 
-	put_u32(le, v);
-	return opt_put(p, code, le, sizeof(le));
+	put_u32(value_le, value);
+	return opt_put(cursor, code, value_le, sizeof(value_le));
 }
 
-static uint8_t *opt_u64(uint8_t *p, uint16_t code, uint64_t v)
+static uint8_t *opt_u64(uint8_t *cursor, uint16_t code, uint64_t value)
 {
-	uint8_t le[8];
+	uint8_t value_le[8];
 
-	put_u64(le, v);
-	return opt_put(p, code, le, sizeof(le));
+	put_u64(value_le, value);
+	return opt_put(cursor, code, value_le, sizeof(value_le));
 }
 
 /* A timestamp option: split high and low like the block's own timestamp. */
-static uint8_t *opt_ts(uint8_t *p, uint16_t code, uint64_t ts)
+static uint8_t *opt_ts(uint8_t *cursor, uint16_t code, uint64_t timestamp)
 {
-	uint8_t le[8];
+	uint8_t value_le[8];
 
-	put_ts(le, ts);
-	return opt_put(p, code, le, sizeof(le));
+	put_ts(value_le, timestamp);
+	return opt_put(cursor, code, value_le, sizeof(value_le));
 }
 
-static uint8_t *opt_end(uint8_t *p)
+static uint8_t *opt_end(uint8_t *cursor)
 {
-	memset(p, 0, OPT_END_SIZE);
-	return p + OPT_END_SIZE;
+	memset(cursor, 0, OPT_END_SIZE);
+	return cursor + OPT_END_SIZE;
 }
 
-/* Bytes the option of string @p s takes, 0 without one. */
-static uint64_t str_size(const char *s)
+/* Bytes the option of string @p text takes, 0 without one. */
+static uint64_t str_size(const char *text)
 {
-	return s != NULL ? opt_size(strlen(s)) : 0U;
+	return text != NULL ? opt_size(strlen(text)) : 0U;
 }
 
-/* 1 when @p s is NULL or fits an option's 16-bit length. */
-static int str_ok(const char *s)
+/* 1 when @p text is NULL or fits an option's 16-bit length. */
+static int str_ok(const char *text)
 {
-	return s == NULL || strlen(s) <= UINT16_MAX;
+	return text == NULL || strlen(text) <= UINT16_MAX;
 }
 
 /* -ENOSPC or -EINVAL for a block of @p size bytes into @p buf of @p cap, else 0. */
@@ -148,17 +148,17 @@ static void frame(uint8_t *buf, uint32_t type, size_t size)
 	put_u32(buf + size - 4, (uint32_t)size);
 }
 
-int pcapng_shb(uint8_t *buf, size_t cap, const char *hardware, const char *os,
+int pcapng_shb(uint8_t *buf, size_t cap, const char *hardware, const char *operating_system,
 	       const char *userappl)
 {
 	uint64_t opts, size;
-	uint8_t *p;
+	uint8_t *cursor;
 	int err;
 
-	if (!str_ok(hardware) || !str_ok(os) || !str_ok(userappl)) {
+	if (!str_ok(hardware) || !str_ok(operating_system) || !str_ok(userappl)) {
 		return -EINVAL;
 	}
-	opts = str_size(hardware) + str_size(os) + str_size(userappl);
+	opts = str_size(hardware) + str_size(operating_system) + str_size(userappl);
 	if (opts != 0U) {
 		opts += OPT_END_SIZE;
 	}
@@ -168,24 +168,24 @@ int pcapng_shb(uint8_t *buf, size_t cap, const char *hardware, const char *os,
 		return err;
 	}
 
-	p = buf + 8;
-	put_u32(p, PCAPNG_BYTE_ORDER_MAGIC);
+	cursor = buf + 8;
+	put_u32(cursor, PCAPNG_BYTE_ORDER_MAGIC);
 	/* Major 1, minor 0; section length unknown (-1). */
-	put_u16(p + 4, 1U);
-	put_u16(p + 6, 0U);
-	put_u64(p + 8, UINT64_MAX);
-	p += 16;
+	put_u16(cursor + 4, 1U);
+	put_u16(cursor + 6, 0U);
+	put_u64(cursor + 8, UINT64_MAX);
+	cursor += 16;
 	if (opts != 0U) {
 		if (hardware != NULL) {
-			p = opt_str(p, PCAPNG_SHB_HARDWARE, hardware);
+			cursor = opt_str(cursor, PCAPNG_SHB_HARDWARE, hardware);
 		}
-		if (os != NULL) {
-			p = opt_str(p, PCAPNG_SHB_OS, os);
+		if (operating_system != NULL) {
+			cursor = opt_str(cursor, PCAPNG_SHB_OS, operating_system);
 		}
 		if (userappl != NULL) {
-			p = opt_str(p, PCAPNG_SHB_USERAPPL, userappl);
+			cursor = opt_str(cursor, PCAPNG_SHB_USERAPPL, userappl);
 		}
-		p = opt_end(p);
+		cursor = opt_end(cursor);
 	}
 	frame(buf, PCAPNG_BT_SHB, (size_t)size);
 	return (int)size;
@@ -194,7 +194,7 @@ int pcapng_shb(uint8_t *buf, size_t cap, const char *hardware, const char *os,
 int pcapng_idb(uint8_t *buf, size_t cap, const struct pcapng_idb *idb)
 {
 	uint64_t opts, size;
-	uint8_t *p;
+	uint8_t *cursor;
 	int err;
 
 	if (idb == NULL || !str_ok(idb->name) || !str_ok(idb->description) ||
@@ -213,28 +213,28 @@ int pcapng_idb(uint8_t *buf, size_t cap, const struct pcapng_idb *idb)
 		return err;
 	}
 
-	p = buf + 8;
-	put_u16(p, idb->linktype);
-	put_u16(p + 2, 0U);
-	put_u32(p + 4, idb->snaplen);
-	p += 8;
+	cursor = buf + 8;
+	put_u16(cursor, idb->linktype);
+	put_u16(cursor + 2, 0U);
+	put_u32(cursor + 4, idb->snaplen);
+	cursor += 8;
 	if (opts != 0U) {
 		if (idb->name != NULL) {
-			p = opt_str(p, PCAPNG_IF_NAME, idb->name);
+			cursor = opt_str(cursor, PCAPNG_IF_NAME, idb->name);
 		}
 		if (idb->description != NULL) {
-			p = opt_str(p, PCAPNG_IF_DESCRIPTION, idb->description);
+			cursor = opt_str(cursor, PCAPNG_IF_DESCRIPTION, idb->description);
 		}
 		if (idb->speed_bps != 0U) {
-			p = opt_u64(p, PCAPNG_IF_SPEED, idb->speed_bps);
+			cursor = opt_u64(cursor, PCAPNG_IF_SPEED, idb->speed_bps);
 		}
 		if (idb->tsresol != 0U) {
-			p = opt_u8(p, PCAPNG_IF_TSRESOL, idb->tsresol);
+			cursor = opt_u8(cursor, PCAPNG_IF_TSRESOL, idb->tsresol);
 		}
 		if (idb->hardware != NULL) {
-			p = opt_str(p, PCAPNG_IF_HARDWARE, idb->hardware);
+			cursor = opt_str(cursor, PCAPNG_IF_HARDWARE, idb->hardware);
 		}
-		p = opt_end(p);
+		cursor = opt_end(cursor);
 	}
 	frame(buf, PCAPNG_BT_IDB, (size_t)size);
 	return (int)size;
@@ -271,7 +271,7 @@ int pcapng_epb(uint8_t *buf, size_t cap, const struct pcapng_epb *epb)
 	size_t comment_len, padded;
 	int with_flags, with_dropcount;
 	uint64_t size;
-	uint8_t *p;
+	uint8_t *cursor;
 	int err;
 
 	if (epb == NULL || (epb->data == NULL && epb->len != 0U)) {
@@ -290,30 +290,30 @@ int pcapng_epb(uint8_t *buf, size_t cap, const struct pcapng_epb *epb)
 		return err;
 	}
 
-	p = buf + 8;
-	put_u32(p, epb->interface);
-	put_ts(p + 4, epb->timestamp);
+	cursor = buf + 8;
+	put_u32(cursor, epb->interface);
+	put_ts(cursor + 4, epb->timestamp);
 	/* Captured and original length: nothing is cut here. */
-	put_u32(p + 12, epb->len);
-	put_u32(p + 16, epb->len);
-	p += 20;
+	put_u32(cursor + 12, epb->len);
+	put_u32(cursor + 16, epb->len);
+	cursor += 20;
 	padded = (size_t)pad4(epb->len);
 	if (epb->len != 0U) {
-		memcpy(p, epb->data, epb->len);
+		memcpy(cursor, epb->data, epb->len);
 	}
-	memset(p + epb->len, 0, padded - epb->len);
-	p += padded;
+	memset(cursor + epb->len, 0, padded - epb->len);
+	cursor += padded;
 	if (comment_len != 0U || with_flags || with_dropcount) {
 		if (comment_len != 0U) {
-			p = opt_put(p, PCAPNG_OPT_COMMENT, epb->comment, comment_len);
+			cursor = opt_put(cursor, PCAPNG_OPT_COMMENT, epb->comment, comment_len);
 		}
 		if (with_flags) {
-			p = opt_u32(p, PCAPNG_EPB_FLAGS, epb->flags);
+			cursor = opt_u32(cursor, PCAPNG_EPB_FLAGS, epb->flags);
 		}
 		if (with_dropcount) {
-			p = opt_u64(p, PCAPNG_EPB_DROPCOUNT, epb->dropcount);
+			cursor = opt_u64(cursor, PCAPNG_EPB_DROPCOUNT, epb->dropcount);
 		}
-		p = opt_end(p);
+		cursor = opt_end(cursor);
 	}
 	frame(buf, PCAPNG_BT_EPB, (size_t)size);
 	return (int)size;
@@ -322,7 +322,7 @@ int pcapng_epb(uint8_t *buf, size_t cap, const struct pcapng_epb *epb)
 int pcapng_isb(uint8_t *buf, size_t cap, const struct pcapng_isb *isb)
 {
 	uint64_t opts = 0U, size;
-	uint8_t *p;
+	uint8_t *cursor;
 	int err;
 
 	if (isb == NULL) {
@@ -346,21 +346,21 @@ int pcapng_isb(uint8_t *buf, size_t cap, const struct pcapng_isb *isb)
 		return err;
 	}
 
-	p = buf + 8;
-	put_u32(p, isb->interface);
-	put_ts(p + 4, isb->timestamp);
-	p += 12;
+	cursor = buf + 8;
+	put_u32(cursor, isb->interface);
+	put_ts(cursor + 4, isb->timestamp);
+	cursor += 12;
 	if (opts != 0U) {
 		if (isb->starttime != UINT64_MAX) {
-			p = opt_ts(p, PCAPNG_ISB_STARTTIME, isb->starttime);
+			cursor = opt_ts(cursor, PCAPNG_ISB_STARTTIME, isb->starttime);
 		}
 		if (isb->ifrecv != UINT64_MAX) {
-			p = opt_u64(p, PCAPNG_ISB_IFRECV, isb->ifrecv);
+			cursor = opt_u64(cursor, PCAPNG_ISB_IFRECV, isb->ifrecv);
 		}
 		if (isb->ifdrop != UINT64_MAX) {
-			p = opt_u64(p, PCAPNG_ISB_IFDROP, isb->ifdrop);
+			cursor = opt_u64(cursor, PCAPNG_ISB_IFDROP, isb->ifdrop);
 		}
-		p = opt_end(p);
+		cursor = opt_end(cursor);
 	}
 	frame(buf, PCAPNG_BT_ISB, (size_t)size);
 	return (int)size;

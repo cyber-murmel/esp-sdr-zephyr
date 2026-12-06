@@ -70,14 +70,14 @@ struct dec_ble_pkt {
 
 typedef void (*dec_ble_emit)(const struct dec_ble_pkt *pkt, void *user);
 
-/* Scratch bytes dec_ble_run() needs for a burst of @p n samples. */
-size_t dec_ble_scratch(uint32_t n);
+/* Scratch bytes dec_ble_run() needs for a burst of @p sample_count samples. */
+size_t dec_ble_scratch(uint32_t sample_count);
 
 /*
  * Every packet in the burst (rate 4 MS/s or 2 MS/s: else -ENOTSUP). Returns the count, or a
  * negative errno (-ENOMEM if @p scratch is short).
  */
-int dec_ble_run(const struct burst *b, const struct dec_ble_cfg *cfg, void *scratch,
+int dec_ble_run(const struct burst *burst, const struct dec_ble_cfg *cfg, void *scratch,
 		size_t scratch_len, dec_ble_emit emit, void *user);
 
 /* The RF channel of the LINKTYPE 256 header (0 at 2402 MHz, 39 at 2480) of a frequency. */
@@ -114,21 +114,21 @@ struct dec_wpan_pkt {
 
 typedef void (*dec_wpan_emit)(const struct dec_wpan_pkt *pkt, void *user);
 
-size_t dec_wpan_scratch(uint32_t n);
+size_t dec_wpan_scratch(uint32_t sample_count);
 
 /*
  * Every frame in the burst (rate 4 MS/s, or 2 MS/s read at 4 MS/s, the odd samples interpolated:
  * else -ENOTSUP). Returns the count or a negative errno.
  */
-int dec_wpan_run(const struct burst *b, const struct dec_wpan_cfg *cfg, void *scratch,
+int dec_wpan_run(const struct burst *burst, const struct dec_wpan_cfg *cfg, void *scratch,
 		 size_t scratch_len, dec_wpan_emit emit, void *user);
 
 /*
- * The band between two neighbouring channels (@p lo's index one below @p hi's, both at
- * 4 MS/s) over the frames both hold, combined as doc/modem/burst-gating.md describes, through the PHY.
- * Packets carry the middle frequency. Returns the count or a negative errno.
+ * The band between two neighbouring channels (@p lower's index one below @p upper's, both at 4
+ * MS/s) over the frames both hold, combined as doc/modem/burst-gating.md describes, through the
+ * PHY. Packets carry the middle frequency. Returns the count or a negative errno.
  */
-int dec_wpan_run_pair(const struct burst *lo, const struct burst *hi,
+int dec_wpan_run_pair(const struct burst *lower, const struct burst *upper,
 		      const struct dec_wpan_cfg *cfg, void *scratch, size_t scratch_len,
 		      dec_wpan_emit emit, void *user);
 
@@ -167,15 +167,17 @@ struct dec_generic_out {
 	uint32_t start;
 };
 
-/* Scratch bytes dec_generic_run() needs for a burst of @p n samples (some 4 n + 41 KiB). */
-size_t dec_generic_scratch(uint32_t n);
+/*
+ * Scratch bytes dec_generic_run() needs for a burst of @p sample_count samples (some 4 n + 41 KiB).
+ */
+size_t dec_generic_scratch(uint32_t sample_count);
 
 /*
  * The analysis of a burst at any rate (dec_generic.c); @p cfg may be NULL. A burst without
  * samples (a wideband record's) gets its metadata only. 0, -EINVAL without a burst or @p out,
  * -ENOMEM when @p scratch is short.
  */
-int dec_generic_run(const struct burst *b, const struct dec_generic_cfg *cfg, void *scratch,
+int dec_generic_run(const struct burst *burst, const struct dec_generic_cfg *cfg, void *scratch,
 		    size_t scratch_len, struct dec_generic_out *out);
 
 #endif /* DECODE_H_ */

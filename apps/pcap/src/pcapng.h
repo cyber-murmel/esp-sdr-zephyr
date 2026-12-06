@@ -77,7 +77,7 @@ struct pcapng_isb {
  * Each writes one block into @p buf (@p cap bytes) and returns its length, or -ENOSPC when it
  * does not fit (nothing written then), -EINVAL for a bad argument.
  */
-int pcapng_shb(uint8_t *buf, size_t cap, const char *hardware, const char *os,
+int pcapng_shb(uint8_t *buf, size_t cap, const char *hardware, const char *operating_system,
 	       const char *userappl);
 int pcapng_idb(uint8_t *buf, size_t cap, const struct pcapng_idb *idb);
 int pcapng_epb(uint8_t *buf, size_t cap, const struct pcapng_epb *epb);

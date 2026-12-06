@@ -45,9 +45,9 @@ K_MSGQ_DEFINE(pool_free, sizeof(uint8_t), POOL, 1);
 static radio_block_fn sink;
 static struct radio_stats st;
 
-static uint8_t slot(const uint8_t *b)
+static uint8_t slot(const uint8_t *block)
 {
-	return (uint8_t)((b - pool[0]) / ESDR_BLOCK_BYTES);
+	return (uint8_t)((block - pool[0]) / ESDR_BLOCK_BYTES);
 }
 
 void radio_block_free(uint8_t *blk)
@@ -57,14 +57,14 @@ void radio_block_free(uint8_t *blk)
 	(void)k_msgq_put(&pool_free, &i, K_NO_WAIT);
 }
 
-void radio_set_sink(radio_block_fn fn)
+void radio_set_sink(radio_block_fn sink_fn)
 {
-	sink = fn;
+	sink = sink_fn;
 }
 
-static int link_send(const void *a, size_t na, const void *b, size_t nb)
+static int link_send(const void *first, size_t first_bytes, const void *second, size_t second_bytes)
 {
-	return esdr_sdio_send(a, na, b, nb, ESDR_LINK_TIMEOUT_MS);
+	return esdr_sdio_send(first, first_bytes, second, second_bytes, ESDR_LINK_TIMEOUT_MS);
 }
 
 static uint8_t *get_block(void *user)
@@ -75,21 +75,21 @@ static uint8_t *get_block(void *user)
 	return k_msgq_get(&pool_free, &i, K_NO_WAIT) == 0 ? pool[i] : NULL;
 }
 
-static void block_done(uint8_t *b, void *user)
+static void block_done(uint8_t *block, void *user)
 {
 	radio_block_fn fn = sink;
 
 	ARG_UNUSED(user);
 	st.blocks++;
-	if (b == NULL) {
+	if (block == NULL) {
 		st.dropped++;
 		return;
 	}
 	if (fn == NULL) {
-		radio_block_free(b);
+		radio_block_free(block);
 		return;
 	}
-	fn(b);
+	fn(block);
 }
 
 static struct esdr_link link = {
@@ -111,15 +111,15 @@ void radio_get_stats(struct radio_stats *out)
 }
 
 /* The radio's stream: frames and blocks. */
-static void reader_fn(void *a, void *b, void *c)
+static void reader_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
-		int n = esdr_sdio_read(chunk, SDIO_CHUNK);
+		int read_bytes = esdr_sdio_read(chunk, SDIO_CHUNK);
 
-		if (n < 0) {
+		if (read_bytes < 0) {
 			/* A new session (esdr_sdio_host.h): the frame or block in hand never ends. */
 			uint8_t *blk = esdr_link_abort(&link);
 
@@ -127,11 +127,11 @@ static void reader_fn(void *a, void *b, void *c)
 				radio_block_free(blk);
 			}
 		}
-		if (n <= 0) {
+		if (read_bytes <= 0) {
 			k_sleep(K_TICKS(1));
 			continue;
 		}
-		esdr_link_feed(&link, chunk, (uint32_t)n);
+		esdr_link_feed(&link, chunk, (uint32_t)read_bytes);
 	}
 }
 K_THREAD_STACK_DEFINE(reader_stack, READER_STACK);

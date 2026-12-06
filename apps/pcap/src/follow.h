@@ -44,7 +44,7 @@ struct follow {
 /* In the survey from @p now_ms on, for at least @p survey_ms; a stay ends @p channel_ms after its
  * last frame.
  */
-void follow_init(struct follow *f, uint32_t survey_ms, uint32_t channel_ms, uint32_t now_ms);
+void follow_init(struct follow *follow, uint32_t survey_ms, uint32_t channel_ms, uint32_t now_ms);
 
 /*
  * The decoder found 802.15.4 on @p channel, worth @p points, in a burst of the survey or of the
@@ -52,13 +52,13 @@ void follow_init(struct follow *f, uint32_t survey_ms, uint32_t channel_ms, uint
  * burst of the channel followed extends a stay. Returns whether follow_step() may have something
  * to do at once.
  */
-bool follow_sight(struct follow *f, int channel, uint32_t points, bool from_survey,
+bool follow_sight(struct follow *follow, int channel, uint32_t points, bool from_survey,
 		  uint32_t now_ms);
 
 /*
- * What to do at @p now_ms; f->channel then says where to. @p wait_ms: when to ask again, at the
- * latest.
+ * What to do at @p now_ms; follow->channel then says where to. @p wait_ms: when to ask again, at
+ * the latest.
  */
-enum follow_act follow_step(struct follow *f, uint32_t now_ms, uint32_t *wait_ms);
+enum follow_act follow_step(struct follow *follow, uint32_t now_ms, uint32_t *wait_ms);
 
 #endif /* FOLLOW_H_ */

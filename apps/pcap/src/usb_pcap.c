@@ -101,7 +101,7 @@ bool usb_pcap_enabled(void)
 int usb_pcap_submit(uint8_t *data, size_t len)
 {
 	struct net_buf *buf;
-	struct udc_buf_info *bi;
+	struct udc_buf_info *buf_info;
 	int err;
 
 	if (!usb_pcap_enabled()) {
@@ -111,11 +111,11 @@ int usb_pcap_submit(uint8_t *data, size_t len)
 	if (buf == NULL) {
 		return -ENOMEM;
 	}
-	bi = udc_get_buf_info(buf);
-	memset(bi, 0, sizeof(*bi));
-	bi->ep = pcap_desc.in_ep.bEndpointAddress;
+	buf_info = udc_get_buf_info(buf);
+	memset(buf_info, 0, sizeof(*buf_info));
+	buf_info->ep = pcap_desc.in_ep.bEndpointAddress;
 	/* Every transfer ends the host's read: a whole number of packets with a zero-length one. */
-	bi->zlp = (len % 512U) == 0U;
+	buf_info->zlp = (len % 512U) == 0U;
 	err = usbd_ep_enqueue(pcap_c_data, buf);
 	if (err != 0) {
 		net_buf_unref(buf);
@@ -125,14 +125,14 @@ int usb_pcap_submit(uint8_t *data, size_t len)
 
 static int pcap_request(struct usbd_class_data *const c_data, struct net_buf *buf, int err)
 {
-	struct udc_buf_info *bi = udc_get_buf_info(buf);
+	struct udc_buf_info *buf_info = udc_get_buf_info(buf);
 	uint8_t *data = buf->__buf;
 	size_t len = buf->len;
-	uint8_t ep = bi->ep;
+	uint8_t endpoint = buf_info->ep;
 
 	ARG_UNUSED(c_data);
 	net_buf_unref(buf);
-	if (ep == pcap_desc.in_ep.bEndpointAddress) {
+	if (endpoint == pcap_desc.in_ep.bEndpointAddress) {
 		usb_pcap_in_done(data, len, err);
 	}
 	return 0;

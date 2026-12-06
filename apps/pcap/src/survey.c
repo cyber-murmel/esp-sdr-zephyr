@@ -125,11 +125,11 @@ static unsigned int chan_pos(unsigned int k)
 	return (unsigned int)(chan_offset(k) + (int)sv.m / 2 - 1);
 }
 
-static unsigned int pos_chan(unsigned int p)
+static unsigned int pos_chan(unsigned int position)
 {
-	int s = (int)p - ((int)sv.m / 2 - 1);
+	int offset = (int)position - ((int)sv.m / 2 - 1);
 
-	return s >= 0 ? (unsigned int)s : (unsigned int)(s + (int)sv.m);
+	return offset >= 0 ? (unsigned int)offset : (unsigned int)(offset + (int)sv.m);
 }
 
 static uint64_t chan_hz(unsigned int k)
@@ -139,177 +139,183 @@ static uint64_t chan_hz(unsigned int k)
 
 /* ---- bursts ---- */
 
-static void queue(struct chan_st *c)
+static void queue(struct chan_st *chan)
 {
-	struct burst *b = c->b;
+	struct burst *burst = chan->b;
 
-	c->b = NULL;
-	if (b == NULL) {
+	chan->b = NULL;
+	if (burst == NULL) {
 		return;
 	}
 	/* Only quiet frames (a channel resumed after a hole that never got loud again): nothing. */
-	if (!c->loud_set) {
-		burst_put(b);
+	if (!chan->loud_set) {
+		burst_put(burst);
 		return;
 	}
-	if (b->n == 0U || decoder_put(b) != 0) {
-		app_stats.bursts_lost += b->n != 0U ? 1U : 0U;
-		burst_put(b);
+	if (burst->n == 0U || decoder_put(burst) != 0) {
+		app_stats.bursts_lost += burst->n != 0U ? 1U : 0U;
+		burst_put(burst);
 		return;
 	}
 	app_stats.bursts++;
 }
 
-static void open_burst(unsigned int k, const struct esdr_detq_ev *ev)
+static void open_burst(unsigned int k, const struct esdr_detq_ev *event)
 {
-	struct chan_st *c = &sv.ch[k];
-	struct burst *b = burst_get();
+	struct chan_st *chan = &sv.ch[k];
+	struct burst *burst = burst_get();
 
-	if (b == NULL) {
+	if (burst == NULL) {
 		app_stats.bursts_lost++;
-		c->skip = true;
+		chan->skip = true;
 		return;
 	}
-	b->chan = (uint16_t)k;
-	b->channels = sv.m;
-	b->rate_hz = sv.rate_hz;
-	b->freq_hz = chan_hz(k);
-	b->floor = ev->floor;
-	b->gain = sv.gain;
-	c->b = b;
-	c->skip = false;
-	c->loud_set = false;
+	burst->chan = (uint16_t)k;
+	burst->channels = sv.m;
+	burst->rate_hz = sv.rate_hz;
+	burst->freq_hz = chan_hz(k);
+	burst->floor = event->floor;
+	burst->gain = sv.gain;
+	chan->b = burst;
+	chan->skip = false;
+	chan->loud_set = false;
 	/* A neighbour open as well: this may be the skirt of a wider signal, or that its. */
-	for (int d = -1; d <= 1; d += 2) {
-		unsigned int p = chan_pos(k);
+	for (int direction = -1; direction <= 1; direction += 2) {
+		unsigned int position = chan_pos(k);
 
-		if ((d < 0 && p == 0U) || (d > 0 && p + 1U >= sv.m)) {
+		if ((direction < 0 && position == 0U) || (direction > 0 && position + 1U >= sv.m)) {
 			continue;
 		}
-		struct chan_st *n = &sv.ch[pos_chan((unsigned int)((int)p + d))];
+		struct chan_st *neighbour =
+			&sv.ch[pos_chan((unsigned int)((int)position + direction))];
 
-		if (n->b != NULL) {
-			n->b->flags |= BURST_F_NEIGHBOUR;
-			b->flags |= BURST_F_NEIGHBOUR;
+		if (neighbour->b != NULL) {
+			neighbour->b->flags |= BURST_F_NEIGHBOUR;
+			burst->flags |= BURST_F_NEIGHBOUR;
 		}
 	}
 }
 
 /* Words, four at a time: the P4's memcpy() is the ROM's, some 5.5 cycles a byte. */
-static void copy_words(uint32_t *dst, const uint32_t *src, uint32_t n)
+static void copy_words(uint32_t *dst, const uint32_t *src, uint32_t word_count)
 {
-	for (; n >= 4U; n -= 4U, dst += 4, src += 4) {
-		uint32_t a = src[0], b = src[1], c = src[2], d = src[3];
+	for (; word_count >= 4U; word_count -= 4U, dst += 4, src += 4) {
+		uint32_t word0 = src[0], word1 = src[1], word2 = src[2], word3 = src[3];
 
-		dst[0] = a;
-		dst[1] = b;
-		dst[2] = c;
-		dst[3] = d;
+		dst[0] = word0;
+		dst[1] = word1;
+		dst[2] = word2;
+		dst[3] = word3;
 	}
-	for (; n > 0U; n--) {
+	for (; word_count > 0U; word_count--) {
 		*dst++ = *src++;
 	}
 }
 
-static void zero_words(uint32_t *dst, uint32_t n)
+static void zero_words(uint32_t *dst, uint32_t word_count)
 {
-	for (; n > 0U; n--) {
+	for (; word_count > 0U; word_count--) {
 		*dst++ = 0U;
 	}
 }
 
-/* Samples of a frame run from frame @p m0 into the channel's burst, a gap before it zero filled. */
-static bool append(struct chan_st *c, const int16_t *iq, uint32_t n, uint64_t m0)
+/*
+ * Samples of a frame run from frame @p first_frame into the channel's burst, a gap before it zero
+ * filled.
+ */
+static bool append(struct chan_st *chan, const int16_t *iq_pairs, uint32_t sample_count,
+		   uint64_t first_frame)
 {
-	struct burst *b = c->b;
+	struct burst *burst = chan->b;
 
-	if (b->n == 0U) {
-		b->m0 = m0;
-		c->next = m0;
+	if (burst->n == 0U) {
+		burst->m0 = first_frame;
+		chan->next = first_frame;
 	}
-	if (m0 > c->next) {
-		uint64_t gap = m0 - c->next;
+	if (first_frame > chan->next) {
+		uint64_t gap = first_frame - chan->next;
 
-		if (b->n + gap > BURST_MAX_SAMPLES) {
+		if (burst->n + gap > BURST_MAX_SAMPLES) {
 			return false;
 		}
-		zero_words((uint32_t *)b->iq + b->n, (uint32_t)gap);
-		b->n += (uint32_t)gap;
-		b->flags |= BURST_F_TRANSIENT;
-	} else if (m0 < c->next) {
+		zero_words((uint32_t *)burst->iq + burst->n, (uint32_t)gap);
+		burst->n += (uint32_t)gap;
+		burst->flags |= BURST_F_TRANSIENT;
+	} else if (first_frame < chan->next) {
 		/* Frames already taken (cannot happen with the detector's own order): skip them. */
-		uint64_t back = c->next - m0;
+		uint64_t back = chan->next - first_frame;
 
-		if (back >= n) {
+		if (back >= sample_count) {
 			return true;
 		}
-		iq += 2U * back;
-		n -= (uint32_t)back;
+		iq_pairs += 2U * back;
+		sample_count -= (uint32_t)back;
 	}
-	n = MIN(n, BURST_MAX_SAMPLES - b->n);
-	copy_words((uint32_t *)b->iq + b->n, (const uint32_t *)iq, n);
-	b->n += n;
-	c->next = b->m0 + b->n;
-	return b->n < BURST_MAX_SAMPLES;
+	sample_count = MIN(sample_count, BURST_MAX_SAMPLES - burst->n);
+	copy_words((uint32_t *)burst->iq + burst->n, (const uint32_t *)iq_pairs, sample_count);
+	burst->n += sample_count;
+	chan->next = burst->m0 + burst->n;
+	return burst->n < BURST_MAX_SAMPLES;
 }
 
 /* A channel to send at a block's end (esdr_detq_cb): its frames into its burst. */
-static void det_cb(const struct esdr_detq *d, const struct esdr_detq_ev *ev, void *user)
+static void det_cb(const struct esdr_detq *detq, const struct esdr_detq_ev *event, void *user)
 {
 	static int16_t take[2U * TAKE_MAX] __aligned(4);
-	struct chan_st *c = &sv.ch[ev->chan];
-	uint32_t pos = 0, fl, before;
-	uint64_t m0;
-	unsigned int n;
+	struct chan_st *chan = &sv.ch[event->chan];
+	uint32_t pos = 0, take_flags, before;
+	uint64_t first_frame;
+	unsigned int take_samples;
 
 	ARG_UNUSED(user);
-	if (ev->chan >= sv.m || (sv.mask[ev->chan / 32U] & BIT(ev->chan % 32U)) == 0U) {
+	if (event->chan >= sv.m || (sv.mask[event->chan / 32U] & BIT(event->chan % 32U)) == 0U) {
 		return;
 	}
-	if (c->wide) {
+	if (chan->wide) {
 		return;
 	}
-	if ((ev->flags & ESDR_DET_OPEN) != 0U) {
-		queue(c);
-		open_burst(ev->chan, ev);
-	} else if (c->resume && c->b == NULL && !c->skip) {
-		open_burst(ev->chan, ev);
+	if ((event->flags & ESDR_DET_OPEN) != 0U) {
+		queue(chan);
+		open_burst(event->chan, event);
+	} else if (chan->resume && chan->b == NULL && !chan->skip) {
+		open_burst(event->chan, event);
 	}
-	c->resume = false;
-	if (c->skip || c->b == NULL) {
-		if ((ev->flags & ESDR_DET_CLOSE) != 0U) {
-			c->skip = false;
+	chan->resume = false;
+	if (chan->skip || chan->b == NULL) {
+		if ((event->flags & ESDR_DET_CLOSE) != 0U) {
+			chan->skip = false;
 		}
 		return;
 	}
-	before = c->b->n;
-	while (pos < 4U * ev->n) {
-		n = esdr_detq_take(d, ev, &pos, take, TAKE_MAX, &m0, &fl);
-		if (n == 0U) {
+	before = chan->b->n;
+	while (pos < 4U * event->n) {
+		take_samples = esdr_detq_take(detq, event, &pos, take, TAKE_MAX, &first_frame,
+					      &take_flags);
+		if (take_samples == 0U) {
 			break;
 		}
-		if ((fl & ESDR_PFB_COMPLETE) == 0U) {
-			c->b->flags |= BURST_F_TRANSIENT;
+		if ((take_flags & ESDR_PFB_COMPLETE) == 0U) {
+			chan->b->flags |= BURST_F_TRANSIENT;
 		}
-		if (!append(c, take, n, m0)) {
+		if (!append(chan, take, take_samples, first_frame)) {
 			/* Full: what it has goes, the rest of the opening is skipped. */
-			c->b->flags |= BURST_F_TRUNCATED;
-			queue(c);
-			c->skip = (ev->flags & ESDR_DET_CLOSE) == 0U;
+			chan->b->flags |= BURST_F_TRUNCATED;
+			queue(chan);
+			chan->skip = (event->flags & ESDR_DET_CLOSE) == 0U;
 			return;
 		}
 	}
-	if (ev->power > ev->floor * sv.ratio) {
-		if (!c->loud_set) {
-			c->b->loud_from = before;
-			c->loud_set = true;
+	if (event->power > event->floor * sv.ratio) {
+		if (!chan->loud_set) {
+			chan->b->loud_from = before;
+			chan->loud_set = true;
 		}
-		c->b->loud_to = c->b->n;
+		chan->b->loud_to = chan->b->n;
 	}
-	c->b->power = MAX(c->b->power, ev->power);
-	c->b->floor = ev->floor;
-	if ((ev->flags & ESDR_DET_CLOSE) != 0U) {
-		queue(c);
+	chan->b->power = MAX(chan->b->power, event->power);
+	chan->b->floor = event->floor;
+	if ((event->flags & ESDR_DET_CLOSE) != 0U) {
+		queue(chan);
 	}
 }
 
@@ -317,38 +323,38 @@ static void det_cb(const struct esdr_detq *d, const struct esdr_detq_ev *ev, voi
 
 static void wide_emit(void)
 {
-	struct burst *b;
+	struct burst *burst;
 
 	sv.wide.on = false;
-	for (unsigned int p = 0; p < sv.m; p++) {
-		struct chan_st *c = &sv.ch[pos_chan(p)];
+	for (unsigned int position = 0; position < sv.m; position++) {
+		struct chan_st *chan = &sv.ch[pos_chan(position)];
 
-		if (c->wide) {
-			c->wide = false;
+		if (chan->wide) {
+			chan->wide = false;
 			/* Still open: nothing of it until it closes and opens again. */
-			c->skip = true;
+			chan->skip = true;
 		}
 	}
-	b = burst_get();
-	if (b == NULL) {
+	burst = burst_get();
+	if (burst == NULL) {
 		app_stats.bursts_lost++;
 		return;
 	}
-	b->chan = (uint16_t)pos_chan(sv.wide.lo);
-	b->channels = sv.m;
-	b->rate_hz = sv.rate_hz;
-	b->wide_lo = (uint16_t)pos_chan(sv.wide.lo);
-	b->wide_hi = (uint16_t)pos_chan(sv.wide.hi);
-	b->freq_hz = (chan_hz(b->wide_lo) + chan_hz(b->wide_hi)) / 2U;
-	b->m0 = sv.wide.first;
-	b->loud_to = (uint32_t)MIN(sv.wide.last - sv.wide.first, UINT32_MAX);
-	b->power = sv.wide.power;
-	b->floor = sv.wide.floor;
-	b->gain = sv.gain;
-	b->flags = BURST_F_WIDEBAND;
-	if (decoder_put(b) != 0) {
+	burst->chan = (uint16_t)pos_chan(sv.wide.lo);
+	burst->channels = sv.m;
+	burst->rate_hz = sv.rate_hz;
+	burst->wide_lo = (uint16_t)pos_chan(sv.wide.lo);
+	burst->wide_hi = (uint16_t)pos_chan(sv.wide.hi);
+	burst->freq_hz = (chan_hz(burst->wide_lo) + chan_hz(burst->wide_hi)) / 2U;
+	burst->m0 = sv.wide.first;
+	burst->loud_to = (uint32_t)MIN(sv.wide.last - sv.wide.first, UINT32_MAX);
+	burst->power = sv.wide.power;
+	burst->floor = sv.wide.floor;
+	burst->gain = sv.gain;
+	burst->flags = BURST_F_WIDEBAND;
+	if (decoder_put(burst) != 0) {
 		app_stats.bursts_lost++;
-		burst_put(b);
+		burst_put(burst);
 		return;
 	}
 	app_stats.bursts_wide++;
@@ -358,13 +364,13 @@ static void wide_emit(void)
 static void wide_scan(uint64_t start)
 {
 	const uint8_t *open = esdr_detq_open(&sv.det);
-	const float *pw = esdr_detq_power(&sv.det), *fl = esdr_detq_floor(&sv.det);
+	const float *powers = esdr_detq_power(&sv.det), *floors = esdr_detq_floor(&sv.det);
 	unsigned int best_lo = 0, best_n = 0, run_lo = 0, run_n = 0;
 
-	for (unsigned int p = 0; p < sv.m; p++) {
-		if (open[pos_chan(p)] != 0U) {
+	for (unsigned int position = 0; position < sv.m; position++) {
+		if (open[pos_chan(position)] != 0U) {
 			if (run_n++ == 0U) {
-				run_lo = p;
+				run_lo = position;
 			}
 			if (run_n > best_n) {
 				best_n = run_n;
@@ -392,30 +398,31 @@ static void wide_scan(uint64_t start)
 		sv.wide.hi = (uint16_t)MAX(sv.wide.hi, best_lo + best_n - 1U);
 	}
 	sv.wide.last = start + sv.det.b;
-	for (unsigned int p = best_lo; p < best_lo + best_n; p++) {
-		unsigned int k = pos_chan(p);
-		struct chan_st *c = &sv.ch[k];
+	for (unsigned int position = best_lo; position < best_lo + best_n; position++) {
+		unsigned int k = pos_chan(position);
+		struct chan_st *chan = &sv.ch[k];
 
-		sv.wide.power = MAX(sv.wide.power, pw[k]);
-		sv.wide.floor = MAX(sv.wide.floor, fl[k]);
-		if (!c->wide) {
-			c->wide = true;
+		sv.wide.power = MAX(sv.wide.power, powers[k]);
+		sv.wide.floor = MAX(sv.wide.floor, floors[k]);
+		if (!chan->wide) {
+			chan->wide = true;
 			/* Its samples are of a wider signal: not a burst of its own. */
-			if (c->b != NULL) {
-				burst_put(c->b);
-				c->b = NULL;
+			if (chan->b != NULL) {
+				burst_put(chan->b);
+				chan->b = NULL;
 			}
 		}
 	}
 }
 
-static void quad_cb(uint64_t m0, const int16_t *iq, uint8_t valid, uint8_t complete, void *user)
+static void quad_cb(uint64_t first_frame, const int16_t *iq_pairs, uint8_t valid, uint8_t complete,
+		    void *user)
 {
 	uint64_t start;
 	uint32_t decided;
 
 	ARG_UNUSED(user);
-	esdr_detq_quad(&sv.det, m0, iq, valid, complete, det_cb, NULL);
+	esdr_detq_quad(&sv.det, first_frame, iq_pairs, valid, complete, det_cb, NULL);
 	decided = esdr_detq_decided(&sv.det, &start);
 	if (decided != sv.decided) {
 		sv.decided = decided;
@@ -440,10 +447,10 @@ static void wr_flush(void)
 
 static void wide_record(const struct esdr_seg *seg)
 {
-	struct esdr_seg_wide r;
+	struct esdr_seg_wide rec;
 	float mag;
 
-	memcpy(&r, seg->iq, sizeof(r));
+	memcpy(&rec, seg->iq, sizeof(rec));
 	app_stats.c6_wide++;
 	if (sv.wr_on && seg->index > sv.wr.end + WIDE_JOIN / sv.decim) {
 		wr_flush();
@@ -453,11 +460,11 @@ static void wide_record(const struct esdr_seg *seg)
 					  .gain = seg->gain, .power_dbfs_x10 = INT16_MIN};
 		sv.wr_on = true;
 	}
-	sv.wr.end = seg->index + sys_le16_to_cpu(r.span);
-	mag = sqrtf((float)r.r1_i * r.r1_i + (float)r.r1_q * r.r1_q);
+	sv.wr.end = seg->index + sys_le16_to_cpu(rec.span);
+	mag = sqrtf((float)rec.r1_i * rec.r1_i + (float)rec.r1_q * rec.r1_q);
 	if (mag > 0.0f) {
-		sv.wr.r1_i += r.r1_i / mag;
-		sv.wr.r1_q += r.r1_q / mag;
+		sv.wr.r1_i += rec.r1_i / mag;
+		sv.wr.r1_q += rec.r1_q / mag;
 	}
 	sv.wr.power_dbfs_x10 = MAX(sv.wr.power_dbfs_x10, seg->power_dbfs_x10);
 	sv.wr.records++;
@@ -478,12 +485,12 @@ static void hole(void)
 		wide_emit();
 	}
 	for (unsigned int k = 0; k < sv.m; k++) {
-		struct chan_st *c = &sv.ch[k];
+		struct chan_st *chan = &sv.ch[k];
 
-		if (c->b != NULL) {
-			c->b->flags |= BURST_F_HOLE;
-			queue(c);
-			c->resume = true;
+		if (chan->b != NULL) {
+			chan->b->flags |= BURST_F_HOLE;
+			queue(chan);
+			chan->resume = true;
 		}
 	}
 }
@@ -542,56 +549,57 @@ struct bank {
  * asked for: their spacing and rate stay what the decoders expect. 0, -EINVAL for a bank the
  * filterbank does not have (16 channels at 40 MS/s), -ENOMEM.
  */
-static int bank_get(uint32_t in_rate_hz, struct bank *k)
+static int bank_get(uint32_t in_rate_hz, struct bank *bank)
 {
-	k->decim = in_rate_hz == ESDR_GAPLESS_RATE_HZ / 2U ? 2U : 1U;
-	k->m = app_cfg.channels / k->decim;
-	k->pc = (struct esdr_pfbq_cfg){.channels = k->m, .quads = ESDR_DETQ_QUADS(16U),
+	bank->decim = in_rate_hz == ESDR_GAPLESS_RATE_HZ / 2U ? 2U : 1U;
+	bank->m = app_cfg.channels / bank->decim;
+	bank->pc = (struct esdr_pfbq_cfg){.channels = bank->m, .quads = ESDR_DETQ_QUADS(16U),
 				       .gain = CHAN_GAIN};
-	k->dc = (struct esdr_detq_cfg){.channels = k->m, .open_ratio = app_cfg.open_ratio};
-	if ((in_rate_hz != ESDR_GAPLESS_RATE_HZ && k->decim == 1U) ||
-	    k->m * k->decim != app_cfg.channels) {
+	bank->dc = (struct esdr_detq_cfg){.channels = bank->m, .open_ratio = app_cfg.open_ratio};
+	if ((in_rate_hz != ESDR_GAPLESS_RATE_HZ && bank->decim == 1U) ||
+	    bank->m * bank->decim != app_cfg.channels) {
 		return -EINVAL;
 	}
-	k->pn = esdr_pfbq_mem_size(&k->pc);
-	k->dn = esdr_detq_mem_size(&k->dc);
-	if (k->pn == 0U || k->dn == 0U) {
+	bank->pn = esdr_pfbq_mem_size(&bank->pc);
+	bank->dn = esdr_detq_mem_size(&bank->dc);
+	if (bank->pn == 0U || bank->dn == 0U) {
 		return -EINVAL;
 	}
-	return ROUND_UP(k->pn, 16U) + k->dn > sizeof(chan_mem) ? -ENOMEM : 0;
+	return ROUND_UP(bank->pn, 16U) + bank->dn > sizeof(chan_mem) ? -ENOMEM : 0;
 }
 
 int survey_check(uint32_t in_rate_hz)
 {
-	struct bank k;
+	struct bank bank;
 
-	return bank_get(in_rate_hz, &k);
+	return bank_get(in_rate_hz, &bank);
 }
 
 static int survey_setup(uint64_t centre_hz, uint32_t in_rate_hz)
 {
-	struct bank k;
-	int ret = bank_get(in_rate_hz, &k);
-	const uint16_t m = k.m;
-	const uint32_t decim = k.decim;
-	const struct esdr_pfbq_cfg pc = k.pc;
-	const struct esdr_detq_cfg dc = k.dc;
-	const size_t pn = k.pn, dn = k.dn;
+	struct bank bank;
+	int ret = bank_get(in_rate_hz, &bank);
+	const uint16_t channel_count = bank.m;
+	const uint32_t decim = bank.decim;
+	const struct esdr_pfbq_cfg pfbq_cfg = bank.pc;
+	const struct esdr_detq_cfg detq_cfg = bank.dc;
+	const size_t pfbq_bytes = bank.pn, detq_bytes = bank.dn;
 
 	if (ret != 0) {
 		LOG_ERR("channelizer of %u channels at %u MS/s: %d", app_cfg.channels,
 			in_rate_hz / 1000000U, ret);
 		return ret;
 	}
-	if (esdr_pfbq_init(&sv.pfb, &pc, chan_mem, pn) != 0 ||
-	    esdr_detq_init(&sv.det, &dc, chan_mem + ROUND_UP(pn, 16U), dn) != 0) {
+	if (esdr_pfbq_init(&sv.pfb, &pfbq_cfg, chan_mem, pfbq_bytes) != 0 ||
+	    esdr_detq_init(&sv.det, &detq_cfg, chan_mem + ROUND_UP(pfbq_bytes, 16U), detq_bytes) !=
+		    0) {
 		return -EINVAL;
 	}
 	esdr_seg_track_reset(&sv.track);
 	memset(sv.ch, 0, sizeof(sv.ch));
 	memset(&sv.wide, 0, sizeof(sv.wide));
 	sv.wr_on = false;
-	sv.m = m;
+	sv.m = channel_count;
 	sv.decim = decim;
 	sv.spacing_hz = in_rate_hz / sv.m;
 	/*
@@ -600,13 +608,14 @@ static int survey_setup(uint64_t centre_hz, uint32_t in_rate_hz)
 	 * left out.
 	 */
 	memset(sv.mask, 0, sizeof(sv.mask));
-	for (unsigned int c = 0; c < sv.m; c++) {
-		int off = chan_offset(c);
-		unsigned int hk = off >= 0 ? (unsigned int)off : (unsigned int)(off + app_cfg.channels);
+	for (unsigned int chan_index = 0; chan_index < sv.m; chan_index++) {
+		int off = chan_offset(chan_index);
+		unsigned int host_bit =
+			off >= 0 ? (unsigned int)off : (unsigned int)(off + app_cfg.channels);
 
-		if ((app_cfg.mask[hk / 32U] & BIT(hk % 32U)) != 0U &&
-		    !(decim > 1U && c == sv.m / 2U)) {
-			sv.mask[c / 32U] |= BIT(c % 32U);
+		if ((app_cfg.mask[host_bit / 32U] & BIT(host_bit % 32U)) != 0U &&
+		    !(decim > 1U && chan_index == sv.m / 2U)) {
+			sv.mask[chan_index / 32U] |= BIT(chan_index % 32U);
 		}
 	}
 	sv.rate_hz = 2U * sv.spacing_hz;
@@ -617,7 +626,7 @@ static int survey_setup(uint64_t centre_hz, uint32_t in_rate_hz)
 	sv.gain = ESDR_SEG_GAIN_AUTO;
 	LOG_INF("survey at %u kHz, %u MS/s: %u channels of %u kHz (%u + %u bytes)",
 		(unsigned int)(centre_hz / 1000U), in_rate_hz / 1000000U, sv.m,
-		sv.spacing_hz / 1000U, (unsigned int)pn, (unsigned int)dn);
+		sv.spacing_hz / 1000U, (unsigned int)pfbq_bytes, (unsigned int)detq_bytes);
 	return 0;
 }
 
@@ -645,9 +654,9 @@ static void survey_flush(bool cut)
 
 static void handle_cmd(void)
 {
-	int c = (int)atomic_set(&sv.cmd, CMD_NONE);
+	int command = (int)atomic_set(&sv.cmd, CMD_NONE);
 
-	if (c == CMD_NONE) {
+	if (command == CMD_NONE) {
 		return;
 	}
 	if (sv.mode == CMD_SURVEY) {
@@ -657,23 +666,23 @@ static void handle_cmd(void)
 	}
 	sv.mode = 0;
 	sv.result = 0;
-	if (c == CMD_SURVEY) {
+	if (command == CMD_SURVEY) {
 		sv.result = survey_setup(sv.arg_hz, sv.arg_rate);
 		sv.mode = sv.result == 0 ? CMD_SURVEY : 0;
-	} else if (c == CMD_NARROW) {
+	} else if (command == CMD_NARROW) {
 		sv.result = narrow_start(sv.arg_hz, sv.arg_rate);
 		sv.mode = sv.result == 0 ? CMD_NARROW : 0;
 	}
 	k_sem_give(&sv.done);
 }
 
-static void stream_fn(void *a, void *b, void *c)
+static void stream_fn(void *p1, void *p2, void *p3)
 {
 	uint8_t *blk;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		int got = k_msgq_get(&block_q, &blk, K_MSEC(IDLE_MS));
 
@@ -685,14 +694,14 @@ static void stream_fn(void *a, void *b, void *c)
 			continue;
 		}
 		if (sv.mode == CMD_SURVEY) {
-			uint64_t t0 = esdr_pfbq_cycles();
+			uint64_t start_cycles = esdr_pfbq_cycles();
 
 			if (esdr_seg_parse(blk, ESDR_BLOCK_BYTES, seg_cb, NULL) < 0) {
 				app_stats.other_blocks++;
 			} else {
 				app_stats.seg_blocks++;
 			}
-			app_stats.chan_cycles += esdr_pfbq_cycles() - t0;
+			app_stats.chan_cycles += esdr_pfbq_cycles() - start_cycles;
 		} else if (sv.mode == CMD_NARROW) {
 			narrow_block(blk);
 		}
@@ -709,12 +718,12 @@ static void on_block(uint8_t *blk)
 	}
 }
 
-static int run_cmd(enum cmd c, uint64_t hz, uint32_t rate)
+static int run_cmd(enum cmd command, uint64_t freq_hz, uint32_t rate)
 {
 	k_sem_reset(&sv.done);
-	sv.arg_hz = hz;
+	sv.arg_hz = freq_hz;
 	sv.arg_rate = rate;
-	atomic_set(&sv.cmd, c);
+	atomic_set(&sv.cmd, command);
 	/* The thread takes a command at least every IDLE_MS. */
 	if (k_sem_take(&sv.done, K_MSEC(2000)) != 0) {
 		return -ETIMEDOUT;

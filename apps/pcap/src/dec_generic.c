@@ -157,20 +157,20 @@ struct ctx {
 	uint32_t cap;
 };
 
-static void *align8(void *p)
+static void *align8(void *pointer)
 {
-	return (void *)(((uintptr_t)p + 7U) & ~(uintptr_t)7U);
+	return (void *)(((uintptr_t)pointer + 7U) & ~(uintptr_t)7U);
 }
 
-static size_t al8(size_t v)
+static size_t al8(size_t bytes)
 {
-	return (v + 7U) & ~(size_t)7U;
+	return (bytes + 7U) & ~(size_t)7U;
 }
 
 /* A sample's power (up to 2^31: unsigned). */
-static inline uint32_t pw(const int16_t *iq, uint32_t k)
+static inline uint32_t pw(const int16_t *iq_pairs, uint32_t k)
 {
-	int32_t i = iq[2U * k], q = iq[2U * k + 1U];
+	int32_t i = iq_pairs[2U * k], q = iq_pairs[2U * k + 1U];
 
 	return (uint32_t)(i * i) + (uint32_t)(q * q);
 }
@@ -180,102 +180,107 @@ static inline uint32_t pw(const int16_t *iq, uint32_t k)
  * (whose conversion to float is an instruction; a 64-bit one is a library call on the P4).
  */
 #define PW_SHIFT 6U
-static inline uint32_t pws(const int16_t *iq, uint32_t k)
+static inline uint32_t pws(const int16_t *iq_pairs, uint32_t k)
 {
-	return pw(iq, k) >> PW_SHIFT;
+	return pw(iq_pairs, k) >> PW_SHIFT;
 }
 
 /* A sum of binary angles back to -32768 .. 32767. */
-static inline int32_t wrap16(int32_t v)
+static inline int32_t wrap16(int32_t angle_sum)
 {
-	return ((v + 32768) & 0xFFFF) - 32768;
+	return ((angle_sum + 32768) & 0xFFFF) - 32768;
 }
 
 /* Floor, ceiling and nearest integer of a float well within int32, without a library call. */
-static inline int32_t ifloor(float x)
+static inline int32_t ifloor(float value)
 {
-	int32_t i = (int32_t)x;
+	int32_t i = (int32_t)value;
 
-	return (float)i > x ? i - 1 : i;
+	return (float)i > value ? i - 1 : i;
 }
 
-static inline int32_t iceil(float x)
+static inline int32_t iceil(float value)
 {
-	int32_t i = (int32_t)x;
+	int32_t i = (int32_t)value;
 
-	return (float)i < x ? i + 1 : i;
+	return (float)i < value ? i + 1 : i;
 }
 
-static inline int32_t iround(float x)
+static inline int32_t iround(float value)
 {
-	return ifloor(x + 0.5f);
+	return ifloor(value + 0.5f);
 }
 
 /*
  * cos and sin of tau u (u in turns) within 2e-4: polynomials about 0 after folding into a
  * quarter turn either side. Enough for the grid's circular means, cheaper than cosf(), sinf().
  */
-static void sincos_turn(float u, float *c, float *s)
+static void sincos_turn(float turns, float *cos_out, float *sin_out)
 {
-	float x, x2, k = 1.0f;
+	float angle, angle_squared, k = 1.0f;
 
-	u -= (float)iround(u);
-	if (u > 0.25f) {
-		u = 0.5f - u;
+	turns -= (float)iround(turns);
+	if (turns > 0.25f) {
+		turns = 0.5f - turns;
 		k = -1.0f;
-	} else if (u < -0.25f) {
-		u = -0.5f - u;
+	} else if (turns < -0.25f) {
+		turns = -0.5f - turns;
 		k = -1.0f;
 	}
-	x = ESP_SDR_TAU_F * u;
-	x2 = x * x;
-	*s = x * (1.0f -
-		  x2 * (1.0f / 6.0f) * (1.0f - x2 * (1.0f / 20.0f) * (1.0f - x2 * (1.0f / 42.0f))));
-	*c = k * (1.0f - x2 * 0.5f *
-				 (1.0f - x2 * (1.0f / 12.0f) *
-						 (1.0f - x2 * (1.0f / 30.0f) *
-								 (1.0f - x2 * (1.0f / 56.0f)))));
+	angle = ESP_SDR_TAU_F * turns;
+	angle_squared = angle * angle;
+	*sin_out =
+		angle * (1.0f - angle_squared * (1.0f / 6.0f) *
+					(1.0f - angle_squared * (1.0f / 20.0f) *
+							(1.0f - angle_squared * (1.0f / 42.0f))));
+	*cos_out =
+		k *
+		(1.0f -
+		 angle_squared * 0.5f *
+			 (1.0f - angle_squared * (1.0f / 12.0f) *
+					 (1.0f - angle_squared * (1.0f / 30.0f) *
+							 (1.0f - angle_squared * (1.0f / 56.0f)))));
 }
 
-static inline float sh(const float *acc, uint32_t l, uint32_t j)
+static inline float sh(const float *acc, uint32_t length, uint32_t j)
 {
-	return acc[(j + l / 2U) & (l - 1U)];
+	return acc[(j + length / 2U) & (length - 1U)];
 }
 
-/* The k-th smallest of v[0 .. n) (reorders v). */
-static float kth(float *v, uint32_t n, uint32_t k)
+/* The k-th smallest of values[0 .. count) (reorders values). */
+static float kth(float *values, uint32_t count, uint32_t k)
 {
-	int32_t lo = 0, hi = (int32_t)n - 1, kk = (int32_t)k;
+	int32_t low = 0, high = (int32_t)count - 1, rank_signed = (int32_t)k;
 
-	while (lo < hi) {
-		float p = v[(lo + hi) / 2];
-		int32_t i = lo, j = hi;
+	while (low < high) {
+		float pivot = values[(low + high) / 2];
+		int32_t i = low, j = high;
 
 		while (i <= j) {
-			while (v[i] < p) {
+			while (values[i] < pivot) {
 				i++;
 			}
-			while (v[j] > p) {
+			while (values[j] > pivot) {
 				j--;
 			}
 			if (i <= j) {
-				float t = v[i];
+				float swap = values[i];
 
-				v[i] = v[j];
-				v[j] = t;
+				values[i] = values[j];
+				values[j] = swap;
 				i++;
 				j--;
 			}
 		}
-		if (kk <= j) {
-			hi = j;
-		} else if (kk >= i) {
-			lo = i;
+		if (rank_signed <= j) {
+			high = j;
+		} else if (rank_signed >= i) {
+			low = i;
 		} else {
 			break;
 		}
 	}
-	return v[kk];
+	return values[rank_signed];
 }
 
 /* ---- spectrum ---- */
@@ -299,33 +304,33 @@ _Static_assert(SPEC_N == 256U, "qwave is the quarter wave of 256 points");
 
 /* The transform's twiddles (esp_sdr_fft_twiddles()'s for SPEC_N) from the quarter wave, by
  * symmetry. */
-static void twiddles(struct gws *ws)
+static void twiddles(struct gws *work)
 {
 	const float *q = qwave;
 
 	for (uint32_t k = 0; k < SPEC_N / 2U; k++) {
-		ws->twc[k] = k <= SPEC_N / 4U ? q[k] : -q[SPEC_N / 2U - k];
-		ws->tws[k] = -(k <= SPEC_N / 4U ? q[SPEC_N / 4U - k] : q[k - SPEC_N / 4U]);
+		work->twc[k] = k <= SPEC_N / 4U ? q[k] : -q[SPEC_N / 2U - k];
+		work->tws[k] = -(k <= SPEC_N / 4U ? q[SPEC_N / 4U - k] : q[k - SPEC_N / 4U]);
 	}
 	/* The reversals by recurrence: k's from k / 2's (k / 4's) and its last bit (digit). */
-	ws->rev[0] = 0U;
-	ws->rev4[0] = 0U;
+	work->rev[0] = 0U;
+	work->rev4[0] = 0U;
 	for (uint32_t k = 1; k < SPEC_N; k++) {
-		ws->rev[k] = (uint8_t)((ws->rev[k >> 1] >> 1) | ((k & 1U) * (SPEC_N / 2U)));
-		ws->rev4[k] = (uint8_t)((ws->rev4[k >> 2] >> 2) | ((k & 3U) * (SPEC_N / 4U)));
+		work->rev[k] = (uint8_t)((work->rev[k >> 1] >> 1) | ((k & 1U) * (SPEC_N / 2U)));
+		work->rev4[k] = (uint8_t)((work->rev4[k >> 2] >> 2) | ((k & 3U) * (SPEC_N / 4U)));
 	}
-	ws->win_n = 0U;
+	work->win_n = 0U;
 }
 
 /* The twiddle W^m = exp(-j tau m / SPEC_N) for m below 3 SPEC_N / 4. */
-static inline void tw(const struct gws *ws, uint32_t m, float *wr, float *wi)
+static inline void tw(const struct gws *work, uint32_t index, float *out_re, float *out_im)
 {
-	if (m < SPEC_N / 2U) {
-		*wr = ws->twc[m];
-		*wi = ws->tws[m];
+	if (index < SPEC_N / 2U) {
+		*out_re = work->twc[index];
+		*out_im = work->tws[index];
 	} else {
-		*wr = -ws->twc[m - SPEC_N / 2U];
-		*wi = -ws->tws[m - SPEC_N / 2U];
+		*out_re = -work->twc[index - SPEC_N / 2U];
+		*out_im = -work->tws[index - SPEC_N / 2U];
 	}
 }
 
@@ -334,11 +339,11 @@ static inline void tw(const struct gws *ws, uint32_t m, float *wr, float *wi)
  * order: three complex multiplications for four points where radix 2 takes four, half the
  * passes; the first stage without multiplications.
  */
-static void fft4(struct gws *ws, uint32_t l)
+static void fft4(struct gws *work, uint32_t length)
 {
-	float *re = ws->re, *im = ws->im;
+	float *real = work->re, *imag = work->im;
 
-	for (uint32_t len = 4U; len <= l; len <<= 2) {
+	for (uint32_t len = 4U; len <= length; len <<= 2) {
 		uint32_t q = len >> 2, step = SPEC_N / len;
 
 		for (uint32_t k = 0; k < q; k++) {
@@ -346,78 +351,100 @@ static void fft4(struct gws *ws, uint32_t l)
 			      w3i = 0.0f;
 
 			if (k > 0U) {
-				tw(ws, k * step, &w1r, &w1i);
-				tw(ws, 2U * k * step, &w2r, &w2i);
-				tw(ws, 3U * k * step, &w3r, &w3i);
+				tw(work, k * step, &w1r, &w1i);
+				tw(work, 2U * k * step, &w2r, &w2i);
+				tw(work, 3U * k * step, &w3r, &w3i);
 			}
-			for (uint32_t i = k; i < l; i += len) {
-				float a0r = re[i], a0i = im[i];
-				float a1r = re[i + q] * w1r - im[i + q] * w1i;
-				float a1i = re[i + q] * w1i + im[i + q] * w1r;
-				float a2r = re[i + 2U * q] * w2r - im[i + 2U * q] * w2i;
-				float a2i = re[i + 2U * q] * w2i + im[i + 2U * q] * w2r;
-				float a3r = re[i + 3U * q] * w3r - im[i + 3U * q] * w3i;
-				float a3i = re[i + 3U * q] * w3i + im[i + 3U * q] * w3r;
+			for (uint32_t i = k; i < length; i += len) {
+				float a0r = real[i], a0i = imag[i];
+				float a1r = real[i + q] * w1r - imag[i + q] * w1i;
+				float a1i = real[i + q] * w1i + imag[i + q] * w1r;
+				float a2r = real[i + 2U * q] * w2r - imag[i + 2U * q] * w2i;
+				float a2i = real[i + 2U * q] * w2i + imag[i + 2U * q] * w2r;
+				float a3r = real[i + 3U * q] * w3r - imag[i + 3U * q] * w3i;
+				float a3i = real[i + 3U * q] * w3i + imag[i + 3U * q] * w3r;
 				float b0r = a0r + a2r, b0i = a0i + a2i, b1r = a0r - a2r,
 				      b1i = a0i - a2i;
 				float b2r = a1r + a3r, b2i = a1i + a3i, b3r = a1r - a3r,
 				      b3i = a1i - a3i;
 
-				re[i] = b0r + b2r;
-				im[i] = b0i + b2i;
-				re[i + 2U * q] = b0r - b2r;
-				im[i + 2U * q] = b0i - b2i;
+				real[i] = b0r + b2r;
+				imag[i] = b0i + b2i;
+				real[i + 2U * q] = b0r - b2r;
+				imag[i + 2U * q] = b0i - b2i;
 				/* b1 -+ j b3 */
-				re[i + q] = b1r + b3i;
-				im[i + q] = b1i - b3r;
-				re[i + 3U * q] = b1r - b3i;
-				im[i + 3U * q] = b1i + b3r;
+				real[i + q] = b1r + b3i;
+				imag[i + q] = b1i - b3r;
+				real[i + 3U * q] = b1r - b3i;
+				imag[i + 3U * q] = b1i + b3r;
 			}
 		}
 	}
 }
 
 /*
- * The forward transform of ws->re, ws->im in place (esp_sdr_fft()'s, l points, a power of two
- * from 4 to SPEC_N), the inputs in bit-reversed order (spectrum() loads them so), the output in
+ * The forward transform of ws->re, ws->im in place (esp_sdr_fft()'s, @p length points, a power of
+ * two from 4 to SPEC_N), the inputs in bit-reversed order (spectrum() loads them so), the output in
  * natural order: radix 2, the first two stages without multiplications (twiddles 1 and -j), the
  * twiddles loaded once a stage and index.
  */
-static void fft(struct gws *ws, uint32_t l)
+static void fft(struct gws *work, uint32_t length)
 {
-	float *re = ws->re, *im = ws->im;
+	float *real = work->re, *imag = work->im;
 
-	for (uint32_t i = 0; i < l; i += 4U) {
-		float ar = re[i] + re[i + 1U], ai = im[i] + im[i + 1U];
-		float br = re[i] - re[i + 1U], bi = im[i] - im[i + 1U];
-		float cr = re[i + 2U] + re[i + 3U], ci = im[i + 2U] + im[i + 3U];
-		float dr = re[i + 2U] - re[i + 3U], di = im[i + 2U] - im[i + 3U];
+	for (uint32_t i = 0; i < length; i += 4U) {
+		float a_re = real[i] + real[i + 1U], a_im = imag[i] + imag[i + 1U];
+		float b_re = real[i] - real[i + 1U], b_im = imag[i] - imag[i + 1U];
+		float c_re = real[i + 2U] + real[i + 3U], c_im = imag[i + 2U] + imag[i + 3U];
+		float d_re = real[i + 2U] - real[i + 3U], d_im = imag[i + 2U] - imag[i + 3U];
 
-		re[i] = ar + cr;
-		im[i] = ai + ci;
-		re[i + 2U] = ar - cr;
-		im[i + 2U] = ai - ci;
-		re[i + 1U] = br + di;
-		im[i + 1U] = bi - dr;
-		re[i + 3U] = br - di;
-		im[i + 3U] = bi + dr;
+		real[i] = a_re + c_re;
+		imag[i] = a_im + c_im;
+		real[i + 2U] = a_re - c_re;
+		imag[i + 2U] = a_im - c_im;
+		real[i + 1U] = b_re + d_im;
+		imag[i + 1U] = b_im - d_re;
+		real[i + 3U] = b_re - d_im;
+		imag[i + 3U] = b_im + d_re;
 	}
-	for (uint32_t len = 8U; len <= l; len <<= 1) {
+	for (uint32_t len = 8U; len <= length; len <<= 1) {
 		uint32_t half = len >> 1, step = SPEC_N / len;
 
 		for (uint32_t k = 0; k < half; k++) {
-			float wr = ws->twc[k * step], wi = ws->tws[k * step];
+			float tw_re = work->twc[k * step], tw_im = work->tws[k * step];
 
-			for (uint32_t a = k; a < l; a += len) {
-				uint32_t b = a + half;
-				float xr = re[b] * wr - im[b] * wi, xi = re[b] * wi + im[b] * wr;
+			for (uint32_t lower = k; lower < length; lower += len) {
+				uint32_t upper = lower + half;
+				float prod_re = real[upper] * tw_re - imag[upper] * tw_im,
+				      prod_im = real[upper] * tw_im + imag[upper] * tw_re;
 
-				re[b] = re[a] - xr;
-				im[b] = im[a] - xi;
-				re[a] += xr;
-				im[a] += xi;
+				real[upper] = real[lower] - prod_re;
+				imag[upper] = imag[lower] - prod_im;
+				real[lower] += prod_re;
+				imag[lower] += prod_im;
 			}
 		}
+	}
+}
+
+/* A sample as the spectrum of @p kind takes it: itself, its square, or its fourth power over its
+ * power. */
+static inline __attribute__((always_inline)) void spectrum_kind(int kind, float *x_re, float *x_im)
+{
+	float power, swap;
+
+	if (kind <= 0) {
+		return;
+	}
+	power = *x_re * *x_re + *x_im * *x_im;
+	swap = *x_re * *x_re - *x_im * *x_im;
+	*x_im = 2.0f * *x_re * *x_im;
+	*x_re = swap;
+	if (kind > 1) {
+		swap = power > 0.0f ? 1.0f / power : 0.0f;
+		power = (*x_re * *x_re - *x_im * *x_im) * swap;
+		*x_im = 2.0f * *x_re * *x_im * swap;
+		*x_re = power;
 	}
 }
 
@@ -427,99 +454,90 @@ static void fft(struct gws *ws, uint32_t l)
  * cover it. @p kind 0: the samples; 1: their squares; 2: their fourth powers over their
  * power (the lines of BPSK and QPSK). Returns the points (0: too short), the segments in *segs.
  */
-static uint32_t spectrum(struct gws *ws, const int16_t *iq, uint32_t n, int kind, uint32_t maxsegs,
-			 uint32_t *segs)
+static uint32_t spectrum(struct gws *work, const int16_t *iq_pairs, uint32_t sample_count, int kind,
+			 uint32_t maxsegs, uint32_t *segs)
 {
-	uint32_t l = SPEC_N, ns, shift = 0U, j;
+	uint32_t length = SPEC_N, segments, shift = 0U, j;
 	float norm;
-	bool r4;
+	bool radix4;
 
-	while (l > n && l > SPEC_MIN) {
-		l >>= 1;
+	while (length > sample_count && length > SPEC_MIN) {
+		length >>= 1;
 	}
-	if (l > n) {
+	if (length > sample_count) {
 		return 0U;
 	}
-	if (ws->win_n != l) {
-		ws->wsum2 = 0.0f;
+	if (work->win_n != length) {
+		work->wsum2 = 0.0f;
 		/* Hann, 0.5 - 0.5 cos(tau k / l), the cosine from the twiddles. */
-		for (uint32_t k = 0; k < l; k++) {
-			uint32_t m = k * (SPEC_N / l);
+		for (uint32_t k = 0; k < length; k++) {
+			uint32_t index = k * (SPEC_N / length);
 
-			ws->win[k] = 0.5f - 0.5f * (m < SPEC_N / 2U ? ws->twc[m]
-								    : -ws->twc[m - SPEC_N / 2U]);
-			ws->wsum2 += ws->win[k] * ws->win[k];
+			work->win[k] = 0.5f - 0.5f * (index < SPEC_N / 2U
+							      ? work->twc[index]
+							      : -work->twc[index - SPEC_N / 2U]);
+			work->wsum2 += work->win[k] * work->win[k];
 		}
-		ws->win_n = l;
+		work->win_n = length;
 	}
 	/* Segments enough to cover the whole stream (spread over it beyond SPEC_SEGS). */
-	ns = (n + l - 1U) / l;
-	if (ns > maxsegs) {
-		ns = maxsegs;
+	segments = (sample_count + length - 1U) / length;
+	if (segments > maxsegs) {
+		segments = maxsegs;
 	}
-	while ((SPEC_N >> shift) > l) {
+	while ((SPEC_N >> shift) > length) {
 		shift++;
 	}
 	/* Radix 4 for a power of four (SPEC_N is one: shift even). */
-	r4 = (shift & 1U) == 0U;
-	memset(ws->acc, 0, sizeof(ws->acc[0]) * l);
-	for (uint32_t s = 0; s < ns; s++) {
-		uint32_t at =
-			ns > 1U ? (uint32_t)((uint64_t)(n - l) * s / (ns - 1U)) : (n - l) / 2U;
-		const int16_t *x = iq + 2U * at;
+	radix4 = (shift & 1U) == 0U;
+	memset(work->acc, 0, sizeof(work->acc[0]) * length);
+	for (uint32_t segment = 0; segment < segments; segment++) {
+		uint32_t start = segments > 1U ? (uint32_t)((uint64_t)(sample_count - length) *
+							    segment / (segments - 1U))
+					       : (sample_count - length) / 2U;
+		const int16_t *segment_iq = iq_pairs + 2U * start;
 
-		for (uint32_t k = 0; k < l; k++) {
-			float xr = x[2U * k], xi = x[2U * k + 1U];
+		for (uint32_t k = 0; k < length; k++) {
+			float x_re = segment_iq[2U * k], x_im = segment_iq[2U * k + 1U];
 
-			if (kind > 0) {
-				float p = xr * xr + xi * xi, t = xr * xr - xi * xi;
-
-				xi = 2.0f * xr * xi;
-				xr = t;
-				if (kind > 1) {
-					t = p > 0.0f ? 1.0f / p : 0.0f;
-					p = (xr * xr - xi * xi) * t;
-					xi = 2.0f * xr * xi * t;
-					xr = p;
-				}
-			}
+			spectrum_kind(kind, &x_re, &x_im);
 			/* Into the order fft4() or fft() takes. */
-			j = r4 ? ws->rev4[k] >> shift : ws->rev[k] >> shift;
-			ws->re[j] = ws->win[k] * xr;
-			ws->im[j] = ws->win[k] * xi;
+			j = radix4 ? work->rev4[k] >> shift : work->rev[k] >> shift;
+			work->re[j] = work->win[k] * x_re;
+			work->im[j] = work->win[k] * x_im;
 		}
-		if (r4) {
-			fft4(ws, l);
+		if (radix4) {
+			fft4(work, length);
 		} else {
-			fft(ws, l);
+			fft(work, length);
 		}
-		for (uint32_t k = 0; k < l; k++) {
-			ws->acc[k] += ws->re[k] * ws->re[k] + ws->im[k] * ws->im[k];
+		for (uint32_t k = 0; k < length; k++) {
+			work->acc[k] += work->re[k] * work->re[k] + work->im[k] * work->im[k];
 		}
 	}
-	norm = 1.0f / ((float)ns * (float)l * ws->wsum2);
-	for (uint32_t k = 0; k < l; k++) {
-		ws->acc[k] *= norm;
+	norm = 1.0f / ((float)segments * (float)length * work->wsum2);
+	for (uint32_t k = 0; k < length; k++) {
+		work->acc[k] *= norm;
 	}
-	*segs = ns;
-	return l;
+	*segs = segments;
+	return length;
 }
 
 /* The 25th percentile of the mean of @p segs unit exponentials (Wilson and Hilferty). */
 static float q25(uint32_t segs)
 {
-	float c = 1.0f / (9.0f * (float)segs);
-	float v = 1.0f - c - 0.6745f * sqrtf(c);
+	float term = 1.0f / (9.0f * (float)segs);
+	float root = 1.0f - term - 0.6745f * sqrtf(term);
 
-	return v * v * v;
+	return root * root * root;
 }
 
 /* Parabolic interpolation of a peak at the middle of three values: the offset, -0.5 .. 0.5. */
-static float parabola(float a, float b, float c)
+static float parabola(float left, float mid, float right)
 {
-	float d = a - 2.0f * b + c;
+	float curvature = left - 2.0f * mid + right;
 
-	return d < 0.0f ? 0.5f * (a - c) / d : 0.0f;
+	return curvature < 0.0f ? 0.5f * (left - right) / curvature : 0.0f;
 }
 
 /*
@@ -530,148 +548,154 @@ static float parabola(float a, float b, float c)
  * signal: what stands above it, of a refined stream in the central three quarters only; its
  * centre and width the band of its middle 90 %. False when the stream is too short.
  */
-static bool measure(struct gws *ws, const int16_t *iq, uint32_t n, float rate, float floor,
-		    bool refined, struct meas *m)
+static bool measure(struct gws *work, const int16_t *iq_pairs, uint32_t sample_count, float rate,
+		    float floor, bool refined, struct meas *meas_out)
 {
-	uint32_t segs, l = spectrum(ws, iq, n, 0, SPEC_SEGS, &segs), c0, c1, j0, j1, cnt = 0U,
-		       jp = 0U;
-	float nb, tot = 0.0f, cum = 0.0f, p5 = -1.0f, p95 = -1.0f, best = -1.0f, cs = 0.0f;
+	uint32_t segs, length = spectrum(work, iq_pairs, sample_count, 0, SPEC_SEGS, &segs),
+		       core_start, core_end, band_start, band_end, cnt = 0U, peak_bin = 0U;
+	float noise_bin, tot = 0.0f, cum = 0.0f, pct05 = -1.0f, pct95 = -1.0f, best = -1.0f,
+			 core_sum = 0.0f;
 
-	memset(m, 0, sizeof(*m));
-	if (l == 0U) {
+	memset(meas_out, 0, sizeof(*meas_out));
+	if (length == 0U) {
 		return false;
 	}
-	m->bin = rate / (float)l;
-	c0 = l / 8U;
-	c1 = l - l / 8U;
-	for (uint32_t j = c0; j < c1; j++) {
-		ws->tmp[cnt++] = sh(ws->acc, l, j);
+	meas_out->bin = rate / (float)length;
+	core_start = length / 8U;
+	core_end = length - length / 8U;
+	for (uint32_t j = core_start; j < core_end; j++) {
+		work->tmp[cnt++] = sh(work->acc, length, j);
 	}
-	nb = kth(ws->tmp, cnt, cnt / 4U) / q25(segs);
-	if (floor > 0.0f && nb > 2.0f * floor / (float)l) {
-		nb = floor / (float)l;
+	noise_bin = kth(work->tmp, cnt, cnt / 4U) / q25(segs);
+	if (floor > 0.0f && noise_bin > 2.0f * floor / (float)length) {
+		noise_bin = floor / (float)length;
 	}
-	m->noise = nb * (float)l;
-	j0 = refined ? c0 : 0U;
-	j1 = refined ? c1 : l;
-	for (uint32_t j = j0; j < j1; j++) {
-		tot += sh(ws->acc, l, j) - nb;
+	meas_out->noise = noise_bin * (float)length;
+	band_start = refined ? core_start : 0U;
+	band_end = refined ? core_end : length;
+	for (uint32_t j = band_start; j < band_end; j++) {
+		tot += sh(work->acc, length, j) - noise_bin;
 	}
 	if (!(tot > 0.0f)) {
 		return true;
 	}
-	m->sig = tot;
-	for (uint32_t j = j0; j < j1; j++) {
-		float s = sh(ws->acc, l, j) - nb;
+	meas_out->sig = tot;
+	for (uint32_t j = band_start; j < band_end; j++) {
+		float excess = sh(work->acc, length, j) - noise_bin;
 
-		if (p5 < 0.0f && cum + s >= 0.05f * tot) {
-			p5 = (float)j - 0.5f + (0.05f * tot - cum) / s;
+		if (pct05 < 0.0f && cum + excess >= 0.05f * tot) {
+			pct05 = (float)j - 0.5f + (0.05f * tot - cum) / excess;
 		}
-		if (p95 < 0.0f && cum + s >= 0.95f * tot) {
-			p95 = (float)j - 0.5f + (0.95f * tot - cum) / s;
+		if (pct95 < 0.0f && cum + excess >= 0.95f * tot) {
+			pct95 = (float)j - 0.5f + (0.95f * tot - cum) / excess;
 		}
-		cum += s;
-		if (s > best) {
-			best = s;
-			jp = j;
+		cum += excess;
+		if (excess > best) {
+			best = excess;
+			peak_bin = j;
 		}
 	}
-	if (p5 < 0.0f || p95 < p5) {
+	if (pct05 < 0.0f || pct95 < pct05) {
 		return true;
 	}
-	m->centre = (0.5f * (p5 + p95) - (float)(l / 2U)) * m->bin;
-	m->bw = (p95 - p5) * m->bin;
-	for (uint32_t j = jp >= j0 + 2U ? jp - 2U : j0; j <= jp + 2U && j < j1; j++) {
-		cs += sh(ws->acc, l, j) - nb;
+	meas_out->centre = (0.5f * (pct05 + pct95) - (float)(length / 2U)) * meas_out->bin;
+	meas_out->bw = (pct95 - pct05) * meas_out->bin;
+	for (uint32_t j = peak_bin >= band_start + 2U ? peak_bin - 2U : band_start;
+	     j <= peak_bin + 2U && j < band_end; j++) {
+		core_sum += sh(work->acc, length, j) - noise_bin;
 	}
-	m->conc = cs / tot;
-	m->peak = (float)jp - (float)(l / 2U);
-	if (jp > 0U && jp + 1U < l) {
-		m->peak += parabola(sh(ws->acc, l, jp - 1U), sh(ws->acc, l, jp),
-				    sh(ws->acc, l, jp + 1U));
+	meas_out->conc = core_sum / tot;
+	meas_out->peak = (float)peak_bin - (float)(length / 2U);
+	if (peak_bin > 0U && peak_bin + 1U < length) {
+		meas_out->peak += parabola(sh(work->acc, length, peak_bin - 1U),
+					   sh(work->acc, length, peak_bin),
+					   sh(work->acc, length, peak_bin + 1U));
 	}
-	m->peak *= m->bin;
+	meas_out->peak *= meas_out->bin;
 	return true;
 }
 
 /* The strongest line of the last spectrum (frequency, Hz) and its share of the power. */
-static float line(const struct gws *ws, uint32_t l, float rate, float *freq)
+static float line(const struct gws *work, uint32_t length, float rate, float *freq)
 {
-	uint32_t jp = 0U;
-	float tot = 0.0f, best = -1.0f, d;
+	uint32_t peak_bin = 0U;
+	float tot = 0.0f, best = -1.0f, offset;
 
-	for (uint32_t j = 0; j < l; j++) {
-		float v = sh(ws->acc, l, j);
+	for (uint32_t j = 0; j < length; j++) {
+		float power = sh(work->acc, length, j);
 
-		tot += v;
-		if (v > best) {
-			best = v;
-			jp = j;
+		tot += power;
+		if (power > best) {
+			best = power;
+			peak_bin = j;
 		}
 	}
-	if (!(tot > 0.0f) || jp == 0U || jp + 1U >= l) {
+	if (!(tot > 0.0f) || peak_bin == 0U || peak_bin + 1U >= length) {
 		*freq = 0.0f;
 		return 0.0f;
 	}
-	d = parabola(sh(ws->acc, l, jp - 1U), best, sh(ws->acc, l, jp + 1U));
-	*freq = ((float)jp + d - (float)(l / 2U)) * rate / (float)l;
-	return (sh(ws->acc, l, jp - 1U) + best + sh(ws->acc, l, jp + 1U)) / tot;
+	offset = parabola(sh(work->acc, length, peak_bin - 1U), best,
+			  sh(work->acc, length, peak_bin + 1U));
+	*freq = ((float)peak_bin + offset - (float)(length / 2U)) * rate / (float)length;
+	return (sh(work->acc, length, peak_bin - 1U) + best +
+		sh(work->acc, length, peak_bin + 1U)) /
+	       tot;
 }
 
 /* ---- the loud part ---- */
 
 /*
- * The loud part [*pa, *pe) shrunk to where the envelope (a TRIM_WIN window) stands a quarter of
- * the way from the floor to the part's mean power (the edge a quarter window in), when the part
- * is clearly above the floor.
+ * The loud part [*start_io, *end_io) shrunk to where the envelope (a TRIM_WIN window) stands a
+ * quarter of the way from the floor to the part's mean power (the edge a quarter window in), when
+ * the part is clearly above the floor.
  */
-static void trim(const int16_t *iq, float floor, uint32_t *pa, uint32_t *pe)
+static void trim(const int16_t *iq_pairs, float floor, uint32_t *start_io, uint32_t *end_io)
 {
-	uint32_t a = *pa, e = *pe, s0 = a, e0 = e, run;
-	bool f0 = false, f1 = false;
+	uint32_t start = *start_io, end = *end_io, new_start = start, new_end = end, run;
+	bool found_start = false, found_end = false;
 	uint64_t sum = 0U;
 	float mean = 0.0f, thr;
 
-	if (!(floor > 0.0f) || e - a < 4U * TRIM_WIN) {
+	if (!(floor > 0.0f) || end - start < 4U * TRIM_WIN) {
 		return;
 	}
-	for (uint32_t k = a; k < e; k++) {
-		sum += pw(iq, k);
+	for (uint32_t k = start; k < end; k++) {
+		sum += pw(iq_pairs, k);
 	}
-	mean = (float)sum / (float)(e - a);
+	mean = (float)sum / (float)(end - start);
 	if (mean < 2.0f * floor) {
 		return;
 	}
 	/* On the window's sum of the powers over 2^PW_SHIFT. */
 	thr = (floor + 0.25f * (mean - floor)) * (float)TRIM_WIN / (float)(1U << PW_SHIFT);
 	run = 0U;
-	for (uint32_t k = a; k < e; k++) {
-		run += pws(iq, k);
-		if (k >= a + TRIM_WIN) {
-			run -= pws(iq, k - TRIM_WIN);
+	for (uint32_t k = start; k < end; k++) {
+		run += pws(iq_pairs, k);
+		if (k >= start + TRIM_WIN) {
+			run -= pws(iq_pairs, k - TRIM_WIN);
 		}
-		if (k + 1U >= a + TRIM_WIN && (float)run >= thr) {
+		if (k + 1U >= start + TRIM_WIN && (float)run >= thr) {
 			/* A quarter of the window holds the signal: a sharp edge lies there. */
-			s0 = k + 1U - TRIM_WIN / 4U;
-			f0 = true;
+			new_start = k + 1U - TRIM_WIN / 4U;
+			found_start = true;
 			break;
 		}
 	}
 	run = 0U;
-	for (uint32_t k = e; k-- > a;) {
-		run += pws(iq, k);
-		if (k + TRIM_WIN < e) {
-			run -= pws(iq, k + TRIM_WIN);
+	for (uint32_t k = end; k-- > start;) {
+		run += pws(iq_pairs, k);
+		if (k + TRIM_WIN < end) {
+			run -= pws(iq_pairs, k + TRIM_WIN);
 		}
-		if (k + TRIM_WIN <= e && (float)run >= thr) {
-			e0 = k + TRIM_WIN / 4U;
-			f1 = true;
+		if (k + TRIM_WIN <= end && (float)run >= thr) {
+			new_end = k + TRIM_WIN / 4U;
+			found_end = true;
 			break;
 		}
 	}
-	if (f0 && f1 && e0 >= s0 + 2U * TRIM_WIN) {
-		*pa = s0;
-		*pe = e0;
+	if (found_start && found_end && new_end >= new_start + 2U * TRIM_WIN) {
+		*start_io = new_start;
+		*end_io = new_end;
 	}
 }
 
@@ -680,141 +704,224 @@ static void trim(const int16_t *iq, float floor, uint32_t *pa, uint32_t *pe)
 /*
  * The phase steps less @p centre (binary angles a sample: the frequency about the centre) and,
  * in the same pass, the power's statistics for envelope(): its mean, its squared coefficient of
- * variation, its largest mean over @p ms consecutive samples.
+ * variation, its largest mean over @p win_len consecutive samples.
  */
-static void steps(const int16_t *iq, uint32_t n, int32_t centre, uint32_t ms, int16_t *st,
-		  struct env *ev)
+static void steps(const int16_t *iq_pairs, uint32_t sample_count, int32_t centre, uint32_t win_len,
+		  int16_t *step_out, struct env *env_out)
 {
-	float s1 = 0.0f, s2 = 0.0f;
+	float sum_power = 0.0f, sum_square = 0.0f;
 	uint32_t run = 0U, rmax = 0U;
 
-	memset(ev, 0, sizeof(*ev));
-	for (uint32_t k = 0; k < n; k++) {
-		uint32_t pk = pw(iq, k);
-		float p = (float)pk;
+	memset(env_out, 0, sizeof(*env_out));
+	for (uint32_t k = 0; k < sample_count; k++) {
+		uint32_t power_int = pw(iq_pairs, k);
+		float power_f = (float)power_int;
 
-		s1 += p;
-		s2 += p * p;
-		run += pk >> PW_SHIFT;
-		if (k >= ms) {
-			run -= pws(iq, k - ms);
+		sum_power += power_f;
+		sum_square += power_f * power_f;
+		run += power_int >> PW_SHIFT;
+		if (k >= win_len) {
+			run -= pws(iq_pairs, k - win_len);
 		}
-		if (k + 1U >= ms && run > rmax) {
+		if (k + 1U >= win_len && run > rmax) {
 			rmax = run;
 		}
-		st[k] = k == 0U ? 0
-				: (int16_t)wrap16(dec_step(iq[2U * k - 2U], iq[2U * k - 1U],
-							   iq[2U * k], iq[2U * k + 1U]) -
+		step_out[k] =
+			k == 0U ? 0
+				: (int16_t)wrap16(dec_step(iq_pairs[2U * k - 2U],
+							   iq_pairs[2U * k - 1U], iq_pairs[2U * k],
+							   iq_pairs[2U * k + 1U]) -
 						  centre);
 	}
-	if (n > 0U) {
-		ev->mean = s1 / (float)n;
-		ev->cv2 = ev->mean > 0.0f ? s2 / (float)n / (ev->mean * ev->mean) - 1.0f : 0.0f;
+	if (sample_count > 0U) {
+		env_out->mean = sum_power / (float)sample_count;
+		env_out->cv2 = env_out->mean > 0.0f
+				       ? sum_square / (float)sample_count /
+							 (env_out->mean * env_out->mean) -
+						 1.0f
+				       : 0.0f;
 	}
-	ev->pmax = (float)rmax * (float)(1U << PW_SHIFT);
+	env_out->pmax = (float)rmax * (float)(1U << PW_SHIFT);
 }
 
-/* The median of histogram bins [b0, b1), in bins (interpolated within the bin). */
-static float hmedian(const float *h, uint32_t b0, uint32_t b1)
+/* The median of histogram bins [first_bin, end_bin), in bins (interpolated within the bin). */
+static float hmedian(const float *hist, uint32_t first_bin, uint32_t end_bin)
 {
 	float tot = 0.0f, cum = 0.0f;
 
-	for (uint32_t i = b0; i < b1; i++) {
-		tot += h[i];
+	for (uint32_t i = first_bin; i < end_bin; i++) {
+		tot += hist[i];
 	}
-	for (uint32_t i = b0; i < b1; i++) {
-		if (h[i] > 0.0f && cum + h[i] >= 0.5f * tot) {
-			return (float)i + (0.5f * tot - cum) / h[i];
+	for (uint32_t i = first_bin; i < end_bin; i++) {
+		if (hist[i] > 0.0f && cum + hist[i] >= 0.5f * tot) {
+			return (float)i + (0.5f * tot - cum) / hist[i];
 		}
-		cum += h[i];
+		cum += hist[i];
 	}
-	return (float)b0;
+	return (float)first_bin;
 }
 
 /*
- * The two-level split (Otsu) of the power smoothed over @p ms samples: the histogram over
- * [0, ev->pmax) that steps() measured.
+ * The two-level split (Otsu) of the power smoothed over @p win_len samples: the histogram over
+ * [0, env_io->pmax) that steps() measured.
  */
-static void envelope(const int16_t *iq, uint32_t n, uint32_t ms, struct env *ev)
+static void envelope(const int16_t *iq_pairs, uint32_t sample_count, uint32_t win_len,
+		     struct env *env_io)
 {
-	float h[EH_N], pmax = ev->pmax, scale, mt = 0.0f, vt = 0.0f, best = 0.0f;
-	float c0 = 0.0f, m0 = 0.0f, cnt = 0.0f;
+	float hist[EH_N], pmax = env_io->pmax, scale, mean_total = 0.0f, var_total = 0.0f,
+			  best = 0.0f;
+	float count_low = 0.0f, mass_low = 0.0f, cnt = 0.0f;
 	uint32_t split = 1U, run = 0U;
 
-	ev->lo = 0.0f;
-	ev->hi = 0.0f;
-	ev->sep = 0.0f;
-	ev->wlo = 0.0f;
-	if (n == 0U || !(pmax > 0.0f)) {
+	env_io->lo = 0.0f;
+	env_io->hi = 0.0f;
+	env_io->sep = 0.0f;
+	env_io->wlo = 0.0f;
+	if (sample_count == 0U || !(pmax > 0.0f)) {
 		return;
 	}
 	scale = (float)EH_N / (pmax * 1.0001f);
-	memset(h, 0, sizeof(h));
+	memset(hist, 0, sizeof(hist));
 	run = 0U;
 	scale *= (float)(1U << PW_SHIFT);
-	for (uint32_t k = 0; k < n; k++) {
-		run += pws(iq, k);
-		if (k >= ms) {
-			run -= pws(iq, k - ms);
+	for (uint32_t k = 0; k < sample_count; k++) {
+		run += pws(iq_pairs, k);
+		if (k >= win_len) {
+			run -= pws(iq_pairs, k - win_len);
 		}
-		if (k + 1U >= ms) {
-			h[(uint32_t)((float)run * scale)] += 1.0f;
+		if (k + 1U >= win_len) {
+			hist[(uint32_t)((float)run * scale)] += 1.0f;
 			cnt += 1.0f;
 		}
 	}
 	scale /= (float)(1U << PW_SHIFT);
 	for (uint32_t i = 0; i < EH_N; i++) {
-		mt += h[i] * ((float)i + 0.5f);
+		mean_total += hist[i] * ((float)i + 0.5f);
 	}
-	mt /= cnt;
+	mean_total /= cnt;
 	for (uint32_t i = 0; i < EH_N; i++) {
-		float d = (float)i + 0.5f - mt;
+		float dev = (float)i + 0.5f - mean_total;
 
-		vt += h[i] * d * d;
+		var_total += hist[i] * dev * dev;
 	}
-	vt /= cnt;
-	for (uint32_t t = 1; t < EH_N; t++) {
-		float w0, w1, mu0, mu1, sb;
+	var_total /= cnt;
+	for (uint32_t cand = 1; cand < EH_N; cand++) {
+		float weight_low, weight_high, mu0, mu1, between_var;
 
-		c0 += h[t - 1U];
-		m0 += h[t - 1U] * ((float)t - 0.5f);
-		w0 = c0 / cnt;
-		w1 = 1.0f - w0;
-		if (c0 <= 0.0f || w1 <= 0.0f) {
+		count_low += hist[cand - 1U];
+		mass_low += hist[cand - 1U] * ((float)cand - 0.5f);
+		weight_low = count_low / cnt;
+		weight_high = 1.0f - weight_low;
+		if (count_low <= 0.0f || weight_high <= 0.0f) {
 			continue;
 		}
-		mu0 = m0 / c0;
-		mu1 = (mt * cnt - m0) / (cnt - c0);
-		sb = w0 * w1 * (mu1 - mu0) * (mu1 - mu0);
-		if (sb > best) {
-			best = sb;
-			split = t;
-			ev->wlo = w0;
+		mu0 = mass_low / count_low;
+		mu1 = (mean_total * cnt - mass_low) / (cnt - count_low);
+		between_var = weight_low * weight_high * (mu1 - mu0) * (mu1 - mu0);
+		if (between_var > best) {
+			best = between_var;
+			split = cand;
+			env_io->wlo = weight_low;
 		}
 	}
-	ev->sep = vt > 0.0f ? best / vt : 0.0f;
+	env_io->sep = var_total > 0.0f ? best / var_total : 0.0f;
 	/* The levels: each class's median (the samples smoothed across an edge are few). */
-	ev->lo = hmedian(h, 0U, split) / (scale * (float)ms);
-	ev->hi = hmedian(h, split, EH_N) / (scale * (float)ms);
+	env_io->lo = hmedian(hist, 0U, split) / (scale * (float)win_len);
+	env_io->hi = hmedian(hist, split, EH_N) / (scale * (float)win_len);
 }
 
-/* Histogram of the phase steps over a lag of @p w samples, weighted by the samples' power. */
-static void fhist(const int16_t *iq, const int16_t *st, uint32_t n, uint32_t w, float *h)
+/* Histogram of the phase steps over a lag of @p lag samples, weighted by the samples' power. */
+static void fhist(const int16_t *iq_pairs, const int16_t *phase_steps, uint32_t sample_count,
+		  uint32_t lag, float *hist_out)
 {
 	int32_t run = 0;
 
-	memset(h, 0, sizeof(h[0]) * FH_N);
-	for (uint32_t k = 1; k < n; k++) {
-		run += st[k];
-		if (k > w) {
-			run -= st[k - w];
+	memset(hist_out, 0, sizeof(hist_out[0]) * FH_N);
+	for (uint32_t k = 1; k < sample_count; k++) {
+		run += phase_steps[k];
+		if (k > lag) {
+			run -= phase_steps[k - lag];
 		}
-		if (k >= w) {
+		if (k >= lag) {
 			uint32_t bin = (uint32_t)(wrap16(run) + 32768) >> FH_SHIFT;
 
-			h[bin] += 0.5f * ((float)pw(iq, k) + (float)pw(iq, k - w));
+			hist_out[bin] +=
+				0.5f * ((float)pw(iq_pairs, k) + (float)pw(iq_pairs, k - lag));
 		}
 	}
+}
+
+/* @p hist smoothed by @p passes of a (1 2 1) kernel into @p smooth: its largest value. */
+static float peaks_smooth(const float *hist, unsigned int passes, float *smooth)
+{
+	float prev_smooth[FH_N], gmax = 0.0f;
+
+	memcpy(smooth, hist, sizeof(prev_smooth));
+	for (unsigned int pass = 0; pass < passes; pass++) {
+		memcpy(prev_smooth, smooth, sizeof(prev_smooth));
+		for (unsigned int i = 0; i < FH_N; i++) {
+			float left = prev_smooth[i > 0U ? i - 1U : i];
+			float right = prev_smooth[i + 1U < FH_N ? i + 1U : i];
+
+			smooth[i] = 0.25f * left + 0.5f * prev_smooth[i] + 0.25f * right;
+		}
+	}
+	for (unsigned int i = 0; i < FH_N; i++) {
+		gmax = smooth[i] > gmax ? smooth[i] : gmax;
+	}
+	return gmax;
+}
+
+/*
+ * Merges the first pair of neighbouring maxima @p idx[0 .. *peak_count) without a valley between
+ * them into the higher one. True when it merged one.
+ */
+static bool peaks_merge_one(const float *smooth, unsigned int *idx, unsigned int *peak_count)
+{
+	for (unsigned int k = 0; k + 1U < *peak_count; k++) {
+		unsigned int first = idx[k], second = idx[k + 1U];
+		float valley = smooth[first];
+		float lower = smooth[first] < smooth[second] ? smooth[first] : smooth[second];
+		unsigned int drop;
+
+		for (unsigned int i = first; i <= second; i++) {
+			valley = smooth[i] < valley ? smooth[i] : valley;
+		}
+		if (valley <= PK_VALLEY * lower) {
+			continue;
+		}
+		drop = smooth[first] < smooth[second] ? k : k + 1U;
+		for (unsigned int i = drop; i + 1U < *peak_count; i++) {
+			idx[i] = idx[i + 1U];
+		}
+		(*peak_count)--;
+		return true;
+	}
+	return false;
+}
+
+/* The weight of the peak @p k of @p idx: @p hist from the valley below it to the valley above. */
+static float peak_weight(const float *hist, const float *smooth, const unsigned int *idx,
+			 unsigned int k, unsigned int peak_count)
+{
+	unsigned int low_bin = k > 0U ? idx[k - 1U] : 0U;
+	unsigned int high_bin = k + 1U < peak_count ? idx[k + 1U] : FH_N - 1U;
+	float weight = 0.0f;
+
+	for (unsigned int j = low_bin; j < idx[k]; j++) {
+		if (smooth[j] < smooth[low_bin]) {
+			low_bin = j;
+		}
+	}
+	for (unsigned int j = idx[k]; j <= high_bin; j++) {
+		if (smooth[j] < smooth[high_bin]) {
+			high_bin = j;
+		}
+	}
+	for (unsigned int j = low_bin; j <= high_bin; j++) {
+		weight += hist[j];
+	}
+	return weight;
 }
 
 /*
@@ -822,88 +929,41 @@ static void fhist(const int16_t *iq, const int16_t *st, uint32_t n, uint32_t w, 
  * @p passes of a (1 2 1) kernel, merged without a valley between them, the light ones dropped.
  * Returns their count (up to PK_MAX).
  */
-static unsigned int fpeaks(const float *h, unsigned int passes, struct peak *pk)
+static unsigned int fpeaks(const float *hist, unsigned int passes, struct peak *peaks_out)
 {
-	float s[FH_N], t[FH_N], gmax = 0.0f, wsum = 0.0f;
-	unsigned int idx[FH_N], np = 0U, out = 0U;
-	bool again = true;
+	float smooth[FH_N], gmax, wsum = 0.0f;
+	unsigned int idx[FH_N], peak_count = 0U, out = 0U;
 
-	memcpy(s, h, sizeof(s));
-	for (unsigned int p = 0; p < passes; p++) {
-		memcpy(t, s, sizeof(t));
-		for (unsigned int i = 0; i < FH_N; i++) {
-			float l = t[i > 0U ? i - 1U : i], r = t[i + 1U < FH_N ? i + 1U : i];
-
-			s[i] = 0.25f * l + 0.5f * t[i] + 0.25f * r;
-		}
-	}
-	for (unsigned int i = 0; i < FH_N; i++) {
-		gmax = s[i] > gmax ? s[i] : gmax;
-	}
+	gmax = peaks_smooth(hist, passes, smooth);
 	if (!(gmax > 0.0f)) {
 		return 0U;
 	}
 	for (unsigned int i = 1; i + 1U < FH_N; i++) {
-		if (s[i] > s[i - 1U] && s[i] >= s[i + 1U] && s[i] >= PK_REL * gmax) {
-			idx[np++] = i;
+		if (smooth[i] > smooth[i - 1U] && smooth[i] >= smooth[i + 1U] &&
+		    smooth[i] >= PK_REL * gmax) {
+			idx[peak_count++] = i;
 		}
 	}
 	/* Neighbours without a valley between them are one peak, the higher one. */
-	while (again && np > 1U) {
-		again = false;
-		for (unsigned int k = 0; k + 1U < np; k++) {
-			unsigned int a = idx[k], b = idx[k + 1U];
-			float v = s[a], lower = s[a] < s[b] ? s[a] : s[b];
-
-			for (unsigned int i = a; i <= b; i++) {
-				v = s[i] < v ? s[i] : v;
-			}
-			if (v > PK_VALLEY * lower) {
-				unsigned int drop = s[a] < s[b] ? k : k + 1U;
-
-				for (unsigned int i = drop; i + 1U < np; i++) {
-					idx[i] = idx[i + 1U];
-				}
-				np--;
-				again = true;
-				break;
-			}
-		}
+	while (peak_count > 1U && peaks_merge_one(smooth, idx, &peak_count)) {
 	}
-	for (unsigned int k = 0; k < np; k++) {
-		unsigned int i = idx[k], lo = k > 0U ? idx[k - 1U] : 0U;
-		unsigned int hi = k + 1U < np ? idx[k + 1U] : FH_N - 1U;
-		float wt = 0.0f;
+	for (unsigned int k = 0; k < peak_count && out < PK_MAX; k++) {
+		unsigned int i = idx[k];
 
-		/* The weight: from the valley below to the valley above. */
-		for (unsigned int j = lo; j < i; j++) {
-			if (s[j] < s[lo]) {
-				lo = j;
-			}
-		}
-		for (unsigned int j = i; j <= hi; j++) {
-			if (s[j] < s[hi]) {
-				hi = j;
-			}
-		}
-		for (unsigned int j = lo; j <= hi; j++) {
-			wt += h[j];
-		}
-		if (out < PK_MAX) {
-			pk[out].pos = (float)i + 0.5f + parabola(s[i - 1U], s[i], s[i + 1U]);
-			pk[out].wt = wt;
-			out++;
-		}
+		peaks_out[out].pos = (float)i + 0.5f +
+				     parabola(smooth[i - 1U], smooth[i], smooth[i + 1U]);
+		peaks_out[out].wt = peak_weight(hist, smooth, idx, k, peak_count);
+		out++;
 	}
 	/* Peaks far lighter than the average one are noise or transitions: dropped. */
-	np = out;
+	peak_count = out;
 	out = 0U;
-	for (unsigned int k = 0; k < np; k++) {
-		wsum += pk[k].wt;
+	for (unsigned int k = 0; k < peak_count; k++) {
+		wsum += peaks_out[k].wt;
 	}
-	for (unsigned int k = 0; k < np; k++) {
-		if (pk[k].wt >= PK_LIGHT * wsum / (float)np) {
-			pk[out++] = pk[k];
+	for (unsigned int k = 0; k < peak_count; k++) {
+		if (peaks_out[k].wt >= PK_LIGHT * wsum / (float)peak_count) {
+			peaks_out[out++] = peaks_out[k];
 		}
 	}
 	return out;
@@ -911,26 +971,26 @@ static unsigned int fpeaks(const float *h, unsigned int passes, struct peak *pk)
 
 /* ---- transitions and the symbol grid ---- */
 
-static void tr_add(struct gws *ws, float t)
+static void tr_add(struct gws *work, float time)
 {
-	if (ws->ntr < TR_MAX) {
-		ws->tr[ws->ntr++] = t;
+	if (work->ntr < TR_MAX) {
+		work->tr[work->ntr++] = time;
 	}
 }
 
 /* Pairs of transitions closer than @p dmin (noise crossing back and forth) are dropped. */
-static void tr_clean(struct gws *ws, float dmin)
+static void tr_clean(struct gws *work, float dmin)
 {
-	uint32_t o = 0U;
+	uint32_t kept = 0U;
 
-	for (uint32_t i = 0; i < ws->ntr; i++) {
-		if (o > 0U && ws->tr[i] - ws->tr[o - 1U] < dmin) {
-			o--;
+	for (uint32_t i = 0; i < work->ntr; i++) {
+		if (kept > 0U && work->tr[i] - work->tr[kept - 1U] < dmin) {
+			kept--;
 			continue;
 		}
-		ws->tr[o++] = ws->tr[i];
+		work->tr[kept++] = work->tr[i];
 	}
-	ws->ntr = o;
+	work->ntr = kept;
 }
 
 /*
@@ -943,191 +1003,379 @@ struct xing {
 	float prev, tz, delay, hyst;
 };
 
-static inline void xing_put(struct gws *ws, struct xing *x, uint32_t k, float v)
+static inline void xing_put(struct gws *work, struct xing *xing, uint32_t k, float value)
 {
-	if (x->have && (v >= 0.0f) != (x->prev >= 0.0f)) {
-		x->tz = (float)k - 1.0f + x->prev / (x->prev - v);
+	if (xing->have && (value >= 0.0f) != (xing->prev >= 0.0f)) {
+		xing->tz = (float)k - 1.0f + xing->prev / (xing->prev - value);
 	}
-	if (x->state >= 0 && v < -x->hyst) {
-		if (x->state > 0) {
-			tr_add(ws, x->tz - x->delay);
+	if (xing->state >= 0 && value < -xing->hyst) {
+		if (xing->state > 0) {
+			tr_add(work, xing->tz - xing->delay);
 		}
-		x->state = -1;
-	} else if (x->state <= 0 && v > x->hyst) {
-		if (x->state < 0) {
-			tr_add(ws, x->tz - x->delay);
+		xing->state = -1;
+	} else if (xing->state <= 0 && value > xing->hyst) {
+		if (xing->state < 0) {
+			tr_add(work, xing->tz - xing->delay);
 		}
-		x->state = 1;
+		xing->state = 1;
 	}
-	x->prev = v;
-	x->have = true;
+	xing->prev = value;
+	xing->have = true;
 }
 
 /*
- * Sign changes of the frequency against @p centre: the phase steps over a lag of @p w (binary
- * angles over w, as @p centre and @p hyst) summed over w lags, a triangular window of 2 w - 1
+ * Sign changes of the frequency against @p centre: the phase steps over a lag of @p lag (binary
+ * angles over lag, as @p centre and @p hyst) summed over w lags, a triangular window of 2 w - 1
  * steps whose noise is that of w lags' (the phase's at both ends, averaged over w samples).
  */
-static void tr_freq(struct gws *ws, const int16_t *st, uint32_t n, uint32_t w, float centre,
-		    float hyst)
+static void tr_freq(struct gws *work, const int16_t *phase_steps, uint32_t sample_count,
+		    uint32_t lag, float centre, float hyst)
 {
-	struct xing x = {.delay = (float)w - 0.5f, .hyst = hyst * (float)w};
+	struct xing xing = {.delay = (float)lag - 0.5f, .hyst = hyst * (float)lag};
 	int32_t run = 0, run2 = 0, ring[LAG_MAX];
-	uint32_t lags = 0U, ri = 0U;
+	uint32_t lags = 0U, ring_index = 0U;
 
-	ws->ntr = 0U;
-	for (uint32_t k = 1; k < n; k++) {
-		run += st[k];
-		if (k > w) {
-			run -= st[k - w];
+	work->ntr = 0U;
+	for (uint32_t k = 1; k < sample_count; k++) {
+		run += phase_steps[k];
+		if (k > lag) {
+			run -= phase_steps[k - lag];
 		}
-		if (k >= w) {
-			int32_t v = wrap16(run);
+		if (k >= lag) {
+			int32_t lag_sum = wrap16(run);
 
-			run2 += v - (lags >= w ? ring[ri] : 0);
-			ring[ri] = v;
-			ri = ri + 1U == w ? 0U : ri + 1U;
-			if (++lags >= w) {
-				xing_put(ws, &x, k, (float)run2 - centre * (float)w);
+			run2 += lag_sum - (lags >= lag ? ring[ring_index] : 0);
+			ring[ring_index] = lag_sum;
+			ring_index = ring_index + 1U == lag ? 0U : ring_index + 1U;
+			if (++lags >= lag) {
+				xing_put(work, &xing, k, (float)run2 - centre * (float)lag);
 			}
 		}
 	}
-	tr_clean(ws, 0.75f * (float)w);
+	tr_clean(work, 0.75f * (float)lag);
 }
 
-/* Crossings of the power smoothed over @p ms samples through @p mid. */
-static void tr_env(struct gws *ws, const int16_t *iq, uint32_t n, uint32_t ms, float mid,
-		   float hyst)
+/* Crossings of the power smoothed over @p win_len samples through @p mid. */
+static void tr_env(struct gws *work, const int16_t *iq_pairs, uint32_t sample_count,
+		   uint32_t win_len, float mid, float hyst)
 {
-	struct xing x = {.delay = 0.5f * (float)(ms - 1U), .hyst = hyst};
-	const float scale = (float)(1U << PW_SHIFT) / (float)ms;
+	struct xing xing = {.delay = 0.5f * (float)(win_len - 1U), .hyst = hyst};
+	const float scale = (float)(1U << PW_SHIFT) / (float)win_len;
 	uint32_t run = 0U;
 
-	ws->ntr = 0U;
-	for (uint32_t k = 0; k < n; k++) {
-		run += pws(iq, k);
-		if (k >= ms) {
-			run -= pws(iq, k - ms);
+	work->ntr = 0U;
+	for (uint32_t k = 0; k < sample_count; k++) {
+		run += pws(iq_pairs, k);
+		if (k >= win_len) {
+			run -= pws(iq_pairs, k - win_len);
 		}
-		if (k + 1U >= ms) {
-			xing_put(ws, &x, k, (float)run * scale - mid);
+		if (k + 1U >= win_len) {
+			xing_put(work, &xing, k, (float)run * scale - mid);
 		}
 	}
-	tr_clean(ws, (float)ms);
+	tr_clean(work, (float)win_len);
 }
 
 /*
- * Phase steps: runs of samples whose phase step over a lag of @p w, less the drift (binary angle
+ * Phase steps: runs of samples whose phase step over a lag of @p lag, less the drift (binary angle
  * a sample), in magnitude and summed over w lags (a triangular window, as tr_freq()) exceeds
- * @p thr w; a run's time is its middle less w - 1/2.
+ * @p thr lag; a run's time is its middle less lag - 1/2.
  */
-static void tr_phase(struct gws *ws, const int16_t *st, uint32_t n, uint32_t w, float drift,
-		     int32_t thr)
+static void tr_phase(struct gws *work, const int16_t *phase_steps, uint32_t sample_count,
+		     uint32_t lag, float drift, int32_t thr)
 {
-	int32_t run = 0, run2 = 0, ring[LAG_MAX], d = (int32_t)lrintf(drift * (float)w);
-	uint32_t first = 0U, lags = 0U, ri = 0U;
-	bool in = false;
+	int32_t run = 0, run2 = 0, ring[LAG_MAX], drift_steps = (int32_t)lrintf(drift * (float)lag);
+	uint32_t first = 0U, lags = 0U, ring_index = 0U;
+	bool inside = false;
 
-	ws->ntr = 0U;
-	for (uint32_t k = 1; k < n; k++) {
-		bool on = false;
+	work->ntr = 0U;
+	for (uint32_t k = 1; k < sample_count; k++) {
+		bool active = false;
 
-		run += st[k];
-		if (k > w) {
-			run -= st[k - w];
+		run += phase_steps[k];
+		if (k > lag) {
+			run -= phase_steps[k - lag];
 		}
-		if (k >= w) {
-			int32_t v = wrap16(run - d);
+		if (k >= lag) {
+			int32_t lag_sum = wrap16(run - drift_steps);
 
 			/* Magnitudes: a step of pi wraps to either sign. */
-			v = v < 0 ? -v : v;
-			run2 += v - (lags >= w ? ring[ri] : 0);
-			ring[ri] = v;
-			ri = ri + 1U == w ? 0U : ri + 1U;
-			on = ++lags >= w && run2 > thr * (int32_t)w;
+			lag_sum = lag_sum < 0 ? -lag_sum : lag_sum;
+			run2 += lag_sum - (lags >= lag ? ring[ring_index] : 0);
+			ring[ring_index] = lag_sum;
+			ring_index = ring_index + 1U == lag ? 0U : ring_index + 1U;
+			active = ++lags >= lag && run2 > thr * (int32_t)lag;
 		}
-		if (on && !in) {
+		if (active && !inside) {
 			first = k;
-		} else if (!on && in) {
-			tr_add(ws, 0.5f * (float)(first + k - 1U) - (float)w + 0.5f);
+		} else if (!active && inside) {
+			tr_add(work, 0.5f * (float)(first + k - 1U) - (float)lag + 0.5f);
 		}
-		in = on;
+		inside = active;
 	}
-	tr_clean(ws, (float)w);
+	tr_clean(work, (float)lag);
 }
 
 /* Transitions within a quarter period of the grid a + k t. */
-static uint32_t grid_on(const struct gws *ws, float t, float a)
+static uint32_t grid_on(const struct gws *work, float period, float origin)
 {
-	uint32_t on = 0U;
+	uint32_t on_grid = 0U;
 
-	for (uint32_t i = 0; i < ws->ntr; i++) {
-		float k = (float)iround((ws->tr[i] - a) / t);
+	for (uint32_t i = 0; i < work->ntr; i++) {
+		float k = (float)iround((work->tr[i] - origin) / period);
 
-		if (fabsf(ws->tr[i] - a - k * t) < 0.25f * t) {
-			on++;
+		if (fabsf(work->tr[i] - origin - k * period) < 0.25f * period) {
+			on_grid++;
 		}
 	}
-	return on;
+	return on_grid;
 }
 
 /*
- * Period and phase against a period @p t: the transitions' phases 2 pi t_i / t drift by
+ * Period and phase against a period @p period: the transitions' phases 2 pi t_i / t drift by
  * 2 pi eps a symbol when the period is t (1 + eps). Their circular means over blocks of @p blk
  * transitions (noise and stray transitions averaged), unwrapped from block to block (a drift
  * below pi a block), and a line through them in time (weights the blocks' coherence) give the
- * corrected period *tn and the first boundary *an (boundaries at *an + k *tn).
+ * corrected period *period_out and the first boundary *origin_out (boundaries at
+ * *origin_out + k *period_out).
  */
-static bool grid_phase(struct gws *ws, float t, uint32_t blk, float *tn, float *an)
+static bool grid_phase(struct gws *work, float period, uint32_t blk, float *period_out,
+		       float *origin_out)
 {
-	float sw = 0.0f, st = 0.0f, sp = 0.0f, stt = 0.0f, stp = 0.0f, prev = 0.0f, unw = 0.0f;
-	float *tb = ws->bt, *pb = ws->bp, *wb = ws->bc, slope;
-	uint32_t ntr = ws->ntr, nb = 0U;
+	float weight_sum = 0.0f, time_sum = 0.0f, phase_sum = 0.0f, stt = 0.0f, stp = 0.0f,
+	      prev = 0.0f, unw = 0.0f;
+	float *block_time = work->bt, *block_phase = work->bp, *block_weight = work->bc, slope;
+	uint32_t ntr = work->ntr, block_count = 0U;
 
-	for (uint32_t b0 = 0; b0 < ntr && nb < TR_MAX / GRID_BLK1; b0 += blk) {
-		uint32_t b1 = b0 + blk <= ntr ? b0 + blk : ntr;
-		float cr = 0.0f, ci = 0.0f, tm = 0.0f;
+	for (uint32_t block_first = 0; block_first < ntr && block_count < TR_MAX / GRID_BLK1;
+	     block_first += blk) {
+		uint32_t block_end = block_first + blk <= ntr ? block_first + blk : ntr;
+		float cos_sum = 0.0f, sin_sum = 0.0f, time_total = 0.0f;
 
-		if (b1 - b0 < (blk + 1U) / 2U && nb > 0U) {
+		if (block_end - block_first < (blk + 1U) / 2U && block_count > 0U) {
 			break;
 		}
-		for (uint32_t i = b0; i < b1; i++) {
-			float pc, ps;
+		for (uint32_t i = block_first; i < block_end; i++) {
+			float cos_i, sin_i;
 
-			sincos_turn((ws->tr[i] - ws->tr[0]) / t, &pc, &ps);
-			cr += pc;
-			ci += ps;
-			tm += ws->tr[i] - ws->tr[0];
+			sincos_turn((work->tr[i] - work->tr[0]) / period, &cos_i, &sin_i);
+			cos_sum += cos_i;
+			sin_sum += sin_i;
+			time_total += work->tr[i] - work->tr[0];
 		}
-		tb[nb] = tm / (float)(b1 - b0);
-		pb[nb] = atan2f(ci, cr);
-		wb[nb] = sqrtf(cr * cr + ci * ci) / (float)(b1 - b0);
-		nb++;
+		block_time[block_count] = time_total / (float)(block_end - block_first);
+		block_phase[block_count] = atan2f(sin_sum, cos_sum);
+		block_weight[block_count] = sqrtf(cos_sum * cos_sum + sin_sum * sin_sum) /
+					    (float)(block_end - block_first);
+		block_count++;
 	}
-	for (uint32_t b = 0; b < nb; b++) {
-		float d = pb[b] - prev;
+	for (uint32_t block = 0; block < block_count; block++) {
+		float delta = block_phase[block] - prev;
 
-		d -= ESP_SDR_TAU_F * (float)iround(d / ESP_SDR_TAU_F);
-		unw = b == 0U ? pb[0] : unw + d;
-		prev = pb[b];
-		pb[b] = unw;
-		sw += wb[b];
-		st += wb[b] * tb[b];
-		sp += wb[b] * unw;
+		delta -= ESP_SDR_TAU_F * (float)iround(delta / ESP_SDR_TAU_F);
+		unw = block == 0U ? block_phase[0] : unw + delta;
+		prev = block_phase[block];
+		block_phase[block] = unw;
+		weight_sum += block_weight[block];
+		time_sum += block_weight[block] * block_time[block];
+		phase_sum += block_weight[block] * unw;
 	}
-	if (!(sw > 0.0f)) {
+	if (!(weight_sum > 0.0f)) {
 		return false;
 	}
-	st /= sw;
-	sp /= sw;
-	for (uint32_t b = 0; b < nb; b++) {
-		stt += wb[b] * (tb[b] - st) * (tb[b] - st);
-		stp += wb[b] * (tb[b] - st) * (pb[b] - sp);
+	time_sum /= weight_sum;
+	phase_sum /= weight_sum;
+	for (uint32_t block = 0; block < block_count; block++) {
+		stt += block_weight[block] * (block_time[block] - time_sum) *
+		       (block_time[block] - time_sum);
+		stp += block_weight[block] * (block_time[block] - time_sum) *
+		       (block_phase[block] - phase_sum);
 	}
 	slope = stt > 0.0f ? stp / stt : 0.0f;
-	*tn = t * (1.0f + slope * t / ESP_SDR_TAU_F);
-	*an = ws->tr[0] + (sp - slope * st) / ESP_SDR_TAU_F * t;
-	return *tn > 0.0f;
+	*period_out = period * (1.0f + slope * period / ESP_SDR_TAU_F);
+	*origin_out = work->tr[0] + (phase_sum - slope * time_sum) / ESP_SDR_TAU_F * period;
+	return *period_out > 0.0f;
+}
+
+/*
+ * A first period in *period_out: the highest cluster of the intervals between consecutive
+ * transitions (at least @p tmin samples) in a histogram over four times their median. False
+ * without five such intervals.
+ */
+static bool grid_cluster(struct gws *work, float tmin, float *period_out)
+{
+	float interval_hist[LH_N], med, bin, best = 0.0f;
+	uint32_t ntr = work->ntr, cnt = 0U;
+	unsigned int peak_bin = 0U;
+
+	for (uint32_t i = 1; i < ntr && cnt < SPEC_N; i++) {
+		float interval = work->tr[i] - work->tr[i - 1U];
+
+		if (interval >= tmin) {
+			work->tmp[cnt++] = interval;
+		}
+	}
+	if (cnt < 5U) {
+		return false;
+	}
+	med = kth(work->tmp, cnt, cnt / 2U);
+	bin = 4.0f * med / (float)LH_N;
+	memset(interval_hist, 0, sizeof(interval_hist));
+	for (uint32_t i = 1; i < ntr; i++) {
+		float interval = work->tr[i] - work->tr[i - 1U];
+
+		if (interval >= tmin && interval < 4.0f * med) {
+			interval_hist[(uint32_t)(interval / bin)] += 1.0f;
+		}
+	}
+	/* Smoothed over five bins (1 2 3 2 1): the highest cluster. */
+	for (unsigned int i = 0; i < LH_N; i++) {
+		float smoothed = 3.0f * interval_hist[i];
+
+		smoothed += i >= 1U ? 2.0f * interval_hist[i - 1U] : 0.0f;
+		smoothed += i >= 2U ? interval_hist[i - 2U] : 0.0f;
+		smoothed += i + 1U < LH_N ? 2.0f * interval_hist[i + 1U] : 0.0f;
+		smoothed += i + 2U < LH_N ? interval_hist[i + 2U] : 0.0f;
+		if (smoothed > best) {
+			best = smoothed;
+			peak_bin = i;
+		}
+	}
+	*period_out = ((float)peak_bin + 0.5f) * bin;
+	return true;
+}
+
+/*
+ * The period @p period refined into *period0_out: the mean of the intervals within 15 % of it,
+ * its half when intervals of half that length are many too (any one of them for @p clean
+ * transitions); then the intervals of one to four periods. False without enough of them.
+ */
+static bool grid_refine(const struct gws *work, float period, float tmin, bool clean,
+			float *period0_out)
+{
+	uint32_t ntr = work->ntr;
+	float period0 = 0.0f, num, den;
+
+	for (int pass = 0; pass < 2; pass++) {
+		/* The cluster's mean interval, within 15 % of period; half of it if that one is
+		 * full. */
+		float half_count = 0.0f;
+
+		num = 0.0f;
+		den = 0.0f;
+		for (uint32_t i = 1; i < ntr; i++) {
+			float interval = work->tr[i] - work->tr[i - 1U];
+
+			if (interval > 0.85f * period && interval < 1.15f * period) {
+				num += interval;
+				den += 1.0f;
+			} else if (interval > 0.425f * period && interval < 0.575f * period &&
+				   interval >= tmin) {
+				half_count += 1.0f;
+			}
+		}
+		if (den < 2.0f) {
+			return false;
+		}
+		period0 = num / den;
+		if (half_count < (clean ? 1.0f : fmaxf(3.0f, 0.3f * den))) {
+			break;
+		}
+		period = 0.5f * period0;
+	}
+	/* Intervals of one to four periods. */
+	for (int pass = 0; pass < 2; pass++) {
+		num = 0.0f;
+		den = 0.0f;
+		for (uint32_t i = 1; i < ntr; i++) {
+			float interval = work->tr[i] - work->tr[i - 1U];
+			float multiple = (float)iround(interval / period0);
+
+			if (multiple >= 1.0f && multiple <= 4.0f &&
+			    fabsf(interval / period0 - multiple) < 0.3f) {
+				num += interval;
+				den += multiple;
+			}
+		}
+		if (den < 3.0f) {
+			return false;
+		}
+		period0 = num / den;
+	}
+	*period0_out = period0;
+	return true;
+}
+
+/*
+ * Least squares through all the transitions on the grid (*period, *origin), the others left
+ * out, twice. False when too few lie on it or the period falls below half of @p tmin.
+ */
+static bool grid_squares(const struct gws *work, float tmin, float *period, float *origin)
+{
+	uint32_t ntr = work->ntr;
+
+	for (int pass = 0; pass < 2; pass++) {
+		float mean_index = 0.0f, mean_time = 0.0f, sxx = 0.0f, sxy = 0.0f, kept = 0.0f;
+
+		for (uint32_t i = 0; i < ntr; i++) {
+			float k = (float)iround((work->tr[i] - *origin) / *period);
+
+			if (fabsf(work->tr[i] - *origin - k * *period) < 0.3f * *period) {
+				mean_index += k;
+				mean_time += work->tr[i];
+				kept += 1.0f;
+			}
+		}
+		if (kept < 3.0f) {
+			return false;
+		}
+		mean_index /= kept;
+		mean_time /= kept;
+		for (uint32_t i = 0; i < ntr; i++) {
+			float k = (float)iround((work->tr[i] - *origin) / *period);
+
+			if (fabsf(work->tr[i] - *origin - k * *period) < 0.3f * *period) {
+				sxx += (k - mean_index) * (k - mean_index);
+				sxy += (k - mean_index) * (work->tr[i] - mean_time);
+			}
+		}
+		if (!(sxx > 0.0f)) {
+			return false;
+		}
+		*period = sxy / sxx;
+		*origin = mean_time - *period * mean_index;
+		if (!(*period >= 0.5f * tmin)) {
+			return false;
+		}
+	}
+	return true;
+}
+
+/*
+ * The largest period the transitions keep: twice *period when nine in ten of them fall on
+ * every other symbol (the origin moves to the odd ones when they are the many).
+ */
+static void grid_double(const struct gws *work, float *period, float *origin)
+{
+	uint32_t even_count = 0U, odd_count = 0U;
+
+	for (uint32_t i = 0; i < work->ntr; i++) {
+		int32_t k = iround((work->tr[i] - *origin) / *period);
+
+		if (fabsf(work->tr[i] - *origin - (float)k * *period) < 0.25f * *period) {
+			if (k % 2 != 0) {
+				odd_count++;
+			} else {
+				even_count++;
+			}
+		}
+	}
+	if (even_count + odd_count >= 12U &&
+	    (10U * even_count >= 9U * (even_count + odd_count) ||
+	     10U * odd_count >= 9U * (even_count + odd_count))) {
+		*origin += odd_count > even_count ? *period : 0.0f;
+		*period *= 2.0f;
+	}
 }
 
 /*
@@ -1142,318 +1390,201 @@ static bool grid_phase(struct gws *ws, float t, uint32_t blk, float *tn, float *
  * half the one they keep, end it; the share of transitions on the grid is its quality. False
  * without GRID_MIN transitions.
  */
-static bool grid_fit(struct gws *ws, float tmin, bool clean, struct grid *g)
+static bool grid_fit(struct gws *work, float tmin, bool clean, struct grid *grid_out)
 {
-	float lh[LH_N], t0 = 0.0f, t, a, num, den, med, bin, best = 0.0f;
-	uint32_t ntr = ws->ntr, cnt = 0U, on;
-	unsigned int pk = 0U;
+	float period0, period, origin;
+	uint32_t ntr = work->ntr, on_grid;
 
-	memset(g, 0, sizeof(*g));
+	memset(grid_out, 0, sizeof(*grid_out));
 	if (ntr < GRID_MIN) {
 		return false;
 	}
 	if (tmin < 1.0f) {
 		tmin = 1.0f;
 	}
-	for (uint32_t i = 1; i < ntr && cnt < SPEC_N; i++) {
-		float d = ws->tr[i] - ws->tr[i - 1U];
-
-		if (d >= tmin) {
-			ws->tmp[cnt++] = d;
-		}
-	}
-	if (cnt < 5U) {
+	if (!grid_cluster(work, tmin, &period) ||
+	    !grid_refine(work, period, tmin, clean, &period0)) {
 		return false;
 	}
-	med = kth(ws->tmp, cnt, cnt / 2U);
-	bin = 4.0f * med / (float)LH_N;
-	memset(lh, 0, sizeof(lh));
-	for (uint32_t i = 1; i < ntr; i++) {
-		float d = ws->tr[i] - ws->tr[i - 1U];
-
-		if (d >= tmin && d < 4.0f * med) {
-			lh[(uint32_t)(d / bin)] += 1.0f;
-		}
-	}
-	/* Smoothed over five bins (1 2 3 2 1): the highest cluster. */
-	for (unsigned int i = 0; i < LH_N; i++) {
-		float v = 3.0f * lh[i];
-
-		v += i >= 1U ? 2.0f * lh[i - 1U] : 0.0f;
-		v += i >= 2U ? lh[i - 2U] : 0.0f;
-		v += i + 1U < LH_N ? 2.0f * lh[i + 1U] : 0.0f;
-		v += i + 2U < LH_N ? lh[i + 2U] : 0.0f;
-		if (v > best) {
-			best = v;
-			pk = i;
-		}
-	}
-	t = ((float)pk + 0.5f) * bin;
-	for (int it = 0; it < 2; it++) {
-		/* The cluster's mean interval, within 15 % of t; half of it if that one is full. */
-		float nh = 0.0f;
-
-		num = 0.0f;
-		den = 0.0f;
-		for (uint32_t i = 1; i < ntr; i++) {
-			float d = ws->tr[i] - ws->tr[i - 1U];
-
-			if (d > 0.85f * t && d < 1.15f * t) {
-				num += d;
-				den += 1.0f;
-			} else if (d > 0.425f * t && d < 0.575f * t && d >= tmin) {
-				nh += 1.0f;
-			}
-		}
-		if (den < 2.0f) {
-			return false;
-		}
-		t0 = num / den;
-		if (nh < (clean ? 1.0f : fmaxf(3.0f, 0.3f * den))) {
-			break;
-		}
-		t = 0.5f * t0;
-	}
-	/* Intervals of one to four periods. */
-	for (int it = 0; it < 2; it++) {
-		num = 0.0f;
-		den = 0.0f;
-		for (uint32_t i = 1; i < ntr; i++) {
-			float d = ws->tr[i] - ws->tr[i - 1U], r = (float)iround(d / t0);
-
-			if (r >= 1.0f && r <= 4.0f && fabsf(d / t0 - r) < 0.3f) {
-				num += d;
-				den += r;
-			}
-		}
-		if (den < 3.0f) {
-			return false;
-		}
-		t0 = num / den;
-	}
 	/* The phase's drift: coarse over short blocks (an error of a few percent), then fine. */
-	if (!grid_phase(ws, t0, GRID_BLK1, &t, &a) || !grid_phase(ws, t, GRID_BLK2, &t, &a)) {
+	if (!grid_phase(work, period0, GRID_BLK1, &period, &origin) ||
+	    !grid_phase(work, period, GRID_BLK2, &period, &origin)) {
 		return false;
 	}
 	/* Then least squares through all the transitions on that grid, the others left out. */
-	for (int it = 0; it < 2; it++) {
-		float mi = 0.0f, mt = 0.0f, sxx = 0.0f, sxy = 0.0f, nn = 0.0f;
-
-		for (uint32_t i = 0; i < ntr; i++) {
-			float k = (float)iround((ws->tr[i] - a) / t);
-
-			if (fabsf(ws->tr[i] - a - k * t) < 0.3f * t) {
-				mi += k;
-				mt += ws->tr[i];
-				nn += 1.0f;
-			}
-		}
-		if (nn < 3.0f) {
-			return false;
-		}
-		mi /= nn;
-		mt /= nn;
-		for (uint32_t i = 0; i < ntr; i++) {
-			float k = (float)iround((ws->tr[i] - a) / t);
-
-			if (fabsf(ws->tr[i] - a - k * t) < 0.3f * t) {
-				sxx += (k - mi) * (k - mi);
-				sxy += (k - mi) * (ws->tr[i] - mt);
-			}
-		}
-		if (!(sxx > 0.0f)) {
-			return false;
-		}
-		t = sxy / sxx;
-		a = mt - t * mi;
-		if (!(t >= 0.5f * tmin)) {
-			return false;
-		}
+	if (!grid_squares(work, tmin, &period, &origin)) {
+		return false;
 	}
-	/*
-	 * The largest period the transitions keep: twice it when nine in ten of them fall on
-	 * every other symbol; then the smallest: half of it when that holds a tenth more of them
-	 * (three at least; one for clean edges or when it holds all of fewer than 16).
-	 */
-	{
-		uint32_t ev = 0U, od = 0U;
-
-		for (uint32_t i = 0; i < ntr; i++) {
-			int32_t k = iround((ws->tr[i] - a) / t);
-
-			if (fabsf(ws->tr[i] - a - (float)k * t) < 0.25f * t) {
-				if (k % 2 != 0) {
-					od++;
-				} else {
-					ev++;
-				}
-			}
-		}
-		if (ev + od >= 12U && (10U * ev >= 9U * (ev + od) || 10U * od >= 9U * (ev + od))) {
-			a += od > ev ? t : 0.0f;
-			t *= 2.0f;
-		}
-	}
-	on = grid_on(ws, t, a);
-	if (t >= 2.0f * tmin) {
-		uint32_t half = grid_on(ws, 0.5f * t, a);
+	/* The largest period the transitions keep (twice the one found, if they sit on every
+	 * other). */
+	grid_double(work, &period, &origin);
+	/* The smallest: half of it when that holds a tenth more of them (three at least; one for
+	 * clean edges or when it holds all of fewer than 16). */
+	on_grid = grid_on(work, period, origin);
+	if (period >= 2.0f * tmin) {
+		uint32_t half = grid_on(work, 0.5f * period, origin);
 
 		/* Of few transitions, one at a half period that all the others allow is enough. */
-		if (half >= on + (clean ? 1U : (ntr >= 30U ? ntr / 10U : 3U)) ||
-		    (ntr < 16U && half == ntr && on < ntr)) {
-			t *= 0.5f;
-			on = half;
+		if (half >= on_grid + (clean ? 1U : (ntr >= 30U ? ntr / 10U : 3U)) ||
+		    (ntr < 16U && half == ntr && on_grid < ntr)) {
+			period *= 0.5f;
+			on_grid = half;
 		}
 	}
-	g->t = t;
-	g->tau = a - (float)ifloor(a / t) * t;
-	g->q = (float)on / (float)ntr;
+	grid_out->t = period;
+	grid_out->tau = origin - (float)ifloor(origin / period) * period;
+	grid_out->q = (float)on_grid / (float)ntr;
 	return true;
 }
 
 /* ---- slicing ---- */
 
-static void put_bit(struct ctx *c, bool bit)
+static void put_bit(struct ctx *ctx, bool bit)
 {
-	uint32_t i = c->out->hdr.nbits;
+	uint32_t i = ctx->out->hdr.nbits;
 
-	if (i >= c->cap) {
+	if (i >= ctx->cap) {
 		return;
 	}
 	if (bit) {
-		c->out->bits[i / 8U] |= (uint8_t)(0x80U >> (i % 8U));
+		ctx->out->bits[i / 8U] |= (uint8_t)(0x80U >> (i % 8U));
 	}
-	c->out->hdr.nbits = i + 1U;
+	ctx->out->hdr.nbits = i + 1U;
 }
 
-static void drop_bits(struct ctx *c)
+static void drop_bits(struct ctx *ctx)
 {
-	memset(c->out->bits, 0, sizeof(c->out->bits));
-	c->out->hdr.nbits = 0U;
+	memset(ctx->out->bits, 0, sizeof(ctx->out->bits));
+	ctx->out->hdr.nbits = 0U;
 }
 
 /*
- * The slicing window of symbol @p k on the grid: samples [*i0, *i1] within SLICE_SPAN of a symbol
- * about its centre (the nearest sample when none is), within [0, n). False when it falls
+ * The slicing window of symbol @p k on the grid: samples [*first, *last] within SLICE_SPAN of a
+ * symbol about its centre (the nearest sample when none is), within [0, n). False when it falls
  * outside.
  */
-static bool sym_win(const struct ctx *c, int32_t k, int32_t *i0, int32_t *i1)
+static bool sym_win(const struct ctx *ctx, int32_t k, int32_t *first, int32_t *last)
 {
-	float mid = c->g.tau + ((float)k + 0.5f) * c->g.t, half = 0.5f * SLICE_SPAN * c->g.t;
+	float mid = ctx->g.tau + ((float)k + 0.5f) * ctx->g.t, half = 0.5f * SLICE_SPAN * ctx->g.t;
 
-	*i0 = iceil(mid - half);
-	*i1 = ifloor(mid + half);
-	if (*i1 < *i0) {
-		*i0 = ifloor(mid + 0.5f);
-		*i1 = *i0;
+	*first = iceil(mid - half);
+	*last = ifloor(mid + half);
+	if (*last < *first) {
+		*first = ifloor(mid + 0.5f);
+		*last = *first;
 	}
-	return *i0 >= 0 && *i1 < (int32_t)c->n;
+	return *first >= 0 && *last < (int32_t)ctx->n;
 }
 
 /* The first symbol index whose window can lie within the stream. */
-static int32_t sym_first(const struct ctx *c)
+static int32_t sym_first(const struct ctx *ctx)
 {
-	return ifloor(-c->g.tau / c->g.t) - 1;
+	return ifloor(-ctx->g.tau / ctx->g.t) - 1;
 }
 
 /*
- * Symbol @p k's mean frequency (binary angle a sample) in *f: the mean of the phase steps within
- * SLICE_SPAN of a symbol about its centre (step i is the frequency at i - 1/2; the nearest one
- * when none is). Returns 1, 0 when the window falls before the stream, -1 when past its end.
+ * Symbol @p k's mean frequency (binary angle a sample) in *freq_out: the mean of the phase steps
+ * within SLICE_SPAN of a symbol about its centre (step i is the frequency at i - 1/2; the nearest
+ * one when none is). Returns 1, 0 when the window falls before the stream, -1 when past its end.
  */
-static int sym_freq(const struct ctx *c, int32_t k, float *f)
+static int sym_freq(const struct ctx *ctx, int32_t k, float *freq_out)
 {
-	float mid = c->g.tau + ((float)k + 0.5f) * c->g.t, half = 0.5f * SLICE_SPAN * c->g.t;
-	int32_t s0 = iceil(mid - half + 0.5f), s1 = ifloor(mid + half + 0.5f);
+	float mid = ctx->g.tau + ((float)k + 0.5f) * ctx->g.t, half = 0.5f * SLICE_SPAN * ctx->g.t;
+	int32_t first = iceil(mid - half + 0.5f), last = ifloor(mid + half + 0.5f);
 	int32_t sum = 0;
 
-	if (s1 < s0) {
-		s0 = ifloor(mid + 1.0f);
-		s1 = s0;
+	if (last < first) {
+		first = ifloor(mid + 1.0f);
+		last = first;
 	}
-	if (s1 >= (int32_t)c->n) {
+	if (last >= (int32_t)ctx->n) {
 		return -1;
 	}
-	if (s0 < 1) {
+	if (first < 1) {
 		return 0;
 	}
-	for (int32_t i = s0; i <= s1; i++) {
-		sum += c->step[i];
+	for (int32_t i = first; i <= last; i++) {
+		sum += ctx->step[i];
 	}
-	*f = (float)sum / (float)(s1 - s0 + 1);
+	*freq_out = (float)sum / (float)(last - first + 1);
 	return 1;
 }
 
-/* Every symbol's mean frequency (sym_freq()) on the grid into c->sym, in order: their count. */
-static uint32_t sym_all(const struct ctx *c)
+/* Every symbol's mean frequency (sym_freq()) on the grid into ctx->sym, in order: their count. */
+static uint32_t sym_all(const struct ctx *ctx)
 {
-	uint32_t ns = 0U;
-	float f;
-	int r;
+	uint32_t count = 0U;
+	float freq;
+	int status;
 
-	for (int32_t k = sym_first(c); ns < c->sym_max && (r = sym_freq(c, k, &f)) >= 0; k++) {
-		if (r > 0) {
-			c->sym[ns++] = f;
+	for (int32_t k = sym_first(ctx);
+	     count < ctx->sym_max && (status = sym_freq(ctx, k, &freq)) >= 0; k++) {
+		if (status > 0) {
+			ctx->sym[count++] = freq;
 		}
 	}
-	return ns;
+	return count;
 }
 
 /*
- * FSK and MSK: the mean frequency of each of the @p syms symbols (c->sym, binary angle a sample)
+ * FSK and MSK: the mean frequency of each of the @p syms symbols (ctx->sym, binary angle a sample)
  * against @p centre; @p levels 2 or 4 (4FSK: tones at +-dev and +-dev / 3, Gray coded as sign,
  * inner). Returns the share of symbols too near a threshold to tell.
  */
-static float slice_fsk(struct ctx *c, uint32_t syms, unsigned int levels, float centre, float dev)
+static float slice_fsk(struct ctx *ctx, uint32_t syms, unsigned int levels, float centre, float dev)
 {
 	uint32_t bad = 0U;
 
 	for (uint32_t k = 0; k < syms; k++) {
-		float f = c->sym[k] - centre;
+		float freq = ctx->sym[k] - centre;
 
 		if (levels == 4U) {
-			float a = fabsf(f);
+			float abs_freq = fabsf(freq);
 
-			if (a < 0.2f * dev || fabsf(a - 2.0f / 3.0f * dev) < 0.13f * dev) {
+			if (abs_freq < 0.2f * dev ||
+			    fabsf(abs_freq - 2.0f / 3.0f * dev) < 0.13f * dev) {
 				bad++;
 			}
-			put_bit(c, f > 0.0f);
-			put_bit(c, a < 2.0f / 3.0f * dev);
+			put_bit(ctx, freq > 0.0f);
+			put_bit(ctx, abs_freq < 2.0f / 3.0f * dev);
 		} else {
-			if (fabsf(f) < 0.3f * dev) {
+			if (fabsf(freq) < 0.3f * dev) {
 				bad++;
 			}
-			put_bit(c, f > 0.0f);
+			put_bit(ctx, freq > 0.0f);
 		}
 	}
 	return syms > 0U ? (float)bad / (float)syms : 1.0f;
 }
 
-/* OOK: each window's mean power against @p mid. Returns the share of symbols near it. */
-static float slice_ook(struct ctx *c, float lo, float hi)
+/*
+ * OOK: each window's mean power against the middle of @p low_level and @p high_level. Returns the
+ * share of symbols near it.
+ */
+static float slice_ook(struct ctx *ctx, float low_level, float high_level)
 {
-	float mid = 0.5f * (lo + hi), band = 0.2f * (hi - lo);
+	float mid = 0.5f * (low_level + high_level), band = 0.2f * (high_level - low_level);
 	uint32_t syms = 0U, bad = 0U;
 
-	for (int32_t k = sym_first(c);; k++) {
-		int32_t i0, i1;
-		float p = 0.0f;
+	for (int32_t k = sym_first(ctx);; k++) {
+		int32_t first, last;
+		float power = 0.0f;
 
-		if (!sym_win(c, k, &i0, &i1)) {
-			if (i1 >= (int32_t)c->n) {
+		if (!sym_win(ctx, k, &first, &last)) {
+			if (last >= (int32_t)ctx->n) {
 				break;
 			}
 			continue;
 		}
-		for (int32_t i = i0; i <= i1; i++) {
-			p += (float)pw(c->iq, (uint32_t)i);
+		for (int32_t i = first; i <= last; i++) {
+			power += (float)pw(ctx->iq, (uint32_t)i);
 		}
-		p /= (float)(i1 - i0 + 1);
+		power /= (float)(last - first + 1);
 		syms++;
-		if (fabsf(p - mid) < band) {
+		if (fabsf(power - mid) < band) {
 			bad++;
 		}
-		put_bit(c, p > mid);
+		put_bit(ctx, power > mid);
 	}
 	return syms > 0U ? (float)bad / (float)syms : 1.0f;
 }
@@ -1465,30 +1596,31 @@ static float slice_ook(struct ctx *c, float lo, float hi)
  * constellation by more than a quarter of its spacing, or of windows whose sum is weak (below
  * 0.6 of the mean magnitude: a window across a phase step, the grid off), the larger.
  */
-static float slice_psk(struct ctx *c, unsigned int order, float drift)
+static float slice_psk(struct ctx *ctx, unsigned int order, float drift)
 {
 	const float spacing = ESP_SDR_TAU_F / (float)order;
-	float pr = 0.0f, pq = 0.0f, cr = cosf(drift * c->g.t), ci = -sinf(drift * c->g.t);
+	float prev_re = 0.0f, prev_im = 0.0f, rot_re = cosf(drift * ctx->g.t),
+	      rot_im = -sinf(drift * ctx->g.t);
 	float mag = 0.0f, mag2;
 	uint32_t syms = 0U, bad = 0U, wins = 0U, weak = 0U;
 	bool have = false;
-	int32_t k0 = sym_first(c), i0, i1;
+	int32_t first_symbol = sym_first(ctx), first, last;
 
 	/* The windows' mean magnitude first. */
-	for (int32_t k = k0;; k++) {
-		float zr = 0.0f, zq = 0.0f;
+	for (int32_t k = first_symbol;; k++) {
+		float sum_re = 0.0f, sum_im = 0.0f;
 
-		if (!sym_win(c, k, &i0, &i1)) {
-			if (i1 >= (int32_t)c->n) {
+		if (!sym_win(ctx, k, &first, &last)) {
+			if (last >= (int32_t)ctx->n) {
 				break;
 			}
 			continue;
 		}
-		for (int32_t i = i0; i <= i1; i++) {
-			zr += (float)c->iq[2 * i];
-			zq += (float)c->iq[2 * i + 1];
+		for (int32_t i = first; i <= last; i++) {
+			sum_re += (float)ctx->iq[2 * i];
+			sum_im += (float)ctx->iq[2 * i + 1];
 		}
-		mag += sqrtf(zr * zr + zq * zq) / (float)(i1 - i0 + 1);
+		mag += sqrtf(sum_re * sum_re + sum_im * sum_im) / (float)(last - first + 1);
 		wins++;
 	}
 	if (wins == 0U) {
@@ -1497,45 +1629,47 @@ static float slice_psk(struct ctx *c, unsigned int order, float drift)
 	mag = 0.6f * mag / (float)wins;
 	mag2 = mag * mag;
 
-	for (int32_t k = k0;; k++) {
-		float zr = 0.0f, zq = 0.0f, l;
+	for (int32_t k = first_symbol;; k++) {
+		float sum_re = 0.0f, sum_im = 0.0f, length;
 
-		if (!sym_win(c, k, &i0, &i1)) {
-			if (i1 >= (int32_t)c->n) {
+		if (!sym_win(ctx, k, &first, &last)) {
+			if (last >= (int32_t)ctx->n) {
 				break;
 			}
 			continue;
 		}
-		for (int32_t i = i0; i <= i1; i++) {
-			zr += (float)c->iq[2 * i];
-			zq += (float)c->iq[2 * i + 1];
+		for (int32_t i = first; i <= last; i++) {
+			sum_re += (float)ctx->iq[2 * i];
+			sum_im += (float)ctx->iq[2 * i + 1];
 		}
-		l = (float)(i1 - i0 + 1);
-		if (zr * zr + zq * zq < mag2 * l * l) {
+		length = (float)(last - first + 1);
+		if (sum_re * sum_re + sum_im * sum_im < mag2 * length * length) {
 			weak++;
 		}
 		if (have) {
 			/* z conj(previous), turned back by the drift over a symbol. */
-			float tr = zr * pr + zq * pq, tq = zq * pr - zr * pq;
-			float dr = tr * cr - tq * ci, dq = tr * ci + tq * cr;
-			float ang = atan2f(dq, dr);
-			int qi = (int)iround(ang / spacing);
-			float q = (float)qi;
+			float prod_re = sum_re * prev_re + sum_im * prev_im,
+			      prod_im = sum_im * prev_re - sum_re * prev_im;
+			float turned_re = prod_re * rot_re - prod_im * rot_im,
+			      turned_im = prod_re * rot_im + prod_im * rot_re;
+			float ang = atan2f(turned_im, turned_re);
+			int quadrant = (int)iround(ang / spacing);
+			float q = (float)quadrant;
 
 			syms++;
 			if (fabsf(ang - q * spacing) > 0.25f * spacing) {
 				bad++;
 			}
 			if (order == 2U) {
-				put_bit(c, qi != 0);
+				put_bit(ctx, quadrant != 0);
 			} else {
-				qi = qi == -2 ? 2 : qi;
-				put_bit(c, qi == 2 || qi == -1);
-				put_bit(c, qi == 2 || qi == 1);
+				quadrant = quadrant == -2 ? 2 : quadrant;
+				put_bit(ctx, quadrant == 2 || quadrant == -1);
+				put_bit(ctx, quadrant == 2 || quadrant == 1);
 			}
 		}
-		pr = zr;
-		pq = zq;
+		prev_re = sum_re;
+		prev_im = sum_im;
 		have = true;
 	}
 	if (syms == 0U) {
@@ -1545,41 +1679,56 @@ static float slice_psk(struct ctx *c, unsigned int order, float drift)
 }
 
 /*
+ * Adds the frequency steps about the boundary between the symbols @p prev and @p sym (signs) to
+ * *edge (the quarter symbols next to it) and *mid (those about the symbols' centres).
+ */
+static inline __attribute__((always_inline)) void sharp_boundary(const struct ctx *ctx,
+								 float boundary, int prev, int sym,
+								 float centre, float *edge,
+								 float *mid)
+{
+	float period = ctx->g.t;
+
+	for (int32_t i = iceil(boundary - 0.625f * period + 0.5f);
+	     (float)i - 0.5f < boundary + 0.625f * period; i++) {
+		/* step[i] is the frequency at i - 0.5. */
+		float phase_pos = ((float)i - 0.5f - boundary) / period;
+		float dev = (float)ctx->step[i] - centre;
+
+		if (phase_pos >= -0.375f && phase_pos < -0.125f) {
+			*edge += (float)prev * dev;
+		} else if (phase_pos >= 0.125f && phase_pos < 0.375f) {
+			*edge += (float)sym * dev;
+		} else if (phase_pos >= -0.625f && phase_pos < -0.375f) {
+			*mid += (float)prev * dev;
+		} else if (phase_pos >= 0.375f && phase_pos < 0.625f) {
+			*mid += (float)sym * dev;
+		}
+	}
+}
+
+/*
  * The frequency's shape where the symbol changes: its mean over the quarter symbols next to the
  * boundary (an eighth to three eighths of a symbol from it, both sides) against its mean over
  * the quarter symbols about the two symbols' centres, signed by the symbols. Near 1 for
  * rectangular frequency pulses (MSK), about 0.7 for Gaussian ones of BT 0.5 (BLE's GFSK).
  */
-static float sharpness(const struct ctx *c, float centre)
+static float sharpness(const struct ctx *ctx, float centre)
 {
-	float t = c->g.t, edge = 0.0f, mid = 0.0f, f;
-	int prev = 0, r;
+	float period = ctx->g.t, edge = 0.0f, mid = 0.0f, freq;
+	int prev = 0, status;
 
-	for (int32_t k = sym_first(c); (r = sym_freq(c, k, &f)) >= 0; k++) {
-		float b = c->g.tau + (float)k * t;
-		int sym = f > centre ? 1 : -1;
+	for (int32_t k = sym_first(ctx); (status = sym_freq(ctx, k, &freq)) >= 0; k++) {
+		float boundary = ctx->g.tau + (float)k * period;
+		int sym = freq > centre ? 1 : -1;
 
-		if (r == 0) {
+		if (status == 0) {
 			prev = 0;
 			continue;
 		}
-		if (prev != 0 && sym != prev && b - 0.625f * t >= 1.0f &&
-		    b + 0.625f * t < (float)c->n - 1.0f) {
-			for (int32_t i = iceil(b - 0.625f * t + 0.5f);
-			     (float)i - 0.5f < b + 0.625f * t; i++) {
-				/* step[i] is the frequency at i - 0.5. */
-				float u = ((float)i - 0.5f - b) / t, v = (float)c->step[i] - centre;
-
-				if (u >= -0.375f && u < -0.125f) {
-					edge += (float)prev * v;
-				} else if (u >= 0.125f && u < 0.375f) {
-					edge += (float)sym * v;
-				} else if (u >= -0.625f && u < -0.375f) {
-					mid += (float)prev * v;
-				} else if (u >= 0.375f && u < 0.625f) {
-					mid += (float)sym * v;
-				}
-			}
+		if (prev != 0 && sym != prev && boundary - 0.625f * period >= 1.0f &&
+		    boundary + 0.625f * period < (float)ctx->n - 1.0f) {
+			sharp_boundary(ctx, boundary, prev, sym, centre, &edge, &mid);
 		}
 		prev = sym;
 	}
@@ -1630,338 +1779,397 @@ static float sharpness(const struct ctx *c, float centre)
  * (none at a high signal to noise ratio), up to a third of the shortest symbol the bandwidth
  * allows.
  */
-static uint32_t env_win(const struct ctx *c)
+static uint32_t env_win(const struct ctx *ctx)
 {
-	float v = c->m.bw > 0.0f ? c->rate / (3.0f * c->m.bw) : 1.0f;
-	float need = c->m.sig > 0.0f ? 200.0f * c->m.noise / c->m.sig : v;
+	float limit = ctx->m.bw > 0.0f ? ctx->rate / (3.0f * ctx->m.bw) : 1.0f;
+	float need = ctx->m.sig > 0.0f ? 200.0f * ctx->m.noise / ctx->m.sig : limit;
 
-	v = need < v ? need : v;
-	return v < 1.0f ? 1U : (v > (float)LAG_MAX ? LAG_MAX : (uint32_t)v);
+	limit = need < limit ? need : limit;
+	return limit < 1.0f ? 1U : (limit > (float)LAG_MAX ? LAG_MAX : (uint32_t)limit);
 }
 
 /* The share of symbols too near a threshold tolerated: less of a short burst. */
-static float eye_bad(const struct ctx *c)
+static float eye_bad(const struct ctx *ctx)
 {
-	return (float)c->n < 50.0f * c->g.t ? 0.5f * EYE_BAD : EYE_BAD;
+	return (float)ctx->n < 50.0f * ctx->g.t ? 0.5f * EYE_BAD : EYE_BAD;
 }
 
 /*
  * A grid's quality suffices: GRID_Q of its transitions (more of fewer: 0.85 of fewer than 64, all
  * but one of fewer than 16), and GRID_SYMS symbols in the stream at least.
  */
-static bool grid_ok(const struct ctx *c)
+static bool grid_ok(const struct ctx *ctx)
 {
-	uint32_t ntr = c->ws->ntr;
-	float q = c->g.q;
+	uint32_t ntr = ctx->ws->ntr;
+	float q = ctx->g.q;
 
 	return (ntr >= 64U ? q >= GRID_Q
 			   : (ntr >= 16U ? q >= 0.85f : q * (float)ntr >= (float)ntr - 1.5f)) &&
-	       (float)c->n >= GRID_SYMS * c->g.t;
+	       (float)ctx->n >= GRID_SYMS * ctx->g.t;
 }
 
 /* The frequency's lag: about a third of the shortest symbol the bandwidth allows. */
-static uint32_t freq_lag(const struct ctx *c)
+static uint32_t freq_lag(const struct ctx *ctx)
 {
-	float v = c->m.bw > 0.0f ? c->rate / (3.0f * c->m.bw) + 0.5f : 1.0f;
+	float limit = ctx->m.bw > 0.0f ? ctx->rate / (3.0f * ctx->m.bw) + 0.5f : 1.0f;
 
-	return v < 1.0f ? 1U : (v > (float)LAG_MAX ? LAG_MAX : (uint32_t)v);
+	return limit < 1.0f ? 1U : (limit > (float)LAG_MAX ? LAG_MAX : (uint32_t)limit);
 }
 
-static bool try_ook(struct ctx *c, const struct env *ev, uint32_t ms)
+static bool try_ook(struct ctx *ctx, const struct env *env, uint32_t win_len)
 {
-	float mid = 0.5f * (ev->lo + ev->hi), head = 0.0f, tail = 0.0f;
-	uint32_t edge = ms + 2U < c->n / 4U ? ms + 2U : c->n / 4U, inner;
+	float mid = 0.5f * (env->lo + env->hi), head = 0.0f, tail = 0.0f;
+	uint32_t edge = win_len + 2U < ctx->n / 4U ? win_len + 2U : ctx->n / 4U, inner;
 	bool clean;
 
-	tr_env(c->ws, c->iq, c->n, ms, mid, 0.2f * (ev->hi - ev->lo));
+	tr_env(ctx->ws, ctx->iq, ctx->n, win_len, mid, 0.2f * (env->hi - env->lo));
 	/* A gap within: transitions besides the burst's own edges (noise left at its ends). */
 	for (uint32_t k = 0; k < edge; k++) {
-		head += (float)pw(c->iq, k);
-		tail += (float)pw(c->iq, c->n - 1U - k);
+		head += (float)pw(ctx->iq, k);
+		tail += (float)pw(ctx->iq, ctx->n - 1U - k);
 	}
-	inner = c->ws->ntr;
+	inner = ctx->ws->ntr;
 	inner -= inner > 0U && head < mid * (float)edge ? 1U : 0U;
 	inner -= inner > 0U && tail < mid * (float)edge ? 1U : 0U;
 	if (inner < 2U) {
 		return false;
 	}
-	c->mod = PCAP_MOD_OOK;
-	c->centre_hz = c->m.peak;
-	clean = c->m.sig * (float)ms >= GRID_CLEAN * c->m.noise;
-	if (!grid_fit(c->ws, (float)ms, clean, &c->g) || !grid_ok(c)) {
+	ctx->mod = PCAP_MOD_OOK;
+	ctx->centre_hz = ctx->m.peak;
+	clean = ctx->m.sig * (float)win_len >= GRID_CLEAN * ctx->m.noise;
+	if (!grid_fit(ctx->ws, (float)win_len, clean, &ctx->g) || !grid_ok(ctx)) {
 		return true;
 	}
-	c->have_grid = true;
-	if (slice_ook(c, ev->lo, ev->hi) > eye_bad(c)) {
-		drop_bits(c);
-		c->have_grid = false;
+	ctx->have_grid = true;
+	if (slice_ook(ctx, env->lo, env->hi) > eye_bad(ctx)) {
+		drop_bits(ctx);
+		ctx->have_grid = false;
+	}
+	return true;
+}
+
+/* FSK's tones: positions, spreads and symbol counts of the two or four of them. */
+struct tones {
+	float pos[PK_MAX], spread[PK_MAX], count[PK_MAX];
+	unsigned int n;
+};
+
+/*
+ * Transitions about the spectrum's centre, over a lag of two samples at least (at two samples a
+ * symbol a lone symbol keeps half its swing); about the mean frequency (@p mean, binary angle
+ * over @p lag) when they make no grid. Sets ctx->have_grid.
+ */
+static bool fsk_find_grid(struct ctx *ctx, float dev, float mean, uint32_t lag)
+{
+	uint32_t lag_used = lag < 2U ? 2U : lag;
+
+	for (int attempt = 0; attempt < 2; attempt++) {
+		float ref = attempt == 0 ? 0.0f : mean / (float)lag;
+
+		tr_freq(ctx->ws, ctx->step, ctx->n, lag_used, ref * (float)lag_used,
+			0.3f * dev * (float)lag_used / (float)lag);
+		ctx->have_grid =
+			grid_fit(ctx->ws, 0.75f * (float)lag_used, false, &ctx->g) && grid_ok(ctx);
+		if (ctx->have_grid) {
+			break;
+		}
+	}
+	return ctx->have_grid;
+}
+
+/*
+ * The tones of the @p symbol_count symbols' mean frequencies (ctx->sym) about @p centre: the
+ * peaks of their histogram over +-2.5 times their RMS about the centre (four tones +-1.9
+ * deviations), each tone then the mean of the symbols nearer to its peak than to the others.
+ * False unless two or four tones of three symbols at least are there.
+ */
+static bool fsk_find_tones(const struct ctx *ctx, float centre, uint32_t symbol_count,
+			   struct tones *tones)
+{
+	float hist[FH_N], span = 0.0f, sum[PK_MAX];
+	struct peak peaks[PK_MAX];
+
+	for (uint32_t k = 0; k < symbol_count; k++) {
+		span += (ctx->sym[k] - centre) * (ctx->sym[k] - centre);
+	}
+	if (!(span > 0.0f)) {
+		return false;
+	}
+	span = 2.5f * sqrtf(span / (float)symbol_count);
+	memset(hist, 0, sizeof(hist));
+	for (uint32_t k = 0; k < symbol_count; k++) {
+		float scaled = ((ctx->sym[k] - centre) / span + 1.0f) * 0.5f * (float)FH_N;
+
+		scaled = scaled < 0.0f
+				 ? 0.0f
+				 : (scaled > (float)FH_N - 1.0f ? (float)FH_N - 1.0f : scaled);
+		hist[(uint32_t)scaled] += 1.0f;
+	}
+	/* A few hundred symbols: smoothed more than the samples' histogram. */
+	tones->n = fpeaks(hist, 3U, peaks);
+	if (tones->n != 2U && tones->n != 4U) {
+		return false;
+	}
+	for (unsigned int j = 0; j < tones->n; j++) {
+		tones->pos[j] = centre + (peaks[j].pos / (float)FH_N * 2.0f - 1.0f) * span;
+		sum[j] = 0.0f;
+		tones->spread[j] = 0.0f;
+		tones->count[j] = 0.0f;
+	}
+	for (uint32_t k = 0; k < symbol_count; k++) {
+		float freq = ctx->sym[k];
+		unsigned int j = 0U;
+
+		while (j + 1U < tones->n && freq > 0.5f * (tones->pos[j] + tones->pos[j + 1U])) {
+			j++;
+		}
+		sum[j] += freq;
+		tones->spread[j] += freq * freq;
+		tones->count[j] += 1.0f;
+	}
+	for (unsigned int j = 0; j < tones->n; j++) {
+		/* Three symbols a tone at least. */
+		if (tones->count[j] < 3.0f) {
+			return false;
+		}
+		tones->pos[j] = sum[j] / tones->count[j];
+		tones->spread[j] = sqrtf(fmaxf(tones->spread[j] / tones->count[j] -
+						       tones->pos[j] * tones->pos[j],
+					       0.0f));
+	}
+	return true;
+}
+
+/*
+ * The eye open: neighbouring tones apart by EYE_SEP times their spreads (a unimodal spread cut
+ * in two is apart by 1.3), more for few symbols (the spreads' own uncertainty); four tones also
+ * evenly spaced.
+ */
+static bool fsk_eye_open(const struct tones *tones)
+{
+	for (unsigned int j = 0; j + 1U < tones->n; j++) {
+		float few = fminf(tones->count[j], tones->count[j + 1U]);
+
+		if (tones->pos[j + 1U] - tones->pos[j] <
+		    (EYE_SEP + EYE_FEW / sqrtf(few)) * (tones->spread[j] + tones->spread[j + 1U])) {
+			return false;
+		}
+	}
+	if (tones->n == 4U) {
+		float gap1 = tones->pos[1] - tones->pos[0], gap2 = tones->pos[2] - tones->pos[1];
+		float gap3 = tones->pos[3] - tones->pos[2];
+		float gap_mean = (gap1 + gap2 + gap3) / 3.0f;
+
+		if (fabsf(gap1 - gap_mean) > 0.4f * gap_mean ||
+		    fabsf(gap2 - gap_mean) > 0.4f * gap_mean ||
+		    fabsf(gap3 - gap_mean) > 0.4f * gap_mean) {
+			return false;
+		}
 	}
 	return true;
 }
 
 /*
  * FSK: the transitions are the frequency's sign changes (about the spectrum's centre, else the
- * mean frequency @p mean) over the lag @p w; @p centre and @p dev, binary angles over w about the
- * spectrum's centre, are the tones' first guess (the deviation sets the hysteresis). On the
+ * mean frequency @p mean) over the lag @p lag; @p centre and @p dev, binary angles over lag about
+ * the spectrum's centre, are the tones' first guess (the deviation sets the hysteresis). On the
  * transitions' grid the histogram of the symbols' mean frequencies tells the tones, two or four,
  * the eye open between them. UNKNOWN without a grid or an open eye.
  */
-static void try_fsk(struct ctx *c, float centre, float dev, float mean, uint32_t w)
+static void try_fsk(struct ctx *ctx, float centre, float dev, float mean, uint32_t lag)
 {
-	float h[FH_N], span, lo, hi, rs, hh, tone[PK_MAX], tsum[PK_MAX], tsq[PK_MAX];
-	float tcnt[PK_MAX];
-	uint32_t wt = w < 2U ? 2U : w, ns;
-	struct peak pk[PK_MAX];
-	unsigned int np;
+	float tone_lo, tone_hi, symbol_rate, mod_index;
+	struct tones tones;
+	uint32_t symbol_count;
 
-	/*
-	 * Transitions about the spectrum's centre, over a lag of two samples at least (at two
-	 * samples a symbol a lone symbol keeps half its swing); about the mean frequency
-	 * (@p mean, binary angle over w) when they make no grid.
-	 */
-	for (int at = 0; at < 2; at++) {
-		float ref = at == 0 ? 0.0f : mean / (float)w;
-
-		tr_freq(c->ws, c->step, c->n, wt, ref * (float)wt,
-			0.3f * dev * (float)wt / (float)w);
-		c->have_grid = grid_fit(c->ws, 0.75f * (float)wt, false, &c->g) && grid_ok(c);
-		if (c->have_grid) {
-			break;
-		}
-	}
+	ctx->mod = PCAP_MOD_UNKNOWN;
 	/* Without a symbol grid the tones are not told apart (a 4FSK's merge in pairs). */
-	c->mod = PCAP_MOD_UNKNOWN;
-	if (!c->have_grid) {
+	if (!fsk_find_grid(ctx, dev, mean, lag)) {
 		return;
 	}
-	/* Per sample from here on: the symbols' histogram over +-2.5 times their RMS about the
-	 * centre (four tones +-1.9 deviations). */
-	centre /= (float)w;
-	ns = sym_all(c);
-	span = 0.0f;
-	for (uint32_t k = 0; k < ns; k++) {
-		span += (c->sym[k] - centre) * (c->sym[k] - centre);
-	}
-	if (!(span > 0.0f)) {
-		c->have_grid = false;
+	/* Per sample from here on. */
+	centre /= (float)lag;
+	symbol_count = sym_all(ctx);
+	if (!fsk_find_tones(ctx, centre, symbol_count, &tones) || !fsk_eye_open(&tones)) {
+		ctx->have_grid = false;
 		return;
 	}
-	span = 2.5f * sqrtf(span / (float)ns);
-	memset(h, 0, sizeof(h));
-	for (uint32_t k = 0; k < ns; k++) {
-		float x = ((c->sym[k] - centre) / span + 1.0f) * 0.5f * (float)FH_N;
-
-		x = x < 0.0f ? 0.0f : (x > (float)FH_N - 1.0f ? (float)FH_N - 1.0f : x);
-		h[(uint32_t)x] += 1.0f;
+	tone_lo = tones.pos[0];
+	tone_hi = tones.pos[tones.n - 1U];
+	centre = 0.5f * (tone_lo + tone_hi);
+	dev = 0.5f * (tone_hi - tone_lo);
+	ctx->centre_hz = ctx->m.centre + centre * ctx->rate / 65536.0f;
+	ctx->dev_hz = dev * ctx->rate / 65536.0f;
+	ctx->mod = tones.n == 4U ? PCAP_MOD_4FSK : PCAP_MOD_2FSK;
+	symbol_rate = ctx->rate / ctx->g.t;
+	mod_index = 2.0f * ctx->dev_hz / symbol_rate;
+	if (tones.n == 2U && mod_index >= MSK_H_LO && mod_index <= MSK_H_HI && ctx->g.t >= 3.0f &&
+	    sharpness(ctx, centre) >= MSK_SHARP) {
+		ctx->mod = PCAP_MOD_MSK;
 	}
-	/* A few hundred symbols: smoothed more than the samples' histogram. */
-	np = fpeaks(h, 3U, pk);
-	if (np != 2U && np != 4U) {
-		c->have_grid = false;
-		return;
-	}
-	/* Each tone: the mean of the symbols nearer to its peak than to the others. */
-	for (unsigned int j = 0; j < np; j++) {
-		tone[j] = centre + (pk[j].pos / (float)FH_N * 2.0f - 1.0f) * span;
-		tsum[j] = 0.0f;
-		tsq[j] = 0.0f;
-		tcnt[j] = 0.0f;
-	}
-	for (uint32_t k = 0; k < ns; k++) {
-		float f = c->sym[k];
-		unsigned int j = 0U;
-
-		while (j + 1U < np && f > 0.5f * (tone[j] + tone[j + 1U])) {
-			j++;
-		}
-		tsum[j] += f;
-		tsq[j] += f * f;
-		tcnt[j] += 1.0f;
-	}
-	for (unsigned int j = 0; j < np; j++) {
-		/* Three symbols a tone at least. */
-		if (tcnt[j] < 3.0f) {
-			c->have_grid = false;
-			return;
-		}
-		tone[j] = tsum[j] / tcnt[j];
-		tsq[j] = sqrtf(fmaxf(tsq[j] / tcnt[j] - tone[j] * tone[j], 0.0f));
-	}
-	/*
-	 * The eye open: neighbouring tones apart by EYE_SEP times their spreads (a unimodal spread
-	 * cut in two is apart by 1.3), more for few symbols (the spreads' own uncertainty).
-	 */
-	for (unsigned int j = 0; j + 1U < np; j++) {
-		float few = fminf(tcnt[j], tcnt[j + 1U]);
-
-		if (tone[j + 1U] - tone[j] <
-		    (EYE_SEP + EYE_FEW / sqrtf(few)) * (tsq[j] + tsq[j + 1U])) {
-			c->have_grid = false;
-			return;
-		}
-	}
-	if (np == 4U) {
-		float d1 = tone[1] - tone[0], d2 = tone[2] - tone[1], d3 = tone[3] - tone[2];
-		float dm = (d1 + d2 + d3) / 3.0f;
-
-		if (fabsf(d1 - dm) > 0.4f * dm || fabsf(d2 - dm) > 0.4f * dm ||
-		    fabsf(d3 - dm) > 0.4f * dm) {
-			c->have_grid = false;
-			return;
-		}
-	}
-	lo = tone[0];
-	hi = tone[np - 1U];
-	centre = 0.5f * (lo + hi);
-	dev = 0.5f * (hi - lo);
-	c->centre_hz = c->m.centre + centre * c->rate / 65536.0f;
-	c->dev_hz = dev * c->rate / 65536.0f;
-	c->mod = np == 4U ? PCAP_MOD_4FSK : PCAP_MOD_2FSK;
-	rs = c->rate / c->g.t;
-	hh = 2.0f * c->dev_hz / rs;
-	if (np == 2U && hh >= MSK_H_LO && hh <= MSK_H_HI && c->g.t >= 3.0f &&
-	    sharpness(c, centre) >= MSK_SHARP) {
-		c->mod = PCAP_MOD_MSK;
-	}
-	if (slice_fsk(c, ns, np, centre, dev) > eye_bad(c)) {
-		drop_bits(c);
-		c->have_grid = false;
-		c->mod = PCAP_MOD_UNKNOWN;
+	if (slice_fsk(ctx, symbol_count, tones.n, centre, dev) > eye_bad(ctx)) {
+		drop_bits(ctx);
+		ctx->have_grid = false;
+		ctx->mod = PCAP_MOD_UNKNOWN;
 	}
 }
 
-static bool try_psk(struct ctx *c, uint32_t w0)
+static bool try_psk(struct ctx *ctx, uint32_t lag0)
 {
 	unsigned int order = 2U;
-	uint32_t segs, l, wp;
-	float f, q, carrier;
+	uint32_t segs, length, lag_phase;
+	float line_freq, q, carrier;
 
-	l = spectrum(c->ws, c->iq, c->n, 1, LINE_SEGS, &segs);
-	if (l == 0U) {
+	length = spectrum(ctx->ws, ctx->iq, ctx->n, 1, LINE_SEGS, &segs);
+	if (length == 0U) {
 		return false;
 	}
-	q = line(c->ws, l, c->rate, &f);
-	carrier = 0.5f * f;
+	q = line(ctx->ws, length, ctx->rate, &line_freq);
+	carrier = 0.5f * line_freq;
 	if (q < LINE_BPSK) {
-		l = spectrum(c->ws, c->iq, c->n, 2, LINE_SEGS, &segs);
-		q = line(c->ws, l, c->rate, &f);
+		length = spectrum(ctx->ws, ctx->iq, ctx->n, 2, LINE_SEGS, &segs);
+		q = line(ctx->ws, length, ctx->rate, &line_freq);
 		if (q < LINE_QPSK) {
 			return false;
 		}
 		order = 4U;
-		carrier = 0.25f * f;
+		carrier = 0.25f * line_freq;
 	}
 	/* The carrier the line gives lies at the spectrum's centre (MSK's lines do not). */
-	if (fabsf(carrier - c->m.centre) > 0.2f * c->m.bw + c->m.bin) {
+	if (fabsf(carrier - ctx->m.centre) > 0.2f * ctx->m.bw + ctx->m.bin) {
 		return false;
 	}
 	/* Without a symbol grid a line alone does not tell PSK: UNKNOWN. */
-	c->centre_hz = carrier;
-	wp = w0 / 2U < 2U ? 2U : w0 / 2U;
-	tr_phase(c->ws, c->step, c->n, wp, 65536.0f * (carrier - c->m.centre) / c->rate,
-		 order == 2U ? 16384 : 8192);
+	ctx->centre_hz = carrier;
+	lag_phase = lag0 / 2U < 2U ? 2U : lag0 / 2U;
+	tr_phase(ctx->ws, ctx->step, ctx->n, lag_phase,
+		 65536.0f * (carrier - ctx->m.centre) / ctx->rate, order == 2U ? 16384 : 8192);
 	/* Three samples a symbol at least: the steps' detector does not resolve fewer. */
-	if (!grid_fit(c->ws, (float)wp, false, &c->g) || !grid_ok(c) || c->g.t < 3.0f) {
+	if (!grid_fit(ctx->ws, (float)lag_phase, false, &ctx->g) || !grid_ok(ctx) ||
+	    ctx->g.t < 3.0f) {
 		return true;
 	}
-	c->mod = order == 2U ? PCAP_MOD_BPSK : PCAP_MOD_QPSK;
-	c->have_grid = true;
-	if (slice_psk(c, order, ESP_SDR_TAU_F * carrier / c->rate) > eye_bad(c)) {
-		drop_bits(c);
-		c->have_grid = false;
-		c->mod = PCAP_MOD_UNKNOWN;
+	ctx->mod = order == 2U ? PCAP_MOD_BPSK : PCAP_MOD_QPSK;
+	ctx->have_grid = true;
+	if (slice_psk(ctx, order, ESP_SDR_TAU_F * carrier / ctx->rate) > eye_bad(ctx)) {
+		drop_bits(ctx);
+		ctx->have_grid = false;
+		ctx->mod = PCAP_MOD_UNKNOWN;
 	}
 	return true;
 }
 
-static void classify(struct ctx *c)
+/* Signal to noise ratio (power) of a measured spectrum, 0 without a signal. */
+static float meas_snr(const struct meas *meas, float rate)
 {
-	float h[FH_N], snr, pos[PK_MAX], sw = 0.0f, sm = 0.0f, sv = 0.0f;
-	struct peak pk[PK_MAX];
-	struct env ev;
-	uint32_t ms, w;
-	unsigned int np;
+	return meas->sig > 0.0f
+		       ? meas->sig / (meas->noise * fmaxf(meas->bw, 3.0f * meas->bin) / rate)
+		       : 0.0f;
+}
+
+/*
+ * The weight, mean and second moment of a frequency histogram, in binary angles over the lag
+ * about the spectrum's centre (the mean 0 for an empty one).
+ */
+static void hist_moments(const float *hist, float *weight, float *mean, float *second)
+{
+	*weight = 0.0f;
+	*mean = 0.0f;
+	*second = 0.0f;
+	for (unsigned int i = 0; i < FH_N; i++) {
+		float offset = ((float)i + 0.5f) * (float)(1U << FH_SHIFT) - 32768.0f;
+
+		*weight += hist[i];
+		*mean += hist[i] * offset;
+		*second += hist[i] * offset * offset;
+	}
+	*mean = *weight > 0.0f ? *mean / *weight : 0.0f;
+}
+
+static void classify(struct ctx *ctx)
+{
+	float hist[FH_N], pos[PK_MAX], hist_weight, hist_mean, hist_second;
+	struct peak peaks[PK_MAX];
+	struct env env;
+	uint32_t win_len, lag;
+	unsigned int peak_count;
 	bool keyed;
 
-	c->mod = PCAP_MOD_UNKNOWN;
-	c->centre_hz = c->m.centre;
-	snr = c->m.sig > 0.0f ? c->m.sig / (c->m.noise * fmaxf(c->m.bw, 3.0f * c->m.bin) / c->rate)
-			      : 0.0f;
-	if (c->n < SPEC_MIN || snr < SNR_MIN) {
+	ctx->mod = PCAP_MOD_UNKNOWN;
+	ctx->centre_hz = ctx->m.centre;
+	if (ctx->n < SPEC_MIN || meas_snr(&ctx->m, ctx->rate) < SNR_MIN) {
 		/* Nothing clearly above the noise: no centre, no bandwidth. */
-		c->centre_hz = 0.0f;
-		c->m.bw = 0.0f;
+		ctx->centre_hz = 0.0f;
+		ctx->m.bw = 0.0f;
 		return;
 	}
-	ms = env_win(c);
-	if (ms > c->n / 4U) {
-		ms = c->n / 4U > 0U ? c->n / 4U : 1U;
+	win_len = env_win(ctx);
+	if (win_len > ctx->n / 4U) {
+		win_len = ctx->n / 4U > 0U ? ctx->n / 4U : 1U;
 	}
 	/* The frequency about the spectrum's centre from here on (no lag wraps for an offset). */
-	steps(c->iq, c->n, (int32_t)lrintf(65536.0f * c->m.centre / c->rate), ms, c->step, &ev);
-	envelope(c->iq, c->n, ms, &ev);
-	keyed = ev.sep >= OOK_SEP && ev.wlo >= 0.05f && ev.wlo <= 0.95f &&
-		ev.hi >= OOK_RATIO * ev.lo;
+	steps(ctx->iq, ctx->n, (int32_t)lrintf(65536.0f * ctx->m.centre / ctx->rate), win_len,
+	      ctx->step, &env);
+	envelope(ctx->iq, ctx->n, win_len, &env);
+	keyed = env.sep >= OOK_SEP && env.wlo >= 0.05f && env.wlo <= 0.95f &&
+		env.hi >= OOK_RATIO * env.lo;
 	/* The low level near the noise. */
-	if (keyed && ev.lo <= 3.0f * c->m.noise + 0.1f * ev.hi && try_ook(c, &ev, ms)) {
+	if (keyed && env.lo <= 3.0f * ctx->m.noise + 0.1f * env.hi && try_ook(ctx, &env, win_len)) {
 		return;
 	}
-	w = freq_lag(c);
-	fhist(c->iq, c->step, c->n, w, h);
-	np = fpeaks(h, 1U, pk);
-	if (c->m.conc >= CW_CONC && c->m.bw <= CW_BINS * c->m.bin && !keyed && np <= 1U) {
-		c->mod = PCAP_MOD_CW;
-		c->centre_hz = c->m.peak;
+	lag = freq_lag(ctx);
+	fhist(ctx->iq, ctx->step, ctx->n, lag, hist);
+	peak_count = fpeaks(hist, 1U, peaks);
+	if (ctx->m.conc >= CW_CONC && ctx->m.bw <= CW_BINS * ctx->m.bin && !keyed &&
+	    peak_count <= 1U) {
+		ctx->mod = PCAP_MOD_CW;
+		ctx->centre_hz = ctx->m.peak;
 		return;
 	}
 	/* Binary angles over the lag, about the spectrum's centre: the peaks; the histogram's mean
 	 * and spread. */
-	for (unsigned int i = 0; i < np; i++) {
-		pos[i] = pk[i].pos * (float)(1U << FH_SHIFT) - 32768.0f;
+	for (unsigned int i = 0; i < peak_count; i++) {
+		pos[i] = peaks[i].pos * (float)(1U << FH_SHIFT) - 32768.0f;
 	}
-	for (unsigned int i = 0; i < FH_N; i++) {
-		float d = ((float)i + 0.5f) * (float)(1U << FH_SHIFT) - 32768.0f;
-
-		sw += h[i];
-		sm += h[i] * d;
-		sv += h[i] * d * d;
-	}
-	sm = sw > 0.0f ? sm / sw : 0.0f;
+	hist_moments(hist, &hist_weight, &hist_mean, &hist_second);
 	/* Two to four tones placed about the centre. */
-	if (np >= 2U && np <= 4U) {
-		float mid = 0.5f * (pos[0] + pos[np - 1U]), half = 0.5f * (pos[np - 1U] - pos[0]);
-		float wl = pk[0].wt, wh = pk[np - 1U].wt;
+	if (peak_count >= 2U && peak_count <= 4U) {
+		float mid = 0.5f * (pos[0] + pos[peak_count - 1U]),
+		      half = 0.5f * (pos[peak_count - 1U] - pos[0]);
+		float weight_low = peaks[0].wt, weight_high = peaks[peak_count - 1U].wt;
 
-		if (fabsf(mid) <= 0.35f * half && fminf(wl, wh) >= 0.15f * fmaxf(wl, wh)) {
-			try_fsk(c, mid, half, sm, w);
+		if (fabsf(mid) <= 0.35f * half &&
+		    fminf(weight_low, weight_high) >= 0.15f * fmaxf(weight_low, weight_high)) {
+			try_fsk(ctx, mid, half, hist_mean, lag);
 			return;
 		}
 	}
 	/* One frequency at the centre: a PSK's carrier line (a keyed carrier has one too). */
-	if (np == 1U && fabsf(pos[0]) < 8192.0f && !keyed && try_psk(c, w)) {
+	if (peak_count == 1U && fabsf(pos[0]) < 8192.0f && !keyed && try_psk(ctx, lag)) {
 		return;
 	}
 	/* No carrier line: FSK whose tones the samples' histogram does not show apart (few
 	 * samples a symbol, noise), the deviation from the frequency's spread. */
 	if (!keyed) {
-		if (sw > 0.0f && sv > 4.0f * (float)(1U << (2U * FH_SHIFT)) * sw) {
-			try_fsk(c, 0.0f, sqrtf(sv / sw), sm, w);
-			if (c->mod != PCAP_MOD_UNKNOWN) {
+		if (hist_weight > 0.0f &&
+		    hist_second > 4.0f * (float)(1U << (2U * FH_SHIFT)) * hist_weight) {
+			try_fsk(ctx, 0.0f, sqrtf(hist_second / hist_weight), hist_mean, lag);
+			if (ctx->mod != PCAP_MOD_UNKNOWN) {
 				return;
 			}
 		}
 	}
 	/* Noise-like: the power's spread that of Gaussian noise (a constant envelope at the
 	 * least signal to noise ratio required has 0.75). */
-	if (c->m.bw >= 0.5f * c->rate && c->m.sig >= c->m.noise && ev.sep < OOK_SEP &&
-	    ev.cv2 > WIDE_CV2) {
-		c->mod = PCAP_MOD_WIDEBAND;
+	if (ctx->m.bw >= 0.5f * ctx->rate && ctx->m.sig >= ctx->m.noise && env.sep < OOK_SEP &&
+	    env.cv2 > WIDE_CV2) {
+		ctx->mod = PCAP_MOD_WIDEBAND;
 	}
 }
 
 /* ---- the decoder ---- */
 
-static uint16_t map_flags(uint16_t f)
+static uint16_t map_flags(uint16_t burst_flags)
 {
 	static const uint16_t map[][2] = {
 		{BURST_F_TRUNCATED, PCAP_BF_TRUNCATED},
@@ -1973,174 +2181,223 @@ static uint16_t map_flags(uint16_t f)
 		{BURST_F_CUT, PCAP_BF_CUT},
 		{BURST_F_HOLE, PCAP_BF_HOLE},
 	};
-	uint16_t o = 0U;
+	uint16_t pcap_flags = 0U;
 
 	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
-		if ((f & map[i][0]) != 0U) {
-			o |= map[i][1];
+		if ((burst_flags & map[i][0]) != 0U) {
+			pcap_flags |= map[i][1];
 		}
 	}
-	return o;
+	return pcap_flags;
 }
 
-size_t dec_generic_scratch(uint32_t n)
+size_t dec_generic_scratch(uint32_t sample_count)
 {
-	return 8U + al8(sizeof(struct gws)) + al8(refine_scratch(n)) +
-	       al8(4U * ((size_t)n / 2U + 1U)) + al8(2U * (size_t)n + 2U);
+	return 8U + al8(sizeof(struct gws)) + al8(refine_scratch(sample_count)) +
+	       al8(4U * ((size_t)sample_count / 2U + 1U)) + al8(2U * (size_t)sample_count + 2U);
 }
 
-int dec_generic_run(const struct burst *b, const struct dec_generic_cfg *cfg, void *scratch,
-		    size_t scratch_len, struct dec_generic_out *out)
+/* The header fields of a burst that hold whatever its samples are. */
+static void hdr_init(struct pcap_burst_hdr *hdr, const struct burst *burst)
 {
-	struct pcap_burst_hdr *h;
-	struct burst cur;
-	struct gws *ws;
-	struct ctx c;
-	uint8_t *p;
-	int16_t *sbuf;
-	void *rs;
-	size_t rlen;
-	uint32_t a, e, total = 1U, peak = 0U;
+	hdr->freq_hz = burst->freq_hz;
+	hdr->flags = map_flags(burst->flags);
+	hdr->rx_gain = burst->gain;
+	hdr->channel = (uint8_t)burst->chan;
+	hdr->channels = (uint8_t)burst->channels;
+	hdr->floor_dbfs_x10 = dec_dbfs_x10(burst->floor);
+	hdr->sample_rate_hz = burst->rate_hz;
+	hdr->modulation = PCAP_MOD_UNKNOWN;
+}
+
+/* Metadata only (a wideband record's): what the burst's own figures give. */
+static void hdr_metadata_only(struct dec_generic_out *out, const struct burst *burst)
+{
+	struct pcap_burst_hdr *hdr = &out->hdr;
+
+	if ((burst->flags & BURST_F_WIDEBAND) != 0U) {
+		hdr->modulation = PCAP_MOD_WIDEBAND;
+	}
+	hdr->power_dbfs_x10 = dec_dbfs_x10(burst->power);
+	hdr->peak_dbfs_x10 = hdr->power_dbfs_x10;
+	if (burst->rate_hz > 0U && burst->loud_to >= burst->loud_from) {
+		hdr->duration_us = (uint32_t)((float)(burst->loud_to - burst->loud_from + 1U) *
+						      1e6f / (float)burst->rate_hz +
+					      0.5f);
+	}
+	out->start = burst->loud_from;
+}
+
+/*
+ * The loud part of @p burst (loud_to is its last sample), trimmed to the envelope: [*start, *end)
+ * and the header's start, duration, mean and peak power.
+ */
+static void loud_part(const struct burst *burst, struct dec_generic_out *out, uint32_t *start,
+		      uint32_t *end)
+{
+	struct pcap_burst_hdr *hdr = &out->hdr;
+	uint32_t peak = 0U;
 	uint64_t sum = 0U;
+
+	*start = burst->loud_from < burst->n ? burst->loud_from : burst->n - 1U;
+	*end = (burst->loud_to < burst->n ? burst->loud_to : burst->n - 1U) + 1U;
+	if (*end <= *start) {
+		*start = 0U;
+		*end = burst->n;
+	}
+	trim(burst->iq, burst->floor, start, end);
+	for (uint32_t k = *start; k < *end; k++) {
+		uint32_t power = pw(burst->iq, k);
+
+		sum += power;
+		peak = power > peak ? power : peak;
+	}
+	out->start = *start;
+	hdr->duration_us = (uint32_t)((float)(*end - *start) * 1e6f / (float)burst->rate_hz + 0.5f);
+	hdr->power_dbfs_x10 = dec_dbfs_x10((float)sum / (float)(*end - *start));
+	hdr->peak_dbfs_x10 = dec_dbfs_x10((float)peak);
+}
+
+/* The memory the refinement works in: stages' scratch and the refined stream. */
+struct refine_mem {
+	void *scratch;
+	size_t scratch_len;
+	int16_t *samples;
+};
+
+/*
+ * Measure @p cur, refine it while the signal is narrow enough, measure again: *meas is the last
+ * measurement, @p cur the stream it belongs to.
+ */
+static void measure_refine(struct gws *work, struct burst *cur, struct meas *meas,
+			   const struct refine_mem *mem)
+{
+	uint32_t total = 1U;
 	bool refined = false;
 
-	if (b == NULL || out == NULL) {
-		return -EINVAL;
-	}
-	memset(out, 0, sizeof(*out));
-	h = &out->hdr;
-	h->freq_hz = b->freq_hz;
-	h->flags = map_flags(b->flags);
-	h->rx_gain = b->gain;
-	h->channel = (uint8_t)b->chan;
-	h->channels = (uint8_t)b->channels;
-	h->floor_dbfs_x10 = dec_dbfs_x10(b->floor);
-	h->sample_rate_hz = b->rate_hz;
-	h->modulation = PCAP_MOD_UNKNOWN;
-	if (b->n == 0U || b->iq == NULL || b->rate_hz == 0U) {
-		/* Metadata only (a wideband record's). */
-		if ((b->flags & BURST_F_WIDEBAND) != 0U) {
-			h->modulation = PCAP_MOD_WIDEBAND;
-		}
-		h->power_dbfs_x10 = dec_dbfs_x10(b->power);
-		h->peak_dbfs_x10 = h->power_dbfs_x10;
-		if (b->rate_hz > 0U && b->loud_to >= b->loud_from) {
-			h->duration_us = (uint32_t)((float)(b->loud_to - b->loud_from + 1U) * 1e6f /
-							    (float)b->rate_hz +
-						    0.5f);
-		}
-		out->start = b->loud_from;
-		return 0;
-	}
-	if (scratch == NULL || scratch_len < dec_generic_scratch(b->n)) {
-		return -ENOMEM;
-	}
-	p = align8(scratch);
-	ws = (struct gws *)p;
-	p += al8(sizeof(struct gws));
-	rs = p;
-	rlen = al8(refine_scratch(b->n));
-	p += rlen;
-	sbuf = (int16_t *)p;
-	p += al8(4U * ((size_t)b->n / 2U + 1U));
-	memset(&c, 0, sizeof(c));
-	c.sym = ws->sym;
-	c.sym_max = SYM_MAX;
-	c.step = (int16_t *)p;
-	c.ws = ws;
-	c.out = out;
-	c.cap = PCAP_BURST_BITS_MAX;
-	if (cfg != NULL && cfg->max_bits > 0U && cfg->max_bits < PCAP_BURST_BITS_MAX) {
-		c.cap = cfg->max_bits;
-	}
-
-	/* The loud part (loud_to is its last sample), trimmed to the envelope. */
-	a = b->loud_from < b->n ? b->loud_from : b->n - 1U;
-	e = (b->loud_to < b->n ? b->loud_to : b->n - 1U) + 1U;
-	if (e <= a) {
-		a = 0U;
-		e = b->n;
-	}
-	trim(b->iq, b->floor, &a, &e);
-	for (uint32_t k = a; k < e; k++) {
-		uint32_t v = pw(b->iq, k);
-
-		sum += v;
-		peak = v > peak ? v : peak;
-	}
-	out->start = a;
-	h->duration_us = (uint32_t)((float)(e - a) * 1e6f / (float)b->rate_hz + 0.5f);
-	h->power_dbfs_x10 = dec_dbfs_x10((float)sum / (float)(e - a));
-	h->peak_dbfs_x10 = dec_dbfs_x10((float)peak);
-
-	/* Measure, refine while the signal is narrow enough, measure again. */
-	twiddles(ws);
-	cur = *b;
-	cur.iq = b->iq + 2U * a;
-	cur.n = e - a;
-	if (cfg != NULL && cfg->max_samples > 0U && cur.n > cfg->max_samples) {
-		cur.n = cfg->max_samples;
-	}
-	cur.loud_from = 0U;
-	cur.loud_to = cur.n - 1U;
 	for (;;) {
-		unsigned int d;
-		float snr, f0, off;
+		unsigned int decim;
+		float floor_before, off;
 
-		if (!measure(ws, cur.iq, cur.n, (float)cur.rate_hz, cur.floor, refined, &c.m) ||
-		    !(c.m.sig > 0.0f) || !(c.m.bw > 0.0f)) {
+		if (!measure(work, cur->iq, cur->n, (float)cur->rate_hz, cur->floor, refined,
+			     meas) ||
+		    !(meas->sig > 0.0f) || !(meas->bw > 0.0f)) {
 			break;
 		}
-		snr = c.m.sig / (c.m.noise * fmaxf(c.m.bw, 3.0f * c.m.bin) / (float)cur.rate_hz);
-		if (snr < SNR_MIN) {
+		if (meas_snr(meas, (float)cur->rate_hz) < SNR_MIN) {
 			break;
 		}
-		d = refine_decim(cur.rate_hz, (uint32_t)c.m.bw);
-		while (d > 1U && (total * d > REFINE_DECIM_MAX || cur.n / d < REFINE_KEEP)) {
-			d /= 2U;
+		decim = refine_decim(cur->rate_hz, (uint32_t)meas->bw);
+		while (decim > 1U &&
+		       (total * decim > REFINE_DECIM_MAX || cur->n / decim < REFINE_KEEP)) {
+			decim /= 2U;
 		}
-		f0 = cur.floor;
-		off = (float)lrintf(c.m.centre);
-		if (d < 2U || refine_run(&cur, (int32_t)off, d, sbuf, rs, rlen, &cur) != 0) {
+		floor_before = cur->floor;
+		off = (float)lrintf(meas->centre);
+		if (decim < 2U || refine_run(cur, (int32_t)off, decim, mem->samples, mem->scratch,
+					     mem->scratch_len, cur) != 0) {
 			break;
 		}
-		total *= d;
+		total *= decim;
 		refined = true;
 		/*
 		 * No further refinement can follow and the bins coarsen little: the measurement
 		 * carried over to the refined stream rather than repeated (the spectra are a short
 		 * burst's main cost): the signal passes, the noise as the floor does.
 		 */
-		if (d <= 4U && (2U * total > REFINE_DECIM_MAX || cur.n / 2U < REFINE_KEEP)) {
-			c.m.centre -= off;
-			c.m.peak -= off;
-			c.m.noise *= f0 > 0.0f ? cur.floor / f0 : 1.0f / (float)d;
+		if (decim <= 4U && (2U * total > REFINE_DECIM_MAX || cur->n / 2U < REFINE_KEEP)) {
+			meas->centre -= off;
+			meas->peak -= off;
+			meas->noise *= floor_before > 0.0f ? cur->floor / floor_before
+							   : 1.0f / (float)decim;
 			break;
 		}
 	}
+}
 
-	c.iq = cur.iq;
-	c.n = cur.n;
-	c.rate = (float)cur.rate_hz;
-	classify(&c);
+/* The header fields the classification gives, and the bits dropped when it found no stream. */
+static void hdr_classified(struct ctx *ctx, const struct burst *cur, const struct burst *burst)
+{
+	struct pcap_burst_hdr *hdr = &ctx->out->hdr;
 
-	h->modulation = c.mod;
-	h->sample_rate_hz = cur.rate_hz;
-	h->bandwidth_hz = c.m.bw > 0.0f ? (uint32_t)(c.m.bw + 0.5f) : 0U;
-	h->offset_hz = (int32_t)((int64_t)cur.freq_hz - (int64_t)b->freq_hz) +
-		       (int32_t)lrintf(c.centre_hz);
-	if (c.have_grid && c.g.t > 0.0f) {
-		h->symbol_rate = (uint32_t)(c.rate / c.g.t + 0.5f);
+	hdr->modulation = ctx->mod;
+	hdr->sample_rate_hz = cur->rate_hz;
+	hdr->bandwidth_hz = ctx->m.bw > 0.0f ? (uint32_t)(ctx->m.bw + 0.5f) : 0U;
+	hdr->offset_hz = (int32_t)((int64_t)cur->freq_hz - (int64_t)burst->freq_hz) +
+			 (int32_t)lrintf(ctx->centre_hz);
+	if (ctx->have_grid && ctx->g.t > 0.0f) {
+		hdr->symbol_rate = (uint32_t)(ctx->rate / ctx->g.t + 0.5f);
 	}
-	if (c.mod == PCAP_MOD_2FSK || c.mod == PCAP_MOD_4FSK || c.mod == PCAP_MOD_MSK) {
-		h->deviation_hz = (uint32_t)(c.dev_hz + 0.5f);
+	if (ctx->mod == PCAP_MOD_2FSK || ctx->mod == PCAP_MOD_4FSK || ctx->mod == PCAP_MOD_MSK) {
+		hdr->deviation_hz = (uint32_t)(ctx->dev_hz + 0.5f);
 	}
-	if (c.mod == PCAP_MOD_UNKNOWN || c.mod == PCAP_MOD_WIDEBAND || c.mod == PCAP_MOD_CW) {
-		drop_bits(&c);
-		h->symbol_rate = 0U;
+	if (ctx->mod == PCAP_MOD_UNKNOWN || ctx->mod == PCAP_MOD_WIDEBAND ||
+	    ctx->mod == PCAP_MOD_CW) {
+		drop_bits(ctx);
+		hdr->symbol_rate = 0U;
 	}
-	if (h->nbits > 0U) {
-		h->flags |= PCAP_BF_BITS;
+	if (hdr->nbits > 0U) {
+		hdr->flags |= PCAP_BF_BITS;
 	}
+}
+
+int dec_generic_run(const struct burst *burst, const struct dec_generic_cfg *cfg, void *scratch,
+		    size_t scratch_len, struct dec_generic_out *out)
+{
+	struct burst cur;
+	struct gws *work;
+	struct ctx ctx;
+	struct refine_mem mem;
+	uint8_t *cursor;
+	uint32_t start, end;
+
+	if (burst == NULL || out == NULL) {
+		return -EINVAL;
+	}
+	memset(out, 0, sizeof(*out));
+	hdr_init(&out->hdr, burst);
+	if (burst->n == 0U || burst->iq == NULL || burst->rate_hz == 0U) {
+		hdr_metadata_only(out, burst);
+		return 0;
+	}
+	if (scratch == NULL || scratch_len < dec_generic_scratch(burst->n)) {
+		return -ENOMEM;
+	}
+	cursor = align8(scratch);
+	work = (struct gws *)cursor;
+	cursor += al8(sizeof(struct gws));
+	mem.scratch = cursor;
+	mem.scratch_len = al8(refine_scratch(burst->n));
+	cursor += mem.scratch_len;
+	mem.samples = (int16_t *)cursor;
+	cursor += al8(4U * ((size_t)burst->n / 2U + 1U));
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.sym = work->sym;
+	ctx.sym_max = SYM_MAX;
+	ctx.step = (int16_t *)cursor;
+	ctx.ws = work;
+	ctx.out = out;
+	ctx.cap = PCAP_BURST_BITS_MAX;
+	if (cfg != NULL && cfg->max_bits > 0U && cfg->max_bits < PCAP_BURST_BITS_MAX) {
+		ctx.cap = cfg->max_bits;
+	}
+
+	loud_part(burst, out, &start, &end);
+	twiddles(work);
+	cur = *burst;
+	cur.iq = burst->iq + 2U * start;
+	cur.n = end - start;
+	if (cfg != NULL && cfg->max_samples > 0U && cur.n > cfg->max_samples) {
+		cur.n = cfg->max_samples;
+	}
+	cur.loud_from = 0U;
+	cur.loud_to = cur.n - 1U;
+	measure_refine(work, &cur, &ctx.m, &mem);
+
+	ctx.iq = cur.iq;
+	ctx.n = cur.n;
+	ctx.rate = (float)cur.rate_hz;
+	classify(&ctx);
+	hdr_classified(&ctx, &cur, burst);
 	return 0;
 }

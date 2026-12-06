@@ -18,18 +18,18 @@ K_MSGQ_DEFINE(free_q, sizeof(struct burst *), CONFIG_APP_PCAP_BURSTS, 4);
 
 struct burst *burst_get(void)
 {
-	struct burst *b;
+	struct burst *burst;
 
-	if (k_msgq_get(&free_q, &b, K_NO_WAIT) != 0) {
+	if (k_msgq_get(&free_q, &burst, K_NO_WAIT) != 0) {
 		return NULL;
 	}
-	*b = (struct burst){.iq = b->iq};
-	return b;
+	*burst = (struct burst){.iq = burst->iq};
+	return burst;
 }
 
-void burst_put(struct burst *b)
+void burst_put(struct burst *burst)
 {
-	(void)k_msgq_put(&free_q, &b, K_NO_WAIT);
+	(void)k_msgq_put(&free_q, &burst, K_NO_WAIT);
 }
 
 uint32_t burst_free_count(void)
@@ -45,10 +45,10 @@ int16_t burst_dbfs_x10(float power)
 static int burst_pool_init(void)
 {
 	for (unsigned int i = 0; i < CONFIG_APP_PCAP_BURSTS; i++) {
-		struct burst *b = &bursts[i];
+		struct burst *burst = &bursts[i];
 
-		b->iq = mem[i];
-		(void)k_msgq_put(&free_q, &b, K_NO_WAIT);
+		burst->iq = mem[i];
+		(void)k_msgq_put(&free_q, &burst, K_NO_WAIT);
 	}
 	return 0;
 }

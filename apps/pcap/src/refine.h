@@ -27,19 +27,19 @@
  */
 unsigned int refine_decim(uint32_t rate_hz, uint32_t bandwidth_hz);
 
-/* Scratch bytes refine_run() needs for a stream of @p n samples. */
-size_t refine_scratch(uint32_t n);
+/* Scratch bytes refine_run() needs for a stream of @p sample_count samples. */
+size_t refine_scratch(uint32_t sample_count);
 
 /*
- * @p b mixed down by @p offset_hz (the signal's centre against b->freq_hz; the mixer's phase
- * starts at 0 at the first sample) and decimated by @p decim (1, 2, 4 .. REFINE_DECIM_MAX;
- * -EINVAL otherwise), one half-band stage per factor of two, into @p out (room for b->n / decim
+ * @p burst mixed down by @p offset_hz (the signal's centre against burst->freq_hz; the mixer's
+ * phase starts at 0 at the first sample) and decimated by @p decim (1, 2, 4 .. REFINE_DECIM_MAX;
+ * -EINVAL otherwise), one half-band stage per factor of two, into @p out (room for burst->n / decim
  * interleaved pairs; samples saturate to int16). @p view describes the result: rate_hz / decim,
  * freq_hz + offset_hz, m0 and n, loud_from and loud_to scaled down, iq = out, the rest copied
- * (chan, channels, floor and power scaled by the stages' noise bandwidth: the floor of the
- * narrower stream). 0 or a negative errno.
+ * (chan, channels, floor and power scaled by the stages' noise bandwidth: the floor of the narrower
+ * stream). 0 or a negative errno.
  */
-int refine_run(const struct burst *b, int32_t offset_hz, unsigned int decim, int16_t *out,
+int refine_run(const struct burst *burst, int32_t offset_hz, unsigned int decim, int16_t *out,
 	       void *scratch, size_t scratch_len, struct burst *view);
 
 #endif /* REFINE_H_ */

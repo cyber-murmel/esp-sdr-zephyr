@@ -121,72 +121,73 @@ struct match {
 };
 
 /* In the coarse step's loop: inline at -Os too. */
-static inline __attribute__((always_inline)) uint32_t popcount32(uint32_t v)
+static inline __attribute__((always_inline)) uint32_t popcount32(uint32_t value)
 {
-	v = v - ((v >> 1) & 0x55555555U);
-	v = (v & 0x33333333U) + ((v >> 2) & 0x33333333U);
-	v = (v + (v >> 4)) & 0x0F0F0F0FU;
-	return (v * 0x01010101U) >> 24;
+	value = value - ((value >> 1) & 0x55555555U);
+	value = (value & 0x33333333U) + ((value >> 2) & 0x33333333U);
+	value = (value + (value >> 4)) & 0x0F0F0F0FU;
+	return (value * 0x01010101U) >> 24;
 }
 
 /* CRCInit as the CONNECT_IND carries it to the start state of btle_crcgen_lut(): bit reversed. */
-static uint32_t rev24(uint32_t v)
+static uint32_t rev24(uint32_t value)
 {
-	uint32_t r = 0;
+	uint32_t reversed = 0;
 
 	for (unsigned int i = 0; i < 24U; i++) {
-		r |= ((v >> i) & 1U) << (23U - i);
+		reversed |= ((value >> i) & 1U) << (23U - i);
 	}
-	return r;
+	return reversed;
 }
 
-static uint32_t isqrt64(uint64_t v)
+static uint32_t isqrt64(uint64_t value)
 {
-	uint64_t r = 0, bit = 1ULL << 62;
+	uint64_t root = 0, bit = 1ULL << 62;
 
-	while (bit > v) {
+	while (bit > value) {
 		bit >>= 2;
 	}
 	while (bit != 0U) {
-		if (v >= r + bit) {
-			v -= r + bit;
-			r = (r >> 1) + bit;
+		if (value >= root + bit) {
+			value -= root + bit;
+			root = (root >> 1) + bit;
 		} else {
-			r >>= 1;
+			root >>= 1;
 		}
 		bit >>= 2;
 	}
-	return (uint32_t)r;
+	return (uint32_t)root;
 }
 
 int dec_ble_rf_channel(uint64_t freq_hz)
 {
-	int64_t d, c, dev;
+	int64_t shifted_hz, channel, dev;
 
 	if (freq_hz > (uint64_t)INT64_MAX / 2U) {
 		return -1;
 	}
-	d = (int64_t)freq_hz - RF_BASE_HZ + RF_STEP_HZ / 2;
-	if (d < 0) {
+	shifted_hz = (int64_t)freq_hz - RF_BASE_HZ + RF_STEP_HZ / 2;
+	if (shifted_hz < 0) {
 		return -1;
 	}
-	c = d / RF_STEP_HZ;
-	dev = d - c * RF_STEP_HZ - RF_STEP_HZ / 2;
-	if (c >= RF_COUNT || dev <= -RF_TOL_HZ || dev >= RF_TOL_HZ) {
+	channel = shifted_hz / RF_STEP_HZ;
+	dev = shifted_hz - channel * RF_STEP_HZ - RF_STEP_HZ / 2;
+	if (channel >= RF_COUNT || dev <= -RF_TOL_HZ || dev >= RF_TOL_HZ) {
 		return -1;
 	}
-	return (int)c;
+	return (int)channel;
 }
 
-size_t dec_ble_scratch(uint32_t n)
+size_t dec_ble_scratch(uint32_t sample_count)
 {
 	/* Alignment, the claims, the angles and the symbol sums. */
-	return 4U + (size_t)CLAIMS(n) * sizeof(struct claim) + 2U * (size_t)n * sizeof(int16_t);
+	return 4U + (size_t)CLAIMS(sample_count) * sizeof(struct claim) +
+	       2U * (size_t)sample_count * sizeof(int16_t);
 }
 
-static unsigned int patterns(const struct dec_ble_cfg *cfg, struct pat *pt)
+static unsigned int patterns(const struct dec_ble_cfg *cfg, struct pat *pats_out)
 {
-	unsigned int n = 0;
+	unsigned int pat_count = 0;
 
 	for (unsigned int i = 0; i < cfg->aa_count; i++) {
 		int32_t ones = (int32_t)popcount32(cfg->aa[i].aa);
@@ -196,34 +197,35 @@ static unsigned int patterns(const struct dec_ble_cfg *cfg, struct pat *pt)
 		if (ones == 0 || ones == 32) {
 			continue;
 		}
-		pt[n].aa = cfg->aa[i].aa;
-		pt[n].crc_init = cfg->aa[i].crc_init & 0xFFFFFFU;
-		pt[n].n1 = ones;
-		pt[n].n0 = 32 - ones;
-		pt[n].psum = psum;
-		pt[n].varp = 1024 - psum * psum;
-		pt[n].gate =
+		pats_out[pat_count].aa = cfg->aa[i].aa;
+		pats_out[pat_count].crc_init = cfg->aa[i].crc_init & 0xFFFFFFU;
+		pats_out[pat_count].n1 = ones;
+		pats_out[pat_count].n0 = 32 - ones;
+		pats_out[pat_count].psum = psum;
+		pats_out[pat_count].varp = 1024 - psum * psum;
+		pats_out[pat_count].gate =
 			cfg->max_errors + GATE_SLACK + (uint32_t)(psum < 0 ? -psum : psum) / 8U;
-		n++;
+		pat_count++;
 	}
-	return n;
+	return pat_count;
 }
 
 /*
  * The phase step from every sample to the next: one dec_step() a sample. Not inlined: inside
- * dec_ble_run() the S3 ran out of registers for dec_angle() (spills in the loop), and the
- * burst's length in a local, which a store to d could otherwise change, gives a counted loop.
+ * dec_ble_run() the S3 ran out of registers for dec_angle() (spills in the loop), and the burst's
+ * length in a local, which a store to angles_out could otherwise change, gives a counted loop.
  */
-static __attribute__((noinline)) void angles(const struct burst *b, int16_t *d)
+static __attribute__((noinline)) void angles(const struct burst *burst, int16_t *angles_out)
 {
-	const int16_t *iq = b->iq;
-	const uint32_t n = b->n;
+	const int16_t *iq_pairs = burst->iq;
+	const uint32_t sample_count = burst->n;
 
-	for (uint32_t i = 0; i + 1U < n; i++, iq += 2) {
+	for (uint32_t i = 0; i + 1U < sample_count; i++, iq_pairs += 2) {
 		/* +pi (32768) wraps to -pi: the same angle. */
-		d[i] = (int16_t)dec_step(iq[0], iq[1], iq[2], iq[3]);
+		angles_out[i] =
+			(int16_t)dec_step(iq_pairs[0], iq_pairs[1], iq_pairs[2], iq_pairs[3]);
 	}
-	d[n - 1U] = 0;
+	angles_out[sample_count - 1U] = 0;
 }
 
 /*
@@ -233,105 +235,109 @@ static __attribute__((noinline)) void angles(const struct burst *b, int16_t *d)
  * own sps angles: a running sum over all phases at once took the S3 20 instructions a sample at
  * 2 samples a symbol, this 8.
  */
-static void symbol_sums(struct ctx *c, struct pass *ps)
+static void symbol_sums(struct ctx *ctx, struct pass *pass)
 {
-	const uint32_t sps = ps->sps;
-	const uint32_t total = c->b->n - sps;
+	const uint32_t sps = pass->sps;
+	const uint32_t total = ctx->b->n - sps;
 	const uint32_t stride = (total + sps - 1U) / sps;
-	int16_t *const sums = c->sums;
+	int16_t *const sums = ctx->sums;
 
-	for (uint32_t p = 0; p < sps; p++) {
-		const uint32_t kn = total > p ? (total - p + sps - 1U) / sps : 0U;
-		const int16_t *x = c->d + p;
-		int16_t *o = sums + p * stride;
+	for (uint32_t phase = 0; phase < sps; phase++) {
+		const uint32_t symbol_count = total > phase ? (total - phase + sps - 1U) / sps : 0U;
+		const int16_t *angle_at = ctx->d + phase;
+		int16_t *sums_out = sums + phase * stride;
 
-		ps->s[p] = o;
-		ps->k[p] = kn;
+		pass->s[phase] = sums_out;
+		pass->k[phase] = symbol_count;
 		if (sps == 2U) {
-			for (uint32_t k = 0; k < kn; k++, x += 2) {
-				o[k] = (int16_t)((x[0] + x[1] + 1) >> 1);
+			for (uint32_t k = 0; k < symbol_count; k++, angle_at += 2) {
+				sums_out[k] = (int16_t)((angle_at[0] + angle_at[1] + 1) >> 1);
 			}
 		} else {
-			for (uint32_t k = 0; k < kn; k++, x += 4) {
-				o[k] = (int16_t)((x[0] + x[1] + x[2] + x[3] + 2) >> 2);
+			for (uint32_t k = 0; k < symbol_count; k++, angle_at += 4) {
+				sums_out[k] = (int16_t)((angle_at[0] + angle_at[1] + angle_at[2] +
+							 angle_at[3] + 2) >>
+							2);
 			}
 		}
 	}
 }
 
 /*
- * find_aa() at one position: the normalised correlation (Q14) of the 32 soft symbols from @p s
- * with the address's +-1 pattern, and the bit errors against the window's own midpoint (the
- * middle between the mean of the symbols where the address has ones and that where it has
- * zeros), returned. A flat window matches nothing.
+ * find_aa() at one position: the normalised correlation (Q14) of the 32 soft symbols from @p
+ * symbols with the address's +-1 pattern, and the bit errors against the window's own midpoint (the
+ * middle between the mean of the symbols where the address has ones and that where it has zeros),
+ * returned. A flat window matches nothing.
  */
-static uint32_t exact(const int16_t *s, const struct pat *pt, int32_t *r)
+static uint32_t exact(const int16_t *symbols, const struct pat *pat, int32_t *corr_out)
 {
-	int32_t s1 = 0, a1 = 0, a0, num, den;
-	int64_t s2 = 0, c, var;
+	int32_t sum = 0, ones_sum = 0, zeros_sum, num, den;
+	int64_t square_sum = 0, cross, var;
 	uint32_t errors = 0, i;
 
 	for (i = 0; i < AA_SYMS; i++) {
-		int32_t v = s[i];
+		int32_t symbol = symbols[i];
 
-		s1 += v;
-		s2 += (int64_t)v * v;
-		if (((pt->aa >> i) & 1U) != 0U) {
-			a1 += v;
+		sum += symbol;
+		square_sum += (int64_t)symbol * symbol;
+		if (((pat->aa >> i) & 1U) != 0U) {
+			ones_sum += symbol;
 		}
 	}
-	var = 32 * s2 - (int64_t)s1 * s1;
+	var = 32 * square_sum - (int64_t)sum * sum;
 	if (var <= 0) {
-		*r = 0;
+		*corr_out = 0;
 		return AA_SYMS;
 	}
-	a0 = s1 - a1;
-	c = 32 * (int64_t)(a1 - a0) - (int64_t)pt->psum * s1;
-	*r = (int32_t)(c * 16384 / (int64_t)isqrt64((uint64_t)var * (uint64_t)pt->varp));
-	num = a1 * pt->n0 + a0 * pt->n1;
-	den = 2 * pt->n1 * pt->n0;
+	zeros_sum = sum - ones_sum;
+	cross = 32 * (int64_t)(ones_sum - zeros_sum) - (int64_t)pat->psum * sum;
+	*corr_out =
+		(int32_t)(cross * 16384 / (int64_t)isqrt64((uint64_t)var * (uint64_t)pat->varp));
+	num = ones_sum * pat->n0 + zeros_sum * pat->n1;
+	den = 2 * pat->n1 * pat->n0;
 	for (i = 0; i < AA_SYMS; i++) {
-		errors += (uint32_t)(s[i] * den > num) ^ ((pt->aa >> i) & 1U);
+		errors += (uint32_t)(symbols[i] * den > num) ^ ((pat->aa >> i) & 1U);
 	}
 	return errors;
 }
 
 /*
- * The fine step from sample position @p x0 (phase x0 % sps, symbol x0 / sps) to one symbol past
- * the first position that matches; positions up to @p done were looked at before. True with
- * the best match in @p best.
+ * The fine step from sample position @p start_pos (phase start_pos % sps, symbol
+ * start_pos / sps) to one symbol past the first position that matches; positions up to
+ * @p done were looked at before. True with the best match in @p best.
  */
-static bool fine(const struct ctx *c, const struct pass *ps, int32_t x0, uint32_t k0min,
+static bool fine(const struct ctx *ctx, const struct pass *pass, int32_t start_pos, uint32_t k0min,
 		 int32_t *done, struct match *best)
 {
-	const int32_t sps = (int32_t)ps->sps;
-	int32_t x = x0 > *done ? x0 : *done + 1;
-	int32_t xend = x0 + sps - 1;
+	const int32_t sps = (int32_t)pass->sps;
+	int32_t pos = start_pos > *done ? start_pos : *done + 1;
+	int32_t xend = start_pos + sps - 1;
 	bool found = false;
 
-	for (; x <= xend; x++) {
-		uint32_t p = (uint32_t)x % ps->sps, k = (uint32_t)x / ps->sps;
+	for (; pos <= xend; pos++) {
+		uint32_t phase = (uint32_t)pos % pass->sps, k = (uint32_t)pos / pass->sps;
 
-		*done = x;
-		if (k < k0min || ps->k[p] < MIN_SYMS || k > ps->k[p] - MIN_SYMS) {
+		*done = pos;
+		if (k < k0min || pass->k[phase] < MIN_SYMS || k > pass->k[phase] - MIN_SYMS) {
 			continue;
 		}
-		for (unsigned int j = 0; j < c->npat; j++) {
-			int32_t r;
-			uint32_t e = exact(ps->s[p] + k, &c->pat[j], &r);
+		for (unsigned int j = 0; j < ctx->npat; j++) {
+			int32_t corr;
+			uint32_t bit_errors = exact(pass->s[phase] + k, &ctx->pat[j], &corr);
 
-			if (e > c->cfg->max_errors) {
+			if (bit_errors > ctx->cfg->max_errors) {
 				continue;
 			}
 			if (!found) {
-				xend = x + sps - 1;
+				xend = pos + sps - 1;
 			}
-			if (!found || e < best->errors || (e == best->errors && r > best->r)) {
-				best->p = p;
+			if (!found || bit_errors < best->errors ||
+			    (bit_errors == best->errors && corr > best->r)) {
+				best->p = phase;
 				best->k = k;
-				best->pat = &c->pat[j];
-				best->errors = e;
-				best->r = r;
+				best->pat = &ctx->pat[j];
+				best->errors = bit_errors;
+				best->r = corr;
 				found = true;
 			}
 		}
@@ -340,51 +346,51 @@ static bool fine(const struct ctx *c, const struct pass *ps, int32_t x0, uint32_
 }
 
 /*
- * @p nbytes bytes of the symbols from @p s, a one where a symbol lies above the level
+ * @p nbytes bytes of the symbols from @p symbols, a one where a symbol lies above the level
  * num / den, the first symbol on air in each byte's bit 7 (as le_dewhiten() takes them).
  */
-static void slice(const int16_t *s, int32_t num, int32_t den, uint8_t *out, uint32_t nbytes)
+static void slice(const int16_t *symbols, int32_t num, int32_t den, uint8_t *out, uint32_t nbytes)
 {
-	for (uint32_t i = 0; i < nbytes; i++, s += 8) {
-		uint32_t v = 0;
+	for (uint32_t i = 0; i < nbytes; i++, symbols += 8) {
+		uint32_t byte_value = 0;
 
 		for (uint32_t j = 0; j < 8U; j++) {
-			v = (v << 1) | (uint32_t)(s[j] * den > num);
+			byte_value = (byte_value << 1) | (uint32_t)(symbols[j] * den > num);
 		}
-		out[i] = (uint8_t)v;
+		out[i] = (uint8_t)byte_value;
 	}
 }
 
 /* Mean I^2 + Q^2 over samples [from, to) of the burst. */
-static float power(const struct burst *b, int32_t from, int32_t to)
+static float power(const struct burst *burst, int32_t from, int32_t to_sample)
 {
 	uint64_t acc = 0;
 
 	if (from < 0) {
 		from = 0;
 	}
-	if (to > (int32_t)b->n) {
-		to = (int32_t)b->n;
+	if (to_sample > (int32_t)burst->n) {
+		to_sample = (int32_t)burst->n;
 	}
-	if (to <= from) {
+	if (to_sample <= from) {
 		return 0.0f;
 	}
-	for (int32_t i = from; i < to; i++) {
-		int32_t vi = b->iq[2 * i], vq = b->iq[2 * i + 1];
+	for (int32_t i = from; i < to_sample; i++) {
+		int32_t i_value = burst->iq[2 * i], q_value = burst->iq[2 * i + 1];
 
-		acc += (uint32_t)(vi * vi) + (uint32_t)(vq * vq);
+		acc += (uint32_t)(i_value * i_value) + (uint32_t)(q_value * q_value);
 	}
-	return (float)acc / (float)(to - from);
+	return (float)acc / (float)(to_sample - from);
 }
 
-static uint32_t le_get(const uint8_t *p, unsigned int bytes)
+static uint32_t le_get(const uint8_t *bytes_in, unsigned int bytes)
 {
-	uint32_t v = 0;
+	uint32_t value = 0;
 
 	for (unsigned int i = 0; i < bytes; i++) {
-		v |= (uint32_t)p[i] << (8U * i);
+		value |= (uint32_t)bytes_in[i] << (8U * i);
 	}
-	return v;
+	return value;
 }
 
 /*
@@ -395,88 +401,88 @@ static uint32_t le_get(const uint8_t *p, unsigned int bytes)
  * packet, or after the address when the CRC failed (its length is not to be trusted) or the
  * burst ends before the packet does (ble_pcap.py's decode()).
  */
-static uint32_t decode(struct ctx *c, const struct pass *ps, const struct match *m)
+static uint32_t decode(struct ctx *ctx, const struct pass *pass, const struct match *match)
 {
-	const struct pat *pt = m->pat;
-	const int16_t *s = ps->s[m->p] + m->k;
-	const uint32_t avail = ps->k[m->p] - m->k;
-	const uint32_t sps = ps->sps;
+	const struct pat *pat = match->pat;
+	const int16_t *symbols = pass->s[match->p] + match->k;
+	const uint32_t avail = pass->k[match->p] - match->k;
+	const uint32_t sps = pass->sps;
 	struct dec_ble_pkt pkt;
-	int32_t num = 0, den, x, end;
-	uint32_t rx = 0, len, nbytes, i;
+	int32_t num = 0, den, aa_pos, end;
+	uint32_t received_aa = 0, len, nbytes, i;
 	uint8_t hdr[2];
 	bool trusted;
 
-	if (m->k >= LEVEL_SYMS) {
+	if (match->k >= LEVEL_SYMS) {
 		for (i = 1; i <= LEVEL_SYMS; i++) {
-			num += s[-(int32_t)i];
+			num += symbols[-(int32_t)i];
 		}
 		den = (int32_t)LEVEL_SYMS;
 	} else {
-		int32_t a1 = 0, a0 = 0;
+		int32_t ones_sum = 0, zeros_sum = 0;
 
 		for (i = 0; i < AA_SYMS; i++) {
-			if (((pt->aa >> i) & 1U) != 0U) {
-				a1 += s[i];
+			if (((pat->aa >> i) & 1U) != 0U) {
+				ones_sum += symbols[i];
 			} else {
-				a0 += s[i];
+				zeros_sum += symbols[i];
 			}
 		}
-		num = a1 * pt->n0 + a0 * pt->n1;
-		den = 2 * pt->n1 * pt->n0;
+		num = ones_sum * pat->n0 + zeros_sum * pat->n1;
+		den = 2 * pat->n1 * pat->n0;
 	}
 	for (i = 0; i < AA_SYMS; i++) {
-		rx |= (uint32_t)(s[i] * den > num) << i;
+		received_aa |= (uint32_t)(symbols[i] * den > num) << i;
 	}
-	slice(s + AA_SYMS, num, den, hdr, 2U);
-	le_dewhiten(hdr, 2U, c->mhz);
+	slice(symbols + AA_SYMS, num, den, hdr, 2U);
+	le_dewhiten(hdr, 2U, ctx->mhz);
 	len = hdr[1];
 	nbytes = 2U + len + 3U;
 	if (AA_SYMS + 8U * nbytes > avail) {
-		return m->k + AA_SYMS;
+		return match->k + AA_SYMS;
 	}
 
 	memset(&pkt, 0, sizeof(pkt));
-	pkt.phy = ps->phy;
-	pkt.aa = pt->aa;
-	pkt.aa_errors = (uint8_t)popcount32(rx ^ pt->aa);
+	pkt.phy = pass->phy;
+	pkt.aa = pat->aa;
+	pkt.aa_errors = (uint8_t)popcount32(received_aa ^ pat->aa);
 	for (i = 0; i < 4U; i++) {
-		pkt.air[i] = (uint8_t)(pt->aa >> (8U * i));
+		pkt.air[i] = (uint8_t)(pat->aa >> (8U * i));
 	}
-	slice(s + AA_SYMS, num, den, pkt.air + 4, nbytes);
-	le_dewhiten(pkt.air + 4, nbytes, c->mhz);
+	slice(symbols + AA_SYMS, num, den, pkt.air + 4, nbytes);
+	le_dewhiten(pkt.air + 4, nbytes, ctx->mhz);
 	pkt.len = (uint16_t)(4U + nbytes);
-	pkt.crc_checked = pt->crc_init != 0U;
+	pkt.crc_checked = pat->crc_init != 0U;
 	if (pkt.crc_checked) {
-		pkt.crc_ok = btle_crcgen_lut(rev24(pt->crc_init), pkt.air + 4, (int)(2U + len)) ==
+		pkt.crc_ok = btle_crcgen_lut(rev24(pat->crc_init), pkt.air + 4, (int)(2U + len)) ==
 			     le_get(pkt.air + 6U + len, 3U);
 	}
-	x = (int32_t)(m->p + m->k * sps);
-	pkt.start = x - (int32_t)(ps->pre * sps);
-	end = x + (int32_t)((AA_SYMS + 8U * nbytes) * sps);
+	aa_pos = (int32_t)(match->p + match->k * sps);
+	pkt.start = aa_pos - (int32_t)(pass->pre * sps);
+	end = aa_pos + (int32_t)((AA_SYMS + 8U * nbytes) * sps);
 	/* The level is a mean angle a sample: times sps a symbol. */
 	pkt.offset_hz = (int32_t)lrintf(
-		dec_angle_hz((float)num / (float)den * (float)sps, (float)ps->sym_rate));
-	pkt.power = power(c->b, pkt.start, end);
-	if (pt->aa == DEC_BLE_ADV_AA && pkt.crc_ok && (pkt.air[4] & 0x0FU) == PDU_CONNECT_IND &&
+		dec_angle_hz((float)num / (float)den * (float)sps, (float)pass->sym_rate));
+	pkt.power = power(ctx->b, pkt.start, end);
+	if (pat->aa == DEC_BLE_ADV_AA && pkt.crc_ok && (pkt.air[4] & 0x0FU) == PDU_CONNECT_IND &&
 	    len >= CONNECT_LEN) {
 		pkt.conn_aa = le_get(pkt.air + AIR_CONN_AA, 4U);
 		pkt.conn_crc_init = le_get(pkt.air + AIR_CONN_CRC, 3U);
 	}
 
 	trusted = !pkt.crc_checked || pkt.crc_ok;
-	if (trusted && ps->phy == DEC_BLE_PHY_1M && c->nclaims < c->claims_max) {
-		c->claims[c->nclaims].from = pkt.start;
-		c->claims[c->nclaims].to = end;
-		c->nclaims++;
+	if (trusted && pass->phy == DEC_BLE_PHY_1M && ctx->nclaims < ctx->claims_max) {
+		ctx->claims[ctx->nclaims].from = pkt.start;
+		ctx->claims[ctx->nclaims].to = end;
+		ctx->nclaims++;
 	}
-	if (trusted || c->cfg->keep_bad) {
-		c->count++;
-		if (c->emit != NULL) {
-			c->emit(&pkt, c->user);
+	if (trusted || ctx->cfg->keep_bad) {
+		ctx->count++;
+		if (ctx->emit != NULL) {
+			ctx->emit(&pkt, ctx->user);
 		}
 	}
-	return trusted ? m->k + AA_SYMS + 8U * nbytes : m->k + AA_SYMS;
+	return trusted ? match->k + AA_SYMS + 8U * nbytes : match->k + AA_SYMS;
 }
 
 /*
@@ -495,21 +501,22 @@ struct coarse {
 	int32_t hit;
 };
 
-static void coarse_start(struct coarse *cs, const struct pass *ps, uint32_t p, uint32_t k0)
+static void coarse_start(struct coarse *coarse, const struct pass *pass, uint32_t phase,
+			 uint32_t first_symbol)
 {
-	const uint32_t kn = ps->k[p];
+	const uint32_t symbol_count = pass->k[phase];
 
-	cs->s = ps->s[p];
-	cs->p = p;
-	cs->k = k0;
-	cs->ktest = k0 + AA_SYMS - 1U;
-	cs->kend = kn >= MIN_SYMS ? kn - (MIN_SYMS - AA_SYMS) : 0U;
-	cs->reg = 0;
-	cs->fsum = 0;
-	cs->hit = -1;
-	if (k0 < cs->kend) {
+	coarse->s = pass->s[phase];
+	coarse->p = phase;
+	coarse->k = first_symbol;
+	coarse->ktest = first_symbol + AA_SYMS - 1U;
+	coarse->kend = symbol_count >= MIN_SYMS ? symbol_count - (MIN_SYMS - AA_SYMS) : 0U;
+	coarse->reg = 0;
+	coarse->fsum = 0;
+	coarse->hit = -1;
+	if (first_symbol < coarse->kend) {
 		for (uint32_t i = 0; i < AA_SYMS; i++) {
-			cs->fsum += cs->s[k0 + i];
+			coarse->fsum += coarse->s[first_symbol + i];
 		}
 	}
 }
@@ -517,58 +524,67 @@ static void coarse_start(struct coarse *cs, const struct pass *ps, uint32_t p, u
 /* One symbol into the decisions: above the mean of the 32 from it on, or not. */
 #define COARSE_PUSH()                                                                              \
 	do {                                                                                       \
-		int32_t v_ = s[k];                                                                 \
+		int32_t v_ = sums[k];                                                              \
                                                                                                    \
 		reg = (reg >> 1) | ((uint32_t)(32 * v_ > fsum) << 31);                             \
-		fsum += s[k + AA_SYMS] - v_;                                                       \
+		fsum += sums[k + AA_SYMS] - v_;                                                    \
 		k++;                                                                               \
 	} while (0)
 
-/* The phase's next hit: the next window within an address's gate (cs->hit, -1 at the end). */
-static void coarse_next(struct coarse *cs, const struct ctx *c, uint32_t sps)
+/* Whether one of the context's addresses is within its gate of the decisions @p reg. */
+static inline __attribute__((always_inline)) bool any_address_within_gate(const struct ctx *ctx,
+									   uint32_t reg)
 {
-	const int16_t *s = cs->s;
-	const uint32_t kend = cs->kend;
-	uint32_t k = cs->k, reg = cs->reg;
-	int32_t fsum = cs->fsum;
+	for (unsigned int j = 0; j < ctx->npat; j++) {
+		if (popcount32(reg ^ ctx->pat[j].aa) <= ctx->pat[j].gate) {
+			return true;
+		}
+	}
+	return false;
+}
 
-	cs->hit = -1;
-	while (k < kend && k < cs->ktest) {
+/* The phase's next hit: the next window within an address's gate (coarse->hit, -1 at the end). */
+static void coarse_next(struct coarse *coarse, const struct ctx *ctx, uint32_t sps)
+{
+	const int16_t *sums = coarse->s;
+	const uint32_t kend = coarse->kend;
+	uint32_t k = coarse->k, reg = coarse->reg;
+	int32_t fsum = coarse->fsum;
+
+	coarse->hit = -1;
+	while (k < kend && k < coarse->ktest) {
 		COARSE_PUSH();
 	}
-	if (c->npat == 1U) {
-		const uint32_t aa = c->pat[0].aa, gate = c->pat[0].gate;
+	if (ctx->npat == 1U) {
+		const uint32_t access_address = ctx->pat[0].aa, gate = ctx->pat[0].gate;
 
 		while (k < kend) {
 			COARSE_PUSH();
-			if (popcount32(reg ^ aa) <= gate) {
-				cs->hit = (int32_t)(cs->p + (k - AA_SYMS) * sps);
+			if (popcount32(reg ^ access_address) <= gate) {
+				coarse->hit = (int32_t)(coarse->p + (k - AA_SYMS) * sps);
 				break;
 			}
 		}
 	} else {
-		while (k < kend && cs->hit < 0) {
+		while (k < kend && coarse->hit < 0) {
 			COARSE_PUSH();
-			for (unsigned int j = 0; j < c->npat; j++) {
-				if (popcount32(reg ^ c->pat[j].aa) <= c->pat[j].gate) {
-					cs->hit = (int32_t)(cs->p + (k - AA_SYMS) * sps);
-					break;
-				}
+			if (any_address_within_gate(ctx, reg)) {
+				coarse->hit = (int32_t)(coarse->p + (k - AA_SYMS) * sps);
 			}
 		}
 	}
-	cs->k = k;
-	cs->reg = reg;
-	cs->fsum = fsum;
+	coarse->k = k;
+	coarse->reg = reg;
+	coarse->fsum = fsum;
 }
 
-/* Every scanned phase from symbol @p k0 on, each to its first hit. */
-static void coarse_restart(struct coarse *cs, uint32_t nc, uint32_t step, const struct ctx *c,
-			   const struct pass *ps, uint32_t k0)
+/* Every scanned phase from symbol @p first_symbol on, each to its first hit. */
+static void coarse_restart(struct coarse *coarse_phases, uint32_t phase_count, uint32_t step,
+			   const struct ctx *ctx, const struct pass *pass, uint32_t first_symbol)
 {
-	for (uint32_t i = 0; i < nc; i++) {
-		coarse_start(&cs[i], ps, i * step, k0);
-		coarse_next(&cs[i], c, ps->sps);
+	for (uint32_t i = 0; i < phase_count; i++) {
+		coarse_start(&coarse_phases[i], pass, i * step, first_symbol);
+		coarse_next(&coarse_phases[i], ctx, pass->sps);
 	}
 }
 
@@ -578,107 +594,112 @@ static void coarse_restart(struct coarse *cs, uint32_t nc, uint32_t step, const 
  * every other phase (a symbol sum one sample off the eye's centre still decides right) and the
  * fine step starts a sample before the hit.
  */
-static void scan(struct ctx *c, const struct pass *ps)
+static void scan(struct ctx *ctx, const struct pass *pass)
 {
-	const uint32_t step = ps->sps == 4U ? 2U : 1U, nc = ps->sps / step;
-	struct coarse cs[4];
-	struct match m = {0};
-	uint32_t k0min = 0, ci = 0;
+	const uint32_t step = pass->sps == 4U ? 2U : 1U, phase_count = pass->sps / step;
+	struct coarse coarse_phases[4];
+	struct match match = {0};
+	uint32_t k0min = 0, claim_index = 0;
 	int32_t done = -1;
 
-	coarse_restart(cs, nc, step, c, ps, 0U);
+	coarse_restart(coarse_phases, phase_count, step, ctx, pass, 0U);
 	for (;;) {
-		uint32_t first = nc;
-		int32_t x0;
+		uint32_t first = phase_count;
+		int32_t hit_pos;
 
-		for (uint32_t i = 0; i < nc; i++) {
-			if (cs[i].hit >= 0 && (first == nc || cs[i].hit < cs[first].hit)) {
+		for (uint32_t i = 0; i < phase_count; i++) {
+			if (coarse_phases[i].hit >= 0 &&
+			    (first == phase_count ||
+			     coarse_phases[i].hit < coarse_phases[first].hit)) {
 				first = i;
 			}
 		}
-		if (first == nc) {
+		if (first == phase_count) {
 			break;
 		}
-		x0 = cs[first].hit;
-		if (ps->phy == DEC_BLE_PHY_2M) {
-			while (ci < c->nclaims && c->claims[ci].to <= x0) {
-				ci++;
+		hit_pos = coarse_phases[first].hit;
+		if (pass->phy == DEC_BLE_PHY_2M) {
+			while (claim_index < ctx->nclaims &&
+			       ctx->claims[claim_index].to <= hit_pos) {
+				claim_index++;
 			}
-			if (ci < c->nclaims && c->claims[ci].from <= x0) {
-				k0min = ((uint32_t)c->claims[ci].to + ps->sps - 1U) / ps->sps;
-				coarse_restart(cs, nc, step, c, ps, k0min);
+			if (claim_index < ctx->nclaims &&
+			    ctx->claims[claim_index].from <= hit_pos) {
+				k0min = ((uint32_t)ctx->claims[claim_index].to + pass->sps - 1U) /
+					pass->sps;
+				coarse_restart(coarse_phases, phase_count, step, ctx, pass, k0min);
 				continue;
 			}
 		}
-		x0 -= (int32_t)(step - 1U);
-		if (fine(c, ps, x0 > 0 ? x0 : 0, k0min, &done, &m)) {
-			k0min = decode(c, ps, &m);
-			coarse_restart(cs, nc, step, c, ps, k0min);
+		hit_pos -= (int32_t)(step - 1U);
+		if (fine(ctx, pass, hit_pos > 0 ? hit_pos : 0, k0min, &done, &match)) {
+			k0min = decode(ctx, pass, &match);
+			coarse_restart(coarse_phases, phase_count, step, ctx, pass, k0min);
 			continue;
 		}
-		coarse_next(&cs[first], c, ps->sps);
+		coarse_next(&coarse_phases[first], ctx, pass->sps);
 	}
 }
 
-int dec_ble_run(const struct burst *b, const struct dec_ble_cfg *cfg, void *scratch,
+int dec_ble_run(const struct burst *burst, const struct dec_ble_cfg *cfg, void *scratch,
 		size_t scratch_len, dec_ble_emit emit, void *user)
 {
-	struct ctx c;
-	struct pass ps;
-	int rf;
+	struct ctx ctx;
+	struct pass pass;
+	int rf_channel;
 
-	if (b == NULL || cfg == NULL) {
+	if (burst == NULL || cfg == NULL) {
 		return -EINVAL;
 	}
-	if (b->rate_hz != 4000000U && b->rate_hz != 2000000U) {
+	if (burst->rate_hz != 4000000U && burst->rate_hz != 2000000U) {
 		return -ENOTSUP;
 	}
-	if (cfg->aa_count > DEC_BLE_AA_MAX || cfg->max_errors > 2U || b->n > N_MAX ||
-	    (b->n != 0U && b->iq == NULL)) {
+	if (cfg->aa_count > DEC_BLE_AA_MAX || cfg->max_errors > 2U || burst->n > N_MAX ||
+	    (burst->n != 0U && burst->iq == NULL)) {
 		return -EINVAL;
 	}
 	/* Dewhitening needs the channel: a frequency off the grid is the caller's mistake. */
-	rf = dec_ble_rf_channel(b->freq_hz);
-	if (rf < 0) {
+	rf_channel = dec_ble_rf_channel(burst->freq_hz);
+	if (rf_channel < 0) {
 		return -EINVAL;
 	}
-	if (scratch == NULL || scratch_len < dec_ble_scratch(b->n)) {
+	if (scratch == NULL || scratch_len < dec_ble_scratch(burst->n)) {
 		return -ENOMEM;
 	}
 
-	memset(&c, 0, sizeof(c));
-	c.b = b;
-	c.cfg = cfg;
-	c.emit = emit;
-	c.user = user;
-	c.mhz = 2402U + 2U * (unsigned int)rf;
-	c.npat = patterns(cfg, c.pat);
+	memset(&ctx, 0, sizeof(ctx));
+	ctx.b = burst;
+	ctx.cfg = cfg;
+	ctx.emit = emit;
+	ctx.user = user;
+	ctx.mhz = 2402U + 2U * (unsigned int)rf_channel;
+	ctx.npat = patterns(cfg, ctx.pat);
 	/* Not even the shortest packet at 2 samples a symbol. */
-	if (c.npat == 0U || b->n < 2U * MIN_SYMS) {
+	if (ctx.npat == 0U || burst->n < 2U * MIN_SYMS) {
 		return 0;
 	}
-	c.claims = (struct claim *)(((uintptr_t)scratch + 3U) & ~(uintptr_t)3U);
-	c.claims_max = CLAIMS(b->n);
-	c.d = (int16_t *)(c.claims + c.claims_max);
-	c.sums = c.d + b->n;
-	angles(b, c.d);
+	ctx.claims = (struct claim *)(((uintptr_t)scratch + 3U) & ~(uintptr_t)3U);
+	ctx.claims_max = CLAIMS(burst->n);
+	ctx.d = (int16_t *)(ctx.claims + ctx.claims_max);
+	ctx.sums = ctx.d + burst->n;
+	angles(burst, ctx.d);
 
 	if (!cfg->skip_1m) {
-		ps.sps = b->rate_hz / SYM_RATE_1M;
-		ps.pre = PRE_1M;
-		ps.sym_rate = SYM_RATE_1M;
-		ps.phy = DEC_BLE_PHY_1M;
-		symbol_sums(&c, &ps);
-		scan(&c, &ps);
+		pass.sps = burst->rate_hz / SYM_RATE_1M;
+		pass.pre = PRE_1M;
+		pass.sym_rate = SYM_RATE_1M;
+		pass.phy = DEC_BLE_PHY_1M;
+		symbol_sums(&ctx, &pass);
+		scan(&ctx, &pass);
 	}
 
-	if (cfg->phy_2m && b->rate_hz == 4000000U) {
-		ps.sps = 2U;
-		ps.pre = PRE_2M;
-		ps.sym_rate = SYM_RATE_2M;
-		ps.phy = DEC_BLE_PHY_2M;
-		symbol_sums(&c, &ps);
-		scan(&c, &ps);
+	if (cfg->phy_2m && burst->rate_hz == 4000000U) {
+		pass.sps = 2U;
+		pass.pre = PRE_2M;
+		pass.sym_rate = SYM_RATE_2M;
+		pass.phy = DEC_BLE_PHY_2M;
+		symbol_sums(&ctx, &pass);
+		scan(&ctx, &pass);
 	}
-	return c.count;
+	return ctx.count;
 }

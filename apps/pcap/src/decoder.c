@@ -98,18 +98,18 @@ static struct gen_worker {
 	struct dec_generic_out out;
 } gen[APP_GEN_WORKERS];
 
-int decoder_put(struct burst *b)
+int decoder_put(struct burst *burst)
 {
-	struct item it = {.kind = ITEM_BURST, .b = b};
+	struct item item = {.kind = ITEM_BURST, .b = burst};
 
-	return k_msgq_put(&dec_q, &it, K_NO_WAIT) == 0 ? 0 : -ENOSPC;
+	return k_msgq_put(&dec_q, &item, K_NO_WAIT) == 0 ? 0 : -ENOSPC;
 }
 
-int decoder_put_wide(const struct wide_run *w)
+int decoder_put_wide(const struct wide_run *run)
 {
-	struct item it = {.kind = ITEM_WIDE, .w = *w};
+	struct item item = {.kind = ITEM_WIDE, .w = *run};
 
-	return k_msgq_put(&dec_q, &it, K_NO_WAIT) == 0 ? 0 : -ENOSPC;
+	return k_msgq_put(&dec_q, &item, K_NO_WAIT) == 0 ? 0 : -ENOSPC;
 }
 
 uint32_t decoder_backlog(void)
@@ -119,23 +119,24 @@ uint32_t decoder_backlog(void)
 
 /* ---- access addresses (PCAP_REQ_ADD_AA, CONNECT_IND) ---- */
 
-int decoder_aa(uint16_t op, uint32_t aa, uint32_t crc_init)
+int decoder_aa(uint16_t operation, uint32_t access_address, uint32_t crc_init)
 {
 	k_spinlock_key_t key = k_spin_lock(&dc.aa_lock);
 	int ret = 0;
 
-	if (op == 2U) {
+	if (operation == 2U) {
 		dc.host_n = 0;
 		dc.learnt_n = 0;
-	} else if (op == 0U) {
+	} else if (operation == 0U) {
 		if (dc.host_n < DEC_BLE_AA_MAX - 1U - AA_LEARNT) {
-			dc.host[dc.host_n++] = (struct dec_ble_aa){.aa = aa, .crc_init = crc_init};
+			dc.host[dc.host_n++] =
+				(struct dec_ble_aa){.aa = access_address, .crc_init = crc_init};
 		} else {
 			ret = -ENOSPC;
 		}
-	} else if (op == 1U) {
+	} else if (operation == 1U) {
 		for (unsigned int k = 0; k < dc.host_n; k++) {
-			if (dc.host[k].aa == aa) {
+			if (dc.host[k].aa == access_address) {
 				dc.host[k] = dc.host[--dc.host_n];
 				break;
 			}
@@ -147,40 +148,40 @@ int decoder_aa(uint16_t op, uint32_t aa, uint32_t crc_init)
 	return ret;
 }
 
-static void aa_learn(uint32_t aa, uint32_t crc_init)
+static void aa_learn(uint32_t access_address, uint32_t crc_init)
 {
 	k_spinlock_key_t key = k_spin_lock(&dc.aa_lock);
 
 	for (unsigned int k = 0; k < dc.learnt_n; k++) {
-		if (dc.learnt[k].aa == aa) {
+		if (dc.learnt[k].aa == access_address) {
 			dc.learnt[k].crc_init = crc_init;
 			k_spin_unlock(&dc.aa_lock, key);
 			return;
 		}
 	}
-	dc.learnt[dc.learnt_next] = (struct dec_ble_aa){.aa = aa, .crc_init = crc_init};
+	dc.learnt[dc.learnt_next] = (struct dec_ble_aa){.aa = access_address, .crc_init = crc_init};
 	dc.learnt_next = (uint8_t)((dc.learnt_next + 1U) % AA_LEARNT);
 	dc.learnt_n = (uint8_t)MIN(dc.learnt_n + 1U, AA_LEARNT);
 	k_spin_unlock(&dc.aa_lock, key);
 }
 
-static void ble_config(struct dec_ble_cfg *c, const struct burst *b)
+static void ble_config(struct dec_ble_cfg *cfg, const struct burst *burst)
 {
 	k_spinlock_key_t key = k_spin_lock(&dc.aa_lock);
 
-	*c = (struct dec_ble_cfg){
+	*cfg = (struct dec_ble_cfg){
 		.max_errors = 2,
-		.phy_2m = b->rate_hz == 4000000U,
+		.phy_2m = burst->rate_hz == 4000000U,
 		.keep_bad = (app_cfg.dec.flags & PCAP_DEC_BAD_CRC) != 0U,
 	};
-	c->aa[c->aa_count++] = (struct dec_ble_aa){.aa = DEC_BLE_ADV_AA,
+	cfg->aa[cfg->aa_count++] = (struct dec_ble_aa){.aa = DEC_BLE_ADV_AA,
 						   .crc_init = DEC_BLE_ADV_CRC_INIT};
-	for (unsigned int k = 0; k < dc.host_n && c->aa_count < DEC_BLE_AA_MAX; k++) {
-		c->aa[c->aa_count++] = dc.host[k];
+	for (unsigned int k = 0; k < dc.host_n && cfg->aa_count < DEC_BLE_AA_MAX; k++) {
+		cfg->aa[cfg->aa_count++] = dc.host[k];
 	}
 	if ((app_cfg.dec.flags & PCAP_DEC_BLE_DATA) != 0U) {
-		for (unsigned int k = 0; k < dc.learnt_n && c->aa_count < DEC_BLE_AA_MAX; k++) {
-			c->aa[c->aa_count++] = dc.learnt[k];
+		for (unsigned int k = 0; k < dc.learnt_n && cfg->aa_count < DEC_BLE_AA_MAX; k++) {
+			cfg->aa[cfg->aa_count++] = dc.learnt[k];
 		}
 	}
 	k_spin_unlock(&dc.aa_lock, key);
@@ -188,78 +189,80 @@ static void ble_config(struct dec_ble_cfg *c, const struct burst *b)
 
 /* ---- packets out ---- */
 
-/* The host time of sample @p s of burst @p b (s may be before its first). */
-static uint64_t sample_ns(const struct burst *b, int64_t s)
+/* The host time of sample @p sample of @p burst (sample may be before its first). */
+static uint64_t sample_ns(const struct burst *burst, int64_t sample)
 {
-	int64_t m = (int64_t)b->m0 + s;
+	int64_t axis_sample = (int64_t)burst->m0 + sample;
 
-	return timebase_ns(axis_ns(m > 0 ? (uint64_t)m : 0U, b->rate_hz));
+	return timebase_ns(axis_ns(axis_sample > 0 ? (uint64_t)axis_sample : 0U, burst->rate_hz));
 }
 
-static const char *comment(const struct burst *b, int32_t offset_hz, float power,
+static const char *comment(const struct burst *burst, int32_t offset_hz, float power,
 			   uint32_t duration_us, const char *phy)
 {
-	const struct rec_meta m = {
-		.freq_hz = b->freq_hz,
+	const struct rec_meta meta = {
+		.freq_hz = burst->freq_hz,
 		.offset_hz = offset_hz,
 		.power_dbfs_x10 = dec_dbfs_x10(power),
-		.floor_dbfs_x10 = dec_dbfs_x10(b->floor),
-		.gain = b->gain,
-		.channel = b->chan,
-		.channels = b->channels,
-		.rate_hz = b->rate_hz,
+		.floor_dbfs_x10 = dec_dbfs_x10(burst->floor),
+		.gain = burst->gain,
+		.channel = burst->chan,
+		.channels = burst->channels,
+		.rate_hz = burst->rate_hz,
 		.duration_us = duration_us,
 		.phy = phy,
 	};
 
 	if ((app_cfg.dec.flags & PCAP_DEC_COMMENTS) == 0U ||
-	    rec_comment(dc.comment, sizeof(dc.comment), &m) < 0) {
+	    rec_comment(dc.comment, sizeof(dc.comment), &meta) < 0) {
 		return NULL;
 	}
 	return dc.comment;
 }
 
-static void ble_emit(const struct dec_ble_pkt *p, void *user)
+static void ble_emit(const struct dec_ble_pkt *pkt, void *user)
 {
-	const struct burst *b = dc.cur;
-	int ch = dec_ble_rf_channel(b->freq_hz);
+	const struct burst *burst = dc.cur;
+	int rf_channel = dec_ble_rf_channel(burst->freq_hz);
 	/* On air: the preamble (1 byte at LE 1M, 2 at LE 2M) and the bytes from the address on. */
-	uint32_t us = p->phy == DEC_BLE_PHY_2M ? (2U + p->len) * 4U : (1U + p->len) * 8U;
-	int n;
+	uint32_t air_us = pkt->phy == DEC_BLE_PHY_2M ? (2U + pkt->len) * 4U : (1U + pkt->len) * 8U;
+	int record_bytes;
 
 	ARG_UNUSED(user);
-	if (p->crc_ok || !p->crc_checked) {
+	if (pkt->crc_ok || !pkt->crc_checked) {
 		dc.claimed = true;
 	}
-	if (p->conn_aa != 0U) {
-		aa_learn(p->conn_aa, p->conn_crc_init);
+	if (pkt->conn_aa != 0U) {
+		aa_learn(pkt->conn_aa, pkt->conn_crc_init);
 	}
-	n = rec_ble(dc.rec, sizeof(dc.rec), p, ch);
-	if (n <= 0) {
+	record_bytes = rec_ble(dc.rec, sizeof(dc.rec), pkt, rf_channel);
+	if (record_bytes <= 0) {
 		return;
 	}
-	(void)output_packet(PCAP_IF_BLE, sample_ns(b, p->start), dc.rec, (uint32_t)n,
-			    comment(b, p->offset_hz, p->power, us,
-				    p->phy == DEC_BLE_PHY_2M ? "LE 2M" : "LE 1M"));
+	(void)output_packet(PCAP_IF_BLE, sample_ns(burst, pkt->start), dc.rec,
+			    (uint32_t)record_bytes,
+			    comment(burst, pkt->offset_hz, pkt->power, air_us,
+				    pkt->phy == DEC_BLE_PHY_2M ? "LE 2M" : "LE 1M"));
 }
 
-static void wpan_emit(const struct dec_wpan_pkt *p, void *user)
+static void wpan_emit(const struct dec_wpan_pkt *pkt, void *user)
 {
-	const struct burst *b = dc.cur;
+	const struct burst *burst = dc.cur;
 	/* A combined pair carries the middle frequency. */
-	uint64_t freq = p->combined ? b->freq_hz + b->rate_hz / 4U : b->freq_hz;
-	int n;
+	uint64_t freq = pkt->combined ? burst->freq_hz + burst->rate_hz / 4U : burst->freq_hz;
+	int record_bytes;
 
 	ARG_UNUSED(user);
-	if (p->fcs_ok) {
+	if (pkt->fcs_ok) {
 		dc.claimed = true;
 	}
-	n = rec_wpan(dc.rec, sizeof(dc.rec), p, freq);
-	if (n <= 0) {
+	record_bytes = rec_wpan(dc.rec, sizeof(dc.rec), pkt, freq);
+	if (record_bytes <= 0) {
 		return;
 	}
-	(void)output_packet(PCAP_IF_WPAN, sample_ns(b, p->start), dc.rec, (uint32_t)n,
-			    comment(b, p->offset_hz, p->power, (6U + p->len) * 32U, "O-QPSK"));
+	(void)output_packet(
+		PCAP_IF_WPAN, sample_ns(burst, pkt->start), dc.rec, (uint32_t)record_bytes,
+		comment(burst, pkt->offset_hz, pkt->power, (6U + pkt->len) * 32U, "O-QPSK"));
 }
 
 /* ---- bursts ---- */
@@ -273,97 +276,105 @@ static void wpan_emit(const struct dec_wpan_pkt *p, void *user)
 #define WPAN_RUN_HALF 2U
 #define WPAN_RUN_FULL 3U
 
-static void sighted(const struct burst *b, int channel, uint8_t run)
+static void sighted(const struct burst *burst, int channel, uint8_t run)
 {
 	if (run >= WPAN_RUN_HALF) {
 		follow_report(channel, run >= WPAN_RUN_FULL ? FOLLOW_SIGHT_POINTS : 1U,
-			      b->channels > 1U);
+			      burst->channels > 1U);
 	}
 }
 
-/* Bins @p lo and @p hi neighbours whose middle is an 802.15.4 channel, overlapping in time. */
-static bool wpan_pair(const struct burst *lo, const struct burst *hi)
+/* Bins @p lower and @p upper neighbours whose middle is an 802.15.4 channel, overlapping in
+ * time. */
+static bool wpan_pair(const struct burst *lower, const struct burst *upper)
 {
-	uint32_t spacing = lo->rate_hz / 2U;
+	uint32_t spacing = lower->rate_hz / 2U;
 
-	return lo->rate_hz == 4000000U && hi->rate_hz == lo->rate_hz && lo->n != 0U &&
-	       hi->n != 0U && hi->freq_hz == lo->freq_hz + spacing &&
-	       dec_wpan_channel(lo->freq_hz + spacing / 2U) != 0 && lo->m0 < hi->m0 + hi->n &&
-	       hi->m0 < lo->m0 + lo->n;
+	return lower->rate_hz == 4000000U && upper->rate_hz == lower->rate_hz && lower->n != 0U &&
+	       upper->n != 0U && upper->freq_hz == lower->freq_hz + spacing &&
+	       dec_wpan_channel(lower->freq_hz + spacing / 2U) != 0 &&
+	       lower->m0 < upper->m0 + upper->n && upper->m0 < lower->m0 + lower->n;
 }
 
-static void decode_pair(struct burst *a, struct burst *b)
+static void decode_pair(struct burst *first, struct burst *second)
 {
 	uint8_t run = 0;
-	const struct dec_wpan_cfg wc = {.keep_bad = (app_cfg.dec.flags & PCAP_DEC_BAD_CRC) != 0U,
-					.preamble_run = &run};
-	struct burst *lo = a->freq_hz < b->freq_hz ? a : b, *hi = lo == a ? b : a;
+	const struct dec_wpan_cfg wpan_cfg = {
+		.keep_bad = (app_cfg.dec.flags & PCAP_DEC_BAD_CRC) != 0U, .preamble_run = &run};
+	struct burst *lower = first->freq_hz < second->freq_hz ? first : second,
+		     *upper = lower == first ? second : first;
 
-	if ((app_cfg.dec.flags & PCAP_DEC_WPAN) == 0U || !wpan_pair(lo, hi)) {
+	if ((app_cfg.dec.flags & PCAP_DEC_WPAN) == 0U || !wpan_pair(lower, upper)) {
 		return;
 	}
-	dc.cur = lo;
-	(void)dec_wpan_run_pair(lo, hi, &wc, scratch, sizeof(scratch), wpan_emit, NULL);
-	sighted(lo, dec_wpan_channel((lo->freq_hz + hi->freq_hz) / 2U), run);
+	dc.cur = lower;
+	(void)dec_wpan_run_pair(lower, upper, &wpan_cfg, scratch, sizeof(scratch), wpan_emit, NULL);
+	sighted(lower, dec_wpan_channel((lower->freq_hz + upper->freq_hz) / 2U), run);
 }
 
-static void decode_wideband(const struct burst *b)
+static void decode_wideband(const struct burst *burst)
 {
-	uint32_t spacing = b->rate_hz / 2U;
-	int lo = b->wide_lo <= b->channels / 2U ? b->wide_lo : (int)b->wide_lo - b->channels;
-	int hi = b->wide_hi <= b->channels / 2U ? b->wide_hi : (int)b->wide_hi - b->channels;
-	struct pcap_burst_hdr h = {
+	uint32_t spacing = burst->rate_hz / 2U;
+	int lowest_bin = burst->wide_lo <= burst->channels / 2U
+				 ? burst->wide_lo
+				 : (int)burst->wide_lo - burst->channels;
+	int highest_bin = burst->wide_hi <= burst->channels / 2U
+				  ? burst->wide_hi
+				  : (int)burst->wide_hi - burst->channels;
+	struct pcap_burst_hdr hdr = {
 		.flags = PCAP_BF_WIDEBAND,
-		.freq_hz = b->freq_hz,
-		.bandwidth_hz = (uint32_t)(hi - lo + 1) * spacing,
-		.duration_us = (uint32_t)(axis_ns(b->loud_to, b->rate_hz) / 1000U),
+		.freq_hz = burst->freq_hz,
+		.bandwidth_hz = (uint32_t)(highest_bin - lowest_bin + 1) * spacing,
+		.duration_us = (uint32_t)(axis_ns(burst->loud_to, burst->rate_hz) / 1000U),
 		.modulation = PCAP_MOD_WIDEBAND,
-		.rx_gain = b->gain,
-		.channel = (uint8_t)b->wide_lo,
-		.channels = (uint8_t)b->channels,
-		.power_dbfs_x10 = dec_dbfs_x10(b->power),
-		.floor_dbfs_x10 = dec_dbfs_x10(b->floor),
-		.peak_dbfs_x10 = dec_dbfs_x10(b->power),
-		.sample_rate_hz = b->rate_hz,
+		.rx_gain = burst->gain,
+		.channel = (uint8_t)burst->wide_lo,
+		.channels = (uint8_t)burst->channels,
+		.power_dbfs_x10 = dec_dbfs_x10(burst->power),
+		.floor_dbfs_x10 = dec_dbfs_x10(burst->floor),
+		.peak_dbfs_x10 = dec_dbfs_x10(burst->power),
+		.sample_rate_hz = burst->rate_hz,
 	};
-	int n;
+	int record_bytes;
 
 	if ((app_cfg.dec.flags & PCAP_DEC_WIDEBAND) == 0U) {
 		return;
 	}
-	n = rec_burst(dc.rec, sizeof(dc.rec), &h, NULL);
-	if (n > 0) {
-		(void)output_packet(PCAP_IF_BURST, sample_ns(b, 0), dc.rec, (uint32_t)n, NULL);
+	record_bytes = rec_burst(dc.rec, sizeof(dc.rec), &hdr, NULL);
+	if (record_bytes > 0) {
+		(void)output_packet(PCAP_IF_BURST, sample_ns(burst, 0), dc.rec,
+				    (uint32_t)record_bytes, NULL);
 	}
 }
 
 /* Width records come at 80 MS/s only: the C6 does not sort at 40 (main.c, start_mode()). */
-static void decode_wide_run(const struct wide_run *w)
+static void decode_wide_run(const struct wide_run *run)
 {
 	/* The mean frequency: the angle of the records' lag-one correlations, 80 MHz a turn. */
-	float turn = atan2f(w->r1_q, w->r1_i) / ESP_SDR_TAU_F;
-	struct pcap_burst_hdr h = {
+	float turn = atan2f(run->r1_q, run->r1_i) / ESP_SDR_TAU_F;
+	struct pcap_burst_hdr hdr = {
 		.flags = PCAP_BF_WIDEBAND,
-		.freq_hz = (uint64_t)((int64_t)w->centre_hz +
+		.freq_hz = (uint64_t)((int64_t)run->centre_hz +
 				      (int64_t)lrintf(turn * (float)ESDR_GAPLESS_RATE_HZ)),
-		.duration_us = (uint32_t)((w->end - w->index) / (ESDR_GAPLESS_RATE_HZ / 1000000U)),
+		.duration_us =
+			(uint32_t)((run->end - run->index) / (ESDR_GAPLESS_RATE_HZ / 1000000U)),
 		.modulation = PCAP_MOD_WIDEBAND,
-		.rx_gain = w->gain,
-		.power_dbfs_x10 = w->power_dbfs_x10,
+		.rx_gain = run->gain,
+		.power_dbfs_x10 = run->power_dbfs_x10,
 		/* The C6 judged the samples; the P4 never saw them: no floor, no peak. */
 		.floor_dbfs_x10 = INT16_MIN,
-		.peak_dbfs_x10 = w->power_dbfs_x10,
+		.peak_dbfs_x10 = run->power_dbfs_x10,
 		.sample_rate_hz = ESDR_GAPLESS_RATE_HZ,
 	};
-	int n;
+	int record_bytes;
 
 	if ((app_cfg.dec.flags & PCAP_DEC_WIDEBAND) == 0U) {
 		return;
 	}
-	n = rec_burst(dc.rec, sizeof(dc.rec), &h, NULL);
-	if (n > 0) {
-		(void)output_packet(PCAP_IF_BURST, timebase_ns(w->index * 25U / 2U), dc.rec,
-				    (uint32_t)n, NULL);
+	record_bytes = rec_burst(dc.rec, sizeof(dc.rec), &hdr, NULL);
+	if (record_bytes > 0) {
+		(void)output_packet(PCAP_IF_BURST, timebase_ns(run->index * 25U / 2U), dc.rec,
+				    (uint32_t)record_bytes, NULL);
 	}
 }
 
@@ -395,42 +406,42 @@ struct gate {
 	float snr, narrow;
 };
 
-static struct gate gate_look(const struct burst *b)
+static struct gate gate_look(const struct burst *burst)
 {
-	uint32_t from = b->loud_to > b->loud_from ? b->loud_from : 0U;
-	uint32_t to = b->loud_to > b->loud_from ? b->loud_to : b->n;
-	uint32_t step = MAX((to - from) / GATE_POINTS, 1U);
-	float r0 = 0.0f, ri = 0.0f, rq = 0.0f, sig;
+	uint32_t from = burst->loud_to > burst->loud_from ? burst->loud_from : 0U;
+	uint32_t to_sample = burst->loud_to > burst->loud_from ? burst->loud_to : burst->n;
+	uint32_t step = MAX((to_sample - from) / GATE_POINTS, 1U);
+	float power_sum = 0.0f, corr_i = 0.0f, corr_q = 0.0f, sig;
 	uint32_t pts = 0;
-	struct gate g = {0};
+	struct gate look = {0};
 
-	for (uint32_t k = MAX(from, 1U); k < to; k += step, pts++) {
-		float i0 = b->iq[2U * k], q0 = b->iq[2U * k + 1U];
-		float i1 = b->iq[2U * k - 2U], q1 = b->iq[2U * k - 1U];
+	for (uint32_t k = MAX(from, 1U); k < to_sample; k += step, pts++) {
+		float cur_i = burst->iq[2U * k], cur_q = burst->iq[2U * k + 1U];
+		float prev_i = burst->iq[2U * k - 2U], prev_q = burst->iq[2U * k - 1U];
 
-		r0 += i0 * i0 + q0 * q0;
-		ri += i0 * i1 + q0 * q1;
-		rq += q0 * i1 - i0 * q1;
+		power_sum += cur_i * cur_i + cur_q * cur_q;
+		corr_i += cur_i * prev_i + cur_q * prev_q;
+		corr_q += cur_q * prev_i - cur_i * prev_q;
 	}
-	sig = r0 - b->floor * (float)pts;
+	sig = power_sum - burst->floor * (float)pts;
 	if (sig > 0.0f && pts > 0U) {
-		g.snr = b->floor > 0.0f ? sig / (b->floor * (float)pts) : 1e9f;
-		g.narrow = sqrtf(ri * ri + rq * rq) / sig;
+		look.snr = burst->floor > 0.0f ? sig / (burst->floor * (float)pts) : 1e9f;
+		look.narrow = sqrtf(corr_i * corr_i + corr_q * corr_q) / sig;
 	}
-	return g;
+	return look;
 }
 
 /* gate_look() once per burst. */
-static struct gate gate(struct burst *b)
+static struct gate gate(struct burst *burst)
 {
-	if ((b->flags & BURST_F_GATED) == 0U) {
-		struct gate g = gate_look(b);
+	if ((burst->flags & BURST_F_GATED) == 0U) {
+		struct gate look = gate_look(burst);
 
-		b->gate_snr = g.snr;
-		b->gate_narrow = g.narrow;
-		b->flags |= BURST_F_GATED;
+		burst->gate_snr = look.snr;
+		burst->gate_narrow = look.narrow;
+		burst->flags |= BURST_F_GATED;
 	}
-	return (struct gate){.snr = b->gate_snr, .narrow = b->gate_narrow};
+	return (struct gate){.snr = burst->gate_snr, .narrow = burst->gate_narrow};
 }
 
 /* On air, at LE 1M: an empty PDU 80 us, the longest 2120 us; LE 2M is shorter. */
@@ -443,136 +454,141 @@ static struct gate gate(struct burst *b)
  * symbols, less the filterbank's transient. */
 #define WPAN_SAMPLES_SIGHT 120U
 
-static void decode(struct burst *b)
+static void decode(struct burst *burst)
 {
 	const uint32_t flags = app_cfg.dec.flags;
-	uint32_t loud = b->loud_to > b->loud_from ? b->loud_to - b->loud_from : b->n;
-	uint32_t loud_us = (uint32_t)(axis_ns(loud, b->rate_hz) / 1000U);
+	uint32_t loud =
+		burst->loud_to > burst->loud_from ? burst->loud_to - burst->loud_from : burst->n;
+	uint32_t loud_us = (uint32_t)(axis_ns(loud, burst->rate_hz) / 1000U);
 	/* A burst cut at either end may hold part of a packet longer than its loud part (one
 	 * shorter than the shortest packet holds none). */
-	bool cut = (b->flags & (BURST_F_TRUNCATED | BURST_F_CUT | BURST_F_DROPPED)) != 0U;
+	bool cut = (burst->flags & (BURST_F_TRUNCATED | BURST_F_CUT | BURST_F_DROPPED)) != 0U;
 	/* In the follow mode a piece of a frame says where to go, though it decodes to nothing. */
-	bool piece = (app_cfg.mode_flags & PCAP_MODE_F_FOLLOW) != 0U && b->channels > 1U &&
-		     b->n >= WPAN_SAMPLES_SIGHT;
+	bool piece = (app_cfg.mode_flags & PCAP_MODE_F_FOLLOW) != 0U && burst->channels > 1U &&
+		     burst->n >= WPAN_SAMPLES_SIGHT;
 
-	dc.cur = b;
+	dc.cur = burst;
 	dc.claimed = false;
-	if ((flags & PCAP_DEC_BLE) != 0U && (b->rate_hz == 4000000U || b->rate_hz == 2000000U) &&
-	    dec_ble_rf_channel(b->freq_hz) >= 0 &&
-	    loud_us >= BLE_US_MIN && (cut || loud_us <= BLE_US_MAX) &&
-	    gate(b).narrow >= (b->channels == 1U ? GATE_NARROW : GATE_NARROW_BANK)) {
-		struct dec_ble_cfg bc;
+	if ((flags & PCAP_DEC_BLE) != 0U &&
+	    (burst->rate_hz == 4000000U || burst->rate_hz == 2000000U) &&
+	    dec_ble_rf_channel(burst->freq_hz) >= 0 && loud_us >= BLE_US_MIN &&
+	    (cut || loud_us <= BLE_US_MAX) &&
+	    gate(burst).narrow >= (burst->channels == 1U ? GATE_NARROW : GATE_NARROW_BANK)) {
+		struct dec_ble_cfg ble_cfg;
 
-		ble_config(&bc, b);
-		bc.skip_1m = b->rate_hz == 4000000U && gate(b).narrow < GATE_NARROW_1M;
-		bc.phy_2m = bc.phy_2m && gate(b).narrow < GATE_NARROW_2M_MAX;
-		(void)dec_ble_run(b, &bc, scratch, sizeof(scratch), ble_emit, NULL);
+		ble_config(&ble_cfg, burst);
+		ble_cfg.skip_1m = burst->rate_hz == 4000000U && gate(burst).narrow < GATE_NARROW_1M;
+		ble_cfg.phy_2m = ble_cfg.phy_2m && gate(burst).narrow < GATE_NARROW_2M_MAX;
+		(void)dec_ble_run(burst, &ble_cfg, scratch, sizeof(scratch), ble_emit, NULL);
 	}
-	if ((flags & PCAP_DEC_WPAN) != 0U && (b->rate_hz == 4000000U || b->rate_hz == 2000000U) &&
-	    dec_wpan_channel(b->freq_hz) != 0 &&
+	if ((flags & PCAP_DEC_WPAN) != 0U &&
+	    (burst->rate_hz == 4000000U || burst->rate_hz == 2000000U) &&
+	    dec_wpan_channel(burst->freq_hz) != 0 &&
 	    (piece || (loud_us >= WPAN_US_MIN && (cut || loud_us <= WPAN_US_MAX)))) {
 		uint8_t run = 0;
-		const struct dec_wpan_cfg wc = {.keep_bad = (flags & PCAP_DEC_BAD_CRC) != 0U,
+		const struct dec_wpan_cfg wpan_cfg = {.keep_bad = (flags & PCAP_DEC_BAD_CRC) != 0U,
 						.preamble_run = &run};
 
-		(void)dec_wpan_run(b, &wc, scratch, sizeof(scratch), wpan_emit, NULL);
-		sighted(b, dec_wpan_channel(b->freq_hz), run);
+		(void)dec_wpan_run(burst, &wpan_cfg, scratch, sizeof(scratch), wpan_emit, NULL);
+		sighted(burst, dec_wpan_channel(burst->freq_hz), run);
 	}
 	if (dc.claimed) {
-		b->flags |= BURST_F_CLAIMED;
+		burst->flags |= BURST_F_CLAIMED;
 	}
 }
 
-/* A record of @p b's metadata alone: modulation @p mod, PCAP_BF_* @p flags added. */
-static void record_meta(const struct burst *b, uint8_t mod, uint16_t flags)
+/* A record of @p burst's metadata alone: modulation @p mod, PCAP_BF_* @p flags added. */
+static void record_meta(const struct burst *burst, uint8_t mod, uint16_t flags)
 {
-	struct burst v = *b;
-	int n;
+	struct burst meta_only = *burst;
+	int record_bytes;
 
-	v.n = 0U;
-	v.iq = NULL;
-	if (dec_generic_run(&v, NULL, NULL, 0U, &dc.meta) != 0) {
+	meta_only.n = 0U;
+	meta_only.iq = NULL;
+	if (dec_generic_run(&meta_only, NULL, NULL, 0U, &dc.meta) != 0) {
 		return;
 	}
 	if (mod != PCAP_MOD_UNKNOWN) {
 		dc.meta.hdr.modulation = mod;
 	}
 	dc.meta.hdr.flags |= flags;
-	n = rec_burst(dc.rec, sizeof(dc.rec), &dc.meta.hdr, NULL);
-	if (n > 0) {
-		(void)output_packet(PCAP_IF_BURST, sample_ns(b, dc.meta.start), dc.rec, (uint32_t)n,
-				    NULL);
+	record_bytes = rec_burst(dc.rec, sizeof(dc.rec), &dc.meta.hdr, NULL);
+	if (record_bytes > 0) {
+		(void)output_packet(PCAP_IF_BURST, sample_ns(burst, dc.meta.start), dc.rec,
+				    (uint32_t)record_bytes, NULL);
 	}
 }
 
 /*
- * The decoder thread is done with @p b: back to the pool, or to the generic analysis when no
+ * The decoder thread is done with @p burst: back to the pool, or to the generic analysis when no
  * decoder claimed it (a band filling the channel goes out as a wideband record, a burst the
  * analysis has no room for as a record of its metadata).
  */
-static void done(struct burst *b)
+static void done(struct burst *burst)
 {
 	uint32_t min_us = app_cfg.dec.min_burst_us != 0U ? app_cfg.dec.min_burst_us : 20U;
-	uint32_t loud = b->loud_to > b->loud_from ? b->loud_to - b->loud_from : b->n;
-	struct gate g;
+	uint32_t loud =
+		burst->loud_to > burst->loud_from ? burst->loud_to - burst->loud_from : burst->n;
+	struct gate look;
 
-	if ((b->flags & BURST_F_CLAIMED) != 0U || (app_cfg.dec.flags & PCAP_DEC_GENERIC) == 0U ||
-	    b->n == 0U || axis_ns(loud, b->rate_hz) < 1000U * min_us) {
-		burst_put(b);
+	if ((burst->flags & BURST_F_CLAIMED) != 0U ||
+	    (app_cfg.dec.flags & PCAP_DEC_GENERIC) == 0U || burst->n == 0U ||
+	    axis_ns(loud, burst->rate_hz) < 1000U * min_us) {
+		burst_put(burst);
 		return;
 	}
-	g = gate(b);
-	if (g.snr >= GATE_SNR && g.narrow < GATE_WIDE) {
-		record_meta(b, PCAP_MOD_WIDEBAND, 0U);
+	look = gate(burst);
+	if (look.snr >= GATE_SNR && look.narrow < GATE_WIDE) {
+		record_meta(burst, PCAP_MOD_WIDEBAND, 0U);
 		app_stats.generic_wide++;
-		burst_put(b);
+		burst_put(burst);
 		return;
 	}
-	if (k_msgq_put(&gen_q, &b, K_NO_WAIT) != 0) {
-		record_meta(b, PCAP_MOD_UNKNOWN, PCAP_BF_SKIPPED);
+	if (k_msgq_put(&gen_q, &burst, K_NO_WAIT) != 0) {
+		record_meta(burst, PCAP_MOD_UNKNOWN, PCAP_BF_SKIPPED);
 		app_stats.generic_skipped++;
-		burst_put(b);
+		burst_put(burst);
 	}
 }
 
-static void handle(struct item *it)
+static void handle(struct item *item)
 {
-	struct burst *b = it->b;
-	uint64_t t0 = esdr_pfbq_cycles();
+	struct burst *burst = item->b;
+	uint64_t start_cycles = esdr_pfbq_cycles();
 
-	if (it->kind == ITEM_WIDE) {
-		decode_wide_run(&it->w);
-	} else if ((b->flags & BURST_F_WIDEBAND) != 0U) {
-		decode_wideband(b);
-		burst_put(b);
+	if (item->kind == ITEM_WIDE) {
+		decode_wide_run(&item->w);
+	} else if ((burst->flags & BURST_F_WIDEBAND) != 0U) {
+		decode_wideband(burst);
+		burst_put(burst);
 	} else {
-		decode(b);
+		decode(burst);
 		/* The burst before may be this one's neighbour: 802.15.4 between their bins. */
 		if (dc.held != NULL) {
-			decode_pair(dc.held, b);
+			decode_pair(dc.held, burst);
 			done(dc.held);
 			dc.held = NULL;
 		}
-		if (b->rate_hz == 4000000U && b->channels > 1U) {
-			dc.held = b;
+		if (burst->rate_hz == 4000000U && burst->channels > 1U) {
+			dc.held = burst;
 		} else {
-			done(b);
+			done(burst);
 		}
 	}
 	app_stats.decoded++;
-	app_stats.dec_cycles += esdr_pfbq_cycles() - t0;
+	app_stats.dec_cycles += esdr_pfbq_cycles() - start_cycles;
 }
 
-static void dec_fn(void *a, void *b, void *c)
+static void dec_fn(void *p1, void *p2, void *p3)
 {
-	struct item it;
+	struct item item;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
-		if (k_msgq_get(&dec_q, &it, K_MSEC(OUTPUT_FLUSH_MS / 2)) == 0) {
-			handle(&it);
+		if (k_msgq_get(&dec_q, &item, K_MSEC(OUTPUT_FLUSH_MS / 2)) == 0) {
+			handle(&item);
 		} else if (dc.held != NULL) {
 			/* Nothing came: the held burst has no neighbour. */
 			done(dc.held);
@@ -584,41 +600,43 @@ static void dec_fn(void *a, void *b, void *c)
 
 /* ---- the generic analysis ---- */
 
-static void analyse(unsigned int k, const struct burst *b)
+static void analyse(unsigned int k, const struct burst *burst)
 {
-	const struct dec_generic_cfg gc = {
+	const struct dec_generic_cfg generic_cfg = {
 		.max_bits = app_cfg.dec.max_bits != 0U ? app_cfg.dec.max_bits : PCAP_BURST_BITS_MAX,
 		.max_samples = GEN_SAMPLES,
 	};
-	struct gen_worker *w = &gen[k];
-	int n;
+	struct gen_worker *worker = &gen[k];
+	int record_bytes;
 
-	if (dec_generic_run(b, &gc, gen_scratch[k], sizeof(gen_scratch[k]), &w->out) != 0) {
+	if (dec_generic_run(burst, &generic_cfg, gen_scratch[k], sizeof(gen_scratch[k]),
+			    &worker->out) != 0) {
 		return;
 	}
-	n = rec_burst(w->rec, sizeof(w->rec), &w->out.hdr, w->out.bits);
-	if (n > 0) {
-		(void)output_packet(PCAP_IF_BURST, sample_ns(b, w->out.start), w->rec, (uint32_t)n,
-				    NULL);
+	record_bytes =
+		rec_burst(worker->rec, sizeof(worker->rec), &worker->out.hdr, worker->out.bits);
+	if (record_bytes > 0) {
+		(void)output_packet(PCAP_IF_BURST, sample_ns(burst, worker->out.start), worker->rec,
+				    (uint32_t)record_bytes, NULL);
 	}
 }
 
-static void gen_fn(void *a, void *b, void *c)
+static void gen_fn(void *p1, void *p2, void *p3)
 {
-	unsigned int k = (unsigned int)(uintptr_t)a;
-	struct burst *bu;
+	unsigned int k = (unsigned int)(uintptr_t)p1;
+	struct burst *burst;
 
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
-		uint64_t t0;
+		uint64_t start_cycles;
 
-		(void)k_msgq_get(&gen_q, &bu, K_FOREVER);
-		t0 = esdr_pfbq_cycles();
-		analyse(k, bu);
-		burst_put(bu);
+		(void)k_msgq_get(&gen_q, &burst, K_FOREVER);
+		start_cycles = esdr_pfbq_cycles();
+		analyse(k, burst);
+		burst_put(burst);
 		app_stats.generic[k]++;
-		app_stats.generic_cycles[k] += esdr_pfbq_cycles() - t0;
+		app_stats.generic_cycles[k] += esdr_pfbq_cycles() - start_cycles;
 	}
 }
 

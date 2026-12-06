@@ -49,11 +49,11 @@
  * The record of a packet: the header with @p rf_channel (0 to REC_BLE_RF_CHANNEL_MAX), the
  * power fields 0 and flagged invalid, the matched access address and its bit errors (both
  * flagged valid), dewhitened always, CRC checked and CRC valid as the decoder says, the PHY of
- * the packet, the PDU type unspecified; then p->len bytes of p->air (access address, PDU, CRC).
+ * the packet, the PDU type unspecified; then pkt->len bytes of pkt->air (access address, PDU, CRC).
  * Returns the length, -ENOSPC when @p cap is short (nothing written), -EINVAL for a channel off
  * the grid or a packet longer than its buffer.
  */
-int rec_ble(uint8_t *buf, size_t cap, const struct dec_ble_pkt *p, int rf_channel);
+int rec_ble(uint8_t *buf, size_t cap, const struct dec_ble_pkt *pkt, int rf_channel);
 
 /* ---- LINKTYPE_IEEE802_15_4_TAP (283) ---- */
 
@@ -81,24 +81,24 @@ int rec_ble(uint8_t *buf, size_t cap, const struct dec_ble_pkt *p, int rf_channe
 
 /*
  * The record of a frame: the TAP header with FCS_TYPE 1 (the 16-bit CRC is part of the PSDU:
- * Wireshark checks it), BIT_RATE 250000, CHANNEL_ASSIGNMENT (p->channel, page 0) when
- * p->channel is not 0, LQI p->lqi and CHANNEL_FREQUENCY (@p freq_hz as a float in kHz), then
- * p->len bytes of p->psdu with the FCS. No RSS: the radio is not calibrated in dBm. Returns the
+ * Wireshark checks it), BIT_RATE 250000, CHANNEL_ASSIGNMENT (pkt->channel, page 0) when
+ * pkt->channel is not 0, LQI pkt->lqi and CHANNEL_FREQUENCY (@p freq_hz as a float in kHz), then
+ * pkt->len bytes of pkt->psdu with the FCS. No RSS: the radio is not calibrated in dBm. Returns the
  * length, -ENOSPC when @p cap is short, -EINVAL for a PSDU longer than its buffer.
  */
-int rec_wpan(uint8_t *buf, size_t cap, const struct dec_wpan_pkt *p, uint64_t freq_hz);
+int rec_wpan(uint8_t *buf, size_t cap, const struct dec_wpan_pkt *pkt, uint64_t freq_hz);
 
 /* ---- LINKTYPE_USER0 (147): the burst record ---- */
 
 #define REC_BURST_MAX (sizeof(struct pcap_burst_hdr) + PCAP_BURST_BITS_MAX / 8U)
 
 /*
- * The record of a burst: @p h with version PCAP_BURST_VERSION and hdr_len sizeof(*h) set, then
- * (h->nbits + 7) / 8 bytes of @p bits (MSB first, the last byte zero padded by the caller).
+ * The record of a burst: @p hdr with version PCAP_BURST_VERSION and hdr_len sizeof(*hdr) set, then
+ * (hdr->nbits + 7) / 8 bytes of @p bits (MSB first, the last byte zero padded by the caller).
  * Returns the length, -ENOSPC when @p cap is short, -EINVAL for more than PCAP_BURST_BITS_MAX
  * bits or NULL bits with a count.
  */
-int rec_burst(uint8_t *buf, size_t cap, const struct pcap_burst_hdr *h, const uint8_t *bits);
+int rec_burst(uint8_t *buf, size_t cap, const struct pcap_burst_hdr *hdr, const uint8_t *bits);
 
 /* ---- the metadata comment ---- */
 
@@ -126,7 +126,7 @@ struct rec_meta {
 
 /*
  * The packet comment (pcapng opt_comment, Wireshark's packet comment, filterable as
- * frame.comment): one line, no newline, NUL terminated in @p s but written to the stream
+ * frame.comment): one line, no newline, NUL terminated in @p text but written to the stream
  * without it, of this exact shape:
  *
  *   esdr: 2426.000 MHz, ch 12/40 at 4.000 MS/s, LE 1M, offset +12.3 kHz, power -42.1 dBFS,
@@ -138,8 +138,8 @@ struct rec_meta {
  * zero), the packet's power and the channel's floor (dBFS, one decimal), their difference as
  * the snr (dB), the receive gain index or "auto", the duration (us). Values are rounded half
  * away from zero to the last digit. Integer arithmetic only. Returns the length without the
- * NUL, or -ENOSPC when @p cap (the NUL counted) is short: @p s then holds the truncated text.
+ * NUL, or -ENOSPC when @p cap (the NUL counted) is short: @p text then holds the truncated text.
  */
-int rec_comment(char *s, size_t cap, const struct rec_meta *m);
+int rec_comment(char *text, size_t cap, const struct rec_meta *meta);
 
 #endif /* RECORDS_H_ */

@@ -51,24 +51,24 @@ uint64_t timebase_ns(uint64_t axis_ns);
 /* The host time now. */
 uint64_t timebase_now_ns(void);
 
-/* Sample @p m of a stream at @p rate_hz on the axis, ns (the rates divide 10^9). */
-static inline uint64_t axis_ns(uint64_t m, uint32_t rate_hz)
+/* Sample @p sample_index of a stream at @p rate_hz on the axis, ns (the rates divide 10^9). */
+static inline uint64_t axis_ns(uint64_t sample_index, uint32_t rate_hz)
 {
-	return m * (1000000000U / rate_hz);
+	return sample_index * (1000000000U / rate_hz);
 }
 
 /* ---- the burst pool (burst.c) ---- */
 
 /* A free burst with its buffer, NULL when none; back with burst_put(). Any thread. */
 struct burst *burst_get(void);
-void burst_put(struct burst *b);
+void burst_put(struct burst *burst);
 uint32_t burst_free_count(void);
 
 /* ---- the decoder (decoder.c) ---- */
 
 void decoder_init(void);
 /* A closed burst for the decoder: 0, or -ENOSPC (the caller still owns it). */
-int decoder_put(struct burst *b);
+int decoder_put(struct burst *burst);
 /* A wideband burst the C6 reported (a run of its width records): its records' sums. */
 struct wide_run {
 	/* The radio's centre, and the run's first and last pair on its 80 MS/s axis. */
@@ -79,15 +79,15 @@ struct wide_run {
 	uint8_t gain;
 	uint16_t records;
 };
-int decoder_put_wide(const struct wide_run *w);
+int decoder_put_wide(const struct wide_run *run);
 /* Bursts queued and waiting. */
 uint32_t decoder_backlog(void);
 /*
  * Bluetooth LE access addresses the decoder looks for besides the advertising one
- * (PCAP_REQ_ADD_AA): @p op 0 adds @p aa with @p crc_init, 1 removes it, 2 forgets all (the
- * learnt ones too). 0, -ENOSPC or -EINVAL.
+ * (PCAP_REQ_ADD_AA): @p operation 0 adds @p access_address with @p crc_init, 1 removes it, 2
+ * forgets all (the learnt ones too). 0, -ENOSPC or -EINVAL.
  */
-int decoder_aa(uint16_t op, uint32_t aa, uint32_t crc_init);
+int decoder_aa(uint16_t operation, uint32_t access_address, uint32_t crc_init);
 
 /* ---- the stream thread and its modes (survey.c, narrow.c) ---- */
 

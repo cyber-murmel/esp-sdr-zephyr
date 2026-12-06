@@ -25,7 +25,7 @@ int usb_pcap_submit(uint8_t *data, size_t len);
 /* Provided by the app. */
 void usb_pcap_in_done(uint8_t *data, size_t len, int err);
 /* Interface enabled or gone (the host claimed it, or left). */
-void usb_pcap_link(bool up);
+void usb_pcap_link(bool link_is_up);
 /*
  * Vendor requests: to the device with @p len bytes of data (0 for none), or to the host
  * filling at most @p max bytes (return the length). Called from the USB stack thread; a

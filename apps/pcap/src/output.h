@@ -39,6 +39,6 @@ struct output_stats {
 	uint32_t peak;
 };
 
-void output_get_stats(struct output_stats *st);
+void output_get_stats(struct output_stats *stats_out);
 
 #endif /* OUTPUT_H_ */

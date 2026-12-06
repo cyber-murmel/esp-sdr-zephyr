@@ -74,22 +74,22 @@ static void submit(void)
 /* Bytes the buffers can still take, the one being filled and the free ones. */
 static uint32_t room(void)
 {
-	uint32_t r = k_msgq_num_used_get(&out_free) * OUT_BYTES;
+	uint32_t bytes_free = k_msgq_num_used_get(&out_free) * OUT_BYTES;
 
 	if (out.cur >= 0) {
-		r += OUT_BYTES - out.fill;
+		bytes_free += OUT_BYTES - out.fill;
 	}
-	return r;
+	return bytes_free;
 }
 
 /* A block of @p len bytes into the buffers, spilling into the next ones. */
-static int put(const uint8_t *p, uint32_t len)
+static int put(const uint8_t *data, uint32_t len)
 {
 	if (!usb_pcap_enabled() || room() < len) {
 		return -ENOSPC;
 	}
 	while (len > 0U) {
-		uint32_t n;
+		uint32_t chunk_bytes;
 
 		if (out.cur < 0) {
 			uint8_t i;
@@ -101,11 +101,11 @@ static int put(const uint8_t *p, uint32_t len)
 			out.fill = 0;
 			out.t_first = k_uptime_get();
 		}
-		n = MIN(len, OUT_BYTES - out.fill);
-		memcpy(outb[out.cur] + out.fill, p, n);
-		out.fill += n;
-		p += n;
-		len -= n;
+		chunk_bytes = MIN(len, OUT_BYTES - out.fill);
+		memcpy(outb[out.cur] + out.fill, data, chunk_bytes);
+		out.fill += chunk_bytes;
+		data += chunk_bytes;
+		len -= chunk_bytes;
 		if (out.fill == OUT_BYTES) {
 			submit();
 		}
@@ -128,16 +128,17 @@ static const struct pcapng_idb idbs[PCAP_IF_COUNT] = {
 
 static void section_locked(void)
 {
-	int n = pcapng_shb(out.block, sizeof(out.block), CONFIG_BOARD, "Zephyr " KERNEL_VERSION_STRING,
-			   "esp-sdr pcap " APP_VERSION_STRING);
+	int block_bytes =
+		pcapng_shb(out.block, sizeof(out.block), CONFIG_BOARD,
+			   "Zephyr " KERNEL_VERSION_STRING, "esp-sdr pcap " APP_VERSION_STRING);
 
-	if (n > 0) {
-		(void)put(out.block, (uint32_t)n);
+	if (block_bytes > 0) {
+		(void)put(out.block, (uint32_t)block_bytes);
 	}
 	for (unsigned int k = 0; k < PCAP_IF_COUNT; k++) {
-		n = pcapng_idb(out.block, sizeof(out.block), &idbs[k]);
-		if (n > 0) {
-			(void)put(out.block, (uint32_t)n);
+		block_bytes = pcapng_idb(out.block, sizeof(out.block), &idbs[k]);
+		if (block_bytes > 0) {
+			(void)put(out.block, (uint32_t)block_bytes);
 		}
 	}
 }
@@ -165,7 +166,7 @@ void output_section(void)
 int output_packet(uint32_t iface, uint64_t t_ns, const void *data, uint32_t len,
 		  const char *comment)
 {
-	struct pcapng_epb e = {
+	struct pcapng_epb epb = {
 		.interface = iface,
 		.timestamp = t_ns,
 		.data = data,
@@ -174,15 +175,15 @@ int output_packet(uint32_t iface, uint64_t t_ns, const void *data, uint32_t len,
 		.flags = PCAPNG_EPB_FLAG_INBOUND,
 		.dropcount = UINT64_MAX,
 	};
-	int n, ret = -ENOSPC;
+	int block_bytes, ret = -ENOSPC;
 
 	if (iface >= PCAP_IF_COUNT) {
 		return -EINVAL;
 	}
 	k_mutex_lock(&out_lock, K_FOREVER);
-	n = out.started ? pcapng_epb(out.block, sizeof(out.block), &e) : -EAGAIN;
-	if (n > 0) {
-		ret = put(out.block, (uint32_t)n);
+	block_bytes = out.started ? pcapng_epb(out.block, sizeof(out.block), &epb) : -EAGAIN;
+	if (block_bytes > 0) {
+		ret = put(out.block, (uint32_t)block_bytes);
 	}
 	if (ret == 0) {
 		out.st.packets[iface]++;
@@ -198,17 +199,17 @@ static void isb_locked(void)
 	uint64_t now = timebase_now_ns();
 
 	for (unsigned int k = 0; k < PCAP_IF_COUNT; k++) {
-		const struct pcapng_isb s = {
+		const struct pcapng_isb isb = {
 			.interface = k,
 			.timestamp = now,
 			.starttime = out.start_ns,
 			.ifrecv = out.st.packets[k] + out.st.dropped[k],
 			.ifdrop = out.st.dropped[k],
 		};
-		int n = pcapng_isb(out.block, sizeof(out.block), &s);
+		int block_bytes = pcapng_isb(out.block, sizeof(out.block), &isb);
 
-		if (n > 0) {
-			(void)put(out.block, (uint32_t)n);
+		if (block_bytes > 0) {
+			(void)put(out.block, (uint32_t)block_bytes);
 		}
 	}
 }
@@ -249,10 +250,10 @@ void output_in_done(uint8_t *data, size_t len, int err)
 	(void)k_msgq_put(&out_free, &i, K_NO_WAIT);
 }
 
-void output_get_stats(struct output_stats *st)
+void output_get_stats(struct output_stats *stats_out)
 {
 	k_mutex_lock(&out_lock, K_FOREVER);
-	*st = out.st;
+	*stats_out = out.st;
 	k_mutex_unlock(&out_lock);
 }
 

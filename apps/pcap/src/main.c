@@ -96,10 +96,10 @@ void timebase_set(uint64_t epoch_ns)
 uint64_t timebase_now_ns(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&tb_lock);
-	uint64_t t = tb.epoch_ns + (uptime_ns() - tb.set_ns);
+	uint64_t host_ns = tb.epoch_ns + (uptime_ns() - tb.set_ns);
 
 	k_spin_unlock(&tb_lock, key);
-	return t;
+	return host_ns;
 }
 
 void timebase_anchor(uint64_t axis_ns)
@@ -116,11 +116,11 @@ void timebase_anchor(uint64_t axis_ns)
 uint64_t timebase_ns(uint64_t axis_ns)
 {
 	k_spinlock_key_t key = k_spin_lock(&tb_lock);
-	uint64_t t = tb.anchored ? tb.anchor_host_ns + (axis_ns - tb.anchor_axis_ns) : 0U;
+	uint64_t host_ns = tb.anchored ? tb.anchor_host_ns + (axis_ns - tb.anchor_axis_ns) : 0U;
 	bool anchored = tb.anchored;
 
 	k_spin_unlock(&tb_lock, key);
-	return anchored ? t : timebase_now_ns();
+	return anchored ? host_ns : timebase_now_ns();
 }
 
 /* ---- the radio ---- */
@@ -130,21 +130,21 @@ static int radio_mode(uint16_t mode)
 	return radio_request(ESDR_REQ_SET_MODE, mode, NULL, 0, NULL, 0);
 }
 
-static int radio_freq(uint64_t hz)
+static int radio_freq(uint64_t freq_hz)
 {
-	uint8_t le[8];
+	uint8_t freq_le[8];
 
-	sys_put_le64(hz, le);
-	return radio_request(ESDR_REQ_SET_FREQ, 0, le, sizeof(le), NULL, 0);
+	sys_put_le64(freq_hz, freq_le);
+	return radio_request(ESDR_REQ_SET_FREQ, 0, freq_le, sizeof(freq_le), NULL, 0);
 }
 
 /* Where the radio is actually centred (its LO residual in), or @p dflt. */
 static uint64_t radio_centre(uint64_t dflt)
 {
-	struct esdr_state st;
-	int ret = radio_request(ESDR_REQ_GET_STATE, 0, NULL, 0, &st, sizeof(st));
+	struct esdr_state state;
+	int ret = radio_request(ESDR_REQ_GET_STATE, 0, NULL, 0, &state, sizeof(state));
 
-	return ret >= (int)ESDR_STATE_MIN_SIZE ? sys_le64_to_cpu(st.center_hz) : dflt;
+	return ret >= (int)ESDR_STATE_MIN_SIZE ? sys_le64_to_cpu(state.center_hz) : dflt;
 }
 
 /* ---- the capture ---- */
@@ -193,19 +193,21 @@ static int start_mode(uint16_t mode)
 	}
 	if (mode == PCAP_MODE_SURVEY) {
 		const bool half = (app_cfg.mode_flags & PCAP_MODE_F_HALF) != 0U;
-		struct esdr_gapless_cfg g = app_cfg.gapless;
-		uint16_t fl = sys_le16_to_cpu(g.flags) & ~(ESDR_GAPLESS_F_WIDE | ESDR_GAPLESS_F_HALF);
+		struct esdr_gapless_cfg gapless = app_cfg.gapless;
+		uint16_t gapless_flags = sys_le16_to_cpu(gapless.flags) &
+					 ~(ESDR_GAPLESS_F_WIDE | ESDR_GAPLESS_F_HALF);
 
 		/* The C6 sorts by width at 80 MS/s only. */
 		if (half) {
-			fl |= ESDR_GAPLESS_F_HALF;
+			gapless_flags |= ESDR_GAPLESS_F_HALF;
 		} else if ((app_cfg.mode_flags & PCAP_MODE_F_C6_WIDE) != 0U) {
-			fl |= ESDR_GAPLESS_F_WIDE;
+			gapless_flags |= ESDR_GAPLESS_F_WIDE;
 		}
-		g.flags = sys_cpu_to_le16(fl);
+		gapless.flags = sys_cpu_to_le16(gapless_flags);
 		ret = radio_freq(app_cfg.survey_hz);
 		if (ret == 0) {
-			ret = radio_request(ESDR_REQ_SET_GAPLESS, 0, &g, sizeof(g), NULL, 0);
+			ret = radio_request(ESDR_REQ_SET_GAPLESS, 0, &gapless, sizeof(gapless),
+					    NULL, 0);
 		}
 		if (ret < 0) {
 			return ret;
@@ -222,12 +224,13 @@ static int start_mode(uint16_t mode)
 				: app_cfg.channel_hz != 0U ? app_cfg.channel_hz : app_cfg.survey_hz;
 		uint32_t rate = app_cfg.channel_rate_hz != 0U ? app_cfg.channel_rate_hz
 							       : CHANNEL_RATE_HZ;
-		uint8_t le[4];
+		uint8_t rate_le[4];
 
-		sys_put_le32(rate, le);
+		sys_put_le32(rate, rate_le);
 		ret = radio_freq(freq);
 		if (ret == 0) {
-			ret = radio_request(ESDR_REQ_SET_SAMPLE_RATE, 0, le, sizeof(le), NULL, 0);
+			ret = radio_request(ESDR_REQ_SET_SAMPLE_RATE, 0, rate_le, sizeof(rate_le),
+					    NULL, 0);
 		}
 		if (ret == 0) {
 			ret = radio_request(ESDR_REQ_SET_FORMAT, 8, NULL, 0, NULL, 0);
@@ -424,9 +427,9 @@ static K_WORK_DEFINE(link_work, link_fn);
 
 /* ---- USB ---- */
 
-void usb_pcap_link(bool up)
+void usb_pcap_link(bool link_is_up)
 {
-	link_up = up;
+	link_up = link_is_up;
 	(void)k_work_submit_to_queue(&ctl_q, &link_work);
 }
 
@@ -437,44 +440,45 @@ void usb_pcap_in_done(uint8_t *data, size_t len, int err)
 
 static int set_channelizer(const uint8_t *data, size_t len)
 {
-	struct esdr_chan_cfg c;
-	uint16_t m;
+	struct esdr_chan_cfg cfg;
+	uint16_t channel_count;
 
-	if (len != sizeof(c)) {
+	if (len != sizeof(cfg)) {
 		return -EINVAL;
 	}
-	memcpy(&c, data, sizeof(c));
-	m = sys_le16_to_cpu(c.channels);
-	if (m != 16U && m != 32U && m != 40U && m != 64U && m != 80U) {
+	memcpy(&cfg, data, sizeof(cfg));
+	channel_count = sys_le16_to_cpu(cfg.channels);
+	if (channel_count != 16U && channel_count != 32U && channel_count != 40U &&
+	    channel_count != 64U && channel_count != 80U) {
 		return -EINVAL;
 	}
-	app_cfg.channels = m;
-	app_cfg.open_ratio = c.open_db_x10 != 0U
-				     ? powf(10.0f, sys_le16_to_cpu(c.open_db_x10) / 100.0f)
+	app_cfg.channels = channel_count;
+	app_cfg.open_ratio = cfg.open_db_x10 != 0U
+				     ? powf(10.0f, sys_le16_to_cpu(cfg.open_db_x10) / 100.0f)
 				     : 4.0f;
 	for (int k = 0; k < 3; k++) {
-		app_cfg.mask[k] = sys_le32_to_cpu(c.mask[k]);
+		app_cfg.mask[k] = sys_le32_to_cpu(cfg.mask[k]);
 	}
 	return 0;
 }
 
 static int set_mode(const uint8_t *data, size_t len)
 {
-	struct pcap_mode_cfg c;
+	struct pcap_mode_cfg cfg;
 
-	if (len != sizeof(c)) {
+	if (len != sizeof(cfg)) {
 		return -EINVAL;
 	}
-	memcpy(&c, data, sizeof(c));
-	if (sys_le16_to_cpu(c.mode) > PCAP_MODE_CHANNEL) {
+	memcpy(&cfg, data, sizeof(cfg));
+	if (sys_le16_to_cpu(cfg.mode) > PCAP_MODE_CHANNEL) {
 		return -EINVAL;
 	}
-	app_cfg.mode = sys_le16_to_cpu(c.mode);
-	app_cfg.mode_flags = sys_le16_to_cpu(c.flags);
-	app_cfg.channel_rate_hz = sys_le32_to_cpu(c.channel_rate_hz);
-	app_cfg.channel_hz = sys_le64_to_cpu(c.channel_freq_hz);
-	app_cfg.survey_ms = sys_le32_to_cpu(c.survey_ms);
-	app_cfg.channel_ms = sys_le32_to_cpu(c.channel_ms);
+	app_cfg.mode = sys_le16_to_cpu(cfg.mode);
+	app_cfg.mode_flags = sys_le16_to_cpu(cfg.flags);
+	app_cfg.channel_rate_hz = sys_le32_to_cpu(cfg.channel_rate_hz);
+	app_cfg.channel_hz = sys_le64_to_cpu(cfg.channel_freq_hz);
+	app_cfg.survey_ms = sys_le32_to_cpu(cfg.survey_ms);
+	app_cfg.channel_ms = sys_le32_to_cpu(cfg.channel_ms);
 	return 0;
 }
 
@@ -502,15 +506,15 @@ int usb_pcap_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_
 		timebase_set(sys_get_le64(data));
 		return 0;
 	case PCAP_REQ_SET_DECODERS: {
-		struct pcap_decoders d;
+		struct pcap_decoders decoders;
 
-		if (len != sizeof(d)) {
+		if (len != sizeof(decoders)) {
 			return -EINVAL;
 		}
-		memcpy(&d, data, sizeof(d));
-		app_cfg.dec.flags = sys_le32_to_cpu(d.flags);
-		app_cfg.dec.min_burst_us = sys_le16_to_cpu(d.min_burst_us);
-		app_cfg.dec.max_bits = MIN(sys_le16_to_cpu(d.max_bits), PCAP_BURST_BITS_MAX);
+		memcpy(&decoders, data, sizeof(decoders));
+		app_cfg.dec.flags = sys_le32_to_cpu(decoders.flags);
+		app_cfg.dec.min_burst_us = sys_le16_to_cpu(decoders.min_burst_us);
+		app_cfg.dec.max_bits = MIN(sys_le16_to_cpu(decoders.max_bits), PCAP_BURST_BITS_MAX);
 		return 0;
 	}
 	case PCAP_REQ_ADD_AA:
@@ -553,12 +557,12 @@ int usb_pcap_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_
 	return ret < 0 ? ret : 0;
 }
 
-static void fill_stats(struct pcap_stats *s)
+static void fill_stats(struct pcap_stats *stats_out)
 {
-	struct output_stats os;
+	struct output_stats output_stats;
 
-	output_get_stats(&os);
-	*s = (struct pcap_stats){
+	output_get_stats(&output_stats);
+	*stats_out = (struct pcap_stats){
 		.seg_blocks = app_stats.seg_blocks,
 		.seg_dropped = app_stats.seg_dropped,
 		.other_blocks = app_stats.other_blocks,
@@ -569,8 +573,8 @@ static void fill_stats(struct pcap_stats *s)
 		.bursts_wide = app_stats.bursts_wide,
 		.decoded = app_stats.decoded,
 		.dec_cycles = app_stats.dec_cycles,
-		.usb_bytes = os.usb_bytes,
-		.ring_peak = os.peak,
+		.usb_bytes = output_stats.usb_bytes,
+		.ring_peak = output_stats.peak,
 		.cpu_mhz = (uint32_t)MAX(app_clock_cpu_max(), 0),
 		.running = running ? 1U : 0U,
 		.mode = cur_mode,
@@ -583,29 +587,29 @@ static void fill_stats(struct pcap_stats *s)
 		.follow_channel = fl.channel,
 	};
 	ARRAY_FOR_EACH(app_stats.follow_sights, k) {
-		s->follow_sights += app_stats.follow_sights[k];
+		stats_out->follow_sights += app_stats.follow_sights[k];
 	}
 	for (unsigned int k = 0; k < APP_GEN_WORKERS; k++) {
-		s->generic += app_stats.generic[k];
-		s->generic_cycles += app_stats.generic_cycles[k];
+		stats_out->generic += app_stats.generic[k];
+		stats_out->generic_cycles += app_stats.generic_cycles[k];
 	}
 	for (unsigned int k = 0; k < PCAP_IF_COUNT; k++) {
-		s->packets[k] = os.packets[k];
-		s->dropped[k] = os.dropped[k];
+		stats_out->packets[k] = output_stats.packets[k];
+		stats_out->dropped[k] = output_stats.dropped[k];
 	}
 }
 
 int usb_pcap_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
 {
 	if (req == PCAP_REQ_GET_STATS) {
-		struct pcap_stats s;
+		struct pcap_stats stats;
 
-		fill_stats(&s);
-		memcpy(buf, &s, MIN(max, sizeof(s)));
-		return (int)MIN(max, sizeof(s));
+		fill_stats(&stats);
+		memcpy(buf, &stats, MIN(max, sizeof(stats)));
+		return (int)MIN(max, sizeof(stats));
 	}
 	if (req == ESDR_REQ_SET_CHANNELIZER) {
-		struct esdr_chan_stats cs = {
+		struct esdr_chan_stats chan_stats = {
 			.seg_blocks = app_stats.seg_blocks,
 			.seg_dropped = app_stats.seg_dropped,
 			.pairs = app_stats.pairs,
@@ -613,8 +617,8 @@ int usb_pcap_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
 			.cpu_mhz = (uint32_t)MAX(app_clock_cpu_max(), 0),
 		};
 
-		memcpy(buf, &cs, MIN(max, sizeof(cs)));
-		return (int)MIN(max, sizeof(cs));
+		memcpy(buf, &chan_stats, MIN(max, sizeof(chan_stats)));
+		return (int)MIN(max, sizeof(chan_stats));
 	}
 	return radio_request(req, value, NULL, 0, buf, (uint16_t)MIN(max, ESDR_SER_MAX_DATA));
 }
@@ -623,33 +627,43 @@ int usb_pcap_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
 
 static void print_stats(const struct shell *sh)
 {
-	struct pcap_stats s;
-	struct radio_stats rs;
+	struct pcap_stats stats;
+	struct radio_stats radio_stats;
 
-	fill_stats(&s);
-	radio_get_stats(&rs);
+	fill_stats(&stats);
+	radio_get_stats(&radio_stats);
 	shell_print(sh, "%s, mode %u; radio blocks %u (dropped %u, resyncs %u)",
-		    s.running ? "running" : "stopped", s.mode, rs.blocks, rs.dropped, rs.resyncs);
+		    stats.running ? "running" : "stopped", stats.mode, radio_stats.blocks,
+		    radio_stats.dropped, radio_stats.resyncs);
 	shell_print(sh, "segment blocks %u (dropped %u, other %u), pairs %llu, %u cycles a pair",
-		    s.seg_blocks, s.seg_dropped, s.other_blocks, (unsigned long long)s.pairs,
-		    s.pairs != 0U ? (unsigned int)(s.chan_cycles / s.pairs) : 0U);
-	shell_print(sh, "channel samples %llu (gaps %u); bursts %u (lost %u, wideband %u, C6 "
+		    stats.seg_blocks, stats.seg_dropped, stats.other_blocks,
+		    (unsigned long long)stats.pairs,
+		    stats.pairs != 0U ? (unsigned int)(stats.chan_cycles / stats.pairs) : 0U);
+	shell_print(sh,
+		    "channel samples %llu (gaps %u); bursts %u (lost %u, wideband %u, C6 "
 		    "width records %u), %u free, %u waiting",
-		    (unsigned long long)s.channel_samples, s.channel_gaps, s.bursts, s.bursts_lost,
-		    s.bursts_wide, s.c6_wide, burst_free_count(), decoder_backlog());
-	shell_print(sh, "decoded %u, %llu cycles each; packets BLE %u (dropped %u), 802.15.4 %u "
-		    "(%u), bursts %u (%u); USB %llu bytes, %u buffers out at most",
-		    s.decoded, s.decoded != 0U ? (unsigned long long)(s.dec_cycles / s.decoded) : 0ULL,
-		    s.packets[PCAP_IF_BLE], s.dropped[PCAP_IF_BLE], s.packets[PCAP_IF_WPAN],
-		    s.dropped[PCAP_IF_WPAN], s.packets[PCAP_IF_BURST], s.dropped[PCAP_IF_BURST],
-		    (unsigned long long)s.usb_bytes, s.ring_peak);
-	shell_print(sh, "generic analysis: %u bursts, %llu cycles each; skipped %u, filling the "
-		    "channel %u", s.generic,
-		    s.generic != 0U ? (unsigned long long)(s.generic_cycles / s.generic) : 0ULL,
-		    s.generic_skipped, s.generic_wide);
+		    (unsigned long long)stats.channel_samples, stats.channel_gaps, stats.bursts,
+		    stats.bursts_lost, stats.bursts_wide, stats.c6_wide, burst_free_count(),
+		    decoder_backlog());
+	shell_print(
+		sh,
+		"decoded %u, %llu cycles each; packets BLE %u (dropped %u), 802.15.4 %u "
+		"(%u), bursts %u (%u); USB %llu bytes, %u buffers out at most",
+		stats.decoded,
+		stats.decoded != 0U ? (unsigned long long)(stats.dec_cycles / stats.decoded) : 0ULL,
+		stats.packets[PCAP_IF_BLE], stats.dropped[PCAP_IF_BLE], stats.packets[PCAP_IF_WPAN],
+		stats.dropped[PCAP_IF_WPAN], stats.packets[PCAP_IF_BURST],
+		stats.dropped[PCAP_IF_BURST], (unsigned long long)stats.usb_bytes, stats.ring_peak);
+	shell_print(sh,
+		    "generic analysis: %u bursts, %llu cycles each; skipped %u, filling the "
+		    "channel %u",
+		    stats.generic,
+		    stats.generic != 0U ? (unsigned long long)(stats.generic_cycles / stats.generic)
+					: 0ULL,
+		    stats.generic_skipped, stats.generic_wide);
 	if (following()) {
-		shell_print(sh, "follow: channel %u, %u stays, %u sightings:", s.follow_channel,
-			    s.follow_hops, s.follow_sights);
+		shell_print(sh, "follow: channel %u, %u stays, %u sightings:", stats.follow_channel,
+			    stats.follow_hops, stats.follow_sights);
 		ARRAY_FOR_EACH(app_stats.follow_sights, k) {
 			if (app_stats.follow_sights[k] != 0U) {
 				shell_print(sh, "  channel %u: %u",
@@ -745,13 +759,14 @@ static int cmd_chan(const struct shell *sh, size_t argc, char **argv)
 		return -EBUSY;
 	}
 	if (argc > 1) {
-		int m = atoi(argv[1]);
+		int channel_count = atoi(argv[1]);
 
-		if (m != 16 && m != 32 && m != 40 && m != 64 && m != 80) {
+		if (channel_count != 16 && channel_count != 32 && channel_count != 40 &&
+		    channel_count != 64 && channel_count != 80) {
 			shell_error(sh, "16, 32, 40, 64 or 80 channels");
 			return -EINVAL;
 		}
-		app_cfg.channels = (uint16_t)m;
+		app_cfg.channels = (uint16_t)channel_count;
 	}
 	if (argc > 2) {
 		app_cfg.open_ratio = powf(10.0f, (float)strtod(argv[2], NULL) / 10.0f);
@@ -811,12 +826,12 @@ static int cmd_rate(const struct shell *sh, size_t argc, char **argv)
 static int cmd_ratio(const struct shell *sh, size_t argc, char **argv)
 {
 	if (argc > 1) {
-		double r = strtod(argv[1], NULL);
+		double ratio = strtod(argv[1], NULL);
 
-		if (r <= 1.0625 || r > 4000.0) {
+		if (ratio <= 1.0625 || ratio > 4000.0) {
 			return -EINVAL;
 		}
-		app_cfg.gapless.ratio_x16 = sys_cpu_to_le16((uint16_t)lround(r * 16.0));
+		app_cfg.gapless.ratio_x16 = sys_cpu_to_le16((uint16_t)lround(ratio * 16.0));
 	}
 	shell_print(sh, "gapless threshold floor %.2f over the baseline",
 		    sys_le16_to_cpu(app_cfg.gapless.ratio_x16) / 16.0);

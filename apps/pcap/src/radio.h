@@ -21,7 +21,7 @@ typedef void (*radio_block_fn)(uint8_t *blk);
 int radio_init(void);
 
 /* Where blocks go (NULL: dropped). From the reader thread. */
-void radio_set_sink(radio_block_fn fn);
+void radio_set_sink(radio_block_fn sink_fn);
 void radio_block_free(uint8_t *blk);
 
 /* One request (esdr_link_request()): the reply's length, its negative status or an errno. */
@@ -35,6 +35,6 @@ struct radio_stats {
 	uint32_t blocks, dropped, resyncs;
 };
 
-void radio_get_stats(struct radio_stats *st);
+void radio_get_stats(struct radio_stats *out);
 
 #endif /* RADIO_H_ */
