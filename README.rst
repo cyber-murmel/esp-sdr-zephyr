@@ -8,7 +8,7 @@ ESP-SDR on Zephyr
    :align: center
 
 A software defined radio on the Wi-Fi radio of the ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and
-the ESP32, for Zephyr: I/Q capture from the receiver, and I/Q loop transmit through the
+the ESP32, for Zephyr. It captures I/Q from the receiver, and loops I/Q out through the
 transmit DAC on all but the ESP32, which only receives.
 
 .. term-ok
@@ -70,12 +70,10 @@ This puts multiapp on a XIAO ESP32S3. On its USB shell ``multiapp list`` shows t
 ``multiapp run <name>`` starts one, for example ``multiapp run osmosdr``
 (`multiapp <apps/multiapp/README.rst>`__).
 
-Each app also builds on its own. `Apps <doc/apps/index.md>`__ has the steps all apps share
-and how an app's configuration splits into chip and board files. Releases carry every app for every
-board it runs on, the SoapySDR module for gqrx and GNU Radio, the host tools for a Linux host and the
-MCH2022 badge's FPGA bitstreams; the `web flasher <https://software.defined.rodeo/flasher/>`__
-writes the images from the browser (`Web flasher <doc/apps/flasher.md>`__). The ESP32-S31
-CoreBoard's multiapp is signed with MCUboot's public development key there: bench only.
+Each app also builds on its own (`Apps <doc/apps/index.md>`__). To skip the build, the
+`web flasher <https://software.defined.rodeo/flasher/>`__ writes a release image from the browser
+(`Web flasher <doc/apps/flasher.md>`__). For gqrx and GNU Radio use the ``osmosdr`` app and the
+SoapySDR module of the same release.
 
 The library
 ***********
@@ -89,6 +87,7 @@ Chips and rates
 Best rate per board, on the chip itself and to or from a host. All values, how they were found
 and their sources are in `Sample rates per board <doc/samples/rates.md>`__; the words are in the
 `Glossary <doc/glossary.md>`__. Each chip's boards and radio are in `The radio <doc/radio/index.md>`__.
+The ESP32-S3-DevKitC has the S3's rates.
 
 =========================  =====================================  =================================
 Board (chip)               Receive: on chip / to the host         Transmit: on chip / from the host
@@ -96,32 +95,36 @@ Board (chip)               Receive: on chip / to the host         Transmit: on c
 XIAO ESP32S3 (S3)          16 MS/s / 500 kS/s (USB)               80 MS/s loop / 400 kS/s (USB)
 XIAO ESP32C6 (C6)          80 MS/s burst gating / 250 kS/s (USB)  250 kS/s paced / 125 kS/s (USB)
 ESP32-C5-Zero (C5)         40 MS/s / 250 kS/s (USB)               80 MS/s loop / 125 kS/s (USB)
-S31 CoreBoard (S31)        80 MS/s / 80 MS/s (Ethernet)           80 MS/s loop / 40 MS/s (Ethernet)
+S31 CoreBoard (S31)        80 MS/s / 80 MS/s (Ethernet)           80 MS/s loop / 40 MS/s, marginal (Ethernet)
 VIEWE ES31S (S31)          20 MS/s / 20 MS/s (USB)                as the CoreBoard, not measured
 MCH2022 badge (ESP32)      snapshots only / 449.6 kS/s            none
 WHY2025 badge (P4, C6)     80 MS/s burst gating / 2 MS/s (USB)    250 kS/s paced / 250 kS/s
 =========================  =====================================  =================================
 
-Transmit over Ethernet at 40 MS/s is marginal and over the regression test's margin (a desktop host
-measured 30 underruns and 7 resyncs for ``vrt_tx`` in 30 s, 5 and 2 for Soapy CS8 in 20 s, 9 and 3 for
-Soapy CF32 in 20 s; see `the transmit stream library <doc/dev/txs.md>`__). At 20 MS/s it stays within
-the margin: at most 2 underruns, 2 resyncs and 10 parts per million of the samples late or lost.
-The ESP32-S3-DevKitC has the S3's rates. The LO's lock range per chip is in the rates page.
+Which frequencies each chip tunes on air:
+
+.. figure:: doc/radio/tuning-range.svg
+   :alt: Bar chart of the LO range on air per chip: ESP32-S3 1817 to 2793 MHz, ESP32-C6 1774 to at least 2856 MHz, ESP32-C5 2140 to 2716 and 4734 to 5900 MHz, ESP32-S31 2200 to about 2900 MHz, ESP32 not measured
+   :width: 100%
+
+   Every chip with a known range covers 2.4 GHz; only the ESP32-C5 reaches 5.8 GHz.
+   Ranges and sources: `Tuning <doc/radio/tuning.md>`__.
+
+Transmit from the host over Ethernet at 40 MS/s is marginal; 20 MS/s stays within the test margin
+(`Sample rates per board <doc/samples/rates.md>`__).
 
 Capabilities
 ============
 
-- **Tuning:** 100 to 6000 MHz in the API, but the PLL locks over a chip-specific range
-  (`Sample rates per board <doc/samples/rates.md>`__); ``-ERANGE`` when the VCO is out of range. `Tuning <doc/radio/tuning.md>`__
-- **Gain:** AGC or a fixed index; the fixed gain and the transmit power steps use ``librftest.a``.
-  `Gain <doc/radio/gain.md>`__
+- **Tuning:** 100 to 6000 MHz in the API. The PLL locks over a smaller range per chip, and the call
+  returns ``-ERANGE`` about 12 MHz inside it (not on the ESP32). `Tuning <doc/radio/tuning.md>`__
+- **Gain:** AGC or a fixed index. `Gain <doc/radio/gain.md>`__
 - **Capture:** snapshots of 256 to 16380 samples through the analog low-pass filter, with optional
   CIC decimation. `Snapshots <doc/samples/snapshots.md>`__
-- **Gapless receive:** gapless rings; on the S3 ring, a grid of channels with one capture
-  per packet (``esp_sdr_chancap.h``, ``CONFIG_ESP_SDR_CHANCAP``).
-  `Gapless receive <doc/samples/rings.md>`__, `Channelizer <doc/modem/channelizer.md>`__
-- **Transmit:** snapshot play, loop transmit and gapless streaming at 40 MS/s / n
-  (``CONFIG_ESP_SDR_TX``, needs ``librftest.a`` and PSRAM), 18 power steps.
+- **Gapless receive:** rings that lose no samples; on the S3 also a grid of channels with one capture
+  per packet. `Gapless receive <doc/samples/rings.md>`__, `Channelizer <doc/modem/channelizer.md>`__
+- **Transmit:** snapshot play, loop transmit and gapless streaming at 40 MS/s / n, with 18 power
+  steps. It needs ``CONFIG_ESP_SDR_TX``, PSRAM and the ``librftest.a`` blob.
   `Transmit <doc/samples/transmit.md>`__
 - **Paced transmit:** CPU-paced transmit on the C6, C5 and S31.
   `Paced streams <doc/samples/paced.md>`__
@@ -146,35 +149,24 @@ lists them under "Radio without the Wi-Fi driver". Chip details are in
 Documentation
 *************
 
-Published at https://software.defined.rodeo. The guides come in five parts, each
-building on the one before:
+Published at https://software.defined.rodeo.
 
-- `The radio <doc/radio/index.md>`__: the analog receive and transmit paths, tuning, gain,
-  filters, impairments and crystal calibration.
-- `Samples in and out <doc/samples/index.md>`__: how samples enter and leave the radio: snapshots,
-  gapless receive, transmit, paced streams and host transports.
-- `Modulation and coding <doc/modem/index.md>`__: the channelizer, IEEE 802.15.4, GFSK and
-  Bluetooth LE, burst detection, QAM and OFDM, error correction.
-- `Apps <doc/apps/index.md>`__: the apps, their internals and the MCH2022 badge.
-- `Reference <doc/dev/index.md>`__: chip notes, code placement, testing, the ZigBit reference and
-  the register pages.
+Start here
+==========
+
+- SDR user: `The radio <doc/radio/index.md>`__: Chips, tuning range, gain, filters.
+- SDR user: `Sample rates <doc/samples/rates.md>`__: Best rate per board, on chip and to a host.
+- SDR user: `Apps <doc/apps/index.md>`__: What each app does and which board runs it.
+- SDR user: `Web flasher <doc/apps/flasher.md>`__: Flash an image without building.
+- Developer: `Reference <doc/dev/index.md>`__: Chip notes, tests, bench logs, registers.
+- Developer: `Writing the docs <doc/dev/writing.md>`__: How the pages are built, and how to build the site.
+
+The guides come in five parts, each building on the one before: `The radio <doc/radio/index.md>`__,
+`Samples in and out <doc/samples/index.md>`__, `Modulation and coding <doc/modem/index.md>`__,
+`Apps <doc/apps/index.md>`__ and `Reference <doc/dev/index.md>`__.
 
 The `API reference <https://software.defined.rodeo/doxygen/index.html>`__ documents
 the headers.
-
-Building the site
-=================
-
-::
-
-   cd esp-sdr-zephyr/doc
-   doxygen
-   make html
-
-The site is in ``doc/_build_sphinx/html``, with the API reference in its ``doxygen/`` folder. CI
-builds it with warnings as errors (``SPHINXOPTS=-W``) and publishes it. The build also makes the
-logo's favicon and PNG formats from ``doc/logo/logo.svg`` (``doc/logo/logo.py``), which needs
-``rsvg-convert`` (librsvg; the nix dev shell has it).
 
 Repository layout
 *****************
@@ -237,7 +229,7 @@ Tests
 
 ``tests/`` holds ``unit`` (host), ``host`` (the Python tools, pytest), ``integration`` (one board)
 and ``regression`` (two boards); the smoke tier is each app's ``sample.yaml``.
-`Testing <doc/dev/testing.md>`__ has what each tier covers.
+`Testing <doc/dev/testing.md>`__ has what each tier covers, `CI <doc/dev/testing-ci.md>`__ what runs on a push.
 
 Boards
 ======
@@ -280,9 +272,8 @@ Versioning
 
 - ``VERSION`` (Zephyr's format) versions the library and the apps; each app prints it at boot.
 - Major for breaking API changes, minor for compatible extensions, patch for fixes.
-- A tag ``v<VERSION>`` makes a GitHub release: every image ``default.nix`` builds, built with Nix
-  (``.github/workflows/release.yml``), the host tools and the gateware (``releaseExtras``), and
-  the web flasher serves the images.
+- A tag ``v<VERSION>`` makes a GitHub release with every image, the host tools and the gateware;
+  the web flasher serves the images (`Web flasher <doc/apps/flasher.md>`__).
 
 Dependencies
 ************

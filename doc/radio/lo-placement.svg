@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 450" width="900" height="450" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>LO placement relative to the wanted channel</title>
+<desc>Schematic of three spectra on a frequency axis, not to scale. First, the LO on the channel: the LO leakage, the DC offset and the 1/f noise lie inside the channel. Second, the LO 4 MHz below the channel: the leakage sits at the LO, the channel 4 MHz above it, clear of the leakage. Third, after a software shift by minus 4 MHz: the channel at DC and the leakage 4 MHz below it.</desc>
+<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#2a6fb0" stroke-width="1.2"/></pattern></defs>
+<rect width="900" height="450" fill="#ffffff"/>
+<text x="892" y="20" font-size="13" text-anchor="end" fill="#57606a" font-style="italic">schematic, not to scale</text>
+<line x1="100" y1="130" x2="880" y2="130" stroke="#8c959f" stroke-width="1"/>
+<text x="8" y="34" font-size="14" text-anchor="start" fill="#1f2328">LO on the channel</text>
+<text x="600" y="110" font-size="13" text-anchor="start" fill="#57606a">leakage inside the channel</text>
+<rect x="320" y="90" width="80" height="40" fill="#b9bec6" stroke="#57606a" stroke-width="1"/>
+<text x="314" y="115" font-size="13" text-anchor="end" fill="#1f2328">channel</text>
+<path d="M290 130Q348 126357 100L363 100Q372 126430 130Z" fill="#f1f3f5" stroke="#57606a" stroke-width="1"/>
+<line x1="360" y1="130" x2="360" y2="74" stroke="#2a6fb0" stroke-width="3"/>
+<text x="360" y="66" font-size="13" text-anchor="middle" fill="#1f2328">LO leakage, DC offset, 1/f noise</text>
+<line x1="360" y1="130" x2="360" y2="135" stroke="#8c959f" stroke-width="1"/>
+<text x="360" y="150" font-size="13" text-anchor="middle" fill="#57606a">LO</text>
+<line x1="100" y1="260" x2="880" y2="260" stroke="#8c959f" stroke-width="1"/>
+<text x="8" y="164" font-size="14" text-anchor="start" fill="#1f2328">LO 4 MHz below the channel</text>
+<text x="600" y="240" font-size="13" text-anchor="start" fill="#57606a">channel clear of the leakage</text>
+<rect x="480" y="220" width="80" height="40" fill="#b9bec6" stroke="#57606a" stroke-width="1"/>
+<text x="520" y="245" font-size="13" text-anchor="middle" fill="#1f2328">channel</text>
+<path d="M290 260Q348 256357 230L363 230Q372 256430 260Z" fill="#f1f3f5" stroke="#57606a" stroke-width="1"/>
+<line x1="360" y1="260" x2="360" y2="204" stroke="#2a6fb0" stroke-width="3"/>
+<text x="360" y="196" font-size="13" text-anchor="middle" fill="#1f2328">LO leakage, DC offset, 1/f noise</text>
+<line x1="360" y1="260" x2="360" y2="265" stroke="#8c959f" stroke-width="1"/>
+<text x="360" y="280" font-size="13" text-anchor="middle" fill="#57606a">LO</text>
+<line x1="520" y1="260" x2="520" y2="265" stroke="#8c959f" stroke-width="1"/>
+<text x="520" y="280" font-size="13" text-anchor="middle" fill="#57606a">+4 MHz</text>
+<line x1="100" y1="390" x2="880" y2="390" stroke="#8c959f" stroke-width="1"/>
+<text x="8" y="294" font-size="14" text-anchor="start" fill="#1f2328">After the software shift by -4 MHz</text>
+<text x="600" y="370" font-size="13" text-anchor="start" fill="#57606a">channel at DC</text>
+<rect x="320" y="350" width="80" height="40" fill="#b9bec6" stroke="#57606a" stroke-width="1"/>
+<text x="360" y="375" font-size="13" text-anchor="middle" fill="#1f2328">channel</text>
+<path d="M130 390Q188 386197 360L203 360Q212 386270 390Z" fill="#f1f3f5" stroke="#57606a" stroke-width="1"/>
+<line x1="200" y1="390" x2="200" y2="334" stroke="#2a6fb0" stroke-width="3"/>
+<text x="200" y="326" font-size="13" text-anchor="middle" fill="#1f2328">LO leakage, DC offset, 1/f noise</text>
+<line x1="360" y1="390" x2="360" y2="395" stroke="#8c959f" stroke-width="1"/>
+<text x="360" y="410" font-size="13" text-anchor="middle" fill="#57606a">0 Hz</text>
+<line x1="200" y1="390" x2="200" y2="395" stroke="#8c959f" stroke-width="1"/>
+<text x="200" y="410" font-size="13" text-anchor="middle" fill="#57606a">-4 MHz</text>
+<text x="880" y="442" font-size="13" text-anchor="end" fill="#57606a">frequency</text>
+</svg>

@@ -4,9 +4,7 @@
 
 The quantity: the range of the LO on air per chip, the "LO on air" column of the table in
 doc/radio/tuning.md ("Tuning range"), as bars on two panels of equal scale (1700 to 3000 and 4700
-to 6000 MHz) with an axis break between them. Above them a locator strip shows the API range
-(esp_sdr_set_freq()) and where the two panels sit in it; below the axis an allocation strip shows
-bands of other services. The band list BANDS is provisional: add, drop or relabel a band by
+to 6000 MHz) with an axis break between them. Below the axis an allocation strip shows bands of other services. The band list BANDS is provisional: add, drop or relabel a band by
 editing one line. Evidence class is the mark style: solid = measured, hatched outline = stated,
 chevron end = "at least", muted text = not measured (see doc/figlib.py).
 
@@ -29,10 +27,9 @@ CAPTION = ("Every chip with a measured or stated range covers the 2.4 GHz band, 
 ALT = ("Bar chart of the LO range on air per chip in MHz, on two panels, 1700 to 3000 and 4700 to "
        "6000 MHz. ESP32-S3 1817 to 2793, ESP32-C6 1774 to at least 2856, ESP32-C5 2140 to 2716 and "
        "4734 to 5900, ESP32-S31 2200 to about 2900 (stated), ESP32 not measured. Bands of other "
-       "services are marked below; the API accepts 100 to 6000 MHz.")
+       "services are marked below.")
 
 TUNING = "doc/radio/tuning.md"
-HEADER = "include/esp_sdr/esp_sdr.h"
 
 # Chip data: key, exact text of the source, grade, source file. The numbers are parsed from the
 # text, so the plot cannot drift from the source.
@@ -40,10 +37,8 @@ DATA = [
     figlib.Datum("ESP32-S3", "1817 to 2793 MHz", "measured", TUNING),
     figlib.Datum("ESP32-C6", "1774 to at least 2856 MHz", "atleast", TUNING),
     figlib.Datum("ESP32-C5", "2140 to 2716 and 4734 to 5900 MHz", "measured", TUNING),
-    figlib.Datum("ESP32-S31", "2200 to some 2900 MHz", "stated", TUNING),
+    figlib.Datum("ESP32-S31", "2200 to about 2900 MHz", "stated", TUNING),
     figlib.Datum("ESP32", "| not measured | through the divider", "none", TUNING),
-    figlib.Datum("API min", "ESP_SDR_FREQ_MIN_MHZ 100U", "stated", HEADER),
-    figlib.Datum("API max", "ESP_SDR_FREQ_MAX_MHZ 6000U", "stated", HEADER),
 ]
 D = {d.key: d for d in DATA}
 
@@ -66,10 +61,10 @@ BANDS = [
     ("Amateur 6 cm", 2, [(5650, 5850)], "l", "varies by region", ITU + "; 47 CFR 97.301"),
 ]
 
-W, H = 900, 416
+W, H = 900, 356
 LEFT = 8
 PANELS = [(1700, 3000, 140, 455), (4700, 6000, 565, 880)]  # MHz from, to, px from, to; 110 px gap
-TOP, ROW, AXIS_Y = 80, 34, 252
+TOP, ROW, AXIS_Y = 20, 34, 192
 GRAY_COL2 = "#e1e5ea"  # the column the caption hinges on, one shade darker
 HIGHLIGHT = {"2.4 GHz ISM"}
 CHIPS = [d.key for d in DATA if d.key.startswith("ESP32")]  # the rows, in DATA order
@@ -83,8 +78,7 @@ def panel_x(mhz):
 
 
 def nums(key):
-    return figlib.numbers(D[key].text.replace("ESP_SDR_FREQ_MIN_MHZ", "")
-                          .replace("ESP_SDR_FREQ_MAX_MHZ", ""))
+    return figlib.numbers(D[key].text)
 
 
 def edge_labels(svg, s, ends, yc):
@@ -96,20 +90,6 @@ def figure():
     svg = figlib.Svg(W, H, "Tuning range per chip", ALT)
     scales = [figlib.Scale(lo, hi, p0, p1) for lo, hi, p0, p1 in PANELS]
     rows_y = [TOP + ROW * i + ROW / 2 for i in range(len(CHIPS))]
-    # Locator strip.
-    amin, amax = nums("API min")[0], nums("API max")[0]
-    loc = figlib.Scale(0, 6000, 140, 880)
-    svg.text(loc(amin) - 8, 20, figlib.fmt(amin, 0), SMALL, "start", INK2)
-    svg.text(loc(amin) + 40, 20, "accepted by esp_sdr_set_freq()", SMALL, "start", INK2)
-    svg.text(loc(amax), 20, figlib.fmt(amax, 0) + " MHz", SMALL, "end", INK2)
-    svg.text(LEFT, 36, "API range", TEXT)
-    figlib.outline(svg, loc(amin), loc(amax), 32, 12)
-    svg.text(LEFT, 58, "Panels below", SMALL, fill=INK2)
-    for (lo, hi, p0, p1), s in zip(PANELS, scales):
-        a, b = loc(lo), loc(hi)
-        svg.rect(a, 48, b - a, 6, fill=INK2)
-        svg.path(f"M{figlib.fmt(a, 2)} 54L{p0} {TOP - 6}H{p1}L{figlib.fmt(b, 2)} 54Z",
-                 fill=GRAY_COL)
     # Allocation columns behind the chip rows, then grid and axes.
     for label, row, segs, side, region, src in BANDS:
         if row == 1:

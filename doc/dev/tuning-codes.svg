@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 380" width="900" height="380" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>VCO capacitor code against PLL frequency</title>
+<desc>Line chart of the VCO capacitor code (0 to 400) against the PLL frequency in MHz on two panels. ESP32-S3: 383 up to 2210 MHz, falling to 293 at 2300, 208 at 2412, 88 at 2600, 34 at 2700 and 0 at 2780 MHz. ESP32-C6: 351 up to 2140 MHz, falling to 189 at 2412, 102 at 2600, 29 at 2800 and 0 at 2904 MHz. The PLL locks on air from 2180 to 2793 MHz (S3) and 2128 to at least 2856 MHz (C6); the VCO window is 2193 to 2781 and 2140 to 2884 MHz.</desc>
+<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#2a6fb0" stroke-width="1.2"/></pattern></defs>
+<rect width="900" height="380" fill="#ffffff"/>
+<text x="8" y="54" font-size="13" text-anchor="start" fill="#57606a">Capacitor code</text>
+<text x="90" y="34" font-size="14" text-anchor="start" fill="#1f2328">ESP32-S3</text>
+<rect x="106.15" y="70" width="330.08" height="210" fill="#f1f3f5"/>
+<rect x="113.15" y="70" width="316.62" height="210" fill="#b9bec6" opacity="0.55"/>
+<text x="271.46" y="62" font-size="13" text-anchor="middle" fill="#57606a">VCO window</text>
+<line x1="90" y1="280" x2="440" y2="280" stroke="#e4e7eb" stroke-width="1"/>
+<text x="82" y="284.5" font-size="13" text-anchor="end" fill="#57606a">0</text>
+<line x1="90" y1="227.5" x2="440" y2="227.5" stroke="#e4e7eb" stroke-width="1"/>
+<text x="82" y="232" font-size="13" text-anchor="end" fill="#57606a">100</text>
+<line x1="90" y1="175" x2="440" y2="175" stroke="#e4e7eb" stroke-width="1"/>
+<text x="82" y="179.5" font-size="13" text-anchor="end" fill="#57606a">200</text>
+<line x1="90" y1="122.5" x2="440" y2="122.5" stroke="#e4e7eb" stroke-width="1"/>
+<text x="82" y="127" font-size="13" text-anchor="end" fill="#57606a">300</text>
+<line x1="90" y1="70" x2="440" y2="70" stroke="#e4e7eb" stroke-width="1"/>
+<text x="82" y="74.5" font-size="13" text-anchor="end" fill="#57606a">400</text>
+<line x1="90" y1="280" x2="440" y2="280" stroke="#8c959f" stroke-width="1"/>
+<line x1="116.92" y1="280" x2="116.92" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="116.92" y="300" font-size="13" text-anchor="middle" fill="#57606a">2200</text>
+<line x1="170.77" y1="280" x2="170.77" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="170.77" y="300" font-size="13" text-anchor="middle" fill="#57606a">2300</text>
+<line x1="224.62" y1="280" x2="224.62" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="224.62" y="300" font-size="13" text-anchor="middle" fill="#57606a">2400</text>
+<line x1="278.46" y1="280" x2="278.46" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="278.46" y="300" font-size="13" text-anchor="middle" fill="#57606a">2500</text>
+<line x1="332.31" y1="280" x2="332.31" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="332.31" y="300" font-size="13" text-anchor="middle" fill="#57606a">2600</text>
+<line x1="386.15" y1="280" x2="386.15" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="386.15" y="300" font-size="13" text-anchor="middle" fill="#57606a">2700</text>
+<line x1="440" y1="280" x2="440" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="440" y="300" font-size="13" text-anchor="middle" fill="#57606a">2800</text>
+<path d="M100.77 78.92L112.62 78.92L122.31 85.22L170.77 126.17L231.08 170.8L278.46 202.3L332.31 233.8L386.15 262.15L413.08 275.27L429.23 280L429.77 280" fill="none" stroke="#2a6fb0" stroke-width="2"/>
+<rect x="97.77" y="75.92" width="6" height="6" fill="#2a6fb0"/>
+<rect x="109.62" y="75.92" width="6" height="6" fill="#2a6fb0"/>
+<rect x="119.31" y="82.22" width="6" height="6" fill="#2a6fb0"/>
+<rect x="167.77" y="123.17" width="6" height="6" fill="#2a6fb0"/>
+<rect x="228.08" y="167.8" width="6" height="6" fill="#2a6fb0"/>
+<rect x="275.46" y="199.3" width="6" height="6" fill="#2a6fb0"/>
+<rect x="329.31" y="230.8" width="6" height="6" fill="#2a6fb0"/>
+<rect x="383.15" y="259.15" width="6" height="6" fill="#2a6fb0"/>
+<rect x="410.08" y="272.27" width="6" height="6" fill="#2a6fb0"/>
+<rect x="426.23" y="277" width="6" height="6" fill="#2a6fb0"/>
+<rect x="426.77" y="277" width="6" height="6" fill="#2a6fb0"/>
+<text x="530" y="34" font-size="14" text-anchor="start" fill="#1f2328">ESP32-C6</text>
+<rect x="541.53" y="70" width="299.76" height="210" fill="#f1f3f5"/>
+<rect x="546.47" y="70" width="306.35" height="210" fill="#b9bec6" opacity="0.55"/>
+<text x="699.65" y="62" font-size="13" text-anchor="middle" fill="#57606a">VCO window</text>
+<line x1="530" y1="280" x2="880" y2="280" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="530" y1="227.5" x2="880" y2="227.5" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="530" y1="175" x2="880" y2="175" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="530" y1="122.5" x2="880" y2="122.5" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="530" y1="70" x2="880" y2="70" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="530" y1="280" x2="880" y2="280" stroke="#8c959f" stroke-width="1"/>
+<line x1="530" y1="280" x2="530" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="530" y="300" font-size="13" text-anchor="middle" fill="#57606a">2100</text>
+<line x1="571.18" y1="280" x2="571.18" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="571.18" y="300" font-size="13" text-anchor="middle" fill="#57606a">2200</text>
+<line x1="612.35" y1="280" x2="612.35" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="612.35" y="300" font-size="13" text-anchor="middle" fill="#57606a">2300</text>
+<line x1="653.53" y1="280" x2="653.53" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="653.53" y="300" font-size="13" text-anchor="middle" fill="#57606a">2400</text>
+<line x1="694.71" y1="280" x2="694.71" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="694.71" y="300" font-size="13" text-anchor="middle" fill="#57606a">2500</text>
+<line x1="735.88" y1="280" x2="735.88" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="735.88" y="300" font-size="13" text-anchor="middle" fill="#57606a">2600</text>
+<line x1="777.06" y1="280" x2="777.06" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="777.06" y="300" font-size="13" text-anchor="middle" fill="#57606a">2700</text>
+<line x1="818.24" y1="280" x2="818.24" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="818.24" y="300" font-size="13" text-anchor="middle" fill="#57606a">2800</text>
+<line x1="859.41" y1="280" x2="859.41" y2="285" stroke="#8c959f" stroke-width="1"/>
+<text x="859.41" y="300" font-size="13" text-anchor="middle" fill="#57606a">2900</text>
+<path d="M534.12 95.73L545.65 95.73L658.47 180.78L735.88 226.45L818.24 264.77L852.82 278.43L861.06 280" fill="none" stroke="#2a6fb0" stroke-width="2"/>
+<rect x="531.12" y="92.73" width="6" height="6" fill="#2a6fb0"/>
+<rect x="542.65" y="92.73" width="6" height="6" fill="#2a6fb0"/>
+<rect x="655.47" y="177.78" width="6" height="6" fill="#2a6fb0"/>
+<rect x="732.88" y="223.45" width="6" height="6" fill="#2a6fb0"/>
+<rect x="815.24" y="261.77" width="6" height="6" fill="#2a6fb0"/>
+<rect x="849.82" y="275.43" width="6" height="6" fill="#2a6fb0"/>
+<rect x="858.06" y="277" width="6" height="6" fill="#2a6fb0"/>
+<text x="892" y="352" font-size="13" text-anchor="end" fill="#57606a">PLL frequency, MHz</text>
+<rect x="90" y="364" width="26" height="12" fill="#f1f3f5" stroke="#8c959f" stroke-width="1"/>
+<text x="123" y="374" font-size="13" text-anchor="start" fill="#1f2328">PLL locks on air</text>
+<rect x="260" y="364" width="26" height="12" fill="#b9bec6" opacity="0.55"/>
+<text x="293" y="374" font-size="13" text-anchor="start" fill="#1f2328">VCO window</text>
+<rect x="400" y="364" width="26" height="12" fill="#2a6fb0"/>
+<text x="433" y="374" font-size="13" text-anchor="start" fill="#1f2328">measured code</text>
+</svg>

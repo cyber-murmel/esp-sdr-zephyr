@@ -27,6 +27,7 @@ Run: python3 doc/radio/transceiver.py writes the SVGs next to this file.
 --check: exit 1 if a committed SVG differs from what the script would write.
 """
 
+import re
 import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -593,8 +594,8 @@ ESP32C5 = {
          "api": "esp_sdr_rx_rate_hz()"},
         {"b": "iqe", "at": "t", "box": (712, 66),
          "lines": ["IQ estimator, the C6's 0x24 lower:",
-                   "0x600a044c [27:26] mode, 0x600a0450",
-                   "sums 0x600a0464 (I), 0x600a0468 (Q)"],
+                   "[27:26] mode",
+                   "sums for I and Q"],
          "api": "esp_sdr_rx_paced_start()"},
         {"b": "cap", "at": "t", "box": (862, 140),
          "lines": ["DUMP_CTRL_REG 0x600a9004 [31] RUN",
@@ -604,7 +605,7 @@ ESP32C5 = {
         {"b": "rxmem", "at": "t", "box": (1000, 66),
          "lines": ["HP_SYSTEM_SRAM_USAGE_CONF_REG",
                    "0x60095004 [11:8]=2 [16] MAC_DUMP_ALLOC",
-                   "block 1, samples at 0x40830000"],
+                   "block 1"],
          "api": "esp_sdr_rx_capture()"},
         {"b": "ring", "at": "b", "box": (1100, 401),
          "lines": ["MODEM_DIAG: Q [9:0], I [19:10]",
@@ -674,8 +675,8 @@ ESP32C5 = {
     "notes": [],
     "footnote": [
         "Analog I2C: block 0x67 (bbtop) through phy_chip_i2c_readReg()/phy_i2c_writeReg() under regi2c_enter_critical(); no other",
-        "analog block is touched. Capture setup: DUMP_MODE_REG [20:17] DUMP_SRC = 15, dump clocks forced (0x600a9c04, 0x600a0800 bit 2);",
-        "0x600a20b4, the C6's dump gate, is skipped: any access stalls 1.64 ms. The engine owns all of block 1 while it plays: no ring then.",
+        "analog block is touched. Capture setup: DUMP_MODE_REG [20:17] DUMP_SRC = 15, dump clocks forced;",
+        "The C6's dump gate is skipped: any access stalls 1.64 ms. The engine owns all of block 1 while it plays: no ring then.",
     ],
 }
 
@@ -734,8 +735,8 @@ ESP32S31 = {
          "api": "esp_sdr_rx_capture(rate, ..)"},
         {"b": "rxmem", "at": "t", "box": (1000, 66),
          "lines": ["HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG",
-                   "0xff000000: group 3 (snapshots)",
-                   "0x00ff0000: group 2 (ring, DAC)"],
+                   "upper byte: group 3 (snapshots)",
+                   "third byte: group 2 (ring, DAC)"],
          "api": "esp_sdr_dumpring_run()"},
         {"b": "ring", "at": "b", "box": (1100, 401),
          "lines": ["MODEM_WIDGETS_MODEM_DIAG_EXCHANGE_REG",
@@ -807,7 +808,7 @@ ESP32S31 = {
     "footnote": [
         "Analog I2C: blocks 0x62 (RF PLL) and 0x67 (bbtop) through ROM phy_i2c_readReg()/phy_i2c_writeReg() under regi2c_enter_critical().",
         "Diag bus: HP_SYSTEM_MODEM_DIAG_EN_REG set, 0x20107c04 cleared; the sampling phase is checked with MAC_RX_EN clear (receiver off).",
-        "Dump gates and clocks from upstream (0x201008cc, 0x201070b8, 0x20100800 bit 2, 0x20109c04..0x20109c14), meaning unknown.",
+        "Dump gates and clocks from upstream, meaning unknown.",
     ],
 }
 
@@ -871,7 +872,7 @@ ESP32 = {
         {"b": "rxmem", "at": "t", "box": (1000, 66),
          "lines": ["DPORT_IRAM_DRAM_AHB_SEL_REG",
                    "DPORT_MAC_DUMP_MODE = 3: SRAM1",
-                   "64 KiB at 0x3ffe8000 to engine"],
+                   "64 KiB to engine"],
          "api": "esp_sdr_rx_capture()"},
         # Shared: T/R switch and LO.
         {"b": "trsw", "at": "r", "box": (125, 556),
@@ -1230,6 +1231,24 @@ def label(cv, b):
         cv.text(x0, y0 + i * lh, s, LABEL_SIZE, COLOR[b["path"]], anchor)
 
 
+ADDR = re.compile(r"\s*\b0x[0-9a-fA-F]{5,}\b(?:/\d+)?(?:\.\.0x[0-9a-fA-F]{5,})?")
+
+
+def scrub(text):
+    """Drop memory addresses: the diagrams name registers, the addresses are on the Reference
+    page doc/dev/transceiver-registers.md (R2 of doc/dev/writing.md)."""
+    t = ADDR.sub("", text)
+    t = re.sub(r"\(\s*[/,]\s*\)", "", t)
+    t = re.sub(r"\s+([,;:)])", r"\1", t)
+    t = re.sub(r"\s{2,}", " ", t)
+    return t.strip()
+
+
+def scrub_lines(lines):
+    out = [scrub(s) for s in lines]
+    return [s for s in out if s and s not in ("/",)]
+
+
 def box_size(lines, api=None):
     n = len(lines) + (1 if api else 0)
     width = max(len(s) for s in lines + ([api] if api else [])) * MONO_W + 2 * PAD
@@ -1292,14 +1311,15 @@ def render(chip):
         cv.text(x, y, s, 12 if kind != "note" else 11, COLOR[kind], anchor,
                 italic=kind == "note")
     for r in chip["regs"]:
-        leader(cv, (*r["box"], *box_size(r["lines"], r.get("api"))),
+        leader(cv, (*r["box"], *box_size(scrub_lines(r["lines"]), r.get("api"))),
                port(blocks[r["b"]], r["at"]))
     for r in chip["regs"]:
-        text_box(cv, *r["box"], r["lines"], r.get("api"))
+        text_box(cv, *r["box"], scrub_lines(r["lines"]), r.get("api"))
     for n in chip["notes"]:
-        text_box(cv, *n["box"], n["lines"])
-    y = height - 14 - (len(chip["footnote"]) - 1) * LINE_H
-    for i, s in enumerate(chip["footnote"]):
+        text_box(cv, *n["box"], scrub_lines(n["lines"]))
+    footnote = scrub_lines(chip["footnote"])
+    y = height - 14 - (len(footnote) - 1) * LINE_H
+    for i, s in enumerate(footnote):
         cv.text(20, y + i * LINE_H, s, MONO_SIZE, COLOR["note"], "start", mono=True)
     desc = (f"{chip['title']} block diagram: receive chain left to right on top, "
             "shared LO in the middle, transmit chain right to left at the bottom; "

@@ -1,7 +1,7 @@
 # Code placement
 
 <!-- nav-start -->
-Previous: [Chip notes](chips.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [Vendor PHY](vendor-phy.md) · Up: [Reference](index.md) · Next: [Tuning bench](tuning-measurements.md)
 <!-- nav-end -->
 
 Where a function runs from and where a buffer lives decides, on these chips, whether a paced loop
@@ -22,5 +22,5 @@ that check and measure a placement.
 ```
 
 <!-- nav-start -->
-Previous: [Chip notes](chips.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [Vendor PHY](vendor-phy.md) · Up: [Reference](index.md) · Next: [Tuning bench](tuning-measurements.md)
 <!-- nav-end -->

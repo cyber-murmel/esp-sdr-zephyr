@@ -74,6 +74,8 @@ MD_LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
 MD_FENCE = re.compile(r"^(```|~~~).*?^\1[^\n]*$", re.M | re.S)
 APP_README = re.compile(r"(?:apps|samples|tests/bench)/(\w+)/README\.rst")
 APP_DOC = re.compile(r"apps/(\w+)/doc/([\w-]+)\.rst")
+# an image in README.rst, given relative to the repository root, as GitHub resolves it
+IMAGE = re.compile(r"^(\.\. (?:image|figure):: )(?![/\w]*:)(\S+)", re.M)
 LOGO = re.compile(r"^\.\. image:: doc/logo/logo\.svg\n(?:   :.*\n)*\n", re.M)
 
 
@@ -115,6 +117,11 @@ def resolve(base, target):
 
 def github(path, anchor):
     return GITHUB + path + (f"#{anchor}" if anchor else "")
+
+
+def rst_images(text, base):
+    """text with the image paths made relative to base (the directory of the page showing it)."""
+    return IMAGE.sub(lambda m: m.group(1) + os.path.relpath(REPO / m.group(2), REPO / base), text)
 
 
 def rst_links(text, base):
@@ -167,6 +174,7 @@ def rewrite_source(app, docname, source):
             source[0] = nav.overview(source[0])
             # the sidebar shows the logo already (html_logo)
             source[0] = LOGO.sub("", source[0], count=1)
+            source[0] = rst_images(source[0], "doc")
     else:
         file = Path(app.env.doc2path(docname))
     base = os.path.relpath(file.parent, REPO)

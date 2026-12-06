@@ -250,7 +250,7 @@
 <text x="329" y="182" font-size="11" font-family="monospace" fill="#212121">BBTOP_CAP2 0x67:6/7: 2nd pair</text>
 <text x="329" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_lpf()</text>
 <rect x="472" y="66" width="194.9" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="479" y="81" font-size="11" font-family="monospace" fill="#212121">AGC_FORCE_REG 0x6001c02c</text>
+<text x="479" y="81" font-size="11" font-family="monospace" fill="#212121">AGC_FORCE_REG</text>
 <text x="479" y="94.5" font-size="11" font-family="monospace" fill="#212121">[31:24] index, [23] force</text>
 <text x="479" y="108" font-size="11" font-family="monospace" fill="#212121">[14:8] max calibrated index</text>
 <text x="479" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_gain()</text>
@@ -260,22 +260,22 @@
 <text x="597" y="182" font-size="11" font-family="monospace" fill="#212121">ADC divider, not touched</text>
 <text x="597" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_rate_hz()</text>
 <rect x="729" y="66" width="201.6" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="736" y="81" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG 0x60033d5c</text>
+<text x="736" y="81" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG</text>
 <text x="736" y="94.5" font-size="11" font-family="monospace" fill="#212121">[15] DUMP_RATE_40M: 40 MS/s</text>
 <text x="736" y="108" font-size="11" font-family="monospace" fill="#212121">[16] DUMP_RATE_16M: 16 MS/s</text>
 <text x="736" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture(rate, ..)</text>
 <rect x="856" y="140" width="248.5" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="863" y="155" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG [31] RUN [19] TRIGGER</text>
-<text x="863" y="168.5" font-size="11" font-family="monospace" fill="#212121">DUMP_WRITE_INDEX_REG 0x60033d60</text>
-<text x="863" y="182" font-size="11" font-family="monospace" fill="#212121">DUMP_CONFIG_REG 0x60033d90 lanes</text>
+<text x="863" y="168.5" font-size="11" font-family="monospace" fill="#212121">DUMP_WRITE_INDEX_REG</text>
+<text x="863" y="182" font-size="11" font-family="monospace" fill="#212121">DUMP_CONFIG_REG lanes</text>
 <text x="863" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture()</text>
 <rect x="996" y="66" width="248.5" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1003" y="81" font-size="11" font-family="monospace" fill="#212121">SENSITIVE_INTERNAL_SRAM_USAGE_3_REG</text>
-<text x="1003" y="94.5" font-size="11" font-family="monospace" fill="#212121">0x600c101c [3:0] MAC_DUMP_USAGE</text>
+<text x="1003" y="94.5" font-size="11" font-family="monospace" fill="#212121">[3:0] MAC_DUMP_USAGE</text>
 <text x="1003" y="108" font-size="11" font-family="monospace" fill="#212121">one-hot: 64 KiB bank to engine</text>
 <text x="1003" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture_bank()</text>
 <rect x="125" y="556" width="228.4" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="132" y="571" font-size="11" font-family="monospace" fill="#212121">FE_TX_CTRL_REG 0x60006000 [1]</text>
+<text x="132" y="571" font-size="11" font-family="monospace" fill="#212121">FE_TX_CTRL_REG [1]</text>
 <text x="132" y="584.5" font-size="11" font-family="monospace" fill="#212121">FE_FORCE_TXON: 1 forces TX on</text>
 <text x="132" y="598" font-size="11" font-family="monospace" fill="#212121">+ pbus xpd_rx_on/xpd_tx_on (ROM)</text>
 <text x="132" y="611.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_set_turnaround()</text>
@@ -323,20 +323,20 @@
 <text x="748" y="898.5" font-size="11" font-family="monospace" fill="#212121">DUMP_DAC_RATE_80M: 80/40 MS/s</text>
 <text x="748" y="912" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_tx_rate_hz()</text>
 <rect x="859" y="946" width="241.8" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="866" y="961" font-size="11" font-family="monospace" fill="#212121">DUMP_DAC_TRIG_REG 0x60033d64</text>
+<text x="866" y="961" font-size="11" font-family="monospace" fill="#212121">DUMP_DAC_TRIG_REG</text>
 <text x="866" y="974.5" font-size="11" font-family="monospace" fill="#212121">[31] DUMP_DAC_RUN [13:0] COUNT</text>
 <text x="866" y="988" font-size="11" font-family="monospace" fill="#212121">[19] DUMP_DAC_TRIGGER: held = loop</text>
 <text x="866" y="1001.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_tx_play()</text>
 <rect x="996" y="870" width="248.5" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1003" y="885" font-size="11" font-family="monospace" fill="#212121">SENSITIVE_INTERNAL_SRAM_USAGE_3_REG</text>
-<text x="1003" y="898.5" font-size="11" font-family="monospace" fill="#212121">0x600c101c [3:0] MAC_DUMP_USAGE</text>
+<text x="1003" y="898.5" font-size="11" font-family="monospace" fill="#212121">[3:0] MAC_DUMP_USAGE</text>
 <text x="1003" y="912" font-size="11" font-family="monospace" fill="#212121">bank the DAC reads, flips mid-pass</text>
 <text x="1003" y="925.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_tx_loop_buf()</text>
 <rect x="1100" y="405" width="268.6" height="51.5" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1107" y="420" font-size="11" font-family="monospace" fill="#212121">Hop engine (not used by esp_sdr):</text>
-<text x="1107" y="433.5" font-size="11" font-family="monospace" fill="#212121">I2C_ANA_MST_HOP_CTRL_REG 0x6000e0c4</text>
+<text x="1107" y="433.5" font-size="11" font-family="monospace" fill="#212121">I2C_ANA_MST_HOP_CTRL_REG</text>
 <text x="1107" y="447" font-size="11" font-family="monospace" fill="#212121">loads cap code + SDM bytes per channel</text>
 <text x="20" y="1049" font-size="11" font-family="monospace" fill="#616161">Analog I2C: the 0x6x blocks (0x62 RF PLL, 0x63 SDM, 0x64 rfrx, 0x65 ckgen, 0x66 bbpll, 0x67 bbtop, 0x6b txrf) are reached</text>
-<text x="20" y="1062.5" font-size="11" font-family="monospace" fill="#616161">through I2C_ANA_MST_I2C0_CTRL_REG / I2C_ANA_MST_I2C1_CTRL_REG (0x6000e000 / 0x6000e004) with ROM rom_chip_i2c_readReg()/writeReg()</text>
+<text x="20" y="1062.5" font-size="11" font-family="monospace" fill="#616161">through I2C_ANA_MST_I2C0_CTRL_REG / I2C_ANA_MST_I2C1_CTRL_REG with ROM rom_chip_i2c_readReg()/writeReg()</text>
 <text x="20" y="1076" font-size="11" font-family="monospace" fill="#616161">under regi2c_enter_critical(). RC calibration (BIAS_R2/R4/R5/R6 0x6a, ULP_R8 0x61:8) sets the filter base codes at PHY init.</text>
 </svg>

@@ -1,10 +1,12 @@
-## Analog I2C access
+# Analog I2C
 
-The analog blocks of the diagram (PLL, divider, filters) sit behind an internal I2C bus, not in the
-memory map. The library reaches them through two ROM functions on 8-bit registers:
-`rom_chip_i2c_readReg(block, host, reg)` and `rom_chip_i2c_writeReg(block, host, reg, value)`.
+<!-- nav-start -->
+Previous: [Transceiver registers](transceiver-registers.md) · Up: [Reference](index.md) · Next: [Vendor PHY](vendor-phy.md)
+<!-- nav-end -->
 
-### ROM functions and masters
+This page holds how the library reaches the analog blocks over the internal I2C bus on the ESP32-S3 and ESP32-C6: routing, locking, cost and a block map. The blocks sit behind the bus, not in the memory map. Two ROM functions read and write their 8-bit registers: `rom_chip_i2c_readReg(block, host, reg)` and `rom_chip_i2c_writeReg(block, host, reg, value)`.
+
+## ROM functions and masters
 
 The Zephyr link maps the two functions into the ROM:
 
@@ -15,10 +17,10 @@ The Zephyr link maps the two functions into the ROM:
 
 The I2C masters themselves are memory-mapped: I2C_ANA_MST_I2C0_CTRL_REG and
 I2C_ANA_MST_I2C1_CTRL_REG
-([ESP32-S3 registers](../../dev/registers-esp32s3.md#analog-i2c-master),
-[ESP32-C6 registers](../../dev/registers-esp32c6.md#analog-i2c-master)).
+([ESP32-S3 registers](registers-esp32s3.md#analog-i2c-master),
+[ESP32-C6 registers](registers-esp32c6.md#analog-i2c-master)).
 
-#### Master routing
+### Master routing
 
 - The `host` argument is ignored.
 - 0x62, 0x63, 0x64, 0x67 and 0x6b go to master 1, every other block to master 0 (bit mask 0x227
@@ -32,7 +34,7 @@ I2C_ANA_MST_I2C1_CTRL_REG
   (0x40003d4a, `andi 551`); *measured*: host 0 and 1 read identically in every register of blocks
   0x60 to 0x6f (bench 2026-10-09).
 
-#### Host values in code
+### Host values in code
 
 The host values in code are therefore cosmetic, and inconsistent across the chips:
 
@@ -47,7 +49,7 @@ The host values in code are therefore cosmetic, and inconsistent across the chip
 - Evidence, ESP32-C6: `BBTOP_HOST` in `lib/esp_sdr/src/esp_sdr_priv.h`.
 - Evidence, upstream's docs: `modules/lib/esp-sdr/docs/rx-controls.md:43`.
 
-### Locking
+## Locking
 
 - The ROM functions take no lock: on the S3, `rom_enter_critical_phy` and `rom_exit_critical_phy`
   (0x40055bb8 and 0x40055bc0) are empty (*decompile*: S3 `phy_i2c.o`).
@@ -58,13 +60,13 @@ The host values in code are therefore cosmetic, and inconsistent across the chip
   library. So every `rom_chip_i2c_*` sequence in the library takes `regi2c_enter_critical()` too
   (*working*: its declaration in `lib/esp_sdr/src/esp_sdr_priv.h`).
 
-### Cost
+## Cost
 
 An access costs tens of microseconds, so the library writes the filter codes at front-end setup,
 not around every capture (*measured*: the comment above `lpf_apply()` in
 `lib/esp_sdr/src/esp_sdr_rx.c`).
 
-### Block map
+## Block map
 
 Register counts are the loop bounds of the vendor's debug dump `phy_i2c_check()`. The S3 names are
 the dump's strings, the C6 names the HAL's comment.
@@ -89,3 +91,13 @@ the dump's strings, the C6 names the HAL's comment.
   (*measured*, bench 2026-10-09).
 - Evidence: *decompile* S3 `phy_debug.o` and C6 `libphy.a` `phy_debug.o` (`phy_i2c_check`);
   `modules/hal/espressif/components/esp_hal_regi2c/esp32c6/regi2c_impl.c:9-19`.
+
+## Taught in
+
+- [Transceiver](../radio/transceiver.md): the analog chain these blocks belong to.
+- [Filters](../radio/filters.md): why the filter codes are written at setup.
+- [ESP32-S3 registers](registers-esp32s3.md#analog-i2c-master) and [ESP32-C6 registers](registers-esp32c6.md#analog-i2c-master): the masters' registers.
+
+<!-- nav-start -->
+Previous: [Transceiver registers](transceiver-registers.md) · Up: [Reference](index.md) · Next: [Vendor PHY](vendor-phy.md)
+<!-- nav-end -->

@@ -261,24 +261,24 @@
 <text x="329" y="182" font-size="11" font-family="monospace" fill="#212121">only anti-alias before low rates</text>
 <text x="329" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_lpf()</text>
 <rect x="472" y="66" width="215" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="479" y="81" font-size="11" font-family="monospace" fill="#212121">AGC_FORCE_REG 0x2010702c</text>
+<text x="479" y="81" font-size="11" font-family="monospace" fill="#212121">AGC_FORCE_REG</text>
 <text x="479" y="94.5" font-size="11" font-family="monospace" fill="#212121">[31:24] index, [23] force</text>
 <text x="479" y="108" font-size="11" font-family="monospace" fill="#212121">+ AGC_INIT_REG, AGC_THRESH_REG</text>
 <text x="479" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_gain()</text>
 <rect x="590" y="140" width="215" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="597" y="155" font-size="11" font-family="monospace" fill="#212121">MAC_RX_REG 0x20104ddc [4]</text>
+<text x="597" y="155" font-size="11" font-family="monospace" fill="#212121">MAC_RX_REG [4]</text>
 <text x="597" y="168.5" font-size="11" font-family="monospace" fill="#212121">MAC_RX_EN: receiver on; clear,</text>
 <text x="597" y="182" font-size="11" font-family="monospace" fill="#212121">the ADC sees its own noise</text>
 <text x="597" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_set_freq()</text>
-<rect x="862" y="140" width="235.1" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="869" y="155" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG 0x20109004 [31] RUN</text>
-<text x="869" y="168.5" font-size="11" font-family="monospace" fill="#212121">DUMP_MODE_REG 0x20109008 [24:21]</text>
+<rect x="862" y="140" width="201.6" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
+<text x="869" y="155" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG [31] RUN</text>
+<text x="869" y="168.5" font-size="11" font-family="monospace" fill="#212121">DUMP_MODE_REG [24:21]</text>
 <text x="869" y="182" font-size="11" font-family="monospace" fill="#212121">rate 0/1/3/5/7/9: 80..4 MS/s</text>
 <text x="869" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture(rate, ..)</text>
 <rect x="1000" y="66" width="228.4" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1007" y="81" font-size="11" font-family="monospace" fill="#212121">HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG</text>
-<text x="1007" y="94.5" font-size="11" font-family="monospace" fill="#212121">0xff000000: group 3 (snapshots)</text>
-<text x="1007" y="108" font-size="11" font-family="monospace" fill="#212121">0x00ff0000: group 2 (ring, DAC)</text>
+<text x="1007" y="94.5" font-size="11" font-family="monospace" fill="#212121">upper byte: group 3 (snapshots)</text>
+<text x="1007" y="108" font-size="11" font-family="monospace" fill="#212121">third byte: group 2 (ring, DAC)</text>
 <text x="1007" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_dumpring_run()</text>
 <rect x="1100" y="401" width="261.9" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1107" y="416" font-size="11" font-family="monospace" fill="#212121">MODEM_WIDGETS_MODEM_DIAG_EXCHANGE_REG</text>
@@ -311,7 +311,7 @@
 <text x="1192" y="602" font-size="11" font-family="monospace" fill="#212121">att 24..127 quarter dB</text>
 <text x="1192" y="615.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_tx_tone_start()</text>
 <rect x="1185" y="632" width="188.2" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="1192" y="647" font-size="11" font-family="monospace" fill="#212121">TXDC_REG 0x20100c08</text>
+<text x="1192" y="647" font-size="11" font-family="monospace" fill="#212121">TXDC_REG</text>
 <text x="1192" y="660.5" font-size="11" font-family="monospace" fill="#212121">[9:0] I, [19:10] Q, always</text>
 <text x="1192" y="674" font-size="11" font-family="monospace" fill="#212121">injected; CPU-paced</text>
 <text x="1192" y="687.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_tx_paced_start()</text>
@@ -342,12 +342,12 @@
 <text x="857" y="974.5" font-size="11" font-family="monospace" fill="#212121">phy_stop_tx_tone_new() hands</text>
 <text x="857" y="988" font-size="11" font-family="monospace" fill="#212121">the DAC to the TX DC value</text>
 <text x="857" y="1001.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_tx_paced_start()</text>
-<rect x="946" y="870" width="235.1" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="953" y="885" font-size="11" font-family="monospace" fill="#212121">DAC_TRIG_REG 0x2010900c [31] RUN</text>
+<rect x="946" y="870" width="174.8" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
+<text x="953" y="885" font-size="11" font-family="monospace" fill="#212121">DAC_TRIG_REG [31] RUN</text>
 <text x="953" y="898.5" font-size="11" font-family="monospace" fill="#212121">[27:20] REPEAT [19] LOOP</text>
-<text x="953" y="912" font-size="11" font-family="monospace" fill="#212121">DAC_SCALE_REG 0x20100c04: no gain</text>
+<text x="953" y="912" font-size="11" font-family="monospace" fill="#212121">DAC_SCALE_REG: no gain</text>
 <text x="953" y="925.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_replay_start()</text>
 <text x="20" y="1049" font-size="11" font-family="monospace" fill="#616161">Analog I2C: blocks 0x62 (RF PLL) and 0x67 (bbtop) through ROM phy_i2c_readReg()/phy_i2c_writeReg() under regi2c_enter_critical().</text>
-<text x="20" y="1062.5" font-size="11" font-family="monospace" fill="#616161">Diag bus: HP_SYSTEM_MODEM_DIAG_EN_REG set, 0x20107c04 cleared; the sampling phase is checked with MAC_RX_EN clear (receiver off).</text>
-<text x="20" y="1076" font-size="11" font-family="monospace" fill="#616161">Dump gates and clocks from upstream (0x201008cc, 0x201070b8, 0x20100800 bit 2, 0x20109c04..0x20109c14), meaning unknown.</text>
+<text x="20" y="1062.5" font-size="11" font-family="monospace" fill="#616161">Diag bus: HP_SYSTEM_MODEM_DIAG_EN_REG set, cleared; the sampling phase is checked with MAC_RX_EN clear (receiver off).</text>
+<text x="20" y="1076" font-size="11" font-family="monospace" fill="#616161">Dump gates and clocks from upstream, meaning unknown.</text>
 </svg>

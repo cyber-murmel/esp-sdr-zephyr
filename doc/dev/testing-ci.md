@@ -142,6 +142,16 @@ for each board it allows, one job per board:
 - The "Host tools" job runs the host tests under coverage the same way: a table on its summary
   page, the HTML report in `host-coverage`.
 
+### The site and the release
+
+- The built site is in `doc/_build_sphinx/html`, with the API reference in its `doxygen/` folder.
+  CI builds it with warnings as errors (`SPHINXOPTS=-W`) and publishes it.
+- The build also makes the logo's favicon and PNG formats from `doc/logo/logo.svg`
+  (`doc/logo/logo.py`), which needs `rsvg-convert` (librsvg; the nix dev shell has it).
+- A tag `v<VERSION>` makes a GitHub release. `.github/workflows/release.yml` builds every image
+  `default.nix` builds, with Nix, plus the host tools and the gateware (`releaseExtras`). The web
+  flasher serves the images.
+
 ### Git hooks
 
 `.pre-commit-config.yaml` runs the same checks locally with [pre-commit](https://pre-commit.com)

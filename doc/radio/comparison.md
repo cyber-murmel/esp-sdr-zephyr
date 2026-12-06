@@ -1,7 +1,7 @@
 # Radio comparison
 
 <!-- nav-start -->
-Previous: [The radio](index.md) · Up: [The radio](index.md) · Next: [Transceiver](transceiver.md)
+Previous: [Radio concepts](concepts.md) · Up: [The radio](index.md) · Next: [Transceiver](transceiver.md)
 <!-- nav-end -->
 
 This page puts the five chips (and the C6 behind the P4 of the WHY2025 badge) side by side along
@@ -45,5 +45,5 @@ setups and dates are on those pages and on [Sample rates per board](../samples/r
 ```
 
 <!-- nav-start -->
-Previous: [The radio](index.md) · Up: [The radio](index.md) · Next: [Transceiver](transceiver.md)
+Previous: [Radio concepts](concepts.md) · Up: [The radio](index.md) · Next: [Transceiver](transceiver.md)
 <!-- nav-end -->

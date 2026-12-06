@@ -4,63 +4,57 @@
 esp-sdr-zephyr
 ##############
 
-A Zephyr module that turns the Wi-Fi radio of five ESP32 chips into a software defined radio (raw
-I/Q receive, and transmit on all but the ESP32), an IEEE 802.15.4 software radio built on
-it, a Zigbee coordinator, and the apps that use them.
+A Zephyr module that turns the Wi-Fi radio of five ESP32 chips into a software defined radio: raw
+I/Q receive, and transmit on all but the ESP32. It also holds an IEEE 802.15.4 software radio, a
+Zigbee coordinator and the apps that use them.
 
-About these docs
-****************
+Start here
+**********
 
-Structure
-=========
+.. list-table::
+   :header-rows: 1
+   :widths: 15 40 45
 
-The docs open with an overview, `ESP-SDR on Zephyr <../README.rst>`__: safety, getting started and
-the library at a glance. Five parts follow, each building on the one before:
+   * - Reader
+     - Page
+     - You get
+   * - SDR user
+     - `ESP-SDR on Zephyr <../README.rst>`__
+     - Safety, flashing, best rate per board
+   * - SDR user
+     - `The radio <radio/index.md>`__
+     - Chips, tuning range, gain
+   * - SDR user
+     - `Apps <apps/index.md>`__
+     - What each app does and where it runs
+   * - Developer
+     - `Reference <dev/index.md>`__
+     - Chip notes, tests, bench logs, registers
+   * - Developer
+     - `Writing the docs <dev/writing.md>`__
+     - Page kinds, rules and how to build the site
 
-#. `The radio <radio/index.md>`__ follows the signal through the analog radio: the receive and
-   transmit paths, tuning, gain, filters, impairments and crystal calibration.
-#. `Samples in and out <samples/index.md>`__ starts where the samples leave the ADC and enter the
-   DAC: snapshot, gapless receive, transmit, paced streams and host transports.
-#. `Modulation and coding <modem/index.md>`__ turns those samples into packets and back: the
-   channelizer, IEEE 802.15.4, GFSK and Bluetooth LE, burst detection, QAM and OFDM, error
-   correction.
-#. `Apps <apps/index.md>`__ puts the first three parts to work: the apps, their internals
-   and the MCH2022 badge.
-#. `Reference <dev/index.md>`__ holds what the parts look up: chip notes, code placement, testing,
-   the ZigBit reference, three roadmap pages (DMA chains, hot loops, ideas from elsewhere), design
-   pages for PHY-less Ethernet links and an FPGA bridge between S31 boards, the transmit stream
-   library, the network services of the S31 loader and the register pages.
+.. figure:: radio/tuning-range.svg
+   :alt: Bar chart of the LO range on air per chip: ESP32-S3 1817 to 2793 MHz, ESP32-C6 1774 to at least 2856 MHz, ESP32-C5 2140 to 2716 and 4734 to 5900 MHz, ESP32-S31 2200 to about 2900 MHz, ESP32 not measured
+   :width: 100%
 
-A guide page opens with what it covers and where it sits, then gives the concepts, the
-implementation, the differences between chips, the measurements and the limits. The API reference
-(below) documents the headers.
+   Every chip with a known range covers 2.4 GHz; only the ESP32-C5 reaches 5.8 GHz.
+   Ranges and sources: `Tuning <radio/tuning.md>`__.
 
-Goal
-====
+The parts
+*********
 
-The docs explain how the Wi-Fi radio of these chips works as a software defined radio, and how the
-library, the modems and the apps are built on it. Bench measurements back the claims, with their
-date and setup.
+Five parts, each building on the one before:
 
-Audience
-========
+#. `The radio <radio/index.md>`__: the receive and transmit paths, tuning, gain and filters.
+#. `Samples in and out <samples/index.md>`__: snapshots, gapless receive, transmit and host transports.
+#. `Modulation and coding <modem/index.md>`__: the channelizer, IEEE 802.15.4, GFSK, QAM and OFDM.
+#. `Apps <apps/index.md>`__: the apps, their internals and the MCH2022 badge.
+#. `Reference <dev/index.md>`__: chip notes, testing, roadmaps, designs and register pages.
 
-- Developers who build on ``esp_sdr`` or extend the apps: Parts 1 to 3, then the reference.
-- Users of the apps: the overview and Part 4.
-
-The pages assume C, Zephyr (west, Kconfig, devicetree) and basic signal processing.
-
-Scope
-=====
-
-The docs cover the ``esp_sdr`` library, the IEEE 802.15.4 software radio, the Zigbee coordinator
-and the apps. Which chip has which radio is in `The radio <radio/index.md>`__ (Chip lineup), which
-chip has which sample path in `Samples in and out <samples/index.md>`__ (Sample paths per chip).
-
-They leave out:
-
-- Productive or certified use: see Safety in `ESP-SDR on Zephyr <../README.rst>`__.
-- The Zigbee stack's API, which its headers in ``include/zigbee/`` document.
+The docs assume C, Zephyr (west, Kconfig, devicetree) and basic signal processing. Bench
+measurements back the claims. The Zigbee stack's API is documented by its headers in
+``include/zigbee/``. This project is not for productive use; see Safety in `ESP-SDR on Zephyr <../README.rst>`__.
 
 API reference
 *************

@@ -218,7 +218,7 @@
 <text x="329" y="168.5" font-size="11" font-family="monospace" fill="#212121">7 bit: 8 = 67 .. 127 = 12 MHz</text>
 <text x="329" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_lpf()</text>
 <rect x="472" y="66" width="221.7" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="479" y="81" font-size="11" font-family="monospace" fill="#212121">AGC_FORCE_REG 0x3ff5c02c</text>
+<text x="479" y="81" font-size="11" font-family="monospace" fill="#212121">AGC_FORCE_REG</text>
 <text x="479" y="94.5" font-size="11" font-family="monospace" fill="#212121">[31:24] index, [23] force,</text>
 <text x="479" y="108" font-size="11" font-family="monospace" fill="#212121">written directly (no librftest)</text>
 <text x="479" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_gain()</text>
@@ -226,15 +226,15 @@
 <text x="597" y="155" font-size="11" font-family="monospace" fill="#212121">no ADC register known:</text>
 <text x="597" y="168.5" font-size="11" font-family="monospace" fill="#212121">rom_set_rxclk_en(1): RX clock</text>
 <text x="597" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_rate_hz()</text>
-<rect x="862" y="140" width="235.1" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="869" y="155" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG 0x60033d90 [31] RUN</text>
+<rect x="862" y="140" width="201.6" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
+<text x="869" y="155" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG [31] RUN</text>
 <text x="869" y="168.5" font-size="11" font-family="monospace" fill="#212121">[15] 40 MS/s, [16] 16 MS/s</text>
-<text x="869" y="182" font-size="11" font-family="monospace" fill="#212121">DUMP_CONFIG_REG 0x60033dc4 lanes</text>
+<text x="869" y="182" font-size="11" font-family="monospace" fill="#212121">DUMP_CONFIG_REG lanes</text>
 <text x="869" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture(rate, ..)</text>
 <rect x="1000" y="66" width="215" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1007" y="81" font-size="11" font-family="monospace" fill="#212121">DPORT_IRAM_DRAM_AHB_SEL_REG</text>
 <text x="1007" y="94.5" font-size="11" font-family="monospace" fill="#212121">DPORT_MAC_DUMP_MODE = 3: SRAM1</text>
-<text x="1007" y="108" font-size="11" font-family="monospace" fill="#212121">64 KiB at 0x3ffe8000 to engine</text>
+<text x="1007" y="108" font-size="11" font-family="monospace" fill="#212121">64 KiB to engine</text>
 <text x="1007" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture()</text>
 <rect x="125" y="556" width="201.6" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="132" y="571" font-size="11" font-family="monospace" fill="#212121">no T/R register known (ROM):</text>

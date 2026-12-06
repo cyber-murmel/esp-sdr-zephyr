@@ -25,7 +25,7 @@ The filter has one capacitor code per branch, I/Q, in the analog block BBTOP.
   bench: -1 the PHY's, 0 the widest.
 - An access to the analog block costs tens of microseconds, so the library writes the codes at
   front-end setup and on a change, not around every capture
-  ([Transceiver](transceiver.md#cost)).
+  ([Analog I2C](../dev/analog-i2c.md#cost)).
 - The vendor's scaling from a bandwidth to a code is on the register page
   ([BBTOP_R4, BBTOP_R5](../dev/registers-esp32s3.md#register-bbtop_r4-bbtop_r5-0x674-0x675)).
 
@@ -88,7 +88,7 @@ The PHY's channel bandwidth mode (`esp_sdr_set_channel_bw()`, the second argumen
 - cbw 0, the 20 MHz mode, cuts a 36 MHz OFDM frame off.
 - cbw 2, the 40 MHz mode, passes +-18 MHz within +-3 dB, TX and RX end to end
   ([Attenuation](#attenuation)): a 36 MHz OFDM frame decodes error free.
-- There is no 80 MHz mode ([Transceiver](transceiver.md#tuning-calls)).
+- There is no 80 MHz mode ([Vendor PHY](../dev/vendor-phy.md#tuning-calls)).
 - `apps/link` defaults to `CONFIG_APP_CBW=2`.
 - The spectrum edge of a single-carrier signal is a misleading measure of this, since it mixes the
   TX filter, the RX filter and the pulse shaping. Measure the channel per subcarrier instead

@@ -6,7 +6,7 @@ joined in RGMII at up to 1000 Mbit/s, with no PHY. The bring-up clock is planned
 reference clock from the APLL today (`CONFIG_ETH_ESP32_DWC_RGMII_REF_MHZ`). Each direction carries its own clock, delayed at the receiver by a
 74LVC1G34 buffer or a trace meander.
 
-The design files are in [hw/s31-dual-rgmii](../../hw/s31-dual-rgmii/README.md): a netlist
+The design files are in [hw/s31-dual-rgmii](../../../hw/s31-dual-rgmii/README.md): a netlist
 generator (`gen_netlist.py`) that is the single source for the KiCad netlist, the CSV netlist and
 the bill of materials, and the README with the layout rules, the bring-up steps and the open
 risks. Design only, not built or measured.

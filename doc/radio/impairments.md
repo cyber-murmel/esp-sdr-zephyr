@@ -11,7 +11,7 @@ crystal) and points back to [Tuning](tuning.md) and [Gain](gain.md) for the cure
 
 ## DC offset
 
-The receiver puts a DC offset at the LO ([The radio](index.md#direct-conversion)). It changes with
+The receiver puts a DC offset at the LO ([The radio](concepts.md#direct-conversion)). It changes with
 the gain index, with the LO and, under the AGC, from boot to boot.
 
 ### At the LO
@@ -67,7 +67,7 @@ The library and the apps take the DC off in several places:
 
 ### Receive
 
-The LO leakage lands at 0 Hz with the DC ([The radio](index.md#direct-conversion)). The cure is to
+The LO leakage lands at 0 Hz with the DC ([The radio](concepts.md#direct-conversion)). The cure is to
 tune the LO off the channel ([Tuning](tuning.md#lo-placement)). Without offset tuning, as in
 [osmosdr serial](../../apps/osmosdr/doc/serial.rst), the leakage stays at the center.
 

@@ -10,7 +10,6 @@ from conftest import REPO, doc_sources, is_fragment, load, page_of
 
 # SVGs generated but not yet embedded. An entry leaves the list when the SVG is embedded.
 PENDING = {
-    "doc/radio/tuning-range.svg",  # leaves the list when doc/radio/tuning.md embeds it
     "doc/samples/rates-best.svg",  # leaves the list when doc/samples/rates.md embeds it
 }
 
