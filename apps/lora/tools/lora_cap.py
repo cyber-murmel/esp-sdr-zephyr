@@ -14,6 +14,7 @@
   lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] txper --freq MHZ --sf SF.. --bw BW.. [--cr CR]
                                                       [--n N] [--len L] [--gap MS] [--cfo HZ]
                                                       [--tx-inv 0|1] [--sx-iq 0|1] [--csv FILE]
+  lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] txcal --freq MHZ [--sf SF] [--bw BW] [--n N] [--store]
   lora_cap.py decode BASE.json [--cfo HZ | --cfo-ppm PPM] [--cfo-search HZ]
   lora_cap.py run "slora show" ...        (lines that cannot transmit)
 
@@ -51,6 +52,11 @@ frames (`slora tx sendn`: byte 0 is the sequence number mod 256, byte k the valu
 (--rx-port, `slora sx rx`, which only receives). Both configurations are read back before anything
 is sent, and the run is refused on any difference or a gain other than 0. Per configuration: sent,
 CRC ok, CRC bad, header bad, missing, wrong payloads (counted as errors), PER, RSSI and SNR.
+
+`txcal` calibrates the S3's crystal from the host: like `txper` for one configuration (gain 0, cfo 0),
+it takes the SX1280's frequency error of each good frame (`SXFEI`), averages it, and adds it, as ppb of
+the carrier, to the S3's applied ppb (`slora cal show`). `slora cal set` is sent only with --store, and
+only with enough frames and a small spread; the stored value is read back.
 
 Exit status: 0 good, 1 failed or aborted, 2 done but the capture has gaps, or the level clips.
 """
@@ -1024,11 +1030,8 @@ def configure_tx(tx, a, sf, bw):
     return got
 
 
-def txper_one(tx, rx, a, sf, bw, log=print):
-    """One configuration: configure and read back both boards, arm the SX1280, send, collect."""
-    cfg = txper_sx_args(a, sf, bw)
-    configure_tx(tx, a, sf, bw)
-    configure_sx(rx, cfg)
+def send_and_collect(tx, rx, a, cfg, sf, bw):
+    """Arm the SX1280, send `slora tx sendn`, read both sides: (frames, done, txn, rx_out)."""
     air = airtime_ms(cfg, a.len)
     per_frame = air + a.gap + TXPER_MARGIN_MS
     rx_ms = int(a.n * per_frame + TXPER_LEAD_MS)
@@ -1047,6 +1050,15 @@ def txper_one(tx, rx, a, sf, bw, log=print):
         raise ToolError("no TXN line from the transmitter: " + " | ".join(tx_out[-3:]))
     if done is None:
         raise ToolError("no `SXRX done` line from the SX1280: " + " | ".join(rx_out[-3:]))
+    return frames, done, txn, rx_out
+
+
+def txper_one(tx, rx, a, sf, bw, log=print):
+    """One configuration: configure and read back both boards, arm the SX1280, send, collect."""
+    cfg = txper_sx_args(a, sf, bw)
+    configure_tx(tx, a, sf, bw)
+    configure_sx(rx, cfg)
+    frames, done, txn, _ = send_and_collect(tx, rx, a, cfg, sf, bw)
     return txper_row(sf, bw, a.n, frames, txn["sent"], txn.get("late_or_dropped", 0),
                      done.get("hdr_bad", 0), a.len)
 
@@ -1076,6 +1088,115 @@ def cmd_txper(tx, rx, a, switch=None):
     if a.csv:
         write_txper_csv(a.csv, rows)
         print("wrote %s" % a.csv)
+    return 0
+
+
+# ---- txcal: crystal calibration of the S3 from the SX1280's frequency error ----
+#
+# Sign. `slora sx rx` prints `SXFEI seq=N hz=F` after each frame, F the SX1280's FEI register
+# (0x954..0x956) scaled to Hz as RadioLib does. The datasheet does not say it in a form the
+# driver comment repeats, so the convention is a named constant: with FEI_SIGN = +1 a positive F
+# means the received carrier sits above the SX1280's own LO, i.e. the S3 carrier runs high.
+# The bench run confirms it (a DevKitC at its 21600 ppb board default needed `--cfo -53500` at
+# 2475 MHz, a carrier about +53.5 kHz high): if `txcal` then prints a positive mean, FEI_SIGN is
+# right; a negative mean means flip it (or pass --fei-sign -1). The SX1280 iq inversion (--sx-iq
+# 1, the polarity that receives the S3) may also flip the sign, the same bench run covers that.
+# ppb. esp_sdr_tune asks the PLL for f / (1 + ppb) (include/esp_sdr/esp_sdr_cal.h, apps/lora/src/
+# cal.c), so the LO sits at f (1 + e - ppb) for a crystal error e: the carrier error that remains
+# is e - ppb, and a ppb change by +remaining zeroes it: new_ppb = old_ppb + err_hz / f * 1e9.
+FEI_SIGN = 1
+TXCAL_MIN_FRAMES = 10
+TXCAL_SD_MAX_PPB = 1000  # LORA_CAL_SD_MAX_PPB of apps/lora/src/cal_math.h
+SXFEI_LINE = re.compile(r"^SXFEI\s+seq=(\d+)\s+hz=(-?\d+)$")
+CAL_APPLIED = re.compile(r"^cal:\s+applied_ppb=(-?\d+)\b")
+
+
+def parse_sxfei(lines):
+    """The `SXFEI seq=N hz=F` lines as {seq: hz}."""
+    out = {}
+    for line in lines:
+        m = SXFEI_LINE.match(line.strip())
+        if m:
+            out[int(m.group(1))] = int(m.group(2))
+    return out
+
+
+def parse_cal_applied(lines):
+    """ppb of the `cal: applied_ppb=N ...` line of `slora cal show`, None without one."""
+    for line in lines:
+        m = CAL_APPLIED.match(line.strip())
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def txcal_new_ppb(old_ppb, mean_fei_hz, freq_mhz, sign=FEI_SIGN):
+    """The ppb to store: old_ppb plus the carrier error the SX1280 measured, in ppb of the carrier.
+
+    Worked example: old 0, FEI +53500 Hz at 2475 MHz: the carrier runs 21616 ppb high, new 21616."""
+    return int(round(old_ppb + sign * mean_fei_hz / (float(freq_mhz) * 1e6) * 1e9))
+
+
+def txcal_stats(fei, freq_mhz):
+    """(n, mean_hz, sd_hz, sd_ppb) of the FEI values (sample sd, 0 for one value)."""
+    n = len(fei)
+    mean = sum(fei) / n
+    sd = (sum((v - mean) ** 2 for v in fei) / (n - 1)) ** 0.5 if n > 1 else 0.0
+    return n, mean, sd, sd / (float(freq_mhz) * 1e6) * 1e9
+
+
+def txcal_fei(frames, fei, n, length):
+    """FEI values of the frames with a good CRC and the payload `sendn` sends for their index."""
+    out, seen = [], set()
+    for f in frames:
+        seq = f["payload"][0] if f["payload"] else -1
+        if (f["crc"] and f["idx"] in fei and 0 <= seq < n and seq not in seen and
+                f["len"] == length and f["payload"] == tx_seq_payload(seq, length)):
+            seen.add(seq)
+            out.append(fei[f["idx"]])
+    return out
+
+
+def cmd_txcal(tx, rx, a, switch=None):
+    """Measure the S3 carrier error at the SX1280 and (with --store) store the corrected ppb."""
+    if a.sf is None or a.bw not in BW_HZ:
+        raise ToolError("txcal needs --sf and --bw (203, 406, 812 or 1625)")
+    if not TXCAL_MIN_FRAMES <= a.n <= TXPER_MAX_N:
+        raise ToolError("--n must be %d to %d" % (TXCAL_MIN_FRAMES, TXPER_MAX_N))
+    if not 1 <= a.len <= 255:
+        raise ToolError("--len must be 1 to 255")
+    check_tx_band(a.freq)
+    if switch is not None:
+        select_switch(switch, load=a.switch_load)
+    cfg = txper_sx_args(a, a.sf, a.bw)
+    configure_tx(tx, a, a.sf, a.bw)  # reads back gain 0 and cfo 0 or raises
+    configure_sx(rx, cfg)
+    frames, done, txn, rx_out = send_and_collect(tx, rx, a, cfg, a.sf, a.bw)
+    fei = txcal_fei(frames, parse_sxfei(rx_out), a.n, a.len)
+    # after the frames: the radio runs, so this is the ppb the transmissions had
+    old = parse_cal_applied(tx.command("slora cal show"))
+    if old is None:
+        raise ToolError("no `cal: applied_ppb=` line from `slora cal show` (S3 image without cal?)")
+    print("txcal: sent=%d received=%d with FEI=%d, applied_ppb=%d" % (txn["sent"], len(frames),
+                                                                    len(fei), old))
+    if len(fei) < TXCAL_MIN_FRAMES:
+        raise ToolError("only %d usable frames, %d needed: nothing changed" %
+                        (len(fei), TXCAL_MIN_FRAMES))
+    n, mean, sd, sd_ppb = txcal_stats(fei, a.freq)
+    new = txcal_new_ppb(old, mean, a.freq, a.fei_sign)
+    print("txcal: n=%d mean_hz=%.0f sd_hz=%.0f (%.0f ppb) min_hz=%d max_hz=%d old_ppb=%d new_ppb=%d"
+          % (n, mean, sd, sd_ppb, min(fei), max(fei), old, new))
+    if sd_ppb > TXCAL_SD_MAX_PPB:
+        raise ToolError("spread %.0f ppb is beyond %d: one transmitter, steady? nothing changed" %
+                        (sd_ppb, TXCAL_SD_MAX_PPB))
+    if not a.store:
+        print("txcal: not stored (--store stores %d ppb)" % new)
+        return 0
+    tx.command("slora cal set %d" % new)
+    got = parse_cal_applied(tx.command("slora cal show"))
+    if got != new:
+        raise ToolError("`slora cal set %d` read back applied_ppb=%s" % (new, got))
+    print("txcal: stored %d ppb, read back" % new)
     return 0
 
 
@@ -1201,6 +1322,21 @@ def build_parser():
                    help="the SX1280's 16 bit sync word (default 0x1424), the 8 bit one is derived")
     p.add_argument("--preamble", type=int, default=12, help="preamble, for the airtime")
     p.add_argument("--csv", help="write the rows here")
+    p = sub.add_parser("txcal", help="calibrate the S3 crystal (ppb) from the SX1280's FEI")
+    p.add_argument("--freq", default="2450", help="MHz, 2400 to 2483.5 (default 2450)")
+    p.add_argument("--sf", type=int, default=7, choices=range(5, 13), metavar="SF")
+    p.add_argument("--bw", type=int, default=812, choices=sorted(BW_HZ), metavar="KHZ")
+    p.add_argument("--cr", type=int, default=1, choices=range(1, 5))
+    p.add_argument("--n", type=int, default=30, help="frames (%d to 256, default 30)" % TXCAL_MIN_FRAMES)
+    p.add_argument("--len", type=int, default=16, help="payload bytes (default 16)")
+    p.add_argument("--gap", type=int, default=100, help="ms between frames (default 100)")
+    p.add_argument("--sx-iq", type=int, choices=[0, 1], default=1, help="SX1280 iq (default 1)")
+    p.add_argument("--sync", type=lambda s: int(s, 0), default=0x1424)
+    p.add_argument("--preamble", type=int, default=12, help="preamble, for the airtime")
+    p.add_argument("--fei-sign", type=int, choices=[-1, 1], default=FEI_SIGN,
+                   help="+1: positive FEI means the S3 carrier is high (default, bench to confirm)")
+    p.add_argument("--store", action="store_true", help="send `slora cal set` with the result")
+    p.set_defaults(cfo=0, tx_inv=0, amp=100, sx_freq=None)  # the carrier is measured as it is
     p = sub.add_parser("run", help="send lines that do not transmit")
     p.add_argument("lines", nargs="+")
     p = sub.add_parser("level", help="burst level and clipping")
@@ -1255,6 +1391,12 @@ def main(argv=None):
                 raise ToolError("txper needs --tx-port (S3) and --rx-port (SX1280) (and no --port)")
             sw = open_serial_quiet(a.switch) if a.switch else None
             return cmd_txper(open_shell(a.tx_port, a.prompt, log),
+                             open_shell(a.rx_port, a.prompt, log), a, sw)
+        if a.cmd == "txcal":
+            if not (a.tx_port and a.rx_port) or a.port:
+                raise ToolError("txcal needs --tx-port (S3) and --rx-port (SX1280) (and no --port)")
+            sw = open_serial_quiet(a.switch) if a.switch else None
+            return cmd_txcal(open_shell(a.tx_port, a.prompt, log),
                              open_shell(a.rx_port, a.prompt, log), a, sw)
         if a.cmd == "level" and a.rx_port:
             return cmd_level(open_shell(a.rx_port, a.prompt, log), a)

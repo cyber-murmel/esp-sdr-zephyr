@@ -110,15 +110,15 @@ Shell
      - counters; print and drop up to n queued frames; event trace (off by default)
 
 - ``slora sx`` takes 2400 to 2500 MHz with up to three decimals.
-- ``slora sx rx <n> <timeout_ms>`` receives up to ``n`` frames or until ``timeout_ms`` has passed. It uses the
-  ``sx`` and ``sx ext`` settings. A frame prints ``SXRX <idx> len=<n> crc=<ok|bad> rssi=<dBm> snr=<dB> data=<hex>``
-  (``len=0`` for a bad CRC), then ``SXRX done rx=<k> crc_bad=<m> hdr_bad=<h> timeout=<0|1>``.
+- ``slora sx rx`` receives up to ``n`` frames or until ``timeout_ms`` has passed.
+  It uses the ``sx`` and ``sx ext`` settings.
+  A frame prints ``SXRX <idx> len=<n> crc=<ok|bad> rssi=<dBm> snr=<dB> data=<hex>``. After a good
+  one ``SXFEI seq=<idx> hz=<error>`` gives its frequency error. The end prints ``SXRX done rx=<k> crc_bad=<m> hdr_bad=<h> timeout=<0|1>``.
 - The bandwidth is 203, 406, 812 or 1625 kHz, SF is 5 to 12 and the coding rate is 1 to 4 (4/5 to 4/8).
 - A ``cap`` or ``level`` brings the PHY up on first use; nothing transmits at boot.
-- The S3's crystal correction (ppb) moves the whole carrier. Each board starts with a measured one, ``slora cal run``
-  stores a better one, and ``--cfo -53500`` is gone (``store failed``: `recovery <../../doc/apps/lora-internals.md#crystal-correction>`__).
-- The shell takes lines of up to 255 characters. The host tool sends one short line at a time and
-  checks the echo.
+- The S3's crystal correction (ppb) moves the whole carrier; each board starts with a measured one.
+  ``slora cal run`` or ``lora_cap.py txcal --store`` stores a better one. For ``store failed`` see the `recovery <../../doc/apps/lora-internals.md#crystal-correction>`__.
+- The shell takes lines of up to 255 characters; the host tool sends one short line at a time and checks the echo.
 
 S3 transmitter
 ==============

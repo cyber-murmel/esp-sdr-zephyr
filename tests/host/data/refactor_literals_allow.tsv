@@ -115,3 +115,4 @@
 602aa72029c6	apps/lora	#include "cal_math.h"	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
 602aa72029c6	apps/lora	#include <esp_sdr/esp_sdr_cal.h>	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
 602aa72029c6	apps/lora	#include <stddef.h>	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
+602aa72029c6	apps/lora	"SXFEI seq=%ld hz=%d"	Output line parsed by the host tool lora_cap.py txcal (frequency error of the frame just received); the format is the contract, so it stays a literal

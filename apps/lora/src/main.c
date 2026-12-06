@@ -499,6 +499,12 @@ static int cmd_sx_sendn(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+/* The exact bandwidth of the nominal kHz the shell takes (203, 406, 812, 1625). */
+static uint32_t sx_bw_hz(unsigned int khz)
+{
+	return khz > 1000U ? 1625000U : khz > 600U ? 812500U : khz > 300U ? 406250U : 203125U;
+}
+
 /* slora sx rx <n> <timeout_ms>: receive only, never transmits (the driver switches the RF path). */
 static int cmd_sx_rx(const struct shell *sh, size_t argc, char **argv)
 {
@@ -508,6 +514,7 @@ static int cmd_sx_rx(const struct shell *sh, size_t argc, char **argv)
 	uint32_t crc0, hdr0, crc1, hdr1;
 	uint32_t crc_bad = 0, hdr_bad = 0;
 	int64_t end;
+	int32_t fei;
 	bool timed_out = false;
 
 	ARG_UNUSED(argc);
@@ -556,6 +563,11 @@ static int cmd_sx_rx(const struct shell *sh, size_t argc, char **argv)
 			shell_fprintf(sh, SHELL_NORMAL, "%02x", buf[i]);
 		}
 		shell_print(sh, "");
+		/* The driver left the chip in standby, where the FEI of the packet stays readable.
+		 * bw_arg is the nominal kHz, the FEI scale wants the exact bandwidth. */
+		if (sx128x_get_fei_hz(lora, sx_bw_hz(sx.bw_arg), &fei) == 0) {
+			shell_print(sh, "SXFEI seq=%ld hz=%d", idx - 1, (int)fei);
+		}
 	}
 	(void)sx128x_standby(lora);
 	shell_print(sh, "SXRX done rx=%ld crc_bad=%u hdr_bad=%u timeout=%u", idx - (long)crc_bad,
