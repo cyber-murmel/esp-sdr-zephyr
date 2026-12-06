@@ -116,7 +116,7 @@ Result on 2026-12-09, gain step 0, 2475 MHz, 50 frames of 16 bytes each, no CFO 
 | 11 | 100 %  | 0 %, 8.6 | 0 %, 8.9 | 0 %, 7.6 |
 | 12 | 100 %  | 0 %, 6.5 | 0 %, 6.0 | 0 %, 5.1 |
 
-BW 203 fails on the carrier offset of the S3: with `--cfo -53500` SF7/BW203 receives 10 of 10 (SNR 14.0), with `+53500` none. The other SF at BW 203 with that compensation, the SNR loss at high SF, and SF5/6 (not received at any bandwidth) are open.
+BW 203 fails on the carrier offset of the S3: with `--cfo -53500` (`+53500` receives nothing) BW 203 receives 20 of 20 at SF7, 9, 11 and 12 (SNR 13.5, 10.6, 7.2, 5.3). The SNR falling with SF is therefore not the offset. SF5/6 are still not received at any bandwidth with the compensation: at SF5/BW203 the SX1280 reports CRC-good frames of length 0 (RSSI and SNR 0), elsewhere nothing. The driver writes the SF5/6 register 0x925 (0x1E); the cause is open.
 
 ## Live receive
 
