@@ -1,7 +1,7 @@
 # Sample memory
 
 <!-- nav-start -->
-Previous: [Code placement](code-placement.md) · Up: [Reference](index.md) · Next: [Rate measurements](rate-measurements.md)
+Previous: [Vendor PHY](vendor-phy.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
 <!-- nav-end -->
 
 This page holds the addresses and evidence behind [The sample chain](../samples/chain.md): the SRAM banks and groups the dump engine takes on each chip, the C5 snapshot registers, the evidence for the sample word layout and the S3 comparison with and without the Wi-Fi driver.
@@ -101,5 +101,5 @@ The S31's engine works in the TCM's 128 KiB groups. Group 2 is the one at 0x2F04
 - [Transmit](../samples/transmit.md): the banks and groups loop transmit plays from.
 
 <!-- nav-start -->
-Previous: [Code placement](code-placement.md) · Up: [Reference](index.md) · Next: [Rate measurements](rate-measurements.md)
+Previous: [Vendor PHY](vendor-phy.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
 <!-- nav-end -->

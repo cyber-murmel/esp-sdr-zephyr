@@ -4,7 +4,7 @@
 Previous: [DMA chains for I/Q](dma-chains.md) · Up: [DMA chains for I/Q](dma-chains.md) · Next: [DMA chains: what was built and the experiments](dma-chains-experiments.md)
 <!-- nav-end -->
 
-This page belongs to [DMA chains for I/Q](dma-chains.md); the other pages are [DMA chains: what was built and the experiments](dma-chains-experiments.md).
+Status: roadmap with two built pieces, the S3 gather and the S3 backup DMA's register lists. This page holds the answer to the DMA question and the four levers. Read it for the decision before you read the experiments. It belongs to [DMA chains for I/Q](dma-chains.md).
 
 ## Answer
 
@@ -265,6 +265,8 @@ Rules it enforces:
   inside an owned bank, as the CPU code already avoids it.
 - One channel claim per app. The S31's "every run resets the whole AXI GDMA group" (it kills the
   panel) means the layer resets only its own channel, never the group.
+
+The other pages of this set: [DMA chains: what was built and the experiments](dma-chains-experiments.md).
 
 <!-- nav-start -->
 Previous: [DMA chains for I/Q](dma-chains.md) · Up: [DMA chains for I/Q](dma-chains.md) · Next: [DMA chains: what was built and the experiments](dma-chains-experiments.md)

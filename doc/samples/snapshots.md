@@ -111,7 +111,7 @@ On the ESP32-C6, `ESDR_MODE_TRIGGER` keeps the whole 80 MS/s, but only around bu
 ### Trigger rule
 
 - The dump engine writes a circular ring of 16384 samples (205 us) into SRAM block 2.
-- Meanwhile the CPU reads the IQ estimator's running sums of I^2 + Q^2 and of the I sum and the Q sum over the same 80 MHz input every 10 us, and subtracts the last reading. That gives each window's power about its mean, so the receiver's DC does not count.
+- Meanwhile the CPU reads the IQ estimator's running sums of I^2 + Q^2 and of the I sum and the Q sum over the same 80 MHz input. It does so every 10 us and subtracts the last reading. That gives each window's power about its mean, so the receiver's DC does not count.
 - Three windows in a row whose power passes the threshold after a quiet one let the engine run on, for the samples asked for after the first of them. Then the engine stops.
 - The threshold (`ESDR_REQ_SET_TRIGGER`) is a multiple of the quiet baseline, 8 by default.
 - Bursts shorter than 20 to 30 us do not trigger. That keeps out a 1.75 us glitch the Wi-Fi driver puts into the receiver every 139 ms in some of its states (M).
@@ -120,7 +120,7 @@ On the ESP32-C6, `ESDR_MODE_TRIGGER` keeps the whole 80 MS/s, but only around bu
 
 - The newest 16320 samples (`ESDR_TRIG_SAMPLES`) make a snapshot. [osmosdr serial](../../apps/osmosdr/doc/serial.rst) sends it to the host: its blocks, flags and sample index are in that README.
 - The engine never writes the block's upper 64 KiB: the blocks are packed there and sent by DMA from it, after which the ring runs again.
-- That dead time is about 4 ms (D: packing, and 33 KB over SDIO at 11.5 MB/s), so a busy band yields some tens of snapshots a second (D).
+- That dead time is about 4 ms: packing, and 33 KB over SDIO at 11.5 MB/s (D). So a busy band yields some tens of snapshots a second (D).
 
 ### Measured
 

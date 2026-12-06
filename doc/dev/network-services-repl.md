@@ -1,10 +1,10 @@
 # Network services: MicroPython over SSH and what was left out
 
 <!-- nav-start -->
-Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 loader](network-services.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
+Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 loader](network-services.md) · Next: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md)
 <!-- nav-end -->
 
-This page belongs to [Network services on the S31 loader](network-services.md); the other pages are [Network services: network host and MCUmgr](network-services-host.md) and [Network services: the SSH server](network-services-ssh.md).
+Status: phase 4 is built and runs on the CoreBoard; phase 5 (SFTP) was dropped and phase 6 decided against. This page records phase 4, the MicroPython REPL over SSH, and what was left out. Read it before you reopen a dropped phase. It belongs to [Network services on the S31 loader](network-services.md).
 
 ## Phase 4: the MicroPython REPL over SSH
 
@@ -272,6 +272,8 @@ Not changed in the driver: its single hook slot stays the interface to the multi
     6 to 14 KB for SSH and MicroPython. `txstream_eth` with the loader is 40 to 50 KB over groups 0 and 3.
   - The gain over a standalone image is switching apps without a reflash. A switch is a reboot anyway.
 
+The other pages of this set: [Network services: network host and MCUmgr](network-services-host.md) and [Network services: the SSH server](network-services-ssh.md).
+
 <!-- nav-start -->
-Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 loader](network-services.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
+Previous: [Network services: the SSH server](network-services-ssh.md) · Up: [Network services on the S31 loader](network-services.md) · Next: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md)
 <!-- nav-end -->

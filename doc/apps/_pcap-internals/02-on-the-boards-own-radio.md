@@ -14,9 +14,9 @@ filters, groups and sorts; Save writes them as pcapng with this app's interfaces
   and collects the call's packets.
 - The decoders, `src/records.c` and `src/pcapng.c` are this app's own files, built into the
   MicroPython image.
-- The generic analysis takes at most two bursts a feed, none while the capture is behind. The
-  others go out as records of their metadata (`PCAP_BF_SKIPPED`), a band filling the channel as a
-  wideband record, as in this app.
+- The generic analysis takes at most two bursts a feed, none while the capture is behind.
+- The other bursts go out as records of their metadata (`PCAP_BF_SKIPPED`). A band filling the
+  channel goes out as a wideband record, as in this app.
 
 #### Boards with the engine
 
@@ -46,14 +46,15 @@ So on the S3 it runs as in this app, in threads (`esdr.pcap_start()`):
 
 - The ring's sink writes SRAM bank 2 from IRAM, so that the radio's CPU touches no flash or PSRAM.
   That is `lib/esp_sdr`'s ring stage, in [Gapless receive](../../samples/rings.md).
-- A thread on CPU 0 above MicroPython runs the detector there and closes the bursts into a pool:
-  5 ms buffers in PSRAM, 48, more where the heap leaves 6 MB besides, 128 at most, fewer where it
-  has no room; a queue each way, one thread at each end.
+- A thread on CPU 0 above MicroPython runs the detector there and closes the bursts into a pool.
+- The pool holds 5 ms buffers in PSRAM: 48, more where the heap leaves 6 MB besides, 128 at most,
+  fewer where it has no room.
+- A queue runs each way, with one thread at each end.
 - A second thread at MicroPython's priority decodes them into a ring of packets in the state
   (128 KiB), which the display loop collects (`esdr.pcap_take_pkts()`).
-- Each packet is made a `pcap_view.Pkt` in C, dissected, its attributes in one allocation. Added
-  one at a time from Python they grew the object's table eight times, each regrowth a search of a
-  fragmented heap, 600 us a packet on the XIAO.
+- Each packet is made a `pcap_view.Pkt` in C, dissected, its attributes in one allocation.
+- Added one at a time from Python, the attributes grew the object's table eight times. Each regrowth
+  was a search of a fragmented heap: 600 us a packet on the XIAO.
 
 #### Keeping up
 
@@ -94,8 +95,8 @@ The P4 (the WHY2025 badge) has the engine too:
   pool.
 - The badge's MicroPython image now runs both CPUs (SMP, pin-only, as apps/pcap): the detector and
   the decoders on CPU 1; MicroPython, the link's reader and parser and USB on CPU 0.
-- The parser orders its stores of a block after the count it published last, and the detector its
-  reads before its look at the count. So a block the parser is storing on the other CPU stays
-  within the reader's slack.
+- The parser orders its stores of a block after the count it published last.
+- The detector orders its reads before its look at the count.
+- So a block the parser is storing on the other CPU stays within the reader's slack.
 - The gapless channelizer (`esdr_gl.c`, PIE) runs on CPU 1 as well, switching PIE on there itself:
   68 to 73 cycles a pair, nothing dropped at 8 MB/s kept.

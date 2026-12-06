@@ -10,9 +10,9 @@ This page says which frequencies each chip tunes to, what `esp_sdr_set_freq()` r
 
 ![Bar chart of the LO range on air per chip in MHz, on two panels, 1700 to 3000 and 4700 to 6000 MHz. ESP32-S3 1817 to 2793, ESP32-C6 1774 to at least 2856, ESP32-C5 2140 to 2716 and 4734 to 5900, ESP32-S31 2200 to about 2900 (stated), ESP32 not measured. Bands of other services are marked below.](tuning-range.svg)
 
-*Every chip with a measured or stated range covers the 2.4 GHz band, only the ESP32-C5 reaches 5 GHz, and only the ESP32-S3 and ESP32-C6 reach down to about 1.8 GHz.*
+*Every chip with a measured or stated range covers the 2.4 GHz band. Only the ESP32-C5 reaches 5 GHz. Only the ESP32-S3 and ESP32-C6 reach down to about 1.8 GHz.*
 
-The table is the same data as the figure. Each range is {term}`measured` (M) or {term}`stated` (S). The last column links to the log behind the value.
+The table is the same data as the figure. Each range is {term}`measured` or {term}`stated`, graded M or S. The last column links to the log behind the value.
 
 | Chip | LO on air | Below 2210 MHz | Log |
 |---|---|---|---|
@@ -42,7 +42,7 @@ This page uses 1817 MHz as the ESP32-S3 low edge: the lowest LO seen on air (M).
 The sources measure different things: the LO on air (1817 MHz), the LO without `-ERANGE` (1828 MHz), how far the calibration steps reach (about 1865 MHz) and the `-ERANGE` edge of the Scan grid, one 5 MHz step in (1840 MHz). The sources do not say whether one board gave all four. [The log lists them](../dev/tuning-measurements.md#s3-low-edge-all-sources).
 :::
 
-The ESP32-C6 upper edge disagrees too. Its bench value, at least 2856 MHz, is the limit of the S3 transmitter that served as signal source, while an S3 locked on air only up to 2793 MHz. The sources do not say whether both used the same S3 board. The WHY2025 badge's Scan found 1800 to 2890 MHz (M) on its C6, above 2856 MHz and above the 2884 MHz `-ERANGE` limit ([Scan log](../dev/tuning-measurements.md#scan-ranges-and-retunes-2026-11-10)).
+The ESP32-C6 upper edge disagrees too. Its bench value, at least 2856 MHz, is the limit of the S3 transmitter that served as signal source, while an S3 locked on air only up to 2793 MHz. The sources do not say whether both used the same S3 board. The WHY2025 badge's Scan found 1800 to 2890 MHz (M) on its C6, above 2856 MHz and above the 2884 MHz `-ERANGE` limit. See the [Scan log](../dev/tuning-measurements.md#scan-ranges-and-retunes-2026-11-10).
 
 ```{include} _tuning/01-chip-limits.md
 ```

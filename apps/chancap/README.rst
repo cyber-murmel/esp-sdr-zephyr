@@ -131,7 +131,7 @@ On the CDC-ACM port:
    chancap status
 
 - ``chancap set`` without arguments lists the keys.
-- The keys ``wb``, ``ch``, ``wbgate`` and ``chgate`` also apply to the running capture.
+- The keys ``wb`` and ``ch`` also apply to the running capture. So do ``wbgate`` and ``chgate``.
 - ``chancap status`` prints the plan (engine, LO, taps), the pairs handed over and channelized,
   captures, drops, hand-over overruns and the channelizer's cycles per input pair.
 - ``chancap bench`` times the channelizer on synthetic data and checks the vector kernels against

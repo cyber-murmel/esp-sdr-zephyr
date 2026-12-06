@@ -54,7 +54,7 @@ Attach an antenna to see more than the receiver noise floor. The survey adapts t
      - captures at 80 MS/s only: skips the 40 and 16 MS/s steps; the sample clamps filters to 12 to 54 MHz
    * - ``waveshare_esp32c5_zero/esp32c5/hpcore``
      - ESP32-C5
-     - skips the 16 MS/s and 1900 MHz steps; the sample clamps to 11 to 48 MHz; no divided LO, no lock below 2150 MHz (see Tuning)
+     - skips the 16 MS/s and 1900 MHz steps; more limits below the table
    * - ``esp32s31_function_coreboard/esp32s31/hpcore``
      - ESP32-S31
      - skips the 16 MS/s step; no divided LO, so no 1900 MHz step
@@ -67,6 +67,8 @@ Attach an antenna to see more than the receiver noise floor. The survey adapts t
    * - ``communicator_badge/esp32s3/procpu``, ``why2025_badge/esp32c6/hpcore``
      - ESP32-S3 (Hackaday Communicator), ESP32-C6 (the WHY2025 badge's)
      - as the XIAO ESP32S3 and the XIAO ESP32C6 above
+
+On the ESP32-C5 the sample clamps to 11 to 48 MHz, there is no divided LO and there is no lock below 2150 MHz.
 
 `Filters <../../doc/radio/filters.md>`__ has the low-pass ranges of each chip, and `Tuning <../../doc/radio/tuning.md>`__ the lock ranges.
 
@@ -134,8 +136,8 @@ Results
 *******
 
 The sample output above is one survey on a XIAO ESP32S3 without antenna (M). The mean power is
--26.1 dBFS at 2412 MHz and 80 MS/s with the PHY's low-pass (``lpf -1``) and -20.6 dBFS with the
-widest one (``lpf 0``). The 1900 MHz step shows a DC offset of +252.3/-128.1 (M).
+-26.1 dBFS at 2412 MHz and 80 MS/s with the PHY's low-pass, ``lpf -1``, and -20.6 dBFS with the
+widest one, ``lpf 0``. The 1900 MHz step shows a DC offset of +252.3/-128.1 (M).
 
 Limitations
 ***********

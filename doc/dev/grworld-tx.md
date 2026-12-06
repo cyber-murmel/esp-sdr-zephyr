@@ -1,15 +1,19 @@
 # Transmit from GNU Radio World to an S31
 
 <!-- nav-start -->
-Previous: [Network services: MicroPython over SSH and what was left out](network-services-repl.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
+Previous: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.md) · Up: [Reference](index.md) · Next: [Glossary](../glossary.md)
 <!-- nav-end -->
+
+Status: plan, not built. This page plans a browser transmit path for the ESP32-S31 through a GNU Radio World flowgraph, a GRWire daemon and the esdr SoapySDR module. Read it to see the five steps and the state of each part.
+
+## Overview
 
 This page plans a browser transmit path for the ESP32-S31: a flowgraph in
 [GNU Radio World](https://gnuradioworld.com) sends I/Q over a WebSocket to a GRWire daemon on a host,
 the daemon passes it through the esdr SoapySDR module, and the module feeds the board's network
 transmit stream over Ethernet. The site is served from GitHub Pages.
 
-**Plan only, nothing built.** The state of each part is from the tree and the upstream repository
+Plan only, nothing built. The state of each part is from the tree and the upstream repository
 as read on 2026-11-27; rates are arithmetic unless marked as measured.
 
 ## Answer
@@ -151,5 +155,5 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 - The browser's real-time ceiling for a transmit flowgraph in WebAssembly is not measured.
 
 <!-- nav-start -->
-Previous: [Network services: MicroPython over SSH and what was left out](network-services-repl.md) · Up: [Reference](index.md) · Next: [ESP32-S3 registers](registers-esp32s3.md)
+Previous: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.md) · Up: [Reference](index.md) · Next: [Glossary](../glossary.md)
 <!-- nav-end -->

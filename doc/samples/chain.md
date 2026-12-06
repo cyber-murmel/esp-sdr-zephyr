@@ -133,7 +133,7 @@ The TX DC value register drives the DAC once the vendor tone path has turned the
 
 #### Modem diagnostic bus
 
-The modem's diagnostic bus carries the I/Q fields of the dump word. It is looped through pads into the PARLIO receiver and collected by a GDMA ring. That gives a gapless stream: 4+4 bits at 40 MS/s on the C5 (M), 8+8 bits on the S31 (M) ([Gapless receive](rings.md)).
+The modem's diagnostic bus carries the I/Q fields of the dump word. It is looped through pads into the PARLIO receiver and collected by a GDMA ring. That gives a gapless stream. The C5 carries 4+4 bits at 40 MS/s and the S31 8+8 bits, both (M). See [Gapless receive](rings.md).
 
 ## Use it
 

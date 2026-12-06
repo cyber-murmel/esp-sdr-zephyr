@@ -11,38 +11,11 @@ The module also has show, set, clear, measure and survey calls. The estimator is
 
 ## Limits
 
-- **Work memory:** the P4's comes from the Python heap, which is PSRAM. So a transform's size decides the time. 4096 points in three windows (128 KiB) take about 7 s per 20 ms capture at the +-520 kHz `ltecal` searches. One 16384-point window takes 25 s, and the host 0.1 s.
+- **Work memory:** the P4's comes from the Python heap, which is PSRAM. So a transform's size decides the time per 20 ms capture ([log](../../dev/crystal-calibration-measurements.md#p4-estimator-time-bench-date-not-recorded)).
 - **Transform size:** 2048 points picked a wrong cell on one capture.
-- **No cell:** at two other spots the same badge received the band 1 carriers' power. No PSS stood out, or the band was flat (every MHz within 2 dB of the median). When a run finds no cell, check reception first. Use the `esdr` waterfall, `ltecal.survey()` or a capture.
+- **No cell:** either no PSS stands out or the band is flat, every MHz within 2 dB of the median. At two spots the badge received the band 1 carriers' power, but no PSS stood out or the band was flat ([log](../../dev/crystal-calibration-measurements.md#wrong-and-absent-cells-bench-date-not-recorded)). When a run finds no cell, check reception first. Use the `esdr` waterfall, `ltecal.survey()` or a capture.
 - **Sensor:** streaming warms the C6 by only about 2 degC, and its sensor reads in steps of about 2 degC.
 
 ## Results
 
-WHY2025 badge, ESP32-C6, a band 1 cell at 2134.5 MHz, received on the chip antenna indoors at 2 MS/s. Grades are those of the [Glossary](../../glossary.md).
-
-| Capture | Result | Grade |
-|---|---|---|
-| One 20 ms capture, the first run (temperature not recorded) | -4379 ppb | {term}`measured` (M) |
-| 1 ms windows of it | -4370 to -4585 ppb | M |
-| Later, eight 20 ms captures over 7 minutes, reference signals | -5520.5 to -5522.9 ppb from the third capture on | M |
-| The same by the synchronization offset alone | -5482 to -5648 ppb, median about -5520 | M |
-
-The eight captures ran at 35.7 to 37.7 degC. They differ by about 1 ppb between captures by the reference signals, where the synchronization offset alone scattered by +-80. The first run's -4379 ppb differs from them by about 1100 ppb.
-
-:::{dropdown} Eight captures, one by one
-| Capture | ppb by reference signals |
-|---|---|
-| 1 (35.7 degC, warming) | -5571.8 |
-| 2 | -5530.5 |
-| 3 | -5522.9 |
-| 4 | -5521.7 |
-| 5 | -5520.5 |
-| 6 | -5521.6 |
-| 7 | -5521.4 |
-| 8 (37.7 degC) | -5521.4 |
-
-- Coherence was 0.90 to 0.96, and all 80 reference symbols were used.
-- The first capture decodes only with all six candidates tried, because its true PSS point ranked sixth.
-- The temperature of the one-capture run was not recorded.
-- Of the 1 ms windows, one with a partial PSS was flagged invalid, and windows without a PSS were rejected.
-:::
+On the WHY2025 badge's ESP32-C6 the reference signals gave -5520.5 to -5522.9 ppb from the third of eight 20 ms captures on (M). The synchronization offset alone gave -5482 to -5648 ppb (M). The reference signals differ by about 1 ppb between captures, where the synchronization offset scattered by +-80. The badge's first run, with no temperature recorded, gave -4379 ppb, about 1100 ppb off the later runs. The [log](../../dev/crystal-calibration-measurements.md#why2025-badge-crystal-error-runs-bench-date-not-recorded) has the setup, the temperatures and each capture. Grades are those of the [Glossary](../../glossary.md).

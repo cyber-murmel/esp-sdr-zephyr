@@ -27,7 +27,7 @@ Start a mode on the ESP32-S3 with `ubt rx start <mhz> [gain]` (the modes run at 
 
 ### Cost against the cycle budget
 
-The budget at 4 MS/s is 60 cycles a sample. Each value is measured (M). The log also holds the cycles before the work (about 100 in the modes) and the average behind the squelch (20 to 35): [cycle cost](../../apps/ubertooth-internals-bugs.md#cycle-cost-bench).
+The budget at 4 MS/s is 60 cycles a sample. Each value is measured (M). The log also holds the cycles before the work, about 100 in the modes, and the average behind the squelch, 20 to 35. See [cycle cost](../../apps/ubertooth-internals-bugs.md#cycle-cost-bench).
 
 | Case | Cycles a sample | Grade |
 | --- | --- | --- |

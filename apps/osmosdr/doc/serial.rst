@@ -134,7 +134,8 @@ The C6's other apps
 The WHY2025 badge's C6 can hold its other apps next to this one, as complete images under
 MCUboot:
 
-- this app in the first slot, then ``capture``, ``rfprobe``, ``wpan`` and ``zstack``;
+- this app in the first slot, then ``capture`` and ``rfprobe``;
+- then ``wpan`` and ``zstack``;
 - each of them up to 1 MiB (``c6apps/``);
 - a power-on starts this app, so the P4 has its radio;
 - the C6 has no PSRAM for extensions, so this replaces `multiapp <../../multiapp/README.rst>`__ on

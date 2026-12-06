@@ -1,10 +1,10 @@
 ## Results
 
-The software radio runs on hardware against the native radio of an ESP32-C6, both ways, and acknowledges frames to its address 192 us after their end for 397 of 400 ([Sending ACKs](#sending-acks)). The grades are {term}`measured` (M) and the sources are in the [802.15.4 log](../../dev/ieee802154-measurements.md).
+The software radio runs on hardware against the native radio of an ESP32-C6, both ways. It acknowledges frames to its address 192 us after their end for 397 of 400 ([Sending ACKs](#sending-acks)). The grades are {term}`measured` (M) and the sources are in the [802.15.4 log](../../dev/ieee802154-measurements.md).
 
 ### Simulated error rate
 
-The PHY decodes every frame from 6 dB SNR up, with carrier offsets up to 100 kHz (D (simulated); `scripts/unit-tables.sh phy`, 300 frames per point, DC offset 100 LSB). How to regenerate the table is in [Testing](../../dev/testing-unit.md#sweep-tables).
+The PHY decodes every frame from 6 dB SNR up, with carrier offsets up to 100 kHz. This is D (simulated): `scripts/unit-tables.sh phy`, 300 frames per point, DC offset 100 LSB. How to regenerate the table is in [Testing](../../dev/testing-unit.md#sweep-tables).
 
 | SNR dB | PER at 0 Hz | PER at 50 kHz | PER at 100 kHz | Grade |
 | --- | --- | --- | --- | --- |

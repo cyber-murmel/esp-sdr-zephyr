@@ -79,7 +79,7 @@ The two boards' crystals differ, and each crystal drives its chip's carrier and 
 
 ### Throughput over the MAC
 
-Unique bytes ACKed per second, 64-QAM, RS, with the sender before its rework ([Sender](#sender)), {term}`measured` (M) in every row, no frame lost in any run. The log holds the [full table with QPSK and 16-QAM](../../dev/qam-ofdm-measurements.md#ofdm-over-the-mac).
+Unique bytes ACKed per second, 64-QAM, RS, with the sender before its rework, see [Sender](#sender). Every row is {term}`measured` (M); no frame was lost in any run. The log holds the [full table with QPSK and 16-QAM](../../dev/qam-ofdm-measurements.md#ofdm-over-the-mac).
 
 | Bandwidth | Throughput | Grade |
 | --- | --- | --- |

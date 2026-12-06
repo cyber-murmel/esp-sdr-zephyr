@@ -78,8 +78,8 @@ before ``chain start``. The shell commands:
     while the chain is stopped.
 
 ``chain start [interval_us] [rounds_per_burst]``
-    Initiator: a burst every ``interval_us`` (default 7812, 128 bursts/s), ``rounds_per_burst`` round
-    trips of two frames each (default 1, at most 100).
+    Initiator: a burst every ``interval_us`` (default 7812, 128 bursts/s).
+    Each burst has ``rounds_per_burst`` round trips of two frames each, default 1, at most 100.
 
 ``chain stop``
     Stop the bursts. The board still answers.
@@ -133,7 +133,7 @@ Output format
 
 ``chain info`` counts tx sent, slot busy, driver refused, tx stamp missing, rx stale or lost, ring
 overflow and re-entry. The stats thread drops an exchange (``rejected``) when its mean delay is
-below 0 or above 100 us: that means stamps of two clock eras, for example after a peer reboot. A
+below 0 or above 100 us. That means stamps of two clock eras, for example after a peer reboot. A
 burst tick is skipped (``skipped``) while a chain frame went in or out less than 1 ms ago.
 
 Results
@@ -148,9 +148,10 @@ oscilloscope.
   bursts/s (M).
 - With the servo on: 0.085 ns rms of the 1 s offset means (M).
 - PPS offset between the boards on a direct cable: -0.18 ns on average at mean delays of 516, 524
-  and 532 ns, and -3.6 or +3.9 ns at 520 and 528 ns (M).
+  and 532 ns (M).
+  At mean delays of 520 and 528 ns it is -3.6 or +3.9 ns (M).
 - Renegotiating the link until the delay is on an "even" level leaves about 0.2 ns (M; 6 link-ups
-  each; the levels are specific to this cable and board pair, see the log).
+  each). The levels are specific to this cable and board pair; see the log.
 - Over a cheap unmanaged gigabit switch: 2.3 ns rms of the PPS offset over link-ups (M).
 - Unit tests on the host (``tests/unit/ptp_chain``) cover stamp conversion, pairing, signs and the
   fit.

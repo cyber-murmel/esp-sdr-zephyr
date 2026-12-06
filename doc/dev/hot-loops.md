@@ -4,6 +4,10 @@
 Previous: [DMA chains: what was built and the experiments](dma-chains-experiments.md) · Up: [Reference](index.md) · Next: [Ideas from elsewhere](ideas-from-elsewhere.md)
 <!-- nav-end -->
 
+Status: mostly plans; the items marked done in the table are built and measured. This page ranks the places where a size-coder or demoscene trick could still speed up a hot loop. Read it to pick the next one.
+
+## Overview
+
 This page ranks the places where a classic size-coder or demoscene trick could still speed up a
 hot loop of the library or the apps: reuse instead of compute, precomputed pointer lists, guard
 bands sized to the measured timing, a deeper unroll. It gives each item's location in the tree,

@@ -22,8 +22,9 @@ Overview
 ********
 
 The ``wpan`` shell compares radios against each other: the C6's native radio and the S3's
-``esp-sdr`` software radio, whose PHY and driver are in `IEEE 802.15.4
-<../../../doc/modem/ieee802154.md>`__. Both send and count the same test frames (`Test frames`_).
+``esp-sdr`` software radio, whose PHY and driver are in `IEEE 802.15.4 <../../../doc/modem/ieee802154.md>`__.
+Both send and count the same test frames (`Test frames`_). The S3 radio is ``CONFIG_ESP_SDR_IEEE802154``,
+device ``esp_sdr_154``. Its frames come through ``ieee154_esp_sdr_set_rx_cb()``.
 
 Hardware
 ********
@@ -39,8 +40,7 @@ Hardware
      - the native radio (``ieee802154_esp32``) in raw mode
    * - ESP32-S3
      - XIAO ESP32S3
-     - the ``esp-sdr`` software radio (``CONFIG_ESP_SDR_IEEE802154``, device ``esp_sdr_154``),
-       without the L2; frames come through ``ieee154_esp_sdr_set_rx_cb()``
+     - the ``esp-sdr`` software radio, without the L2 (see Overview)
 
 Build and flash
 ***************
@@ -78,8 +78,8 @@ The commands follow the shared pattern (`Build and flash <../../../doc/apps/buil
    * - Command
      - Effect
    * - ``wpan status``
-     - radio, settings, receive and transmit counters; on the S3 also the software radio's, ACK
-       counters included
+     - radio, settings, rx and tx counters; on the S3 also the software radio's, ACK counters
+       included
    * - ``wpan set [<key> <value> ...]``
      - settings, several at once; without arguments the keys (`Settings`_)
    * - ``wpan clear``
@@ -113,8 +113,8 @@ Notes on the bench commands:
   data, or the ACK waveform build and front end switch times. S3 only, with the radio off after
   one ``wpan on``.
 - ``wpan bench dma [ack]``: the ACK tail (289 slots from slot 416) is gathered from the templates
-  into bank 2 by the GDMA, then compared word for word with the CPU build, plain and with 16 byte
-  bursts. It needs an S3 with ``CONFIG_ESP_SDR_DMA``, one ``wpan on`` since boot and the radio off.
+  into bank 2 by the GDMA. It is then compared word for word with the CPU build, plain and with 16
+  byte bursts. It needs an S3 with ``CONFIG_ESP_SDR_DMA``, one ``wpan on`` since boot and the radio off.
 - The SRAM, register and backup DMA benches are ``probe dma`` in `rfprobe <../rfprobe/README.rst>`__.
   Design and numbers: `DMA chains <../../../doc/dev/dma-chains.md>`__.
 
@@ -179,8 +179,8 @@ Sniffer
 
 The ``sniffer`` commands make any of the boards a one-channel 802.15.4 sniffer for Wireshark.
 The image commands, their replies and the capture lines match Zephyr's
-``samples/net/ieee802154/sniffer`` (Zephyr ``cf45cd71868``), so that sample's extcap also works
-with these boards.
+``samples/net/ieee802154/sniffer``, so that sample's extcap also works with these boards. The
+`sniffer log <../../../doc/dev/wpan-sniffer-measurements.md>`__ names the version.
 
 .. list-table::
    :header-rows: 1

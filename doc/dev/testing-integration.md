@@ -4,7 +4,7 @@
 Previous: [Testing: host tests](testing-host.md) · Up: [Testing](testing.md) · Next: [Testing: regression tests](testing-regression.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: regression tests](testing-regression.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
+This page lists the integration suites, which run under twister on a board, and what each checks. Read it when you change code a suite covers or add a suite. It belongs to [Testing](testing.md).
 
 ## Integration tests
 
@@ -203,6 +203,8 @@ It checks the S3's channelized + burst-gated capture:
 - the channelizer's timing on synthetic data;
 - a bench with the vector kernels checked bit for bit against the C reference;
 - short live runs.
+
+The other pages of this set: [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: regression tests](testing-regression.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
 
 <!-- nav-start -->
 Previous: [Testing: host tests](testing-host.md) · Up: [Testing](testing.md) · Next: [Testing: regression tests](testing-regression.md)

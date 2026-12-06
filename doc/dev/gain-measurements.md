@@ -1,7 +1,7 @@
 # Gain, filter and impairment bench
 
 <!-- nav-start -->
-Previous: [Tuning bench](tuning-measurements.md) · Up: [Reference](index.md) · Next: [Coexistence measurements](coexistence-measurements.md)
+Previous: [Tuning bench](tuning-measurements.md) · Up: [Reference](index.md) · Next: [Crystal calibration bench](crystal-calibration-measurements.md)
 <!-- nav-end -->
 
 This log holds the setups, dates, addresses and bench tables behind [Gain](../radio/gain.md), [Filters](../radio/filters.md) and [Impairments](../radio/impairments.md). The summary comes first, then one entry per run. An entry says "date not recorded" where its source gives none.
@@ -34,5 +34,5 @@ This log holds the setups, dates, addresses and bench tables behind [Gain](../ra
 ```
 
 <!-- nav-start -->
-Previous: [Tuning bench](tuning-measurements.md) · Up: [Reference](index.md) · Next: [Coexistence measurements](coexistence-measurements.md)
+Previous: [Tuning bench](tuning-measurements.md) · Up: [Reference](index.md) · Next: [Crystal calibration bench](crystal-calibration-measurements.md)
 <!-- nav-end -->

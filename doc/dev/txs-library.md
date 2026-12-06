@@ -4,7 +4,9 @@
 Previous: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Transmit stream: board findings](txs-board-findings.md)
 <!-- nav-end -->
 
-This page belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md); the other pages are [Transmit stream: board findings](txs-board-findings.md), [Transmit stream: network protocol and Soapy](txs-network.md) and [Transmit stream: the board side](txs-board-side.md).
+Status: built; tested on native_sim (`tests/unit/txs`). This page belongs to [Transmit stream (lib/esp_sdr/src/txs)](txs.md); the other pages are [Transmit stream: board findings](txs-board-findings.md), [Transmit stream: network protocol and Soapy](txs-network.md) and [Transmit stream: the board side](txs-board-side.md).
+
+## Headers
 
 | Header | Contents |
 |---|---|
@@ -14,6 +16,8 @@ This page belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md); th
 | `txs_credit.h` | Credit limit and the 64 byte status record. |
 | `txs_wire.h` | VITA 49.2 signal data, TSI none, TSF sample count, 16 byte header; parser and header writer. |
 | `txs_expand.h` | Kernel table (`ref`, `fast`, `pie`): 8+8 to DAC words, ready words, zero fill. |
+
+## The CPU1 loop
 
 Loop of the CPU1 thread, as the end to end test (`tests/unit/txs/src/test_sim.c`) drives it:
 

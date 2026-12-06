@@ -11,9 +11,10 @@ Measured 2026-11-12, night, after the channel moved to DC:
 - The demodulator's mean load is the same (15 to 16 cycles a sample at gain 40).
 - First suspect: more bursts open the squelch. On channel 37 it decoded 5815, 5210 and 4561 packets
   against 4911, 4574 and 4871.
-- Second suspect: the flash code moved, most of it 148 B down from 6f80572's (`ubt rx ring` and its
-  literals, `ring_thread_fn()` without the every-4th branch, the int16 reader without its inlined
-  `unpack()`). [Holes and laps](#holes-and-laps) found that layout to decide such losses.
+- Second suspect: the flash code moved, most of it 148 B down from 6f80572's. The moved code was
+  `ubt rx ring` and its literals, `ring_thread_fn()` without the every-4th branch, and the int16
+  reader without its inlined `unpack()`.
+- [Holes and laps](#holes-and-laps) had found that layout to decide such losses.
 - It was the layout ([The padded layout](#the-padded-layout)).
 
 #### The padded layout
@@ -22,9 +23,11 @@ Measured 2026-11-13.
 
 - To tell the layout from the code, 477b629 was padded back to 6f80572's flash layout (not kept):
   every flash function but the changed ones and every constant at 6f80572's address.
-- The padding: `zp_fill_c()` in IRAM and its slot taken by `acquire()`, which it follows, with the
-  literal the linker had shared between them; `cmd_rx_ring()` grown to `cmd_rx_sum()`'s size; a
-  help text 7 characters shorter for the string pool.
+- The padding had three parts:
+  - `zp_fill_c()` in IRAM and its slot taken by `acquire()`, which it follows, with the literal the
+    linker had shared between them;
+  - `cmd_rx_ring()` grown to `cmd_rx_sum()`'s size;
+  - a help text 7 characters shorter for the string pool.
 - Following at gain 40, the three images rotating over three rounds, twice. The second time the
   cache's counters were read every 5 s, which costs CPU 0 some flash code of its own.
 
@@ -39,10 +42,11 @@ Measured 2026-11-13.
 
 #### The cache's counters
 
-- `EXTMEM_IBUS_ACS_CNT` and `EXTMEM_IBUS_ACS_MISS_CNT` at 0x600C40CC and 0x600C40C8, their window
-  at 0x600C40B4 and 0x600C40B8 set to the flash text, read with `devmem`.
-- They read alike most of the time, some 8000 misses a second, but the moved layout once showed
-  6.4 million in one second: the stream goes in bursts, when CPU 0's flash code thrashes.
+- The counters are `EXTMEM_IBUS_ACS_CNT` and `EXTMEM_IBUS_ACS_MISS_CNT` at 0x600C40CC and 0x600C40C8.
+- Their window at 0x600C40B4 and 0x600C40B8 was set to the flash text, and they were read with
+  `devmem`.
+- They read alike most of the time, some 8000 misses a second. The moved layout once showed 6.4
+  million in one second: the stream goes in bursts, when CPU 0's flash code thrashes.
 
 #### Profiles of CPU 0
 
@@ -51,9 +55,11 @@ Measured 2026-11-13.
 - At one sample a sink call (up to 80 samples), a capture spanned about 2 s, not the 8.4 s first
   written here.
 - CPU 0 was idle 43 to 66 % of the time, the mode thread 28 to 55 %, the USB threads 1.5 %.
-- From flash it ran 84 functions, 21 KB, more than the cache's 16 KB: the USB device stack (the DWC2
-  driver 5.7 KB, usbd's control path 2.7 KB, net_buf and sys_heap 1.9 KB), the mode loop `le_run()`
-  (1.9 KB, the most samples), `acquire()`, `find_gap()`, the CRC table walk, `ubt_ctrl()`.
+- From flash it ran 84 functions, 21 KB, more than the cache's 16 KB.
+- The USB device stack: the DWC2 driver 5.7 KB, usbd's control path 2.7 KB, net_buf and sys_heap
+  1.9 KB.
+- The rest: the mode loop `le_run()` (1.9 KB, the most samples), `acquire()`, `find_gap()`, the CRC
+  table walk and `ubt_ctrl()`.
 - The library's sampler that replaced `ubt prof` checks a fixed period in the ring's poll loop and
   before every sink call instead.
 - Sniffing channel 37 it took 131072 samples at 64 us over 8.8 s, none missed, 3 gaps over 96 us
@@ -69,15 +75,15 @@ ways. How the block works is in [Code placement](../../dev/code-placement.md).
 - The ESP32-S3 linker script takes TEXT_SECTIONS snippets ahead of its catch-all (a line in the
   Zephyr fork), as it takes RAMFUNC_SECTION ones in the IRAM text.
 - `apps/ubertooth/hot_text_s3.ld` claims the profiles' functions behind `ALIGN(2048)`, the cache's
-  way, densest first (samples per byte); the linker pools their literals at the block's start.
-- Its lines keep their sets whatever comes before or after: built with and without an unrelated
+  way, densest first (samples per byte). The linker pools their literals at the block's start.
+- Its lines keep their sets whatever comes before or after. Built with and without an unrelated
   change (the clip guard's, 144 B of flash code), the block's functions kept their addresses and
   sizes.
-- The block is lib/esp_sdr's since (`CONFIG_ESP_SDR_HOT_TEXT`, `esp_sdr_hot_text()`), and
-  `hot_text_s3.ld` holds the list, which `scripts/place/hot_text.py` makes from `prof dump`
+- The block is lib/esp_sdr's since (`CONFIG_ESP_SDR_HOT_TEXT`, `esp_sdr_hot_text()`).
+- `hot_text_s3.ld` holds the list, which `scripts/place/hot_text.py` makes from `prof dump`
   captures.
-- A function renamed falls back to the catch-all, and the link stops if the block outgrows its
-  budget (`CONFIG_ESP_SDR_HOT_TEXT_BUDGET`, 12 KB).
+- A function renamed falls back to the catch-all.
+- The link stops if the block outgrows its budget (`CONFIG_ESP_SDR_HOT_TEXT_BUDGET`, 12 KB).
 
 #### Block size
 

@@ -16,7 +16,7 @@ This page describes the two PHYs of the link app, single-carrier QAM and OFDM, a
 
 The CPUs set the rate, not the air: a frame is on air for 0.2 ms of each 10 ms exchange. Most of this page is therefore about receiver and sender work per frame.
 
-The headline throughput is 5.5 Mbit/s over the MAC and 7.5 to 7.7 Mbit/s blind for OFDM (M, [Sender](#sender)), and up to 1.69 Mbit/s for single-carrier QAM (M, [QAM throughput](#qam-throughput)). [Results](#results) has the table.
+The headline throughput is 5.5 Mbit/s over the MAC and 7.5 to 7.7 Mbit/s blind for OFDM (M, [Sender](#sender)). For single-carrier QAM it is up to 1.69 Mbit/s (M, [QAM throughput](#qam-throughput)). [Results](#results) has the table.
 
 The PHYs loop-transmit their frames in the DAC and capture them in snapshots, the paths of [Transmit](../samples/transmit.md) and [Snapshots](../samples/snapshots.md). Every result below is graded and links to the [bench log](../dev/qam-ofdm-measurements.md).
 

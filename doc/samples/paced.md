@@ -84,7 +84,7 @@ The glitch this removed, with the capture that found it, is in [Rate measurement
 
 - The C5 poll costs about 177 cycles per sample (M): its loads come from `.bss` and its code from flash. The tight loop's ceiling is about 8.8 MS/s (D).
 - On the S31 the per-word path costs about 220 cycles a write at x8, at -O2 from IRAM (M). It keeps 250 kS/s x4, a write every 320 cycles, and 125 kS/s x8 at most.
-- On the S31 250 kS/s x8 falls behind (181k inputs a second) (M). The tight loop reaches 5 MS/s with a few late writes (M); at 8 MS/s a store no longer fits its 40 cycles (D).
+- On the S31 250 kS/s x8 falls behind at 181k inputs a second (M). The tight loop reaches 5 MS/s with a few late writes (M). At 8 MS/s a store no longer fits its 40 cycles (D).
 - For comparison, on the S31 TCM costs 6 and 5 cycles and the cycle counter 8 (M).
 
 ### Block path on the S31 with SMP

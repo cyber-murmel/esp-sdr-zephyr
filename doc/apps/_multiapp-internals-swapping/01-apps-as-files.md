@@ -11,9 +11,8 @@
   loads it from there. An in-place switch reads the next app's file the same way, under a read
   claim ([Writers and readers of the volume](#writers-and-readers-of-the-volume)).
 - The FATFS object (564 bytes), the flash disk's cache and the drive's SCSI buffer are in internal
-  RAM but not in bank 0, so the volume can be read while an app's ring runs. History: the object was in
-  bank 0 until 2026-11-26. Moving it and the proxy's state took the S3's gap between the image and
-  bank 0 from 4360 to 3672 bytes (M).
+  RAM but not in bank 0, so the volume can be read while an app's ring runs. It was in bank 0 until
+  2026-11-26 ([History](#history)).
 - Reads go in 256-byte chunks through the FATFS window, so the flash driver never gets a PSRAM
   buffer.
 
@@ -93,23 +92,28 @@ precedent for the hiding.
   host's accesses wait, a write refuses them); *hold* (a write is over and the medium stays away).
 - **A read claim** (`multiapp_drive_read_begin(timeout)`, `_read_end()`; an app's file at each start,
   a kernel file for `multiapp stage load`) does not hide the medium. It waits until no host disk
-  access runs and 100 ms have passed since the last, then holds the host's next accesses off (the MSC
-  thread waits inside the access, up to 10 s) and mounts the volume afresh (`fs_mount()`: the boot
-  sector and the FAT are read again, nothing stays mounted between reads). After the read the host's
-  command goes on where it was. So a copy is delayed, never cut, even if the host stalls in the middle
-  of a command for more than 100 ms. What the device may then read is a half-written FAT or file: the
-  trailer's size and CRC check catches the file, FatFs a bad FAT, and the reader tries once more
-  after 200 ms (`DRIVE_RETRY_MS`; `multiapp stage load` and the app loader, only with the drive on the
-  bus). A host that copies without a pause longer than 100 ms starves the read, which gives up with
-  `-EBUSY` after 2 s, the host unharmed.
+  access runs and 100 ms have passed since the last.
+  - Then it holds the host's next accesses off (the MSC thread waits inside the access, up to 10 s).
+  - It mounts the volume afresh (`fs_mount()`: the boot sector and the FAT are read again, nothing
+    stays mounted between reads).
+  - After the read the host's command goes on where it was.
+  - So a copy is delayed, never cut, even if the host stalls in the middle of a command for more
+    than 100 ms.
+  - What the device may then read is a half-written FAT or file. The trailer's size and CRC check
+    catches the file and FatFs a bad FAT. The reader then tries once more after 200 ms
+    (`DRIVE_RETRY_MS`; `multiapp stage load` and the app loader, only with the drive on the bus).
+  - A host that copies without a pause longer than 100 ms starves the read, which gives up with
+    `-EBUSY` after 2 s, the host unharmed.
 - **A write claim** (`multiapp_drive_write_begin(timeout)`, `_write_end()`) hides the medium from the
   start of its wait (NOT READY, medium not present: Zephyr's MSC has no unit attention, and that is
-  what makes the host drop what it cached and read again). A host command that stalls past the 100 ms is
-  cut: its next accesses fail. At its end the volume is synced and the medium stays away at least 3 s
-  from when it first went (udisks polls every 2 s), a burst of writes counting as one gap, and, while
-  a ring runs, until it stops: the radio module tells the host (`multiapp_drive_busy_hook()`, set in
-  `multiapp_module_up()`, taken back in `multiapp_module_down()`, which waits for a call of it to
-  end), so that the host's rescan, which a stream paid ten gaps for, does not land in a stream.
+  what makes the host drop what it cached and read again).
+  - A host command that stalls past the 100 ms is cut: its next accesses fail.
+  - At its end the volume is synced and the medium stays away at least 3 s from when it first went
+    (udisks polls every 2 s), a burst of writes counting as one gap.
+  - While a ring runs, the medium stays away until it stops. The radio module tells the host
+    (`multiapp_drive_busy_hook()`, set in `multiapp_module_up()`, taken back in
+    `multiapp_module_down()`, which waits for a call of it to end).
+  - So the host's rescan, which a stream paid ten gaps for, does not land in a stream.
 - **Threads.** One `k_mutex` orders the device's users and nests in one thread; a write inside a read
   is refused (`-EDEADLK`). The USB thread never claims (`-EDEADLK` and a log line, whatever the
   build): its callbacks carry the host's data, so a claim that sleeps there waits for a command that

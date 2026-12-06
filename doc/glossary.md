@@ -1,7 +1,7 @@
 # Glossary
 
 <!-- nav-start -->
-Previous: [ESP32-C6 registers](dev/registers-esp32c6.md) · Up: [esp-sdr-zephyr](index.rst)
+Previous: [Transmit from GNU Radio World to an S31](dev/grworld-tx.md) · Up: [esp-sdr-zephyr](index.rst)
 <!-- nav-end -->
 
 This page defines the words the documentation uses. Each concept has one term. Where people use
@@ -17,5 +17,5 @@ entries are in the files under <a href="https://github.com/cyber-murmel/esp-sdr-
 ```
 
 <!-- nav-start -->
-Previous: [ESP32-C6 registers](dev/registers-esp32c6.md) · Up: [esp-sdr-zephyr](index.rst)
+Previous: [Transmit from GNU Radio World to an S31](dev/grworld-tx.md) · Up: [esp-sdr-zephyr](index.rst)
 <!-- nav-end -->

@@ -1,6 +1,6 @@
 ## Measurements on the badge
 
-This section is the log of the page, oldest first: dated entries, then the entries without a date. Figures are measured (M) on the badge unless marked.
+This section is the log of the page. Entries with a date come first, oldest first. Entries without a date follow: the detector notes, then the P4 comparison. Figures are measured (M) on the badge unless marked.
 
 | Entry | Date | Headline | Grade |
 | --- | --- | --- | --- |
@@ -175,19 +175,21 @@ The check of [Every channel of a wideband stream](../pcap/wideband.md#check) ran
 
 Bench figures behind [Burst gating and detection](../../modem/burst-gating.md).
 
-- The channel detector's minimum of 3 loud blocks: the receiver's noise made thousands of
-  one-block blips a second (2026-10-27: 59 000 bursts in 15 s, 99.7 % shorter than 64 us).
+- The channel detector's minimum is 3 loud blocks. The receiver's noise made thousands of
+  one-block blips a second (measured on 2026-10-27: 59 000 bursts in 15 s, 99.7 % shorter than
+  64 us).
 - Sample by sample the channel detector took 54 % of the CPU at 2 MS/s, the decoders the rest, and
   the pool ran dry; with whole blocks it takes 25 %.
-- Holes: a channel held open over a hole in the C6's stream would fill its burst with zeros (it
-  did: 1.5 M cycles a burst and thousands lost, 44 000 after).
+- Holes: a channel held open over a hole in the C6's stream would fill its burst with zeros. It
+  did: 1.5 M cycles a burst and thousands lost, 44 000 after.
 - Preamble sightings, at the desk, in 25 s: two symbols in a row came once on an otherwise empty
   channel, three once on another.
-- Without the BLE gates the decoder spent 98 000 cycles a burst on noise and lost a tenth of them
-  (the survey's 32 us scraps, marked as cut by the C6's drops, ran it 13 000 times in 15 s), and
-  the 40 MS/s survey lost a third of its bursts.
+- Without the BLE gates the decoder spent 98 000 cycles a burst on noise and lost a tenth of them.
+  The survey's 32 us scraps, marked as cut by the C6's drops, ran it 13 000 times in 15 s.
+- Without the gates the 40 MS/s survey lost a third of its bursts.
 - Width sorting at the desk: wide windows found few.
-- The angle step (`dec_angle()`) gives bit for bit the angle of the step it replaced. On the S3 the decoder took 23.9 ms on the fixed stream before the quotient `quou`; [Burst gating and detection](../../modem/burst-gating.md) has the value now.
+- The angle step (`dec_angle()`) gives bit for bit the angle of the step it replaced.
+- On the S3 the decoder took 23.9 ms on the fixed stream before the quotient `quou`. [Burst gating and detection](../../modem/burst-gating.md) has the value now.
 - The generic analysis found the bursts that fill the channel unknown or wideband, with a median bandwidth of 1.8 MHz of 2.
 
 ### One CPU against two on the P4, date not recorded

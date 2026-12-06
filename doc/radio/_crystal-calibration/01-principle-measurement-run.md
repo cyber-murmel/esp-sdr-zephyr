@@ -36,7 +36,7 @@ The signal processing is in `include/esp_sdr/esp_sdr_lte.h`. It is header only, 
 - Then the secondary synchronization signal in front of every PSS in the capture is tested against all 168 cell groups and both half frames. It sits one symbol earlier (71.35 us, frequency division duplex, normal cyclic prefix).
 - `z = Y_sss conj(Y_pss)` per subcarrier removes the channel.
 - The candidate whose SSS matches best wins. The PSS alone cannot tell the ridge points apart.
-- The true point is sometimes the sixth. A real capture with the cell's power 15 dB under the band's showed this.
+- The true point is sometimes the sixth ([log](../../dev/crystal-calibration-measurements.md#wrong-and-absent-cells-bench-date-not-recorded)).
 
 **Synchronization offset**
 
@@ -48,7 +48,7 @@ The phase between the SSS and PSS symbols gives the residual frequency error. Th
 - Its phase turns at the residual error. The two neighbouring symbols (0.21 and 0.29 ms apart, on interleaved subcarriers) agree only at the true offset within +-7 kHz, like a vernier.
 - The same subcarriers 0.5, 2 and 8 ms apart then refine it, each lag inside the range the last one leaves. That is a few Hz over a 20 ms capture, 0.002 ppm at 2.1 GHz.
 - The coherence of the reference signals 0.5 ms apart (`crs_metric`) gates the step. It is about 0.92 on the badge and 0.1 for noise. Below 0.5 the synchronization offset stands, and `crs_symbols` is 0.
-- The calibration runs take an estimate only from a cell whose reference signals cohere. The SSS alone can "decode" a cell in a capture of noise at the 0.55 and 1.25 to 1 margins. One run found a cell 150 at a spot without any cell, with SSS 0.68 and no coherent reference symbol.
+- The calibration runs take an estimate only from a cell whose reference signals cohere. The SSS alone can "decode" a cell in a capture of noise at the 0.55 and 1.25 to 1 margins, and one run did ([log](../../dev/crystal-calibration-measurements.md#wrong-and-absent-cells-bench-date-not-recorded)).
 
 **Crystal error**
 
@@ -78,7 +78,7 @@ Two details matter:
 3. **Estimate.** It collects `estimates` from that cell. Only FDD cells decode: bands 1, 3, 7, not the TDD bands 38 to 41.
 4. **Update.** The median of the estimates, on top of the correction, goes to `esp_sdr_cal_update()`. That is a point of the temperature model, applied and stored.
 
-Estimates that spread by more than 500 ppb fail the run (`-ERANGE`). The caller's thread needs about 9 KiB of stack. The rfprobe shell thread peaks at 11.6 KiB of its 16 KiB on the S3.
+Estimates that spread by more than 500 ppb fail the run (`-ERANGE`). The caller's thread needs about 9 KiB of stack, and the rfprobe shell thread peaks higher ([log](../../dev/crystal-calibration-measurements.md#stack-use-of-the-calibration-run-bench-date-not-recorded)).
 
 :::{dropdown} Scan range and the LO residual
 - Below 2210 MHz the LO is the PLL through a 5/6 divider. It reaches down to about 1865 MHz on the S3 and 1775 MHz on the C6. Steps beyond that are left out, and `unreachable` counts them. [Tuning](../tuning.md#the-56-divider) sets this reach beside the bench's measured limits.

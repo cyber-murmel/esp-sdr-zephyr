@@ -42,7 +42,7 @@ Measured (M) on the badge (N = 512, 30 MHz):
 ### Sample formats
 
 `gateware/tools/bfp_eval.py` compares formats on real snapshots (`fpga dump`): eight snapshots at 16, 40
-and 80 MS/s, spectra at N = 512 against the lossless 10 bits, worst case (M): <!-- term-ok -->
+and 80 MS/s, spectra at N = 512 against the lossless 10 bits, worst case (D): <!-- term-ok -->
 
 | Format | Bits per pair | Floor shift | Worst error, top 40 dB | Weak tone's margin lost |
 |---|---|---|---|---|
@@ -60,7 +60,7 @@ and IQ8 and no block formats.
 
 ### Fitting the UP5K
 
-- The gateware fills 4982 of 5280 logic cells (M, build report) (all 4 SPRAMs, 18 of 30 block RAMs, 3 of 8
+- The gateware fills 4982 of 5280 logic cells (all 4 SPRAMs, 18 of 30 block RAMs, 3 of 8
   multipliers) at 32 MHz.
 - To fit, the FFT stops at 512 points (the screen has 320 columns), and it halves every stage
   instead of keeping a block exponent.

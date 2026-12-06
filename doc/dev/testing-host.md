@@ -4,7 +4,7 @@
 Previous: [Testing: unit tests](testing-unit.md) · Up: [Testing](testing.md) · Next: [Testing: integration tests](testing-integration.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
+This page lists the Python tools that have host tests (pytest) and what each covers. Read it when you change a host tool. It belongs to [Testing](testing.md).
 
 ## Host tests
 
@@ -133,6 +133,8 @@ esp-sdr-zephyr/scripts/run-host-tests.sh -k mkfat     # some (pytest arguments)
 - `tests/host/coveragerc` sets what counts: the build and CI tools under `apps/multiapp/`,
   `apps/micropython/tools/`, `scripts/` and `doc/registers/`, files no test imports included.
 - The bench tools under `apps/*/tools` and `tests/bench/*/tools` need boards and stay out.
+
+The other pages of this set: [Testing: unit tests](testing-unit.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
 
 <!-- nav-start -->
 Previous: [Testing: unit tests](testing-unit.md) · Up: [Testing](testing.md) · Next: [Testing: integration tests](testing-integration.md)

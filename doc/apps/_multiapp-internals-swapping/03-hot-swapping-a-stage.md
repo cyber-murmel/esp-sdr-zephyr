@@ -27,13 +27,15 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
   the app's own sync or idle call. So the old kernel is never mid-call on another CPU when it is
   unloaded, and the app needs no lock of its own.
 - The contract the app keeps: between a sync and the next sync or idle it calls the pointer sync
-  returned and no other, from any thread, and no thread calls it after the idle. One thread is
-  inside the stage at a time: the thread whose sync found it idle owns it until its own idle. Another
-  thread's idle is ignored (it says nothing about the owner), and another thread's sync while the
-  owner is inside marks the stage "shared": the loader cannot know when that thread leaves, so it
-  refuses every swap of the stage (`-EBUSY`, `multiapp stage list` says so) until the app is loaded
-  again. Threads that follow one another are fine. A thread that dies inside keeps the stage busy,
-  which a swap reports as a timeout.
+  returned and no other, from any thread, and no thread calls it after the idle.
+- One thread is inside the stage at a time: the thread whose sync found it idle owns it until its
+  own idle.
+- Another thread's idle is ignored (it says nothing about the owner).
+- Another thread's sync while the owner is inside marks the stage "shared". The loader cannot know
+  when that thread leaves, so it refuses every swap of the stage (`-EBUSY`, `multiapp stage list`
+  says so) until the app is loaded again.
+- Threads that follow one another are fine. A thread that dies inside keeps the stage busy, which a
+  swap reports as a timeout.
 - Why idle exists: `probe ring` runs on the shell's thread, and a swap is asked for on the shell's
   thread too. A stage that is quiescent only inside the app's own call could never ack a swap that the
   shell is waiting for.
@@ -89,12 +91,13 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
   symbol the extension `APP` names defines (the app, or the module that holds the stage). Anything
   else (another module's symbol, a static of the app, a libc function no app uses) stops the build
   with a message that names the symbols. Weak relocations, loader objects (`ESP_SDR_HIGH_BUF_DEFINE()`
-  and the like) and a missing descriptor stop it too. The loader repeats the dependency half at run
-  time (`kernel_check_deps()`): an extension in the kernel's `dependency[]` that is neither the
-  running app nor the extension that holds the kernel's stage (found by where the stage's object
-  lies, `multiapp_stage_owned_by()`) is refused (llext resolves an import against every loaded
-  extension, bumps its use count, and keeps only `LLEXT_MAX_DEPENDENCIES` of them, silently). The
-  descriptor is read before the constructors run, as it names the stage.
+  and the like) and a missing descriptor stop it too.
+- The loader repeats the dependency half at run time (`kernel_check_deps()`). It refuses an extension
+  in the kernel's `dependency[]` that is neither the running app nor the extension that holds the
+  kernel's stage (found by where the stage's object lies, `multiapp_stage_owned_by()`).
+- Why: llext resolves an import against every loaded extension, bumps its use count, and keeps only
+  `LLEXT_MAX_DEPENDENCIES` of them, silently.
+- The descriptor is read before the constructors run, as it names the stage.
 - `INTERNAL`: its `ESP_SDR_CODE()`-placed code (IRAM) and its data and bss go to `module_heap`, the
   region heap of the INTERNAL modules (S3: IRAM through the exec alias; S31: internal SRAM), the rest
   to PSRAM. Without it everything is in PSRAM. `sink_scan16` is INTERNAL (its sink runs at ring rate);
@@ -137,20 +140,24 @@ commands), `src/apps.c` (`multiapp_kernel_load()` and `_unload()`).
   error that changes nothing.
 - **The app's unload** (`app_unload()`): after the app's `main()` has ended and before it is cut off,
   every kernel is dropped: a kernel imports from the app, so the app's use count would block
-  `ext_unload()`. Before that, a thread of the app that its stop hook left running (it may be inside
-  a kernel's function) is aborted, as the unload of the app itself would do after; the app's
-  `multiapp_app_stop()` should end its threads and return `-EBUSY` when it cannot (hello's does),
-  which makes the switch fall back to a reboot. A thread of another extension that calls a kernel
-  (the radio's ring thread running a sink) is not found by that sweep, so the drop does not trust the
-  app: it **closes the stage** (`sync` answers the built-in function and makes nobody the owner, so no
-  new caller enters the kernel, whatever thread it is: the driver's transmit path syncs from the
-  network stack's thread), then waits up to `CONFIG_MULTIAPP_STAGE_TIMEOUT_MS` for the owner to leave
-  (an owner that ended inside, aborted by the sweep, counts as left), and only then unloads. If a
-  thread is still inside, or two were inside at once (nobody can follow the second), the kernel
-  stays loaded, unused, and the drop returns `-EBUSY`: the app's unload fails and the caller reboots,
-  as for any failed unload. The stage opens again with the built-in function. `ext_unload()` also
-  forgets the registry entries inside the extension it unloads, as for shell roots, so that a start
-  that failed half way leaves no stage behind.
+  `ext_unload()`.
+  - Before that, a thread of the app that its stop hook left running (it may be inside a kernel's
+    function) is aborted, as the unload of the app itself would do after.
+  - The app's `multiapp_app_stop()` should end its threads and return `-EBUSY` when it cannot
+    (hello's does), which makes the switch fall back to a reboot.
+  - A thread of another extension that calls a kernel (the radio's ring thread running a sink) is
+    not found by that sweep, so the drop does not trust the app.
+  - The drop **closes the stage**: `sync` answers the built-in function and makes nobody the owner,
+    so no new caller enters the kernel, whatever thread it is (the driver's transmit path syncs from
+    the network stack's thread).
+  - It then waits up to `CONFIG_MULTIAPP_STAGE_TIMEOUT_MS` for the owner to leave (an owner that
+    ended inside, aborted by the sweep, counts as left), and only then unloads.
+  - If a thread is still inside, or two were inside at once (nobody can follow the second), the
+    kernel stays loaded, unused, and the drop returns `-EBUSY`. The app's unload fails and the caller
+    reboots, as for any failed unload.
+  - The stage opens again with the built-in function.
+  - `ext_unload()` also forgets the registry entries inside the extension it unloads, as for shell
+    roots, so that a start that failed half way leaves no stage behind.
 - One shell command at a time (a lock; a second shell gets "busy"); the shell's thread does all of it.
 
 ### A stage of a module: the 802.15.4 driver's `tx_gen`
@@ -177,24 +184,28 @@ function pointer is used, whichever app drives the radio.
   `ieee154`, the build check allows it (`APP ieee154`) and so does the loader: the module is the
   extension that holds the stage, which `kernel_check_deps()` takes besides the running app.
 - **The owner is whoever holds the radio.** Every thread that calls the generator holds `radio_lock`,
-  so the stage has one owner at a time, handed on through that mutex: the ring thread syncs in
-  `ack_prefix()` (each run's start) and idles when `esp_sdr_ring_run()` returns, before it unlocks; the
-  transmitting thread syncs after `radio_take()` and idles when the DAC has played the frame; the
-  bench the same. The ring's snapshot is armed (by the PHY thread, or `wpan bench acktx` on the shell) with
-  a trampoline of the module (`tx_gen_burst()`), which calls what the radio holder synced: the ring
-  CPU calls it inside the run, a swap cannot land during a run, and a snapshot armed as a run ends can
-  only reach the built-in function (`tx_gen_give()` puts it back before the idle call), never a
-  kernel that a swap just unloaded.
+  so the stage has one owner at a time, handed on through that mutex.
+  - The ring thread syncs in `ack_prefix()` (each run's start) and idles when `esp_sdr_ring_run()`
+    returns, before it unlocks.
+  - The transmitting thread syncs after `radio_take()` and idles when the DAC has played the frame.
+    The bench does the same.
+  - The ring's snapshot is armed (by the PHY thread, or `wpan bench acktx` on the shell) with a
+    trampoline of the module (`tx_gen_burst()`), which calls what the radio holder synced.
+  - The ring CPU calls it inside the run, and a swap cannot land during a run.
+  - A snapshot armed as a run ends can only reach the built-in function (`tx_gen_give()` puts it
+    back before the idle call), never a kernel that a swap just unloaded.
 - **A swap needs the radio idle.** With the ring running (`wpan on`) the ring thread is inside the
   stage for the whole run and the swap times out; `wpan off` first, or have a transmit job running
   (`wpan tx`: each frame takes the radio, the ring stops for it and its thread idles, which applies a
   pending swap).
 - **The app's unload** drops the kernels before it unloads the app (`app_unload()`) while the module,
-  which outlives it, may still run: `wpan`'s `multiapp_app_stop()` stops the radio and the transmit
-  job first (what the DFU download does), which usually leaves the ring thread out of the stage. It
-  cannot stop a frame that the network stack sends meanwhile (`sdr154_stop()` waits 50 ms and stops
-  nothing new), so the drop closes the stage and waits for the owner (above): that frame runs the
-  built-in generator, and if a thread does not leave the kernel, the unload fails and the board reboots.
+  which outlives it, may still run.
+  - `wpan`'s `multiapp_app_stop()` stops the radio and the transmit job first (what the DFU download
+    does), which usually leaves the ring thread out of the stage.
+  - It cannot stop a frame that the network stack sends meanwhile (`sdr154_stop()` waits 50 ms and
+    stops nothing new), so the drop closes the stage and waits for the owner (above).
+  - That frame runs the built-in generator. If a thread does not leave the kernel, the unload fails
+    and the board reboots.
 - **Internal only.** `tx_gen` is declared `MULTIAPP_STAGE_DEFINE_INTERNAL()`: the generator runs with
   interrupts off, and a PSRAM kernel would stall whenever the flash is accessed.
 - **The oracle.** `wpan bench dma ack` ("%u words differ") is not in a multiapp build (`ESP_SDR_DMA`
@@ -208,7 +219,7 @@ function pointer is used, whichever app drives the radio.
   descriptors they export: the kernel against the verbatim old generator (the golden walks of the
   library) and against `ieee154_dsp_tx_gen()` directly; `tx_gen_alt` against the library on a frame with
   that one chip inverted, whole and in chunks.
-- **Sizes** (M, 2026-11-26 build, `esp32s3_devkitc`): `tx_gen_ref` 667 bytes of IRAM-placed code in
+- **Sizes** (2026-11-26 build, `esp32s3_devkitc`): `tx_gen_ref` 667 bytes of IRAM-placed code in
   `module_heap` (file with trailer 2028 B), `tx_gen_alt` 1047 B (file 2400 B); no data or bss of their
   own. The module grew by 32 B of IRAM (the trampoline) and 28 B of data (the stage object and the
   synced pointer).
@@ -227,11 +238,14 @@ multiapp stage revert <stage> [timeout ms]
 
 Every swap ends with `stage result: ok` or `stage result: error <errno> <why>` and prints the latency
 and the kernel's load address. `apps/multiapp/scripts/kswap.py` drives it, and builds the kernel's
-target first with `--build <dir> --target <name>`: 48 bytes (64 characters) a line, so that
-`multiapp stage data ` and the line fit the ESP32-S3's 96-character shell buffer (the S31's is 256),
-one line sent when the one before is answered (the shells' input rings are 64 bytes, on a UART or on
-CDC-ACM), the CRC-32 of the file announced in `put` and checked in `end`, the byte count the device
-answers checked against what was sent.
+target first with `--build <dir> --target <name>`. Its framing:
+
+- 48 bytes (64 characters) a line, so that `multiapp stage data ` and the line fit the ESP32-S3's
+  96-character shell buffer (the S31's is 256);
+- one line sent when the one before is answered (the shells' input rings are 64 bytes, on a UART or
+  on CDC-ACM);
+- the CRC-32 of the file announced in `put` and checked in `end`;
+- the byte count the device answers checked against what was sent.
 
 - `load` reads the file under the device's read claim on the volume ([The drive](#the-drive)), on both
   chips: the S3's FATFS object is no longer in ring bank 0. The host's drive stays, its accesses
@@ -243,16 +257,3 @@ answers checked against what was sent.
   has about 6 KB free under `osmosdr`, about 113 KB under `rfprobe` (M, from `multiapp info`).
 - A function that never returns is not detected as such: the old function is never unloaded under a
   running call, but the stage then never reaches its sync point and the next swap times out.
-
-### Tests
-
-- `tests/host/test_multiapp_stage.py` compiles `stage.c` and the stage macro with threads for the
-  app's and the shell's side: idle and busy swaps, a long call (the unload waits for it), the
-  timeout and its late sync, the refusals (another stage, another type, another ABI), revert,
-  drop, unregister (which unloads the kernel), a second thread's idle while the owner is inside, a
-  second thread's sync (swaps refused), threads that follow one another, and 400 swaps against a
-  thread that calls as fast as it can: no call into a freed kernel and no unload with a call inside.
-- `tests/host/test_exports.py` (the kernel check: a loader export and an app global pass, anything
-  else fails with the names, for both ELF kinds), `test_apptrail.py` (the kernel trailer),
-  `test_kswap.py` (framing, answers, a lost line, against a fake board), `test_multiapp_unload.py`
-  (the unload order, the recipe's lists).

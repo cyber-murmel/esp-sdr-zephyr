@@ -1,7 +1,7 @@
 # ESP32-S3 registers
 
 <!-- nav-start -->
-Previous: [Transmit from GNU Radio World to an S31](grworld-tx.md) · Up: [Reference](index.md) · Next: [ESP32-C6 registers](registers-esp32c6.md)
+Previous: [Sample memory](sample-memory.md) · Up: [Reference](index.md) · Next: [ESP32-C6 registers](registers-esp32c6.md)
 <!-- nav-end -->
 
 This page records what this project knows about the ESP32-S3 registers that `lib/esp_sdr` relies
@@ -53,5 +53,5 @@ ends in `~`; each register's table under [Registers](#registers) has the bits an
 ```
 
 <!-- nav-start -->
-Previous: [Transmit from GNU Radio World to an S31](grworld-tx.md) · Up: [Reference](index.md) · Next: [ESP32-C6 registers](registers-esp32c6.md)
+Previous: [Sample memory](sample-memory.md) · Up: [Reference](index.md) · Next: [ESP32-C6 registers](registers-esp32c6.md)
 <!-- nav-end -->

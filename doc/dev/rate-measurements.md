@@ -1,7 +1,7 @@
 # Rate measurements
 
 <!-- nav-start -->
-Previous: [Sample memory](sample-memory.md) · Up: [Reference](index.md) · Next: [Ring measurements](ring-measurements.md)
+Previous: [Coexistence measurements](coexistence-measurements.md) · Up: [Reference](index.md) · Next: [Ring measurements](ring-measurements.md)
 <!-- nav-end -->
 
 This log holds the detail behind [Sample rates per board](../samples/rates.md): every receive and transmit figure per board, the derived values, the conflicting figures and the open measurements. The summary comes first, then one entry per board and topic.
@@ -184,5 +184,5 @@ Each disagreement has one home, named here.
 - The CPU cost of the P4's decoders and of the C6 behind the P4 outside burst gating; the C5 and S31 channelizer; the C6 behind the P4 decimated cycles; the `link` throughput and the MicroPython figures of the standalone apps.
 
 <!-- nav-start -->
-Previous: [Sample memory](sample-memory.md) · Up: [Reference](index.md) · Next: [Ring measurements](ring-measurements.md)
+Previous: [Coexistence measurements](coexistence-measurements.md) · Up: [Reference](index.md) · Next: [Ring measurements](ring-measurements.md)
 <!-- nav-end -->

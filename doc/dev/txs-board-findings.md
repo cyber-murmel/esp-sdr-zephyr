@@ -4,7 +4,7 @@
 Previous: [Transmit stream: the library](txs-library.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Transmit stream: network protocol and Soapy](txs-network.md)
 <!-- nav-end -->
 
-This page belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md); the other pages are [Transmit stream: the library](txs-library.md), [Transmit stream: network protocol and Soapy](txs-network.md) and [Transmit stream: the board side](txs-board-side.md).
+Status: built; the findings are from the transmit mode of the board app. This page holds what the board app's transmit mode showed on the board and what the app does about each finding. Read it before you change how the app handles the stream. It belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md).
 
 ## Board findings and what the app does about them (the transmit mode of apps/vrt_49_2)
 
@@ -138,6 +138,8 @@ repack in [its section](dma-chains-experiments.md#the-s31-bitscrambler-repack) t
 - The RF gate (`tx tone ... rf`): the library's tuned frequency and LO offset, not what `tx init`
   last succeeded at, with the tone on both sides of the carrier (k x rate / 351) and a guard of 1 MHz
   from 2400 and 2483.5 MHz (`txs_limits.h`, tested). `tx init` clears its record before it tunes.
+
+The other pages of this set: [Transmit stream: the library](txs-library.md), [Transmit stream: network protocol and Soapy](txs-network.md) and [Transmit stream: the board side](txs-board-side.md).
 
 <!-- nav-start -->
 Previous: [Transmit stream: the library](txs-library.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Transmit stream: network protocol and Soapy](txs-network.md)

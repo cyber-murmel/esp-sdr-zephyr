@@ -1,15 +1,14 @@
 # Testing
 
 <!-- nav-start -->
-Previous: [wpan sniffer measurements](wpan-sniffer-measurements.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
+Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
 <!-- nav-end -->
 
-Every pass/fail test of the image is a twister test. All but the S3 variant of
-`esp_sdr_rx_api` and `esp_sdr_chancap_api` also run end to end under twister; those two are
-deployed by hand ([ESP32-S3](testing-integration.md#esp32-s3)). The Python tools have host tests of their own (pytest).
+Every pass/fail test of the image is a twister test, and the Python tools have host tests of their own (pytest). This page goes from the tests that need no board to those that need two, then to CI and the measuring tools that are not gates.
 
-This page goes from the tests that need no board to those that need two, then to CI and the
-measuring tools that are not gates. [Code placement](code-placement.md) describes the placement
+## Overview
+
+[Code placement](code-placement.md) describes the placement
 tools that the lints and the build report check.
 
 ## Test tiers
@@ -22,6 +21,10 @@ tools that the lints and the build report check.
 | [Regression](testing-regression.md#regression-tests) | `tests/regression/` | two real boards, or one board and the host | pytest through twister's harness |
 | [Bench](testing-bench.md#the-apps) | `tests/bench/` | one or two real boards | measuring and bring-up apps, built in CI, not a gate |
 | [Smoke](testing-ci.md#smoke-tests) | `apps/*/sample.yaml`, `samples/*/sample.yaml` | build, and one board | every app builds; boot checks on the board |
+
+Integration suites run end to end under twister, except the S3 variant of
+`esp_sdr_rx_api` and `esp_sdr_chancap_api`; those two are
+deployed by hand ([ESP32-S3](testing-integration.md#esp32-s3)).
 
 The MCH2022 badge's FPGA gateware has simulations of its own, run with pytest in `gateware/`
 ([MCH2022 badge](../apps/mch2022.md#building-and-loading)).
@@ -48,5 +51,5 @@ testing-ci
 ```
 
 <!-- nav-start -->
-Previous: [wpan sniffer measurements](wpan-sniffer-measurements.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
+Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
 <!-- nav-end -->

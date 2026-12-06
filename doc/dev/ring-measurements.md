@@ -1,7 +1,7 @@
 # Ring measurements
 
 <!-- nav-start -->
-Previous: [Rate measurements](rate-measurements.md) · Up: [Reference](index.md) · Next: [Tuning bench](tuning-measurements.md)
+Previous: [Rate measurements](rate-measurements.md) · Up: [Reference](index.md) · Next: [Channelizer bench and design note](channelizer-measurements.md)
 <!-- nav-end -->
 
 Status: current. This log holds the dated bench runs and the addresses behind the ring pages of [Gapless receive](../samples/rings.md): unit sizes, switch lateness, burst gating, the diagnostic-bus rings and the S31 dump ring. The summary comes first, then one entry per run with its setup. The grade of each value is defined in the [Glossary](../glossary.md).
@@ -210,5 +210,5 @@ Half duplex and series:
 Use [Gapless receive](../samples/rings.md) for the ring pages these runs support, and [Tuning bench](tuning-measurements.md) for the radio's lock limits.
 
 <!-- nav-start -->
-Previous: [Rate measurements](rate-measurements.md) · Up: [Reference](index.md) · Next: [Tuning bench](tuning-measurements.md)
+Previous: [Rate measurements](rate-measurements.md) · Up: [Reference](index.md) · Next: [Channelizer bench and design note](channelizer-measurements.md)
 <!-- nav-end -->

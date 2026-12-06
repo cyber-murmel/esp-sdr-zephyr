@@ -233,7 +233,8 @@ Output format
 *************
 
 ``probe rx`` prints one capture as base64 lines of the raw little-endian words, then ``end``.
-``tools/rfprobe.py`` decodes them on the host; ``sweep`` writes its results to the ``--out`` file,
+``tools/rfprobe.py`` decodes them on the host.
+``sweep`` writes its results to the ``--out`` file,
 and ``summarize`` reads that file.
 
 Results

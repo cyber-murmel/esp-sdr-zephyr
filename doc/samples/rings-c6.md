@@ -94,7 +94,7 @@ The link never limited: it carried 1.4 to 4.2 MB/s of its 11 (M, [log](../dev/ri
 
 - So a burst arrives whole up to some 50 us, and 100 us when it straddles a switch (M, same log).
 - The survey's records were at most 91 to 104 us long, their median 26 to 32 us (M, same log).
-- The staging ring did not limit a single burst; it was then 64 KiB (205 us at 80 MS/s), as built then, and the default is now 48 KiB (M, same log).
+- The staging ring did not limit a single burst. It was then 64 KiB, which is 205 us at 80 MS/s, as built then. The default is now 48 KiB (M, same log).
 - Only short packets arrived whole: a Bluetooth LE packet of up to some 25 bytes on air, no 802.15.4 frame (an ACK lasts 352 us).
 - In the office, with Wi-Fi, the survey decoded no Bluetooth LE packet at all; its bursts were nearly all shorter than 64 us (M, same log).
 
@@ -109,7 +109,10 @@ The link never limited: it carried 1.4 to 4.2 MB/s of its 11 (M, [log](../dev/ri
 
 - The ring ran 120 s, 9.6 G samples, without an error on the badge (M, [log](../dev/ring-measurements.md#c6-badge-survey-2026-10-26)).
 - The CPU packs some 1000 samples a unit while kept windows come in, which is about the link's 11 MB/s (M, same log).
-- The CPU's costs per sample, measured twice, are in the log: copying a kept sample takes about 3.6 cycles on the badge and 2.5 in an undated run, and packing about 20 on the badge and 9 to 13 in the undated run (M, same log). The two runs differ; the log gives the setup of only the badge's.
+- The CPU's costs per sample, in cycles and measured twice, are in the log (M, same log).
+- Copying a kept sample takes about 3.6 cycles on the badge and 2.5 in an undated run.
+- Packing takes about 20 on the badge and 9 to 13 in the undated run.
+- The two runs differ. The log gives the setup of only the badge's.
 
 ## Further reading
 

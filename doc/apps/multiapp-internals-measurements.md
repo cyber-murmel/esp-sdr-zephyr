@@ -20,6 +20,7 @@ Summary of the bench logs behind [multiapp internals](multiapp-internals.md): th
 | REPL, `esdr.shell()`, flash guard | no figure: checked by the HIL suite (M) | ESP32-S31 CoreBoard | [MicroPython on the S31](multiapp-internals-micropython-measurements.md#micropython-on-the-s31) |
 | REPL answers after the reset | 1.95 s (M); 1.31 s standalone | XIAO ESP32S3 | [Starting it on the XIAO](multiapp-internals-display-measurements.md#starting-it-on-the-xiao) |
 | REPL answers after the reset | 2.35 s (M); 1.64 s standalone | Communicator | [Starting it on the Communicator](multiapp-internals-display-measurements.md#starting-it-on-the-communicator) |
+| Unload soak, 100 cycles | 100 of 100 passed, no reboot, about 6 s a cycle (M) | DevKitC (ESP32-S3) | [Unload soak on the DevKitC, 2026-11-24](multiapp-internals-modules-measurements.md#unload-soak-on-the-devkitc-2026-11-24) |
 | `vrt_49_2` over NCM, radio in the loader (older design) | 947 kB/s (M); standalone 968 kB/s | XIAO ESP32S3 | [Radio in the loader, older design](multiapp-internals-modules-measurements.md#radio-in-the-loader-older-design) |
 
 ## The logs

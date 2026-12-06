@@ -56,7 +56,7 @@ The ESP32-S3 plays words out of its banks ([SRAM bank ownership](chain.md#sram-b
 - The sweep call synthesizes each segment of up to 16380 samples while the DAC is idle, so it pauses between segments.
 - The chirp's phase follows absolute time and stays unbroken across segments.
 - Loop transmit (`esp_sdr_tx_loop_*()`) wraps only while the trigger bit is held. Pulsing the bit plays one pass.
-- Retriggered snapshot play (`esp_sdr_tx_play_for()`) leaves a hole of about 1.35 us each time (M).
+- Retriggered snapshot play, `esp_sdr_tx_play_for()`, leaves a hole of about 1.35 us each time (M).
 
 :::{dropdown} Sweep accuracy
 Within a segment the amplitude is flat to 1e-5 and the phase within 4.3e-4 rad of the exact chirp, for any sweep the call accepts. The unit test is `tests/unit/tx_sweep`, in host float32.
@@ -70,7 +70,7 @@ Within a segment the amplitude is flat to 1e-5 and the phase within 4.3e-4 rad o
 
 ## Gapless streaming
 
-`CONFIG_ESP_SDR_TX` streams samples to the DAC gapless, at 40 MS/s / n. It needs `librftest.a` and PSRAM. [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) and [osmosdr](../../apps/osmosdr/README.rst) feed it from a host; over USB full speed it reaches 400 kS/s of 8-bit items, 100 % on air (M, [Sample rates per board](rates.md)).
+`CONFIG_ESP_SDR_TX` streams samples to the DAC gapless, at 40 MS/s / n. It needs `librftest.a` and PSRAM. [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) and [osmosdr](../../apps/osmosdr/README.rst) feed it from a host. Over USB full speed it reaches 400 kS/s of 8-bit items, 100 % on air (M, [Sample rates per board](rates.md)).
 
 ### PSRAM ring and bank fill
 
@@ -164,7 +164,7 @@ Receive and transmit share one physical RF front end and antenna pin.
 
 - `esp_sdr_lock` makes them mutually exclusive in time.
 - `esp_sdr_set_turnaround()` sets the settle delay, and an optional retune, when the direction switches.
-- The default switch with a retune takes about 3 ms (S), most of it the retune's settle ([Tuning](../radio/tuning.md#retune-time)).
+- The default switch with a retune takes about 3 ms (S), most of it the retune's settle. See [Tuning](../radio/tuning.md#retune-time).
 - Without a retune, 50 us of settle is enough for packet links: `esp_sdr_set_turnaround()` with 50 us and no retune.
 
 ### Front-end switch cost

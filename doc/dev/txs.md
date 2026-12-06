@@ -1,12 +1,18 @@
 # Transmit stream library (lib/esp_sdr/src/txs)
 
 <!-- nav-start -->
-Previous: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md) · Up: [Reference](index.md) · Next: [Transmit stream: the library](txs-library.md)
+Previous: [wpan sniffer measurements](wpan-sniffer-measurements.md) · Up: [Reference](index.md) · Next: [Transmit stream: the library](txs-library.md)
 <!-- nav-end -->
+
+Status: built; tested on native_sim (`tests/unit/txs`). The library of the gapless I/Q transmit stream: the parts that need no hardware, in plain C. Read this page to find its subpages.
+
+## Overview
 
 The library of the gapless I/Q transmit stream (design: the S31 transmit stream plan): the parts
 that need no hardware. Plain C, no Zephyr kernel calls, tested on native_sim (`tests/unit/txs`). The
 CPU1 thread and the ownership writes are in `apps/vrt_49_2` (`src/tx_stream.c`), which calls into it.
+
+## Subpages
 
 The page has these subpages:
 
@@ -26,5 +32,5 @@ txs-board-side
 ```
 
 <!-- nav-start -->
-Previous: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md) · Up: [Reference](index.md) · Next: [Transmit stream: the library](txs-library.md)
+Previous: [wpan sniffer measurements](wpan-sniffer-measurements.md) · Up: [Reference](index.md) · Next: [Transmit stream: the library](txs-library.md)
 <!-- nav-end -->

@@ -1,7 +1,7 @@
 
 ### Pitfall: a burst edge in an open squelch
 
-Symptom: the demodulator lost bursts that began while the squelch was already open. At gain 40 the ring's steps make the noise lumpy, so the squelch opens on noise now and then, and the demodulator then slices a burst with the phase and levels left by the noise.
+Symptom: the demodulator lost bursts that began while the squelch was already open. At gain 40 the ring's steps make the noise lumpy, so the squelch opens on noise now and then. The demodulator then slices a burst with the phase and levels left by the noise.
 
 Fix: a group more than 4 times (6 dB) over the smoothed power before it starts the gate's run over. The next group then decides on an edge as after a pause.
 

@@ -27,7 +27,7 @@ The codes sit in the analog block BBTOP.
 
 ### Code against bandwidth
 
-The figure shows the two-sided bandwidth each code gives, one panel per chip with the others in gray. These are the curves `esp_sdr_rx_set_bandwidth()` interpolates in (upstream's `modules/lib/esp-sdr/main/common/rx_bandwidth.h`): approximate full -3 dB widths from median noise spectra (S, upstream's table).
+The figure shows the two-sided bandwidth each code gives, one panel per chip with the others in gray. These are the curves `esp_sdr_rx_set_bandwidth()` interpolates in. They come from upstream's table in `modules/lib/esp-sdr/main/common/rx_bandwidth.h`: approximate full -3 dB widths from median noise spectra (S).
 
 ![Six panels of the receive low-pass code against the two-sided bandwidth in MHz, one panel per chip with the other chips in gray. The ESP32-S3 falls from 69 MHz at code 0 to 13 MHz at code 60.](filters-rx-codes.svg)
 
@@ -45,10 +45,10 @@ The second figure shows how far a line drops below its level in the passband, by
 
 ![Attenuation of the receive low-pass in dB against the distance from the LO in MHz. The ESP32-S31 has one curve per low-pass setting; the ESP32-C6 and ESP32-S3 channel bandwidth modes are bars and bounds.](filters-attenuation.svg)
 
-*The narrower the ESP32-S31's low-pass setting, the sooner a line is cut: at the 13 MHz setting a line 12 MHz out is over 40 dB down, while the widest setting stays within some 3 dB out to 25 MHz.*
+*The narrower the ESP32-S31's low-pass setting, the sooner a line is cut. At the 13 MHz setting a line 12 MHz out is over 40 dB down. The widest setting stays within some 3 dB out to 25 MHz.*
 
 - ESP32-S31, one curve per low-pass setting: a line at a fixed gain and 80 MS/s (M). AUTO, the PHY's own setting, therefore cuts the outer parts of a 40 or 80 MS/s snapshot.
-- ESP32-S31, the widest setting (54 MHz): a line within some 3 dB out to 25 MHz and some 7 dB down at 30 (M, [setup](../dev/gain-measurements.md#filter-attenuation-surveys-benches-2026-10-27-and-others)).
+- ESP32-S31, the widest setting (54 MHz): a line within some 3 dB out to 25 MHz and some 7 dB down at 30, graded M. The [setup](../dev/gain-measurements.md#filter-attenuation-surveys-benches-2026-10-27-and-others) is in the log.
 - ESP32-C6 and ESP32-S3: the channel bandwidth modes, [below](#channel-bandwidth-mode).
 
 :::{dropdown} Regenerating the plots
@@ -121,10 +121,10 @@ A complex stream shows a band as wide as its rate ([The radio](index.md)). What 
 
 ### ESP32-S31 display snapshots
 
-At 8 MS/s with the LO 2 MHz off, the line at 2400 MHz showed at 2408 and at 2392 as strong as at 2400 (-45 dBFS, floor -83) (M, [log](../dev/gain-measurements.md#esp32-s31-display-snapshots-bench-date-not-recorded)). The images lie 6 MHz from the LO, inside the filter's narrowest setting. So the MicroPython app's snapshots run at 20 MS/s, the LO 5 MHz below the center, the filter at 13 MHz:
+At 8 MS/s with the LO 2 MHz off, the line at 2400 MHz showed at 2408 and at 2392 as strong as at 2400. The level was -45 dBFS over a floor of -83 (M, [log](../dev/gain-measurements.md#esp32-s31-display-snapshots-bench-date-not-recorded)). The images lie 6 MHz from the LO, inside the filter's narrowest setting. So the MicroPython app's snapshots run at 20 MS/s, the LO 5 MHz below the center, the filter at 13 MHz:
 
 - The filter is what keeps out the band's image, 20 MHz off: a bandwidth set wider lets it in.
-- The app's own decimator (`stream_decimate()` in `cmod/esdr_local.c`) leaves the noise floor flat within 2 dB over the band's middle 3/4 and 3 to 5 dB down at its edges (M).
+- The app's own decimator, `stream_decimate()` in `cmod/esdr_local.c`, leaves the noise floor flat within 2 dB over the band's middle 3/4 and 3 to 5 dB down at its edges (M).
 - A signal exactly at the center goes with the snapshot's mean.
 
 The app's settings are in [micropython](../../apps/micropython/README.rst).

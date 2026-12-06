@@ -3,7 +3,7 @@
 - **They cannot use the radio at the same instant, except in one case.** There is one LO, one analog chain, one AGC and one baseband. The exception is a listen-only SDR on the Wi-Fi channel that leaves the AGC, the front end and the MAC alone. That runs today on the C5 and on builds without `CONFIG_ESP_SDR_PHY_ONLY`.
 - **Time-sharing with the Wi-Fi state kept is the mode worth building.** The blob gives the radio up in its own sleep time slots, through the OS adapter's PHY enable and disable entries. We compile the adapter (`apps/multiapp/wifi.cmake`), so a small radio arbiter can sit there.
 - **A full swap (deinit or unload, state lost) always works.** It is the only option on the C6 while the gapless ring runs.
-- **ESP-NOW is an add-on to Wi-Fi, not a separate radio.** libespnow is 7.5 KB of code on the S3 and 11.3 to 11.6 KB on the C5, C6 and S31 (M). It calls into net80211 and pp. So it needs `esp_wifi_start()` in STA or AP mode, but no supplicant and no `net_if`.
+- **ESP-NOW is an add-on to Wi-Fi, not a separate radio:** libespnow is 7.5 KB of code on the S3 (M). On the C5, C6 and S31 it is 11.3 to 11.6 KB (M). It calls into net80211 and pp. So it needs `esp_wifi_start()` in STA or AP mode, but no supplicant and no `net_if`.
 - **The radio stacks load at run time where there is PSRAM.** The S3 and the S31 do. On the C6 and the C5-Zero the limit is RAM for code, so the stacks stay resident there.
 
 ## What the three share
@@ -28,7 +28,7 @@ The SDR and the Wi-Fi blob share these resources; the table, in a collapsed bloc
 | libcoexist | `coex_schm_*` phases and callbacks | none | Fallback lever: the SDR could pose as the 802.15.4 client of the scheduler. It is more opaque than the sleep callbacks. |
 :::
 
-The driver also puts a 1.75 us glitch into the receiver every 139 ms in some states (M) ([Snapshots](../../samples/snapshots.md)). Every concurrent mode inherits it.
+The driver also puts a 1.75 us glitch into the receiver every 139 ms in some states (M, [Snapshots](../../samples/snapshots.md)). Every concurrent mode inherits it.
 
 ## The modes
 

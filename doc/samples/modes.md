@@ -10,9 +10,13 @@ Three independent axes tell how a radio runs: how samples reach memory, what the
 
 The **{term}`acquisition mode`** says how samples reach memory. A {term}`snapshot` is one capture, written into a {term}`bank` by the {term}`dump engine`. A {term}`triggered snapshot` is cut from a {term}`ring` around a trigger. A {term}`stream` is {term}`gapless` and ring-based. A {term}`paced stream` is one where the CPU moves each sample through registers.
 
-The transmit side has {term}`snapshot play` (one waveform from a bank, once), {term}`loop transmit` (a waveform that repeats) and {term}`stream transmit` (gapless, from the host or from a ring).
+The transmit side has three modes:
 
-The **{term}`pre-processing`** says what the chip does to the samples before they leave. They stay {term}`raw`, are decimated, are cut to the intervals that hold a signal ({term}`burst gating`), are split into channels ({term}`channelized`) or are {term}`demodulated`. Steps combine with "+", as in "channelized + burst gating". A {term}`burst` here is a signal on air (a packet or one transmission), not a snapshot.
+- {term}`snapshot play`: one waveform from a bank, once.
+- {term}`loop transmit`: a waveform that repeats.
+- {term}`stream transmit`: gapless, from the host or from a ring.
+
+The **{term}`pre-processing`** says what the chip does to the samples before they leave. They stay {term}`raw`, are decimated, are cut by {term}`burst gating` to the intervals that hold a signal, are split into channels ({term}`channelized`) or are {term}`demodulated`. Steps combine with "+", as in "channelized + burst gating". A {term}`burst` here is a signal on air (a packet or one transmission), not a snapshot.
 
 The **{term}`app type`** is set by what the app's main use needs. A {term}`standalone` app needs no host. A {term}`host-assisted` app demodulates or decodes on the chip and the host completes it. A {term}`radio interface` moves raw sample streams to or from the host, with at most decimation or interpolation. The type of every app is in [Apps](../apps/index.md#apps-per-chip).
 
@@ -22,11 +26,18 @@ The **{term}`app type`** is set by what the app's main use needs. A {term}`stand
 |---|---|---|---|
 | snapshot | one capture into a bank | ESP32, S3, C5, C6, S31 | [Snapshots](snapshots.md) |
 | triggered snapshot | snapshots cut from a ring around a trigger | C6, MCH2022 ESP32 | [Snapshots](snapshots.md#triggered-snapshots) |
-| stream | gapless, ring-based | S3 (16 MS/s), C6 (80 or 40 MS/s), C5 (40 MS/s, 4+4), S31 (dump ring 20 MS/s; diag16 up to 40 MS/s; `wide4` 80 MS/s, 4+4) (M) | [Gapless receive](rings.md) |
+| stream | gapless, ring-based | S3, C6, C5, S31, with rates in the list below (M) | [Gapless receive](rings.md) |
 | paced stream | the CPU moves each sample through registers | C5, C6, S31 (transmit only on the S31) | [Paced streams](paced.md) |
 | snapshot play | one waveform from a bank, once | S3 | [Transmit](transmit.md#snapshot-play-and-loop-transmit-on-the-esp32-s3) |
 | loop transmit | a waveform held in memory repeats | S3, C5, S31 | [Transmit](transmit.md) |
 | stream transmit | gapless, from the host or a ring | S3, S31 | [Transmit](transmit.md#gapless-streaming) |
+
+Stream rates per chip (M):
+
+- S3: 16 MS/s.
+- C6: 80 or 40 MS/s.
+- C5: 40 MS/s, 4+4.
+- S31: dump ring 20 MS/s; diag16 up to 40 MS/s; `wide4` 80 MS/s, 4+4.
 
 ## Pre-processing
 

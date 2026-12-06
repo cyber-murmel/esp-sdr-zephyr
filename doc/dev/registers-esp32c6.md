@@ -1,7 +1,7 @@
 # ESP32-C6 registers
 
 <!-- nav-start -->
-Previous: [ESP32-S3 registers](registers-esp32s3.md) · Up: [Reference](index.md) · Next: [Glossary](../glossary.md)
+Previous: [ESP32-S3 registers](registers-esp32s3.md) · Up: [Reference](index.md) · Next: [Tuning bench](tuning-measurements.md)
 <!-- nav-end -->
 
 This page records what this project knows about the ESP32-C6 registers that `lib/esp_sdr` relies
@@ -56,5 +56,5 @@ ends in `~`; each register's table under [Registers](#registers) has the bits an
 ```
 
 <!-- nav-start -->
-Previous: [ESP32-S3 registers](registers-esp32s3.md) · Up: [Reference](index.md) · Next: [Glossary](../glossary.md)
+Previous: [ESP32-S3 registers](registers-esp32s3.md) · Up: [Reference](index.md) · Next: [Tuning bench](tuning-measurements.md)
 <!-- nav-end -->

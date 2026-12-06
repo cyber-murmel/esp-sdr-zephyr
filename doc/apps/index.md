@@ -13,6 +13,7 @@ Part 4 turns the radio, the sample paths and the modems of the earlier parts int
 - Use gqrx or GNU Radio: [osmosdr](../../apps/osmosdr/README.rst).
 - Stream VITA 49.2 over Ethernet or USB: [vrt_49_2 on the ESP32-S31](../../apps/vrt_49_2/README.rst), [on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst).
 - Run Python on the radio: [micropython](../../apps/micropython/README.rst), and [WHY2025 badge](why2025.md) from the stock image.
+- Recover from a broken update: [Test boot and revert](build-and-flash.md#test-boot-and-revert).
 - Read code to copy: [Code samples](#code-samples).
 
 ## Apps by group

@@ -129,10 +129,10 @@ Safety on the LAN
 
   - They are not claimed: they reach the stack in the same interrupt.
   - The claimed frames never exceed the ring (32 buffers). A full ring drops in the interrupt
-    instead of taking more of the pool, and the build keeps 16 buffers beyond the DMA ring and the
+    instead of taking more of the pool. The build keeps 16 buffers beyond the DMA ring and the
     app's ring for the stack.
-  - The consumer runs at priority 10 on CPU 1, under the network threads (8) and the system work
-    queue (7): they preempt it.
+  - The consumer runs at priority 10 on CPU 1, under the network threads at priority 8 and the system work
+    queue at priority 7. They preempt it.
 
 - What is not protected: the MAC's DMA ring is one FIFO. When the interrupt cannot keep up and the
   descriptors run out, the MAC drops whatever arrives, ARP included. Stay below the rate where
@@ -173,7 +173,7 @@ the packets that did not come (``lost``). A sender that starts again from a lowe
 Read the CPU figures with care. ``rxb stat`` prints the mean of the time since the last ``stat``.
 A 74 % / 63 % free reading (M) is that mean over an interval that was half idle, because the
 stream ran for only part of it. The 48 % / 26 % under Results are what the cores had while the
-800 Mb/s stream ran. "CPU free" is relative to a CPU that was idle at boot: the load threads are timed once, in the
+800 Mb/s stream ran. "CPU free" is relative to a CPU that was idle at boot. The load threads are timed once, in the
 first second, so a start under load does not change that baseline.
 
 Results
@@ -186,14 +186,14 @@ on.
 - 100 to 800 Mb/s of UDP payload: 2,535,228 of 2,535,228 packets received over all steps, with 0
   lost, 0 bad and 0 duplicates (M).
 - IPv4 at 300 Mb/s: 208,335 of 208,335 (M).
-- At 800 Mb/s (70423 packets/s): CPU free about 48 % and 26 % on the two cores (M).
+- At 800 Mb/s, 70423 packets/s: CPU free about 48 % and 26 % on the two cores (M).
 - The MAC missed 0 frames and the FIFO overflowed 0 times (M).
 
 Limitations
 ***********
 
-- The app runs with SMP, the default. The one-core build (``onecore.conf``, ``CONFIG_SMP=n``)
-  compiles; it has not been run on the board (not measured).
+- The app runs with SMP, the default. The one-core build, ``onecore.conf`` with ``CONFIG_SMP=n``,
+  compiles. It has not been run on the board (not measured).
 - The ``txmem.conf`` build in the transmit memory layout adds the ``canary`` commands. Its layout
   and the commands are in the `internals <../../../doc/apps/rxbench-internals.md>`__.
 

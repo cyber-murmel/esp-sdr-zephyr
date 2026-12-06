@@ -9,12 +9,12 @@ ESP-SDR on Zephyr
 
 A software defined radio on the Wi-Fi radio of the ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and
 the ESP32, for Zephyr. It captures I/Q from the receiver, and loops I/Q out through the
-transmit DAC on all but the ESP32, which only receives.
+transmit DAC on all but the ESP32 (receive only).
 
 .. term-ok
 
-Ported from `ESPARGOS esp-sdr <https://github.com/ESPARGOS/esp-sdr>`__ and extended. The
-repository is a west manifest repository and a Zephyr module, laid out like
+Ported from `ESPARGOS esp-sdr <https://github.com/ESPARGOS/esp-sdr>`__ and extended. It is a
+west manifest repository and a Zephyr module, laid out like
 `example-application <https://github.com/zephyrproject-rtos/example-application>`__.
 
 Safety
@@ -72,7 +72,7 @@ This puts multiapp on a XIAO ESP32S3. On its USB shell ``multiapp list`` shows t
 
 Each app also builds on its own (`Apps <doc/apps/index.md>`__). To skip the build, the
 `web flasher <https://software.defined.rodeo/flasher/>`__ writes a release image from the browser
-(`Web flasher <doc/apps/flasher.md>`__). For gqrx and GNU Radio use the ``osmosdr`` app and the
+(`Web flasher <doc/apps/flasher.md>`__). For gqrx and GNU Radio use the ``osmosdr`` app (`osmosdr <apps/osmosdr/README.rst>`__) and the
 SoapySDR module of the same release.
 
 The library
@@ -89,17 +89,21 @@ and their sources are in `Sample rates per board <doc/samples/rates.md>`__; the 
 `Glossary <doc/glossary.md>`__. Each chip's boards and radio are in `The radio <doc/radio/index.md>`__.
 The ESP32-S3-DevKitC has the S3's rates.
 
-=========================  =====================================  =================================
-Board (chip)               Receive: on chip / to the host         Transmit: on chip / from the host
-=========================  =====================================  =================================
-XIAO ESP32S3 (S3)          16 MS/s / 500 kS/s (USB)               80 MS/s loop / 400 kS/s (USB)
-XIAO ESP32C6 (C6)          80 MS/s burst gating / 250 kS/s (USB)  250 kS/s paced / 125 kS/s (USB)
-ESP32-C5-Zero (C5)         40 MS/s / 250 kS/s (USB)               80 MS/s loop / 125 kS/s (USB)
-S31 CoreBoard (S31)        80 MS/s / 80 MS/s (Ethernet)           80 MS/s loop / 40 MS/s, marginal (Ethernet)
-VIEWE ES31S (S31)          20 MS/s / 20 MS/s (USB)                as the CoreBoard, not measured
-MCH2022 badge (ESP32)      snapshots only / 449.6 kS/s            none
-WHY2025 badge (P4, C6)     80 MS/s burst gating / 2 MS/s (USB)    250 kS/s paced / 250 kS/s
-=========================  =====================================  =================================
+======================  =====================================================  ===========================================
+Board (chip)            Receive: on chip / to the host                         Transmit: on chip / from the host
+======================  =====================================================  ===========================================
+XIAO ESP32S3 (S3)       16 MS/s / 500 kS/s (USB)                               80 MS/s loop / 400 kS/s (USB)
+XIAO ESP32C6 (C6)       80 MS/s burst gating / 250 kS/s (USB)                  250 kS/s paced / 125 kS/s (USB)
+ESP32-C5-Zero (C5)      40 MS/s / 250 kS/s (USB)                               80 MS/s loop / 125 kS/s (USB)
+S31 CoreBoard (S31)     80 MS/s / 80 MS/s (Ethernet)                           80 MS/s loop / 40 MS/s, marginal (Ethernet)
+VIEWE ES31S (S31)       as the CoreBoard where the pads allow / 20 MS/s (USB)  as the CoreBoard, not measured
+MCH2022 badge (ESP32)   snapshots only / 449.6 kS/s                            none
+WHY2025 badge (P4, C6)  80 MS/s burst gating / 2 MS/s (USB)                    250 kS/s paced / 250 kS/s
+======================  =====================================================  ===========================================
+
+Every value is measured (M) except four. The datasheet or vendor states (S) these:
+the C6's 250 kS/s to the host and 250 kS/s paced transmit. The same holds for the WHY2025 badge's
+250 kS/s paced and from the host. The grades are in the `Glossary <doc/glossary.md>`__.
 
 Which frequencies each chip tunes on air:
 
@@ -107,7 +111,7 @@ Which frequencies each chip tunes on air:
    :alt: Bar chart of the LO range on air per chip: ESP32-S3 1817 to 2793 MHz, ESP32-C6 1774 to at least 2856 MHz, ESP32-C5 2140 to 2716 and 4734 to 5900 MHz, ESP32-S31 2200 to about 2900 MHz, ESP32 not measured
    :width: 100%
 
-   Every chip with a known range covers 2.4 GHz; only the ESP32-C5 reaches 5.8 GHz.
+   Every chip with a known range covers 2.4 GHz; only the ESP32-C5 reaches 5.8 GHz (4734 to 5900 MHz).
    Ranges and sources: `Tuning <doc/radio/tuning.md>`__.
 
 Transmit from the host over Ethernet at 40 MS/s is marginal; 20 MS/s stays within the test margin
@@ -227,8 +231,14 @@ Each app is a Zephyr application in ``apps/<name>``; ``lib/app_common`` holds wh
 Tests
 =====
 
-``tests/`` holds ``unit`` (host), ``host`` (the Python tools, pytest), ``integration`` (one board)
-and ``regression`` (two boards); the smoke tier is each app's ``sample.yaml``.
+``tests/`` holds these tiers:
+
+- ``unit``: runs on the host.
+- ``host``: the Python tools, run with pytest.
+- ``integration``: needs one board.
+- ``regression``: needs two boards.
+
+The smoke tier is each app's ``sample.yaml``.
 `Testing <doc/dev/testing.md>`__ has what each tier covers, `CI <doc/dev/testing-ci.md>`__ what runs on a push.
 
 Boards
@@ -274,11 +284,6 @@ Versioning
 - Major for breaking API changes, minor for compatible extensions, patch for fixes.
 - A tag ``v<VERSION>`` makes a GitHub release with every image, the host tools and the gateware;
   the web flasher serves the images (`Web flasher <doc/apps/flasher.md>`__).
-
-Dependencies
-************
-
-This section is on the page `Dependencies <doc/overview-dependencies.md>`__.
 
 License
 *******

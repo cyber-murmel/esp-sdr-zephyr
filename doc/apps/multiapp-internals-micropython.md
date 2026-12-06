@@ -253,7 +253,7 @@ download in `multiapp crash`. In bytes:
 - Python's own check stops recursion at about 15520, and C code called from Python at that depth
   has about 860 bytes left.
 
-### History: the standalone apps, 2026-10-09
+## History: the standalone apps, 2026-10-09
 
 Each app's S3 build (M), read from `zephyr.elf`. The gap is from the end of the DRAM image to the first
 bank the app reserves.

@@ -1,7 +1,7 @@
 # Writing the docs
 
 <!-- nav-start -->
-Previous: [Testing: smoke tests, CI and other tools](testing-ci.md) · Up: [Reference](index.md) · Next: [ZigBit reference](zigbit.md)
+Previous: [Testing: smoke tests, CI and other tools](testing-ci.md) · Up: [Reference](index.md) · Next: [Code placement](code-placement.md)
 <!-- nav-end -->
 
 This page holds the rules every page of these docs follows: who each page is for, which detail may stand where, and how the checks enforce it. Read it before you write or review a page.
@@ -177,5 +177,5 @@ Developer:
 10. How do I build the site locally?
 
 <!-- nav-start -->
-Previous: [Testing: smoke tests, CI and other tools](testing-ci.md) · Up: [Reference](index.md) · Next: [ZigBit reference](zigbit.md)
+Previous: [Testing: smoke tests, CI and other tools](testing-ci.md) · Up: [Reference](index.md) · Next: [Code placement](code-placement.md)
 <!-- nav-end -->

@@ -4,7 +4,7 @@
 Previous: [Testing](testing.md) · Up: [Testing](testing.md) · Next: [Testing: host tests](testing-host.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md); the other pages are [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
+This page lists the ztest suites by area and what each checks. Read it when you add or run a unit test. It belongs to [Testing](testing.md).
 
 ## Unit tests
 
@@ -200,6 +200,8 @@ esp-sdr-zephyr/scripts/unit-tables.sh dsp      # the decimator table
   - `phy`: no frame lost from 6 dB SNR up, none twice, none with wrong content;
   - `dsp`: each decimator column reads 1.000 from 2 dB above the SNR where it first does.
 - Without the variable the cases are skipped, and the unit tests stay at a few seconds.
+
+The other pages of this set: [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md), [Testing: bench apps](testing-bench.md) and [Testing: smoke tests, CI and other tools](testing-ci.md).
 
 <!-- nav-start -->
 Previous: [Testing](testing.md) · Up: [Testing](testing.md) · Next: [Testing: host tests](testing-host.md)

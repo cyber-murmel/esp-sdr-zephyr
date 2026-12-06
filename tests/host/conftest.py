@@ -106,6 +106,8 @@ KIND_TABLE = {
     "doc/dev/vendor-phy.md": "lookup",
     "doc/dev/tuning-measurements.md": "log",
     "doc/dev/coexistence-measurements.md": "log",
+    "doc/dev/crystal-calibration-measurements.md": "log",
+    "doc/dev/coexistence-plan.md": "roadmap",
     "doc/dev/gain-measurements.md": "log",
     "doc/dev/rate-measurements.md": "log",
     "doc/dev/channelizer-measurements.md": "log",
@@ -117,7 +119,7 @@ KIND_TABLE = {
     "doc/dev/wpan-sniffer-measurements.md": "log",
     "doc/dev/sample-memory.md": "lookup",
     "doc/dev/transmit-registers.md": "lookup",
-    "doc/dev/writing.md": "lookup",
+    "doc/dev/writing.md": "other",
     "doc/dev/hot-loops.md": "roadmap",
     "doc/dev/ideas-from-elsewhere.md": "roadmap",
     "doc/dev/zigbit.md": "roadmap",
@@ -127,7 +129,7 @@ KIND_TABLE = {
 }
 # doc/dev pages by name prefix (first match wins)
 DEV_PREFIXES = (("dma-chains", "roadmap"), ("s31-link", "design"), ("txs", "design"),
-                ("network-services", "design"), ("testing", "lookup"), ("registers-", "generated"))
+                ("network-services", "design"), ("testing", "other"), ("registers-", "generated"))
 PLACEHOLDER = re.compile(r"Placeholder: conf\.py replaces this page's source with (\S+?)\.?\s*$", re.M)
 
 

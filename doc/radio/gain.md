@@ -165,11 +165,11 @@ The analog transmit chain compresses on every chip measured, on the S3 long befo
 | Chip | Signal | Where it compresses | Products | Grade |
 |---|---|---|---|---|
 | ESP32-S3 | OFDM, 116 subcarriers | at an RMS amplitude of 120 DAC units the subcarriers drop to 16 dB MER | at 60 to 90 they reach 26 to 29 dB | M |
-| ESP32-C5 | tone | above amplitude times DAC scale of about 1000 to 1500 | third harmonic at -16 dBc with 400 x 15; at 50 x 15 the image is 32 dB down and the third harmonic 46 dB | M |
+| ESP32-C5 | tone | above amplitude times DAC scale of about 1000 to 1500 | third harmonic at -16 dBc with 400 x 15, more below | M |
 | ESP32-S31 | tone, paced | from 24000 to 32767 the tone grows only 0.5 dB | the third-order product at -3f rises from -31 to -20 dBc (-41 at 16000) | M |
 
 - **ESP32-S3:** wide multicarrier signals distort in the analog TX path long before the 10-bit DAC words reach full scale. The digital clip counter stays at 0, and lowering the RX gain does not help, which places it in the transmitter. The OFDM default is `amp 90`.
-- **ESP32-C5:** once the chain came up 28 dB louder with the same settings, a clean tone, not reproduced since ([log](../dev/gain-measurements.md#transmitter-compression-benches-dates-not-recorded)).
+- **ESP32-C5:** at 50 x 15 the image is 32 dB down and the third harmonic 46 dB. Once, the chain came up 28 dB louder with the same settings, a clean tone, not reproduced since ([log](../dev/gain-measurements.md#transmitter-compression-benches-dates-not-recorded)).
 - **ESP32-S31:** the compression is the S31's: the knee has the same shape at two XIAO gains 10 dB apart.
 
 :::{dropdown} S31 full scale

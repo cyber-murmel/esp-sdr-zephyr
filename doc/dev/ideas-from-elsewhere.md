@@ -1,8 +1,12 @@
 # Ideas from elsewhere
 
 <!-- nav-start -->
-Previous: [Hot loops](hot-loops.md) · Up: [Reference](index.md) · Next: [S31 PHY-less Ethernet links](s31-link.md)
+Previous: [Hot loops](hot-loops.md) · Up: [Reference](index.md) · Next: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.md)
 <!-- nav-end -->
+
+Status: reviewed; the reviews were desk studies. This page records what was taken or left from six outside projects, with a verdict, the chip it applies to and the status of each item. Read it before you reuse an outside trick.
+
+## Overview
 
 This page records what was taken or left from six outside projects, each reviewed against this
 tree: cnlohr's `cnlohr_tricks`, `fix32_fft`, `esp32s2-cookbook` and `lolra`, bitluni's
@@ -25,5 +29,5 @@ there is.
 ```
 
 <!-- nav-start -->
-Previous: [Hot loops](hot-loops.md) · Up: [Reference](index.md) · Next: [S31 PHY-less Ethernet links](s31-link.md)
+Previous: [Hot loops](hot-loops.md) · Up: [Reference](index.md) · Next: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.md)
 <!-- nav-end -->

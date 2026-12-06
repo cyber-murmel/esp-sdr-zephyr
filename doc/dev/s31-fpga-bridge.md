@@ -1,14 +1,16 @@
 # S31 to host at 80 MS/s through a Colorlight 5A-75B
 
 <!-- nav-start -->
-Previous: [S31 PHY-less Ethernet links](s31-link.md) · Up: [Reference](index.md) · Next: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md)
+Previous: [Ideas from elsewhere](ideas-from-elsewhere.md) · Up: [Reference](index.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
 <!-- nav-end -->
 
-This page plans a bridge between an ESP32-S31 and a host host through a Colorlight 5A-75B (Lattice
-ECP5, two gigabit Ethernet ports) on the chubby-hat. The goal is 80 MS/s receive, which the S31
-cannot capture itself, and a transmit path as fast as the S31 can take.
+Status: plan, not built or measured. This page plans a bridge between an ESP32-S31 and a host through a Colorlight 5A-75B (Lattice ECP5, two gigabit Ethernet ports) on the chubby-hat.
 
-**Design only, nothing built or measured.** Numbers below are arithmetic or come from datasheets,
+## Overview
+
+The goal is 80 MS/s receive, which the S31 cannot capture itself, and a transmit path as fast as the S31 can take.
+
+Design only, nothing built or measured. Numbers below are arithmetic or come from datasheets,
 the upstream projects or earlier measurements on this tree, as marked.
 
 ## Decisions (2026-11-26)
@@ -175,5 +177,5 @@ hat's Pmod 3.3 V comes from its AMS1117: do not power the S31 from it.
 - TX: the decompression cost on the S31.
 
 <!-- nav-start -->
-Previous: [S31 PHY-less Ethernet links](s31-link.md) · Up: [Reference](index.md) · Next: [S31 receive at 80 MS/s: what the spike found](s31-rx80.md)
+Previous: [Ideas from elsewhere](ideas-from-elsewhere.md) · Up: [Reference](index.md) · Next: [Transmit from GNU Radio World to an S31](grworld-tx.md)
 <!-- nav-end -->

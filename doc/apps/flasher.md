@@ -80,7 +80,6 @@ The release also has the MCUboot of the sysbuild images on its own, one file per
 
 ## Further reading
 
-- **Use it:** [Building and flashing](build-and-flash.md): build from source and update over USB.
 - **Use it:** [WHY2025 badge](why2025.md): from the stock image to MicroPython and back.
 - **Look up:** [Flash layout](../dev/flash-layout.md): offsets the page writes to.
 

@@ -8,7 +8,7 @@ Bench logs of multiapp's radio as loadable modules on an ESP32-S3 board (N16R8),
 
 ## Summary
 
-No entry records its date. The entries run from the current design to the older one.
+Only the unload soak records its date. The entries run from the current design to the older one.
 
 | Quantity | Value | Board | Entry |
 | --- | --- | --- | --- |
@@ -17,6 +17,7 @@ No entry records its date. The entries run from the current design to the older 
 | `osmosdr` `test-in` | 893 kB/s (M) | ESP32-S3 (N16R8) | [osmosdr](#osmosdr-in-modules) |
 | Kernel start to the app's `main()` | 177 ms (`capture`) to 238 ms (`link`), 386 ms (`wifitest`) (M) | ESP32-S3 (N16R8) | [App switches and boot time](#app-switches-and-boot-time) |
 | Join, ping, scan on a WPA2 access point | works; 100 of 100 pings to the gateway (M) | ESP32-S3 (N16R8) | [wifitest](#wifitest) |
+| Unload soak, 100 cycles of `wifitest` and `rfprobe` | 100 of 100 passed, no reboot, about 6 s a cycle (M) | DevKitC (ESP32-S3) | [Unload soak on the DevKitC, 2026-11-24](#unload-soak-on-the-devkitc-2026-11-24) |
 | `vrt_49_2` over NCM, radio in the loader | 947 kB/s (M); standalone 968 kB/s | XIAO ESP32S3 | [Radio in the loader, older design](#radio-in-the-loader-older-design) |
 | `osmosdr` `test-in`, radio in the loader | 1154 kB/s (M), a different port | XIAO ESP32S3 | [Radio in the loader, older design](#radio-in-the-loader-older-design) |
 
@@ -79,6 +80,16 @@ After an abrupt reset the access point still has the board associated:
 - A drive boot loads no module and starts no radio thread.
 - From the kernel's start to the app's `main()`, with its modules loaded and the PHY calibrated: 177 ms (`capture`) to 238 ms (`link`), 386 ms for `wifitest`.
 - `link bench`'s float loop and power sum are 1.4 and 1.9 times slower than standalone. This is the shell on CPU 0 ([Radio in the loader, older design](#radio-in-the-loader-older-design)).
+
+## Unload soak on the DevKitC, 2026-11-24
+
+**Setup.** The DevKitC, driven by `tmp/coex/t6soak.py` over the CDC-ACM shell, 100 cycles. Each cycle runs `multiapp run wifitest`, join, `multiapp run rfprobe`, `probe rx 1024`, the matrix and `multiapp info`. The design is in [The soak](multiapp-internals-mechanism.md#the-soak).
+
+- 100 of 100 cycles passed, no reboot, every join on the first try, about 6 s a cycle (M).
+- Every heap (kernel, `module_heap`, the high region, PSRAM code and data) ended at the same free and largest block it had after the first cycle (M).
+- The MAC row sat on CPU 0 line 0 while Wi-Fi ran, and the Wi-Fi sources were parked after each unload (M).
+- Switches into and out of `coex` (a `BANK2` flip) also stay in place, and the bank-2 heap is back to the same use (M).
+- A ring right after such a switch had its windows 91 % of the time, with no failure (M).
 
 ## Radio in the loader, older design
 

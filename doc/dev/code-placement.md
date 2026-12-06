@@ -1,11 +1,16 @@
 # Code placement
 
 <!-- nav-start -->
-Previous: [Vendor PHY](vendor-phy.md) · Up: [Reference](index.md) · Next: [Sample memory](sample-memory.md)
+Previous: [Writing the docs](writing.md) · Up: [Reference](index.md) · Next: [Chip notes](chips.md)
 <!-- nav-end -->
 
-Where a function runs from and where a buffer lives decides, on these chips, whether a paced loop
-keeps up. The image therefore says how its code and data are used, and rules per chip, board and
+Status: in use. The rules and tools below describe the current build.
+
+Where a function runs from and where a buffer lives decides whether a paced loop keeps up on these chips. Read this page to place code or data, or to check a placement.
+
+## Overview
+
+The image says how its code and data are used, and rules per chip, board and
 app say where that goes. Code moves by a change of the rules, one at a time, each measured.
 
 This page follows [Chip notes](chips.md), which lists the CPU costs that placement works around.
@@ -22,5 +27,5 @@ that check and measure a placement.
 ```
 
 <!-- nav-start -->
-Previous: [Vendor PHY](vendor-phy.md) · Up: [Reference](index.md) · Next: [Sample memory](sample-memory.md)
+Previous: [Writing the docs](writing.md) · Up: [Reference](index.md) · Next: [Chip notes](chips.md)
 <!-- nav-end -->

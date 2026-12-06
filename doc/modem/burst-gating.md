@@ -19,7 +19,7 @@ This page builds on [IEEE 802.15.4](ieee802154.md) and [GFSK and Bluetooth LE](g
 
 ### Width sorting on the C6
 
-The C6 can sort what it keeps by width before it reaches the link. It is opt-in and off by default. A chunk of kept samples that decorrelates fast, a band wider than some 10 MHz such as Wi-Fi, goes to the link as a short record in place of its samples. On the P4 the survey assembler joins these records into wideband runs ([Survey assembler](#survey-assembler)).
+The C6 can sort what it keeps by width before it reaches the link. It is opt-in and off by default. A chunk of kept samples that decorrelates fast goes to the link as a short record in place of its samples. That is a band wider than some 10 MHz, such as Wi-Fi. On the P4 the survey assembler joins these records into wideband runs ([Survey assembler](#survey-assembler)).
 
 The C6's gapless receive and its burst gating by the IQ estimator are in [Gapless receive](../samples/rings-c6.md#esp32-c6-gapless-80-mss).
 
@@ -87,7 +87,7 @@ The decoder thread takes each burst through these, in order:
 
 A burst reaches the Bluetooth LE decoder only when it passes these gates:
 
-- **Frequency.** The burst's frequency is a channel of the grid (within 500 kHz) at 4 MS/s (LE 1M and 2M) or 2 MS/s (LE 1M).
+- **Frequency.** The burst's frequency is a channel of the grid, within 500 kHz. That holds at 4 MS/s for LE 1M and 2M and at 2 MS/s for LE 1M.
 - **Length.** Its loud part is at least 64 us long and at most 2400 us, unless the burst was cut.
 - **Correlation.** Its correlation one sample apart over its power above the floor is high enough, by the thresholds below.
 
@@ -110,7 +110,7 @@ A burst reaches the Bluetooth LE decoder only when it passes these gates:
 The decoder uses the PHY of [IEEE 802.15.4](ieee802154.md) on a channel of the grid (2405 + 5 n MHz), for bursts of 300 to 4500 us.
 
 - **From the bank.** At 4 MS/s it decodes from a bin. The channels between two bins, odd MHz with an even center, come from the two neighbours combined. Checked with a tone between two bins and with frames through the bank: 6 of 6 combined, 0 of 6 from either bin alone (M).
-- **At 2 MS/s.** The channel mode's 2 MS/s are read at 4 MS/s with every other sample interpolated. Simulated from the C6's 40-input boxcar at any offset to the chips, the PHY decodes that down to 6 dB as from 4 MS/s (D (simulated)).
+- **At 2 MS/s.** The channel mode's 2 MS/s are read at 4 MS/s with every other sample interpolated. Simulated from the C6's 40-input boxcar at any offset to the chips, the PHY decodes that down to 6 dB as from 4 MS/s, D (simulated).
 - **Carrier offset.** There it comes from the phase over the frame less what its decoded chips turn. It is within 1 kHz (M), where the usual estimate misses by tens of kHz on boxcar samples.
 
 :::{dropdown} Combining two bins and reading at 2 MS/s
@@ -148,7 +148,7 @@ The analysis finds, in this order:
 
 The modulation classes and the fields of the burst record are in the [pcap](../../apps/pcap/README.rst) README.
 
-**Refinement** follows a rule: "only channelize further if the bandwidth of the signal is sufficiently small after the previous channelization, recursively". While the signal fills less than a quarter of the rate, the analysis mixes to its center, decimates by two through a half-band stage and measures again, down to 62.5 kS/s.
+**Refinement** follows a rule: "only channelize further if the bandwidth of the signal is sufficiently small after the previous channelization, recursively". While the signal fills less than a quarter of the rate, the analysis repeats three steps down to 62.5 kS/s. It mixes to its center, decimates by two through a half-band stage and measures again.
 
 :::{dropdown} Generic analysis symbols
 - The analysis is `src/dec_generic.c` and `src/refine.c`. A skipped burst carries `PCAP_BF_SKIPPED`.

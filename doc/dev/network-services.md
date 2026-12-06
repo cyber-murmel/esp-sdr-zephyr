@@ -4,10 +4,16 @@
 Previous: [Transmit stream: the board side](txs-board-side.md) · Up: [Reference](index.md) · Next: [Network services: network host and MCUmgr](network-services-host.md)
 <!-- nav-end -->
 
+Status: phases 1 to 4 are built and run on the CoreBoard; phase 5 (SFTP) was dropped and phase 6 decided against. This page records the choices of each phase, for the S31 loader's network host.
+
+## Overview
+
 The ESP32-S31 CoreBoard's loader is a network host: Ethernet, addresses and a name, as the
 base for SSH, MCUmgr and file transfer. This page records the choices of each phase, as they stand now. Phases
 1 to 4 are built and run on the CoreBoard (the HIL suite `apps/multiapp/pytest/test_multiapp_s31.py`, 41 tests); phase 5 (SFTP)
 was dropped and phase 6 (the Ethernet streamers as extensions) decided against ([Phases 5 and 6](network-services-repl.md#phases-5-and-6-decided-against-2026-11-27)).
+
+## Subpages
 
 The page has these subpages:
 

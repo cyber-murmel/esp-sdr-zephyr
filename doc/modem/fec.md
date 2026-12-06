@@ -66,9 +66,9 @@ The simulator `tools/ofdm_sim.c` (`FRAME=1 FEC=<code>`, 64-QAM, 26 MHz) gives th
 
 ### Reed-Solomon parity
 
-The default is 32 bytes per unit, RS(255,223) with 16 corrections (`CONFIG_APP_RS_PARITY`). The unit needs about 4.7 corrections at an MER of 23.5 dB and twice that at 22.3 (M). The MER drifts that much within a session: in one bench series it fell from 23.6 to 22.2 dB (setup and offsets in the [QAM and OFDM measurements](../dev/qam-ofdm-measurements.md)).
+The default is 32 bytes per unit, `RS(255,223)` with 16 corrections, set by `CONFIG_APP_RS_PARITY`. The unit needs about 4.7 corrections at an MER of 23.5 dB and twice that at 22.3 (M). The MER drifts that much within a session: in one bench series it fell from 23.6 to 22.2 dB (setup and offsets in the [QAM and OFDM measurements](../dev/qam-ofdm-measurements.md)).
 
-- 24 parity bytes carry 3.6 % more payload (D) and cut the FEC stage to 1.3 to 1.9 ms (M, [Per frame](qam-ofdm.md#per-frame)).
+- 24 parity bytes carry 3.6 % more payload (D). They cut the FEC stage to 1.3 to 1.9 ms (M, [Per frame](qam-ofdm.md#per-frame)).
 - At 23.5 dB that is a better link; at 22.3 dB it loses half the frames (M).
 - 16 parity bytes lose a fifth of the frames at 23.5 dB (M).
 

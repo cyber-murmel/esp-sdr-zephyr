@@ -1,7 +1,7 @@
 # Channelizer bench and design note
 
 <!-- nav-start -->
-Previous: [Coexistence measurements](coexistence-measurements.md) · Up: [Reference](index.md) · Next: [QAM and OFDM measurements](qam-ofdm-measurements.md)
+Previous: [Ring measurements](ring-measurements.md) · Up: [Reference](index.md) · Next: [QAM and OFDM measurements](qam-ofdm-measurements.md)
 <!-- nav-end -->
 
 Status: current. This log holds the cycle measurements, the design-time sizing and the dated history behind [Channelizer](../modem/channelizer.md). The summary comes first, then one entry per bench or note. An entry says "date not recorded" where its source gives none. The grade of each value is defined in the [Glossary](../glossary.md).
@@ -109,5 +109,5 @@ USB rules out a host-side channelizer. Against the rates in [Host transports](..
 What was done instead: the S3 carries an 8-channel bank at 16 MS/s, so the split question answered itself for that chip; the C5 stays open.
 
 <!-- nav-start -->
-Previous: [Coexistence measurements](coexistence-measurements.md) · Up: [Reference](index.md) · Next: [QAM and OFDM measurements](qam-ofdm-measurements.md)
+Previous: [Ring measurements](ring-measurements.md) · Up: [Reference](index.md) · Next: [QAM and OFDM measurements](qam-ofdm-measurements.md)
 <!-- nav-end -->

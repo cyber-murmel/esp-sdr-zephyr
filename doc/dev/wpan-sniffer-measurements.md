@@ -1,7 +1,7 @@
 # wpan sniffer measurements
 
 <!-- nav-start -->
-Previous: [Receive bench measurements](rxbench-measurements.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [Receive bench measurements](rxbench-measurements.md) · Up: [Reference](index.md) · Next: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md)
 <!-- nav-end -->
 
 This log holds the setup and values behind the sniffer results of the [wpan](../../tests/bench/wpan/README.rst) shell: how many frames the S3 and the C6 get into a Wireshark capture. Read it for what a figure rests on. Every value is {term}`measured` (M).
@@ -15,6 +15,8 @@ This log holds the setup and values behind the sniffer results of the [wpan](../
 | C6, every frame the radio took | all in the pcap, queue high-water mark 0 to 1 | M | [Sniffer run](#sniffer-run-bench-2026-11-23) |
 | S3 with Zephyr's default TX ring of 8 | 161 of 199 frames at 100 frames/s | M | [Sniffer run](#sniffer-run-bench-2026-11-23) |
 
+Source: the `wpan` sniffer commands, replies and capture lines match Zephyr's `samples/net/ieee802154/sniffer` at commit `cf45cd71868`; the sources under tests/bench/wpan/ were adapted from it.
+
 ## Sniffer run, bench 2026-11-23
 
 Setup: an ESP32-S3-DevKitC (N16R8) and a XIAO ESP32C6, each sending `wpan tx` test frames to the other on channel 15.
@@ -25,5 +27,5 @@ Setup: an ESP32-S3-DevKitC (N16R8) and a XIAO ESP32C6, each sending `wpan tx` te
 - **TX ring:** the shell's TX ring is 1024 bytes (`prj.conf`). With Zephyr's default 8 the S3 printed only 161 of 199 frames at 100 frames/s.
 
 <!-- nav-start -->
-Previous: [Receive bench measurements](rxbench-measurements.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [Receive bench measurements](rxbench-measurements.md) · Up: [Reference](index.md) · Next: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md)
 <!-- nav-end -->

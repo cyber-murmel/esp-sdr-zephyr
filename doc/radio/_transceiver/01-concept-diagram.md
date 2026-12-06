@@ -32,7 +32,7 @@ One diagram per chip, in tabs. The ESP32-S3 and ESP32-C6 have register pages beh
 
 ::::
 
-*On every chip only a few blocks have a known register; the LNA, the mixers, the modulator and the PA are inferred (dashed), and the ESP32-C5, ESP32-S31 and ESP32 have the fewest known.*
+*On every chip only a few blocks have a known register; the LNA, the mixers, the modulator and the PA are inferred (dashed). The ESP32-C5, ESP32-S31 and ESP32 have the fewest known.*
 
 ### Reading the diagram
 

@@ -4,8 +4,7 @@
 Previous: [Testing: regression tests](testing-regression.md) · Up: [Testing](testing.md) · Next: [Testing: smoke tests, CI and other tools](testing-ci.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md). `tests/bench/` holds apps for measurement and
-bring-up on the bench. It is no gate: nothing in it passes or fails a release.
+This page lists the apps in `tests/bench/`, which measure and bring up boards on the bench. They are no gate: nothing in them passes or fails a release. Read it when you need a measuring tool. It belongs to [Testing](testing.md).
 
 ## What it is
 

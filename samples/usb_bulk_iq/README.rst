@@ -26,8 +26,8 @@ Overview
 - **Receive**: ``esp_sdr_ring_run()`` from ``esp_sdr_ring.h``, the gapless 16 MS/s ring. It is
   decimated by ``CONFIG_USB_IQ_DECIM`` (default 128, 125 kS/s). It runs on a thread pinned to CPU 1
   and calls ``sink()`` with int16 I/Q, full scale 16384.
-- **Hand-over**: ``sink()`` copies the samples into 4 KiB blocks and wakes a thread on CPU 0
-  that queues them on the endpoint (Limitations says what happens when the host is slow).
+- **Hand-over**: ``sink()`` copies the samples into 4 KiB blocks and wakes a thread on CPU 0.
+  The thread queues them on the endpoint (Limitations says what happens when the host is slow).
 - **USB**: ``src/usb_iq.c`` is one vendor interface with one bulk IN endpoint, on Zephyr's
   sample device setup (``sample_usbd_init_device()``). The port is full speed (Limitations has the
   rate). The stream runs while the host has the device configured.

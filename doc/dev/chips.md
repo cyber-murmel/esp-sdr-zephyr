@@ -1,12 +1,12 @@
 # Chip notes
 
 <!-- nav-start -->
-Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Flash layout](flash-layout.md)
+Previous: [Code placement](code-placement.md) · Up: [Reference](index.md) · Next: [Flash layout](flash-layout.md)
 <!-- nav-end -->
 
-This page collects chip and board behaviour that Parts 1 and 2 do not cover: CPU and toolchain
-costs, reset and boot quirks, board files and displays. Each entry says what happens, how it
-shows up and how the code deals with it.
+This page lists chip and board behavior that Parts 1 and 2 do not cover: CPU and toolchain costs, reset and boot quirks, board files and displays. Each entry says what happens, how it shows up and how the code deals with it. Read it when a board does something the guides do not explain.
+
+## Where to look
 
 The bench boards are in [Bench setups](#bench-setups). Register-level evidence is
 on [ESP32-S3 registers](registers-esp32s3.md) and [ESP32-C6 registers](registers-esp32c6.md).
@@ -48,6 +48,15 @@ S31's PIE is described against the P4's.
 ```{include} _chips/03-s31.md
 ```
 
+## Taught in
+
+- [Radio concepts](../radio/concepts.md): board details, crystals and the S31 boot path.
+- [Transceiver](../radio/transceiver.md): the C5-Zero antenna bench and the chip diagrams.
+- [Channelizer](../modem/channelizer.md): rules for PIE code and ROM copies.
+- [QAM and OFDM](../modem/qam-ofdm.md): the esp-dsp kernel against C from IRAM.
+- [Snapshots](../samples/snapshots.md): the C5 bench and the C6 dump source gate.
+- [Building and flashing](../apps/build-and-flash.md): the badges' other quirks.
+
 <!-- nav-start -->
-Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Flash layout](flash-layout.md)
+Previous: [Code placement](code-placement.md) · Up: [Reference](index.md) · Next: [Flash layout](flash-layout.md)
 <!-- nav-end -->

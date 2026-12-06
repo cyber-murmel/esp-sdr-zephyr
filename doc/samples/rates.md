@@ -76,7 +76,7 @@ The tables give the headline per cell. The rest is here, with its grade; every e
 Each disagreement has one home. This page states the headline.
 
 - **C5 transmit at 250 kS/s:** {term}`disputed`. 125 kS/s is reliable on both sources. Home: [Host-fed transmit](transports.md#host-fed-transmit).
-- **C6 paced receive ceiling:** about 4.7 MS/s (S), against a measured 2.5 MS/s with 3 % late; 3.2 MS/s does not fit (M). Home: [rate log](../dev/rate-measurements.md#conflicting-figures).
+- **C6 paced receive ceiling:** about 4.7 MS/s (S). Measured: 2.5 MS/s with 3 % late, and 3.2 MS/s does not fit (M). Home: [rate log](../dev/rate-measurements.md#conflicting-figures).
 - **S3 low LO edge:** four values, 1817 MHz on air. Home: [Tuning](../radio/tuning.md#conflicting-figures).
 - **MCH2022 USB full speed and triggered snapshot:** see the [rate log](../dev/rate-measurements.md#conflicting-figures).
 

@@ -133,8 +133,8 @@ CH340, ``/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0``.
 - The offsets, the layout and the reason are in
   `osmosdr internals <../../../doc/apps/osmosdr/internals.md#osmosdr-on-the-esp32-s31-boot-and-flash-layout>`__.
 
-To see what the stream leaves of the CPU, build with ``selftest.conf`` (without USB) or
-``loadlog.conf`` (the load in the log, with USB). Under sysbuild the options carry the image's
+To see what the stream leaves of the CPU, build with one of two configs. ``selftest.conf`` runs
+without USB. ``loadlog.conf`` puts the load in the log, with USB. Under sysbuild the options carry the image's
 name:
 
 .. code-block:: console

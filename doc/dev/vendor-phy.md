@@ -1,7 +1,7 @@
 # Vendor PHY
 
 <!-- nav-start -->
-Previous: [Analog I2C](analog-i2c.md) · Up: [Reference](index.md) · Next: [Code placement](code-placement.md)
+Previous: [Analog I2C](analog-i2c.md) · Up: [Reference](index.md) · Next: [Sample memory](sample-memory.md)
 <!-- nav-end -->
 
 This page holds the vendor PHY calls the library makes on the ESP32-S3 and ESP32-C6 (libphy, librftest, the ROM): tuning, chain on and off, gain and the Wi-Fi driver, with call forms and evidence.
@@ -70,5 +70,5 @@ dump engine's registers (*decompile*: S3 `mac_common.o`).
 - [Filters](../radio/filters.md): the channel bandwidth mode.
 
 <!-- nav-start -->
-Previous: [Analog I2C](analog-i2c.md) · Up: [Reference](index.md) · Next: [Code placement](code-placement.md)
+Previous: [Analog I2C](analog-i2c.md) · Up: [Reference](index.md) · Next: [Sample memory](sample-memory.md)
 <!-- nav-end -->

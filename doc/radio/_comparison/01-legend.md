@@ -1,6 +1,6 @@
 ## How to read the tables
 
-Each value ends with a grade and a link to its source. The grades are M ({term}`measured`), D ({term}`derived`) and S ({term}`stated`), as defined in the [Glossary](../../glossary.md).
+Each value ends with a grade and a link to its source. The grades are {term}`measured`, {term}`derived` and {term}`stated`, written M, D and S and defined in the [Glossary](../../glossary.md).
 
 - **not measured**: the docs hold no figure. The open ones are listed under "Open measurements" in [Sample rates per board](../../samples/rates.md#open-measurements).
 - **N/A**: cannot apply. Examples are no transmit on the ESP32 of the MCH2022 badge, no Ethernet on a chip without a port, or a mode the chip lacks.

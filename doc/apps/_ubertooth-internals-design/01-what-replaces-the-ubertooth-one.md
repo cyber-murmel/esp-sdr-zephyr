@@ -86,7 +86,7 @@ Measured 2026-11-12, afternoon.
 - The copy of `ubt_radio_rx_read8()` reaches 80 to 95 samples of history back from the read
   position, and the old lap check left that out.
 - A reader that crept into the last 95 samples before a lap had its copy dropped and skipped to the
-  writer, some 8100 samples, where a lap keeps three quarters of the ring and loses some 2000.
+  writer, some 8100 samples. A lap that keeps three quarters of the ring loses some 2000 instead.
 - By its samples a lap, about a quarter of the committed image's laps were such drops. The check
   now leaves room for the history.
 
@@ -125,18 +125,19 @@ Laps here are the gaps less the ring's 119 abandoned units:
 
 Measured 2026-11-12, evening.
 
-- The sink converted the ring's int16 output to the sample ring's 8 bits in a scalar loop: 15
-  instructions a sample, with 4 pairs a sample some 3.75 of CPU 1's 11.8 cycles a pair.
-- On the vector unit (`src/ubt_pack8.S`): unaligned loads of the source, >> 6 as a multiply by 1
-  with SAR 6, the clamp at 127, the low bytes by `ee.vunzip.8`. The head up to the ring slot's 16
-  byte boundary and the tail are scalar.
+- The sink converted the ring's int16 output to the sample ring's 8 bits in a scalar loop.
+- That took 15 instructions a sample. With 4 pairs a sample it was some 3.75 of CPU 1's 11.8 cycles
+  a pair.
+- The vector version is `src/ubt_pack8.S`. It does unaligned loads of the source, >> 6 as a multiply
+  by 1 with SAR 6, the clamp at 127, and the low bytes by `ee.vunzip.8`.
+- The head up to the ring slot's 16 byte boundary and the tail are scalar.
 - The ring then costs 8.7 to 8.8 cycles a pair.
-- The units it abandoned once a second (119 in each 2 minute sniff, the committed image too) are
-  gone: 0, 0 and 1 in three sniffs alternating with the committed image, which abandoned 119 in
+- The units the ring abandoned once a second (119 in each 2 minute sniff, the committed image too)
+  are gone: 0, 0 and 1 in three sniffs alternating with the committed image, which abandoned 119 in
   each.
 - A check at boot (`src/ubt_pack.c`) runs the kernel against C over 1600 cases: every alignment of
-  the ring slot and of the source, lengths 0 to 99, the int16 range and the stream's. The sink
-  falls back to C if one differs.
+  the ring slot and of the source, lengths 0 to 99, the int16 range and the stream's.
+- The sink falls back to C if one differs.
 
 #### The flash layout kept
 
@@ -178,11 +179,12 @@ Measured 2026-11-11, evening.
 
 #### Cache eviction
 
-- A profiler showed why: then the app's `ubt prof`, in which the ring sink on CPU 1 recorded CPU 0's
-  program counter and thread once a sink call. The library's `CONFIG_ESP_SDR_CPU_PROF` and `prof`
-  replace it ([Profiles of CPU 0](#profiles-of-cpu-0)).
-- The instruction cache is 16 KB. A poll runs some 15 KB of the USB stack from flash (79 functions:
-  the DWC2 driver's interrupt handler and thread, usbd's control transfers, the buffer pool's heap).
+- A profiler showed why. It was then the app's `ubt prof`: the ring sink on CPU 1 recorded CPU 0's
+  program counter and thread once a sink call.
+- The library's `CONFIG_ESP_SDR_CPU_PROF` and `prof` replace it ([Profiles of CPU 0](#profiles-of-cpu-0)).
+- The instruction cache is 16 KB. A poll runs some 15 KB of the USB stack from flash.
+- That is 79 functions: the DWC2 driver's interrupt handler and thread, usbd's control transfers
+  and the buffer pool's heap.
 - The mode loop ran another 7 KB of flash code per chunk, so each evicted the other.
 
 #### Two changes
@@ -223,9 +225,10 @@ Measured 2026-11-12, night.
   lost in 953 gaps, two thirds of them found with the squelch open.
 - In long stretches of open squelch (Wi-Fi keeps it open too) the full path, the finder and USB
   together come to a little over the 60 cycles, and the 2 ms ring laps.
-- Two changes halved it (0.10 %, 599 gaps). The slicer's assembly now also runs before a burst is
-  acquired, up to where the C acquires it: the C slicer had cost some 2.6 cycles a sample of the
-  open time, Wi-Fi and noise moving the burst edge again and again.
-- The other change: an empty POLL waits up to 16 ms instead of 4 (USB from 7 to 4 % of CPU 0).
+- Two changes halved it (0.10 %, 599 gaps).
+- First change: the slicer's assembly now also runs before a burst is acquired, up to where the C
+  acquires it. The C slicer had cost some 2.6 cycles a sample of the open time, as Wi-Fi and noise
+  moved the burst edge again and again.
+- Second change: an empty POLL waits up to 16 ms instead of 4 (USB from 7 to 4 % of CPU 0).
 - The rest of the gaps (about one a second) were the ring's abandoned units of 2048 pairs, gone in
   units of 3072.

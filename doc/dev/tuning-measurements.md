@@ -1,7 +1,7 @@
 # Tuning bench
 
 <!-- nav-start -->
-Previous: [Ring measurements](ring-measurements.md) · Up: [Reference](index.md) · Next: [Gain, filter and impairment bench](gain-measurements.md)
+Previous: [ESP32-C6 registers](registers-esp32c6.md) · Up: [Reference](index.md) · Next: [Gain, filter and impairment bench](gain-measurements.md)
 <!-- nav-end -->
 
 This log holds the measurements behind [Tuning](../radio/tuning.md): lock limits, the capacitor code against PLL frequency, retune times and the ESP32-C5 low edge. The summary comes first, then one dated entry per run with its setup.
@@ -151,5 +151,5 @@ The LTE calibration run of [Crystal calibration](../radio/crystal-calibration.md
 The guide names the disagreement: [Conflicting figures](../radio/tuning.md#conflicting-figures).
 
 <!-- nav-start -->
-Previous: [Ring measurements](ring-measurements.md) · Up: [Reference](index.md) · Next: [Gain, filter and impairment bench](gain-measurements.md)
+Previous: [ESP32-C6 registers](registers-esp32c6.md) · Up: [Reference](index.md) · Next: [Gain, filter and impairment bench](gain-measurements.md)
 <!-- nav-end -->

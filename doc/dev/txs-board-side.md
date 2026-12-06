@@ -4,7 +4,7 @@
 Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)
 <!-- nav-end -->
 
-This page belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md); the other pages are [Transmit stream: the library](txs-library.md), [Transmit stream: board findings](txs-board-findings.md) and [Transmit stream: network protocol and Soapy](txs-network.md).
+Status: built; tested on native_sim (`tests/unit/txs`). This page holds how the board app applies the stream: its sources, the session state machine and the hook. Read it when you change the board side of transmit. It belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md).
 
 ## Board side (apps/vrt_49_2)
 
@@ -191,6 +191,8 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   for both directions (`README.rst`, "Two modes, one subscriber").
 - **Shell**: `tx net` (subscriber, run, the hook's counters, control counters, statuses and pings, the
   status cost, stack use), `tx arm <minutes>`, `tx disarm`.
+
+The other pages of this set: [Transmit stream: the library](txs-library.md), [Transmit stream: board findings](txs-board-findings.md) and [Transmit stream: network protocol and Soapy](txs-network.md).
 
 <!-- nav-start -->
 Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)

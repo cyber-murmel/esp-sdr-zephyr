@@ -1,10 +1,14 @@
 # ZigBit reference
 
 <!-- nav-start -->
-Previous: [Writing the docs](writing.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
+Previous: [Coexistence plan](coexistence-plan.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
 <!-- nav-end -->
 
-A plan, nothing built yet. The ATZB-X-233-XPRO (ZigBit ATxmega256A3U + AT86RF233) becomes a second
+Status: plan, not built. A ZigBit ATZB-X-233-XPRO (ATxmega256A3U + AT86RF233) becomes a second native 802.15.4 radio, to check the software radio against independent silicon. Read it to see which open issues the RF233 can answer.
+
+## Overview
+
+The ATZB-X-233-XPRO (ZigBit ATxmega256A3U + AT86RF233) becomes a second
 native 802.15.4 radio next to the ESP32-C6 or -S3. It checks the software radio of
 [IEEE 802.15.4](../modem/ieee802154.md) against independent silicon and an independent vendor
 implementation.
@@ -239,5 +243,5 @@ badge, not an S3 app.
   and the `shell.nix` change: decided when code is written.
 
 <!-- nav-start -->
-Previous: [Writing the docs](writing.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
+Previous: [Coexistence plan](coexistence-plan.md) · Up: [Reference](index.md) · Next: [DMA chains for I/Q](dma-chains.md)
 <!-- nav-end -->

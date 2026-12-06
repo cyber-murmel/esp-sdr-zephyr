@@ -4,7 +4,7 @@
 Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [Writing the docs](writing.md)
 <!-- nav-end -->
 
-This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md) and [Testing: bench apps](testing-bench.md).
+This page covers the smoke tests, CI and the other tools that are not gates. Read it when a CI job fails or you add one. It belongs to [Testing](testing.md).
 
 ## Smoke tests
 
@@ -186,6 +186,8 @@ Measuring tools, not pass/fail gates; the sweep tables are under [Sweep tables](
 - The pcap bench check: `apps/pcap/tools/esdr_pcap.py -w` on the badge, then tshark, with 802.15.4 from
   `tests/bench/wpan` on an S3 (`wpan on`, `wpan set chan 25`, `wpan tx 400 20 20`). The test frames'
   bytes follow from their counter, so every wrong symbol shows.
+
+The other pages of this set: [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md) and [Testing: bench apps](testing-bench.md).
 
 <!-- nav-start -->
 Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [Writing the docs](writing.md)
