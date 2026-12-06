@@ -36,21 +36,21 @@ static bool have;
 
 static int cal_set(const char *name, size_t len, settings_read_cb read_cb, void *cb_arg)
 {
-	struct cal_entry e;
-	ssize_t n;
+	struct cal_entry entry;
+	ssize_t read_bytes;
 
 	if (strcmp(name, "cal") != 0) {
 		return -ENOENT;
 	}
-	if (len != sizeof(e)) {
+	if (len != sizeof(entry)) {
 		return 0;
 	}
-	n = read_cb(cb_arg, &e, sizeof(e));
-	if (n == (ssize_t)sizeof(e) && e.version == CAL_VERSION) {
-		loaded = e;
+	read_bytes = read_cb(cb_arg, &entry, sizeof(entry));
+	if (read_bytes == (ssize_t)sizeof(entry) && entry.version == CAL_VERSION) {
+		loaded = entry;
 		have = true;
 	}
-	return n < 0 ? (int)n : 0;
+	return read_bytes < 0 ? (int)read_bytes : 0;
 }
 
 SETTINGS_STATIC_HANDLER_DEFINE(esp_sdr, "esp_sdr", NULL, cal_set, NULL, NULL);
@@ -78,13 +78,13 @@ int esp_sdr_cal_load(struct esp_sdr_cal_record *rec)
 
 int esp_sdr_cal_save(const struct esp_sdr_cal_record *rec)
 {
-	struct cal_entry e = {.version = CAL_VERSION, .rec = *rec};
+	struct cal_entry entry = {.version = CAL_VERSION, .rec = *rec};
 	int ret;
 
 	k_mutex_lock(&cal_lock, K_FOREVER);
 	ret = settings_subsys_init();
 	if (ret == 0) {
-		ret = settings_save_one(CAL_KEY, &e, sizeof(e));
+		ret = settings_save_one(CAL_KEY, &entry, sizeof(entry));
 	}
 	k_mutex_unlock(&cal_lock);
 	return ret;

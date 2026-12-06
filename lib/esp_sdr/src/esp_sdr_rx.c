@@ -75,11 +75,11 @@ static void gain_apply(void)
 	bool manual = gain_index >= 0;
 	unsigned int index = manual ? MIN((unsigned int)gain_index, gain_max())
 				    : MIN(AGC_DEFAULT_INDEX, gain_max());
-	uint32_t t0 = k_cycle_get_32();
+	uint32_t start_cycles = k_cycle_get_32();
 
 	/* Releasing the force (manual false) hands control back to the AGC. */
 	force_rx_gain(manual, index, 0);
-	esp_sdr_counters.gain_apply_us = k_cyc_to_us_ceil32(k_cycle_get_32() - t0);
+	esp_sdr_counters.gain_apply_us = k_cyc_to_us_ceil32(k_cycle_get_32() - start_cycles);
 	gain_applied_ms = k_uptime_get();
 #elif defined(CONFIG_SOC_SERIES_ESP32)
 	/* As upstream: the force bit and the index in the AGC register itself. */
@@ -102,16 +102,16 @@ static void gain_apply(void)
 #define GAIN_REFRESH_MS 20
 
 ESP_SDR_CODE(PACED_CHUNK, esp_sdr_rx_gain_refresh_after)
-bool esp_sdr_rx_gain_refresh_after(uint32_t ms)
+bool esp_sdr_rx_gain_refresh_after(uint32_t max_age_ms)
 {
 #if defined(CONFIG_ESP_SDR_RFTEST)
-	if (gain_index >= 0 && k_uptime_get() - gain_applied_ms > (int64_t)ms) {
+	if (gain_index >= 0 && k_uptime_get() - gain_applied_ms > (int64_t)max_age_ms) {
 		esp_sdr_counters.gain_refreshed++;
 		gain_apply();
 		return true;
 	}
 #else
-	ARG_UNUSED(ms);
+	ARG_UNUSED(max_age_ms);
 #endif
 	return false;
 }
@@ -219,19 +219,19 @@ static void lpf_apply_locked(void)
 #if defined(CONFIG_ESP_SDR_GAPLESS)
 uint32_t esp_sdr_rx_gain_force_locked(int index)
 {
-	uint32_t t0 = k_cycle_get_32();
+	uint32_t start_cycles = k_cycle_get_32();
 
 	gain_index = index;
 	gain_apply();
-	return k_cycle_get_32() - t0;
+	return k_cycle_get_32() - start_cycles;
 }
 #endif
 
-int esp_sdr_rx_set_passive(bool on)
+int esp_sdr_rx_set_passive(bool passive)
 {
 #if defined(CONFIG_ESP_SDR_RFTEST) || defined(CONFIG_SOC_SERIES_ESP32)
 	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
-	if (on && !rx_passive) {
+	if (passive && !rx_passive) {
 		/* The AGC owns the gain, the PHY's filter codes come back. */
 		gain_index = ESP_SDR_RX_GAIN_AUTO;
 		lpf_code = ESP_SDR_RX_LPF_AUTO;
@@ -240,11 +240,11 @@ int esp_sdr_rx_set_passive(bool on)
 			lpf_apply();
 		}
 	}
-	rx_passive = on;
+	rx_passive = passive;
 	k_mutex_unlock(&esp_sdr_lock);
 	return 0;
 #else
-	return on ? -ENOTSUP : 0;
+	return passive ? -ENOTSUP : 0;
 #endif
 }
 
@@ -432,8 +432,8 @@ void esp_sdr_dump_disarm(uint32_t saved)
 #endif /* !CONFIG_SOC_SERIES_ESP32S31 */
 
 /*
- * One capture into the bank; caller holds esp_sdr_lock. t0 is the cycle count of the first sample
- * returned: at arming, but on the S31 settling words later.
+ * One capture into the bank; caller holds esp_sdr_lock. first_sample_cycles is the cycle count of
+ * the first sample returned: at arming, but on the S31 settling words later.
  */
 static void (*capture_hook)(void *user);
 static void *capture_hook_user;
@@ -446,7 +446,7 @@ void esp_sdr_rx_set_capture_hook(void (*fn)(void *user), void *user)
 
 #if defined(CONFIG_SOC_SERIES_ESP32S31)
 static int capture_locked(enum esp_sdr_rate rate, size_t count, volatile uint32_t *words,
-			  uint32_t usage, uint32_t *elapsed_us, uint64_t *t0)
+			  uint32_t usage, uint32_t *elapsed_us, uint64_t *first_sample_cycles)
 {
 	uint32_t past = 0U;
 	int ret;
@@ -459,13 +459,13 @@ static int capture_locked(enum esp_sdr_rate rate, size_t count, volatile uint32_
 	 * The samples returned end where the engine stopped, but for what it wrote after them while
 	 * a hook ran: their first, not the engine's start.
 	 */
-	*t0 = k_cycle_get_64() - (uint64_t)(count + past) * sys_clock_hw_cycles_per_sec() /
+	*first_sample_cycles = k_cycle_get_64() - (uint64_t)(count + past) * sys_clock_hw_cycles_per_sec() /
 					 esp_sdr_rx_rate_hz(rate);
 	return ret;
 }
 #else
 static int capture_locked(enum esp_sdr_rate rate, size_t count, volatile uint32_t *words,
-			  uint32_t usage, uint32_t *elapsed_us, uint64_t *t0)
+			  uint32_t usage, uint32_t *elapsed_us, uint64_t *first_sample_cycles)
 {
 	uint32_t saved, ctrl, start, elapsed;
 	bool done;
@@ -479,8 +479,8 @@ static int capture_locked(enum esp_sdr_rate rate, size_t count, volatile uint32_
 	words[count - 1] = SENTINEL;
 
 	(void)esp_sdr_rx_gain_refresh();
-	*t0 = k_cycle_get_64();
-	start = (uint32_t)*t0;
+	*first_sample_cycles = k_cycle_get_64();
+	start = (uint32_t)*first_sample_cycles;
 	saved = esp_sdr_dump_arm(usage);
 
 #if defined(CONFIG_SOC_SERIES_ESP32S3) || defined(CONFIG_SOC_SERIES_ESP32)
@@ -523,7 +523,7 @@ static int capture_locked(enum esp_sdr_rate rate, size_t count, volatile uint32_
 
 /* A capture if the radio is initialized and, with the arbiter, ours (or Wi-Fi's, if passive). */
 static int capture_gated(enum esp_sdr_rate rate, size_t count, volatile uint32_t *words,
-			 uint32_t usage, uint32_t *elapsed_us, uint64_t *t0)
+			 uint32_t usage, uint32_t *elapsed_us, uint64_t *first_sample_cycles)
 {
 	int ret;
 
@@ -534,13 +534,13 @@ static int capture_gated(enum esp_sdr_rate rate, size_t count, volatile uint32_t
 	if (ret != 0) {
 		return ret;
 	}
-	return capture_locked(rate, count, words, usage, elapsed_us, t0);
+	return capture_locked(rate, count, words, usage, elapsed_us, first_sample_cycles);
 }
 
 int esp_sdr_rx_capture(enum esp_sdr_rate rate, size_t count, struct esp_sdr_rx_burst *burst)
 {
 	uint32_t usage, elapsed;
-	uint64_t t0;
+	uint64_t first_sample_cycles;
 	int ret;
 
 	if (esp_sdr_rx_rate_hz(rate) == 0U || count < ESP_SDR_SAMPLES_MIN ||
@@ -549,7 +549,7 @@ int esp_sdr_rx_capture(enum esp_sdr_rate rate, size_t count, struct esp_sdr_rx_b
 	}
 
 	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
-	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &t0);
+	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &first_sample_cycles);
 	if (ret == 0) {
 		burst->words = BURST_WORDS;
 		burst->count = count;
@@ -569,9 +569,9 @@ static bool dc_measure_bursts(int32_t mean[2], void *user)
 	uint32_t elapsed;
 
 	ARG_UNUSED(user);
-	for (unsigned int b = 0; b < DC_BURSTS; b++) {
-		const uint32_t *w = BURST_WORDS;
-		int32_t si = 0, sq = 0;
+	for (unsigned int burst = 0; burst < DC_BURSTS; burst++) {
+		const uint32_t *words = BURST_WORDS;
+		int32_t sum_i = 0, sum_q = 0;
 		uint32_t past;
 
 		if (esp_sdr_s31_capture(ESP_SDR_RATE_4MSPS, ESP_SDR_SAMPLES_MAX, NULL, NULL, &elapsed,
@@ -579,20 +579,20 @@ static bool dc_measure_bursts(int32_t mean[2], void *user)
 			return false;
 		}
 		for (size_t j = 0; j < ESP_SDR_SAMPLES_MAX; j++) {
-			si += esp_sdr_rx_i(w[j]);
-			sq += esp_sdr_rx_q(w[j]);
+			sum_i += esp_sdr_rx_i(words[j]);
+			sum_q += esp_sdr_rx_q(words[j]);
 		}
 		/* 10-bit counts to 1/256 of an 8-bit step: times 64. */
-		seen[0][b] = (si * 64) / (int32_t)ESP_SDR_SAMPLES_MAX;
-		seen[1][b] = (sq * 64) / (int32_t)ESP_SDR_SAMPLES_MAX;
+		seen[0][burst] = (sum_i * 64) / (int32_t)ESP_SDR_SAMPLES_MAX;
+		seen[1][burst] = (sum_q * 64) / (int32_t)ESP_SDR_SAMPLES_MAX;
 	}
 	for (unsigned int axis = 0; axis < 2U; axis++) {
 		for (unsigned int i = 1; i < DC_BURSTS; i++) {
 			for (unsigned int j = i; j > 0U && seen[axis][j - 1U] > seen[axis][j]; j--) {
-				int32_t t = seen[axis][j];
+				int32_t swap = seen[axis][j];
 
 				seen[axis][j] = seen[axis][j - 1U];
-				seen[axis][j - 1U] = t;
+				seen[axis][j - 1U] = swap;
 			}
 		}
 		mean[axis] = seen[axis][DC_BURSTS / 2U];
@@ -611,11 +611,11 @@ int esp_sdr_rx_dc_calibrate(struct esp_sdr_rx_dc *result)
 }
 #endif /* CONFIG_SOC_SERIES_ESP32S31 */
 
-int esp_sdr_rx_capture_with(enum esp_sdr_rate rate, size_t count, esp_sdr_rx_words_fn_t fn,
+int esp_sdr_rx_capture_with(enum esp_sdr_rate rate, size_t count, esp_sdr_rx_words_fn_t words_fn,
 			    void *user, uint64_t *first_ns)
 {
 	uint32_t usage, elapsed;
-	uint64_t t0;
+	uint64_t first_sample_cycles;
 	int ret;
 
 	if (esp_sdr_rx_rate_hz(rate) == 0U || count < ESP_SDR_SAMPLES_MIN ||
@@ -623,23 +623,23 @@ int esp_sdr_rx_capture_with(enum esp_sdr_rate rate, size_t count, esp_sdr_rx_wor
 		return -EINVAL;
 	}
 	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
-	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &t0);
+	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &first_sample_cycles);
 	if (ret == 0) {
 		/* Still under the lock: another thread's capture or transmit reuses the bank. */
-		fn(user, BURST_WORDS, count);
-		*first_ns = k_cyc_to_ns_floor64(t0);
+		words_fn(user, BURST_WORDS, count);
+		*first_ns = k_cyc_to_ns_floor64(first_sample_cycles);
 	}
 	k_mutex_unlock(&esp_sdr_lock);
 	return ret;
 }
 
-static void words_to_iq(void *user, const uint32_t *w, size_t count)
+static void words_to_iq(void *user, const uint32_t *words, size_t count)
 {
 	struct esp_sdr_iq16 *out = user;
 
 	for (size_t j = 0; j < count; j++) {
-		out[j].i = esp_sdr_rx_i(w[j]);
-		out[j].q = esp_sdr_rx_q(w[j]);
+		out[j].i = esp_sdr_rx_i(words[j]);
+		out[j].q = esp_sdr_rx_q(words[j]);
 	}
 }
 
@@ -654,7 +654,7 @@ int esp_sdr_rx_capture_bank(enum esp_sdr_rate rate, size_t count, int bank,
 {
 	uint32_t usage, elapsed;
 	uint32_t *words;
-	uint64_t t0;
+	uint64_t first_sample_cycles;
 	int ret;
 
 	if (bank == 0) {
@@ -672,7 +672,7 @@ int esp_sdr_rx_capture_bank(enum esp_sdr_rate rate, size_t count, int bank,
 	usage = BIT(1) << DUMP_USAGE_S;
 
 	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
-	ret = capture_gated(rate, count, words, usage, &elapsed, &t0);
+	ret = capture_gated(rate, count, words, usage, &elapsed, &first_sample_cycles);
 	if (ret == 0) {
 		burst->words = words;
 		burst->count = count;
@@ -686,24 +686,24 @@ int esp_sdr_rx_capture_bank(enum esp_sdr_rate rate, size_t count, int bank,
 #define CIC_STAGES ESP_SDR_RX_DECIM_SETTLE
 
 /*
- * Third order CIC decimator over the bank, m input samples per output. Wraps
- * in 32 bits by design (only differences matter); exact while 512 * m^3 fits,
+ * Third order CIC decimator over the bank, decimation input samples per output. Wraps
+ * in 32 bits by design (only differences matter); exact while 512 * decimation^3 fits,
  * hence ESP_SDR_RX_DECIM_MAX. Output scaled so the 10-bit full scale is +-32767.
  */
 __attribute__((optimize("O3"))) static size_t cic(const volatile uint32_t *vwords,
-						  size_t count, unsigned int m,
+						  size_t count, unsigned int decimation,
 						  struct esp_sdr_iq16 *out, size_t max_out)
 {
 	const uint32_t *words = (const uint32_t *)vwords;
 	int32_t ii1 = 0, ii2 = 0, ii3 = 0, qi1 = 0, qi2 = 0, qi3 = 0;
-	int32_t ic[CIC_STAGES] = {0}, qc[CIC_STAGES] = {0};
+	int32_t comb_i[CIC_STAGES] = {0}, comb_q[CIC_STAGES] = {0};
 	/*
-	 * Output gain m^3 down to 32767 / 512, by the high word of a 32 by 32 bit multiply: scale
-	 * is normalized to fit, a small m's outputs shifted up to match.
+	 * Output gain decimation^3 down to 32767 / 512, by the high word of a 32 by 32 bit multiply:
+	 * scale is normalized to fit, a small decimation's outputs shifted up to match.
 	 */
-	int64_t scale64 = ((int64_t)64 << 32) / ((int64_t)m * m * m);
+	int64_t scale64 = ((int64_t)64 << 32) / ((int64_t)decimation * decimation * decimation);
 	unsigned int pre = 0;
-	size_t n = 0, outs = count / m;
+	size_t out_count = 0, outs = count / decimation;
 
 	while (scale64 > INT32_MAX) {
 		scale64 >>= 1;
@@ -712,117 +712,117 @@ __attribute__((optimize("O3"))) static size_t cic(const volatile uint32_t *vword
 	const int32_t scale = (int32_t)scale64;
 
 	for (size_t k = 0; k < outs; k++) {
-		const uint32_t *w = &words[k * m];
+		const uint32_t *block = &words[k * decimation];
 
-		for (unsigned int j = 0; j < m; j++) {
+		for (unsigned int j = 0; j < decimation; j++) {
 			/* Receive words: I in bits 19:10, Q in bits 9:0. */
-			ii1 += (int32_t)(w[j] << 12) >> 22;
-			qi1 += (int32_t)(w[j] << 22) >> 22;
+			ii1 += (int32_t)(block[j] << 12) >> 22;
+			qi1 += (int32_t)(block[j] << 22) >> 22;
 			ii2 += ii1;
 			qi2 += qi1;
 			ii3 += ii2;
 			qi3 += qi2;
 		}
-		int32_t yi = ii3, yq = qi3;
+		int32_t diff_i = ii3, diff_q = qi3;
 
-		for (int s = 0; s < CIC_STAGES; s++) {
-			int32_t ti = yi - ic[s], tq = yq - qc[s];
+		for (int stage = 0; stage < CIC_STAGES; stage++) {
+			int32_t next_i = diff_i - comb_i[stage], next_q = diff_q - comb_q[stage];
 
-			ic[s] = yi;
-			qc[s] = yq;
-			yi = ti;
-			yq = tq;
+			comb_i[stage] = diff_i;
+			comb_q[stage] = diff_q;
+			diff_i = next_i;
+			diff_q = next_q;
 		}
 		/* The first outputs still see the integrators settling. */
-		if (k >= CIC_STAGES && n < max_out) {
-			int32_t vi = (int32_t)(((int64_t)(yi << pre) * scale) >> 32);
-			int32_t vq = (int32_t)(((int64_t)(yq << pre) * scale) >> 32);
+		if (k >= CIC_STAGES && out_count < max_out) {
+			int32_t scaled_i = (int32_t)(((int64_t)(diff_i << pre) * scale) >> 32);
+			int32_t scaled_q = (int32_t)(((int64_t)(diff_q << pre) * scale) >> 32);
 
-			out[n].i = (int16_t)CLAMP(vi, INT16_MIN, INT16_MAX);
-			out[n].q = (int16_t)CLAMP(vq, INT16_MIN, INT16_MAX);
-			n++;
+			out[out_count].i = (int16_t)CLAMP(scaled_i, INT16_MIN, INT16_MAX);
+			out[out_count].q = (int16_t)CLAMP(scaled_q, INT16_MIN, INT16_MAX);
+			out_count++;
 		}
 	}
-	return n;
+	return out_count;
 }
 
-int esp_sdr_rx_capture_decimated(enum esp_sdr_rate rate, size_t count, unsigned int m,
+int esp_sdr_rx_capture_decimated(enum esp_sdr_rate rate, size_t count, unsigned int decimation,
 			      struct esp_sdr_iq16 *out, size_t max_out, size_t *n_out,
 			      uint64_t *first_ns)
 {
 	uint32_t usage, elapsed;
-	uint64_t t0;
+	uint64_t first_sample_cycles;
 	int ret;
 
 	if (esp_sdr_rx_rate_hz(rate) == 0U || count < ESP_SDR_SAMPLES_MIN ||
-	    count > ESP_SDR_SAMPLES_MAX || m < ESP_SDR_RX_DECIM_MIN || m > ESP_SDR_RX_DECIM_MAX ||
-	    count / m <= CIC_STAGES || esp_sdr_bank_usage(&usage) != 0) {
+	    count > ESP_SDR_SAMPLES_MAX || decimation < ESP_SDR_RX_DECIM_MIN || decimation > ESP_SDR_RX_DECIM_MAX ||
+	    count / decimation <= CIC_STAGES || esp_sdr_bank_usage(&usage) != 0) {
 		return -EINVAL;
 	}
 
 	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
-	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &t0);
+	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &first_sample_cycles);
 	if (ret == 0) {
 		/* Still under the lock: a transmit session would overwrite the bank. */
-		*n_out = cic(BURST_WORDS, count, m, out, max_out);
-		/* Output k is centred 1.5 (m - 1) samples before input (k + 1) m - 1. */
-		*first_ns = k_cyc_to_ns_floor64(t0) +
-			    ((uint64_t)(CIC_STAGES + 1U) * m - 1U - (3U * (m - 1U)) / 2U) *
+		*n_out = cic(BURST_WORDS, count, decimation, out, max_out);
+		/* Output k is centred 1.5 (decimation - 1) samples before input (k + 1) decimation - 1 */
+		*first_ns = k_cyc_to_ns_floor64(first_sample_cycles) +
+			    ((uint64_t)(CIC_STAGES + 1U) * decimation - 1U - (3U * (decimation - 1U)) / 2U) *
 				    NSEC_PER_SEC / esp_sdr_rx_rate_hz(rate);
 	}
 	k_mutex_unlock(&esp_sdr_lock);
 	return ret;
 }
 /*
- * Decimation in frequency: sum n time-shifted blocks of count / n words
- * each, averaged back to the raw scale. Equivalent to picking every n-th bin
- * of a count-point FFT and taking a count/n-point IFFT, without computing
+ * Decimation in frequency: sum block_count time-shifted blocks of count / block_count words
+ * each, averaged back to the raw scale. Equivalent to picking every block_count-th bin
+ * of a count-point FFT and taking a count/block_count-point IFFT, without computing
  * either. No settling delay (unlike the CIC): every output is a full sum.
  */
 __attribute__((optimize("O3"))) static size_t fold(const volatile uint32_t *vwords, size_t count,
-						    unsigned int n, struct esp_sdr_iq16 *out,
+						    unsigned int block_count, struct esp_sdr_iq16 *out,
 						    size_t max_out)
 {
 	const uint32_t *words = (const uint32_t *)vwords;
-	size_t period = count / n;
+	size_t period = count / block_count;
 	size_t outs = MIN(period, max_out);
 
 	for (size_t k = 0; k < outs; k++) {
-		int32_t si = 0, sq = 0;
+		int32_t sum_i = 0, sum_q = 0;
 
-		for (unsigned int j = 0; j < n; j++) {
-			uint32_t w = words[k + j * period];
+		for (unsigned int j = 0; j < block_count; j++) {
+			uint32_t word = words[k + j * period];
 
 			/* Receive words: I in bits 19:10, Q in bits 9:0. */
-			si += (int32_t)(w << 12) >> 22;
-			sq += (int32_t)(w << 22) >> 22;
+			sum_i += (int32_t)(word << 12) >> 22;
+			sum_q += (int32_t)(word << 22) >> 22;
 		}
-		out[k].i = (int16_t)(si / (int32_t)n);
-		out[k].q = (int16_t)(sq / (int32_t)n);
+		out[k].i = (int16_t)(sum_i / (int32_t)block_count);
+		out[k].q = (int16_t)(sum_q / (int32_t)block_count);
 	}
 	return outs;
 }
 
-int esp_sdr_rx_capture_folded(enum esp_sdr_rate rate, size_t count, unsigned int n,
+int esp_sdr_rx_capture_folded(enum esp_sdr_rate rate, size_t count, unsigned int block_count,
 			      struct esp_sdr_iq16 *out, size_t max_out, size_t *n_out,
 			      uint64_t *first_ns)
 {
 	uint32_t usage, elapsed;
-	uint64_t t0;
+	uint64_t first_sample_cycles;
 	int ret;
 
 	if (esp_sdr_rx_rate_hz(rate) == 0U || count < ESP_SDR_SAMPLES_MIN ||
-	    count > ESP_SDR_SAMPLES_MAX || n < ESP_SDR_RX_FOLD_MIN || n > ESP_SDR_RX_FOLD_MAX ||
-	    count / n == 0U || esp_sdr_bank_usage(&usage) != 0) {
+	    count > ESP_SDR_SAMPLES_MAX || block_count < ESP_SDR_RX_FOLD_MIN || block_count > ESP_SDR_RX_FOLD_MAX ||
+	    count / block_count == 0U || esp_sdr_bank_usage(&usage) != 0) {
 		return -EINVAL;
 	}
 
 	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
-	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &t0);
+	ret = capture_gated(rate, count, __esp_sdr_bank_start, usage, &elapsed, &first_sample_cycles);
 	if (ret == 0) {
 		/* Still under the lock: a transmit session would overwrite the bank. */
-		*n_out = fold(BURST_WORDS, count, n, out, max_out);
-		*first_ns = k_cyc_to_ns_floor64(t0);
+		*n_out = fold(BURST_WORDS, count, block_count, out, max_out);
+		*first_ns = k_cyc_to_ns_floor64(first_sample_cycles);
 	}
 	k_mutex_unlock(&esp_sdr_lock);
 	return ret;
@@ -848,27 +848,31 @@ static void tx_lpf_apply(void)
 	regi2c_exit_critical();
 }
 
+/* One register of a pair: force the code over the PHY's value, or put the PHY's value back. */
+static void tx_lpf_apply_reg(unsigned int pair, unsigned int j, unsigned int reg)
+{
+	if (tx_lpf[pair] < 0) {
+		if (tx_lpf_forced[pair]) {
+			esp_sdr_bbtop_write_locked(reg, tx_lpf_saved[pair][j]);
+		}
+		return;
+	}
+	if (!tx_lpf_forced[pair]) {
+		tx_lpf_saved[pair][j] = esp_sdr_bbtop_read_locked(reg);
+	}
+	esp_sdr_bbtop_write_locked(reg, (tx_lpf_saved[pair][j] & ~BBTOP_LPF_DCAP) |
+					(unsigned int)tx_lpf[pair]);
+}
+
 static void tx_lpf_apply_locked(void)
 {
 	static const unsigned int base[2] = {BBTOP_TX_LPF_A, BBTOP_TX_LPF_B};
 
-	for (unsigned int p = 0; p < 2; p++) {
+	for (unsigned int pair = 0; pair < 2; pair++) {
 		for (unsigned int j = 0; j < 2; j++) {
-			unsigned int reg = base[p] + j;
-
-			if (tx_lpf[p] < 0) {
-				if (tx_lpf_forced[p]) {
-					esp_sdr_bbtop_write_locked(reg, tx_lpf_saved[p][j]);
-				}
-				continue;
-			}
-			if (!tx_lpf_forced[p]) {
-				tx_lpf_saved[p][j] = esp_sdr_bbtop_read_locked(reg);
-			}
-			esp_sdr_bbtop_write_locked(reg, (tx_lpf_saved[p][j] & ~BBTOP_LPF_DCAP) |
-							(unsigned int)tx_lpf[p]);
+			tx_lpf_apply_reg(pair, j, base[pair] + j);
 		}
-		tx_lpf_forced[p] = tx_lpf[p] >= 0;
+		tx_lpf_forced[pair] = tx_lpf[pair] >= 0;
 	}
 }
 

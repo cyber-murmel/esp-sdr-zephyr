@@ -25,28 +25,28 @@ extern uint8_t __esp_sdr_hdx_guard3[], __esp_sdr_hdx_guard3_end[];
 static uint32_t guard_seed, free_seed;
 static bool guard_armed, free_armed;
 
-static uint32_t pattern(uintptr_t a, uint32_t seed)
+static uint32_t pattern(uintptr_t address, uint32_t seed)
 {
-	return (uint32_t)a * 0x9E3779B1U ^ seed;
+	return (uint32_t)address * 0x9E3779B1U ^ seed;
 }
 
-static void fill(uintptr_t a, uintptr_t e, uint32_t seed)
+static void fill(uintptr_t address, uintptr_t end_address, uint32_t seed)
 {
-	for (; a < e; a += 4U) {
-		*(volatile uint32_t *)a = pattern(a, seed);
+	for (; address < end_address; address += 4U) {
+		*(volatile uint32_t *)address = pattern(address, seed);
 	}
 }
 
-static unsigned int check(const char *what, uintptr_t a, uintptr_t e, uint32_t seed, const char *when)
+static unsigned int check(const char *what, uintptr_t start_address, uintptr_t end_address, uint32_t seed, const char *when)
 {
 	unsigned int bad = 0U;
 
-	for (uintptr_t p = a; p < e; p += 4U) {
-		const uint32_t got = *(volatile uint32_t *)p;
+	for (uintptr_t word_address = start_address; word_address < end_address; word_address += 4U) {
+		const uint32_t got = *(volatile uint32_t *)word_address;
 
-		if (got != pattern(p, seed) && bad++ < MAX_SHOWN) {
-			LOG_ERR("canary %s 0x%08lx: 0x%08x, filled 0x%08x (%s)", what, (unsigned long)p, got,
-				pattern(p, seed), when);
+		if (got != pattern(word_address, seed) && bad++ < MAX_SHOWN) {
+			LOG_ERR("canary %s 0x%08lx: 0x%08x, filled 0x%08x (%s)", what, (unsigned long)word_address, got,
+				pattern(word_address, seed), when);
 		}
 	}
 	if (bad != 0U) {

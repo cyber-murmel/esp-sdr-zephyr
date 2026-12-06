@@ -38,66 +38,66 @@ struct arb_pred {
 	uint32_t seen, head;
 };
 
-static inline void arb_pred_reset(struct arb_pred *p)
+static inline void arb_pred_reset(struct arb_pred *pred)
 {
-	p->seen = 0U;
-	p->head = 0U;
+	pred->seen = 0U;
+	pred->head = 0U;
 }
 
-static inline void arb_pred_add(struct arb_pred *p, int64_t t_us)
+static inline void arb_pred_add(struct arb_pred *pred, int64_t t_us)
 {
-	p->t[p->head] = t_us;
-	p->head = (p->head + 1U) % ARB_PRED_N;
-	p->seen++;
+	pred->t[pred->head] = t_us;
+	pred->head = (pred->head + 1U) % ARB_PRED_N;
+	pred->seen++;
 }
 
 /* Number of enable times held. */
-static inline uint32_t arb_pred_count(const struct arb_pred *p)
+static inline uint32_t arb_pred_count(const struct arb_pred *pred)
 {
-	return p->seen < ARB_PRED_N ? p->seen : ARB_PRED_N;
+	return pred->seen < ARB_PRED_N ? pred->seen : ARB_PRED_N;
 }
 
 /* The k-th newest enable time, k = 0 the latest. */
-static inline int64_t arb_pred_newest(const struct arb_pred *p, uint32_t k)
+static inline int64_t arb_pred_newest(const struct arb_pred *pred, uint32_t k)
 {
-	return p->t[(p->head + ARB_PRED_N - 1U - k) % ARB_PRED_N];
+	return pred->t[(pred->head + ARB_PRED_N - 1U - k) % ARB_PRED_N];
 }
 
 /* The median enable-to-enable interval (us), 0 until ARB_PRED_MIN_INTV intervals are known. */
-static inline int64_t arb_pred_period(const struct arb_pred *p)
+static inline int64_t arb_pred_period(const struct arb_pred *pred)
 {
-	uint32_t n = arb_pred_count(p);
-	int64_t d[ARB_PRED_N];
-	uint32_t m;
+	uint32_t count = arb_pred_count(pred);
+	int64_t intervals_us[ARB_PRED_N];
+	uint32_t interval_count;
 
-	if (n < ARB_PRED_MIN_INTV + 1U) {
+	if (count < ARB_PRED_MIN_INTV + 1U) {
 		return 0;
 	}
-	m = n - 1U;
-	for (uint32_t i = 0; i < m; i++) {
-		int64_t v = arb_pred_newest(p, i) - arb_pred_newest(p, i + 1U);
+	interval_count = count - 1U;
+	for (uint32_t i = 0; i < interval_count; i++) {
+		int64_t interval_us = arb_pred_newest(pred, i) - arb_pred_newest(pred, i + 1U);
 
-		/* Insertion sort: m is at most 7. */
+		/* Insertion sort: interval_count is at most 7. */
 		uint32_t j = i;
 
-		while (j > 0U && d[j - 1U] > v) {
-			d[j] = d[j - 1U];
+		while (j > 0U && intervals_us[j - 1U] > interval_us) {
+			intervals_us[j] = intervals_us[j - 1U];
 			j--;
 		}
-		d[j] = v;
+		intervals_us[j] = interval_us;
 	}
-	return (m & 1U) != 0U ? d[m / 2U] : (d[m / 2U - 1U] + d[m / 2U]) / 2;
+	return (interval_count & 1U) != 0U ? intervals_us[interval_count / 2U] : (intervals_us[interval_count / 2U - 1U] + intervals_us[interval_count / 2U]) / 2;
 }
 
-static inline enum arb_pred_state arb_pred_state_at(const struct arb_pred *p, int64_t now_us)
+static inline enum arb_pred_state arb_pred_state_at(const struct arb_pred *pred, int64_t now_us)
 {
 	int64_t period, age;
 
-	if (p->seen == 0U) {
+	if (pred->seen == 0U) {
 		return ARB_PRED_NONE;
 	}
-	period = arb_pred_period(p);
-	age = now_us - arb_pred_newest(p, 0U);
+	period = arb_pred_period(pred);
+	age = now_us - arb_pred_newest(pred, 0U);
 	if (period == 0) {
 		return age <= ARB_PRED_LEARN_US ? ARB_PRED_LEARNING : ARB_PRED_NONE;
 	}
@@ -105,10 +105,10 @@ static inline enum arb_pred_state arb_pred_state_at(const struct arb_pred *p, in
 }
 
 /* The first enable after now_us on the learned phase (PERIODIC only). */
-static inline int64_t arb_pred_next(const struct arb_pred *p, int64_t now_us)
+static inline int64_t arb_pred_next(const struct arb_pred *pred, int64_t now_us)
 {
-	int64_t period = arb_pred_period(p);
-	int64_t last = arb_pred_newest(p, 0U);
+	int64_t period = arb_pred_period(pred);
+	int64_t last = arb_pred_newest(pred, 0U);
 	int64_t k = now_us > last ? (now_us - last) / period + 1 : 1;
 
 	return last + k * period;
@@ -119,13 +119,13 @@ static inline int64_t arb_pred_next(const struct arb_pred *p, int64_t now_us)
  * predictor only if it lasted min_us (the blob's short pair after the SDR's release is no beacon
  * wake). Returns whether it was.
  */
-static inline bool arb_pred_wake(struct arb_pred *p, int64_t enable_us, int64_t disable_us,
+static inline bool arb_pred_wake(struct arb_pred *pred, int64_t enable_us, int64_t disable_us,
 				 int64_t min_us)
 {
 	if (disable_us - enable_us < min_us) {
 		return false;
 	}
-	arb_pred_add(p, enable_us);
+	arb_pred_add(pred, enable_us);
 	return true;
 }
 

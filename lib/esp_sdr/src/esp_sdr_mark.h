@@ -22,48 +22,48 @@
  * probe); the barrier keeps the compiler from reusing loads of an earlier search.
  */
 
-/* The first written word in [origin, origin + guard) of ring @p p: markers up to it, data on. */
-static ALWAYS_INLINE uint32_t esp_sdr_mark_first(const uint32_t *p, uint32_t mask,
+/* The first written word in [origin, origin + guard) of @p ring: markers up to it, data on. */
+static ALWAYS_INLINE uint32_t esp_sdr_mark_first(const uint32_t *ring, uint32_t mask,
 						 uint32_t origin, uint32_t guard)
 {
-	uint32_t lo = 0, hi = guard - 1U;
+	uint32_t low_index = 0, high_index = guard - 1U;
 
 	__asm__ volatile("" ::: "memory");
-	if (p[origin & mask] != ESP_SDR_MARK || p[(origin + guard - 1U) & mask] == ESP_SDR_MARK) {
+	if (ring[origin & mask] != ESP_SDR_MARK || ring[(origin + guard - 1U) & mask] == ESP_SDR_MARK) {
 		return ESP_SDR_MARK_NOT_FOUND;
 	}
-	while (lo < hi) {
-		uint32_t mid = (lo + hi) / 2U;
+	while (low_index < high_index) {
+		uint32_t mid = (low_index + high_index) / 2U;
 
-		if (p[(origin + mid) & mask] == ESP_SDR_MARK) {
-			lo = mid + 1U;
+		if (ring[(origin + mid) & mask] == ESP_SDR_MARK) {
+			low_index = mid + 1U;
 		} else {
-			hi = mid;
+			high_index = mid;
 		}
 	}
-	return (origin + lo) & mask;
+	return (origin + low_index) & mask;
 }
 
-/* One past the last written word in [origin, origin + guard), from the last index seen, @p wi. */
-static ALWAYS_INLINE uint32_t esp_sdr_mark_end(const uint32_t *p, uint32_t mask, uint32_t origin,
-					       uint32_t wi, uint32_t guard)
+/* One past the last written word in [origin, origin + guard), from the last index seen, @p write_index. */
+static ALWAYS_INLINE uint32_t esp_sdr_mark_end(const uint32_t *ring, uint32_t mask, uint32_t origin,
+					       uint32_t write_index, uint32_t guard)
 {
-	uint32_t lo = (wi - origin) & mask, hi = guard - 1U;
+	uint32_t low_index = (write_index - origin) & mask, high_index = guard - 1U;
 
 	__asm__ volatile("" ::: "memory");
-	if (lo >= guard || p[(origin + guard - 1U) & mask] != ESP_SDR_MARK) {
+	if (low_index >= guard || ring[(origin + guard - 1U) & mask] != ESP_SDR_MARK) {
 		return ESP_SDR_MARK_NOT_FOUND;
 	}
-	while (lo < hi) {
-		uint32_t mid = (lo + hi) / 2U;
+	while (low_index < high_index) {
+		uint32_t mid = (low_index + high_index) / 2U;
 
-		if (p[(origin + mid) & mask] == ESP_SDR_MARK) {
-			hi = mid;
+		if (ring[(origin + mid) & mask] == ESP_SDR_MARK) {
+			high_index = mid;
 		} else {
-			lo = mid + 1U;
+			low_index = mid + 1U;
 		}
 	}
-	return (origin + lo) & mask;
+	return (origin + low_index) & mask;
 }
 
 #endif /* ESP_SDR_MARK_H_ */

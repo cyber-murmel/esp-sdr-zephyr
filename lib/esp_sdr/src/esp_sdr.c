@@ -219,14 +219,14 @@ bool esp_sdr_corr_frozen;
 ESP_SDR_CODE(EVENT, esp_sdr_corr_refresh)
 void esp_sdr_corr_refresh(void)
 {
-	int16_t dc;
+	int16_t temp_deci_c;
 	int32_t ppb;
 
 	if (esp_sdr_corr_frozen) {
 		return;
 	}
-	if (corr_model.points > 0U && esp_sdr_get_temp_dc(&dc) == 0 &&
-	    esp_sdr_cal_eval(&corr_model, dc, &ppb) == 0) {
+	if (corr_model.points > 0U && esp_sdr_get_temp_dc(&temp_deci_c) == 0 &&
+	    esp_sdr_cal_eval(&corr_model, temp_deci_c, &ppb) == 0) {
 		esp_sdr_corr_ppb = CLAMP(ppb, -ESP_SDR_FREQ_CORR_MAX_PPB, ESP_SDR_FREQ_CORR_MAX_PPB);
 	} else if (corr_model.points == 0U) {
 		esp_sdr_corr_ppb = corr_const_ppb;
@@ -247,9 +247,9 @@ void esp_sdr_get_freq_corr_model(struct esp_sdr_cal_record *rec)
 }
 
 #if !defined(CONFIG_ESP_SDR_TEMP)
-int esp_sdr_get_temp_dc(int16_t *dc)
+int esp_sdr_get_temp_dc(int16_t *deci_celsius)
 {
-	ARG_UNUSED(dc);
+	ARG_UNUSED(deci_celsius);
 	return -ENOTSUP;
 }
 #endif

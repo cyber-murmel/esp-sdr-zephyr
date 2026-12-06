@@ -15,7 +15,7 @@ except ImportError:  # tool mode without pytest
     REPO = Path(__file__).resolve().parents[2]
 
 # Repo-relative files or directory prefixes. Each module conversion adds its paths here.
-CONVERTED = ["drivers/", "lib/app_common", "lib/boot_select", "lib/bluetooth_le", "lib/zigbee", "lib/esdr"]
+CONVERTED = ["drivers/", "lib/app_common", "lib/boot_select", "lib/bluetooth_le", "lib/zigbee", "lib/esdr", "lib/esp_sdr/src/esp_sdr.c", "lib/esp_sdr/src/esp_sdr_calstore.c", "lib/esp_sdr/src/esp_sdr_temp.c", "lib/esp_sdr/src/esp_sdr_lte.c", "lib/esp_sdr/src/esp_sdr_prof.c", "lib/esp_sdr/src/esp_sdr_rx.c", "lib/esp_sdr/src/esp_sdr_s31.c", "lib/esp_sdr/src/esp_sdr_gain_guard.c", "lib/esp_sdr/src/esp_sdr_hdx.c", "lib/esp_sdr/src/esp_sdr_replay.c", "lib/esp_sdr/src/esp_sdr_priv.h", "lib/esp_sdr/src/esp_sdr_trig.c", "lib/esp_sdr/src/esp_sdr_arb.c", "lib/esp_sdr/src/esp_sdr_arb_pred.h", "lib/esp_sdr/src/esp_sdr_mark.h", "lib/esp_sdr/src/esp_sdr_ring_geom.h", "lib/esp_sdr/src/esp_sdr_gapless_servo.h", "lib/esp_sdr/src/esp_sdr_sweep.h", "lib/esp_sdr/src/esdr_dma_ring.c", "lib/esp_sdr/src/esp_sdr_dma.c"]
 
 SUFFIXES = (".c", ".h")
 # i, j, k: plain index counters; i, q: I/Q sample values. id is an English word, sh is Zephyr's shell handler

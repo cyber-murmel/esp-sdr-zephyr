@@ -81,9 +81,9 @@ static volatile bool wifi_attached;
 static bool standing;
 
 
-__weak void esp_sdr_arb_trace(enum esp_sdr_arb_event ev, int64_t t_us, uint32_t arg)
+__weak void esp_sdr_arb_trace(enum esp_sdr_arb_event event, int64_t t_us, uint32_t arg)
 {
-	ARG_UNUSED(ev);
+	ARG_UNUSED(event);
 	ARG_UNUSED(t_us);
 	ARG_UNUSED(arg);
 }
@@ -155,33 +155,33 @@ void esp_sdr_arb_set_stop_hook(void (*fn)(void *user), void *user)
 }
 
 /* Teach the predictor a real wake (arb_lock held): jitter against the median, then the time. */
-static void learn(int64_t t)
+static void learn(int64_t wake_us)
 {
 	int64_t period = arb_pred_period(&pred);
 
 	if (period != 0 && pred.seen > 0U) {
 		/* How far this wake came from where the median put it; skipped wakes are no jitter. */
-		int64_t err = t - arb_pred_newest(&pred, 0U) - period;
+		int64_t err = wake_us - arb_pred_newest(&pred, 0U) - period;
 
 		if (err > -period / 2 && err < period / 2) {
 			stats.jitter_min_us = MIN(stats.jitter_min_us, (int32_t)err);
 			stats.jitter_max_us = MAX(stats.jitter_max_us, (int32_t)err);
 		}
 	}
-	arb_pred_add(&pred, t);
+	arb_pred_add(&pred, wake_us);
 	stats.period_us = (uint32_t)arb_pred_period(&pred);
 }
 
 /* Wi-Fi's wake (esp_phy_enable). */
 static void wifi_enable(esp_phy_modem_t modem)
 {
-	int64_t t = esp_sdr_arb_now_us();
+	int64_t now_us = esp_sdr_arb_now_us();
 	void (*hook)(void *user) = NULL;
 	void *user = NULL;
 	bool preempt = false;
 
 	k_mutex_lock(&arb_lock, K_FOREVER);
-	pending_t_us = t;
+	pending_t_us = now_us;
 	pending = true;
 	stats.wifi_on++;
 	win.wifi_on = true;
@@ -198,17 +198,17 @@ static void wifi_enable(esp_phy_modem_t modem)
 	clients |= CLIENT_WIFI;
 	k_condvar_broadcast(&arb_cv);
 	k_mutex_unlock(&arb_lock);
-	esp_sdr_arb_trace(ESP_SDR_ARB_WIFI_ENABLE, t, (uint32_t)modem);
+	esp_sdr_arb_trace(ESP_SDR_ARB_WIFI_ENABLE, now_us, (uint32_t)modem);
 
 	if (preempt) {
-		int64_t t0 = esp_sdr_arb_now_us(), waited;
+		int64_t wait_start_us = esp_sdr_arb_now_us(), waited;
 		int ret;
 
 		if (hook != NULL) {
 			hook(user);
 		}
 		ret = k_sem_take(&released, K_USEC(CONFIG_ESP_SDR_ARB_PREEMPT_WAIT_US));
-		waited = esp_sdr_arb_now_us() - t0;
+		waited = esp_sdr_arb_now_us() - wait_start_us;
 		k_mutex_lock(&arb_lock, K_FOREVER);
 		stats.preempts++;
 		stats.preempt_wait_max_us = MAX(stats.preempt_wait_max_us, (uint32_t)waited);
@@ -216,7 +216,7 @@ static void wifi_enable(esp_phy_modem_t modem)
 			stats.preempt_timeouts++;
 		}
 		k_mutex_unlock(&arb_lock);
-		esp_sdr_arb_trace(ret != 0 ? ESP_SDR_ARB_PREEMPT_TIMEOUT : ESP_SDR_ARB_PREEMPT, t0,
+		esp_sdr_arb_trace(ret != 0 ? ESP_SDR_ARB_PREEMPT_TIMEOUT : ESP_SDR_ARB_PREEMPT, wait_start_us,
 				  (uint32_t)waited);
 	}
 }
@@ -224,13 +224,13 @@ static void wifi_enable(esp_phy_modem_t modem)
 /* Wi-Fi's sleep (esp_phy_disable); the adapter cleared the PHY's Wi-Fi flag already. */
 static void wifi_disable(esp_phy_modem_t modem)
 {
-	int64_t t = esp_sdr_arb_now_us();
+	int64_t now_us = esp_sdr_arb_now_us();
 
 	k_mutex_lock(&arb_lock, K_FOREVER);
 	stats.wifi_off++;
 	if (pending) {
 		pending = false;
-		if (t - pending_t_us >= CONFIG_ESP_SDR_ARB_MIN_WAKE_US) {
+		if (now_us - pending_t_us >= CONFIG_ESP_SDR_ARB_MIN_WAKE_US) {
 			learn(pending_t_us);
 		} else {
 			stats.short_wakes++;
@@ -243,7 +243,7 @@ static void wifi_disable(esp_phy_modem_t modem)
 	}
 	k_condvar_broadcast(&arb_cv);
 	k_mutex_unlock(&arb_lock);
-	esp_sdr_arb_trace(ESP_SDR_ARB_WIFI_DISABLE, t, (uint32_t)modem);
+	esp_sdr_arb_trace(ESP_SDR_ARB_WIFI_DISABLE, now_us, (uint32_t)modem);
 }
 
 /*
@@ -392,7 +392,7 @@ int esp_sdr_arb_claim(k_timeout_t wait, int64_t *deadline_us)
 
 void esp_sdr_arb_release(void)
 {
-	int64_t t, t_rel = esp_sdr_arb_now_us();
+	int64_t now_us, t_rel = esp_sdr_arb_now_us();
 	bool wifi, preempted = win.preempt;
 
 	if (!win.claimed) {
@@ -406,7 +406,7 @@ void esp_sdr_arb_release(void)
 	esp_sdr_arb_step = 6U;
 
 	k_mutex_lock(&arb_lock, K_FOREVER);
-	t = esp_sdr_arb_now_us();
+	now_us = esp_sdr_arb_now_us();
 	wifi = (clients & CLIENT_WIFI) != 0U;
 #if defined(CONFIG_ESP_SDR_ARB_PHY_CYCLE)
 	if (wifi) {
@@ -415,10 +415,10 @@ void esp_sdr_arb_release(void)
 		real_up(true);
 	}
 #endif
-	if (t - claim_t_us > (int64_t)stats.hold_max_us) {
-		stats.hold_max_us = (uint32_t)(t - claim_t_us);
+	if (now_us - claim_t_us > (int64_t)stats.hold_max_us) {
+		stats.hold_max_us = (uint32_t)(now_us - claim_t_us);
 	}
-	stats.sdr_us += (uint64_t)(t - claim_t_us);
+	stats.sdr_us += (uint64_t)(now_us - claim_t_us);
 	/*
 	 * Late = released past the predicted wake (deadline plus margin), timed at the call; a run
 	 * overshoots the deadline by up to one burst or unit by design. A preemption is not a miss.
@@ -438,7 +438,7 @@ void esp_sdr_arb_release(void)
 	k_sem_give(&released);
 	k_condvar_broadcast(&arb_cv);
 	k_mutex_unlock(&arb_lock);
-	esp_sdr_arb_trace(ESP_SDR_ARB_SDR_RELEASE, t, (uint32_t)(t - claim_t_us));
+	esp_sdr_arb_trace(ESP_SDR_ARB_SDR_RELEASE, now_us, (uint32_t)(now_us - claim_t_us));
 	esp_sdr_arb_step = 7U;
 }
 

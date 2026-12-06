@@ -173,7 +173,7 @@ int esp_sdr_replay_start(const struct esp_sdr_replay_cfg *cfg)
 
 int esp_sdr_replay_wait(uint32_t timeout_us, uint32_t *cycles_out)
 {
-	uint32_t limit = timeout_us * (ESP_SDR_CPU_HZ / 1000000U), dt;
+	uint32_t limit = timeout_us * (ESP_SDR_CPU_HZ / 1000000U), elapsed_cycles;
 	unsigned int key;
 	bool done;
 
@@ -184,11 +184,11 @@ int esp_sdr_replay_wait(uint32_t timeout_us, uint32_t *cycles_out)
 	key = irq_lock();
 	do {
 		done = (sys_read32(DAC_TRIG_REG) & DAC_TRIG_DONE) != 0U;
-		dt = cycles() - rp.t0;
-	} while (!done && dt < limit);
+		elapsed_cycles = cycles() - rp.t0;
+	} while (!done && elapsed_cycles < limit);
 	irq_unlock(key);
 	if (cycles_out != NULL) {
-		*cycles_out = dt;
+		*cycles_out = elapsed_cycles;
 	}
 	return done ? 0 : -ETIMEDOUT;
 }

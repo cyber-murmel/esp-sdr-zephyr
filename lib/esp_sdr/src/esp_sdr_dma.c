@@ -50,9 +50,9 @@ static gdma_dev_t *dev(void)
 	return GDMA_LL_GET_HW(0);
 }
 
-bool esp_sdr_dma_in_bank(const void *p, size_t len)
+bool esp_sdr_dma_in_bank(const void *address, size_t len)
 {
-	const uintptr_t lo = (uintptr_t)p, hi = lo + MAX(len, 1U);
+	const uintptr_t start_address = (uintptr_t)address, end_address = start_address + MAX(len, 1U);
 	const uintptr_t banks[] = {
 		(uintptr_t)__esp_sdr_bank_start,
 #if defined(CONFIG_ESP_SDR_BANK1)
@@ -64,17 +64,17 @@ bool esp_sdr_dma_in_bank(const void *p, size_t len)
 	};
 
 	for (size_t i = 0; i < ARRAY_SIZE(banks); i++) {
-		if (lo < banks[i] + BANK_SIZE && hi > banks[i]) {
+		if (start_address < banks[i] + BANK_SIZE && end_address > banks[i]) {
 			return true;
 		}
 	}
 	return false;
 }
 
-int esp_sdr_dma_claim(struct esp_sdr_dma *h)
+int esp_sdr_dma_claim(struct esp_sdr_dma *dma)
 {
-	for (int ch = GDMA_LL_PAIRS_PER_INST - 1; ch >= 0; ch--) {
-		if (atomic_test_and_set_bit(&claimed, ch)) {
+	for (int channel = GDMA_LL_PAIRS_PER_INST - 1; channel >= 0; channel--) {
+		if (atomic_test_and_set_bit(&claimed, channel)) {
 			continue;
 		}
 		/*
@@ -91,53 +91,53 @@ int esp_sdr_dma_claim(struct esp_sdr_dma *h)
 			}
 		}
 		gdma_ll_force_enable_reg_clock(dev(), true);
-		h->ch = (uint8_t)ch;
-		h->running = false;
-		gdma_ll_tx_enable_owner_check(dev(), ch, false);
-		gdma_ll_rx_enable_owner_check(dev(), ch, false);
-		gdma_ll_tx_enable_auto_write_back(dev(), ch, false);
-		gdma_ll_tx_set_eof_mode(dev(), ch, 1);
-		esp_sdr_dma_burst(h, false);
+		dma->ch = (uint8_t)channel;
+		dma->running = false;
+		gdma_ll_tx_enable_owner_check(dev(), channel, false);
+		gdma_ll_rx_enable_owner_check(dev(), channel, false);
+		gdma_ll_tx_enable_auto_write_back(dev(), channel, false);
+		gdma_ll_tx_set_eof_mode(dev(), channel, 1);
+		esp_sdr_dma_burst(dma, false);
 		return 0;
 	}
 	return -EBUSY;
 }
 
-void esp_sdr_dma_release(struct esp_sdr_dma *h)
+void esp_sdr_dma_release(struct esp_sdr_dma *dma)
 {
 	/* A chain still running would write on into a bank the radio hands to the dump engine. */
-	gdma_ll_tx_stop(dev(), h->ch);
-	gdma_ll_rx_stop(dev(), h->ch);
-	gdma_ll_tx_reset_channel(dev(), h->ch);
-	gdma_ll_rx_reset_channel(dev(), h->ch);
-	h->running = false;
-	gdma_ll_tx_disconnect_all(dev(), h->ch);
-	gdma_ll_rx_disconnect_all(dev(), h->ch);
-	atomic_clear_bit(&claimed, h->ch);
+	gdma_ll_tx_stop(dev(), dma->ch);
+	gdma_ll_rx_stop(dev(), dma->ch);
+	gdma_ll_tx_reset_channel(dev(), dma->ch);
+	gdma_ll_rx_reset_channel(dev(), dma->ch);
+	dma->running = false;
+	gdma_ll_tx_disconnect_all(dev(), dma->ch);
+	gdma_ll_rx_disconnect_all(dev(), dma->ch);
+	atomic_clear_bit(&claimed, dma->ch);
 }
 
-void esp_sdr_dma_burst(struct esp_sdr_dma *h, bool on)
+void esp_sdr_dma_burst(struct esp_sdr_dma *dma, bool enable)
 {
-	gdma_ll_tx_enable_data_burst(dev(), h->ch, on);
-	gdma_ll_rx_enable_data_burst(dev(), h->ch, on);
-	gdma_ll_tx_enable_descriptor_burst(dev(), h->ch, on);
-	gdma_ll_rx_enable_descriptor_burst(dev(), h->ch, on);
-	gdma_ll_tx_set_burst_size(dev(), h->ch, 16);
-	gdma_ll_rx_set_burst_size(dev(), h->ch, 16);
+	gdma_ll_tx_enable_data_burst(dev(), dma->ch, enable);
+	gdma_ll_rx_enable_data_burst(dev(), dma->ch, enable);
+	gdma_ll_tx_enable_descriptor_burst(dev(), dma->ch, enable);
+	gdma_ll_rx_enable_descriptor_burst(dev(), dma->ch, enable);
+	gdma_ll_tx_set_burst_size(dev(), dma->ch, 16);
+	gdma_ll_rx_set_burst_size(dev(), dma->ch, 16);
 }
 
-static void desc_fill(struct esp_sdr_dma_desc *d, const void *buf, uint32_t size, uint32_t length,
+static void desc_fill(struct esp_sdr_dma_desc *desc, const void *buf, uint32_t size, uint32_t length,
 		      struct esp_sdr_dma_desc *next, bool eof)
 {
-	dma_descriptor_t *dd = (dma_descriptor_t *)d;
+	dma_descriptor_t *hw_desc = (dma_descriptor_t *)desc;
 
-	dd->dw0.size = size;
-	dd->dw0.length = length;
-	dd->dw0.err_eof = 0;
-	dd->dw0.suc_eof = eof;
-	dd->dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-	dd->buffer = (void *)buf;
-	dd->next = (dma_descriptor_t *)next;
+	hw_desc->dw0.size = size;
+	hw_desc->dw0.length = length;
+	hw_desc->dw0.err_eof = 0;
+	hw_desc->dw0.suc_eof = eof;
+	hw_desc->dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
+	hw_desc->buffer = (void *)buf;
+	hw_desc->next = (dma_descriptor_t *)next;
 }
 
 static int guard(const struct esp_sdr_dma_job *j, const void *dst, uint32_t flags)
@@ -156,33 +156,33 @@ static int guard(const struct esp_sdr_dma_job *j, const void *dst, uint32_t flag
 /* The destination list over bytes at dst, 4092 a descriptor; the last takes the rest. */
 static int rx_build(struct esp_sdr_dma_job *j, void *dst)
 {
-	uint32_t left = j->bytes, n = esp_sdr_dma_rx_count(left);
-	uint8_t *p = dst;
+	uint32_t left = j->bytes, desc_count = esp_sdr_dma_rx_count(left);
+	uint8_t *cursor = dst;
 
-	if (n > j->rx_max) {
+	if (desc_count > j->rx_max) {
 		return -ENOSPC;
 	}
-	for (uint32_t i = 0; i < n; i++) {
-		uint32_t c = MIN(left, ESP_SDR_DMA_PIECE_MAX);
+	for (uint32_t i = 0; i < desc_count; i++) {
+		uint32_t piece_bytes = MIN(left, ESP_SDR_DMA_PIECE_MAX);
 
-		desc_fill(&j->rx[i], p, c, 0, i + 1U < n ? &j->rx[i + 1U] : NULL, false);
-		p += c;
-		left -= c;
+		desc_fill(&j->rx[i], cursor, piece_bytes, 0, i + 1U < desc_count ? &j->rx[i + 1U] : NULL, false);
+		cursor += piece_bytes;
+		left -= piece_bytes;
 	}
-	j->nrx = n;
+	j->nrx = desc_count;
 	return 0;
 }
 
 int esp_sdr_dma_gather_build(struct esp_sdr_dma_job *j, void *dst,
-			     const struct esp_sdr_dma_seg *seg, uint32_t n, uint32_t flags)
+			     const struct esp_sdr_dma_seg *seg, uint32_t seg_count, uint32_t flags)
 {
 	uint32_t total = 0;
 	int ret;
 
-	if (n == 0U || n > j->tx_max) {
+	if (seg_count == 0U || seg_count > j->tx_max) {
 		return -ENOSPC;
 	}
-	for (uint32_t i = 0; i < n; i++) {
+	for (uint32_t i = 0; i < seg_count; i++) {
 		if (seg[i].len == 0U || seg[i].len > ESP_SDR_DMA_PIECE_MAX) {
 			return -EINVAL;
 		}
@@ -193,7 +193,7 @@ int esp_sdr_dma_gather_build(struct esp_sdr_dma_job *j, void *dst,
 	}
 	j->bytes = total;
 	ret = guard(j, dst, flags);
-	for (uint32_t i = 0; ret == 0 && i < n; i++) {
+	for (uint32_t i = 0; ret == 0 && i < seg_count; i++) {
 		if ((flags & ESP_SDR_DMA_CPU_OWNS_BANKS) == 0U &&
 		    esp_sdr_dma_in_bank(seg[i].src, seg[i].len)) {
 			ret = -EACCES;
@@ -202,26 +202,26 @@ int esp_sdr_dma_gather_build(struct esp_sdr_dma_job *j, void *dst,
 	if (ret != 0) {
 		return ret;
 	}
-	for (uint32_t i = 0; i < n; i++) {
+	for (uint32_t i = 0; i < seg_count; i++) {
 		desc_fill(&j->tx[i], seg[i].src, seg[i].len, seg[i].len,
-			  i + 1U < n ? &j->tx[i + 1U] : NULL, i + 1U == n);
+			  i + 1U < seg_count ? &j->tx[i + 1U] : NULL, i + 1U == seg_count);
 	}
-	j->ntx = n;
+	j->ntx = seg_count;
 	return rx_build(j, dst);
 }
 
 int esp_sdr_dma_copy_build(struct esp_sdr_dma_job *j, void *dst, const void *src, uint32_t len,
 			   uint32_t piece, uint32_t flags)
 {
-	uint32_t n, left = len;
-	const uint8_t *p = src;
+	uint32_t desc_count, left = len;
+	const uint8_t *cursor = src;
 	int ret;
 
 	if (len == 0U || piece == 0U || piece > ESP_SDR_DMA_PIECE_MAX) {
 		return -EINVAL;
 	}
-	n = DIV_ROUND_UP(len, piece);
-	if (n > j->tx_max) {
+	desc_count = DIV_ROUND_UP(len, piece);
+	if (desc_count > j->tx_max) {
 		return -ENOSPC;
 	}
 	if (((uintptr_t)dst & 3U) != 0U || (len & 3U) != 0U) {
@@ -235,55 +235,55 @@ int esp_sdr_dma_copy_build(struct esp_sdr_dma_job *j, void *dst, const void *src
 	if (ret != 0) {
 		return ret;
 	}
-	for (uint32_t i = 0; i < n; i++) {
-		uint32_t c = MIN(left, piece);
+	for (uint32_t i = 0; i < desc_count; i++) {
+		uint32_t piece_bytes = MIN(left, piece);
 
-		desc_fill(&j->tx[i], p, c, c, i + 1U < n ? &j->tx[i + 1U] : NULL, i + 1U == n);
-		p += c;
-		left -= c;
+		desc_fill(&j->tx[i], cursor, piece_bytes, piece_bytes, i + 1U < desc_count ? &j->tx[i + 1U] : NULL, i + 1U == desc_count);
+		cursor += piece_bytes;
+		left -= piece_bytes;
 	}
-	j->ntx = n;
+	j->ntx = desc_count;
 	return rx_build(j, dst);
 }
 
-int esp_sdr_dma_arm(struct esp_sdr_dma *h, struct esp_sdr_dma_job *j, struct esp_sdr_dma_kick *k)
+int esp_sdr_dma_arm(struct esp_sdr_dma *dma, struct esp_sdr_dma_job *j, struct esp_sdr_dma_kick *k)
 {
-	const uint32_t ch = h->ch;
+	const uint32_t channel = dma->ch;
 
 	if (j->ntx == 0U || j->nrx == 0U) {
 		return -EINVAL;
 	}
-	if (h->running) {
+	if (dma->running) {
 		return -EBUSY;
 	}
 	/* The RX descriptors hold the previous run's lengths and owner. */
 	for (uint32_t i = 0; i < j->nrx; i++) {
-		dma_descriptor_t *dd = (dma_descriptor_t *)&j->rx[i];
+		dma_descriptor_t *hw_desc = (dma_descriptor_t *)&j->rx[i];
 
-		dd->dw0.length = 0;
-		dd->dw0.suc_eof = 0;
-		dd->dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
+		hw_desc->dw0.length = 0;
+		hw_desc->dw0.suc_eof = 0;
+		hw_desc->dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
 	}
-	gdma_ll_rx_reset_channel(dev(), ch);
-	gdma_ll_tx_reset_channel(dev(), ch);
-	gdma_ll_rx_connect_to_mem(dev(), ch, M2M_ID);
-	gdma_ll_tx_connect_to_mem(dev(), ch, M2M_ID);
-	gdma_ll_rx_clear_interrupt_status(dev(), ch, GDMA_LL_RX_EVENT_MASK);
-	gdma_ll_tx_clear_interrupt_status(dev(), ch, GDMA_LL_TX_EVENT_MASK);
-	gdma_ll_rx_set_desc_addr(dev(), ch, (uint32_t)(uintptr_t)j->rx);
-	gdma_ll_tx_set_desc_addr(dev(), ch, (uint32_t)(uintptr_t)j->tx);
+	gdma_ll_rx_reset_channel(dev(), channel);
+	gdma_ll_tx_reset_channel(dev(), channel);
+	gdma_ll_rx_connect_to_mem(dev(), channel, M2M_ID);
+	gdma_ll_tx_connect_to_mem(dev(), channel, M2M_ID);
+	gdma_ll_rx_clear_interrupt_status(dev(), channel, GDMA_LL_RX_EVENT_MASK);
+	gdma_ll_tx_clear_interrupt_status(dev(), channel, GDMA_LL_TX_EVENT_MASK);
+	gdma_ll_rx_set_desc_addr(dev(), channel, (uint32_t)(uintptr_t)j->rx);
+	gdma_ll_tx_set_desc_addr(dev(), channel, (uint32_t)(uintptr_t)j->tx);
 	barrier_dmem_fence_full();
-	h->job = j;
-	h->running = true;
+	dma->job = j;
+	dma->running = true;
 	if (k != NULL) {
 		/* The link words as the starts write them: the list's low 20 bits and START. */
-		const typeof(dev()->channel[ch].in.link) in = {
+		const typeof(dev()->channel[channel].in.link) in = {
 			.addr = (uint32_t)(uintptr_t)j->rx, .start = 1};
-		const typeof(dev()->channel[ch].out.link) out = {
+		const typeof(dev()->channel[channel].out.link) out = {
 			.addr = (uint32_t)(uintptr_t)j->tx, .start = 1};
 
-		k->reg[0] = (uint32_t)(uintptr_t)&dev()->channel[ch].in.link;
-		k->reg[1] = (uint32_t)(uintptr_t)&dev()->channel[ch].out.link;
+		k->reg[0] = (uint32_t)(uintptr_t)&dev()->channel[channel].in.link;
+		k->reg[1] = (uint32_t)(uintptr_t)&dev()->channel[channel].out.link;
 		k->val[0] = in.val;
 		k->val[1] = out.val;
 	}
@@ -296,89 +296,89 @@ void esp_sdr_dma_kick_cpu(const struct esp_sdr_dma_kick *k)
 	*(volatile uint32_t *)k->reg[1] = k->val[1];
 }
 
-int esp_sdr_dma_start(struct esp_sdr_dma *h, struct esp_sdr_dma_job *j)
+int esp_sdr_dma_start(struct esp_sdr_dma *dma, struct esp_sdr_dma_job *j)
 {
-	int ret = esp_sdr_dma_arm(h, j, NULL);
+	int ret = esp_sdr_dma_arm(dma, j, NULL);
 
 	if (ret == 0) {
-		gdma_ll_rx_start(dev(), h->ch);
-		gdma_ll_tx_start(dev(), h->ch);
+		gdma_ll_rx_start(dev(), dma->ch);
+		gdma_ll_tx_start(dev(), dma->ch);
 	}
 	return ret;
 }
 
-bool esp_sdr_dma_done(struct esp_sdr_dma *h)
+bool esp_sdr_dma_done(struct esp_sdr_dma *dma)
 {
-	return !h->running ||
-	       (gdma_ll_rx_get_interrupt_status(dev(), h->ch, true) & GDMA_LL_EVENT_RX_SUC_EOF) != 0U;
+	return !dma->running ||
+	       (gdma_ll_rx_get_interrupt_status(dev(), dma->ch, true) & GDMA_LL_EVENT_RX_SUC_EOF) != 0U;
 }
 
 /* Registers and first descriptors, before a reset wipes them. */
-static void snapshot(struct esp_sdr_dma *h)
+static void snapshot(struct esp_sdr_dma *dma)
 {
-	const uint32_t ch = h->ch;
-	const uint32_t *rx = (const uint32_t *)h->job->rx, *tx = (const uint32_t *)h->job->tx;
+	const uint32_t channel = dma->ch;
+	const uint32_t *rx_words = (const uint32_t *)dma->job->rx, *tx_words = (const uint32_t *)dma->job->tx;
 
-	h->dbg[0] = gdma_ll_rx_get_interrupt_status(dev(), ch, true);
-	h->dbg[1] = gdma_ll_tx_get_interrupt_status(dev(), ch, true);
-	h->dbg[2] = gdma_ll_rx_is_desc_fsm_idle(dev(), ch) | (gdma_ll_tx_is_desc_fsm_idle(dev(), ch) << 1) |
+	dma->dbg[0] = gdma_ll_rx_get_interrupt_status(dev(), channel, true);
+	dma->dbg[1] = gdma_ll_tx_get_interrupt_status(dev(), channel, true);
+	dma->dbg[2] = gdma_ll_rx_is_desc_fsm_idle(dev(), channel) | (gdma_ll_tx_is_desc_fsm_idle(dev(), channel) << 1) |
 		    (SYSTEM.perip_clk_en1.dma_clk_en << 2) | (SYSTEM.perip_rst_en1.dma_rst << 3);
-	h->dbg[3] = gdma_ll_rx_get_prefetched_desc_addr(dev(), ch);
-	h->dbg[4] = gdma_ll_tx_get_prefetched_desc_addr(dev(), ch);
-	h->dbg[5] = gdma_ll_rx_get_success_eof_desc_addr(dev(), ch);
-	h->dbg[6] = gdma_ll_tx_get_eof_desc_addr(dev(), ch);
-	h->dbg[7] = dev()->channel[ch].in.peri_sel.val | (dev()->channel[ch].out.peri_sel.val << 8) |
-		    (dev()->channel[ch].in.conf0.mem_trans_en << 16);
-	h->dbg[8] = rx[0];
-	h->dbg[9] = tx[0];
-	h->dbg[10] = (uint32_t)(uintptr_t)h->job->rx;
-	h->dbg[11] = (uint32_t)(uintptr_t)h->job->tx;
+	dma->dbg[3] = gdma_ll_rx_get_prefetched_desc_addr(dev(), channel);
+	dma->dbg[4] = gdma_ll_tx_get_prefetched_desc_addr(dev(), channel);
+	dma->dbg[5] = gdma_ll_rx_get_success_eof_desc_addr(dev(), channel);
+	dma->dbg[6] = gdma_ll_tx_get_eof_desc_addr(dev(), channel);
+	dma->dbg[7] = dev()->channel[channel].in.peri_sel.val | (dev()->channel[channel].out.peri_sel.val << 8) |
+		    (dev()->channel[channel].in.conf0.mem_trans_en << 16);
+	dma->dbg[8] = rx_words[0];
+	dma->dbg[9] = tx_words[0];
+	dma->dbg[10] = (uint32_t)(uintptr_t)dma->job->rx;
+	dma->dbg[11] = (uint32_t)(uintptr_t)dma->job->tx;
 }
 
-const char *esp_sdr_dma_debug(const struct esp_sdr_dma *h, char *buf, size_t len)
+const char *esp_sdr_dma_debug(const struct esp_sdr_dma *dma, char *buf, size_t len)
 {
 	snprintf(buf, len,
 		 "ch %u: raw rx 0x%x tx 0x%x, idle rx %u tx %u, clk %u rst %u, desc rx 0x%08x tx 0x%08x,"
 		 " eof rx 0x%08x tx 0x%08x, sel in 0x%x out 0x%x m2m %u, w0 rx 0x%08x tx 0x%08x,"
 		 " lists rx 0x%08x tx 0x%08x",
-		 h->ch, h->dbg[0], h->dbg[1], h->dbg[2] & 1U, (h->dbg[2] >> 1) & 1U,
-		 (h->dbg[2] >> 2) & 1U, (h->dbg[2] >> 3) & 1U, h->dbg[3], h->dbg[4], h->dbg[5],
-		 h->dbg[6], h->dbg[7] & 0xffU, (h->dbg[7] >> 8) & 0xffU, h->dbg[7] >> 16, h->dbg[8],
-		 h->dbg[9], h->dbg[10], h->dbg[11]);
+		 dma->ch, dma->dbg[0], dma->dbg[1], dma->dbg[2] & 1U, (dma->dbg[2] >> 1) & 1U,
+		 (dma->dbg[2] >> 2) & 1U, (dma->dbg[2] >> 3) & 1U, dma->dbg[3], dma->dbg[4], dma->dbg[5],
+		 dma->dbg[6], dma->dbg[7] & 0xffU, (dma->dbg[7] >> 8) & 0xffU, dma->dbg[7] >> 16, dma->dbg[8],
+		 dma->dbg[9], dma->dbg[10], dma->dbg[11]);
 	return buf;
 }
 
-int esp_sdr_dma_wait(struct esp_sdr_dma *h, uint32_t timeout_us)
+int esp_sdr_dma_wait(struct esp_sdr_dma *dma, uint32_t timeout_us)
 {
-	const uint32_t t0 = k_cycle_get_32(), lim = k_us_to_cyc_ceil32(timeout_us);
+	const uint32_t start_cycles = k_cycle_get_32(), lim = k_us_to_cyc_ceil32(timeout_us);
 
 	for (;;) {
-		uint32_t rx = gdma_ll_rx_get_interrupt_status(dev(), h->ch, true);
+		uint32_t rx_status = gdma_ll_rx_get_interrupt_status(dev(), dma->ch, true);
 
-		if ((rx & GDMA_LL_EVENT_RX_SUC_EOF) != 0U) {
+		if ((rx_status & GDMA_LL_EVENT_RX_SUC_EOF) != 0U) {
 			/* The last words may still be on their way into memory: wait for the FSM. */
-			while (!gdma_ll_rx_is_desc_fsm_idle(dev(), h->ch) &&
-			       k_cycle_get_32() - t0 <= lim) {
+			while (!gdma_ll_rx_is_desc_fsm_idle(dev(), dma->ch) &&
+			       k_cycle_get_32() - start_cycles <= lim) {
 			}
-			h->running = false;
+			dma->running = false;
 			return 0;
 		}
-		if ((rx & RX_ERRORS) != 0U ||
-		    (gdma_ll_tx_get_interrupt_status(dev(), h->ch, true) & TX_ERRORS) != 0U) {
-			snapshot(h);
+		if ((rx_status & RX_ERRORS) != 0U ||
+		    (gdma_ll_tx_get_interrupt_status(dev(), dma->ch, true) & TX_ERRORS) != 0U) {
+			snapshot(dma);
 			break;
 		}
-		if (k_cycle_get_32() - t0 > lim) {
-			snapshot(h);
-			gdma_ll_tx_reset_channel(dev(), h->ch);
-			gdma_ll_rx_reset_channel(dev(), h->ch);
-			h->running = false;
+		if (k_cycle_get_32() - start_cycles > lim) {
+			snapshot(dma);
+			gdma_ll_tx_reset_channel(dev(), dma->ch);
+			gdma_ll_rx_reset_channel(dev(), dma->ch);
+			dma->running = false;
 			return -ETIMEDOUT;
 		}
 	}
-	gdma_ll_tx_reset_channel(dev(), h->ch);
-	gdma_ll_rx_reset_channel(dev(), h->ch);
-	h->running = false;
+	gdma_ll_tx_reset_channel(dev(), dma->ch);
+	gdma_ll_rx_reset_channel(dev(), dma->ch);
+	dma->running = false;
 	return -EIO;
 }
 
@@ -447,7 +447,7 @@ void esp_sdr_bkdma_release(void)
 	atomic_clear_bit(&bk_claimed, 0);
 }
 
-int esp_sdr_bkdma_prepare(struct esp_sdr_bkdma_run *r, uint32_t apb, void *mem, uint32_t words,
+int esp_sdr_bkdma_prepare(struct esp_sdr_bkdma_run *run, uint32_t apb, void *mem, uint32_t words,
 			  uint32_t flags, const uint32_t *map)
 {
 	const bool to_mem = (flags & ESP_SDR_BKDMA_TO_MEM) != 0U;
@@ -460,43 +460,43 @@ int esp_sdr_bkdma_prepare(struct esp_sdr_bkdma_run *r, uint32_t apb, void *mem, 
 	if ((flags & ESP_SDR_DMA_CPU_OWNS_BANKS) == 0U && esp_sdr_dma_in_bank(mem, words * 4U)) {
 		return -EACCES;
 	}
-	r->cfg = PERI_BACKUP_ENA | (to_mem ? PERI_BACKUP_TO_MEM : 0U) | BK_CFG_DEFAULT |
+	run->cfg = PERI_BACKUP_ENA | (to_mem ? PERI_BACKUP_TO_MEM : 0U) | BK_CFG_DEFAULT |
 		 (words << PERI_BACKUP_SIZE_S) | (map_mode ? PERI_BACKUP_ADDR_MAP_MODE : 0U);
-	r->apb = apb;
-	r->mem = (uint32_t)(uintptr_t)mem;
-	r->map_mode = map_mode;
+	run->apb = apb;
+	run->mem = (uint32_t)(uintptr_t)mem;
+	run->map_mode = map_mode;
 	for (int i = 0; i < 4; i++) {
-		r->map[i] = map_mode ? map[i] : 0U;
+		run->map[i] = map_mode ? map[i] : 0U;
 	}
 	return 0;
 }
 
-void esp_sdr_bkdma_start(const struct esp_sdr_bkdma_run *r)
+void esp_sdr_bkdma_start(const struct esp_sdr_bkdma_run *run)
 {
-	if (!bk.known || bk.apb != r->apb) {
-		REG_WRITE(PERI_BACKUP_APB_ADDR_REG, r->apb);
-		bk.apb = r->apb;
+	if (!bk.known || bk.apb != run->apb) {
+		REG_WRITE(PERI_BACKUP_APB_ADDR_REG, run->apb);
+		bk.apb = run->apb;
 	}
-	if (!bk.known || bk.mem != r->mem) {
-		REG_WRITE(PERI_BACKUP_MEM_ADDR_REG, r->mem);
-		bk.mem = r->mem;
+	if (!bk.known || bk.mem != run->mem) {
+		REG_WRITE(PERI_BACKUP_MEM_ADDR_REG, run->mem);
+		bk.mem = run->mem;
 	}
-	if (r->map_mode) {
+	if (run->map_mode) {
 		for (int i = 0; i < 4; i++) {
-			if (!bk.known || bk.map[i] != r->map[i]) {
-				REG_WRITE(PERI_BACKUP_REG_MAP0_REG + 4U * i, r->map[i]);
-				bk.map[i] = r->map[i];
+			if (!bk.known || bk.map[i] != run->map[i]) {
+				REG_WRITE(PERI_BACKUP_REG_MAP0_REG + 4U * i, run->map[i]);
+				bk.map[i] = run->map[i];
 			}
 		}
 	}
 	/* ENA (with the rest) before START unless CONFIG already holds this run. */
-	if (!bk.known || bk.cfg != r->cfg) {
-		REG_WRITE(PERI_BACKUP_CONFIG_REG, r->cfg);
-		bk.cfg = r->cfg;
+	if (!bk.known || bk.cfg != run->cfg) {
+		REG_WRITE(PERI_BACKUP_CONFIG_REG, run->cfg);
+		bk.cfg = run->cfg;
 	}
 	bk.known = true;
 	barrier_dmem_fence_full();
-	REG_WRITE(PERI_BACKUP_CONFIG_REG, r->cfg | PERI_BACKUP_START);
+	REG_WRITE(PERI_BACKUP_CONFIG_REG, run->cfg | PERI_BACKUP_START);
 }
 
 void esp_sdr_bkdma_forget(void)
@@ -511,12 +511,12 @@ bool esp_sdr_bkdma_done(void)
 
 int esp_sdr_bkdma_wait(uint32_t timeout_cyc)
 {
-	const uint32_t t0 = k_cycle_get_32();
+	const uint32_t start_cycles = k_cycle_get_32();
 	uint32_t raw;
 	int ret = 0;
 
 	while (((raw = REG_READ(PERI_BACKUP_INT_RAW_REG)) & BK_INT_RAW) == 0U) {
-		if (k_cycle_get_32() - t0 > timeout_cyc) {
+		if (k_cycle_get_32() - start_cycles > timeout_cyc) {
 			ret = -ETIMEDOUT;
 			break;
 		}

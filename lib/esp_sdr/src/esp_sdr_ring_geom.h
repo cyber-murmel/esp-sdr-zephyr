@@ -44,7 +44,7 @@ struct geom {
  * the windows shrink with it (sg late + 128, eg 2 late + 128) and the sentinel words a unit drop
  * from sg + eg. A switch later than late is the LATE error and a restart, as before.
  */
-static inline int geom_init(struct geom *g, uint32_t unit, uint32_t late_cfg)
+static inline int geom_init(struct geom *geometry, uint32_t unit, uint32_t late_cfg)
 {
 	if (unit == 0U) {
 		unit = ESP_SDR_RING_UNIT_DEFAULT;
@@ -52,23 +52,23 @@ static inline int geom_init(struct geom *g, uint32_t unit, uint32_t late_cfg)
 	if (unit < ESP_SDR_RING_UNIT_MIN || unit > ESP_SDR_RING_UNIT_DEFAULT || unit % 64U != 0U) {
 		return -EINVAL;
 	}
-	g->thr = unit;
+	geometry->thr = unit;
 	/* A start window longer than the unit would overlap the end window. */
-	g->sg = MIN(3072U, unit);
-	g->late = MIN(2000U, g->sg - 128U);
+	geometry->sg = MIN(3072U, unit);
+	geometry->late = MIN(2000U, geometry->sg - 128U);
 	if (late_cfg != 0U) {
 		if (late_cfg < 64U) {
 			return -EINVAL;
 		}
-		g->late = MIN(g->late, late_cfg);
-		g->sg = g->late + 128U;
+		geometry->late = MIN(geometry->late, late_cfg);
+		geometry->sg = geometry->late + 128U;
 	}
-	g->eg = MIN(4096U, 2U * g->late + 128U);
-	g->sg0 = 1024U + MIN(2048U, unit / 2U);
-	g->min0 = unit - MIN(1024U, unit / 2U);
-	g->slice = MIN(SLICE_PAIRS, unit / 4U);
-	if (g->late + 64U >= g->sg || 2U * g->late + 64U >= g->eg ||
-	    g->sg > g->thr || g->sg + g->thr > RING_PAIRS || g->eg + g->thr > RING_PAIRS) {
+	geometry->eg = MIN(4096U, 2U * geometry->late + 128U);
+	geometry->sg0 = 1024U + MIN(2048U, unit / 2U);
+	geometry->min0 = unit - MIN(1024U, unit / 2U);
+	geometry->slice = MIN(SLICE_PAIRS, unit / 4U);
+	if (geometry->late + 64U >= geometry->sg || 2U * geometry->late + 64U >= geometry->eg ||
+	    geometry->sg > geometry->thr || geometry->sg + geometry->thr > RING_PAIRS || geometry->eg + geometry->thr > RING_PAIRS) {
 		return -EINVAL;
 	}
 	return 0;

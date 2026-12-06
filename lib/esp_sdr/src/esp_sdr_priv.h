@@ -400,9 +400,9 @@
  */
 static inline uint32_t iqe_window_mode(void)
 {
-	uint32_t c0 = sys_read32(IQE_CTRL0_REG);
+	uint32_t ctrl0 = sys_read32(IQE_CTRL0_REG);
 
-	sys_write32((c0 & ~IQE_CTRL0_MODE) | FIELD_PREP(IQE_CTRL0_MODE, 1), IQE_CTRL0_REG);
+	sys_write32((ctrl0 & ~IQE_CTRL0_MODE) | FIELD_PREP(IQE_CTRL0_MODE, 1), IQE_CTRL0_REG);
 	return (sys_read32(IQE_CTRL1_REG) &
 		~(IQE_CTRL1_SRC | IQE_CTRL1_COUNT | IQE_CTRL1_START | IQE_CTRL1_EN)) |
 	       FIELD_PREP(IQE_CTRL1_SRC, 2) | FIELD_PREP(IQE_CTRL1_COUNT, IQE_COUNT_MAX - 1U);
@@ -658,10 +658,10 @@ int esp_sdr_s31_dc_calibrate(esp_sdr_s31_dc_measure_t measure, void *user,
 			     struct esp_sdr_rx_dc *out);
 /*
  * The DAC reader on group 2 (esp_sdr_replay.c), lock held: start it with ctrl at a DUMP_MODE rate
- * code, setting *t0 to the cycle count at the trigger; while it plays, captures and the ring give
+ * code, setting *first_cycles to the cycle count at the trigger; while it plays, captures and the ring give
  * -EBUSY, since both write the ownership register. -EAGAIN before the first tune.
  */
-int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *t0);
+int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *first_cycles);
 void esp_sdr_s31_dac_stop(void);
 bool esp_sdr_s31_dac_busy(void);
 /* Every group the CPU's again, the engine and the reader stopped, for a reset (esp_sdr_s31.c). */
@@ -720,10 +720,10 @@ static inline int esp_sdr_arb_gate(bool passive)
 	return 0;
 }
 #endif
-/* Re-force a fixed receive gain last applied more than 20 ms ago; lock held. Returns whether it did. */
+/* Re-force a fixed receive gain last applied more than @p max_age_ms ago; lock held. Returns whether it did. */
 bool esp_sdr_rx_gain_refresh(void);
 /* The same with another age, for a ring run that never transmits (the loss follows transmissions). */
-bool esp_sdr_rx_gain_refresh_after(uint32_t ms);
+bool esp_sdr_rx_gain_refresh_after(uint32_t max_age_ms);
 /*
  * Force receive gain @p index now, without the front end setup esp_sdr_rx_set_gain() does
  * (the gapless gain servo, interrupts off); returns the cycles it took. Lock held.

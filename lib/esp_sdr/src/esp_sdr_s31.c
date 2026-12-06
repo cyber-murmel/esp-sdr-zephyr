@@ -119,18 +119,18 @@ static bool dump_ready;
 
 static unsigned int pll_read(unsigned int reg)
 {
-	unsigned int v;
+	unsigned int value;
 
 	regi2c_enter_critical();
-	v = rom_chip_i2c_readReg(RFPLL_BLOCK, RFPLL_HOST, reg);
+	value = rom_chip_i2c_readReg(RFPLL_BLOCK, RFPLL_HOST, reg);
 	regi2c_exit_critical();
-	return v;
+	return value;
 }
 
-static void pll_write(unsigned int reg, unsigned int v)
+static void pll_write(unsigned int reg, unsigned int value)
 {
 	regi2c_enter_critical();
-	rom_chip_i2c_writeReg(RFPLL_BLOCK, RFPLL_HOST, reg, v);
+	rom_chip_i2c_writeReg(RFPLL_BLOCK, RFPLL_HOST, reg, value);
 	regi2c_exit_critical();
 }
 
@@ -656,7 +656,7 @@ static __noinline int dump_run(size_t words, unsigned int rate_field,
 					 uint32_t *cycles, uint32_t *end, uint32_t *t_trigger)
 {
 	uint32_t ctrl = dump_reset_ctrl | BURST_CAPACITY | DUMP_CTRL_CIRCULAR;
-	uint32_t at = 0U;
+	uint32_t write_index = 0U;
 	unsigned int key = BURST_PARK ? group_take() : irq_lock();
 	uint32_t start;
 	int ret = 0;
@@ -694,12 +694,12 @@ static __noinline int dump_run(size_t words, unsigned int rate_field,
 			ret = -EOVERFLOW;
 		}
 	}
-	while (ret == 0 && at < words &&
+	while (ret == 0 && write_index < words &&
 	       (uint32_t)esp_cpu_get_cycle_count() - start < DUMP_CYCLES_MAX) {
-		at = REG_READ(DUMP_MODE_REG) & DUMP_MODE_INDEX;
+		write_index = REG_READ(DUMP_MODE_REG) & DUMP_MODE_INDEX;
 	}
 	*cycles = (uint32_t)esp_cpu_get_cycle_count() - start;
-	*end = at;
+	*end = write_index;
 	REG_CLR_BIT(DUMP_CTRL_REG, DUMP_CTRL_RUN);
 	REG_WRITE(DUMP_USAGE_REG, 0U);
 #if defined(CONFIG_ESP_SDR_DIAG16_WIDE4)
@@ -718,7 +718,7 @@ static __noinline int dump_run(size_t words, unsigned int rate_field,
 	} else {
 		irq_unlock(key);
 	}
-	if (ret == 0 && (at < words || at >= BURST_CAPACITY)) {
+	if (ret == 0 && (write_index < words || write_index >= BURST_CAPACITY)) {
 		ret = -ETIMEDOUT;
 	}
 	return ret;
@@ -807,10 +807,10 @@ int esp_sdr_s31_capture(enum esp_sdr_rate rate, size_t count, void (*hook)(void 
  */
 int esp_sdr_s31_diag_burst(size_t count, void (*hook)(void *user), void *user, uint32_t *t_trigger)
 {
-	uint32_t us, past, t;
+	uint32_t elapsed_us, past, fallback_trigger;
 
-	return capture_run(ESP_SDR_RATE_80MSPS, count, hook, user, true, &us, &past,
-			   t_trigger != NULL ? t_trigger : &t);
+	return capture_run(ESP_SDR_RATE_80MSPS, count, hook, user, true, &elapsed_us, &past,
+			   t_trigger != NULL ? t_trigger : &fallback_trigger);
 }
 
 /*
@@ -889,7 +889,7 @@ bool esp_sdr_s31_dump_ready(void)
 }
 #endif
 
-int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *t0)
+int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *first_cycles)
 {
 	if (esp_sdr_bank2_reserved) {
 		return -EBUSY;
@@ -914,7 +914,7 @@ int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *t0)
 	REG_WRITE(DUMP_USAGE_REG, DUMP_USAGE_DAC);
 	__asm__ volatile("fence" ::: "memory");
 	REG_WRITE(DAC_TRIG_REG, 0U);
-	*t0 = (uint32_t)esp_cpu_get_cycle_count();
+	*first_cycles = (uint32_t)esp_cpu_get_cycle_count();
 	REG_WRITE(DAC_TRIG_REG, ctrl);
 	irq_unlock(key);
 	dac_on = true;
@@ -1068,15 +1068,15 @@ static void dc_apply(unsigned int index, const int codes[2])
 	unsigned int i = (unsigned int)codes[0];
 	unsigned int q = (unsigned int)codes[1];
 	/* Baseband DC only: RF DC, the gains and the I/Q calibration stay. */
-	uint32_t a = (gain_words[index][0] & ~((511U << 13) | BIT(31))) | (q << 13) |
+	uint32_t word0 = (gain_words[index][0] & ~((511U << 13) | BIT(31))) | (q << 13) |
 		     ((i & 1U) << 31);
-	uint32_t b = (gain_words[index][1] & ~255U) | (i >> 1);
+	uint32_t word1 = (gain_words[index][1] & ~255U) | (i >> 1);
 	const unsigned int slots[] = {index, index + GAIN_LOW, GAIN_SHADOW,
 				      GAIN_SHADOW + GAIN_LOW};
 	uint32_t reg;
 
 	for (unsigned int j = 0; j < ARRAY_SIZE(slots); j++) {
-		__real_phy_write_gain_mem(a, b, gain_words[index][2], slots[j]);
+		__real_phy_write_gain_mem(word0, word1, gain_words[index][2], slots[j]);
 	}
 	gain_corrected = (int)index;
 	phy_pbus_force_test(2, 2, i);
@@ -1087,77 +1087,69 @@ static void dc_apply(unsigned int index, const int codes[2])
 	k_msleep(DC_APPLY_MS);
 }
 
-static int64_t dc_cost(const int32_t m[2])
+static int64_t dc_cost(const int32_t mean[2])
 {
-	return (int64_t)m[0] * m[0] + (int64_t)m[1] * m[1];
+	return (int64_t)mean[0] * mean[0] + (int64_t)mean[1] * mean[1];
 }
 
-int esp_sdr_s31_dc_calibrate(esp_sdr_s31_dc_measure_t measure, void *user,
-			     struct esp_sdr_rx_dc *out)
-{
-	unsigned int index = gain_code;
-	int base[2], best[2];
-	int32_t mi[2], mq[2];
-	int64_t best_cost;
-	int32_t a, b, c, d;
+/* The 2x2 response of the measured I and Q to the I and Q DAC codes, and its determinant. */
+struct dc_response {
+	int32_t i_per_i, i_per_q, q_per_i, q_per_q;
 	int64_t det;
-	int di, dq;
+};
 
-	*out = (struct esp_sdr_rx_dc){0};
-	if (gain_agc || !dc_codes(index, base)) {
-		return -ENOTSUP;
-	}
-	/* The shadow slot is an entry of a table that reaches it: nothing would restore that. */
-	if (FIELD_GET(AGC_GAIN_MAX, REG_READ(AGC_FORCE_REG)) >= GAIN_SHADOW) {
-		return -ENOTSUP;
-	}
-	if (!measure(out->before, user)) {
-		return -EIO;
-	}
-	/* A correction from an earlier call is in force, but base holds the PHY's codes. */
-	if (gain_corrected == (int)index && dc_cost(out->before) >= DC_GOAL) {
-		dc_apply(index, base);
-		if (!measure(out->before, user)) {
-			return -EIO;
-		}
-	}
-	out->after[0] = out->before[0];
-	out->after[1] = out->before[1];
-	best_cost = dc_cost(out->before);
-	if (best_cost < DC_GOAL) {
-		return 0;
-	}
-	best[0] = base[0];
-	best[1] = base[1];
+/*
+ * Nudges each DAC by a few codes from base and measures what the DC does. Puts base back and
+ * fails when a measurement fails or the response is too weak or too steep to invert.
+ */
+static int dc_probe_response(esp_sdr_s31_dc_measure_t measure, void *user, unsigned int index,
+			     const int base[2], const struct esp_sdr_rx_dc *out,
+			     struct dc_response *resp)
+{
+	int32_t after_nudge_i[2], after_nudge_q[2];
+	int nudge_i = base[0] > DC_CODE_MAX - DC_NUDGE ? -DC_NUDGE : DC_NUDGE;
+	int nudge_q = base[1] > DC_CODE_MAX - DC_NUDGE ? -DC_NUDGE : DC_NUDGE;
 
-	/* The 2x2 response of I and Q to the two DACs. */
-	di = base[0] > DC_CODE_MAX - DC_NUDGE ? -DC_NUDGE : DC_NUDGE;
-	dq = base[1] > DC_CODE_MAX - DC_NUDGE ? -DC_NUDGE : DC_NUDGE;
-	dc_apply(index, (int[]){base[0] + di, base[1]});
-	if (!measure(mi, user)) {
+	dc_apply(index, (int[]){base[0] + nudge_i, base[1]});
+	if (!measure(after_nudge_i, user)) {
 		dc_apply(index, base);
 		return -EIO;
 	}
-	dc_apply(index, (int[]){base[0], base[1] + dq});
-	if (!measure(mq, user)) {
+	dc_apply(index, (int[]){base[0], base[1] + nudge_q});
+	if (!measure(after_nudge_q, user)) {
 		dc_apply(index, base);
 		return -EIO;
 	}
-	a = (mi[0] - out->before[0]) / di;
-	b = (mq[0] - out->before[0]) / dq;
-	c = (mi[1] - out->before[1]) / di;
-	d = (mq[1] - out->before[1]) / dq;
-	det = (int64_t)a * d - (int64_t)b * c;
-	if ((det < 0 ? -det : det) < DC_DET_MIN || abs(a) > DC_SLOPE_MAX ||
-	    abs(b) > DC_SLOPE_MAX || abs(c) > DC_SLOPE_MAX || abs(d) > DC_SLOPE_MAX) {
+	resp->i_per_i = (after_nudge_i[0] - out->before[0]) / nudge_i;
+	resp->i_per_q = (after_nudge_q[0] - out->before[0]) / nudge_q;
+	resp->q_per_i = (after_nudge_i[1] - out->before[1]) / nudge_i;
+	resp->q_per_q = (after_nudge_q[1] - out->before[1]) / nudge_q;
+	resp->det = (int64_t)resp->i_per_i * resp->q_per_q - (int64_t)resp->i_per_q * resp->q_per_i;
+	if ((resp->det < 0 ? -resp->det : resp->det) < DC_DET_MIN ||
+	    abs(resp->i_per_i) > DC_SLOPE_MAX || abs(resp->i_per_q) > DC_SLOPE_MAX ||
+	    abs(resp->q_per_i) > DC_SLOPE_MAX || abs(resp->q_per_q) > DC_SLOPE_MAX) {
 		dc_apply(index, base);
 		return -ERANGE;
 	}
+	return 0;
+}
+
+/*
+ * Newton steps through the response, each tried at full, half and quarter size; out->after holds
+ * the best measurement and best the codes that gave it (from base on entry).
+ */
+static void dc_descend(esp_sdr_s31_dc_measure_t measure, void *user, unsigned int index,
+		       const int base[2], const struct dc_response *resp,
+		       struct esp_sdr_rx_dc *out, int best[2])
+{
+	int64_t best_cost = dc_cost(out->after);
 
 	for (unsigned int step = 0; step < DC_STEPS && best_cost >= DC_GOAL; step++) {
 		int32_t want[2] = {
-			(int32_t)((-(int64_t)d * out->after[0] + (int64_t)b * out->after[1]) / det),
-			(int32_t)(((int64_t)c * out->after[0] - (int64_t)a * out->after[1]) / det),
+			(int32_t)((-(int64_t)resp->q_per_q * out->after[0] +
+				   (int64_t)resp->i_per_q * out->after[1]) / resp->det),
+			(int32_t)(((int64_t)resp->q_per_i * out->after[0] -
+				   (int64_t)resp->i_per_i * out->after[1]) / resp->det),
 		};
 		bool improved = false;
 
@@ -1191,6 +1183,47 @@ int esp_sdr_s31_dc_calibrate(esp_sdr_s31_dc_measure_t measure, void *user,
 			break;
 		}
 	}
+}
+
+int esp_sdr_s31_dc_calibrate(esp_sdr_s31_dc_measure_t measure, void *user,
+			     struct esp_sdr_rx_dc *out)
+{
+	unsigned int index = gain_code;
+	int base[2], best[2];
+	struct dc_response resp;
+	int ret;
+
+	*out = (struct esp_sdr_rx_dc){0};
+	if (gain_agc || !dc_codes(index, base)) {
+		return -ENOTSUP;
+	}
+	/* The shadow slot is an entry of a table that reaches it: nothing would restore that. */
+	if (FIELD_GET(AGC_GAIN_MAX, REG_READ(AGC_FORCE_REG)) >= GAIN_SHADOW) {
+		return -ENOTSUP;
+	}
+	if (!measure(out->before, user)) {
+		return -EIO;
+	}
+	/* A correction from an earlier call is in force, but base holds the PHY's codes. */
+	if (gain_corrected == (int)index && dc_cost(out->before) >= DC_GOAL) {
+		dc_apply(index, base);
+		if (!measure(out->before, user)) {
+			return -EIO;
+		}
+	}
+	out->after[0] = out->before[0];
+	out->after[1] = out->before[1];
+	if (dc_cost(out->before) < DC_GOAL) {
+		return 0;
+	}
+	best[0] = base[0];
+	best[1] = base[1];
+
+	ret = dc_probe_response(measure, user, index, base, out, &resp);
+	if (ret != 0) {
+		return ret;
+	}
+	dc_descend(measure, user, index, base, &resp, out, best);
 	/* The last trial may have been worse: latch the best seen. */
 	dc_apply(index, best);
 	return 0;

@@ -21,9 +21,9 @@ static int64_t temp_at = INT64_MIN;
 static int16_t temp_dc;
 static int temp_err = -EAGAIN;
 
-int esp_sdr_get_temp_dc(int16_t *dc)
+int esp_sdr_get_temp_dc(int16_t *deci_celsius)
 {
-	struct sensor_value v;
+	struct sensor_value reading;
 	int64_t now = k_uptime_get();
 	int ret;
 
@@ -34,17 +34,17 @@ int esp_sdr_get_temp_dc(int16_t *dc)
 		} else {
 			temp_err = sensor_sample_fetch(temp_dev);
 			if (temp_err == 0) {
-				temp_err = sensor_channel_get(temp_dev, SENSOR_CHAN_DIE_TEMP, &v);
+				temp_err = sensor_channel_get(temp_dev, SENSOR_CHAN_DIE_TEMP, &reading);
 			}
 			if (temp_err == 0) {
-				temp_dc = (int16_t)(v.val1 * 10 + v.val2 / 100000);
+				temp_dc = (int16_t)(reading.val1 * 10 + reading.val2 / 100000);
 			}
 		}
 		temp_at = now;
 	}
 	ret = temp_err;
 	if (ret == 0) {
-		*dc = temp_dc;
+		*deci_celsius = temp_dc;
 	}
 	k_mutex_unlock(&temp_lock);
 	return ret;
