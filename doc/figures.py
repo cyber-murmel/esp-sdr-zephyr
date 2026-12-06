@@ -20,6 +20,7 @@ SCRIPTS = [
     "doc/radio/lo-placement.py",
     "doc/dev/tuning-measurements.py",
     "doc/samples/rates.py",
+    "doc/apps/ubertooth-demod.py",
 ]
 
 

@@ -1,10 +1,10 @@
 # ubertooth internals: measurements, bugs and status
 
 <!-- nav-start -->
-Previous: [ubertooth internals: design](ubertooth-internals-design.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [pcap](../../apps/pcap/README.rst)
+Previous: [ubertooth internals: demodulator bugs and bench logs](ubertooth-internals-bugs.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [pcap](../../apps/pcap/README.rst)
 <!-- nav-end -->
 
-This is a part of [ubertooth internals](ubertooth-internals.md); the other pages are [design](ubertooth-internals-design.md).
+This is a part of [ubertooth internals](ubertooth-internals.md); the other pages are [design](ubertooth-internals-design.md), [demodulator studies](ubertooth-internals-demod.md) and [demodulator bugs and bench logs](ubertooth-internals-bugs.md).
 
 ## Measurements
 
@@ -116,12 +116,13 @@ Measured 2026-11-12, night:
   4.2, the ring's start and the first unit the rest).
 - The slowest of a follow's hops takes 5.1 ms against 10.
 - The events a follow misses stayed at about 12 %, and it caught fewer CONNECT_INDs than sniffing.
-  The cause was the squelch's gate after a retune, in [GFSK and Bluetooth LE](../modem/gfsk.md).
+  The cause was the squelch's gate after a retune, in
+  [Squelch gate after a retune](ubertooth-internals-bugs.md#squelch-gate-after-a-retune).
 
 ## Bugs found
 
 All of these are fixed; the demodulator's fixes came with unit tests. The squelch floor that the
-modes took from the tracker's mean is in [GFSK and Bluetooth LE](../modem/gfsk.md).
+modes took from the tracker's mean is in [Squelch floor](ubertooth-internals-bugs.md#squelch-floor).
 
 ### Demodulator
 
@@ -194,5 +195,5 @@ The BLE finder's clock callback got the promiscuous mode's context: a division b
 - The demodulator's timing and estimation: [GFSK and Bluetooth LE](../modem/gfsk.md).
 
 <!-- nav-start -->
-Previous: [ubertooth internals: design](ubertooth-internals-design.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [pcap](../../apps/pcap/README.rst)
+Previous: [ubertooth internals: demodulator bugs and bench logs](ubertooth-internals-bugs.md) · Up: [ubertooth internals](ubertooth-internals.md) · Next: [pcap](../../apps/pcap/README.rst)
 <!-- nav-end -->

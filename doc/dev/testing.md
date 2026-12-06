@@ -1,7 +1,7 @@
 # Testing
 
 <!-- nav-start -->
-Previous: [Coexistence measurements](coexistence-measurements.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
+Previous: [IEEE 802.15.4 bench](ieee802154-measurements.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
 <!-- nav-end -->
 
 Every pass/fail test of the image is a twister test. All but the S3 variant of
@@ -48,5 +48,5 @@ testing-ci
 ```
 
 <!-- nav-start -->
-Previous: [Coexistence measurements](coexistence-measurements.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
+Previous: [IEEE 802.15.4 bench](ieee802154-measurements.md) · Up: [Reference](index.md) · Next: [Testing: unit tests](testing-unit.md)
 <!-- nav-end -->

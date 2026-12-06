@@ -4,12 +4,14 @@
 Previous: [MCH2022 badge](../apps/mch2022.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Chip notes](chips.md)
 <!-- nav-end -->
 
-This is the fifth and last part of the docs. The first four parts teach the radio, its sample
-paths, the modems and the apps in reading order. This part holds what you look up while working
-on them: chip and board quirks, where code and data are placed, how the tree is tested, a plan
-for a reference radio, three roadmap pages, a design for PHY-less Ethernet links between S31
-boards, the S31 transmit stream and network services, a plan for transmitting from the browser and
-the register pages.
+This is the fifth and last part of the docs. It holds what you look up while working on the first four: chip quirks, code placement, bench logs, the test tiers and the register pages.
+
+## Start here
+
+- Look up a register: [ESP32-S3 registers](registers-esp32s3.md) or [ESP32-C6 registers](registers-esp32c6.md).
+- Find the log behind a number: the bench logs are items 8 to 15 of the list below, one per guide.
+- Test a change: [Testing](testing.md) names the five tiers.
+- Write or review a page: [Writing the docs](writing.md) has the rules.
 
 Each page stands on its own. The guides of Parts 1 to 4 link here for the details.
 
@@ -44,36 +46,39 @@ Do not mix the two: "measured" on a register page is a confidence level, "measur
 10. [Tuning measurements](tuning-measurements.md): a log of the tuning bench runs, with dates and ranges.
 11. [Gain bench](gain-measurements.md): setups, dates and tables behind Gain, Filters and Impairments.
 12. [Coexistence measurements](coexistence-measurements.md): the dated bench runs behind Coexistence.
-13. [Testing](testing.md): the five test tiers from unit tests to smoke tests, CI and the git
+13. [Channelizer measurements](channelizer-measurements.md): the bench log behind the channelizer: cycle budget, CPU 0 costs, the P4 bench and the design note.
+14. [QAM and OFDM measurements](qam-ofdm-measurements.md): setups and tables behind the QAM and OFDM modems.
+15. [802.15.4 measurements](ieee802154-measurements.md): the dated bench entries behind the 802.15.4 PHY: verdict latency, ACKs, losses and CPU share.
+16. [Testing](testing.md): the five test tiers from unit tests to smoke tests, CI and the git
    hooks.
-14. [Writing the docs](writing.md): the rules for a page: reader levels, what may stand where, result
+17. [Writing the docs](writing.md): the rules for a page: reader levels, what may stand where, result
    grades, page kinds and the checks.
-15. [ZigBit reference](zigbit.md): a plan for an RF233 reference radio to check the software
+18. [ZigBit reference](zigbit.md): a plan for an RF233 reference radio to check the software
    802.15.4 radio against.
-16. [DMA chains](dma-chains.md): a roadmap for moving I/Q with descriptor lists: how each chip does
+19. [DMA chains](dma-chains.md): a roadmap for moving I/Q with descriptor lists: how each chip does
    it today, four levers, a common layer and the experiments.
-17. [Hot loops](hot-loops.md): where retro and demoscene tricks could still speed up a hot loop,
+20. [Hot loops](hot-loops.md): where retro and demoscene tricks could still speed up a hot loop,
    ranked, with locations and status.
-18. [Ideas from elsewhere](ideas-from-elsewhere.md): what was taken or left from six outside
+21. [Ideas from elsewhere](ideas-from-elsewhere.md): what was taken or left from six outside
    projects (cnlohr, bitluni, WCH).
-19. [S31 PHY-less Ethernet links](s31-link.md): a design (not built or measured) for MAC-to-MAC
+22. [S31 PHY-less Ethernet links](s31-link.md): a design (not built or measured) for MAC-to-MAC
    links between S31 boards: two jumper setups in MII, a dual-module RGMII board, a one-way ring
    and N boards behind one RJ45 port.
-20. [S31 to host at 80 MS/s](s31-fpga-bridge.md): a plan (not built) for a Colorlight 5A-75B
+23. [S31 to host at 80 MS/s](s31-fpga-bridge.md): a plan (not built) for a Colorlight 5A-75B
    bridge that taps the S31's diag bus at 80 MS/s and sends it over gigabit Ethernet.
-21. [S31 receive at 80 MS/s](s31-rx80.md): what the spike found and why: the synchroniser edge test
+24. [S31 receive at 80 MS/s](s31-rx80.md): what the spike found and why: the synchroniser edge test
    at every start, the pads' drive 0, the check of a live run.
-22. [Transmit stream](txs.md): the S31 streaming DAC transmit (txs): position model, flips,
+25. [Transmit stream](txs.md): the S31 streaming DAC transmit (txs): position model, flips,
    credits and the network feed.
-23. [Network services](network-services.md): the S31 loader on Ethernet: buffers and
+26. [Network services](network-services.md): the S31 loader on Ethernet: buffers and
    memory placement, the board findings, MCUmgr over UDP, the SSH server, MicroPython's REPL over SSH, and why SFTP
    and the Ethernet streamers as extensions were left out.
-24. [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the
+27. [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the
    browser app through a GRWire daemon and the esdr Soapy module to an S31, hosted on GitHub
    Pages.
-25. [ESP32-S3 registers](registers-esp32s3.md): the undocumented S3 radio registers the library
+28. [ESP32-S3 registers](registers-esp32s3.md): the undocumented S3 radio registers the library
    relies on, with fields and evidence.
-26. [ESP32-C6 registers](registers-esp32c6.md): the same for the ESP32-C6.
+29. [ESP32-C6 registers](registers-esp32c6.md): the same for the ESP32-C6.
 
 ```{toctree}
 :maxdepth: 1
@@ -91,6 +96,9 @@ ring-measurements
 tuning-measurements
 gain-measurements
 coexistence-measurements
+channelizer-measurements
+qam-ofdm-measurements
+ieee802154-measurements
 testing
 writing
 zigbit

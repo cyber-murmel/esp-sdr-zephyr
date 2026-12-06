@@ -1,7 +1,7 @@
 # Coexistence measurements
 
 <!-- nav-start -->
-Previous: [Gain, filter and impairment bench](gain-measurements.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [Gain, filter and impairment bench](gain-measurements.md) · Up: [Reference](index.md) · Next: [Channelizer bench and design note](channelizer-measurements.md)
 <!-- nav-end -->
 
 Status: current. This log holds the dated bench runs behind [Coexistence](../radio/coexistence.md): the PHY power-down, link cost, ESP-NOW time slots, Wi-Fi under SDR time slots and the module soak. The summary comes first, then one entry per run. Grades are defined in the [Glossary](../glossary.md).
@@ -113,5 +113,5 @@ DevKitC, script `tmp/coex/t6soak.py`: 100 in-place cycles of `wifitest`, join, `
 Use [Coexistence](../radio/coexistence.md) for the design these runs support, and [Tuning bench](tuning-measurements.md) for the retune time.
 
 <!-- nav-start -->
-Previous: [Gain, filter and impairment bench](gain-measurements.md) · Up: [Reference](index.md) · Next: [Testing](testing.md)
+Previous: [Gain, filter and impairment bench](gain-measurements.md) · Up: [Reference](index.md) · Next: [Channelizer bench and design note](channelizer-measurements.md)
 <!-- nav-end -->

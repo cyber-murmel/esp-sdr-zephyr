@@ -11,6 +11,13 @@ software radio, so the unmodified upstream host tools work.
 The README is the user's view, with the modes' status and the hardware limits that shape the app.
 This page follows it in [Apps](index.md).
 
+The pages, in reading order:
+
+1. [Design](ubertooth-internals-design.md): what replaces the Ubertooth One, the layout and the stream loss.
+2. [Demodulator studies](ubertooth-internals-demod.md): stages, simulator tables and the cycle budget.
+3. [Demodulator bugs and bench logs](ubertooth-internals-bugs.md): the dated runs behind them.
+4. [Measurements, bugs and status](ubertooth-internals-results.md): the first measurements and the other bugs.
+
 The signal processing is told in the guides:
 
 - the GFSK demodulator, its cycle budget and its sensitivity in
@@ -27,6 +34,8 @@ The signal processing is told in the guides:
 :hidden:
 
 ubertooth-internals-design
+ubertooth-internals-demod
+ubertooth-internals-bugs
 ubertooth-internals-results
 ```
 

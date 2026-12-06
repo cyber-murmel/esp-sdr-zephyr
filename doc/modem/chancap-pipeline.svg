@@ -45,7 +45,7 @@
   </g>
   <g text-anchor="middle" font-size="11.5" fill="#5a6270">
     <text x="200" y="102">raw input from the receive ring</text>
-    <text x="200" y="192">64 µs + filter length</text>
+    <text x="200" y="192">64 us + filter length</text>
     <text x="560" y="192">power average vs noise floor, hang time</text>
     <text x="200" y="282">M channels, only while the gate is open</text>
     <text x="200" y="372">one per channel, 4 MS/s for BLE</text>

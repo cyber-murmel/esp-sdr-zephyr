@@ -225,3 +225,23 @@ alternated, the same sources and runtime statistics in each:
   the filterbank to 141 to 145 cycles a pair (without the analysis 128).
 - 5 % of the radio blocks were dropped and the USB threads starved (output records dropped): fewer
   packets decoded than on one core.
+
+### Detector bench notes
+
+Bench figures behind [Burst gating and detection](../../modem/burst-gating.md), moved here from
+that guide.
+
+- The channel detector's minimum of 3 loud blocks: the receiver's noise made thousands of
+  one-block blips a second (2026-10-27: 59 000 bursts in 15 s, 99.7 % shorter than 64 us).
+- Sample by sample the channel detector took 54 % of the CPU at 2 MS/s, the decoders the rest, and
+  the pool ran dry; with whole blocks it takes 25 %.
+- Holes: a channel held open over a hole in the C6's stream would fill its burst with zeros (it
+  did: 1.5 M cycles a burst and thousands lost, 44 000 after).
+- Preamble sightings, at the desk, in 25 s: two symbols in a row came once on an otherwise empty
+  channel, three once on another.
+- Without the BLE gates the decoder spent 98 000 cycles a burst on noise and lost a tenth of them
+  (the survey's 32 us scraps, marked as cut by the C6's drops, ran it 13 000 times in 15 s), and
+  the 40 MS/s survey lost a third of its bursts.
+- Width sorting at the desk: wide windows found few.
+- The angle step (`dec_angle()`) gives bit for bit the angle of the step it replaced. On the S3 the decoder took 23.9 ms on the fixed stream before the quotient `quou`; [Burst gating and detection](../../modem/burst-gating.md) has the value now.
+- The generic analysis found the bursts that fill the channel unknown or wideband, with a median bandwidth of 1.8 MHz of 2.
