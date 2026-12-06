@@ -230,8 +230,8 @@ def test_txcal_stats_and_selection():
 
 
 class CalTx(FakeTx):
-    def __init__(self, ppb=1000, residual=0, fail=None):
-        super().__init__(ch=2475000)
+    def __init__(self, ppb=1000, residual=0, fail=None, cfo=0):
+        super().__init__(ch=2475000, cfo=cfo)
         self.ppb, self.residual, self.fail, self.source = ppb, residual, fail, "stored"
 
     def command(self, line, **_):
@@ -262,7 +262,7 @@ def run_txcal(monkeypatch, fei_hz, store=False, ppb=1000, sent=20, residual=0, f
     monkeypatch.setattr(lc, "configure_sx", lambda *a, **k: None)
     monkeypatch.setattr(lc, "send_and_collect", lambda *a, **k: (
         frames, {"rx": len(frames)}, {"sent": sent}, rx_out))
-    tx = CalTx(ppb, residual, fail)
+    tx = CalTx(ppb, residual, fail, kw.get("cfo", 0))
     return tx, lc.cmd_txcal(tx, None, txcal_args(store=store, **kw))
 
 
@@ -293,8 +293,26 @@ def test_txcal_store_needs_stored_source(monkeypatch):
     tx.source = "board default"
     tx.command = lambda line, _c=tx.command, **k: (
         [] if line.startswith("slora cal set") else _c(line, **k))
-    with pytest.raises(lc.ToolError, match="not stored"):
+    with pytest.raises(lc.ToolError, match="cal: saved"):
         lc.txcal_store(tx, 22616)
+
+
+def test_txcal_store_needs_saved_line():
+    tx = CalTx(22616)
+    tx.source = "stored"
+    tx.command = lambda line, _c=tx.command, **k: (
+        [] if line.startswith("slora cal set") else _c(line, **k))
+    with pytest.raises(lc.ToolError, match="cal: saved"):
+        lc.txcal_store(tx, 22616)
+
+
+def test_txcal_no_suggestion_without_calibration(monkeypatch, capsys):
+    run_txcal(monkeypatch, [-53500] * 15, cfo=5000)
+    out = capsys.readouterr().out
+    assert "not a calibration" in out and "--store stores" not in out
+    run_txcal(monkeypatch, [-53500] * 15, sx_iq=0)
+    out = capsys.readouterr().out
+    assert "not a calibration" in out and "--store stores" not in out
 
 
 def test_txcal_store_guards(monkeypatch):

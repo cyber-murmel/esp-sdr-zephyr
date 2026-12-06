@@ -117,6 +117,11 @@ struct s3tx_result {
 	bool prerendered;
 };
 
+/* The TX LO's PLL residual (LO minus the whole MHz asked), latched when the stream starts: the
+ * getter is overwritten by every later retune (the RX LO after the frame). Not valid before a frame. */
+static int32_t s3tx_lo_residual_hz;
+static bool s3tx_lo_residual_valid;
+
 static struct s3tx_settings s3tx = {
 	.channel_khz = CONFIG_APP_SX_FREQ_MHZ * 1000U,
 	.bw_arg = 812,
@@ -252,6 +257,8 @@ static int s3tx_start_stream(const struct shell *sh, const struct s3tx_plan *pla
 		}
 		return ret;
 	}
+	s3tx_lo_residual_hz = esp_sdr_get_lo_residual_hz();
+	s3tx_lo_residual_valid = true;
 	if (esp_sdr_tx_get_gain() != s3tx.gain || esp_sdr_tx_get_gain() > CONFIG_APP_LORA_TX_GAIN_MAX) {
 		(void)esp_sdr_tx_stop();
 		shell_error(sh, "tx gain changed to %d at the start: stopped", esp_sdr_tx_get_gain());
@@ -524,24 +531,29 @@ static int cmd_opt(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-/* residual_hz: the TX LO's offset from the whole MHz asked for, after the last transmission
- * (esp_sdr_get_lo_residual_hz(), `lora_cap.py txcal` subtracts it). */
+/* residual_hz: the TX LO's offset from the whole MHz asked for, latched at the start of the last
+ * transmission (`none` before the first one; `lora_cap.py txcal` subtracts it). */
 static int cmd_show(const struct shell *sh, size_t argc, char **argv)
 {
 	struct s3tx_plan plan = {0};
 	int ret = s3tx_make_plan(sh, &s3tx, &plan);
 
+	char residual[12] = "none";
+
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
+	if (s3tx_lo_residual_valid) {
+		snprintk(residual, sizeof(residual), "%d", (int)s3tx_lo_residual_hz);
+	}
 	shell_print(sh, "tx: ch_khz=%u sf=%u bw=%u cr=%u pre=%u crc=1 sync=0x%02x inv=%u cfo=%d",
 		    U(s3tx.channel_khz), s3tx.sf, U(s3tx.bw_arg), s3tx.cr,
 		    U(MIN(CONFIG_APP_SX_PREAMBLE, UINT16_MAX)), s3tx.sync, s3tx.invert, (int)s3tx.cfo_hz);
 	shell_print(sh, "tx: lo_mhz=%u if_hz=%d fs_hz=%u gain=%d gain_max=%d amp=%d amp_i16=%d "
-			"prerender_samples=%u ring=%u valid=%u residual_hz=%d",
+			"prerender_samples=%u ring=%u valid=%u residual_hz=%s",
 		    U(plan.lo_mhz), (int)plan.if_hz, U(TX_RATE_HZ), s3tx.gain,
 		    CONFIG_APP_LORA_TX_GAIN_MAX, s3tx.dac_peak, s3tx.dac_peak * INT16_PER_DAC_STEP,
 		    U(PRERENDER_SAMPLES), U(CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES), ret == 0,
-		    (int)esp_sdr_get_lo_residual_hz());
+		    residual);
 	return 0;
 }
 

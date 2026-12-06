@@ -1105,8 +1105,9 @@ def cmd_txper(tx, rx, a, switch=None):
 # ppb. esp_sdr_tune asks the PLL for f / (1 + ppb) (include/esp_sdr/esp_sdr_cal.h, apps/lora/src/
 # cal.c), so the LO sits at f (1 + e - ppb) for a crystal error e: the carrier error that remains
 # is e - ppb, and a ppb change by +remaining zeroes it: new_ppb = old_ppb + err_hz / f * 1e9.
-# PLL residual. The PLL takes whole kHz: the LO sits residual_hz (esp_sdr_get_lo_residual_hz(),
-# `residual_hz=` of `slora tx show`, LO minus asked, TX LO of the last transmission) above where
+# PLL residual. The PLL takes whole kHz: the LO sits residual_hz (the TX LO's, esp_sdr_get_lo_residual_hz(),
+# `residual_hz=` of `slora tx show`, LO minus asked, latched at the start of the last transmission,
+# `none` before the first) above where
 # it was asked, so the measured carrier error is the crystal's plus residual_hz:
 # crystal part = FEI_SIGN * mean_fei - residual_hz.
 FEI_SIGN = -1
@@ -1192,6 +1193,8 @@ def txcal_measure(tx, rx, a, switch=None):
     residual = parse_tx_show(tx.command("slora tx show")).get("residual_hz")
     if residual is None:
         raise ToolError("no `residual_hz=` in `slora tx show` (S3 image too old)")
+    if not isinstance(residual, int):
+        raise ToolError("`slora tx show` says residual_hz=%s: no frame was transmitted" % residual)
     print("txcal: sent=%d received=%d with FEI=%d, applied_ppb=%d residual_hz=%d" %
           (txn["sent"], len(frames), len(fei), old, residual))
     if len(fei) < TXCAL_MIN_FRAMES:
@@ -1203,10 +1206,15 @@ def txcal_measure(tx, rx, a, switch=None):
 def txcal_store(tx, new):
     """`slora cal set`, then read `slora cal show` back: ToolError on any `cal:` error line, a
     source other than stored or another value. (Replaces any temperature model: points=0.)"""
+    saved = False
     for line in tx.command("slora cal set %d" % new):
         line = line.strip()
-        if CAL_ERROR.match(line) and not line.startswith("cal: saved "):
+        if line.startswith("cal: saved "):
+            saved = True
+        elif CAL_ERROR.match(line):
             raise ToolError("`slora cal set %d` failed: %s" % (new, line))
+    if not saved:
+        raise ToolError("`slora cal set %d` gave no `cal: saved` line" % new)
     lines = tx.command("slora cal show")
     got = parse_cal_applied(lines)
     m = next((CAL_SOURCE.match(x.strip()) for x in lines if CAL_SOURCE.match(x.strip())), None)
@@ -1233,7 +1241,11 @@ def cmd_txcal(tx, rx, a, switch=None):
         raise ToolError("spread %.0f ppb is beyond %d: one transmitter, steady? nothing changed" %
                         (sd_ppb, TXCAL_SD_MAX_PPB))
     if not a.store:
-        print("txcal: not stored (--store stores %d ppb)" % new)
+        if a.cfo != 0 or (a.sx_iq != 1 and a.fei_sign is None):
+            print("txcal: not stored; new_ppb is not a calibration (--cfo %d, --sx-iq %d%s)" %
+                  (a.cfo, a.sx_iq, "" if a.fei_sign is not None else ", no --fei-sign"))
+        else:
+            print("txcal: not stored (--store stores %d ppb)" % new)
         return 0
     txcal_store(tx, new)
     print("txcal: stored %d ppb, read back with source=stored (any temperature model is replaced:"
