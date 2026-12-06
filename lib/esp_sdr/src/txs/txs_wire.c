@@ -8,17 +8,17 @@
 
 #include "txs_wire.h"
 
-static inline __attribute__((always_inline)) uint32_t get32(const uint8_t *p)
+static inline __attribute__((always_inline)) uint32_t get32(const uint8_t *src)
 {
-	return ((uint32_t)p[0] << 24) | ((uint32_t)p[1] << 16) | ((uint32_t)p[2] << 8) | p[3];
+	return ((uint32_t)src[0] << 24) | ((uint32_t)src[1] << 16) | ((uint32_t)src[2] << 8) | src[3];
 }
 
-static inline __attribute__((always_inline)) void put32(uint8_t *p, uint32_t v)
+static inline __attribute__((always_inline)) void put32(uint8_t *dst, uint32_t value)
 {
-	p[0] = (uint8_t)(v >> 24);
-	p[1] = (uint8_t)(v >> 16);
-	p[2] = (uint8_t)(v >> 8);
-	p[3] = (uint8_t)v;
+	dst[0] = (uint8_t)(value >> 24);
+	dst[1] = (uint8_t)(value >> 16);
+	dst[2] = (uint8_t)(value >> 8);
+	dst[3] = (uint8_t)value;
 }
 
 /* type 1 (data with stream ID), no class, no trailer, no indicators, TSI none, TSF sample count */
@@ -28,7 +28,7 @@ ESP_SDR_CODE(PACED_CHUNK, txs_wire_parse)
 enum txs_wire_err txs_wire_parse(const struct txs_wire_cfg *cfg, uint16_t dport, const uint8_t *udp,
 				 size_t len, struct txs_wire_pkt *out)
 {
-	uint32_t w0, bytes, words;
+	uint32_t header_word, bytes, words;
 	uint64_t index;
 
 	if (len < TXS_WIRE_HDR_BYTES + 4U) {
@@ -37,14 +37,14 @@ enum txs_wire_err txs_wire_parse(const struct txs_wire_cfg *cfg, uint16_t dport,
 	if (dport != cfg->port) {
 		return TXS_WIRE_PORT;
 	}
-	w0 = get32(udp);
-	if ((w0 & 0xff000000U) != 0x10000000U) {
+	header_word = get32(udp);
+	if ((header_word & 0xff000000U) != 0x10000000U) {
 		return TXS_WIRE_TYPE;
 	}
-	if ((w0 & 0x00f00000U) != 0x00100000U) {
+	if ((header_word & 0x00f00000U) != 0x00100000U) {
 		return TXS_WIRE_TIME;
 	}
-	if ((len & 3U) != 0U || (w0 & 0xffffU) != len / 4U || len > 4U * 0xffffU) {
+	if ((len & 3U) != 0U || (header_word & 0xffffU) != len / 4U || len > 4U * 0xffffU) {
 		return TXS_WIRE_SIZE;
 	}
 	if (get32(udp + 4) != cfg->stream_id) {
@@ -66,7 +66,7 @@ enum txs_wire_err txs_wire_parse(const struct txs_wire_cfg *cfg, uint16_t dport,
 	out->words = words;
 	out->payload = udp + TXS_WIRE_HDR_BYTES;
 	out->bytes = bytes;
-	out->count = (uint8_t)((w0 >> 16) & 0xfU);
+	out->count = (uint8_t)((header_word >> 16) & 0xfU);
 	return TXS_WIRE_OK;
 }
 

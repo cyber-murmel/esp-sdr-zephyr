@@ -29,11 +29,12 @@
 
 LOG_MODULE_DECLARE(esp_sdr, CONFIG_ESP_SDR_LOG_LEVEL);
 
-/* One estimator run (IQE_COUNT_MAX inputs at 80 MHz) lasts 65536 CPU cycles: restart well before. */
+/* One estimator run (IQE_COUNT_MAX inputs at 80 MHz) lasts 65536 CPU cycles: restart well before.
+ */
 #define IQE_RUN_CYCLES 60000U
-#define FIR_TAPS 8U
-#define FIR_MAX_L 8U
-#define TX_POWER_MAX 15U
+#define FIR_TAPS       8U
+#define FIR_MAX_L      8U
+#define TX_POWER_MAX   15U
 #if !defined(CONFIG_SOC_SERIES_ESP32S31)
 /* librftest: tone backoff in quarter dB; the tone path also turns the TX chain on. */
 #define TX_BACKOFF_STEP 8U
@@ -107,7 +108,7 @@ static void dc_track(void)
 static void dc_measure(uint32_t inputs)
 {
 	uint32_t ctrl1;
-	int64_t si, sq;
+	int64_t sum_i, sum_q;
 
 	rxp.oi = 0;
 	rxp.oq = 0;
@@ -126,14 +127,14 @@ static void dc_measure(uint32_t inputs)
 	sys_write32(ctrl1 | IQE_CTRL1_EN | IQE_CTRL1_START, IQE_CTRL1_REG);
 	/* 32768 inputs at 80 MHz: 410 us. */
 	k_busy_wait(500);
-	si = (int32_t)sys_read32(IQE_SUM_I_REG) >> 6;
-	sq = (int32_t)sys_read32(IQE_SUM_Q_REG) >> 6;
+	sum_i = (int32_t)sys_read32(IQE_SUM_I_REG) >> 6;
+	sum_q = (int32_t)sys_read32(IQE_SUM_Q_REG) >> 6;
 	sys_write32(ctrl1, IQE_CTRL1_REG);
 	/* Thousandths of an ADC step, and per sample. */
-	esp_sdr_rx_dc_mean[0] = (int32_t)(si * 1000 / IQE_COUNT_MAX);
-	esp_sdr_rx_dc_mean[1] = (int32_t)(sq * 1000 / IQE_COUNT_MAX);
-	rxp.oi = (int32_t)((si * inputs + IQE_COUNT_MAX / 2) / IQE_COUNT_MAX);
-	rxp.oq = (int32_t)((sq * inputs + IQE_COUNT_MAX / 2) / IQE_COUNT_MAX);
+	esp_sdr_rx_dc_mean[0] = (int32_t)(sum_i * 1000 / IQE_COUNT_MAX);
+	esp_sdr_rx_dc_mean[1] = (int32_t)(sum_q * 1000 / IQE_COUNT_MAX);
+	rxp.oi = (int32_t)((sum_i * inputs + IQE_COUNT_MAX / 2) / IQE_COUNT_MAX);
+	rxp.oq = (int32_t)((sum_q * inputs + IQE_COUNT_MAX / 2) / IQE_COUNT_MAX);
 }
 
 int esp_sdr_rx_paced_start(uint32_t rate_hz)
@@ -168,25 +169,25 @@ int esp_sdr_rx_paced_start(uint32_t rate_hz)
 ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_rx_paced_poll) bool esp_sdr_rx_paced_poll(int32_t *i, int32_t *q)
 {
 	uint32_t now = esp_sdr_paced_cycles();
-	int32_t si, sq, q1;
+	int32_t sum_i, sum_q, q_before;
 
 	if ((int32_t)(now - rxp.target) < 0) {
 		return false;
 	}
 	note_late(now - rxp.target, rxp.step);
 	/* Q before and after I: their mean is taken at the instant I is (no I/Q skew). */
-	q1 = (int32_t)sys_read32(IQE_SUM_Q_REG) >> 6;
-	si = (int32_t)sys_read32(IQE_SUM_I_REG) >> 6;
-	sq = (q1 + ((int32_t)sys_read32(IQE_SUM_Q_REG) >> 6)) / 2;
-	*i = si - rxp.pi - rxp.oi;
-	*q = sq - rxp.pq - rxp.oq;
-	rxp.acc_i += si - rxp.pi;
-	rxp.acc_q += sq - rxp.pq;
+	q_before = (int32_t)sys_read32(IQE_SUM_Q_REG) >> 6;
+	sum_i = (int32_t)sys_read32(IQE_SUM_I_REG) >> 6;
+	sum_q = (q_before + ((int32_t)sys_read32(IQE_SUM_Q_REG) >> 6)) / 2;
+	*i = sum_i - rxp.pi - rxp.oi;
+	*q = sum_q - rxp.pq - rxp.oq;
+	rxp.acc_i += sum_i - rxp.pi;
+	rxp.acc_q += sum_q - rxp.pq;
 	if (++rxp.acc_n == DC_TRACK_N) {
 		dc_track();
 	}
-	rxp.pi = si;
-	rxp.pq = sq;
+	rxp.pi = sum_i;
+	rxp.pq = sum_q;
 	if (--rxp.left == 0U) {
 		/* Restart before the count runs out; the next window starts from zero. */
 		iqe_start();
@@ -201,12 +202,12 @@ ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_rx_paced_poll) bool esp_sdr_rx_paced_poll(int
 }
 
 /* One compare in the common case, the clamp only when out of range. */
-static inline uint32_t sat8(int32_t v)
+static inline uint32_t sat8(int32_t value)
 {
-	if (unlikely((uint32_t)(v + 127) > 254U)) {
-		v = v < 0 ? -127 : 127;
+	if (unlikely((uint32_t)(value + 127) > 254U)) {
+		value = value < 0 ? -127 : 127;
 	}
-	return (uint8_t)v;
+	return (uint8_t)value;
 }
 
 /*
@@ -216,51 +217,55 @@ static inline uint32_t sat8(int32_t v)
  * (catching up with short windows would skew the next dozens of them). In RAM: a cache miss
  * would move samples.
  */
-ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_rx_paced_fill_iq8) __attribute__((optimize("O3")))
-uint32_t esp_sdr_rx_paced_fill_iq8(int8_t *out, size_t n, unsigned int shift)
+ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_rx_paced_fill_iq8)
+__attribute__((optimize("O3"))) uint32_t
+	esp_sdr_rx_paced_fill_iq8(int8_t *out, size_t count_samples, unsigned int shift)
 {
 	uint16_t *pair = (uint16_t *)out;
 	uint32_t target = rxp.target, step = rxp.step, left = rxp.left, late = 0;
 	/* The shift rounds to the nearest: half a step comes off with the DC. */
 	int32_t half = shift != 0U ? 1 << (shift - 1U) : 0;
-	int32_t pi = rxp.pi, pq = rxp.pq, oi = rxp.oi - half, oq = rxp.oq - half, ai = 0, aq = 0;
+	int32_t prev_i = rxp.pi, prev_q = rxp.pq, offset_i = rxp.oi - half,
+		offset_q = rxp.oq - half, acc_i = 0, acc_q = 0;
 
 #pragma GCC unroll 2
-	for (size_t k = 0; k < n; k++) {
+	for (size_t k = 0; k < count_samples; k++) {
 		uint32_t now;
-		int32_t q1, si, sq, di, dq;
+		int32_t q_before, sum_i, sum_q, diff_i, diff_q;
 
 		do {
 			now = esp_sdr_paced_cycles();
 		} while ((int32_t)(now - target) < 0);
-		q1 = (int32_t)sys_read32(IQE_SUM_Q_REG) >> 6;
-		si = (int32_t)sys_read32(IQE_SUM_I_REG) >> 6;
-		sq = (q1 + ((int32_t)sys_read32(IQE_SUM_Q_REG) >> 6)) >> 1;
-		di = si - pi;
-		dq = sq - pq;
-		ai += di;
-		aq += dq;
-		pi = si;
-		pq = sq;
+		q_before = (int32_t)sys_read32(IQE_SUM_Q_REG) >> 6;
+		sum_i = (int32_t)sys_read32(IQE_SUM_I_REG) >> 6;
+		sum_q = (q_before + ((int32_t)sys_read32(IQE_SUM_Q_REG) >> 6)) >> 1;
+		diff_i = sum_i - prev_i;
+		diff_q = sum_q - prev_q;
+		acc_i += diff_i;
+		acc_q += diff_q;
+		prev_i = sum_i;
+		prev_q = sum_q;
 		if (unlikely(now - target >= step)) {
-			uint32_t miss = MIN((now - target) / step, (uint32_t)(n - 1U - k));
+			uint32_t miss =
+				MIN((now - target) / step, (uint32_t)(count_samples - 1U - k));
 
 			late++;
-			di /= (int32_t)(miss + 1U);
-			dq /= (int32_t)(miss + 1U);
+			diff_i /= (int32_t)(miss + 1U);
+			diff_q /= (int32_t)(miss + 1U);
 			for (uint32_t j = 0; j < miss; j++) {
-				pair[k++] = (uint16_t)(sat8((di - oi) >> shift) |
-						       (sat8((dq - oq) >> shift) << 8));
+				pair[k++] = (uint16_t)(sat8((diff_i - offset_i) >> shift) |
+						       (sat8((diff_q - offset_q) >> shift) << 8));
 			}
 			target += miss * step;
 			/* The estimator counted those windows too. */
 			left = left > miss ? left - miss : 1U;
 		}
-		pair[k] = (uint16_t)(sat8((di - oi) >> shift) | (sat8((dq - oq) >> shift) << 8));
+		pair[k] = (uint16_t)(sat8((diff_i - offset_i) >> shift) |
+				     (sat8((diff_q - offset_q) >> shift) << 8));
 		if (unlikely(--left == 0U)) {
 			iqe_start();
-			pi = 0;
-			pq = 0;
+			prev_i = 0;
+			prev_q = 0;
 			left = rxp.rearm_every;
 			stats.events++;
 		}
@@ -268,13 +273,13 @@ uint32_t esp_sdr_rx_paced_fill_iq8(int8_t *out, size_t n, unsigned int shift)
 	}
 	rxp.target = target;
 	rxp.left = left;
-	rxp.pi = pi;
-	rxp.pq = pq;
-	rxp.acc_i = ai;
-	rxp.acc_q = aq;
-	rxp.acc_n = n;
+	rxp.pi = prev_i;
+	rxp.pq = prev_q;
+	rxp.acc_i = acc_i;
+	rxp.acc_q = acc_q;
+	rxp.acc_n = count_samples;
 	dc_track();
-	stats.samples += n;
+	stats.samples += count_samples;
 	stats.late += late;
 	return late;
 }
@@ -319,13 +324,13 @@ static struct {
 } fl ESP_SDR_DATA(STATE, fl);
 
 /* The fill thread: the input callback and the FIR, no kernel call. */
-ESP_SDR_CODE(PACED_SAMPLE, fill_main) static void fill_main(void *a, void *b, void *c)
+ESP_SDR_CODE(PACED_SAMPLE, fill_main) static void fill_main(void *p1, void *p2, void *p3)
 {
 	bool run = false;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	__atomic_store_n(&fl.up, 1U, __ATOMIC_RELEASE);
 	while (!__atomic_load_n(&fl.quit, __ATOMIC_ACQUIRE)) {
 		if (!run) {
@@ -376,7 +381,8 @@ static int fill_up(void)
 		return -ENODEV;
 	}
 	k_thread_start(&fill_thread);
-	for (int t = 0; t < 200 && !__atomic_load_n(&fl.up, __ATOMIC_ACQUIRE); t++) {
+	for (int wait_ms = 0; wait_ms < 200 && !__atomic_load_n(&fl.up, __ATOMIC_ACQUIRE);
+	     wait_ms++) {
 		k_msleep(1);
 	}
 	if (!__atomic_load_n(&fl.up, __ATOMIC_ACQUIRE)) {
@@ -411,20 +417,22 @@ static void fill_down(void)
 #endif
 
 /* Blackman-windowed sinc low-pass at the input Nyquist frequency, split into L phases (Q15). */
-static void fir_design(uint32_t l)
+static void fir_design(uint32_t interp)
 {
-	uint32_t n = l * FIR_TAPS;
-	double h[FIR_MAX_L * FIR_TAPS], sum = 0.0;
+	uint32_t total_taps = interp * FIR_TAPS;
+	double impulse[FIR_MAX_L * FIR_TAPS], sum = 0.0;
 
-	for (uint32_t k = 0; k < n; k++) {
-		double x = ((double)k - (double)(n - 1U) / 2.0) / (double)l;
+	for (uint32_t k = 0; k < total_taps; k++) {
+		double sinc_arg = ((double)k - (double)(total_taps - 1U) / 2.0) / (double)interp;
 
-		h[k] = esp_sdr_sinc(x) * (double)esp_sdr_window(ESP_SDR_WINDOW_BLACKMAN, k, n - 1U);
-		sum += h[k];
+		impulse[k] = esp_sdr_sinc(sinc_arg) *
+			     (double)esp_sdr_window(ESP_SDR_WINDOW_BLACKMAN, k, total_taps - 1U);
+		sum += impulse[k];
 	}
-	for (uint32_t ph = 0; ph < l; ph++) {
+	for (uint32_t phase = 0; phase < interp; phase++) {
 		for (uint32_t k = 0; k < FIR_TAPS; k++) {
-			txp.coef[ph][k] = (int16_t)lround(h[ph + k * l] * (double)l / sum * 32767.0);
+			txp.coef[phase][k] = (int16_t)lround(impulse[phase + k * interp] *
+							     (double)interp / sum * 32767.0);
 		}
 	}
 }
@@ -483,8 +491,8 @@ int esp_sdr_tx_chain_on(unsigned int power)
 	esp_sdr_corr_refresh();
 #if defined(CONFIG_SOC_SERIES_ESP32C5)
 	/*
-	 * The tone path set up the channel at the MHz, or at 2400 below it: the PLL then moves to the
-	 * exact frequency, always below 2400, else only for a kHz offset (as esp_sdr_tune()).
+	 * The tone path set up the channel at the MHz, or at 2400 below it: the PLL then moves to
+	 * the exact frequency, always below 2400, else only for a kHz offset (as esp_sdr_tune()).
 	 */
 	uint64_t want = (uint64_t)txp.mhz * 1000000U + (int64_t)esp_sdr_fofs_khz * 1000;
 	int64_t exact;
@@ -566,8 +574,9 @@ int esp_sdr_tx_paced_start(uint32_t rate_hz, unsigned int interp, unsigned int p
 	txp.step = ESP_SDR_CPU_HZ / (rate_hz * interp);
 #if defined(CONFIG_ESP_SDR_PACED_TX_BLOCK)
 	/*
-	 * No input is taken yet: esp_sdr_paced_sync() has the fill thread take the first two blocks,
-	 * so that the caller can still load what the input reads between the start and the sync.
+	 * No input is taken yet: esp_sdr_paced_sync() has the fill thread take the first two
+	 * blocks, so that the caller can still load what the input reads between the start and the
+	 * sync.
 	 */
 	esp_sdr_paced_blk_init(&txb, interp, CONFIG_ESP_SDR_PACED_BLOCK_WORDS, txp.coef, txp.upper,
 			       input, user);
@@ -578,7 +587,8 @@ int esp_sdr_tx_paced_start(uint32_t rate_hz, unsigned int interp, unsigned int p
 }
 
 #if defined(CONFIG_ESP_SDR_PACED_TX_BLOCK)
-BUILD_ASSERT(CONFIG_ESP_SDR_PACED_BLOCK_WORDS % 8 == 0, "a block holds whole inputs of every phase count");
+BUILD_ASSERT(CONFIG_ESP_SDR_PACED_BLOCK_WORDS % 8 == 0,
+	     "a block holds whole inputs of every phase count");
 
 /* The store, then the next word off the block: the swap is the only other work. */
 ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_tx_paced_poll) bool esp_sdr_tx_paced_poll(void)
@@ -609,8 +619,8 @@ static inline uint32_t iq10(int32_t i, int32_t q)
 ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_tx_paced_poll) bool esp_sdr_tx_paced_poll(void)
 {
 	uint32_t now = esp_sdr_paced_cycles();
-	const int16_t *c, *xi, *xq;
-	int32_t ai, aq;
+	const int16_t *coef, *hist_i, *hist_q;
+	int32_t acc_i, acc_q;
 
 	if ((int32_t)(now - txp.target) < 0) {
 		return false;
@@ -637,14 +647,16 @@ ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_tx_paced_poll) bool esp_sdr_tx_paced_poll(voi
 		txp.target += txp.step;
 		return true;
 	}
-	c = txp.coef[txp.ph];
-	xi = &txp.hi[txp.pos];
-	xq = &txp.hq[txp.pos];
-	ai = c[0] * xi[0] + c[1] * xi[1] + c[2] * xi[2] + c[3] * xi[3] + c[4] * xi[4] +
-	     c[5] * xi[5] + c[6] * xi[6] + c[7] * xi[7];
-	aq = c[0] * xq[0] + c[1] * xq[1] + c[2] * xq[2] + c[3] * xq[3] + c[4] * xq[4] +
-	     c[5] * xq[5] + c[6] * xq[6] + c[7] * xq[7];
-	txp.next = txp.upper | iq10(ai >> 15, aq >> 15);
+	coef = txp.coef[txp.ph];
+	hist_i = &txp.hi[txp.pos];
+	hist_q = &txp.hq[txp.pos];
+	acc_i = coef[0] * hist_i[0] + coef[1] * hist_i[1] + coef[2] * hist_i[2] +
+		coef[3] * hist_i[3] + coef[4] * hist_i[4] + coef[5] * hist_i[5] +
+		coef[6] * hist_i[6] + coef[7] * hist_i[7];
+	acc_q = coef[0] * hist_q[0] + coef[1] * hist_q[1] + coef[2] * hist_q[2] +
+		coef[3] * hist_q[3] + coef[4] * hist_q[4] + coef[5] * hist_q[5] +
+		coef[6] * hist_q[6] + coef[7] * hist_q[7];
+	txp.next = txp.upper | iq10(acc_i >> 15, acc_q >> 15);
 	txp.ph = (txp.ph + 1U) & (txp.l - 1U);
 	txp.target += txp.step;
 	return true;
@@ -680,17 +692,19 @@ int esp_sdr_paced_sync(void)
 {
 #if defined(CONFIG_ESP_SDR_PACED_TX_BLOCK)
 	if (tx_on && !txb.primed) {
-		/* The fill thread takes 2 blocks of inputs while we wait: before the clock restarts. */
-		uint32_t t0 = esp_sdr_paced_cycles();
+		/* The fill thread takes 2 blocks of inputs while we wait: before the clock
+		 * restarts. */
+		uint32_t start_cycles = esp_sdr_paced_cycles();
 
 		/* The caller cannot run on the fill core: it is moved, and must be pinned. */
 		if (arch_proc_id() == fl.cpu) {
-			LOG_ERR("paced tx: the caller runs on CPU %u, the fill core; pin it", fl.cpu);
+			LOG_ERR("paced tx: the caller runs on CPU %u, the fill core; pin it",
+				fl.cpu);
 			return -EPERM;
 		}
 		__atomic_store_n(&fl.req, 1U, __ATOMIC_RELEASE);
 		while (!__atomic_load_n(&fl.done, __ATOMIC_ACQUIRE) &&
-		       esp_sdr_paced_cycles() - t0 < ESP_SDR_CPU_HZ) {
+		       esp_sdr_paced_cycles() - start_cycles < ESP_SDR_CPU_HZ) {
 		}
 		if (!__atomic_load_n(&fl.done, __ATOMIC_ACQUIRE)) {
 			/*
@@ -698,8 +712,10 @@ int esp_sdr_paced_sync(void)
 			 * the poll replays the idle word (starved). The caller stops the stream; a
 			 * second sync may still succeed when the fill was only slow.
 			 */
-			LOG_ERR("paced tx: no blocks from the fill thread on CPU %u within 1 s (the "
-				"input callback blocks, or that core is held)", fl.cpu);
+			LOG_ERR("paced tx: no blocks from the fill thread on CPU %u within 1 s "
+				"(the "
+				"input callback blocks, or that core is held)",
+				fl.cpu);
 			return -ETIMEDOUT;
 		}
 		esp_sdr_paced_blk_play(&txb);
@@ -727,14 +743,14 @@ uint32_t esp_sdr_paced_deadline(void)
 #endif
 }
 
-void esp_sdr_paced_get_stats(struct esp_sdr_paced_stats *s)
+void esp_sdr_paced_get_stats(struct esp_sdr_paced_stats *out_stats)
 {
-	*s = stats;
+	*out_stats = stats;
 #if defined(CONFIG_ESP_SDR_PACED_TX_BLOCK)
 	if (tx_on) {
 		/* As played, not as pulled: the fill runs blocks ahead. */
-		esp_sdr_paced_blk_stats(&txb, &s->samples, &s->events);
-		s->starved = txb.starved;
+		esp_sdr_paced_blk_stats(&txb, &out_stats->samples, &out_stats->events);
+		out_stats->starved = txb.starved;
 	}
 #endif
 }

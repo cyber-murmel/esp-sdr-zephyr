@@ -31,11 +31,11 @@ static inline uint32_t txs_tone_khz(uint32_t k, uint32_t msps)
  */
 static inline bool txs_rf_ok(uint32_t centre_mhz, int32_t lo_ofs_khz, uint32_t k, uint32_t msps)
 {
-	const int64_t c = (int64_t)centre_mhz * 1000 + lo_ofs_khz;
-	const int64_t t = txs_tone_khz(k, msps);
+	const int64_t carrier_khz = (int64_t)centre_mhz * 1000 + lo_ofs_khz;
+	const int64_t tone_khz = txs_tone_khz(k, msps);
 
-	return centre_mhz != 0U && c - t >= (int64_t)(TXS_RF_BAND_LO_KHZ + TXS_RF_GUARD_KHZ) &&
-	       c + t <= (int64_t)(TXS_RF_BAND_HI_KHZ - TXS_RF_GUARD_KHZ);
+	return centre_mhz != 0U && carrier_khz - tone_khz >= (int64_t)(TXS_RF_BAND_LO_KHZ + TXS_RF_GUARD_KHZ) &&
+	       carrier_khz + tone_khz <= (int64_t)(TXS_RF_BAND_HI_KHZ - TXS_RF_GUARD_KHZ);
 }
 
 /* `tx cfg`: the ownership write latency in cycles (0 measures it), the late tolerance in words, the
@@ -48,24 +48,24 @@ static inline bool txs_rf_ok(uint32_t centre_mhz, int32_t lo_ofs_khz, uint32_t k
 /* a stall beyond about 100 ms at 20 MS/s ends the run by design: 64 zero passes are the hang rule */
 #define TXS_STALL_MAX 50U
 
-static inline bool txs_lat_ok(uint32_t v)
+static inline bool txs_lat_ok(uint32_t latency_cycles)
 {
-	return v == 0U || (v >= TXS_LAT_MIN && v <= TXS_LAT_MAX);
+	return latency_cycles == 0U || (latency_cycles >= TXS_LAT_MIN && latency_cycles <= TXS_LAT_MAX);
 }
 
-static inline bool txs_ovh_ok(uint32_t v)
+static inline bool txs_ovh_ok(uint32_t overhead_cycles)
 {
-	return v <= TXS_OVH_MAX;
+	return overhead_cycles <= TXS_OVH_MAX;
 }
 
-static inline bool txs_tol_ok(uint32_t v)
+static inline bool txs_tol_ok(uint32_t tolerance_words)
 {
-	return v <= TXS_TOL_MAX;
+	return tolerance_words <= TXS_TOL_MAX;
 }
 
-static inline bool txs_stall_ok(uint32_t ms)
+static inline bool txs_stall_ok(uint32_t stall_ms)
 {
-	return ms <= TXS_STALL_MAX;
+	return stall_ms <= TXS_STALL_MAX;
 }
 
 #endif

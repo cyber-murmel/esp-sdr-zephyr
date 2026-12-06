@@ -19,9 +19,9 @@
 
 struct txs_kern {
 	const char *name;
-	void (*iq8)(uint32_t *dst, const uint8_t *src, uint32_t n);
-	void (*word32)(uint32_t *dst, const uint8_t *src, uint32_t n);
-	void (*zero)(uint32_t *dst, uint32_t n);
+	void (*iq8)(uint32_t *dst, const uint8_t *src, uint32_t count_samples);
+	void (*word32)(uint32_t *dst, const uint8_t *src, uint32_t count_words);
+	void (*zero)(uint32_t *dst, uint32_t count_words);
 };
 
 /** The reference: a sample at a time, the golden. */
@@ -36,10 +36,10 @@ extern const struct txs_kern txs_kern_pie;
 /** @return the kernel set of that name ("ref", "fast", "pie" where built), or 0. */
 const struct txs_kern *txs_kern_find(const char *name);
 
-/** The DAC word of the 16 bit value x (the definition of the 8+8 format). */
-static inline uint32_t txs_iq8_word(uint32_t x)
+/** The DAC word of the 16 bit value @p value (the definition of the 8+8 format). */
+static inline uint32_t txs_iq8_word(uint32_t value)
 {
-	return ((x & 0xffU) << 2) | ((x & 0xff00U) << 4);
+	return ((value & 0xffU) << 2) | ((value & 0xff00U) << 4);
 }
 
 #endif /* TXS_EXPAND_H_ */

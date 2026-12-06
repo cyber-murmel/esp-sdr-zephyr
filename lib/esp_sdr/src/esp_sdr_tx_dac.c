@@ -75,11 +75,11 @@ static int sess_err;
 
 int esp_sdr_dac_stream_start(uint64_t freq_hz, uint32_t rate_hz)
 {
-	uint32_t fs = esp_sdr_tx_rate_hz(DAC_RATE);
+	uint32_t dac_rate_hz = esp_sdr_tx_rate_hz(DAC_RATE);
 	int ret;
 
 	/* Integer interpolation factor of at least 2. */
-	if (rate_hz == 0U || fs % rate_hz != 0U || fs / rate_hz < 2U) {
+	if (rate_hz == 0U || dac_rate_hz % rate_hz != 0U || dac_rate_hz / rate_hz < 2U) {
 		return -EINVAL;
 	}
 	/* One LO for both directions: this also retunes the receiver. */
@@ -95,7 +95,7 @@ int esp_sdr_dac_stream_start(uint64_t freq_hz, uint32_t rate_hz)
 		return ret;
 	}
 	in_rate = rate_hz;
-	interp = fs / rate_hz;
+	interp = dac_rate_hz / rate_hz;
 	atomic_set(&ring_w, 0);
 	atomic_set(&filled_in, 0);
 	atomic_set(&late_in, 0);
@@ -104,14 +104,14 @@ int esp_sdr_dac_stream_start(uint64_t freq_hz, uint32_t rate_hz)
 	atomic_set(&stop_req, 0);
 	k_sem_give(&start_sem);
 	LOG_INF("tx dac: %llu Hz, %u S/s in, x%u to %u S/s", (unsigned long long)freq_hz, rate_hz,
-		interp, fs);
+		interp, dac_rate_hz);
 	return 0;
 }
 
 int esp_sdr_dac_stream_write(const struct esp_sdr_iq16 *samples, size_t count)
 {
-	uint32_t w = (uint32_t)atomic_get(&ring_w);
-	int32_t late = (int32_t)((uint32_t)atomic_get(&filled_in) - w);
+	uint32_t write_idx = (uint32_t)atomic_get(&ring_w);
+	int32_t late = (int32_t)((uint32_t)atomic_get(&filled_in) - write_idx);
 
 	/* Slots whose play time passed already: only counted, written anyway. */
 	if (late > 0 && atomic_get(&running)) {
@@ -119,11 +119,11 @@ int esp_sdr_dac_stream_write(const struct esp_sdr_iq16 *samples, size_t count)
 	}
 
 	for (size_t j = 0; j < count; j++) {
-		ring[(w + j) & (RING_SIZE - 1U)] =
+		ring[(write_idx + j) & (RING_SIZE - 1U)] =
 			((uint32_t)(uint16_t)samples[j].i << 16) | (uint16_t)samples[j].q;
 	}
 	/* Atomic store after the data: the player never reads unwritten slots. */
-	atomic_set(&ring_w, (atomic_val_t)(w + count));
+	atomic_set(&ring_w, (atomic_val_t)(write_idx + count));
 	return (int)count;
 }
 
@@ -156,9 +156,10 @@ static inline int32_t to_fx(uint32_t half, int frac)
 	return (((int32_t)(int16_t)half) >> 6) * (1 << frac) + (1 << (frac - 1));
 }
 
-static inline uint32_t dac_word(int32_t ai, int32_t aq)
+static inline uint32_t dac_word(int32_t acc_i, int32_t acc_q)
 {
-	return ((uint32_t)(ai >> I_FRAC) & 0x3ffU) | ((uint32_t)(aq >> (Q_FRAC - 10)) & 0xffc00U);
+	return ((uint32_t)(acc_i >> I_FRAC) & 0x3ffU) |
+	       ((uint32_t)(acc_q >> (Q_FRAC - 10)) & 0xffc00U);
 }
 
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
@@ -167,7 +168,6 @@ void esp_sdr_pie_ramp(uint32_t *dst, uint32_t groups, const int32_t *vec);
 
 /* Set by the boot self-test: the vector ramp matched the scalar one bit for bit. */
 static bool pie_ok;
-
 
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
 /* Lane starts and steps for the vector ramp, then its two constant masks. */
@@ -193,10 +193,10 @@ static uint32_t stage[STAGE_WORDS] ESP_SDR_DATA_F(SCRATCH, stage, NOINIT);
 static const uint32_t *src;
 static uint32_t src_base, src_mask;
 
-/* cnt DAC words of one linear segment: start (ai, aq), step (di, dq) per sample. */
+/* cnt DAC words of one linear segment: start (acc_i, acc_q), step (step_i, step_q) per sample. */
 ESP_SDR_HOT(PACED_SAMPLE, ramp)
-static void ramp(uint32_t *dst, uint32_t cnt, int32_t ai,
-						 int32_t aq, int32_t di, int32_t dq)
+static void ramp(uint32_t *dst, uint32_t cnt, int32_t acc_i, int32_t acc_q, int32_t step_i,
+		 int32_t step_q)
 {
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
 	uint32_t groups;
@@ -206,74 +206,76 @@ static void ramp(uint32_t *dst, uint32_t cnt, int32_t ai,
 	}
 	/* 128-bit stores need 16-byte alignment (always given for factors of 4). */
 	while (cnt > 0U && ((uintptr_t)dst & 15U) != 0U) {
-		*dst++ = dac_word(ai, aq);
-		ai += di;
-		aq += dq;
+		*dst++ = dac_word(acc_i, acc_q);
+		acc_i += step_i;
+		acc_q += step_q;
 		cnt--;
 	}
 	groups = cnt / 4U;
 	if (groups > 0U) {
-		int32_t *v = pie_vec;
+		int32_t *vec = pie_vec;
 
-		v[0] = ai;
-		v[1] = ai + di;
-		v[2] = ai + 2 * di;
-		v[3] = ai + 3 * di;
-		v[4] = aq;
-		v[5] = aq + dq;
-		v[6] = aq + 2 * dq;
-		v[7] = aq + 3 * dq;
-		v[8] = v[9] = v[10] = v[11] = 4 * di;
-		v[12] = v[13] = v[14] = v[15] = 4 * dq;
-		esp_sdr_pie_ramp(dst, groups, v);
+		vec[0] = acc_i;
+		vec[1] = acc_i + step_i;
+		vec[2] = acc_i + 2 * step_i;
+		vec[3] = acc_i + 3 * step_i;
+		vec[4] = acc_q;
+		vec[5] = acc_q + step_q;
+		vec[6] = acc_q + 2 * step_q;
+		vec[7] = acc_q + 3 * step_q;
+		vec[8] = vec[9] = vec[10] = vec[11] = 4 * step_i;
+		vec[12] = vec[13] = vec[14] = vec[15] = 4 * step_q;
+		esp_sdr_pie_ramp(dst, groups, vec);
 		dst += groups * 4U;
-		ai += (int32_t)(groups * 4U) * di;
-		aq += (int32_t)(groups * 4U) * dq;
+		acc_i += (int32_t)(groups * 4U) * step_i;
+		acc_q += (int32_t)(groups * 4U) * step_q;
 		cnt -= groups * 4U;
 	}
 scalar:
 #endif
 	while (cnt-- > 0U) {
-		*dst++ = dac_word(ai, aq);
-		ai += di;
-		aq += dq;
+		*dst++ = dac_word(acc_i, acc_q);
+		acc_i += step_i;
+		acc_q += step_q;
 	}
 }
 
 /*
- * Linear interpolation of output samples [out, out + n) into dst; output
+ * Linear interpolation of output samples [out, out + out_count) into dst; output
  * sample o lies between input samples o / interp and o / interp + 1. One
  * division for the start, then segment by segment.
  */
 ESP_SDR_HOT(PACED_SAMPLE, fill)
-static void fill(uint32_t *dst, uint64_t out, uint32_t n)
+static void fill(uint32_t *dst, uint64_t out, uint32_t out_count)
 {
 	if (gen_fn != NULL) {
-		gen_fn(gen_user, dst, out, n);
+		gen_fn(gen_user, dst, out, out_count);
 		return;
 	}
 
-	const uint32_t L = interp;
-	const uint32_t *in = src;
+	const uint32_t factor = interp;
+	const uint32_t *input_words = src;
 	const uint32_t mask = src_mask;
-	uint32_t idx = in_base + (uint32_t)(out / L) - src_base;
-	uint32_t j = (uint32_t)(out % L);
-	uint32_t x1, x0 = in[idx & mask];
+	uint32_t idx = in_base + (uint32_t)(out / factor) - src_base;
+	uint32_t j = (uint32_t)(out % factor);
+	uint32_t next_word, cur_word = input_words[idx & mask];
 
-	while (n > 0U) {
-		uint32_t cnt = MIN(L - j, n);
-		int32_t ai = to_fx(x0 >> 16, I_FRAC), aq = to_fx(x0 & 0xffffU, Q_FRAC);
-		int32_t di, dq;
+	while (out_count > 0U) {
+		uint32_t cnt = MIN(factor - j, out_count);
+		int32_t acc_i = to_fx(cur_word >> 16, I_FRAC),
+			acc_q = to_fx(cur_word & 0xffffU, Q_FRAC);
+		int32_t step_i, step_q;
 
-		x1 = in[(idx + 1U) & mask];
-		di = (to_fx(x1 >> 16, I_FRAC) - ai) / (int32_t)L;
-		dq = (to_fx(x1 & 0xffffU, Q_FRAC) - aq) / (int32_t)L;
-		ramp(dst, cnt, ai + di * (int32_t)j, aq + dq * (int32_t)j, di, dq);
+		next_word = input_words[(idx + 1U) & mask];
+		step_i = (to_fx(next_word >> 16, I_FRAC) - acc_i) / (int32_t)factor;
+		step_q = (to_fx(next_word & 0xffffU, Q_FRAC) - acc_q) / (int32_t)factor;
+		ramp(dst, cnt, acc_i + step_i * (int32_t)j, acc_q + step_q * (int32_t)j, step_i,
+		     step_q);
 		dst += cnt;
-		n -= cnt;
+		out_count -= cnt;
 		j = 0;
 		idx++;
-		x0 = x1;
+		cur_word = next_word;
 	}
 }
 
@@ -304,22 +306,23 @@ static inline uint64_t out_now(void)
 	return (k_cycle_get_64() - sess_t0) / cyc_per_sample;
 }
 
-/* Output samples [out, out + n) into bank at offset s % BLOCK_WORDS, wrapping. */
+/* Output samples [loop_sample, loop_sample + remaining) into bank at offset loop_sample %
+ * BLOCK_WORDS, wrapping. */
 ESP_SDR_HOT(PACED_SAMPLE, fill_wrapped)
-static void fill_wrapped(uint32_t *bank, uint64_t s, uint32_t n, bool zero)
+static void fill_wrapped(uint32_t *bank, uint64_t loop_sample, uint32_t remaining, bool zero)
 {
-	uint32_t off = (uint32_t)(s % BLOCK_WORDS);
+	uint32_t off = (uint32_t)(loop_sample % BLOCK_WORDS);
 
-	while (n > 0U) {
-		uint32_t cnt = MIN(n, BLOCK_WORDS - off);
+	while (remaining > 0U) {
+		uint32_t cnt = MIN(remaining, BLOCK_WORDS - off);
 
 		if (zero) {
 			ramp(bank + off, cnt, to_fx(0, I_FRAC), to_fx(0, Q_FRAC), 0, 0);
 		} else {
-			fill(bank + off, out_base + s, cnt);
+			fill(bank + off, out_base + loop_sample, cnt);
 		}
-		s += cnt;
-		n -= cnt;
+		loop_sample += cnt;
+		remaining -= cnt;
 		off = 0;
 	}
 }
@@ -331,19 +334,21 @@ static struct {
 	uint32_t n, data; /* n 0: stopping; data: leading samples with input */
 } half_job;
 
-/* Loop samples [s, s + n) with input for the first `data` of them, zeros after. */
+/* Loop samples [loop_sample, loop_sample + count): input for the first `data`, zeros after. */
 ESP_SDR_HOT(PACED_SAMPLE, fill_part)
-static void fill_part(uint32_t *bank, uint64_t s, uint32_t n, uint32_t data)
+static void fill_part(uint32_t *bank, uint64_t loop_sample, uint32_t count, uint32_t data)
 {
-	data = MIN(data, n);
-	fill_wrapped(bank, s, data, false);
-	fill_wrapped(bank, s + data, n - data, true);
+	data = MIN(data, count);
+	fill_wrapped(bank, loop_sample, data, false);
+	fill_wrapped(bank, loop_sample + data, count - data, true);
 }
 
 ESP_SDR_CODE(PACED_CHUNK, timed_fill)
-static void timed_fill(int f, uint32_t *bank, uint64_t s, uint32_t n, uint32_t data)
+static void timed_fill(int filler_idx, uint32_t *bank, uint64_t loop_sample, uint32_t count,
+		       uint32_t data)
 {
-	uint32_t c = k_cycle_get_32();
+	uint32_t start_cycles = k_cycle_get_32();
+	uint32_t elapsed_us;
 
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
 	/*
@@ -360,56 +365,57 @@ static void timed_fill(int f, uint32_t *bank, uint64_t s, uint32_t n, uint32_t d
 		 */
 		unsigned int key = irq_lock();
 
-		fill_part(bank, s, n, data);
+		fill_part(bank, loop_sample, count, data);
 		irq_unlock(key);
 	}
 	k_sched_unlock();
 #else
-	fill_part(bank, s, n, data);
+	fill_part(bank, loop_sample, count, data);
 #endif
-	c = k_cyc_to_us_floor32(k_cycle_get_32() - c);
-	stats.fill_us[f] += c;
-	stats.fill_us_max = MAX(stats.fill_us_max, c);
-	stats.fill_blocks[f]++;
-	stats.fill_cpu[f] = arch_curr_cpu()->id;
+	elapsed_us = k_cyc_to_us_floor32(k_cycle_get_32() - start_cycles);
+	stats.fill_us[filler_idx] += elapsed_us;
+	stats.fill_us_max = MAX(stats.fill_us_max, elapsed_us);
+	stats.fill_blocks[filler_idx]++;
+	stats.fill_cpu[filler_idx] = arch_curr_cpu()->id;
 }
 
 /*
- * Fill loop samples [s, s + n) of bank: as much as the input has (the last
+ * Fill loop samples [loop_sample, loop_sample + count) of bank: as much as the input has (the last
  * output sample needs input o / interp + 1), zeros for the rest. Returns the
  * zero filled count.
  */
 ESP_SDR_CODE(PACED_CHUNK, fill_block)
-static uint32_t fill_block(uint32_t *bank, uint64_t s, uint32_t n)
+static uint32_t fill_block(uint32_t *bank, uint64_t loop_sample, uint32_t count)
 {
 	if (gen_fn != NULL) {
-		uint64_t first = out_base + s;
-		uint32_t data = first < gen_total ? (uint32_t)MIN(gen_total - first, (uint64_t)n)
-						  : 0U;
+		uint64_t first = out_base + loop_sample;
+		uint32_t data =
+			first < gen_total ? (uint32_t)MIN(gen_total - first, (uint64_t)count) : 0U;
 
-		timed_fill(0, bank, s, n, data);
+		timed_fill(0, bank, loop_sample, count, data);
 		barrier_dmem_fence_full();
-		return n - data;
+		return count - data;
 	}
 
-	uint32_t w = (uint32_t)atomic_get(&ring_w);
-	uint64_t have = w - in_base >= 2U ? (uint64_t)(w - in_base - 1U) * interp : 0U;
-	uint64_t first = out_base + s;
-	uint32_t data = have > first ? (uint32_t)MIN(have - first, (uint64_t)n) : 0U;
+	uint32_t write_idx = (uint32_t)atomic_get(&ring_w);
+	uint64_t have =
+		write_idx - in_base >= 2U ? (uint64_t)(write_idx - in_base - 1U) * interp : 0U;
+	uint64_t first = out_base + loop_sample;
+	uint32_t data = have > first ? (uint32_t)MIN(have - first, (uint64_t)count) : 0U;
 
-	atomic_set(&filled_in, (atomic_val_t)(in_base + (uint32_t)((first + n) / interp)));
+	atomic_set(&filled_in, (atomic_val_t)(in_base + (uint32_t)((first + count) / interp)));
 
 	/* Stage the block's input (plus the next sample) out of PSRAM when it fits. */
 	{
-		uint32_t i0 = in_base + (uint32_t)(first / interp);
-		uint32_t cnt = (uint32_t)((first + n) / interp) - (i0 - in_base) + 2U;
+		uint32_t first_input = in_base + (uint32_t)(first / interp);
+		uint32_t cnt = (uint32_t)((first + count) / interp) - (first_input - in_base) + 2U;
 
 		if (cnt <= STAGE_WORDS) {
 			for (uint32_t k = 0; k < cnt; k++) {
-				stage[k] = ring[(i0 + k) & (RING_SIZE - 1U)];
+				stage[k] = ring[(first_input + k) & (RING_SIZE - 1U)];
 			}
 			src = stage;
-			src_base = i0;
+			src_base = first_input;
 			src_mask = UINT32_MAX;
 		} else {
 			src = ring;
@@ -419,7 +425,8 @@ static uint32_t fill_block(uint32_t *bank, uint64_t s, uint32_t n)
 	}
 
 	/* Input more than a ring ahead overwrote what this block reads. */
-	if ((int32_t)(w - (in_base + (uint32_t)(first / interp))) > (int32_t)(RING_SIZE - 2U)) {
+	if ((int32_t)(write_idx - (in_base + (uint32_t)(first / interp))) >
+	    (int32_t)(RING_SIZE - 2U)) {
 		stats.overruns++;
 	}
 
@@ -428,52 +435,55 @@ static uint32_t fill_block(uint32_t *bank, uint64_t s, uint32_t n)
 		 * Every store is cheap for the DAC in loop mode, but one core
 		 * with 128-bit stores still beats two with 32-bit ones.
 		 */
-		timed_fill(0, bank, s, n, data);
+		timed_fill(0, bank, loop_sample, count, data);
 	} else {
-		uint32_t h = (n / 2U) & ~3U;
+		uint32_t head_count = (count / 2U) & ~3U;
 
 		half_job.bank = bank;
-		half_job.s = s + h;
-		half_job.n = n - h;
-		half_job.data = data > h ? data - h : 0U;
+		half_job.s = loop_sample + head_count;
+		half_job.n = count - head_count;
+		half_job.data = data > head_count ? data - head_count : 0U;
 		k_sem_give(&half_sem);
-		timed_fill(0, bank, s, h, data);
+		timed_fill(0, bank, loop_sample, head_count, data);
 		k_sem_take(&half_done_sem, K_FOREVER);
 	}
 	barrier_dmem_fence_full();
-	return n - data;
+	return count - data;
 }
 
-/* Spin on this core's cycle counter until t; IRAM, so a flash operation cannot stall it. */
+/* Spin on this core's cycle counter until target_cycles; IRAM, so a flash operation cannot stall it. */
 ESP_SDR_HOT(PACED_CHUNK, spin_until)
-static void spin_until(uint32_t t)
+static void spin_until(uint32_t target_cycles)
 {
-	while ((int32_t)(t - esp_sdr_ccount()) > 0) {
+	while ((int32_t)(target_cycles - esp_sdr_ccount()) > 0) {
 	}
 }
 
 /*
- * Sleep, then spin until cycle t (this core's CCOUNT, the leader stays on its
+ * Sleep, then spin until cycle target_cycles (this core's CCOUNT, the leader stays on its
  * CPU); returns with interrupts locked (the key) so the caller's register
  * write lands on time.
  */
 ESP_SDR_CODE(PACED_CHUNK, wait_until_locked)
-static unsigned int wait_until_locked(uint32_t t)
+static unsigned int wait_until_locked(uint32_t target_cycles)
 {
 	unsigned int key;
-	int32_t d = (int32_t)(t - esp_sdr_ccount());
+	int32_t remaining_cycles = (int32_t)(target_cycles - esp_sdr_ccount());
+	int32_t late_cycles;
 
 	/* A sleep can end up to two ticks late (100 us each at 10 kHz): wake 300 us early. */
-	if (d > (int32_t)k_us_to_cyc_ceil32(400)) {
-		k_usleep((int32_t)k_cyc_to_us_floor32((uint32_t)d - k_us_to_cyc_ceil32(300)));
+	if (remaining_cycles > (int32_t)k_us_to_cyc_ceil32(400)) {
+		k_usleep((int32_t)k_cyc_to_us_floor32((uint32_t)remaining_cycles -
+						      k_us_to_cyc_ceil32(300)));
 	}
-	d = (int32_t)(esp_sdr_ccount() - t);
-	if (d > 0) {
-		stats.wake_late_us_max = MAX(stats.wake_late_us_max, k_cyc_to_us_floor32((uint32_t)d));
+	late_cycles = (int32_t)(esp_sdr_ccount() - target_cycles);
+	if (late_cycles > 0) {
+		stats.wake_late_us_max = MAX(stats.wake_late_us_max,
+					     k_cyc_to_us_floor32((uint32_t)late_cycles));
 	}
-	spin_until(t - k_us_to_cyc_ceil32(5));
+	spin_until(target_cycles - k_us_to_cyc_ceil32(5));
 	key = irq_lock();
-	spin_until(t);
+	spin_until(target_cycles);
 	return key;
 }
 
@@ -486,8 +496,8 @@ static bool loop_start(uint64_t out)
 {
 	size_t words;
 	uint32_t *bank = esp_sdr_dac_buf(0, &words);
-	uint64_t t;
-	int64_t d;
+	uint64_t due_cycles;
+	int64_t due_in_cycles;
 	unsigned int key;
 	uint32_t zeros;
 
@@ -495,15 +505,15 @@ static bool loop_start(uint64_t out)
 	zeros = MIN(fill_block(bank, 0, LOOP_STEP + LOOP_TAIL), LOOP_STEP);
 	played_out -= zeros;
 	/* Real time on the 64-bit clock, to this core's CCOUNT for the spin. */
-	t = sess_t0 + out * cyc_per_sample;
-	d = (int64_t)(t - k_cycle_get_64());
+	due_cycles = sess_t0 + out * cyc_per_sample;
+	due_in_cycles = (int64_t)(due_cycles - k_cycle_get_64());
 	if (out == 0U) {
-		stats.start_margin_us = (int32_t)(d / (int64_t)k_us_to_cyc_ceil64(1));
+		stats.start_margin_us = (int32_t)(due_in_cycles / (int64_t)k_us_to_cyc_ceil64(1));
 	}
-	if (d < (int64_t)k_us_to_cyc_ceil64(10)) {
+	if (due_in_cycles < (int64_t)k_us_to_cyc_ceil64(10)) {
 		return false;
 	}
-	key = wait_until_locked(esp_sdr_ccount() + (uint32_t)d);
+	key = wait_until_locked(esp_sdr_ccount() + (uint32_t)due_in_cycles);
 	esp_sdr_dac_loop(0, BLOCK_WORDS);
 	loop_t0 = esp_sdr_ccount();
 	irq_unlock(key);
@@ -529,11 +539,41 @@ static void gen_abort(void)
 	}
 }
 
+/* The old bank's tail ran out: halt, count the error and restart at a later output sample. */
+static ALWAYS_INLINE void leader_restart(uint64_t played_to, uint32_t *switch_cycles)
+{
+	uint64_t next;
+
+	esp_sdr_dac_halt();
+	stats.errors++;
+	stats.restarts++;
+	gen_abort();
+	do {
+		next = restart_point();
+		dropped_out += next - played_to;
+		played_to = next;
+	} while (!loop_start(next));
+	*switch_cycles = k_cycle_get_32();
+}
+
+/* The bank switch just happened: time since the last one, then the new reference. */
+static ALWAYS_INLINE void note_switch(uint32_t *switch_cycles)
+{
+	if (stats.switches > 0U) {
+		uint32_t switch_us = k_cyc_to_us_floor32(k_cycle_get_32() - *switch_cycles);
+
+		stats.switch_us_sum += switch_us;
+		stats.switch_us_max = MAX(stats.switch_us_max, switch_us);
+	}
+	*switch_cycles = k_cycle_get_32();
+	stats.switches++;
+}
+
 /* Filler 0 leads: fills each block into the idle bank and switches on time. */
 static void leader(void)
 {
-	uint64_t k = 0;
-	uint32_t sw_t = 0;
+	uint64_t block_idx = 0;
+	uint32_t switch_cycles = 0;
 	bool first = true;
 
 	/* Output sample 0 (the first input) is due a little later: time to fill. */
@@ -544,56 +584,38 @@ static void leader(void)
 			gen_abort();
 		} while (!loop_start(restart_point()));
 	}
-	sw_t = k_cycle_get_32();
+	switch_cycles = k_cycle_get_32();
 	/* A generator session ends once its last sample is in the running block. */
 	while (!atomic_get(&stop_req) &&
-	       !(gen_fn != NULL && out_base + (k + 1U) * LOOP_STEP >= gen_total)) {
+	       !(gen_fn != NULL && out_base + (block_idx + 1U) * LOOP_STEP >= gen_total)) {
 		size_t words;
-		int b = (int)((k + 1U) & 1U);
-		uint32_t *bank = esp_sdr_dac_buf(b, &words);
-		uint64_t s = (k + 1U) * LOOP_STEP;
-		uint32_t t_sw = loop_t0 + (uint32_t)(s * cyc_per_sample);
+		int bank_idx = (int)((block_idx + 1U) & 1U);
+		uint32_t *bank = esp_sdr_dac_buf(bank_idx, &words);
+		uint64_t loop_sample = (block_idx + 1U) * LOOP_STEP;
+		uint32_t due_cycles = loop_t0 + (uint32_t)(loop_sample * cyc_per_sample);
 		uint32_t zeros;
 
-		stats.idle_us_max = MAX(stats.idle_us_max, k_cyc_to_us_floor32(k_cycle_get_32() - sw_t));
-		zeros = fill_block(bank, s - LOOP_LEAD, BLOCK_WORDS);
-		int32_t slack = (int32_t)(t_sw - esp_sdr_ccount());
+		stats.idle_us_max = MAX(stats.idle_us_max,
+					k_cyc_to_us_floor32(k_cycle_get_32() - switch_cycles));
+		zeros = fill_block(bank, loop_sample - LOOP_LEAD, BLOCK_WORDS);
+		int32_t slack = (int32_t)(due_cycles - esp_sdr_ccount());
 		int32_t slack_us = slack / (int32_t)k_us_to_cyc_ceil32(1);
 
 		stats.slack_us_min = first ? slack_us : MIN(stats.slack_us_min, slack_us);
 		first = false;
 		if (slack < -(int32_t)((LOOP_TAIL - 64U) * cyc_per_sample)) {
 			/* Past the old bank's tail: stale samples are playing. Start over. */
-			uint64_t played_to = out_base + s;
-			uint64_t next;
-
-			esp_sdr_dac_halt();
-			stats.errors++;
-			stats.restarts++;
-			gen_abort();
-			do {
-				next = restart_point();
-				dropped_out += next - played_to;
-				played_to = next;
-			} while (!loop_start(next));
-			sw_t = k_cycle_get_32();
-			k = 0;
+			leader_restart(out_base + loop_sample, &switch_cycles);
+			block_idx = 0;
 			continue;
 		}
 		{
-			unsigned int key = wait_until_locked(t_sw);
+			unsigned int key = wait_until_locked(due_cycles);
 
-			esp_sdr_dac_select(b);
+			esp_sdr_dac_select(bank_idx);
 			irq_unlock(key);
 		}
-		if (stats.switches > 0U) {
-			uint32_t d = k_cyc_to_us_floor32(k_cycle_get_32() - sw_t);
-
-			stats.switch_us_sum += d;
-			stats.switch_us_max = MAX(stats.switch_us_max, d);
-		}
-		sw_t = k_cycle_get_32();
-		stats.switches++;
+		note_switch(&switch_cycles);
 		/* Input ran out in this block (not counted again while idle). */
 		if (zeros > 0U && zeros < BLOCK_WORDS) {
 			stats.underruns++;
@@ -602,11 +624,11 @@ static void leader(void)
 		played_out += LOOP_STEP - MIN(zeros, LOOP_STEP);
 		stats.played = played_out / interp;
 		stats.dropped = dropped_out / interp + (uint64_t)atomic_get(&late_in);
-		k++;
+		block_idx++;
 	}
 	/* Let the running block play out (a generator: up to its last sample), then stop. */
 	{
-		uint64_t end = (k + 1U) * LOOP_STEP;
+		uint64_t end = (block_idx + 1U) * LOOP_STEP;
 
 		if (gen_fn != NULL && gen_total > out_base && gen_total - out_base < end) {
 			end = gen_total - out_base;
@@ -637,22 +659,22 @@ static void helper(void)
 ESP_SDR_CODE(PACED_CHUNK, filler)
 static void filler(void *p1, void *p2, void *p3)
 {
-	int f = (int)(intptr_t)p1;
+	int filler_idx = (int)(intptr_t)p1;
 
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 
 	for (;;) {
-		k_sem_take(&job_sem[f], K_FOREVER); /* session start */
+		k_sem_take(&job_sem[filler_idx], K_FOREVER); /* session start */
 		if (atomic_get(&quit)) {
 			return;
 		}
-		if (f == 0) {
+		if (filler_idx == 0) {
 			leader();
 		} else {
 			helper();
 		}
-		k_sem_give(&ready_sem[f]); /* session done */
+		k_sem_give(&ready_sem[filler_idx]); /* session done */
 	}
 }
 
@@ -691,8 +713,8 @@ static void player(void *p1, void *p2, void *p3)
 		k_sem_reset(&half_sem);
 		k_sem_reset(&half_done_sem);
 		sess_t0 = k_cycle_get_64();
-		for (int f = 0; f < NFILL; f++) {
-			k_sem_give(&job_sem[f]);
+		for (int filler_idx = 0; filler_idx < NFILL; filler_idx++) {
+			k_sem_give(&job_sem[filler_idx]);
 		}
 		while (gen_fn == NULL && !atomic_get(&stop_req)) {
 			k_sleep(K_MSEC(5));
@@ -700,8 +722,8 @@ static void player(void *p1, void *p2, void *p3)
 			stats.elapsed_us = (uint32_t)k_cyc_to_us_floor64(
 				(uint64_t)MAX((int64_t)(k_cycle_get_64() - sess_t0), 0));
 		}
-		for (int f = 0; f < NFILL; f++) {
-			k_sem_take(&ready_sem[f], K_FOREVER);
+		for (int filler_idx = 0; filler_idx < NFILL; filler_idx++) {
+			k_sem_take(&ready_sem[filler_idx], K_FOREVER);
 		}
 		esp_sdr_dac_end();
 		k_sem_give(&done_sem);
@@ -731,18 +753,21 @@ static bool pie_selftest(void)
 	};
 
 	esp_sdr_pie_enable();
-	for (size_t c = 0; c < ARRAY_SIZE(cases); c++) {
+	for (size_t case_idx = 0; case_idx < ARRAY_SIZE(cases); case_idx++) {
 		for (uint32_t off = 0; off < 4U; off++) {
-			uint32_t n = 199U;
+			uint32_t ramp_count = 199U;
 
 			pie_ok = false;
-			ramp(want + off, n, cases[c][0], cases[c][1], cases[c][2], cases[c][3]);
+			ramp(want + off, ramp_count, cases[case_idx][0], cases[case_idx][1],
+			     cases[case_idx][2], cases[case_idx][3]);
 			pie_ok = true;
-			ramp(got + off, n, cases[c][0], cases[c][1], cases[c][2], cases[c][3]);
-			if (memcmp(got + off, want + off, n * sizeof(uint32_t)) != 0) {
+			ramp(got + off, ramp_count, cases[case_idx][0], cases[case_idx][1],
+			     cases[case_idx][2], cases[case_idx][3]);
+			if (memcmp(got + off, want + off, ramp_count * sizeof(uint32_t)) != 0) {
 				pie_ok = false;
-				LOG_ERR("tx dac: vector ramp mismatch (case %u, offset %u), using C",
-					(unsigned int)c, off);
+				LOG_ERR("tx dac: vector ramp mismatch (case %u, offset %u), using "
+					"C",
+					(unsigned int)case_idx, off);
 				return false;
 			}
 		}
@@ -763,22 +788,24 @@ static int fillers_init(void)
 	k_thread_create(&player_thread, player_stack, K_KERNEL_STACK_SIZEOF(player_stack), player,
 			NULL, NULL, NULL, CONFIG_ESP_SDR_TX_DAC_PRIORITY, 0, K_NO_WAIT);
 	k_thread_name_set(&player_thread, "esp_sdr_dac_player");
-	for (int s = 0; s < NFILL; s++) {
-		k_sem_init(&job_sem[s], 0, 1);
-		k_sem_init(&ready_sem[s], 0, 1);
-		k_thread_create(&filler_threads[s], filler_stacks[s],
-				K_KERNEL_STACK_SIZEOF(filler_stacks[s]), filler, (void *)(intptr_t)s,
-				NULL, NULL, CONFIG_ESP_SDR_TX_DAC_FILLER_PRIORITY, 0, K_FOREVER);
-		k_thread_name_set(&filler_threads[s], s == 0 ? "dac_fill0" : "dac_fill1");
+	for (int filler_idx = 0; filler_idx < NFILL; filler_idx++) {
+		k_sem_init(&job_sem[filler_idx], 0, 1);
+		k_sem_init(&ready_sem[filler_idx], 0, 1);
+		k_thread_create(&filler_threads[filler_idx], filler_stacks[filler_idx],
+				K_KERNEL_STACK_SIZEOF(filler_stacks[filler_idx]), filler,
+				(void *)(intptr_t)filler_idx, NULL, NULL,
+				CONFIG_ESP_SDR_TX_DAC_FILLER_PRIORITY, 0, K_FOREVER);
+		k_thread_name_set(&filler_threads[filler_idx],
+				  filler_idx == 0 ? "dac_fill0" : "dac_fill1");
 #if defined(CONFIG_SCHED_CPU_MASK)
 		if (arch_num_cpus() > 1) {
 			/* Filler 0 leads, the helper takes the other CPU. */
-			k_thread_cpu_pin(&filler_threads[s],
-					 s == 0 ? CONFIG_ESP_SDR_TX_DAC_LEADER_CPU
-						: !CONFIG_ESP_SDR_TX_DAC_LEADER_CPU);
+			k_thread_cpu_pin(&filler_threads[filler_idx],
+					 filler_idx == 0 ? CONFIG_ESP_SDR_TX_DAC_LEADER_CPU
+							 : !CONFIG_ESP_SDR_TX_DAC_LEADER_CPU);
 		}
 #endif
-		k_thread_start(&filler_threads[s]);
+		k_thread_start(&filler_threads[filler_idx]);
 	}
 	return 0;
 }
@@ -824,14 +851,14 @@ int esp_sdr_tx_dac_release(void)
 	}
 	atomic_set(&quit, 1);
 	k_sem_give(&start_sem);
-	for (int f = 0; f < NFILL; f++) {
-		k_sem_give(&job_sem[f]);
+	for (int filler_idx = 0; filler_idx < NFILL; filler_idx++) {
+		k_sem_give(&job_sem[filler_idx]);
 	}
 	if (k_thread_join(&player_thread, K_SECONDS(2)) != 0) {
 		ret = -EBUSY;
 	}
-	for (int f = 0; f < NFILL; f++) {
-		if (k_thread_join(&filler_threads[f], K_SECONDS(2)) != 0) {
+	for (int filler_idx = 0; filler_idx < NFILL; filler_idx++) {
+		if (k_thread_join(&filler_threads[filler_idx], K_SECONDS(2)) != 0) {
 			ret = -EBUSY;
 		}
 	}

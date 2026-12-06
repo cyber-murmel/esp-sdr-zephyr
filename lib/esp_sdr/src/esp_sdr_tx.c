@@ -40,13 +40,12 @@ static const struct {
 	uint16_t bb;
 	int16_t power;
 } tx_ladder[] = {
-	{127, 0x0a0, 48},  {127, 0x020, 40},  {127, 0x100, 32},  {127, 0x080, 24},
-	{127, 0x000, 16},  {111, 0x000, 12},  {95, 0x000, 6},    {107, 0x000, 0},
-	{119, 0x000, -7},  {87, 0x000, -16},  {115, 0x000, -30}, {82, 0x000, -53},
-	{81, 0x000, -63},  {49, 0x000, -78},  {48, 0x000, -99},  {32, 0x000, -110},
-	{16, 0x000, -124}, {0, 0x000, -148},
+	{127, 0x0a0, 48},  {127, 0x020, 40},  {127, 0x100, 32}, {127, 0x080, 24}, {127, 0x000, 16},
+	{111, 0x000, 12},  {95, 0x000, 6},    {107, 0x000, 0},  {119, 0x000, -7}, {87, 0x000, -16},
+	{115, 0x000, -30}, {82, 0x000, -53},  {81, 0x000, -63}, {49, 0x000, -78}, {48, 0x000, -99},
+	{32, 0x000, -110}, {16, 0x000, -124}, {0, 0x000, -148},
 };
-#define TX_GAIN_INDEX_MAX ((int)ARRAY_SIZE(tx_ladder) - 1)
+#define TX_GAIN_INDEX_MAX     ((int)ARRAY_SIZE(tx_ladder) - 1)
 /* Weakest step by default; raise deliberately, with the attenuated link connected. */
 #define TX_GAIN_DEFAULT_INDEX 0
 
@@ -160,7 +159,7 @@ static bool dac_burst(size_t count)
 {
 	uint32_t ctrl = DUMP_CTRL_RUN | (dac_rate == ESP_SDR_RATE_80MSPS ? DAC_CTRL_80MSPS : 0U) |
 			FIELD_PREP(DUMP_CTRL_COUNT, count);
-	uint32_t t0 = k_cycle_get_32();
+	uint32_t start_cycles = k_cycle_get_32();
 	bool done;
 
 	REG_WRITE(DAC_TRIG_REG, 0);
@@ -169,15 +168,15 @@ static bool dac_burst(size_t count)
 	REG_WRITE(DAC_TRIG_REG, ctrl);
 	do {
 		done = (REG_READ(DAC_TRIG_REG) & DUMP_CTRL_DONE) != 0U;
-	} while (!done && k_cyc_to_us_floor32(k_cycle_get_32() - t0) < DUMP_TIMEOUT_US);
+	} while (!done && k_cyc_to_us_floor32(k_cycle_get_32() - start_cycles) < DUMP_TIMEOUT_US);
 	return done;
 }
 
 int esp_sdr_tx_play_for(enum esp_sdr_rate rate, const uint32_t *words, size_t count,
-		     uint32_t duration_ms, uint32_t *bursts)
+			uint32_t duration_ms, uint32_t *bursts)
 {
 	volatile uint32_t *bank = __esp_sdr_bank_start;
-	uint32_t n = 0;
+	uint32_t burst_count = 0;
 	size_t len = count;
 	int64_t end;
 	bool done;
@@ -208,12 +207,12 @@ int esp_sdr_tx_play_for(enum esp_sdr_rate rate, const uint32_t *words, size_t co
 	end = k_uptime_get() + duration_ms;
 	do {
 		done = dac_burst(count);
-		n++;
+		burst_count++;
 	} while (done && k_uptime_get() < end);
 	esp_sdr_dac_end();
 
 	if (bursts != NULL) {
-		*bursts = n;
+		*bursts = burst_count;
 	}
 	return done ? 0 : -ETIMEDOUT;
 }
@@ -294,18 +293,18 @@ int esp_sdr_tx_play(enum esp_sdr_rate rate, const uint32_t *words, size_t count)
 
 ESP_SDR_CODE(COLD, esp_sdr_tx_sweep)
 int esp_sdr_tx_sweep(enum esp_sdr_rate rate, float f0_hz, float f1_hz, uint32_t duration_ms,
-		  int amp, struct esp_sdr_tx_sweep_stats *stats)
+		     int amp, struct esp_sdr_tx_sweep_stats *stats)
 {
 	volatile uint32_t *bank = __esp_sdr_bank_start;
-	struct esp_sdr_tx_sweep_stats st = {0};
-	double fs = (double)esp_sdr_tx_rate_hz(rate);
-	double T = (double)duration_ms / 1e3;
-	double k = (double)(f1_hz - f0_hz) / T;
+	struct esp_sdr_tx_sweep_stats sweep_stats = {0};
+	double rate_hz = (double)esp_sdr_tx_rate_hz(rate);
+	double duration_s = (double)duration_ms / 1e3;
+	double slope_hz_per_s = (double)(f1_hz - f0_hz) / duration_s;
 	uint64_t start;
 	int ret;
 
-	if (fs == 0.0 || duration_ms == 0U || duration_ms > ESP_SDR_TX_PLAY_MAX_MS ||
-	    (double)fabsf(f0_hz) >= fs / 2 || (double)fabsf(f1_hz) >= fs / 2 || amp < 1 ||
+	if (rate_hz == 0.0 || duration_ms == 0U || duration_ms > ESP_SDR_TX_PLAY_MAX_MS ||
+	    (double)fabsf(f0_hz) >= rate_hz / 2 || (double)fabsf(f1_hz) >= rate_hz / 2 || amp < 1 ||
 	    amp > 511) {
 		return -EINVAL;
 	}
@@ -316,27 +315,30 @@ int esp_sdr_tx_sweep(enum esp_sdr_rate rate, float f0_hz, float f1_hz, uint32_t 
 
 	start = k_cycle_get_64();
 	for (;;) {
-		double t = (double)k_cyc_to_ns_floor64(k_cycle_get_64() - start) / 1e9;
-		size_t n = MIN((size_t)ESP_SDR_SAMPLES_MAX, (size_t)((T - t) * fs));
+		double elapsed_s = (double)k_cyc_to_ns_floor64(k_cycle_get_64() - start) / 1e9;
+		size_t segment_samples = MIN((size_t)ESP_SDR_SAMPLES_MAX,
+					     (size_t)((duration_s - elapsed_s) * rate_hz));
 
-		if (t >= T || n < ESP_SDR_SAMPLES_MIN) {
+		if (elapsed_s >= duration_s || segment_samples < ESP_SDR_SAMPLES_MIN) {
 			break;
 		}
 		/* The engine only sees bank writes made while the CPU owns the bank. */
 		REG_WRITE(SENSITIVE_INTERNAL_SRAM_USAGE_3_REG, dac_saved);
-		esp_sdr_sweep_fill(bank, n, t, fs, f0_hz, k, (float)amp);
+		esp_sdr_sweep_fill(bank, segment_samples, elapsed_s, rate_hz, f0_hz, slope_hz_per_s,
+				   (float)amp);
 		esp_sdr_dac_select(0);
-		if (!dac_burst(n)) {
+		if (!dac_burst(segment_samples)) {
 			ret = -ETIMEDOUT;
 			break;
 		}
-		st.segments++;
-		st.samples += n;
+		sweep_stats.segments++;
+		sweep_stats.samples += segment_samples;
 	}
-	st.elapsed_ms = (uint32_t)(k_cyc_to_ns_floor64(k_cycle_get_64() - start) / 1000000U);
+	sweep_stats.elapsed_ms =
+		(uint32_t)(k_cyc_to_ns_floor64(k_cycle_get_64() - start) / 1000000U);
 	esp_sdr_dac_end();
 	if (stats != NULL) {
-		*stats = st;
+		*stats = sweep_stats;
 	}
 	return ret;
 }

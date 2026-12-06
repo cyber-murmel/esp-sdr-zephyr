@@ -112,48 +112,48 @@ struct txs_flip {
  * @retval 0, or -1 for a first that is no multiple of the group, cost <= zcost, chunk 0,
  *         write_lat > lock_lead, or a margin below lock_lead + chunk * zcost + overhead.
  */
-int txs_flip_init(struct txs_flip *f, const struct txs_flip_cfg *cfg, uint64_t first);
+int txs_flip_init(struct txs_flip *flip, const struct txs_flip_cfg *cfg, uint64_t first);
 
 /** @return the index one past the free window. */
-static inline uint64_t txs_flip_hi(const struct txs_flip *f)
+static inline uint64_t txs_flip_hi(const struct txs_flip *flip)
 {
-	return f->next + TXS_GROUP_WORDS;
+	return flip->next + TXS_GROUP_WORDS;
 }
 
 /**
  * What to do now. `fill` is the first index of the window not yet written or zeroed (txs_jit's
  * cursor, at most txs_flip_hi()). Switches to TXS_OFF for NOW, a ran through DRAIN and a hang.
  */
-enum txs_op txs_flip_poll(struct txs_flip *f, const struct txs_pos *p, uint64_t fill);
+enum txs_op txs_flip_poll(struct txs_flip *flip, const struct txs_pos *pos, uint64_t fill);
 
 /**
- * Whether the words [lo, n) may be written into the window now and in time. The fill cursor is
+ * Whether the words [from_word, end_word) may be written into the window now and in time. The fill cursor is
  * `fill`. Words at or past the cursor advance it and save their zeroing; words below it (a
  * reordered packet filling a hole) cost the same and save nothing; a gap between the cursor and
- * lo is zeroed. The time to the due time must cover all that, the zeroing of the rest and the
+ * from_word is zeroed. The time to the due time must cover all that, the zeroing of the rest and the
  * margin. An empty range, or one that touches nothing of the window, is always fine; a write
  * outside the window or while stopping is not.
  */
-bool txs_flip_may_write(const struct txs_flip *f, const struct txs_pos *p, uint64_t fill,
-			uint64_t lo, uint64_t n);
+bool txs_flip_may_write(const struct txs_flip *flip, const struct txs_pos *pos, uint64_t fill,
+			uint64_t from_word, uint64_t end_word);
 
 /**
- * The end of the largest write [lo, e) with e at most `end` that txs_flip_may_write() allows
- * (lo is taken to the window's start, and e stops at its end). Returns `end` when the range does
- * not touch the window, and the clipped lo when nothing fits: the caller then waits.
+ * The end of the largest write [from_word, e) with e at most `end` that txs_flip_may_write() allows
+ * (from_word is taken to the window's start, and e stops at its end). Returns `end` when the range does
+ * not touch the window, and the clipped from_word when nothing fits: the caller then waits.
  */
-uint64_t txs_flip_fit(const struct txs_flip *f, const struct txs_pos *p, uint64_t fill,
-		      uint64_t lo, uint64_t end);
+uint64_t txs_flip_fit(const struct txs_flip *flip, const struct txs_pos *pos, uint64_t fill,
+		      uint64_t from_word, uint64_t end);
 
 /** The counter value at which the ownership write is to start: the due time less write_lat. */
-uint32_t txs_flip_aim(const struct txs_flip *f, const struct txs_pos *p);
+uint32_t txs_flip_aim(const struct txs_flip *flip, const struct txs_pos *pos);
 
 /**
  * The flip was made: `play` is the index of the first word that reads the new ownership
  * (txs_pos_word_after() after a txs_pos_update() at the write, not at the poll). `fill` is where
  * the window stood (words from there to the end played stale), `data` the words of the window
  * that carry stream data. Accounts a late or early flip, moves the window and counts a DRAIN or
- * hang step. The ownership to write is f->dac_group (the group of the window playing at `play`;
+ * hang step. The ownership to write is flip->dac_group (the group of the window playing at `play`;
  * not the group of the old `next` when a flip was missed by groups).
  *
  * A flip missed by whole groups plays the old content of groups that were never refilled: every
@@ -161,12 +161,12 @@ uint32_t txs_flip_aim(const struct txs_flip *f, const struct txs_pos *p);
  * stale. During DRAIN the zero window was never played, so the engine goes off (TXS_STOP_MISSED).
  * @return groups the window moved on by: 1, more after a flip missed by a whole group.
  */
-uint32_t txs_flip_done(struct txs_flip *f, uint64_t play, uint64_t fill, uint32_t data);
+uint32_t txs_flip_done(struct txs_flip *flip, uint64_t play, uint64_t fill, uint32_t data);
 
 /** Stop (CPU1 thread): DRAIN zeroes everything from now on and ends two flips later, NOW at the next poll. */
-void txs_flip_stop(struct txs_flip *f, enum txs_stop how);
+void txs_flip_stop(struct txs_flip *flip, enum txs_stop how);
 
 /** Ask for a stop from any core (atomic); the CPU1 thread takes it in txs_flip_poll(). NOW wins over DRAIN. */
-void txs_flip_request(struct txs_flip *f, enum txs_stop how);
+void txs_flip_request(struct txs_flip *flip, enum txs_stop how);
 
 #endif /* TXS_FLIP_H_ */

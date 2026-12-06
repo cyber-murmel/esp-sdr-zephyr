@@ -35,7 +35,11 @@
 /* Words of a miss map: a bit per input, at most one per word. */
 #define PBLK_MISS_COLS ((PBLK_MAX_WORDS + 31U) / 32U)
 
-enum { PBLK_FREE, PBLK_READY, PBLK_PLAYING };
+enum {
+	PBLK_FREE,
+	PBLK_READY,
+	PBLK_PLAYING
+};
 
 struct esp_sdr_paced_blk {
 	esp_sdr_tx_paced_input_t input;
@@ -53,7 +57,8 @@ struct esp_sdr_paced_blk {
 	/* Fill side: missing inputs of a block, as a map and a count. */
 	uint32_t miss_n[PBLK_N];
 	uint32_t miss[PBLK_N][PBLK_MISS_COLS];
-	/* Play side: words taken from the playing block, which one plays, and where the words are. */
+	/* Play side: words taken from the playing block, which one plays, and where the words are.
+	 */
 	uint32_t idx, pb;
 	const uint32_t *cur;
 	/* What is played until the first play, and after a timed out prefill: the idle word. */
@@ -75,58 +80,58 @@ struct esp_sdr_paced_blk {
 };
 
 /**
- * Set up (@p l 1, 2, 4 or 8; @p words a multiple of @p l, at most PBLK_MAX_WORDS; @p coef the
- * polyphase FIR, newest input first as esp_sdr_paced.c has it). Calls no input; the blocks hold
+ * Set up (@p interp 1, 2, 4 or 8; @p words a multiple of @p interp, at most PBLK_MAX_WORDS; @p coef
+ * the polyphase FIR, newest input first as esp_sdr_paced.c has it). Calls no input; the blocks hold
  * the idle word @p upper until esp_sdr_paced_blk_prefill() and esp_sdr_paced_blk_play().
  */
-void esp_sdr_paced_blk_init(struct esp_sdr_paced_blk *s, uint32_t l, uint32_t words,
+void esp_sdr_paced_blk_init(struct esp_sdr_paced_blk *blk, uint32_t interp, uint32_t words,
 			    int16_t coef[][PBLK_TAPS], uint32_t upper,
 			    esp_sdr_tx_paced_input_t input, void *user);
 
 /** Fill side: fill blocks 0 and 1 (the input callback runs 2 x inputs a block times). */
-void esp_sdr_paced_blk_prefill(struct esp_sdr_paced_blk *s);
+void esp_sdr_paced_blk_prefill(struct esp_sdr_paced_blk *blk);
 
 /** Play side: block 0 plays from its first word (after the prefill). */
-void esp_sdr_paced_blk_play(struct esp_sdr_paced_blk *s);
+void esp_sdr_paced_blk_play(struct esp_sdr_paced_blk *blk);
 
 /** Both of the above on one core (the unit test). */
-void esp_sdr_paced_blk_prime(struct esp_sdr_paced_blk *s);
+void esp_sdr_paced_blk_prime(struct esp_sdr_paced_blk *blk);
 
 /** Fill side. @return true when a fill step has something to do (a free block). */
-static inline bool esp_sdr_paced_blk_work(const struct esp_sdr_paced_blk *s)
+static inline bool esp_sdr_paced_blk_work(const struct esp_sdr_paced_blk *blk)
 {
-	return __atomic_load_n(&s->state[s->fb], __ATOMIC_ACQUIRE) == PBLK_FREE;
+	return __atomic_load_n(&blk->state[blk->fb], __ATOMIC_ACQUIRE) == PBLK_FREE;
 }
 
 /**
  * Fill side. One fill step of up to @p units: that many input callbacks, or that many words of one
  * phase's run. Does nothing when there is no free block.
  */
-void esp_sdr_paced_blk_fill(struct esp_sdr_paced_blk *s, uint32_t units);
+void esp_sdr_paced_blk_fill(struct esp_sdr_paced_blk *blk, uint32_t units);
 
 /** Play side. The playing block ran out: the next one, or the same again (starved). */
-uint32_t esp_sdr_paced_blk_swap(struct esp_sdr_paced_blk *s);
+uint32_t esp_sdr_paced_blk_swap(struct esp_sdr_paced_blk *blk);
 
 /** Play side. @return the next DAC word. */
 static inline __attribute__((always_inline)) uint32_t
-esp_sdr_paced_blk_pop(struct esp_sdr_paced_blk *s)
+esp_sdr_paced_blk_pop(struct esp_sdr_paced_blk *blk)
 {
-	if (__builtin_expect(s->idx == s->w, 0)) {
-		(void)esp_sdr_paced_blk_swap(s);
+	if (__builtin_expect(blk->idx == blk->w, 0)) {
+		(void)esp_sdr_paced_blk_swap(blk);
 	}
-	return s->cur[s->idx++];
+	return blk->cur[blk->idx++];
 }
 
 /** @return the input samples played so far (the per-word path's count of inputs taken). */
-static inline uint64_t esp_sdr_paced_blk_played(const struct esp_sdr_paced_blk *s)
+static inline uint64_t esp_sdr_paced_blk_played(const struct esp_sdr_paced_blk *blk)
 {
-	uint32_t in = !s->primed ? 0U : (s->replay ? s->b : (s->idx + s->l - 1U) / s->l);
+	uint32_t played_inputs = !blk->primed ? 0U : (blk->replay ? blk->b : (blk->idx + blk->l - 1U) / blk->l);
 
-	return (uint64_t)s->done_in + (in < s->b ? in : s->b);
+	return (uint64_t)blk->done_in + (played_inputs < blk->b ? played_inputs : blk->b);
 }
 
 /** Input samples and missing ones played so far, as the per-word path counts them. */
-void esp_sdr_paced_blk_stats(const struct esp_sdr_paced_blk *s, uint64_t *samples,
+void esp_sdr_paced_blk_stats(const struct esp_sdr_paced_blk *blk, uint64_t *samples,
 			     uint32_t *events);
 
 #endif /* ESP_SDR_PACED_BLK_H_ */

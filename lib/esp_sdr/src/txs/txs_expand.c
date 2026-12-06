@@ -11,24 +11,24 @@
 #include "txs_expand.h"
 
 /* The reference: one sample at a time through memcpy, any alignment. */
-static void ref_iq8(uint32_t *dst, const uint8_t *src, uint32_t n)
+static void ref_iq8(uint32_t *dst, const uint8_t *src, uint32_t count_samples)
 {
-	for (uint32_t k = 0; k < n; k++) {
-		uint16_t x;
+	for (uint32_t k = 0; k < count_samples; k++) {
+		uint16_t sample;
 
-		memcpy(&x, src + 2U * k, sizeof(x));
-		dst[k] = txs_iq8_word(x);
+		memcpy(&sample, src + 2U * k, sizeof(sample));
+		dst[k] = txs_iq8_word(sample);
 	}
 }
 
-static void ref_word32(uint32_t *dst, const uint8_t *src, uint32_t n)
+static void ref_word32(uint32_t *dst, const uint8_t *src, uint32_t count_words)
 {
-	memcpy(dst, src, 4U * (size_t)n);
+	memcpy(dst, src, 4U * (size_t)count_words);
 }
 
-static void ref_zero(uint32_t *dst, uint32_t n)
+static void ref_zero(uint32_t *dst, uint32_t count_words)
 {
-	memset(dst, 0, 4U * (size_t)n);
+	memset(dst, 0, 4U * (size_t)count_words);
 }
 
 const struct txs_kern txs_kern_ref = {
@@ -39,100 +39,102 @@ const struct txs_kern txs_kern_ref = {
 typedef uint16_t __attribute__((may_alias)) u16a;
 typedef uint32_t __attribute__((may_alias)) u32a;
 
-static inline uint32_t ld16(const uint8_t *p)
+static inline uint32_t ld16(const uint8_t *src)
 {
-	return *(const u16a *)__builtin_assume_aligned(p, 2);
+	return *(const u16a *)__builtin_assume_aligned(src, 2);
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, txs_fast_iq8) __attribute__((optimize("O3")))
-static void txs_fast_iq8(uint32_t *dst, const uint8_t *src, uint32_t n)
+static void txs_fast_iq8(uint32_t *dst, const uint8_t *src, uint32_t count_samples)
 {
-	const u32a *s;
+	const u32a *src32;
 
-	if (n != 0U && ((uintptr_t)src & 2U) != 0U) {
+	if (count_samples != 0U && ((uintptr_t)src & 2U) != 0U) {
 		*dst++ = txs_iq8_word(ld16(src));
 		src += 2;
-		n--;
+		count_samples--;
 	}
-	s = (const u32a *)__builtin_assume_aligned(src, 4);
-	for (; n >= 2U; n -= 2U) {
-		uint32_t v = *s++;
+	src32 = (const u32a *)__builtin_assume_aligned(src, 4);
+	for (; count_samples >= 2U; count_samples -= 2U) {
+		uint32_t sample_pair = *src32++;
 
-		/* sample 0: the low half of v, sample 1: the high half */
-		dst[0] = ((v & 0xffU) << 2) | ((v & 0xff00U) << 4);
-		dst[1] = ((v >> 14) & 0x3fcU) | ((v >> 12) & 0xff000U);
+		/* sample 0: the low half of sample_pair, sample 1: the high half */
+		dst[0] = ((sample_pair & 0xffU) << 2) | ((sample_pair & 0xff00U) << 4);
+		dst[1] = ((sample_pair >> 14) & 0x3fcU) | ((sample_pair >> 12) & 0xff000U);
 		dst += 2;
 	}
-	if (n != 0U) {
-		*dst = txs_iq8_word(ld16((const uint8_t *)s));
+	if (count_samples != 0U) {
+		*dst = txs_iq8_word(ld16((const uint8_t *)src32));
 	}
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, txs_fast_word32) __attribute__((optimize("O3")))
-static void txs_fast_word32(uint32_t *dst, const uint8_t *src, uint32_t n)
+static void txs_fast_word32(uint32_t *dst, const uint8_t *src, uint32_t count_words)
 {
-	const u32a *s;
-	uint32_t h;
+	const u32a *src32;
+	uint32_t carry;
 
 	if (((uintptr_t)src & 2U) == 0U) {
-		s = (const u32a *)__builtin_assume_aligned(src, 4);
-		for (; n >= 4U; n -= 4U) {
-			uint32_t a = s[0], b = s[1], c = s[2], d = s[3];
+		src32 = (const u32a *)__builtin_assume_aligned(src, 4);
+		for (; count_words >= 4U; count_words -= 4U) {
+			uint32_t word0 = src32[0], word1 = src32[1];
+			uint32_t word2 = src32[2], word3 = src32[3];
 
-			dst[0] = a;
-			dst[1] = b;
-			dst[2] = c;
-			dst[3] = d;
-			s += 4;
+			dst[0] = word0;
+			dst[1] = word1;
+			dst[2] = word2;
+			dst[3] = word3;
+			src32 += 4;
 			dst += 4;
 		}
-		while (n-- != 0U) {
-			*dst++ = *s++;
+		while (count_words-- != 0U) {
+			*dst++ = *src32++;
 		}
 		return;
 	}
-	if (n == 0U) {
+	if (count_words == 0U) {
 		return;
 	}
 	/* Words straddle two aligned ones: the first halfword, then aligned loads, then the last
 	 * halfword (an aligned load of it would read 2 bytes past the payload).
 	 */
-	h = ld16(src);
-	s = (const u32a *)__builtin_assume_aligned(src + 2, 4);
+	carry = ld16(src);
+	src32 = (const u32a *)__builtin_assume_aligned(src + 2, 4);
 	/* four words a turn, the loads first: the TCM's load to use stall would otherwise cost more than
 	 * the shifts (9 cycles a word measured for the plain loop)
 	 */
-	for (; n > 4U; n -= 4U) {
-		const uint32_t a = s[0], b = s[1], c = s[2], d = s[3];
+	for (; count_words > 4U; count_words -= 4U) {
+		const uint32_t word0 = src32[0], word1 = src32[1];
+		const uint32_t word2 = src32[2], word3 = src32[3];
 
-		dst[0] = h | (a << 16);
-		dst[1] = (a >> 16) | (b << 16);
-		dst[2] = (b >> 16) | (c << 16);
-		dst[3] = (c >> 16) | (d << 16);
-		h = d >> 16;
-		s += 4;
+		dst[0] = carry | (word0 << 16);
+		dst[1] = (word0 >> 16) | (word1 << 16);
+		dst[2] = (word1 >> 16) | (word2 << 16);
+		dst[3] = (word2 >> 16) | (word3 << 16);
+		carry = word3 >> 16;
+		src32 += 4;
 		dst += 4;
 	}
-	for (; n > 1U; n--) {
-		uint32_t w = *s++;
+	for (; count_words > 1U; count_words--) {
+		uint32_t word = *src32++;
 
-		*dst++ = h | (w << 16);
-		h = w >> 16;
+		*dst++ = carry | (word << 16);
+		carry = word >> 16;
 	}
-	*dst = h | (ld16((const uint8_t *)s) << 16);
+	*dst = carry | (ld16((const uint8_t *)src32) << 16);
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, txs_fast_zero) __attribute__((optimize("O3")))
-static void txs_fast_zero(uint32_t *dst, uint32_t n)
+static void txs_fast_zero(uint32_t *dst, uint32_t count_words)
 {
-	for (; n >= 4U; n -= 4U) {
+	for (; count_words >= 4U; count_words -= 4U) {
 		dst[0] = 0;
 		dst[1] = 0;
 		dst[2] = 0;
 		dst[3] = 0;
 		dst += 4;
 	}
-	while (n-- != 0U) {
+	while (count_words-- != 0U) {
 		*dst++ = 0;
 	}
 }

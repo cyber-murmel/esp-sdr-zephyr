@@ -55,19 +55,19 @@ struct txs_status {
 #define TXS_STATUS_BYTES 64U
 
 /**
- * Fill a record from the parts; `depth` as in txs_credit_limit(), the window end is j->hi
+ * Fill a record from the parts; `depth` as in txs_credit_limit(), the window end is jit->hi
  * (0 before txs_jit_init()). CPU1 thread only (it reads the
  * live state, and `play` is that core's position): publish the result through a txs_snap for the
  * other core.
  */
-void txs_status_make(struct txs_status *st, uint32_t session, uint64_t play,
-		     const struct txs_jit *j, const struct txs_flip *f, uint32_t depth);
+void txs_status_make(struct txs_status *status, uint32_t session, uint64_t play,
+		     const struct txs_jit *jit, const struct txs_flip *flip, uint32_t depth);
 
 /** Big endian, 64 bytes. */
-void txs_status_put(uint8_t *out, const struct txs_status *st);
+void txs_status_put(uint8_t *out, const struct txs_status *status);
 
 /** @return 0, or -1 if len is not TXS_STATUS_BYTES. */
-int txs_status_get(struct txs_status *st, const uint8_t *in, uint32_t len);
+int txs_status_get(struct txs_status *status, const uint8_t *raw, uint32_t len);
 
 /**
  * The status record handed from the CPU1 thread to another core: a sequence lock around the 64
@@ -78,24 +78,24 @@ struct txs_snap {
 	_Atomic uint32_t w[TXS_STATUS_BYTES / 4U];
 };
 
-void txs_snap_init(struct txs_snap *s);
+void txs_snap_init(struct txs_snap *snap);
 
 /** Writer: txs_snap_write() is begin, put, end. */
-void txs_snap_begin(struct txs_snap *s);
-void txs_snap_put(struct txs_snap *s, const struct txs_status *st);
-void txs_snap_end(struct txs_snap *s);
+void txs_snap_begin(struct txs_snap *snap);
+void txs_snap_put(struct txs_snap *snap, const struct txs_status *status);
+void txs_snap_end(struct txs_snap *snap);
 
-static inline void txs_snap_write(struct txs_snap *s, const struct txs_status *st)
+static inline void txs_snap_write(struct txs_snap *snap, const struct txs_status *status)
 {
-	txs_snap_begin(s);
-	txs_snap_put(s, st);
-	txs_snap_end(s);
+	txs_snap_begin(snap);
+	txs_snap_put(snap, status);
+	txs_snap_end(snap);
 }
 
 /** Reader: one attempt. @return false while a write is in progress or one came in between: retry. */
-bool txs_snap_read(const struct txs_snap *s, struct txs_status *st);
+bool txs_snap_read(const struct txs_snap *snap, struct txs_status *status);
 
 /** The same, the record as the 64 bytes txs_status_put() makes (for a packet: no decode, no encode). */
-bool txs_snap_read_raw(const struct txs_snap *s, uint8_t raw[TXS_STATUS_BYTES]);
+bool txs_snap_read_raw(const struct txs_snap *snap, uint8_t raw[TXS_STATUS_BYTES]);
 
 #endif /* TXS_CREDIT_H_ */

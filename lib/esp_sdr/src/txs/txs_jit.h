@@ -12,8 +12,8 @@
  *   kept; a new one drops the oldest (its words stay zero).
  * - A packet for a closed window, or from before it, is late. One for the group after the window
  *   waits (the caller retries after the next flip); one far ahead is dropped. A packet that
- *   crosses the window's end gets used < n whatever the verdict (LATE and DUP too): the caller
- *   keeps the rest for the next window.
+ *   crosses the window's end gets used < count_words whatever the verdict (LATE and DUP too):
+ *   the caller keeps the rest for the next window.
  * - At the point of no return the rest of the window is zeroed and closed (an underrun).
  */
 
@@ -48,7 +48,9 @@ enum txs_verdict {
 
 struct txs_place {
 	enum txs_verdict verdict;
-	/* Words of the packet dealt with: when below n, the rest (idx + used) waits for the next window. */
+	/* Words of the packet dealt with: when below count_words, the rest (idx + used) waits for
+	 * the next window.
+	 */
 	uint32_t used;
 	/* Gap to zero before the write (lo == hi: none). */
 	struct txs_span zero;
@@ -76,39 +78,41 @@ struct txs_jit {
 };
 
 /**
- * Start at the window of `f`; packets starting up to `ahead` words beyond it wait, further ones
+ * Start at the window of `flip`; packets starting up to `ahead` words beyond it wait, further ones
  * are dropped as FAR. `ahead` must be at least the credit depth (txs_credit.h): a sender that
  * keeps to its credit never starts a packet past hi + depth, so a window held back by a lost
  * tail packet cannot make the queued packets beyond it FAR.
  * @retval 0, or -1 if ahead < depth.
  */
-int txs_jit_init(struct txs_jit *j, const struct txs_flip *f, uint32_t ahead, uint32_t depth);
+int txs_jit_init(struct txs_jit *jit, const struct txs_flip *flip, uint32_t ahead,
+		 uint32_t depth);
 
 /**
- * Move to the window of `f` after txs_flip_done(). A window left without close and short of its
+ * Move to the window of `flip` after txs_flip_done(). A window left without close and short of its
  * end after data was seen counts as an underrun (the sender resyncs on that count).
  */
-void txs_jit_flip(struct txs_jit *j, const struct txs_flip *f);
+void txs_jit_flip(struct txs_jit *jit, const struct txs_flip *flip);
 
-/** Deal with a packet of n words at index idx. */
-void txs_jit_packet(struct txs_jit *j, uint64_t idx, uint32_t n, struct txs_place *out);
+/** Deal with a packet of count_words words at index idx. */
+void txs_jit_packet(struct txs_jit *jit, uint64_t idx, uint32_t count_words,
+		    struct txs_place *out);
 
 /**
  * Close the window: the words [cursor, hi) are to be zeroed, returned in *zero. `drain` for a
  * stop (not an underrun).
  */
-void txs_jit_close(struct txs_jit *j, bool drain, struct txs_span *zero);
+void txs_jit_close(struct txs_jit *jit, bool drain, struct txs_span *zero);
 
 /** Words lost: zeroed for a gap and not recovered. */
-static inline uint64_t txs_jit_lost(const struct txs_jit *j)
+static inline uint64_t txs_jit_lost(const struct txs_jit *jit)
 {
-	return j->lost - j->recovered;
+	return jit->lost - jit->recovered;
 }
 
 /** The index a sender that lost its place restarts at: the first one that will be written. */
-static inline uint64_t txs_jit_restart(const struct txs_jit *j)
+static inline uint64_t txs_jit_restart(const struct txs_jit *jit)
 {
-	return j->closed ? j->hi : j->cursor;
+	return jit->closed ? jit->hi : jit->cursor;
 }
 
 #endif /* TXS_JIT_H_ */

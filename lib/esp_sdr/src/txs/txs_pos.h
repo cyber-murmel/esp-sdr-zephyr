@@ -41,20 +41,21 @@ static inline bool txs_cpw_ok(uint32_t cpw)
 }
 
 /**
- * Start the model: word idx0 starts playing at counter value t0.
+ * Start the model: word idx0 starts playing at counter value start_cycles.
  * @retval 0 on success, -1 for a bad cpw.
  */
-static inline int txs_pos_init(struct txs_pos *p, uint32_t t0, uint32_t cpw, uint64_t idx0)
+static inline int txs_pos_init(struct txs_pos *pos, uint32_t start_cycles, uint32_t cpw,
+			       uint64_t idx0)
 {
 	if (!txs_cpw_ok(cpw)) {
 		return -1;
 	}
-	p->cpw = cpw;
-	p->m3 = (cpw % 3U) == 0U;
-	p->shift = (uint8_t)__builtin_ctz(cpw);
-	p->last = t0;
-	p->rem = 0;
-	p->idx = idx0;
+	pos->cpw = cpw;
+	pos->m3 = (cpw % 3U) == 0U;
+	pos->shift = (uint8_t)__builtin_ctz(cpw);
+	pos->last = start_cycles;
+	pos->rem = 0;
+	pos->idx = idx0;
 	return 0;
 }
 
@@ -62,32 +63,33 @@ static inline int txs_pos_init(struct txs_pos *p, uint32_t t0, uint32_t cpw, uin
  * Bring the model up to the counter value `now`, never backwards.
  * @return the index of the word playing at `now`.
  */
-static inline uint64_t txs_pos_update(struct txs_pos *p, uint32_t now)
+static inline uint64_t txs_pos_update(struct txs_pos *pos, uint32_t now)
 {
 	/* All in 32 bits (RV32: no 64 bit shifts or multiplies): the sum rem + delta may carry out
 	 * once, and the new remainder (below cpw) is right modulo 2^32.
 	 */
-	const uint32_t d = now - p->last;
-	const uint32_t u = p->rem + d;
-	uint32_t q = (u >> p->shift) | (u < d ? 1U << (32U - p->shift) : 0U);
+	const uint32_t delta_cycles = now - pos->last;
+	const uint32_t sum_cycles = pos->rem + delta_cycles;
+	uint32_t q = (sum_cycles >> pos->shift) |
+		     (sum_cycles < delta_cycles ? 1U << (32U - pos->shift) : 0U);
 
-	if (p->m3) {
+	if (pos->m3) {
 		/* q below 2^30 (shift is 3): the multiply is exact */
 		q = (uint32_t)(((uint64_t)q * 0xAAAAAAABULL) >> 33);
 	}
-	p->idx += q;
-	p->rem = u - q * p->cpw;
-	p->last = now;
-	return p->idx;
+	pos->idx += q;
+	pos->rem = sum_cycles - q * pos->cpw;
+	pos->last = now;
+	return pos->idx;
 }
 
 /**
  * @return the index of the first word that starts at or after the last update: the one that sees
  * a change made now (txs_flip_done()'s play), the playing one if a word starts exactly now.
  */
-static inline uint64_t txs_pos_word_after(const struct txs_pos *p)
+static inline uint64_t txs_pos_word_after(const struct txs_pos *pos)
 {
-	return p->idx + (p->rem != 0U ? 1U : 0U);
+	return pos->idx + (pos->rem != 0U ? 1U : 0U);
 }
 
 /** @return the group (0 or 1) that plays word index idx. */
@@ -109,22 +111,23 @@ static inline uint64_t txs_next_flip(uint64_t idx)
 }
 
 /** @return cycles from the last update until word `idx` starts (negative: it started). */
-static inline int64_t txs_pos_cycles_to(const struct txs_pos *p, uint64_t idx)
+static inline int64_t txs_pos_cycles_to(const struct txs_pos *pos, uint64_t idx)
 {
-	const uint64_t du = idx - p->idx;
-	const int32_t lo = (int32_t)du;
+	const uint64_t delta_words = idx - pos->idx;
+	const int32_t delta_low_words = (int32_t)delta_words;
 
 	/* within 2^26 words (3 s at 20 MS/s) a 32 bit multiply is exact: no 64 bit multiply */
-	if ((int64_t)lo == (int64_t)du && lo > -(1 << 26) && lo < (1 << 26)) {
-		return (int64_t)(lo * (int32_t)p->cpw) - (int64_t)p->rem;
+	if ((int64_t)delta_low_words == (int64_t)delta_words && delta_low_words > -(1 << 26) &&
+	    delta_low_words < (1 << 26)) {
+		return (int64_t)(delta_low_words * (int32_t)pos->cpw) - (int64_t)pos->rem;
 	}
-	return (int64_t)du * (int64_t)p->cpw - (int64_t)p->rem;
+	return (int64_t)delta_words * (int64_t)pos->cpw - (int64_t)pos->rem;
 }
 
 /** @return the counter value (low 32 bits) at which word `idx` starts. */
-static inline uint32_t txs_pos_counter_at(const struct txs_pos *p, uint64_t idx)
+static inline uint32_t txs_pos_counter_at(const struct txs_pos *pos, uint64_t idx)
 {
-	return p->last + (uint32_t)txs_pos_cycles_to(p, idx);
+	return pos->last + (uint32_t)txs_pos_cycles_to(pos, idx);
 }
 
 #endif /* TXS_POS_H_ */
