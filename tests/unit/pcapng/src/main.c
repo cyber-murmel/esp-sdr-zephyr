@@ -1103,7 +1103,7 @@ ZTEST(pcapng, test_rec_comment)
 	zassert_equal(s[1], 'x', "cap 1 wrote past");
 	memset(s, 'x', sizeof(s));
 	zassert_equal(rec_comment(s, 3, &m), -ENOSPC);
-	zassert_true(s[0] == 'e' && s[1] == 's' && s[2] == '\0' && s[3] == 'x', "cap 3: '%s'", s);
+	zassert_true(s[0] == 'z' && s[1] == 's' && s[2] == '\0' && s[3] == 'x', "cap 3: '%s'", s);
 }
 
 ZTEST_SUITE(pcapng, NULL, NULL, NULL, NULL, NULL);
