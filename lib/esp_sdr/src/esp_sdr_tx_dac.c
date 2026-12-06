@@ -210,7 +210,7 @@ static const int16_t pie_tab8[64] __aligned(16) ESP_SDR_DATA(TABLE, pie_tab8) = 
 };
 
 /* Segments per call of the vector interpolation; the scratch below is for one caller at a time. */
-#define I8_SEGS 64U
+#define I8_SEGS ((uint32_t)CONFIG_ESP_SDR_TX_DAC_SIMD_SEGS)
 #define I8_WORDS (I8_SEGS + 4U)
 static uint32_t i8_raw[I8_WORDS] __aligned(16) ESP_SDR_DATA_F(SCRATCH, i8_raw, NOINIT);
 static int16_t i8_a[2 * I8_WORDS] __aligned(16) ESP_SDR_DATA_F(SCRATCH, i8_a, NOINIT);

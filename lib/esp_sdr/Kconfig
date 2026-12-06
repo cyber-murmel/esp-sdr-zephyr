@@ -758,6 +758,18 @@ config ESP_SDR_TX_DAC_SIMD
 	  vector registers are not saved by Zephyr, so only the filler
 	  threads may use them, with the scheduler locked meanwhile.
 
+config ESP_SDR_TX_DAC_SIMD_SEGS
+	int "Segments per call of the vector interpolation by 8"
+	depends on ESP_SDR_TX_DAC_SIMD
+	range 8 64
+	default 64
+	help
+	  Input samples (eight DAC words each) one call of the vector
+	  interpolation by 8 handles. Its three scratch buffers take
+	  12 bytes per segment plus 48 (816 bytes at 64), in the area above
+	  the banks: apps whose area is full set 8 (144 bytes), at the cost
+	  of one call per 64 DAC words instead of per 512.
+
 config ESP_SDR_TX_DAC_HIGH_RAM
 	bool "DAC stream buffers and thread stacks above the capture bank"
 	help
