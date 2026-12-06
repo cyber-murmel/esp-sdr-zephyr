@@ -15,6 +15,13 @@
 void tx_shell_init(const struct device *eth, struct net_if *iface);
 /** `tx init` succeeded and the library is ready (a run, RF or not, needs it). */
 bool tx_shell_inited(void);
+/**
+ * Before a transmit run, on the mode owner's thread: the LO goes back to the frequency `tx init` set (a receive start in
+ * between tuned it to the receive frequency). 0 when there is nothing to do, else the tuning call's error.
+ */
+int tx_shell_retune(void);
+/** The carrier the run will have: what `tx init` tuned (the RF gate looks at this, not at where the LO is now). */
+bool tx_shell_carrier(uint32_t *mhz, int32_t *khz);
 /** The kernel and the flip tuning the shell holds (`tx kern`, `tx cfg`), into a run's configuration. */
 void tx_shell_cfg(struct tx_cfg *c);
 /** The report at the end of a run, on the UART shell (from the stream's control thread). */

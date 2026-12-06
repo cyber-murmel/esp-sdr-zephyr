@@ -28,6 +28,7 @@
 #include "mode.h"
 #include "vrt_app.h"
 #if defined(CONFIG_APP_VRT_TX)
+#include "tx_shell.h"
 #include "tx_stream.h"
 #endif
 
@@ -358,6 +359,13 @@ static int tx_start(void)
 		return -EBUSY;
 	}
 	mode_stamp(MODE_T_TX_QUIET);
+	/* the LO is where the last receive start put it: the carrier is the one `tx init` set */
+	ret = tx_shell_retune();
+	if (ret != 0) {
+		LOG_ERR("transmit: retune to the tx init frequency: %d, no run", ret);
+		rxs_slots_reset();
+		return ret;
+	}
 	atomic_set(&tx_end, 0);
 	ret = tx_stream_start(&txc, tx_done_cb);
 	if (ret != 0) {

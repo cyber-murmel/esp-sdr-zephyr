@@ -730,9 +730,13 @@ static void net_done(const struct tx_stats *s)
 
 static bool op_rf_ok(void *ctx, uint8_t rate)
 {
+	uint32_t mhz;
+	int32_t khz;
+
 	ARG_UNUSED(ctx);
-	return tx_net_armed_s() != 0U && tx_shell_inited() && esp_sdr_ready &&
-	       txs_rf_ok(esp_sdr_get_freq(), esp_sdr_get_freq_offset(), RF_K, rate);
+	/* the carrier of tx init: the run retunes to it, the LO may be at the receive frequency now */
+	return tx_net_armed_s() != 0U && tx_shell_inited() && esp_sdr_ready && tx_shell_carrier(&mhz, &khz) &&
+	       txs_rf_ok(mhz, khz, RF_K, rate);
 }
 
 /* Nothing of the session changes until the stream has started: a refused start leaves the last run as it was. */

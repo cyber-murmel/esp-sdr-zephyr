@@ -38,6 +38,7 @@
 #include "tx_shell.h"
 #include "tx_stream.h"
 #include "tx_tone.h"
+#include "tx_tune.h"
 #include "txs_expand.h"
 #include "txs_limits.h"
 
@@ -56,6 +57,8 @@ static const struct device *eth_dev;
 static struct net_if *eth_iface;
 /* tuned_mhz: what tx init tuned successfully; the RF gate asks the library itself (esp_sdr_get_freq()) */
 static unsigned int tuned_mhz;
+/* the same with the LO offset, for the retune before each run (tx_tune.h) */
+static struct tx_tune tx_carrier;
 static bool inited;
 
 struct mac_snap {
@@ -153,6 +156,7 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 	tx_canary_fill(!inited);
 	/* not tuned until the tune succeeds: a failing tune may still have moved the hardware */
 	tuned_mhz = 0U;
+	tx_tune_clear(&tx_carrier);
 	inited = false;
 	snap(&a);
 	own0 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
@@ -176,6 +180,7 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 			    "dump_ready %d", ret2, (unsigned int)(k_uptime_get() - t1), own2, dr2);
 		if (ret2 == 0) {
 			tuned_mhz = mhz;
+			tx_tune_set(&tx_carrier, mhz, esp_sdr_get_freq_offset());
 			inited = true;
 		}
 	}
@@ -200,6 +205,21 @@ static uint32_t cfg_lat = 0U, cfg_tol = 8U, cfg_ovh = 800U;
 bool tx_shell_inited(void)
 {
 	return inited && esp_sdr_ready;
+}
+
+int tx_shell_retune(void)
+{
+	return tx_tune_apply(&tx_carrier, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
+}
+
+bool tx_shell_carrier(uint32_t *mhz, int32_t *khz)
+{
+	if (!tx_carrier.valid) {
+		return false;
+	}
+	*mhz = tx_carrier.mhz;
+	*khz = tx_carrier.khz;
+	return true;
 }
 
 void tx_shell_cfg(struct tx_cfg *c)
@@ -402,11 +422,11 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "tx tone: run tx init first");
 		return -EAGAIN;
 	}
-	/* the library's setting, which a failed tune also changes, and the tone on both sides of it */
-	if (c.rf && !txs_rf_ok(esp_sdr_get_freq(), esp_sdr_get_freq_offset(), (uint32_t)k, c.msps)) {
+	/* the carrier of tx init (the run retunes to it), and the tone on both sides of it */
+	if (c.rf && !txs_rf_ok(tx_carrier.mhz, tx_carrier.khz, (uint32_t)k, c.msps)) {
 		shell_error(sh, "tx tone: rf only inside %u to %u MHz with %u kHz guard, carrier %u MHz (LO offset "
 			    "%d kHz) and the tone +-%u kHz", TXS_RF_BAND_LO_KHZ / 1000U, TXS_RF_BAND_HI_KHZ / 1000U,
-			    TXS_RF_GUARD_KHZ, (unsigned int)esp_sdr_get_freq(), (int)esp_sdr_get_freq_offset(),
+			    TXS_RF_GUARD_KHZ, (unsigned int)tx_carrier.mhz, (int)tx_carrier.khz,
 			    txs_tone_khz((uint32_t)k, c.msps));
 		return -ERANGE;
 	}

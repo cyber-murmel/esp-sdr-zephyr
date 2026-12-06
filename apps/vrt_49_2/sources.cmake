@@ -48,6 +48,7 @@ elseif(CONFIG_VRT_49_2_S31)
       ${CMAKE_CURRENT_LIST_DIR}/src/tx_stream.c
       ${CMAKE_CURRENT_LIST_DIR}/src/tx_tone.c
       ${CMAKE_CURRENT_LIST_DIR}/src/tx_sess.c
+      ${CMAKE_CURRENT_LIST_DIR}/src/tx_tune.c
       ${txs_dir}/txs_flip.c ${txs_dir}/txs_jit.c ${txs_dir}/txs_credit.c ${txs_dir}/txs_wire.c
       ${txs_dir}/txs_expand.c)
     target_sources_ifdef(CONFIG_APP_VRT_TX_INJECT app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/tx_inject.c)
