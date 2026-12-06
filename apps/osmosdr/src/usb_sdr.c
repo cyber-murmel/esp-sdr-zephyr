@@ -117,10 +117,10 @@ bool usb_sdr_enabled(void)
 	return atomic_get(&sdr_up) != 0;
 }
 
-static int submit(uint8_t ep, uint8_t *data, size_t len, bool in)
+static int submit(uint8_t endpoint_address, uint8_t *data, size_t len, bool is_in)
 {
 	struct net_buf *buf;
-	struct udc_buf_info *bi;
+	struct udc_buf_info *buf_info;
 	int err;
 
 	if (!usb_sdr_enabled()) {
@@ -130,13 +130,13 @@ static int submit(uint8_t ep, uint8_t *data, size_t len, bool in)
 	if (buf == NULL) {
 		return -ENOMEM;
 	}
-	if (!in) {
+	if (!is_in) {
 		/* Empty: the controller writes what the host sends. */
 		buf->len = 0;
 	}
-	bi = udc_get_buf_info(buf);
-	memset(bi, 0, sizeof(*bi));
-	bi->ep = ep;
+	buf_info = udc_get_buf_info(buf);
+	memset(buf_info, 0, sizeof(*buf_info));
+	buf_info->ep = endpoint_address;
 	err = usbd_ep_enqueue(sdr_c_data, buf);
 	if (err != 0) {
 		net_buf_unref(buf);
@@ -179,18 +179,18 @@ void usb_sdr_cancel(void)
 
 static int sdr_request(struct usbd_class_data *const c_data, struct net_buf *buf, int err)
 {
-	struct udc_buf_info *bi = udc_get_buf_info(buf);
+	struct udc_buf_info *buf_info = udc_get_buf_info(buf);
 	uint8_t *data = buf->__buf;
 	size_t len = buf->len;
 	/* The controller consumes an IN buffer's length as it sends: size is what was queued. */
 	size_t queued = buf->size;
-	uint8_t ep = bi->ep;
+	uint8_t endpoint_address = buf_info->ep;
 
 	ARG_UNUSED(c_data);
 	net_buf_unref(buf);
-	if (ep == sdr_desc.in_ep.bEndpointAddress) {
+	if (endpoint_address == sdr_desc.in_ep.bEndpointAddress) {
 		usb_sdr_in_done(data, queued, err);
-	} else if (ep == sdr_desc.out_ep.bEndpointAddress) {
+	} else if (endpoint_address == sdr_desc.out_ep.bEndpointAddress) {
 		usb_sdr_out_done(data, len, err);
 	}
 	return 0;

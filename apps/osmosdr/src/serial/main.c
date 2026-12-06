@@ -330,18 +330,18 @@ static void out_until(uint32_t due)
  * reads words; the parser skips zeros between frames), giving up after 100 ms. Waits until
  * the host has read it: the bounce buffer is used again.
  */
-static void write_now(const uint8_t *p, size_t n)
+static void write_now(const uint8_t *payload, size_t length_bytes)
 {
 	int64_t end = k_uptime_get() + 100;
-	uint8_t *b = bounce[bounce_next++ % ARRAY_SIZE(bounce)];
-	size_t padded = (n + 3U) & ~3U;
+	uint8_t *bounce_buffer = bounce[bounce_next++ % ARRAY_SIZE(bounce)];
+	size_t padded = (length_bytes + 3U) & ~3U;
 
 	if (padded > sizeof(bounce[0])) {
 		return;
 	}
-	memcpy(b, p, n);
-	memset(b + n, 0, padded - n);
-	while (!sdio_link_queue(b, padded, false)) {
+	memcpy(bounce_buffer, payload, length_bytes);
+	memset(bounce_buffer + length_bytes, 0, padded - length_bytes);
+	while (!sdio_link_queue(bounce_buffer, padded, false)) {
 		sdio_out();
 		if (k_uptime_get() > end) {
 			return;
@@ -633,16 +633,16 @@ static struct {
 
 /* One byte from the host. */
 APP_HOT(req_feed)
-static void req_feed(uint8_t b)
+static void req_feed(uint8_t byte)
 {
 	if (req.tx_left > 0U) {
-		txr.buf[txr.head++ % TX_RING_BYTES] = b;
+		txr.buf[txr.head++ % TX_RING_BYTES] = byte;
 		stats.usb_out_bytes++;
 		req.tx_left--;
 		return;
 	}
 	if (req.got < sizeof(req.raw)) {
-		req.raw[req.got++] = b;
+		req.raw[req.got++] = byte;
 		/* Resynchronize on the magic. */
 		while (req.got > 0U && req.got <= 4U &&
 		       memcmp(req.raw, &(uint32_t){sys_cpu_to_le32(ESDR_SER_MAGIC)}, req.got) != 0) {
@@ -661,7 +661,7 @@ static void req_feed(uint8_t b)
 		}
 		return;
 	}
-	req.data[req.got++ - sizeof(req.raw)] = b;
+	req.data[req.got++ - sizeof(req.raw)] = byte;
 	if (req.got - sizeof(req.raw) == sys_le16_to_cpu(req.h.len)) {
 		req.ready = true;
 	}
@@ -682,34 +682,34 @@ static void framed_off(void)
 /* A frame whole. Those that fail their CRC cost themselves, and are counted. */
 static void framed_frame(void)
 {
-	struct esdr_link_frame f;
+	struct esdr_link_frame frame;
 
-	if (esdr_link_decode(fr.rx, fr.rx_n, &f) != 0) {
+	if (esdr_link_decode(fr.rx, fr.rx_n, &frame) != 0) {
 		if (fr.on) {
 			stats.ring_errors++;
 		}
 		return;
 	}
-	if (fr.on && f.type != ESDR_LINK_HELLO && f.seq != fr.rx_seq) {
+	if (fr.on && frame.type != ESDR_LINK_HELLO && frame.seq != fr.rx_seq) {
 		/* Frames lost on the way. */
 		stats.ring_abandoned++;
 	}
-	fr.rx_seq = f.seq + 1U;
-	switch (f.type) {
+	fr.rx_seq = frame.seq + 1U;
+	switch (frame.type) {
 	case ESDR_LINK_HELLO: {
-		struct esdr_link_hello h;
+		struct esdr_link_hello hello;
 
-		if (f.len < sizeof(h)) {
+		if (frame.len < sizeof(hello)) {
 			return;
 		}
-		memcpy(&h, f.payload, sizeof(h));
+		memcpy(&hello, frame.payload, sizeof(hello));
 		framed_drop_ready();
 		fr.on = true;
 		fr.zeros = 0;
-		fr.credit = sys_le32_to_cpu(h.credit);
+		fr.credit = sys_le32_to_cpu(hello.credit);
 		fr.limited = fr.credit != 0U;
 #if defined(CONFIG_APP_LINK_FAST)
-		fr.fast = (h.flags & ESDR_LINK_HELLO_F_FAST) != 0U && fast_available();
+		fr.fast = (hello.flags & ESDR_LINK_HELLO_F_FAST) != 0U && fast_available();
 #endif
 		fr.block_seq = 0;
 		fr.ctl_seq = 0;
@@ -721,21 +721,21 @@ static void framed_frame(void)
 		break;
 	}
 	case ESDR_LINK_REQUEST:
-		if (fr.on && f.len >= sizeof(req.raw) &&
-		    f.len - sizeof(req.raw) <= sizeof(req.data)) {
-			memcpy(req.raw, f.payload, sizeof(req.raw));
+		if (fr.on && frame.len >= sizeof(req.raw) &&
+		    frame.len - sizeof(req.raw) <= sizeof(req.data)) {
+			memcpy(req.raw, frame.payload, sizeof(req.raw));
 			/* An IN request's len is the most it accepts, and it has no data. */
 			if ((req.h.flags & ESDR_SER_IN) == 0U) {
-				memcpy(req.data, f.payload + sizeof(req.raw),
-				       f.len - sizeof(req.raw));
-				req.h.len = sys_cpu_to_le16((uint16_t)(f.len - sizeof(req.raw)));
+				memcpy(req.data, frame.payload + sizeof(req.raw),
+				       frame.len - sizeof(req.raw));
+				req.h.len = sys_cpu_to_le16((uint16_t)(frame.len - sizeof(req.raw)));
 			}
 			req.ready = true;
 		}
 		break;
 	case ESDR_LINK_CREDIT:
-		if (fr.on && f.len == sizeof(uint32_t)) {
-			fr.credit += sys_get_le32(f.payload);
+		if (fr.on && frame.len == sizeof(uint32_t)) {
+			fr.credit += sys_get_le32(frame.payload);
 		}
 		break;
 	case ESDR_LINK_BYE:
@@ -748,15 +748,15 @@ static void framed_frame(void)
 
 /* One byte from the host, in whichever transport it speaks. */
 APP_HOT(link_byte)
-static void link_byte(uint8_t b)
+static void link_byte(uint8_t byte)
 {
 	if (!fr.on) {
-		req_feed(b);
+		req_feed(byte);
 	}
-	if (b != 0U) {
+	if (byte != 0U) {
 		fr.zeros = 0;
 		if (fr.rx_n < sizeof(fr.rx)) {
-			fr.rx[fr.rx_n] = b;
+			fr.rx[fr.rx_n] = byte;
 		}
 		fr.rx_n++;
 		return;
@@ -858,7 +858,7 @@ static unsigned int dgain_db(void)
 /* Frequency, correction, gain and filter into the radio. */
 static int radio_apply(void)
 {
-	struct esdr_lo_split lo;
+	struct esdr_lo_split lo_split;
 	int ret;
 
 	/*
@@ -868,9 +868,9 @@ static int radio_apply(void)
 	 * keeps the offset across esp_sdr_set_freq(), so a whole MHz after a fractional one would
 	 * land off by it while centre_hz said otherwise.
 	 */
-	esdr_lo_split(want.freq_hz, want.corr_ppb, &lo);
-	lo_mhz = lo.mhz;
-	lo_khz = lo.khz;
+	esdr_lo_split(want.freq_hz, want.corr_ppb, &lo_split);
+	lo_mhz = lo_split.mhz;
+	lo_khz = lo_split.khz;
 	/* -ERANGE: tuned, the VCO outside its window. */
 	ret = esp_sdr_set_lo(lo_mhz, lo_khz);
 	/* Reported in ESDR_REQ_GET_STATE; the gain and the filter still go in. */
@@ -891,7 +891,7 @@ static int radio_apply(void)
 	 * correction leaves (it reaches the PLL in whole kHz).
 	 */
 	center_hz = ((uint64_t)lo_mhz * 1000000U + (int64_t)lo_khz * 1000) +
-		    lo.corr_hz + esp_sdr_get_lo_residual_hz();
+		    lo_split.corr_hz + esp_sdr_get_lo_residual_hz();
 	/* Applied once: a setting the radio refuses keeps its previous value. */
 	radio_dirty = false;
 #if defined(CONFIG_ESP_SDR_TRIG)
@@ -914,22 +914,22 @@ static int capture_burst(uint16_t mhz, const uint8_t *data, size_t len)
 {
 	uint8_t *blk = out.blk[0];
 	const size_t per = ESDR_BLOCK_PAYLOAD / 4U;
-	struct esp_sdr_rx_burst b;
+	struct esp_sdr_rx_burst burst;
 	enum esp_sdr_rate rate;
 	int64_t end;
-	uint32_t n;
+	uint32_t count_samples;
 	int ret;
 
 	if (len != 4U) {
 		return -EINVAL;
 	}
-	n = sys_get_le32(data);
+	count_samples = sys_get_le32(data);
 	for (rate = ESP_SDR_RATE_80MSPS; rate <= ESP_SDR_RATE_16MSPS; rate++) {
 		if (esp_sdr_rx_rate_hz(rate) == (uint32_t)mhz * 1000000U) {
 			break;
 		}
 	}
-	if (rate > ESP_SDR_RATE_16MSPS || n < ESP_SDR_SAMPLES_MIN || n > ESP_SDR_SAMPLES_MAX) {
+	if (rate > ESP_SDR_RATE_16MSPS || count_samples < ESP_SDR_SAMPLES_MIN || count_samples > ESP_SDR_SAMPLES_MAX) {
 		return -EINVAL;
 	}
 	/* A host that stopped reading leaves them after 200 ms, as rx_end() does. */
@@ -946,25 +946,25 @@ static int capture_burst(uint16_t mhz, const uint8_t *data, size_t len)
 			return ret;
 		}
 	}
-	ret = esp_sdr_rx_capture(rate, n, &b);
+	ret = esp_sdr_rx_capture(rate, count_samples, &burst);
 	if (ret != 0) {
 		return ret;
 	}
-	for (size_t k = 0; k < b.count; k += per) {
-		size_t m = MIN(per, b.count - k);
-		struct esdr_block_hdr h = {
+	for (size_t k = 0; k < burst.count; k += per) {
+		size_t run_samples = MIN(per, burst.count - k);
+		struct esdr_block_hdr header = {
 			.magic = sys_cpu_to_le32(ESDR_BLOCK_MAGIC),
 			.flags = sys_cpu_to_le16(ESDR_BLK_BURST | ESDR_BLK_16BIT),
-			.samples = sys_cpu_to_le16((uint16_t)m),
+			.samples = sys_cpu_to_le16((uint16_t)run_samples),
 			.index = sys_cpu_to_le64(k),
 		};
-		uint8_t *p = blk + sizeof(h);
+		uint8_t *items = blk + sizeof(header);
 
-		memcpy(blk, &h, sizeof(h));
-		memset(p + 4U * m, 0, ESDR_BLOCK_PAYLOAD - 4U * m);
-		for (size_t j = 0; j < m; j++) {
-			sys_put_le16((uint16_t)(esp_sdr_rx_i(b.words[k + j]) * 32), p + 4U * j);
-			sys_put_le16((uint16_t)(esp_sdr_rx_q(b.words[k + j]) * 32), p + 4U * j + 2U);
+		memcpy(blk, &header, sizeof(header));
+		memset(items + 4U * run_samples, 0, ESDR_BLOCK_PAYLOAD - 4U * run_samples);
+		for (size_t j = 0; j < run_samples; j++) {
+			sys_put_le16((uint16_t)(esp_sdr_rx_i(burst.words[k + j]) * 32), items + 4U * j);
+			sys_put_le16((uint16_t)(esp_sdr_rx_q(burst.words[k + j]) * 32), items + 4U * j + 2U);
 		}
 		write_now(blk, ESDR_BLOCK_BYTES);
 		stats.rx_blocks++;
@@ -994,15 +994,15 @@ static void trig_send(const struct esp_sdr_trig_snap *snap)
 	for (uint32_t k = 0; k < ESDR_TRIG_BLOCKS; k++) {
 		uint8_t *blk = snap->scratch + k * ESDR_BLOCK_BYTES;
 		uint32_t from = skip + k * per;
-		struct esdr_block_hdr h = {
+		struct esdr_block_hdr header = {
 			.magic = sys_cpu_to_le32(ESDR_BLOCK_MAGIC),
 			.flags = sys_cpu_to_le16(ESDR_BLK_TRIGGER | (k == 0U ? ESDR_BLK_GAP : 0U)),
 			.samples = sys_cpu_to_le16((uint16_t)per),
 			.index = sys_cpu_to_le64((uint64_t)((int64_t)from - (int64_t)snap->trig)),
 		};
 
-		memcpy(blk, &h, sizeof(h));
-		esp_sdr_trig_pack_iq8(snap, from, per, (int8_t *)(blk + sizeof(h)));
+		memcpy(blk, &header, sizeof(header));
+		esp_sdr_trig_pack_iq8(snap, from, per, (int8_t *)(blk + sizeof(header)));
 	}
 #if defined(CONFIG_APP_LINK_SDIO)
 	int64_t end = k_uptime_get() + 200;
@@ -1138,7 +1138,7 @@ APP_HOT(gl_reserve)
 static uint32_t gl_reserve(const struct esp_sdr_gapless_seg *seg, int8_t **dst,
 				   void *user)
 {
-	const struct esdr_seg_meta m = {
+	const struct esdr_seg_meta seg_meta = {
 		.shift = seg->shift,
 		.flags = seg->flags | gl.first_flags,
 		.gain = seg->gain,
@@ -1150,7 +1150,7 @@ static uint32_t gl_reserve(const struct esp_sdr_gapless_seg *seg, int8_t **dst,
 	ARG_UNUSED(user);
 	/* Into the open block, else into a fresh one. */
 	for (int k = 0; k < 2; k++) {
-		uint32_t n;
+		uint32_t added_pairs;
 
 		if (!gl.open) {
 			if (gl.filled - gl.done >= GL_BLOCKS) {
@@ -1163,16 +1163,16 @@ static uint32_t gl_reserve(const struct esp_sdr_gapless_seg *seg, int8_t **dst,
 		}
 		if ((seg->flags & ESP_SDR_GAPLESS_SEG_WIDE) != 0U) {
 			/* A width record: whole, as a segment of its own. */
-			n = esdr_seg_writer_room(&gl.w) >= ESP_SDR_GAPLESS_WIDE_PAIRS
+			added_pairs = esdr_seg_writer_room(&gl.w) >= ESP_SDR_GAPLESS_WIDE_PAIRS
 				    ? esdr_seg_writer_add(&gl.w, gl.base + seg->index,
-							  ESP_SDR_GAPLESS_WIDE_PAIRS, &m, dst)
+							  ESP_SDR_GAPLESS_WIDE_PAIRS, &seg_meta, dst)
 				    : 0U;
 		} else {
-			n = esdr_seg_writer_put(&gl.w, gl.base + seg->index, seg->pairs, &m, dst);
+			added_pairs = esdr_seg_writer_put(&gl.w, gl.base + seg->index, seg->pairs, &seg_meta, dst);
 		}
-		if (n > 0U) {
+		if (added_pairs > 0U) {
 			gl.first_flags = 0U;
-			return n;
+			return added_pairs;
 		}
 		gl_finish();
 	}
@@ -1214,54 +1214,54 @@ static bool gl_service(uint32_t budget, void *user)
 
 /* A run's statistics added to @p to. */
 APP_HOT(gl_add)
-static void gl_add(struct esdr_gapless_stats *to, const struct esp_sdr_gapless_stats *st,
+static void gl_add(struct esdr_gapless_stats *total, const struct esp_sdr_gapless_stats *run_stats,
 			   int ret)
 {
-	to->pairs += st->pairs;
-	to->kept_pairs += st->kept_pairs;
-	to->dropped_pairs += st->dropped_pairs;
-	to->abandoned_pairs += st->abandoned_pairs;
-	to->runs++;
-	to->units += st->units;
-	to->windows += st->windows;
-	to->loud_windows += st->loud_windows;
-	to->kept_windows += st->kept_windows;
+	total->pairs += run_stats->pairs;
+	total->kept_pairs += run_stats->kept_pairs;
+	total->dropped_pairs += run_stats->dropped_pairs;
+	total->abandoned_pairs += run_stats->abandoned_pairs;
+	total->runs++;
+	total->units += run_stats->units;
+	total->windows += run_stats->windows;
+	total->loud_windows += run_stats->loud_windows;
+	total->kept_windows += run_stats->kept_windows;
 	if (ret == -EIO) {
-		to->ring_errors++;
-		to->ring_last_error = st->error;
-		to->ring_last_detail = st->detail;
+		total->ring_errors++;
+		total->ring_last_error = run_stats->error;
+		total->ring_last_detail = run_stats->detail;
 	}
-	to->overrun_activity = st->overrun_activity;
-	to->overrun_cycles = st->overrun_cycles;
-	to->overrun_room = st->overrun_room;
-	to->late_max = MAX(to->late_max, st->late_max);
-	to->idle_cycles_min = to->runs == 1U ? st->idle_cycles_min
-						       : MIN(to->idle_cycles_min, st->idle_cycles_min);
-	to->stage_bytes = st->stage_words * 4U;
-	to->stage_peak_bytes = MAX(to->stage_peak_bytes, st->stage_peak * 4U);
-	to->baseline = st->baseline;
-	to->ratio_x16 = st->ratio_x16;
-	to->gain = st->gain;
-	to->gain_steps += st->gain_steps;
-	to->wide_chunks += st->wide_chunks;
-	to->wide_pairs += st->wide_pairs;
+	total->overrun_activity = run_stats->overrun_activity;
+	total->overrun_cycles = run_stats->overrun_cycles;
+	total->overrun_room = run_stats->overrun_room;
+	total->late_max = MAX(total->late_max, run_stats->late_max);
+	total->idle_cycles_min = total->runs == 1U ? run_stats->idle_cycles_min
+						       : MIN(total->idle_cycles_min, run_stats->idle_cycles_min);
+	total->stage_bytes = run_stats->stage_words * 4U;
+	total->stage_peak_bytes = MAX(total->stage_peak_bytes, run_stats->stage_peak * 4U);
+	total->baseline = run_stats->baseline;
+	total->ratio_x16 = run_stats->ratio_x16;
+	total->gain = run_stats->gain;
+	total->gain_steps += run_stats->gain_steps;
+	total->wide_chunks += run_stats->wide_chunks;
+	total->wide_pairs += run_stats->wide_pairs;
 	for (int k = 0; k < ESP_SDR_GAPLESS_ACTIVITIES; k++) {
-		to->cycles[k] += st->cycles[k];
+		total->cycles[k] += run_stats->cycles[k];
 	}
-	to->sort_chunks += st->sort_chunks;
-	for (int k = 0; k < ARRAY_SIZE(to->sort_hist); k++) {
-		to->sort_hist[k] += st->sort_hist[k];
+	total->sort_chunks += run_stats->sort_chunks;
+	for (int k = 0; k < ARRAY_SIZE(total->sort_hist); k++) {
+		total->sort_hist[k] += run_stats->sort_hist[k];
 	}
-	to->bursts += st->bursts;
-	to->bursts_refused += st->bursts_refused;
-	to->bursts_cut += st->bursts_cut;
-	to->spare_errors += st->spare_errors;
+	total->bursts += run_stats->bursts;
+	total->bursts_refused += run_stats->bursts_refused;
+	total->bursts_cut += run_stats->bursts_cut;
+	total->spare_errors += run_stats->spare_errors;
 }
 
-static void gl_account(const struct esp_sdr_gapless_stats *st, int ret)
+static void gl_account(const struct esp_sdr_gapless_stats *run_stats, int ret)
 {
-	gl_add(&gl_stats, st, ret);
-	stats.rx_samples += st->kept_pairs;
+	gl_add(&gl_stats, run_stats, ret);
+	stats.rx_samples += run_stats->kept_pairs;
 }
 
 APP_HOT(gl_answer_stats)
@@ -1310,21 +1310,21 @@ static bool gl_stop(void *user)
 ESP_SDR_CODE(PACED_CHUNK, run_gapless)
 static void run_gapless(void)
 {
-	const struct esdr_gapless_cfg *g = &want.gapless;
+	const struct esdr_gapless_cfg *gapless_want = &want.gapless;
 	struct esp_sdr_gapless_cfg cfg = {
-		.ratio_x16 = g->ratio_x16,
-		.pre = g->pre == 0xffU ? 1U : g->pre,
-		.post = g->post == 0xffU ? 1U : g->post,
-		.level = g->level,
-		.budget_bps = (g->flags & ESDR_GAPLESS_F_FIXED_THR) != 0U ? 0U
-			      : g->budget_bps != 0U ? MIN(g->budget_bps, GL_LINK_BPS)
+		.ratio_x16 = gapless_want->ratio_x16,
+		.pre = gapless_want->pre == 0xffU ? 1U : gapless_want->pre,
+		.post = gapless_want->post == 0xffU ? 1U : gapless_want->post,
+		.level = gapless_want->level,
+		.budget_bps = (gapless_want->flags & ESDR_GAPLESS_F_FIXED_THR) != 0U ? 0U
+			      : gapless_want->budget_bps != 0U ? MIN(gapless_want->budget_bps, GL_LINK_BPS)
 						    : GL_LINK_BPS,
-		.headroom_lo = g->headroom_lo,
-		.headroom_hi = g->headroom_hi,
-		.gain_servo = (g->flags & ESDR_GAPLESS_F_GAIN_SERVO) != 0U ||
+		.headroom_lo = gapless_want->headroom_lo,
+		.headroom_hi = gapless_want->headroom_hi,
+		.gain_servo = (gapless_want->flags & ESDR_GAPLESS_F_GAIN_SERVO) != 0U ||
 			      want.rx_gain == ESDR_GAIN_AUTO,
-		.wide = (g->flags & ESDR_GAPLESS_F_WIDE) != 0U,
-		.half_rate = (g->flags & ESDR_GAPLESS_F_HALF) != 0U,
+		.wide = (gapless_want->flags & ESDR_GAPLESS_F_WIDE) != 0U,
+		.half_rate = (gapless_want->flags & ESDR_GAPLESS_F_HALF) != 0U,
 	};
 	const struct esp_sdr_gapless_sink sink = {
 		.reserve = gl_reserve,
@@ -1332,7 +1332,7 @@ static void run_gapless(void)
 		.service = gl_service,
 		.stop = gl_stop,
 	};
-	struct esp_sdr_gapless_stats st;
+	struct esp_sdr_gapless_stats run_stats;
 	int64_t end;
 
 	memset(&gl, 0, sizeof(gl));
@@ -1360,8 +1360,8 @@ static void run_gapless(void)
 			  (ESDR_GAPLESS_RATE_HZ / CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC) /
 			  (cfg.half_rate ? 2U : 1U);
 		gl.first_flags = ESDR_SEG_RESTART;
-		ret = esp_sdr_gapless_run(&cfg, &sink, &st);
-		gl_account(&st, ret);
+		ret = esp_sdr_gapless_run(&cfg, &sink, &run_stats);
+		gl_account(&run_stats, ret);
 		if (ret != 0 && ret != -EIO) {
 			want.mode = ESDR_MODE_OFF;
 			break;
@@ -1393,30 +1393,30 @@ static void run_gapless(void)
 
 static int set_gapless(const uint8_t *data, size_t len)
 {
-	struct esdr_gapless_cfg g;
+	struct esdr_gapless_cfg cfg;
 
-	if (len != sizeof(g)) {
+	if (len != sizeof(cfg)) {
 		return -EINVAL;
 	}
-	memcpy(&g, data, sizeof(g));
-	g.ratio_x16 = sys_le16_to_cpu(g.ratio_x16);
-	g.level = sys_le32_to_cpu(g.level);
-	g.budget_bps = sys_le32_to_cpu(g.budget_bps);
-	g.flags = sys_le16_to_cpu(g.flags);
-	if (g.ratio_x16 == 0U) {
-		g.ratio_x16 = 64U;
+	memcpy(&cfg, data, sizeof(cfg));
+	cfg.ratio_x16 = sys_le16_to_cpu(cfg.ratio_x16);
+	cfg.level = sys_le32_to_cpu(cfg.level);
+	cfg.budget_bps = sys_le32_to_cpu(cfg.budget_bps);
+	cfg.flags = sys_le16_to_cpu(cfg.flags);
+	if (cfg.ratio_x16 == 0U) {
+		cfg.ratio_x16 = 64U;
 	}
-	if ((g.pre > 4U && g.pre != 0xffU) || (g.post > 4U && g.post != 0xffU) ||
-	    g.headroom_lo > g.headroom_hi || g.headroom_hi >= 50U || g.ratio_x16 <= 16U) {
+	if ((cfg.pre > 4U && cfg.pre != 0xffU) || (cfg.post > 4U && cfg.post != 0xffU) ||
+	    cfg.headroom_lo > cfg.headroom_hi || cfg.headroom_hi >= 50U || cfg.ratio_x16 <= 16U) {
 		return -EINVAL;
 	}
-	want.gapless = g;
+	want.gapless = cfg;
 	return 0;
 }
 #endif
 
 /* The requests as the request core (esdr_req.h) takes them: what the radio does stays here. */
-static int op_reset(void *c)
+static int op_reset(void *ctx)
 {
 	/* radio_apply() then tunes and sets the gain and filter (and resets the trigger's
 	 * baseline) before the next stream.
@@ -1426,98 +1426,98 @@ static int op_reset(void *c)
 	return 0;
 }
 
-static int op_set_mode(void *c, uint16_t mode)
+static int op_set_mode(void *ctx, uint16_t mode)
 {
 	want.mode = mode;
 	return 0;
 }
 
-static int op_set_freq(void *c, uint64_t hz)
+static int op_set_freq(void *ctx, uint64_t freq_hz)
 {
-	want.freq_hz = hz;
+	want.freq_hz = freq_hz;
 	radio_dirty = true;
 	return 0;
 }
 
-static int op_set_rate(void *c, uint32_t hz)
+static int op_set_rate(void *ctx, uint32_t rate_hz)
 {
-	want.rate_hz = hz;
+	want.rate_hz = rate_hz;
 	return 0;
 }
 
-static int op_set_rx_gain(void *c, uint16_t gain)
+static int op_set_rx_gain(void *ctx, uint16_t gain)
 {
 	want.rx_gain = gain;
 	radio_dirty = true;
 	return 0;
 }
 
-static int op_set_tx_gain(void *c, uint16_t gain)
+static int op_set_tx_gain(void *ctx, uint16_t gain)
 {
 	want.tx_gain = gain;
 	return 0;
 }
 
-static int op_set_bandwidth(void *c, uint32_t hz)
+static int op_set_bandwidth(void *ctx, uint32_t bandwidth_hz)
 {
-	want.bandwidth_hz = hz;
+	want.bandwidth_hz = bandwidth_hz;
 	radio_dirty = true;
 	return 0;
 }
 
-static int op_set_format(void *c, uint8_t bits)
+static int op_set_format(void *ctx, uint8_t bits)
 {
 	want.bits = bits;
 	return 0;
 }
 
-static int op_set_freq_corr(void *c, int32_t ppb)
+static int op_set_freq_corr(void *ctx, int32_t ppb)
 {
 	want.corr_ppb = ppb;
 	radio_dirty = true;
 	return 0;
 }
 
-static int op_set_dgain(void *c, uint16_t db)
+static int op_set_dgain(void *ctx, uint16_t dgain_db)
 {
-	want.dgain = db;
+	want.dgain = dgain_db;
 	return 0;
 }
 
 /* The library's correction (radio idle between streams): the centre moves. */
-static int op_cal_begin(void *c)
+static int op_cal_begin(void *ctx)
 {
 	radio_dirty = true;
 	return 0;
 }
 
-static void op_get_state(void *c, struct esdr_state *st)
+static void op_get_state(void *ctx, struct esdr_state *out_state)
 {
 	/* Field by field: the core hands over a zeroed struct (no second copy on the stack). */
-	st->mode = want.mode;
-	st->bits = want.bits;
-	st->rx_gain = want.rx_gain;
-	st->tx_gain = want.tx_gain;
-	st->digital_gain_db = (uint16_t)dgain_db();
-	st->freq_hz = want.freq_hz;
-	st->center_hz = center_hz;
-	st->sample_rate_hz = want.rate_hz;
-	st->bandwidth_hz = want.bandwidth_hz;
-	st->freq_corr_ppb = want.corr_ppb;
-	st->lo_mhz = lo_mhz;
-	st->lo_offset_khz = lo_khz;
-	st->status = (esp_sdr_freq_window_checked() ? ESDR_STATUS_LO_CHECKED : 0U) |
+	out_state->mode = want.mode;
+	out_state->bits = want.bits;
+	out_state->rx_gain = want.rx_gain;
+	out_state->tx_gain = want.tx_gain;
+	out_state->digital_gain_db = (uint16_t)dgain_db();
+	out_state->freq_hz = want.freq_hz;
+	out_state->center_hz = center_hz;
+	out_state->sample_rate_hz = want.rate_hz;
+	out_state->bandwidth_hz = want.bandwidth_hz;
+	out_state->freq_corr_ppb = want.corr_ppb;
+	out_state->lo_mhz = lo_mhz;
+	out_state->lo_offset_khz = lo_khz;
+	out_state->status = (esp_sdr_freq_window_checked() ? ESDR_STATUS_LO_CHECKED : 0U) |
 		     (lo_unlocked ? ESDR_STATUS_LO_UNLOCKED : 0U);
 }
 
-static const struct esdr_stats *op_get_stats(void *c)
+static const struct esdr_stats *op_get_stats(void *ctx)
 {
 	return &stats;
 }
 
-static int op_out_other(void *c, uint8_t r, uint16_t value, const uint8_t *data, uint16_t len)
+static int op_out_other(void *ctx, uint8_t request, uint16_t value, const uint8_t *data, uint16_t len)
 {
-	switch (r) {
+	switch (request) {
 #if defined(CONFIG_ESP_SDR_TRIG)
 	case ESDR_REQ_SET_TRIGGER:
 		return set_trigger(value, data, len);
@@ -1550,9 +1550,9 @@ static int op_out_other(void *c, uint8_t r, uint16_t value, const uint8_t *data,
 	}
 }
 
-static int op_in_other(void *c, uint8_t r, uint16_t value, uint8_t *buf, uint16_t max)
+static int op_in_other(void *ctx, uint8_t request, uint16_t value, uint8_t *buf, uint16_t max)
 {
-	switch (r) {
+	switch (request) {
 #if defined(CONFIG_ESP_SDR_GAPLESS)
 	case ESDR_REQ_GET_GAPLESS_STATS:
 		memcpy(buf, &gl_stats, MIN((size_t)max, sizeof(gl_stats)));
@@ -1564,12 +1564,12 @@ static int op_in_other(void *c, uint8_t r, uint16_t value, uint8_t *buf, uint16_
 }
 
 /* The gain limits are read from the radio on every request (the ops, not caps fields). */
-static uint16_t op_rx_gain_max(void *c)
+static uint16_t op_rx_gain_max(void *ctx)
 {
 	return (uint16_t)esp_sdr_rx_gain_max();
 }
 
-static uint16_t op_tx_gain_max(void *c)
+static uint16_t op_tx_gain_max(void *ctx)
 {
 	return (uint16_t)tx_power_max();
 }
@@ -1610,39 +1610,39 @@ static const struct esdr_req_caps req_caps = {
 
 static const struct esdr_req_ctx req_ctx = {.ops = &req_ops, .caps = &req_caps};
 
-static int handle_out(uint8_t r, uint16_t value, const uint8_t *data, size_t len)
+static int handle_out(uint8_t request, uint16_t value, const uint8_t *data, size_t len)
 {
-	return esdr_req_out(&req_ctx, r, value, data, (uint16_t)len);
+	return esdr_req_out(&req_ctx, request, value, data, (uint16_t)len);
 }
 
-static int handle_in(uint8_t r, uint8_t *buf, size_t max)
+static int handle_in(uint8_t request, uint8_t *buf, size_t max)
 {
-	return esdr_req_in(&req_ctx, r, 0, buf, (uint16_t)max);
+	return esdr_req_in(&req_ctx, request, 0, buf, (uint16_t)max);
 }
 
 /* Answer the pending request frame. */
 static void req_answer(void)
 {
 	struct {
-		struct esdr_ser_hdr h;
+		struct esdr_ser_hdr header;
 		uint8_t data[ESDR_SER_MAX_DATA];
-	} __packed rep = {.h = {.magic = sys_cpu_to_le32(ESDR_SER_MAGIC), .req = req.h.req}};
+	} __packed rep = {.header = {.magic = sys_cpu_to_le32(ESDR_SER_MAGIC), .req = req.h.req}};
 	uint16_t len = sys_le16_to_cpu(req.h.len);
 	int ret;
 
 #if defined(CONFIG_APP_LINK_FRAMED)
 	if (req.h.req == REQ_LINK_HELLO) {
-		const struct esdr_link_hello h = {
+		const struct esdr_link_hello hello = {
 			.version = ESDR_LINK_VERSION,
 			.flags = fr.fast ? ESDR_LINK_HELLO_F_FAST : 0U,
 			.max_frame = sys_cpu_to_le16((uint16_t)FRAME_RX_BYTES),
 			.credit = sys_cpu_to_le32(fr.credit),
 			.baud_max = sys_cpu_to_le32(LINK_BAUD_MAX),
 		};
-		size_t n = esdr_link_encode(fr.tx, sizeof(fr.tx), ESDR_LINK_HELLO, fr.ctl_seq++, &h,
-					    sizeof(h), NULL, 0);
+		size_t count_bytes = esdr_link_encode(fr.tx, sizeof(fr.tx), ESDR_LINK_HELLO, fr.ctl_seq++, &hello,
+					    sizeof(hello), NULL, 0);
 
-		for (size_t k = 0; k < n; k++) {
+		for (size_t k = 0; k < count_bytes; k++) {
 			while (!link_writable()) {
 			}
 			link_putc(fr.tx[k]);
@@ -1658,11 +1658,11 @@ static void req_answer(void)
 		ret = handle_out(req.h.req, sys_le16_to_cpu(req.h.value), req.data, len);
 	}
 	if (ret > 0) {
-		rep.h.len = sys_cpu_to_le16((uint16_t)ret);
+		rep.header.len = sys_cpu_to_le16((uint16_t)ret);
 	} else {
-		rep.h.status = sys_cpu_to_le16((uint16_t)(int16_t)ret);
+		rep.header.status = sys_cpu_to_le16((uint16_t)(int16_t)ret);
 	}
-	write_now((const uint8_t *)&rep, sizeof(rep.h) + (ret > 0 ? (size_t)ret : 0U));
+	write_now((const uint8_t *)&rep, sizeof(rep.header) + (ret > 0 ? (size_t)ret : 0U));
 #if defined(CONFIG_APP_LINK_FRAMED)
 	framed_baud();
 #endif
@@ -1674,9 +1674,9 @@ static void req_answer(void)
 /* Scale factor from a sum of W inputs (each up to 512) to int16, with the digital gain, Q16. */
 static uint32_t rx_scale(void)
 {
-	uint32_t w = ESP_SDR_PACED_INPUT_HZ / want.rate_hz;
+	uint32_t paced_inputs = ESP_SDR_PACED_INPUT_HZ / want.rate_hz;
 
-	return (uint32_t)(((uint64_t)64U << (16U + dgain_db() / 6U)) / w);
+	return (uint32_t)(((uint64_t)64U << (16U + dgain_db() / 6U)) / paced_inputs);
 }
 
 /*
@@ -1686,29 +1686,29 @@ static uint32_t rx_scale(void)
  */
 static void pacing_stats(void)
 {
-	struct esp_sdr_paced_stats ps;
+	struct esp_sdr_paced_stats paced_stats;
 
-	esp_sdr_paced_get_stats(&ps);
+	esp_sdr_paced_get_stats(&paced_stats);
 	stats.ring_runs++;
-	stats.ring_errors += ps.late;
-	stats.ring_late_max = MAX(stats.ring_late_max, ps.late_max);
+	stats.ring_errors += paced_stats.late;
+	stats.ring_late_max = MAX(stats.ring_late_max, paced_stats.late_max);
 }
 #endif
 
 ESP_SDR_CODE(PACED_CHUNK, out_commit)
 static void out_commit(void)
 {
-	struct esdr_block_hdr *h = (struct esdr_block_hdr *)out.blk[out.committed % OUT_BLOCKS];
+	struct esdr_block_hdr *header = (struct esdr_block_hdr *)out.blk[out.committed % OUT_BLOCKS];
 
-	h->magic = sys_cpu_to_le32(ESDR_BLOCK_MAGIC);
-	h->flags = sys_cpu_to_le16(out.next_flags | (want.bits == 16U ? ESDR_BLK_16BIT : 0U));
-	h->samples = sys_cpu_to_le16((uint16_t)out.fill_n);
-	h->index = sys_cpu_to_le64(out.index);
+	header->magic = sys_cpu_to_le32(ESDR_BLOCK_MAGIC);
+	header->flags = sys_cpu_to_le16(out.next_flags | (want.bits == 16U ? ESDR_BLK_16BIT : 0U));
+	header->samples = sys_cpu_to_le16((uint16_t)out.fill_n);
+	header->index = sys_cpu_to_le64(out.index);
 	out.index += out.fill_n;
 	out.committed++;
 	out.next_flags = 0;
 	out.fill_n = 0;
-	stats.rx_samples += sys_le16_to_cpu(h->samples);
+	stats.rx_samples += sys_le16_to_cpu(header->samples);
 }
 
 /* Receive samples into the output blocks: 16-bit or 8-bit items, a block at a time. */
@@ -1737,7 +1737,7 @@ static void rx_block_check(void)
 
 /* One sample, int16 full scale; commits the block when it is full. */
 ESP_SDR_CODE(PACED_SAMPLE, rx_emit)
-static void rx_emit(int32_t vi, int32_t vq)
+static void rx_emit(int32_t value_i, int32_t value_q)
 {
 	uint8_t *blk = out.blk[out.committed % OUT_BLOCKS] + sizeof(struct esdr_block_hdr);
 
@@ -1746,12 +1746,12 @@ static void rx_emit(int32_t vi, int32_t vq)
 		stats.rx_overflow_samples++;
 		out.index++;
 	} else if (want.bits == 16U) {
-		sys_put_le16((uint16_t)vi, blk + 4U * out.fill_n);
-		sys_put_le16((uint16_t)vq, blk + 4U * out.fill_n + 2U);
+		sys_put_le16((uint16_t)value_i, blk + 4U * out.fill_n);
+		sys_put_le16((uint16_t)value_q, blk + 4U * out.fill_n + 2U);
 		out.fill_n++;
 	} else {
-		blk[2U * out.fill_n] = (uint8_t)(int8_t)CLAMP((vi + 128) >> 8, -127, 127);
-		blk[2U * out.fill_n + 1U] = (uint8_t)(int8_t)CLAMP((vq + 128) >> 8, -127, 127);
+		blk[2U * out.fill_n] = (uint8_t)(int8_t)CLAMP((value_i + 128) >> 8, -127, 127);
+		blk[2U * out.fill_n + 1U] = (uint8_t)(int8_t)CLAMP((value_q + 128) >> 8, -127, 127);
 		out.fill_n++;
 	}
 	rx_block_check();
@@ -1786,7 +1786,7 @@ static uint64_t diag_expect;
 static unsigned int diag_dgain_shift;
 
 ESP_SDR_CODE(PACED_SAMPLE, diag_iq_sink)
-static void diag_iq_sink(void *user, const int32_t *iq, size_t n, uint64_t index)
+static void diag_iq_sink(void *user, const int32_t *iq_words, size_t count_pairs, uint64_t index)
 {
 	ARG_UNUSED(user);
 	if (index != diag_expect) {
@@ -1797,13 +1797,13 @@ static void diag_iq_sink(void *user, const int32_t *iq, size_t n, uint64_t index
 		out.index += index - diag_expect;
 		out.next_flags |= ESDR_BLK_GAP;
 	}
-	diag_expect = index + n;
-	for (size_t j = 0; j < n; j++) {
+	diag_expect = index + count_pairs;
+	for (size_t j = 0; j < count_pairs; j++) {
 		/* Raw counts times 16 to int16 with the digital gain: x * 2^g / 16. */
-		int32_t vi = (iq[2U * j] << diag_dgain_shift) >> 4;
-		int32_t vq = (iq[2U * j + 1U] << diag_dgain_shift) >> 4;
+		int32_t value_i = (iq_words[2U * j] << diag_dgain_shift) >> 4;
+		int32_t value_q = (iq_words[2U * j + 1U] << diag_dgain_shift) >> 4;
 
-		rx_emit(CLAMP(vi, -32767, 32767), CLAMP(vq, -32767, 32767));
+		rx_emit(CLAMP(value_i, -32767, 32767), CLAMP(value_q, -32767, 32767));
 	}
 	/* Between blocks, with interrupts open: what the USB FIFO takes, and a look for a request. */
 	out_service(256);
@@ -1815,7 +1815,7 @@ static void diag_iq_sink(void *user, const int32_t *iq, size_t n, uint64_t index
 
 static void run_rx_diag(void)
 {
-	struct esp_sdr_diag_stats ds;
+	struct esp_sdr_diag_stats diag_stats;
 	struct esp_sdr_diag_cfg cfg = {
 		.decim = (uint8_t)(DIAG_IQ_HZ / want.rate_hz),
 		.lsb = ESP_SDR_DIAG_LSB_AUTO,
@@ -1826,15 +1826,15 @@ static void run_rx_diag(void)
 	rx_begin();
 	diag_expect = 0;
 	diag_dgain_shift = dgain_db() / 6U;
-	ret = esp_sdr_diag_run(&cfg, &ds);
+	ret = esp_sdr_diag_run(&cfg, &diag_stats);
 	if (ret != 0) {
 		/* Could not start, or the ring overran: the host sees the stream stop. */
 		want.mode = ESDR_MODE_OFF;
 	}
 	stats.ring_runs++;
-	stats.ring_errors += ds.skips + (ds.overrun ? 1U : 0U);
-	stats.rx_ring_lost_pairs += (uint64_t)ds.skipped_blocks * (ESP_SDR_DIAG_BLOCK / 16U) / cfg.decim;
-	stats.ring_cycles_x100 = ds.sink_cycles_x100;
+	stats.ring_errors += diag_stats.skips + (diag_stats.overrun ? 1U : 0U);
+	stats.rx_ring_lost_pairs += (uint64_t)diag_stats.skipped_blocks * (ESP_SDR_DIAG_BLOCK / 16U) / cfg.decim;
+	stats.ring_cycles_x100 = diag_stats.sink_cycles_x100;
 	rx_end();
 }
 #endif
@@ -1859,12 +1859,12 @@ ESP_SDR_CODE(PACED_CHUNK, run_rx_fast)
 static void run_rx_fast(void)
 {
 	static int8_t drop[2U * DROP_CHUNK] __aligned(4);
-	uint32_t v = 4U * (ESP_SDR_PACED_INPUT_HZ / want.rate_hz);
+	uint32_t input_count = 4U * (ESP_SDR_PACED_INPUT_HZ / want.rate_hz);
 	/* log2(v) to the nearest integer, less the digital gain. */
-	int shift = 31 - __builtin_clz(v);
+	int shift = 31 - __builtin_clz(input_count);
 	unsigned int key;
 
-	if (v - (1U << shift) > (1U << shift) / 2U) {
+	if (input_count - (1U << shift) > (1U << shift) / 2U) {
 		shift++;
 	}
 	shift = MAX(0, shift - (int)(dgain_db() / 6U));
@@ -1912,27 +1912,27 @@ static void run_rx_fast(void)
 
 #if !defined(CONFIG_ESP_SDR_PACED)
 /* A burst into the blocks, as rx_emit() a sample at a time would, in under a third of the time. */
-static void rx_emit_burst(const struct esp_sdr_iq16 *iq, size_t n, int32_t g)
+static void rx_emit_burst(const struct esp_sdr_iq16 *pairs, size_t count_pairs, int32_t gain_q)
 {
-	while (n > 0U) {
+	while (count_pairs > 0U) {
 		if (rx_full || want.bits == 16U) {
-			rx_emit(CLAMP(iq->i * g, -32767, 32767), CLAMP(iq->q * g, -32767, 32767));
-			iq++;
-			n--;
+			rx_emit(CLAMP(pairs->i * gain_q, -32767, 32767), CLAMP(pairs->q * gain_q, -32767, 32767));
+			pairs++;
+			count_pairs--;
 			continue;
 		}
 
-		const size_t k = MIN(n, rx_per_block - out.fill_n);
-		int8_t *p = (int8_t *)out.blk[out.committed % OUT_BLOCKS] +
+		const size_t k = MIN(count_pairs, rx_per_block - out.fill_n);
+		int8_t *out_items = (int8_t *)out.blk[out.committed % OUT_BLOCKS] +
 			    sizeof(struct esdr_block_hdr) + 2U * out.fill_n;
 
 		for (size_t j = 0; j < k; j++) {
-			p[2U * j] = (int8_t)CLAMP((iq[j].i * g + 128) >> 8, -127, 127);
-			p[2U * j + 1U] = (int8_t)CLAMP((iq[j].q * g + 128) >> 8, -127, 127);
+			out_items[2U * j] = (int8_t)CLAMP((pairs[j].i * gain_q + 128) >> 8, -127, 127);
+			out_items[2U * j + 1U] = (int8_t)CLAMP((pairs[j].q * gain_q + 128) >> 8, -127, 127);
 		}
 		out.fill_n += k;
-		iq += k;
-		n -= k;
+		pairs += k;
+		count_pairs -= k;
 		rx_block_check();
 	}
 }
@@ -1955,24 +1955,24 @@ ESP_SDR_CODE(PACED_CHUNK, run_rx)
 static void run_rx(void)
 {
 	static struct esp_sdr_iq16 iq[ESP_SDR_SAMPLES_MAX / (BURST_IN_HZ / LINK_RATE_MAX_HZ)];
-	unsigned int m = BURST_IN_HZ / want.rate_hz;
-	int32_t g = 1 << (dgain_db() / 6U);
+	unsigned int decim = BURST_IN_HZ / want.rate_hz;
+	int32_t gain_q = 1 << (dgain_db() / 6U);
 	uint64_t next_ns = 0;
 	bool first = true;
-	size_t outs = ESP_SDR_SAMPLES_MAX / m - ESP_SDR_RX_DECIM_SETTLE, count;
+	size_t outs = ESP_SDR_SAMPLES_MAX / decim - ESP_SDR_RX_DECIM_SETTLE, count;
 
 	rx_begin();
 	/* Whole blocks when it fills any: a few samples over would take a frame of their own. */
 	if (outs >= rx_per_block) {
 		outs -= outs % rx_per_block;
 	}
-	count = m * (outs + ESP_SDR_RX_DECIM_SETTLE);
+	count = decim * (outs + ESP_SDR_RX_DECIM_SETTLE);
 	esp_sdr_rx_set_capture_hook(rx_during_capture, NULL);
 	while (!req.ready) {
 		uint64_t first_ns;
-		size_t n;
+		size_t count_pairs;
 
-		if (esp_sdr_rx_capture_decimated(ESP_SDR_RATE_16MSPS, count, m, iq, ARRAY_SIZE(iq), &n,
+		if (esp_sdr_rx_capture_decimated(ESP_SDR_RATE_16MSPS, count, decim, iq, ARRAY_SIZE(iq), &count_pairs,
 						 &first_ns) != 0) {
 			want.mode = ESDR_MODE_OFF;
 			break;
@@ -1986,8 +1986,8 @@ static void run_rx(void)
 			out.next_flags |= ESDR_BLK_GAP;
 		}
 		first = false;
-		next_ns = first_ns + (uint64_t)n * NSEC_PER_SEC / want.rate_hz;
-		rx_emit_burst(iq, n, g);
+		next_ns = first_ns + (uint64_t)count_pairs * NSEC_PER_SEC / want.rate_hz;
+		rx_emit_burst(iq, count_pairs, gain_q);
 		while (!req.ready && out.committed - out.sent > 1U) {
 			out_service(64);
 			in_service(16);
@@ -2104,8 +2104,8 @@ static bool tx_draining(void)
 
 static void run_tx(void)
 {
-	unsigned int l = 8;
-	struct esp_sdr_paced_stats ps;
+	unsigned int interp = 8;
+	struct esp_sdr_paced_stats paced_stats;
 	unsigned int key;
 
 	if (want.rate_hz > RATE_MAX_HZ) {
@@ -2118,11 +2118,11 @@ static void run_tx(void)
 	/* The top rate leaves no time to interpolate: it goes to the DAC as it is. */
 	uint32_t dac_max = want.rate_hz >= RATE_MAX_HZ ? RATE_MAX_HZ : TX_DAC_MAX_HZ;
 
-	while (l > 1U &&
-	       (want.rate_hz * l > dac_max || ESP_SDR_CPU_HZ % (want.rate_hz * l) != 0U)) {
-		l /= 2U;
+	while (interp > 1U &&
+	       (want.rate_hz * interp > dac_max || ESP_SDR_CPU_HZ % (want.rate_hz * interp) != 0U)) {
+		interp /= 2U;
 	}
-	if (esp_sdr_tx_paced_start(want.rate_hz, l, want.tx_gain, tx_input, NULL) != 0) {
+	if (esp_sdr_tx_paced_start(want.rate_hz, interp, want.tx_gain, tx_input, NULL) != 0) {
 		want.mode = ESDR_MODE_OFF;
 		return;
 	}
@@ -2136,15 +2136,40 @@ static void run_tx(void)
 	irq_unlock(key);
 	esp_sdr_tx_paced_stop();
 	pacing_stats();
-	esp_sdr_paced_get_stats(&ps);
-	stats.tx_samples += ps.samples - ps.events;
-	stats.tx_underruns += ps.events;
+	esp_sdr_paced_get_stats(&paced_stats);
+	stats.tx_samples += paced_stats.samples - paced_stats.events;
+	stats.tx_underruns += paced_stats.events;
 }
 #endif /* CONFIG_ESP_SDR_PACED */
 
+/*
+ * No stream runs: serve the link. Sleeps only while nothing arrives, and shortly: a link without
+ * flow control overruns the 128-byte FIFO in 640 us at 2 Mbaud, 256 us at 5.
+ */
+static void idle_service(uint32_t *stale_count)
+{
+	uint32_t got_bytes = req.got + req.tx_left;
+
+	in_service(64);
+	if (req.ready || link_readable()) {
+		return;
+	}
+	k_usleep(IDLE_SLEEP_US);
+	/* A frame the host abandoned halfway (it crashed): drop it after 200 ms. */
+	if (got_bytes == 0U || got_bytes != req.got + req.tx_left) {
+		*stale_count = 0;
+		return;
+	}
+	if (++*stale_count >= 200000U / IDLE_SLEEP_US) {
+		req.got = 0;
+		req.tx_left = 0;
+		*stale_count = 0;
+	}
+}
+
 int main(void)
 {
-	uint32_t stale_ms = 0;
+	uint32_t stale_count = 0;
 	int ret;
 
 	printk("osmosdr_serial %s\n", APP_VERSION_STRING);
@@ -2174,26 +2199,7 @@ int main(void)
 			run_gapless();
 #endif
 		} else {
-			uint32_t got = req.got + req.tx_left;
-
-			in_service(64);
-			/*
-			 * Sleep only while nothing arrives, and shortly: a link without flow control
-			 * overruns the 128-byte FIFO in 640 us at 2 Mbaud, 256 us at 5.
-			 */
-			if (!req.ready && !link_readable()) {
-				k_usleep(IDLE_SLEEP_US);
-				/* A frame the host abandoned halfway (it crashed): drop it after 200 ms. */
-				if (got != 0U && got == req.got + req.tx_left) {
-					if (++stale_ms >= 200000U / IDLE_SLEEP_US) {
-						req.got = 0;
-						req.tx_left = 0;
-						stale_ms = 0;
-					}
-				} else {
-					stale_ms = 0;
-				}
-			}
+			idle_service(&stale_count);
 		}
 		if (req.ready) {
 			req_answer();

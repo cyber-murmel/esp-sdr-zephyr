@@ -144,11 +144,11 @@ static struct {
 /* Converted samples on their way to the DAC stream. */
 static struct esp_sdr_iq16 tx_conv[256] ESP_SDR_DATA_F(SCRATCH, tx_conv, NOINIT);
 
-static void snapshot(struct sdr_settings *s, uint32_t *gen)
+static void snapshot(struct sdr_settings *settings, uint32_t *gen)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
-	*s = want;
+	*settings = want;
 	if (gen != NULL) {
 		*gen = want_gen;
 	}
@@ -158,10 +158,10 @@ static void snapshot(struct sdr_settings *s, uint32_t *gen)
 static uint32_t current_gen(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
-	uint32_t g = want_gen;
+	uint32_t generation = want_gen;
 
 	k_spin_unlock(&lock, key);
-	return g;
+	return generation;
 }
 
 /* Receive rates: the ring's rate over each power of two decimation. */
@@ -195,18 +195,18 @@ static int op_set_mode(void *ctx, uint16_t mode)
 	return 0;
 }
 
-static int op_set_freq(void *ctx, uint64_t hz)
+static int op_set_freq(void *ctx, uint64_t freq_hz)
 {
 	ARG_UNUSED(ctx);
-	want.freq_hz = hz;
+	want.freq_hz = freq_hz;
 	changed();
 	return 0;
 }
 
-static int op_set_rate(void *ctx, uint32_t hz)
+static int op_set_rate(void *ctx, uint32_t rate_hz)
 {
 	ARG_UNUSED(ctx);
-	want.rate_hz = hz;
+	want.rate_hz = rate_hz;
 	changed();
 	return 0;
 }
@@ -227,10 +227,10 @@ static int op_set_tx_gain(void *ctx, uint16_t gain)
 	return 0;
 }
 
-static int op_set_bandwidth(void *ctx, uint32_t hz)
+static int op_set_bandwidth(void *ctx, uint32_t bandwidth_hz)
 {
 	ARG_UNUSED(ctx);
-	want.bandwidth_hz = hz;
+	want.bandwidth_hz = bandwidth_hz;
 	changed();
 	return 0;
 }
@@ -259,32 +259,32 @@ static int op_set_options(void *ctx, uint32_t opts)
 	return 0;
 }
 
-static int op_set_dgain(void *ctx, uint16_t db)
+static int op_set_dgain(void *ctx, uint16_t dgain_db)
 {
 	ARG_UNUSED(ctx);
-	want.dgain = db;
+	want.dgain = dgain_db;
 	changed();
 	return 0;
 }
 
-static void op_get_state(void *ctx, struct esdr_state *st)
+static void op_get_state(void *ctx, struct esdr_state *out_state)
 {
-	struct sdr_settings s;
+	struct sdr_settings settings;
 
 	ARG_UNUSED(ctx);
-	snapshot(&s, NULL);
-	*st = (struct esdr_state){
-		.mode = s.mode,
-		.bits = s.bits,
-		.options = s.options,
-		.rx_gain = s.rx_gain,
-		.tx_gain = s.tx_gain,
-		.digital_gain_db = (uint16_t)sdr_dgain_db(&s),
-		.freq_hz = s.freq_hz,
+	snapshot(&settings, NULL);
+	*out_state = (struct esdr_state){
+		.mode = settings.mode,
+		.bits = settings.bits,
+		.options = settings.options,
+		.rx_gain = settings.rx_gain,
+		.tx_gain = settings.tx_gain,
+		.digital_gain_db = (uint16_t)sdr_dgain_db(&settings),
+		.freq_hz = settings.freq_hz,
 		.center_hz = cur_center_hz,
-		.sample_rate_hz = s.rate_hz,
-		.bandwidth_hz = s.bandwidth_hz,
-		.freq_corr_ppb = s.corr_ppb,
+		.sample_rate_hz = settings.rate_hz,
+		.bandwidth_hz = settings.bandwidth_hz,
+		.freq_corr_ppb = settings.corr_ppb,
 		.lo_mhz = cur_lo_mhz,
 		.lo_offset_khz = cur_lo_khz,
 	};
@@ -367,82 +367,103 @@ int usb_sdr_control_in(uint8_t req_id, uint16_t value, uint8_t *buf, size_t max)
 static void usb_flush(void)
 {
 	usb_sdr_cancel();
-	for (int t = 0; t < 100 && atomic_get(&done) != atomic_get(&sub); t++) {
+	for (int waited_ms = 0; waited_ms < 100 && atomic_get(&done) != atomic_get(&sub); waited_ms++) {
 		k_sleep(K_MSEC(1));
 	}
 	atomic_set(&prod, atomic_get(&sub));
 	atomic_set(&done, atomic_get(&sub));
 }
 
+/* Transmit: park the host's OUT blocks on the DAC queue while it has room. */
+static void usb_drain_tx_park(void)
+{
+	while (atomic_get(&tx_park_r) != atomic_get(&tx_park_w) &&
+	       esp_sdr_tx_dac_queued() < tx_limit) {
+		uint32_t read_index = (uint32_t)atomic_get(&tx_park_r);
+
+		(void)usb_sdr_submit_out(tx_park[read_index % ARRAY_SIZE(tx_park)],
+					 ESDR_BLOCK_BYTES);
+		atomic_set(&tx_park_r, (atomic_val_t)(read_index + 1U));
+	}
+	stats.tx_queued_max = MAX(stats.tx_queued_max, esp_sdr_tx_dac_queued());
+}
+
+/* The mode changed: returns the new one. */
+static uint16_t usb_switch_mode(uint16_t old_mode, uint16_t new_mode)
+{
+	/*
+	 * Leaving a test mode: no partial block may stay queued, or the
+	 * next session would start mid-block. Receive flushes itself
+	 * when a new stream starts.
+	 */
+	if (old_mode == ESDR_MODE_TEST_IN || old_mode == ESDR_MODE_TEST_OUT) {
+		usb_flush();
+	}
+	if (new_mode == ESDR_MODE_TEST_OUT && usb_sdr_enabled()) {
+		for (int k = 0; k < OUT_BUFS; k++) {
+			(void)usb_sdr_submit_out(block(k), ESDR_BLOCK_BYTES);
+		}
+	}
+	return new_mode;
+}
+
+/* As fast as the bus takes them: keep every block queued. */
+static void usb_fill_test_in(void)
+{
+	while (usb_sdr_enabled() && (uint32_t)(atomic_get(&prod) - atomic_get(&done)) < BLOCKS) {
+		uint32_t k = (uint32_t)atomic_get(&prod);
+		uint8_t *blk = block(k);
+		struct esdr_block_hdr header = {
+			.magic = ESDR_BLOCK_MAGIC,
+			.flags = ESDR_BLK_TEST,
+			.samples = 0,
+			.index = k,
+		};
+
+		memcpy(blk, &header, sizeof(header));
+		atomic_inc(&prod);
+	}
+}
+
+static void usb_submit_queued_in(void)
+{
+	while (atomic_get(&sub) != atomic_get(&prod)) {
+		uint32_t k = (uint32_t)atomic_get(&sub);
+
+		if (usb_sdr_submit_in(block(k), ESDR_BLOCK_BYTES) != 0) {
+			/* Host gone: the block counts as sent. */
+			atomic_inc(&done);
+		}
+		atomic_inc(&sub);
+	}
+}
+
 /* Hand full blocks to bulk IN (USB thread, CPU 0). */
-static void usb_thread_fn(void *a, void *b, void *c)
+static void usb_thread_fn(void *p1, void *p2, void *p3)
 {
 	uint16_t mode = ESDR_MODE_OFF;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 
 	for (;;) {
-		struct sdr_settings s;
+		struct sdr_settings settings;
 
 		/* Transmit polls the DAC backlog; the rest waits for work. */
 		(void)k_sem_take(&usb_wake, atomic_get(&tx_on) ? K_MSEC(2) : K_MSEC(100));
-		snapshot(&s, NULL);
+		snapshot(&settings, NULL);
 		if (IS_ENABLED(CONFIG_ESP_SDR_TX) && atomic_get(&tx_on)) {
-			while (atomic_get(&tx_park_r) != atomic_get(&tx_park_w) &&
-			       esp_sdr_tx_dac_queued() < tx_limit) {
-				uint32_t r = (uint32_t)atomic_get(&tx_park_r);
-
-				(void)usb_sdr_submit_out(tx_park[r % ARRAY_SIZE(tx_park)],
-							 ESDR_BLOCK_BYTES);
-				atomic_set(&tx_park_r, (atomic_val_t)(r + 1U));
-			}
-			stats.tx_queued_max = MAX(stats.tx_queued_max, esp_sdr_tx_dac_queued());
+			usb_drain_tx_park();
 			continue;
 		}
-		if (s.mode != mode) {
-			/*
-			 * Leaving a test mode: no partial block may stay queued, or the
-			 * next session would start mid-block. Receive flushes itself
-			 * when a new stream starts.
-			 */
-			if (mode == ESDR_MODE_TEST_IN || mode == ESDR_MODE_TEST_OUT) {
-				mode = s.mode;
-				usb_flush();
-			}
-			mode = s.mode;
-			if (mode == ESDR_MODE_TEST_OUT && usb_sdr_enabled()) {
-				for (int k = 0; k < OUT_BUFS; k++) {
-					(void)usb_sdr_submit_out(block(k), ESDR_BLOCK_BYTES);
-				}
-			}
+		if (settings.mode != mode) {
+			mode = usb_switch_mode(mode, settings.mode);
 		}
 		if (mode == ESDR_MODE_TEST_IN) {
-			/* As fast as the bus takes them: keep every block queued. */
-			while (usb_sdr_enabled() && (uint32_t)(atomic_get(&prod) - atomic_get(&done)) < BLOCKS) {
-				uint32_t k = (uint32_t)atomic_get(&prod);
-				uint8_t *blk = block(k);
-				struct esdr_block_hdr h = {
-					.magic = ESDR_BLOCK_MAGIC,
-					.flags = ESDR_BLK_TEST,
-					.samples = 0,
-					.index = k,
-				};
-
-				memcpy(blk, &h, sizeof(h));
-				atomic_inc(&prod);
-			}
+			usb_fill_test_in();
 		}
-		while (atomic_get(&sub) != atomic_get(&prod)) {
-			uint32_t k = (uint32_t)atomic_get(&sub);
-
-			if (usb_sdr_submit_in(block(k), ESDR_BLOCK_BYTES) != 0) {
-				/* Host gone: the block counts as sent. */
-				atomic_inc(&done);
-			}
-			atomic_inc(&sub);
-		}
+		usb_submit_queued_in();
 	}
 }
 
@@ -458,16 +479,16 @@ void usb_sdr_in_done(uint8_t *data, size_t len, int err)
 	k_sem_give(&usb_wake);
 }
 
-static inline int16_t tx_item(const uint8_t *p)
+static inline int16_t tx_item(const uint8_t *item_bytes)
 {
-	return txs.bits16 ? (int16_t)sys_get_le16(p) : (int16_t)((int8_t)p[0] * 256);
+	return txs.bits16 ? (int16_t)sys_get_le16(item_bytes) : (int16_t)((int8_t)item_bytes[0] * 256);
 }
 
 /* Host samples to the DAC stream, rotated by the fine tuning residual. */
-static void tx_convert(const uint8_t *p, size_t len)
+static void tx_convert(const uint8_t *payload, size_t len)
 {
 	const size_t item = txs.bits16 ? 4U : 2U;
-	size_t n = 0;
+	size_t count_samples = 0;
 
 	while (len > 0U) {
 		const uint8_t *smp;
@@ -475,9 +496,9 @@ static void tx_convert(const uint8_t *p, size_t len)
 		if (txs.carry_len > 0U || len < item) {
 			size_t k = MIN(item - txs.carry_len, len);
 
-			memcpy(txs.carry + txs.carry_len, p, k);
+			memcpy(txs.carry + txs.carry_len, payload, k);
 			txs.carry_len += k;
-			p += k;
+			payload += k;
 			len -= k;
 			if (txs.carry_len < item) {
 				break;
@@ -485,66 +506,66 @@ static void tx_convert(const uint8_t *p, size_t len)
 			txs.carry_len = 0;
 			smp = txs.carry;
 		} else {
-			smp = p;
-			p += item;
+			smp = payload;
+			payload += item;
 			len -= item;
 		}
-		int16_t vi = tx_item(smp), vq = tx_item(smp + item / 2U);
+		int16_t value_i = tx_item(smp), value_q = tx_item(smp + item / 2U);
 
 		if (txs.nco) {
-			float fi = (float)vi, fq = (float)vq, t;
+			float float_i = (float)value_i, float_q = (float)value_q, next_cos;
 
-			vi = (int16_t)CLAMP((int32_t)(fi * txs.pc - fq * txs.ps), INT16_MIN, INT16_MAX);
-			vq = (int16_t)CLAMP((int32_t)(fi * txs.ps + fq * txs.pc), INT16_MIN, INT16_MAX);
-			t = txs.pc * txs.rc - txs.ps * txs.rs;
+			value_i = (int16_t)CLAMP((int32_t)(float_i * txs.pc - float_q * txs.ps), INT16_MIN, INT16_MAX);
+			value_q = (int16_t)CLAMP((int32_t)(float_i * txs.ps + float_q * txs.pc), INT16_MIN, INT16_MAX);
+			next_cos = txs.pc * txs.rc - txs.ps * txs.rs;
 			txs.ps = txs.pc * txs.rs + txs.ps * txs.rc;
-			txs.pc = t;
+			txs.pc = next_cos;
 			if (++txs.renorm == 1024U) {
-				float g = 1.5f - 0.5f * (txs.pc * txs.pc + txs.ps * txs.ps);
+				float norm_gain = 1.5f - 0.5f * (txs.pc * txs.pc + txs.ps * txs.ps);
 
-				txs.pc *= g;
-				txs.ps *= g;
+				txs.pc *= norm_gain;
+				txs.ps *= norm_gain;
 				txs.renorm = 0;
 			}
 		}
-		tx_conv[n].i = vi;
-		tx_conv[n].q = vq;
-		if (++n == ARRAY_SIZE(tx_conv)) {
-			(void)esp_sdr_tx_write(tx_conv, n);
-			n = 0;
+		tx_conv[count_samples].i = value_i;
+		tx_conv[count_samples].q = value_q;
+		if (++count_samples == ARRAY_SIZE(tx_conv)) {
+			(void)esp_sdr_tx_write(tx_conv, count_samples);
+			count_samples = 0;
 		}
 	}
-	if (n > 0U) {
-		(void)esp_sdr_tx_write(tx_conv, n);
+	if (count_samples > 0U) {
+		(void)esp_sdr_tx_write(tx_conv, count_samples);
 	}
 }
 
 void usb_sdr_out_done(uint8_t *data, size_t len, int err)
 {
-	struct sdr_settings s;
+	struct sdr_settings settings;
 
 	if (err != 0) {
 		return;
 	}
 	stats.usb_out_bytes += len;
 	if (IS_ENABLED(CONFIG_ESP_SDR_TX) && atomic_get(&tx_on)) {
-		uint32_t w = (uint32_t)atomic_get(&tx_park_w);
+		uint32_t write_index = (uint32_t)atomic_get(&tx_park_w);
 
 		tx_convert(data, len);
-		tx_park[w % ARRAY_SIZE(tx_park)] = data;
-		atomic_set(&tx_park_w, (atomic_val_t)(w + 1U));
+		tx_park[write_index % ARRAY_SIZE(tx_park)] = data;
+		atomic_set(&tx_park_w, (atomic_val_t)(write_index + 1U));
 		k_sem_give(&usb_wake);
 		return;
 	}
-	snapshot(&s, NULL);
-	if (s.mode == ESDR_MODE_TEST_OUT) {
+	snapshot(&settings, NULL);
+	if (settings.mode == ESDR_MODE_TEST_OUT) {
 		(void)usb_sdr_submit_out(data, ESDR_BLOCK_BYTES);
 	}
 }
 
-void usb_sdr_link(bool up)
+void usb_sdr_link(bool link_up)
 {
-	if (!up) {
+	if (!link_up) {
 		esp_sdr_ring_stop();
 	}
 	k_sem_give(&rx_wake);
@@ -556,12 +577,12 @@ void usb_sdr_link(bool up)
 ESP_SDR_CODE(PACED_CHUNK, block_close)
 static inline void block_close(void)
 {
-	struct esdr_block_hdr *h = (struct esdr_block_hdr *)snk.blk;
+	struct esdr_block_hdr *header = (struct esdr_block_hdr *)snk.blk;
 
-	h->flags = snk.flags | (snk.bits16 ? ESDR_BLK_16BIT : 0U) | (snk.bits4 ? ESDR_BLK_4BIT : 0U);
-	h->samples = (uint16_t)snk.samples;
+	header->flags = snk.flags | (snk.bits16 ? ESDR_BLK_16BIT : 0U) | (snk.bits4 ? ESDR_BLK_4BIT : 0U);
+	header->samples = (uint16_t)snk.samples;
 	/* Zero the unused tail: the host may read the whole block. */
-	memset(snk.blk + sizeof(*h) + snk.fill, 0, ESDR_BLOCK_PAYLOAD - snk.fill);
+	memset(snk.blk + sizeof(*header) + snk.fill, 0, ESDR_BLOCK_PAYLOAD - snk.fill);
 	__asm__ volatile("memw" ::: "memory");
 	atomic_inc(&prod);
 	stats.rx_blocks++;
@@ -573,111 +594,111 @@ static inline void block_close(void)
 ESP_SDR_CODE(PACED_CHUNK, block_open)
 static inline bool block_open(uint64_t index)
 {
-	struct esdr_block_hdr *h;
+	struct esdr_block_hdr *header;
 
 	if ((uint32_t)(atomic_get(&prod) - atomic_get(&done)) >= BLOCKS) {
 		return false;
 	}
 	snk.blk = block((uint32_t)atomic_get(&prod));
-	h = (struct esdr_block_hdr *)snk.blk;
-	h->magic = ESDR_BLOCK_MAGIC;
-	h->index = index;
+	header = (struct esdr_block_hdr *)snk.blk;
+	header->magic = ESDR_BLOCK_MAGIC;
+	header->index = index;
 	snk.fill = 0;
 	snk.samples = 0;
 	return true;
 }
 
-static inline int32_t sat(int32_t v, int32_t lim)
+static inline int32_t sat(int32_t value, int32_t lim)
 {
-	return CLAMP(v, -lim - 1, lim);
+	return CLAMP(value, -lim - 1, lim);
 }
 
 /* Items of m samples at the block's fill position: 4-byte aligned, little endian. */
 ESP_SDR_CODE(PACED_SAMPLE, put_items)
-static void put_items(const int32_t *vi, const int32_t *vq, size_t m)
+static void put_items(const int32_t *wide_i, const int32_t *wide_q, size_t count_samples)
 {
-	uint8_t *o = snk.blk + sizeof(struct esdr_block_hdr) + snk.fill;
+	uint8_t *out_bytes = snk.blk + sizeof(struct esdr_block_hdr) + snk.fill;
 	const uint32_t shl = snk.shl;
 
 	if (snk.bits16) {
-		uint32_t *w = (uint32_t *)o;
+		uint32_t *words32 = (uint32_t *)out_bytes;
 
 		/* Ring full scale 16384 to 32768. */
-		for (size_t k = 0; k < m; k++) {
-			w[k] = (uint16_t)sat((vi[k] << shl) * 2, 32767) |
-			       ((uint32_t)(uint16_t)sat((vq[k] << shl) * 2, 32767) << 16);
+		for (size_t k = 0; k < count_samples; k++) {
+			words32[k] = (uint16_t)sat((wide_i[k] << shl) * 2, 32767) |
+			       ((uint32_t)(uint16_t)sat((wide_q[k] << shl) * 2, 32767) << 16);
 		}
-		snk.fill += 4U * m;
+		snk.fill += 4U * count_samples;
 	} else if (snk.bits4) {
 		/* One byte a sample: I in the low nibble, Q in the high one, full scale 8. */
-		for (size_t k = 0; k < m; k++) {
-			o[k] = (uint8_t)((sat(((vi[k] << shl) + 1024) >> 11, 7) & 0xf) |
-					  (sat(((vq[k] << shl) + 1024) >> 11, 7) << 4));
+		for (size_t k = 0; k < count_samples; k++) {
+			out_bytes[k] = (uint8_t)((sat(((wide_i[k] << shl) + 1024) >> 11, 7) & 0xf) |
+					  (sat(((wide_q[k] << shl) + 1024) >> 11, 7) << 4));
 		}
-		snk.fill += m;
+		snk.fill += count_samples;
 	} else {
-		uint16_t *h = (uint16_t *)o;
+		uint16_t *words16 = (uint16_t *)out_bytes;
 
 		/* Round to nearest: a plain shift floors and leaves a DC offset. */
-		for (size_t k = 0; k < m; k++) {
-			h[k] = (uint8_t)sat(((vi[k] << shl) + 64) >> 7, 127) |
-			       ((uint16_t)(uint8_t)sat(((vq[k] << shl) + 64) >> 7, 127) << 8);
+		for (size_t k = 0; k < count_samples; k++) {
+			words16[k] = (uint8_t)sat(((wide_i[k] << shl) + 64) >> 7, 127) |
+			       ((uint16_t)(uint8_t)sat(((wide_q[k] << shl) + 64) >> 7, 127) << 8);
 		}
-		snk.fill += 2U * m;
+		snk.fill += 2U * count_samples;
 	}
 }
 
 #define SINK_RUN 32
 
 ESP_SDR_CODE(PACED_SAMPLE, sink_pack)
-static void sink_pack(const int16_t *i, const int16_t *q, size_t m)
+static void sink_pack(const int16_t *i, const int16_t *q, size_t count_samples)
 {
-	int32_t vi[SINK_RUN], vq[SINK_RUN];
+	int32_t wide_i[SINK_RUN], wide_q[SINK_RUN];
 
-	while (m > 0U) {
-		size_t r = MIN(m, SINK_RUN);
+	while (count_samples > 0U) {
+		size_t run_samples = MIN(count_samples, SINK_RUN);
 
-		for (size_t k = 0; k < r; k++) {
-			vi[k] = i[k];
-			vq[k] = q[k];
+		for (size_t k = 0; k < run_samples; k++) {
+			wide_i[k] = i[k];
+			wide_q[k] = q[k];
 		}
-		put_items(vi, vq, r);
-		i += r;
-		q += r;
-		m -= r;
+		put_items(wide_i, wide_q, run_samples);
+		i += run_samples;
+		q += run_samples;
+		count_samples -= run_samples;
 	}
 }
 
 /* With the fine tuning rotation. */
 ESP_SDR_CODE(PACED_SAMPLE, sink_nco)
-static void sink_nco(const int16_t *i, const int16_t *q, size_t m)
+static void sink_nco(const int16_t *i, const int16_t *q, size_t count_samples)
 {
-	int32_t vi[SINK_RUN], vq[SINK_RUN];
+	int32_t wide_i[SINK_RUN], wide_q[SINK_RUN];
 
-	while (m > 0U) {
-		size_t r = MIN(m, SINK_RUN);
+	while (count_samples > 0U) {
+		size_t run_samples = MIN(count_samples, SINK_RUN);
 
-		for (size_t k = 0; k < r; k++) {
-			float fi = (float)i[k], fq = (float)q[k], t;
+		for (size_t k = 0; k < run_samples; k++) {
+			float float_i = (float)i[k], float_q = (float)q[k], next_cos;
 
-			vi[k] = (int32_t)(fi * snk.pc - fq * snk.ps);
-			vq[k] = (int32_t)(fi * snk.ps + fq * snk.pc);
-			t = snk.pc * snk.rc - snk.ps * snk.rs;
+			wide_i[k] = (int32_t)(float_i * snk.pc - float_q * snk.ps);
+			wide_q[k] = (int32_t)(float_i * snk.ps + float_q * snk.pc);
+			next_cos = snk.pc * snk.rc - snk.ps * snk.rs;
 			snk.ps = snk.pc * snk.rs + snk.ps * snk.rc;
-			snk.pc = t;
+			snk.pc = next_cos;
 		}
 		/* First order magnitude correction keeps the phasor on the unit circle. */
-		if ((snk.renorm += r) >= 1024U) {
-			float g = 1.5f - 0.5f * (snk.pc * snk.pc + snk.ps * snk.ps);
+		if ((snk.renorm += run_samples) >= 1024U) {
+			float norm_gain = 1.5f - 0.5f * (snk.pc * snk.pc + snk.ps * snk.ps);
 
-			snk.pc *= g;
-			snk.ps *= g;
+			snk.pc *= norm_gain;
+			snk.ps *= norm_gain;
 			snk.renorm = 0;
 		}
-		put_items(vi, vq, r);
-		i += r;
-		q += r;
-		m -= r;
+		put_items(wide_i, wide_q, run_samples);
+		i += run_samples;
+		q += run_samples;
+		count_samples -= run_samples;
 	}
 }
 
@@ -686,7 +707,7 @@ static void sink_nco(const int16_t *i, const int16_t *q, size_t m)
 static uint32_t run_gen;
 
 ESP_SDR_CODE(PACED_SAMPLE, sink)
-static void sink(void *user, const int16_t *i, const int16_t *q, size_t n,
+static void sink(void *user, const int16_t *i, const int16_t *q, size_t count_samples,
 			  uint64_t index)
 {
 	ARG_UNUSED(user);
@@ -706,64 +727,64 @@ static void sink(void *user, const int16_t *i, const int16_t *q, size_t n,
 		}
 		snk.flags |= ESDR_BLK_GAP;
 	}
-	for (size_t k = 0; k < n;) {
-		size_t m;
+	for (size_t k = 0; k < count_samples;) {
+		size_t run_samples;
 
 		if (snk.blk == NULL && !block_open(index + k)) {
-			stats.rx_overflow_samples += n - k;
+			stats.rx_overflow_samples += count_samples - k;
 			stats.rx_overflows++;
 			snk.flags |= ESDR_BLK_OVERFLOW | ESDR_BLK_GAP;
 			break;
 		}
 		/* A run of samples into the open block. */
-		m = MIN(n - k, snk.max_samples - snk.samples);
+		run_samples = MIN(count_samples - k, snk.max_samples - snk.samples);
 		if (snk.nco) {
-			sink_nco(&i[k], &q[k], m);
+			sink_nco(&i[k], &q[k], run_samples);
 		} else {
-			sink_pack(&i[k], &q[k], m);
+			sink_pack(&i[k], &q[k], run_samples);
 		}
-		k += m;
-		snk.samples += m;
+		k += run_samples;
+		snk.samples += run_samples;
 		if (snk.samples == snk.max_samples) {
 			block_close();
 		}
 	}
-	snk.expect = index + n;
-	stats.rx_samples += n;
+	snk.expect = index + count_samples;
+	stats.rx_samples += count_samples;
 }
 
 /* ---- receive worker (CPU 1) ---- */
 
 /*
- * LO plan: the wanted LO @p lo as whole MHz plus a kHz PLL offset on the
+ * LO plan: the wanted LO @p wanted_lo_hz as whole MHz plus a kHz PLL offset on the
  * corrected crystal; returns how far the real LO lies below the wanted one,
  * for the NCO.
  */
-static double lo_plan(double lo, int32_t corr_ppb, uint32_t *mhz, int32_t *khz)
+static double lo_plan(double wanted_lo_hz, int32_t corr_ppb, uint32_t *mhz, int32_t *khz)
 {
 	double corr = 1.0 + (double)corr_ppb * 1e-9;
-	double nominal = lo / corr;
+	double nominal = wanted_lo_hz / corr;
 
 	*mhz = (uint32_t)llround(nominal / 1e6);
 	*khz = (int32_t)llround((nominal - (double)*mhz * 1e6) / 1e3);
-	return lo - ((double)*mhz * 1e6 + (double)*khz * 1e3) * corr;
+	return wanted_lo_hz - ((double)*mhz * 1e6 + (double)*khz * 1e3) * corr;
 }
 
 /* Offset tuning, unless the LO would fall below the tuning range. */
-static bool use_offset(const struct sdr_settings *s)
+static bool use_offset(const struct sdr_settings *settings)
 {
-	return (s->options & ESDR_OPT_OFFSET_TUNING) != 0U &&
-	       s->freq_hz >= (uint64_t)ESP_SDR_FREQ_MIN_MHZ * 1000000U + OFFSET_HZ;
+	return (settings->options & ESDR_OPT_OFFSET_TUNING) != 0U &&
+	       settings->freq_hz >= (uint64_t)ESP_SDR_FREQ_MIN_MHZ * 1000000U + OFFSET_HZ;
 }
 
-static int radio_apply(const struct sdr_settings *s, bool force)
+static int radio_apply(const struct sdr_settings *settings, bool force)
 {
-	bool offset = use_offset(s);
-	double lo = (double)s->freq_hz - (offset ? (double)OFFSET_HZ : 0.0);
+	bool offset = use_offset(settings);
+	double lo_hz = (double)settings->freq_hz - (offset ? (double)OFFSET_HZ : 0.0);
 	uint32_t mhz;
 	int32_t khz;
-	double residual = lo_plan(lo, s->corr_ppb, &mhz, &khz);
-	double actual = lo - residual;
+	double residual = lo_plan(lo_hz, settings->corr_ppb, &mhz, &khz);
+	double actual = lo_hz - residual;
 	int ret = 0;
 
 	if (force || mhz != cur_lo_mhz || khz != cur_lo_khz) {
@@ -775,75 +796,85 @@ static int radio_apply(const struct sdr_settings *s, bool force)
 		cur_lo_mhz = mhz;
 		cur_lo_khz = khz;
 	}
-	if (force || s->rx_gain != cur.rx_gain) {
-		ret = esp_sdr_rx_set_gain(s->rx_gain == ESDR_GAIN_AUTO ? ESP_SDR_RX_GAIN_AUTO
-								: (int)s->rx_gain);
+	if (force || settings->rx_gain != cur.rx_gain) {
+		ret = esp_sdr_rx_set_gain(settings->rx_gain == ESDR_GAIN_AUTO ? ESP_SDR_RX_GAIN_AUTO
+								: (int)settings->rx_gain);
 		if (ret != 0) {
-			LOG_ERR("rx gain %u: %d", s->rx_gain, ret);
+			LOG_ERR("rx gain %u: %d", settings->rx_gain, ret);
 		}
 	}
-	if (force || s->bandwidth_hz != cur.bandwidth_hz) {
+	if (force || settings->bandwidth_hz != cur.bandwidth_hz) {
 		/* 0 is the PHY's own setting (ESDR_REQ_SET_BANDWIDTH). */
-		ret = s->bandwidth_hz == 0U ? esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO)
-					    : esp_sdr_rx_set_bandwidth(s->bandwidth_hz / 1000000U);
+		ret = settings->bandwidth_hz == 0U ? esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO)
+					    : esp_sdr_rx_set_bandwidth(settings->bandwidth_hz / 1000000U);
 		if (ret != 0) {
-			LOG_ERR("bandwidth %u Hz: %d", s->bandwidth_hz, ret);
+			LOG_ERR("bandwidth %u Hz: %d", settings->bandwidth_hz, ret);
 		}
 	}
 	/* The NCO shifts the residual down: rotate by -residual. */
 	{
-		double w = -ESP_SDR_TAU * residual / (double)s->rate_hz;
+		double nco_phase_rad = -ESP_SDR_TAU * residual / (double)settings->rate_hz;
 
 		snk.nco = fabs(residual) > 0.5;
-		snk.rc = (float)cos(w);
-		snk.rs = (float)sin(w);
+		snk.rc = (float)cos(nco_phase_rad);
+		snk.rs = (float)sin(nco_phase_rad);
 		snk.pc = 1.0f;
 		snk.ps = 0.0f;
 		snk.renorm = 0;
 	}
 	cur_center_hz = (uint64_t)llround(actual + residual + (offset ? (double)OFFSET_HZ : 0.0));
-	cur = *s;
+	cur = *settings;
 	return 0;
 }
 
-/* One transmit session: until the mode or any setting changes. */
-static void tx_session(const struct sdr_settings *s, uint32_t gen)
+static void tx_collect_dac_stats(void)
 {
-	struct esp_sdr_tx_dac_stats ds;
+	struct esp_sdr_tx_dac_stats dac;
+
+	esp_sdr_tx_dac_get_stats(&dac);
+	stats.tx_samples = dac.played;
+	stats.tx_dropped = dac.dropped;
+	stats.tx_underruns = dac.underruns;
+	stats.tx_restarts = dac.restarts;
+}
+
+/* One transmit session: until the mode or any setting changes. */
+static void tx_session(const struct sdr_settings *settings, uint32_t gen)
+{
 	uint32_t mhz;
 	int32_t khz;
-	double residual = lo_plan((double)s->freq_hz, s->corr_ppb, &mhz, &khz);
-	double w = ESP_SDR_TAU * residual / (double)s->rate_hz;
+	double residual = lo_plan((double)settings->freq_hz, settings->corr_ppb, &mhz, &khz);
+	double nco_phase_rad = ESP_SDR_TAU * residual / (double)settings->rate_hz;
 	int ret;
 
 	/* The real LO lies residual below the wanted one: rotate the samples up by it. */
-	txs.bits16 = s->bits == 16U;
+	txs.bits16 = settings->bits == 16U;
 	txs.nco = fabs(residual) > 0.5;
-	txs.rc = (float)cos(w);
-	txs.rs = (float)sin(w);
+	txs.rc = (float)cos(nco_phase_rad);
+	txs.rs = (float)sin(nco_phase_rad);
 	txs.pc = 1.0f;
 	txs.ps = 0.0f;
 	txs.renorm = 0;
 	txs.carry_len = 0;
 	/* 50 ms ahead, beyond the DAC stream's 20 ms start buffer. */
-	tx_limit = s->rate_hz / 20U + ESDR_BLOCK_BYTES;
+	tx_limit = settings->rate_hz / 20U + ESDR_BLOCK_BYTES;
 
 	/* MHz and offset in one step: the offset alone would be checked at the RX LO still set.
 	 * esp_sdr_tx_start() keeps the offset and retunes to the same LO. */
 	ret = esp_sdr_set_lo(mhz, khz);
 	if (ret == 0) {
-		ret = esp_sdr_tx_set_gain(s->tx_gain);
+		ret = esp_sdr_tx_set_gain(settings->tx_gain);
 	}
 	if (ret == 0) {
 		/* Transmit needs CONFIG_ESP_SDR_TX (PSRAM and the RF test library). */
 		ret = IS_ENABLED(CONFIG_ESP_SDR_TX)
-			      ? esp_sdr_tx_start((uint64_t)mhz * 1000000U, s->rate_hz)
+			      ? esp_sdr_tx_start((uint64_t)mhz * 1000000U, settings->rate_hz)
 			      : -ENOTSUP;
 	}
 	cur_lo_mhz = 0;
-	cur_center_hz = s->freq_hz;
+	cur_center_hz = settings->freq_hz;
 	if (ret != 0) {
-		LOG_ERR("tx start %u MHz %+d kHz at %u S/s: %d", mhz, khz, s->rate_hz, ret);
+		LOG_ERR("tx start %u MHz %+d kHz at %u S/s: %d", mhz, khz, settings->rate_hz, ret);
 		while (current_gen() == gen) {
 			(void)k_sem_take(&rx_wake, K_MSEC(100));
 		}
@@ -861,11 +892,7 @@ static void tx_session(const struct sdr_settings *s, uint32_t gen)
 
 	while (current_gen() == gen && usb_sdr_enabled()) {
 		(void)k_sem_take(&rx_wake, K_MSEC(100));
-		esp_sdr_tx_dac_get_stats(&ds);
-		stats.tx_samples = ds.played;
-		stats.tx_dropped = ds.dropped;
-		stats.tx_underruns = ds.underruns;
-		stats.tx_restarts = ds.restarts;
+		tx_collect_dac_stats();
 	}
 
 	/* No more submissions, then cancel what the host may still fill. */
@@ -874,39 +901,55 @@ static void tx_session(const struct sdr_settings *s, uint32_t gen)
 	k_sleep(K_MSEC(5));
 	usb_flush();
 	(void)esp_sdr_tx_stop();
-	esp_sdr_tx_dac_get_stats(&ds);
-	stats.tx_samples = ds.played;
-	stats.tx_dropped = ds.dropped;
-	stats.tx_underruns = ds.underruns;
-	stats.tx_restarts = ds.restarts;
+	tx_collect_dac_stats();
+}
+
+static ALWAYS_INLINE void rx_collect_ring_stats(const struct esp_sdr_ring_stats *rst, int ret)
+{
+	stats.rx_ring_lost_pairs += rst->lost_pairs;
+	stats.ring_abandoned += rst->abandoned;
+	stats.ring_gain_refreshed += rst->gain_refreshed;
+	stats.ring_late_max = MAX(stats.ring_late_max, rst->late_max);
+	for (unsigned int i = 0; i < ESP_SDR_RING_LATE_BINS; i++) {
+		late_hist[i] += rst->late_hist[i];
+	}
+	stats.ring_cycles_x100 = rst->cycles_x100;
+	if (ret != 0) {
+		stats.ring_errors++;
+		stats.ring_last_status = rst->status;
+		stats.ring_last_detail = rst->detail;
+		LOG_WRN("ring stopped: %d, status %d detail 0x%08x after %u units", ret,
+			rst->status, rst->detail, rst->units);
+		k_sleep(K_MSEC(10));
+	}
 }
 
 ESP_SDR_CODE(CHUNK, rx_thread_fn)
-static void rx_thread_fn(void *a, void *b, void *c)
+static void rx_thread_fn(void *p1, void *p2, void *p3)
 {
 	struct esp_sdr_ring_stats rst;
 	struct esp_sdr_ring_cfg cfg = {.sink = sink};
 	uint64_t end_cycles = 0;
 	bool first = true, was_rx = false;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 
 	for (;;) {
-		struct sdr_settings s;
+		struct sdr_settings settings;
 		uint32_t gen;
 		int ret;
 
-		snapshot(&s, &gen);
-		if (s.mode == ESDR_MODE_TX && usb_sdr_enabled()) {
+		snapshot(&settings, &gen);
+		if (settings.mode == ESDR_MODE_TX && usb_sdr_enabled()) {
 			was_rx = false;
-			tx_session(&s, gen);
+			tx_session(&settings, gen);
 			/* The transmitter moved the LO: retune for the next receive. */
 			first = true;
 			continue;
 		}
-		if (s.mode != ESDR_MODE_RX || !usb_sdr_enabled()) {
+		if (settings.mode != ESDR_MODE_RX || !usb_sdr_enabled()) {
 			if (was_rx) {
 				/* Stream over: drop the partial block, restart the axis next time. */
 				snk.blk = NULL;
@@ -915,7 +958,7 @@ static void rx_thread_fn(void *a, void *b, void *c)
 			(void)k_sem_take(&rx_wake, K_FOREVER);
 			continue;
 		}
-		if (radio_apply(&s, first) != 0) {
+		if (radio_apply(&settings, first) != 0) {
 			k_sleep(K_MSEC(100));
 			continue;
 		}
@@ -933,7 +976,7 @@ static void rx_thread_fn(void *a, void *b, void *c)
 			was_rx = true;
 		} else {
 			/* Keep the time axis: count the restart as missing samples. */
-			uint64_t gap = (k_cycle_get_64() - end_cycles) * s.rate_hz /
+			uint64_t gap = (k_cycle_get_64() - end_cycles) * settings.rate_hz /
 				       sys_clock_hw_cycles_per_sec();
 
 			if (snk.blk != NULL) {
@@ -943,12 +986,12 @@ static void rx_thread_fn(void *a, void *b, void *c)
 			snk.expect = snk.base;
 			stats.rx_restart_samples += gap;
 		}
-		snk.bits16 = s.bits == 16U;
-		snk.bits4 = s.bits == 4U;
-		snk.shl = sdr_dgain_db(&s) / 6U;
+		snk.bits16 = settings.bits == 16U;
+		snk.bits4 = settings.bits == 4U;
+		snk.shl = sdr_dgain_db(&settings) / 6U;
 		snk.max_samples = ESDR_BLOCK_PAYLOAD / (snk.bits16 ? 4U : snk.bits4 ? 1U : 2U);
-		cfg.decim = ESP_SDR_RING_RATE_HZ / s.rate_hz;
-		cfg.shift_fs4 = use_offset(&s);
+		cfg.decim = ESP_SDR_RING_RATE_HZ / settings.rate_hz;
+		cfg.shift_fs4 = use_offset(&settings);
 
 		/* A change between the snapshot and here must not wait for the next one. */
 		if (current_gen() != gen) {
@@ -958,22 +1001,7 @@ static void rx_thread_fn(void *a, void *b, void *c)
 		run_gen = gen;
 		ret = esp_sdr_ring_run(&cfg, &rst);
 		end_cycles = k_cycle_get_64();
-		stats.rx_ring_lost_pairs += rst.lost_pairs;
-		stats.ring_abandoned += rst.abandoned;
-		stats.ring_gain_refreshed += rst.gain_refreshed;
-		stats.ring_late_max = MAX(stats.ring_late_max, rst.late_max);
-		for (unsigned int i = 0; i < ESP_SDR_RING_LATE_BINS; i++) {
-			late_hist[i] += rst.late_hist[i];
-		}
-		stats.ring_cycles_x100 = rst.cycles_x100;
-		if (ret != 0) {
-			stats.ring_errors++;
-			stats.ring_last_status = rst.status;
-			stats.ring_last_detail = rst.detail;
-			LOG_WRN("ring stopped: %d, status %d detail 0x%08x after %u units", ret,
-				rst.status, rst.detail, rst.units);
-			k_sleep(K_MSEC(10));
-		}
+		rx_collect_ring_stats(&rst, ret);
 	}
 }
 
@@ -985,37 +1013,37 @@ ESP_SDR_STACK_DEFINE(sdr_rx_stack, 2560);
 ESP_SDR_STACK_DEFINE(sdr_usb_stack, 1024);
 static struct k_thread rx_thread, usb_thread;
 
-unsigned int sdr_dgain_db(const struct sdr_settings *s)
+unsigned int sdr_dgain_db(const struct sdr_settings *settings)
 {
-	if (s->dgain != ESDR_DGAIN_DEFAULT) {
-		return s->dgain;
+	if (settings->dgain != ESDR_DGAIN_DEFAULT) {
+		return settings->dgain;
 	}
-	return s->bits == 16U ? 0U : 24U;
+	return settings->bits == 16U ? 0U : 24U;
 }
 
-void sdr_get_settings(struct sdr_settings *s)
+void sdr_get_settings(struct sdr_settings *settings)
 {
-	snapshot(s, NULL);
+	snapshot(settings, NULL);
 }
 
-static void null_sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
+static void null_sink(void *user, const int16_t *i, const int16_t *q, size_t count_samples, uint64_t index)
 {
 	ARG_UNUSED(user);
 	ARG_UNUSED(i);
 	ARG_UNUSED(q);
-	ARG_UNUSED(n);
+	ARG_UNUSED(count_samples);
 	ARG_UNUSED(index);
 }
 
-int sdr_bench(unsigned int decim, bool real_sink, bool rot, struct esp_sdr_ring_bench_result *r)
+int sdr_bench(unsigned int decim, bool real_sink, bool rot, struct esp_sdr_ring_bench_result *bench_result)
 {
 	struct esp_sdr_ring_cfg cfg = {
 		.decim = decim, .shift_fs4 = rot, .sink = real_sink ? sink : null_sink,
 	};
-	struct sdr_settings s;
+	struct sdr_settings settings;
 
-	snapshot(&s, NULL);
-	if (s.mode != ESDR_MODE_OFF) {
+	snapshot(&settings, NULL);
+	if (settings.mode != ESDR_MODE_OFF) {
 		return -EBUSY;
 	}
 	/* The real sink fills blocks: start from an empty pipeline, leave it empty. */
@@ -1024,15 +1052,15 @@ int sdr_bench(unsigned int decim, bool real_sink, bool rot, struct esp_sdr_ring_
 	snk.bits16 = true;
 	snk.bits4 = false;
 	usb_flush();
-	int ret = esp_sdr_ring_bench(&cfg, 8, r);
+	int ret = esp_sdr_ring_bench(&cfg, 8, bench_result);
 
 	atomic_set(&prod, atomic_get(&sub));
 	return ret;
 }
 
-void sdr_get_stats(struct esdr_stats *s)
+void sdr_get_stats(struct esdr_stats *stats_out)
 {
-	*s = stats;
+	*stats_out = stats;
 }
 
 void sdr_get_late_hist(uint32_t *hist)

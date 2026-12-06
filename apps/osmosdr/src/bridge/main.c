@@ -130,23 +130,23 @@ static bool chan_on(void)
 
 static int chan_setup(void)
 {
-	const struct esdr_detq_cfg dc = {
+	const struct esdr_detq_cfg detq_cfg = {
 		.channels = ch.cfg.channels,
 		.open_ratio = ch.cfg.open_db_x10 != 0U ? powf(10.0f, ch.cfg.open_db_x10 / 100.0f)
 						       : 0.0f,
 	};
-	const struct esdr_pfbq_cfg pc = {
+	const struct esdr_pfbq_cfg pfbq_cfg = {
 		.channels = ch.cfg.channels,
 		.quads = ESDR_DETQ_QUADS(16U),
 		.gain = CHAN_GAIN,
 	};
-	size_t pn = esdr_pfbq_mem_size(&pc), dn = esdr_detq_mem_size(&dc);
+	size_t pfbq_mem_bytes = esdr_pfbq_mem_size(&pfbq_cfg), detq_mem_bytes = esdr_detq_mem_size(&detq_cfg);
 
-	if (pn == 0U || dn == 0U || ROUND_UP(pn, 16U) + dn > sizeof(chan_mem)) {
+	if (pfbq_mem_bytes == 0U || detq_mem_bytes == 0U || ROUND_UP(pfbq_mem_bytes, 16U) + detq_mem_bytes > sizeof(chan_mem)) {
 		return -ENOMEM;
 	}
-	if (esdr_pfbq_init(&ch.pfb, &pc, chan_mem, pn) != 0 ||
-	    esdr_detq_init(&ch.det, &dc, chan_mem + ROUND_UP(pn, 16U), dn) != 0) {
+	if (esdr_pfbq_init(&ch.pfb, &pfbq_cfg, chan_mem, pfbq_mem_bytes) != 0 ||
+	    esdr_detq_init(&ch.det, &detq_cfg, chan_mem + ROUND_UP(pfbq_mem_bytes, 16U), detq_mem_bytes) != 0) {
 		return -EINVAL;
 	}
 	esdr_seg_track_reset(&ch.track);
@@ -156,8 +156,8 @@ static int chan_setup(void)
 /* The channel block being filled goes out. */
 static void chan_flush(void)
 {
-	uint8_t *b, i;
-	struct esdr_block_hdr h = {
+	uint8_t *block_bytes, i;
+	struct esdr_block_hdr header = {
 		.magic = sys_cpu_to_le32(ESDR_BLOCK_MAGIC),
 		.flags = sys_cpu_to_le16(ESDR_BLK_CHAN | ESDR_BLK_16BIT),
 	};
@@ -166,20 +166,20 @@ static void chan_flush(void)
 		return;
 	}
 	i = (uint8_t)ch.out;
-	b = pool[i];
+	block_bytes = pool[i];
 	ch.out = -1;
 	if (ch.samples == 0U) {
 		(void)k_msgq_put(&pool_free, &i, K_NO_WAIT);
 		return;
 	}
-	h.samples = sys_cpu_to_le16((uint16_t)ch.samples);
-	h.index = sys_cpu_to_le64(ch.index);
-	memcpy(b, &h, sizeof(h));
+	header.samples = sys_cpu_to_le16((uint16_t)ch.samples);
+	header.index = sys_cpu_to_le64(ch.index);
+	memcpy(block_bytes, &header, sizeof(header));
 	/* A zero run header ends the payload if one fits. */
 	if (ch.pos + sizeof(struct esdr_chan_hdr) <= ESDR_BLOCK_BYTES) {
-		memset(b + ch.pos, 0, sizeof(struct esdr_chan_hdr));
+		memset(block_bytes + ch.pos, 0, sizeof(struct esdr_chan_hdr));
 	}
-	if (!usb_sdr_enabled() || usb_sdr_submit_in(b, ESDR_BLOCK_BYTES) != 0) {
+	if (!usb_sdr_enabled() || usb_sdr_submit_in(block_bytes, ESDR_BLOCK_BYTES) != 0) {
 		st.chan_dropped++;
 		(void)k_msgq_put(&pool_free, &i, K_NO_WAIT);
 		return;
@@ -215,73 +215,73 @@ static int16_t *chan_room(unsigned int *max)
 }
 
 /*
- * The run of @p n samples from frame @p m0 that went to chan_room()'s place: its header (as
+ * The run of @p count_samples samples from frame @p first_frame that went to chan_room()'s place: its header (as
  * words: the build's memcpy() is slow). The block's index lies two detector blocks before its
  * first run, before any run it can get after (a pre-roll reaches one block back).
  */
-static void chan_commit(const struct esdr_detq_ev *ev, unsigned int n, uint64_t m0, uint32_t fl,
-			bool first, bool last)
+static void chan_commit(const struct esdr_detq_ev *event, unsigned int count_samples,
+			uint64_t first_frame, uint32_t pfb_flags, bool first, bool last)
 {
 	const uint32_t back = 2U * ch.det.b;
 	const uint32_t flags =
-		((fl & ESDR_PFB_COMPLETE) == 0U ? ESDR_CHAN_TRANSIENT : 0U) |
-		(first && (ev->flags & ESDR_DET_OPEN) != 0U ? ESDR_CHAN_OPEN : 0U) |
-		(last && (ev->flags & ESDR_DET_CLOSE) != 0U ? ESDR_CHAN_CLOSE : 0U);
-	uint32_t *h = (uint32_t *)(pool[ch.out] + ch.pos);
+		((pfb_flags & ESDR_PFB_COMPLETE) == 0U ? ESDR_CHAN_TRANSIENT : 0U) |
+		(first && (event->flags & ESDR_DET_OPEN) != 0U ? ESDR_CHAN_OPEN : 0U) |
+		(last && (event->flags & ESDR_DET_CLOSE) != 0U ? ESDR_CHAN_CLOSE : 0U);
+	uint32_t *words = (uint32_t *)(pool[ch.out] + ch.pos);
 
 	if (!ch.based) {
-		ch.index = m0 > back ? m0 - back : 0U;
+		ch.index = first_frame > back ? first_frame - back : 0U;
 		ch.based = true;
 	}
-	if (m0 < ch.index || m0 - ch.index > UINT32_MAX) {
+	if (first_frame < ch.index || first_frame - ch.index > UINT32_MAX) {
 		st.chan_dropped++;
 		return;
 	}
-	h[0] = sys_cpu_to_le32(ev->chan | ((uint32_t)ch.cfg.channels << 16));
-	h[1] = sys_cpu_to_le32(ch.cfg.channels / 2U | flags << 16);
-	h[2] = sys_cpu_to_le32((uint32_t)(m0 - ch.index));
-	h[3] = sys_cpu_to_le32(n);
-	ch.pos += sizeof(struct esdr_chan_hdr) + 4U * n;
-	ch.samples += n;
+	words[0] = sys_cpu_to_le32(event->chan | ((uint32_t)ch.cfg.channels << 16));
+	words[1] = sys_cpu_to_le32(ch.cfg.channels / 2U | flags << 16);
+	words[2] = sys_cpu_to_le32((uint32_t)(first_frame - ch.index));
+	words[3] = sys_cpu_to_le32(count_samples);
+	ch.pos += sizeof(struct esdr_chan_hdr) + 4U * count_samples;
+	ch.samples += count_samples;
 }
 
 /* A channel to send at a block's end: its frames as channel blocks, taken into them. */
-static void det_cb(const struct esdr_detq *d, const struct esdr_detq_ev *ev, void *user)
+static void det_cb(const struct esdr_detq *detector, const struct esdr_detq_ev *event, void *user)
 {
-	uint32_t pos = 0, fl;
-	uint64_t m0;
-	unsigned int n, max;
+	uint32_t pos = 0, pfb_flags;
+	uint64_t first_frame;
+	unsigned int count_samples, max;
 	bool first = true;
 
 	ARG_UNUSED(user);
-	if (ev->chan >= 96U || (ch.cfg.mask[ev->chan / 32U] & BIT(ev->chan % 32U)) == 0U) {
+	if (event->chan >= 96U || (ch.cfg.mask[event->chan / 32U] & BIT(event->chan % 32U)) == 0U) {
 		return;
 	}
-	uint64_t t0 = esdr_pfbq_cycles();
+	uint64_t start_cycles = esdr_pfbq_cycles();
 
-	while (pos < 4U * ev->n) {
-		int16_t *o = chan_room(&max);
+	while (pos < 4U * event->n) {
+		int16_t *room = chan_room(&max);
 
-		if (o == NULL) {
+		if (room == NULL) {
 			break;
 		}
-		n = esdr_detq_take(d, ev, &pos, o, max, &m0, &fl);
-		if (n == 0U) {
+		count_samples = esdr_detq_take(detector, event, &pos, room, max, &first_frame, &pfb_flags);
+		if (count_samples == 0U) {
 			break;
 		}
-		chan_commit(ev, n, m0, fl, first, pos >= 4U * ev->n);
+		chan_commit(event, count_samples, first_frame, pfb_flags, first, pos >= 4U * event->n);
 		first = false;
 	}
-	st.send_cycles += esdr_pfbq_cycles() - t0;
+	st.send_cycles += esdr_pfbq_cycles() - start_cycles;
 }
 
-static void quad_cb(uint64_t m0, const int16_t *iq, uint8_t valid, uint8_t complete, void *user)
+static void quad_cb(uint64_t first_frame, const int16_t *iq_pairs, uint8_t valid, uint8_t complete, void *user)
 {
-	uint64_t t0 = esdr_pfbq_cycles();
+	uint64_t start_cycles = esdr_pfbq_cycles();
 
 	ARG_UNUSED(user);
-	esdr_detq_quad(&ch.det, m0, iq, valid, complete, det_cb, NULL);
-	st.det_cycles += esdr_pfbq_cycles() - t0;
+	esdr_detq_quad(&ch.det, first_frame, iq_pairs, valid, complete, det_cb, NULL);
+	st.det_cycles += esdr_pfbq_cycles() - start_cycles;
 }
 
 static int seg_cb(const struct esdr_seg *seg, void *user)
@@ -297,13 +297,13 @@ static int seg_cb(const struct esdr_seg *seg, void *user)
 	return 0;
 }
 
-static void chan_fn(void *a, void *b, void *c)
+static void chan_fn(void *p1, void *p2, void *p3)
 {
 	uint8_t i;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		if (k_msgq_get(&chan_q, &i, K_MSEC(CHAN_IDLE_MS)) != 0) {
 			/* The stream stopped: what waits for more input goes out. */
@@ -322,7 +322,7 @@ static void chan_fn(void *a, void *b, void *c)
 			}
 		}
 		if (ch.cfg.channels != 0U) {
-			uint64_t t0 = esdr_pfbq_cycles();
+			uint64_t start_cycles = esdr_pfbq_cycles();
 
 			if (esdr_seg_parse(pool[i], ESDR_BLOCK_BYTES, seg_cb, NULL) < 0) {
 				st.seg_dropped++;
@@ -331,7 +331,7 @@ static void chan_fn(void *a, void *b, void *c)
 			if (ch.out >= 0 && k_uptime_get() - ch.opened >= CHAN_FLUSH_MS) {
 				chan_flush();
 			}
-			st.chan_cycles += esdr_pfbq_cycles() - t0;
+			st.chan_cycles += esdr_pfbq_cycles() - start_cycles;
 		} else {
 			chan_flush();
 		}
@@ -341,22 +341,22 @@ static void chan_fn(void *a, void *b, void *c)
 
 static int set_channelizer(const uint8_t *data, size_t len)
 {
-	struct esdr_chan_cfg c;
+	struct esdr_chan_cfg chan_cfg;
 
-	if (len != sizeof(c)) {
+	if (len != sizeof(chan_cfg)) {
 		return -EINVAL;
 	}
-	memcpy(&c, data, sizeof(c));
-	c.channels = sys_le16_to_cpu(c.channels);
-	c.open_db_x10 = sys_le16_to_cpu(c.open_db_x10);
+	memcpy(&chan_cfg, data, sizeof(chan_cfg));
+	chan_cfg.channels = sys_le16_to_cpu(chan_cfg.channels);
+	chan_cfg.open_db_x10 = sys_le16_to_cpu(chan_cfg.open_db_x10);
 	for (int k = 0; k < 3; k++) {
-		c.mask[k] = sys_le32_to_cpu(c.mask[k]);
+		chan_cfg.mask[k] = sys_le32_to_cpu(chan_cfg.mask[k]);
 	}
-	if (c.channels != 0U && c.channels != 16U && c.channels != 32U && c.channels != 40U &&
-	    c.channels != 64U && c.channels != 80U) {
+	if (chan_cfg.channels != 0U && chan_cfg.channels != 16U && chan_cfg.channels != 32U && chan_cfg.channels != 40U &&
+	    chan_cfg.channels != 64U && chan_cfg.channels != 80U) {
 		return -EINVAL;
 	}
-	ch.want = c;
+	ch.want = chan_cfg;
 	atomic_set(&ch.dirty, 1);
 	return 0;
 }
@@ -364,9 +364,9 @@ static int set_channelizer(const uint8_t *data, size_t len)
 /* ---- the radio: SDIO (lib/esdr/src/esdr_sdio_host.c), the transport's host side
  * (lib/esdr/src/esdr_link_host.c) ---- */
 
-static int link_send(const void *a, size_t na, const void *b, size_t nb)
+static int link_send(const void *first, size_t first_bytes, const void *second, size_t second_bytes)
 {
-	return esdr_sdio_send(a, na, b, nb, ESDR_LINK_TIMEOUT_MS);
+	return esdr_sdio_send(first, first_bytes, second, second_bytes, ESDR_LINK_TIMEOUT_MS);
 }
 
 static uint8_t *get_block(void *user)
@@ -377,17 +377,17 @@ static uint8_t *get_block(void *user)
 	return k_msgq_get(&pool_free, &i, K_NO_WAIT) == 0 ? pool[i] : NULL;
 }
 
-static void block_done(uint8_t *b, void *user)
+static void block_done(uint8_t *block_start, void *user)
 {
 	ARG_UNUSED(user);
 	st.blocks++;
-	if (b == NULL) {
+	if (block_start == NULL) {
 		st.dropped++;
 		return;
 	}
-	if (chan_on() && (sys_get_le16(b + offsetof(struct esdr_block_hdr, flags)) &
+	if (chan_on() && (sys_get_le16(block_start + offsetof(struct esdr_block_hdr, flags)) &
 			  ESDR_BLK_SEG) != 0U) {
-		uint8_t i = (uint8_t)((b - pool[0]) / ESDR_BLOCK_BYTES);
+		uint8_t i = (uint8_t)((block_start - pool[0]) / ESDR_BLOCK_BYTES);
 
 		st.seg_blocks++;
 		if (k_msgq_put(&chan_q, &i, K_NO_WAIT) != 0) {
@@ -396,8 +396,8 @@ static void block_done(uint8_t *b, void *user)
 		}
 		return;
 	}
-	if (!usb_sdr_enabled() || usb_sdr_submit_in(b, ESDR_BLOCK_BYTES) != 0) {
-		uint8_t i = (uint8_t)((b - pool[0]) / ESDR_BLOCK_BYTES);
+	if (!usb_sdr_enabled() || usb_sdr_submit_in(block_start, ESDR_BLOCK_BYTES) != 0) {
+		uint8_t i = (uint8_t)((block_start - pool[0]) / ESDR_BLOCK_BYTES);
 
 		st.dropped++;
 		(void)k_msgq_put(&pool_free, &i, K_NO_WAIT);
@@ -417,30 +417,30 @@ static int request(uint8_t req, uint16_t value, const void *data, uint16_t len, 
 }
 
 /* The C6's stream: frames and blocks. */
-static void reader_fn(void *a, void *b, void *c)
+static void reader_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
-		int n = esdr_sdio_read(chunk, SDIO_CHUNK);
+		int read_bytes = esdr_sdio_read(chunk, SDIO_CHUNK);
 
-		if (n < 0) {
+		if (read_bytes < 0) {
 			/* A new session (esdr_sdio_host.h): the radio's stream starts again, the
 			 * frame or block in hand never ends; its pool slot comes back. */
-			uint8_t *b = esdr_link_abort(&link);
+			uint8_t *aborted_block = esdr_link_abort(&link);
 
-			if (b != NULL) {
-				uint8_t i = (uint8_t)((b - pool[0]) / ESDR_BLOCK_BYTES);
+			if (aborted_block != NULL) {
+				uint8_t i = (uint8_t)((aborted_block - pool[0]) / ESDR_BLOCK_BYTES);
 
 				(void)k_msgq_put(&pool_free, &i, K_NO_WAIT);
 			}
 		}
-		if (n <= 0) {
+		if (read_bytes <= 0) {
 			k_sleep(K_TICKS(1));
 			continue;
 		}
-		esdr_link_feed(&link, chunk, (uint32_t)n);
+		esdr_link_feed(&link, chunk, (uint32_t)read_bytes);
 	}
 }
 K_THREAD_STACK_DEFINE(reader_stack, READER_STACK);
@@ -454,14 +454,14 @@ static struct k_thread reader_thread;
  */
 static uint32_t usb_to_c6_s;
 
-static void usb_mux(bool c6)
+static void usb_mux(bool to_c6)
 {
 #if DT_NODE_HAS_PROP(USER_NODE, usb_mux_gpios)
 	const struct gpio_dt_spec mux = GPIO_DT_SPEC_GET(USER_NODE, usb_mux_gpios);
 
-	(void)gpio_pin_set_dt(&mux, c6 ? 1 : 0);
+	(void)gpio_pin_set_dt(&mux, to_c6 ? 1 : 0);
 #else
-	ARG_UNUSED(c6);
+	ARG_UNUSED(to_c6);
 #endif
 }
 
@@ -504,7 +504,7 @@ int usb_sdr_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_t
 int usb_sdr_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
 {
 	if (req == ESDR_REQ_SET_CHANNELIZER) {
-		struct esdr_chan_stats cs = {
+		struct esdr_chan_stats chan_stats = {
 			.seg_blocks = st.seg_blocks,
 			.seg_dropped = st.seg_dropped,
 			.chan_blocks = st.chan_blocks,
@@ -518,8 +518,8 @@ int usb_sdr_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
 			.fft_cycles = esdr_pfbq_prof[1],
 		};
 
-		memcpy(buf, &cs, MIN(max, sizeof(cs)));
-		return (int)MIN(max, sizeof(cs));
+		memcpy(buf, &chan_stats, MIN(max, sizeof(chan_stats)));
+		return (int)MIN(max, sizeof(chan_stats));
 	}
 	return request(req, value, NULL, 0, buf, (uint16_t)MIN(max, ESDR_SER_MAX_DATA));
 }
@@ -557,9 +557,9 @@ static void link_work_fn(struct k_work *work)
 }
 static K_WORK_DEFINE(link_work, link_work_fn);
 
-void usb_sdr_link(bool up)
+void usb_sdr_link(bool link_up)
 {
-	ARG_UNUSED(up);
+	ARG_UNUSED(link_up);
 	k_work_submit(&link_work);
 }
 

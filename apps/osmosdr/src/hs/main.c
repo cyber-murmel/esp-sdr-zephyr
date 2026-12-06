@@ -153,11 +153,11 @@ static atomic_t quit;
 #define HS_QUIT() false
 #endif
 
-static void batch_drop(uint32_t n)
+static void batch_drop(uint32_t dropped_nodes)
 {
 	/* The host is behind: these go, the next block says so. */
 	stats.rx_overflows++;
-	stats.rx_overflow_samples += (uint64_t)n * ESP_SDR_DIAG16_PAYLOAD / 2U;
+	stats.rx_overflow_samples += (uint64_t)dropped_nodes * ESP_SDR_DIAG16_PAYLOAD / 2U;
 	next_flags |= ESDR_BLK_GAP | ESDR_BLK_OVERFLOW;
 }
 
@@ -172,25 +172,25 @@ static void batch_send(void)
 {
 	size_t bytes = batch_n * ESDR_BLOCK_BYTES;
 	uint8_t *first = batch_first;
-	uint32_t n = batch_n;
+	uint32_t node_count = batch_n;
 	uint8_t *slab;
 
 	batch_first = NULL;
 	batch_n = 0U;
-	if (n == 0U) {
+	if (node_count == 0U) {
 		return;
 	}
 	if (!IS_ENABLED(CONFIG_APP_HS_SELFTEST) && !usb_sdr_enabled()) {
-		batch_drop(n);
+		batch_drop(node_count);
 		return;
 	}
 	if (esp_sdr_diag16_slab_detach(batch_index, &slab) != 0) {
-		batch_drop(n);
+		batch_drop(node_count);
 		return;
 	}
 	if (IS_ENABLED(CONFIG_APP_HS_SELFTEST)) {
 		/* The swap's cost is the point: the memory goes straight back. */
-		stats.rx_blocks += n;
+		stats.rx_blocks += node_count;
 		(void)esp_sdr_diag16_slab_release(slab);
 		return;
 	}
@@ -198,7 +198,7 @@ static void batch_send(void)
 	if (usb_sdr_submit_in(first, bytes) != 0) {
 		atomic_dec(&in_flight);
 		(void)esp_sdr_diag16_slab_release(slab);
-		batch_drop(n);
+		batch_drop(node_count);
 	}
 }
 #else
@@ -242,9 +242,9 @@ static void batch_send(void)
 
 static void ring_sink(void *user, uint8_t *node, uint64_t index)
 {
-	struct esdr_block_hdr *h = (struct esdr_block_hdr *)node;
+	struct esdr_block_hdr *header = (struct esdr_block_hdr *)node;
 	/* From the index, never the address: after a swap the nodes are not one run of memory. */
-	uint32_t nr = esp_sdr_diag16_node_nr(index);
+	uint32_t node_nr = esp_sdr_diag16_node_nr(index);
 	uint64_t sample;
 
 	ARG_UNUSED(user);
@@ -279,30 +279,30 @@ static void ring_sink(void *user, uint8_t *node, uint64_t index)
 		batch_n = 0U;
 	}
 	next_index = sample + ESP_SDR_DIAG16_PAYLOAD / 2U;
-	h->magic = ESDR_BLOCK_MAGIC;
-	h->flags = next_flags;
-	h->samples = ESP_SDR_DIAG16_PAYLOAD / 2U;
-	h->index = sample;
+	header->magic = ESDR_BLOCK_MAGIC;
+	header->flags = next_flags;
+	header->samples = ESP_SDR_DIAG16_PAYLOAD / 2U;
+	header->index = sample;
 	next_flags = 0U;
 	if (batch_first == NULL) {
 		batch_first = node;
 		batch_index = index;
 	}
 	batch_n++;
-	if (nr % BATCH_NODES == BATCH_NODES - 1U) {
+	if (node_nr % BATCH_NODES == BATCH_NODES - 1U) {
 		batch_send();
 	}
 }
 
-static void radio_bandwidth(const struct settings *s)
+static void radio_bandwidth(const struct settings *wanted)
 {
-	uint32_t lo, hi, mhz;
+	uint32_t bw_min_mhz, bw_max_mhz, mhz;
 
-	esp_sdr_rx_bandwidth_range(&lo, &hi);
+	esp_sdr_rx_bandwidth_range(&bw_min_mhz, &bw_max_mhz);
 	/* Open to what the rate holds, as far as the filter goes. */
-	mhz = s->bandwidth_hz != 0U ? s->bandwidth_hz / 1000000U :
-				      MAX(s->rate_hz / 1000000U, BW_MIN_MHZ);
-	(void)esp_sdr_rx_set_bandwidth(CLAMP(mhz, lo, hi));
+	mhz = wanted->bandwidth_hz != 0U ? wanted->bandwidth_hz / 1000000U :
+				      MAX(wanted->rate_hz / 1000000U, BW_MIN_MHZ);
+	(void)esp_sdr_rx_set_bandwidth(CLAMP(mhz, bw_min_mhz, bw_max_mhz));
 }
 
 /*
@@ -311,54 +311,54 @@ static void radio_bandwidth(const struct settings *s)
  *
  * @return 0, or why the frequency cannot be tuned: the same until a request changes it.
  */
-static int radio_apply(const struct settings *s)
+static int radio_apply(const struct settings *wanted)
 {
-	if (!have_valid || s->freq_hz != have.freq_hz || s->corr_ppb != have.corr_ppb) {
-		struct esdr_lo_split lo;
+	if (!have_valid || wanted->freq_hz != have.freq_hz || wanted->corr_ppb != have.corr_ppb) {
+		struct esdr_lo_split lo_split;
 		k_spinlock_key_t key;
 
 		/* A fast crystal puts the LO high: program the opposite offset. */
-		esdr_lo_split(s->freq_hz, s->corr_ppb, &lo);
-		tune_ret = esp_sdr_set_lo(lo.mhz, lo.khz);
+		esdr_lo_split(wanted->freq_hz, wanted->corr_ppb, &lo_split);
+		tune_ret = esp_sdr_set_lo(lo_split.mhz, lo_split.khz);
 		if (tune_ret != 0) {
-			LOG_ERR("%u MHz: %d, no stream", lo.mhz, tune_ret);
+			LOG_ERR("%u MHz: %d, no stream", lo_split.mhz, tune_ret);
 			stats.ring_errors++;
 			stats.ring_last_status = (uint32_t)-tune_ret;
 		}
 		key = k_spin_lock(&want_lock);
 		/* Back in the host's scale. */
 		tuned.plan_hz = tune_ret != 0 ? 0U :
-			(uint64_t)((int64_t)lo.mhz * 1000000 + (int64_t)lo.khz * 1000 +
-				   lo.corr_hz);
-		tuned.mhz = lo.mhz;
-		tuned.khz = lo.khz;
+			(uint64_t)((int64_t)lo_split.mhz * 1000000 + (int64_t)lo_split.khz * 1000 +
+				   lo_split.corr_hz);
+		tuned.mhz = lo_split.mhz;
+		tuned.khz = lo_split.khz;
 		k_spin_unlock(&want_lock, key);
 	}
-	if (!have_valid || s->rx_gain != have.rx_gain) {
-		(void)esp_sdr_rx_set_gain(s->rx_gain == ESDR_GAIN_AUTO ? ESP_SDR_RX_GAIN_AUTO :
-									 (int)s->rx_gain);
+	if (!have_valid || wanted->rx_gain != have.rx_gain) {
+		(void)esp_sdr_rx_set_gain(wanted->rx_gain == ESDR_GAIN_AUTO ? ESP_SDR_RX_GAIN_AUTO :
+									 (int)wanted->rx_gain);
 	}
-	if (!have_valid || s->bandwidth_hz != have.bandwidth_hz || s->rate_hz != have.rate_hz) {
-		radio_bandwidth(s);
+	if (!have_valid || wanted->bandwidth_hz != have.bandwidth_hz || wanted->rate_hz != have.rate_hz) {
+		radio_bandwidth(wanted);
 	}
-	have = *s;
+	have = *wanted;
 	have_valid = true;
 	return tune_ret;
 }
 
-static void stream_run(const struct settings *s, uint32_t seconds)
+static void stream_run(const struct settings *wanted, uint32_t seconds)
 {
 	struct esp_sdr_diag16_cfg cfg = {
-		.rate_hz = s->rate_hz,
+		.rate_hz = wanted->rate_hz,
 		.seconds = seconds,
 		.wake_nodes = BATCH_NODES,
 		/* Only a fixed gain has the one setting of the DC DACs to find. */
-		.dc_correct = s->rx_gain != ESDR_GAIN_AUTO,
+		.dc_correct = wanted->rx_gain != ESDR_GAIN_AUTO,
 		/* A host has no way to tell from the blocks: better none than those. */
 		.phase_required = true,
 		.sink = ring_sink,
 	};
-	struct esp_sdr_diag16_stats rs = {0};
+	struct esp_sdr_diag16_stats ring_stats = {0};
 	int ret;
 
 	batch_first = NULL;
@@ -366,11 +366,11 @@ static void stream_run(const struct settings *s, uint32_t seconds)
 	next_index = index_base;
 	next_flags = ESDR_BLK_GAP;
 	run_first = true;
-	run_rate_hz = s->rate_hz;
+	run_rate_hz = wanted->rate_hz;
 	stats.ring_runs++;
-	ret = esp_sdr_diag16_run(&cfg, &rs);
+	ret = esp_sdr_diag16_run(&cfg, &ring_stats);
 	/* A run stopped before its first block stays part of the same gap. */
-	if (rs.consumed != 0U) {
+	if (ring_stats.consumed != 0U) {
 		run_end_cycles = k_cycle_get_64();
 	}
 	if (ret != 0) {
@@ -379,11 +379,11 @@ static void stream_run(const struct settings *s, uint32_t seconds)
 		stats.ring_last_status = (uint32_t)-ret;
 	}
 	/* Only what kept the stream on the PHY's own DC: an end before the servo finished is none. */
-	if (cfg.dc_correct && rs.dc_ret != 0) {
-		LOG_WRN("ring: DC servo: %d", rs.dc_ret);
+	if (cfg.dc_correct && ring_stats.dc_ret != 0) {
+		LOG_WRN("ring: DC servo: %d", ring_stats.dc_ret);
 		stats.ring_errors++;
 	}
-	stats.ring_errors += rs.skips;
+	stats.ring_errors += ring_stats.skips;
 	index_base = next_index;
 	/* A short last batch goes with the rest: the next start says there is a gap. */
 	batch_first = NULL;
@@ -409,10 +409,10 @@ static void stream_run(const struct settings *s, uint32_t seconds)
 		}
 	}
 	LOG_INF("ring stopped: %u S/s, %llu bytes, phase slips %u, skips %u, %d ppm/100",
-		s->rate_hz, rs.bytes, rs.phase_tries, rs.skips, rs.ppm_x100);
+		wanted->rate_hz, ring_stats.bytes, ring_stats.phase_tries, ring_stats.skips, ring_stats.ppm_x100);
 	if (IS_ENABLED(CONFIG_APP_HS_ZEROCOPY)) {
 		LOG_INF("slabs: %u swapped, %u no spare, %u too close, %u stale, %u spares free",
-			rs.slab_swaps, rs.slab_nospare, rs.slab_close, rs.slab_stale,
+			ring_stats.slab_swaps, ring_stats.slab_nospare, ring_stats.slab_close, ring_stats.slab_stale,
 			esp_sdr_diag16_slabs_free());
 	}
 }
@@ -464,25 +464,25 @@ static int op_set_mode(void *ctx, uint16_t mode)
 	return 0;
 }
 
-static int op_set_freq(void *ctx, uint64_t hz)
+static int op_set_freq(void *ctx, uint64_t freq_hz)
 {
 	k_spinlock_key_t key = k_spin_lock(&want_lock);
-	bool same = want.freq_hz == hz;
+	bool same = want.freq_hz == freq_hz;
 
 	ARG_UNUSED(ctx);
-	want.freq_hz = hz;
+	want.freq_hz = freq_hz;
 	k_spin_unlock(&want_lock, key);
 	req_changed |= !same;
 	return 0;
 }
 
-static int op_set_rate(void *ctx, uint32_t hz)
+static int op_set_rate(void *ctx, uint32_t rate_hz)
 {
 	k_spinlock_key_t key = k_spin_lock(&want_lock);
-	bool same = want.rate_hz == hz;
+	bool same = want.rate_hz == rate_hz;
 
 	ARG_UNUSED(ctx);
-	want.rate_hz = hz;
+	want.rate_hz = rate_hz;
 	k_spin_unlock(&want_lock, key);
 	req_changed |= !same;
 	return 0;
@@ -500,13 +500,13 @@ static int op_set_rx_gain(void *ctx, uint16_t gain)
 	return 0;
 }
 
-static int op_set_bandwidth(void *ctx, uint32_t hz)
+static int op_set_bandwidth(void *ctx, uint32_t bandwidth_hz)
 {
 	k_spinlock_key_t key = k_spin_lock(&want_lock);
-	bool same = want.bandwidth_hz == hz;
+	bool same = want.bandwidth_hz == bandwidth_hz;
 
 	ARG_UNUSED(ctx);
-	want.bandwidth_hz = hz;
+	want.bandwidth_hz = bandwidth_hz;
 	k_spin_unlock(&want_lock, key);
 	req_changed |= !same;
 	return 0;
@@ -533,12 +533,12 @@ static int op_cal_begin(void *ctx)
 	return 0;
 }
 
-static void op_get_state(void *ctx, struct esdr_state *st)
+static void op_get_state(void *ctx, struct esdr_state *out_state)
 {
 	k_spinlock_key_t key = k_spin_lock(&want_lock);
 
 	ARG_UNUSED(ctx);
-	*st = (struct esdr_state){
+	*out_state = (struct esdr_state){
 		.mode = want.mode,
 		.bits = 8U,
 		.rx_gain = want.rx_gain,
@@ -669,9 +669,9 @@ static void link_work_fn(struct k_work *work)
 }
 static K_WORK_DEFINE(link_work, link_work_fn);
 
-void usb_sdr_link(bool up)
+void usb_sdr_link(bool link_up)
 {
-	ARG_UNUSED(up);
+	ARG_UNUSED(link_up);
 	k_work_submit(&link_work);
 }
 
@@ -707,11 +707,11 @@ static bool spin_started;
 #endif
 static volatile uint32_t spins;
 
-static void spin_fn(void *a, void *b, void *c)
+static void spin_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		spins++;
 	}
@@ -726,11 +726,11 @@ static void spin_start(void)
 #endif
 }
 
-static uint32_t spins_in(uint32_t ms)
+static uint32_t spins_in(uint32_t duration_ms)
 {
 	uint32_t before = spins;
 
-	k_msleep(ms);
+	k_msleep(duration_ms);
 	return spins - before;
 }
 #endif
@@ -765,26 +765,26 @@ static void load_log_start(void)
 static void selftest(void)
 {
 	static const uint32_t rates[] = {5000000U, 10000000U, 20000000U, 40000000U};
-	struct settings s = want;
+	struct settings wanted = want;
 	uint32_t base;
 
 	spin_start();
 	base = spins_in(2000);
 	LOG_INF("free CPU idle: %u spins/s", base / 2U);
-	(void)radio_apply(&s);
+	(void)radio_apply(&wanted);
 	for (size_t k = 0; k < ARRAY_SIZE(rates); k++) {
-		s.rate_hz = rates[k];
+		wanted.rate_hz = rates[k];
 		stats.rx_blocks = 0U;
 		uint32_t before = spins;
-		int64_t t0 = k_uptime_get();
+		int64_t start_ms = k_uptime_get();
 
-		stream_run(&s, 5U);
+		stream_run(&wanted, 5U);
 		uint32_t done = spins - before;
-		int64_t ms = k_uptime_get() - t0;
+		int64_t elapsed_ms = k_uptime_get() - start_ms;
 
 		/* Spins per second during the run against those of an idle CPU. */
 		LOG_INF("%u S/s: free CPU %u %%, %u blocks", rates[k],
-			(uint32_t)((uint64_t)done * 1000U * 200U / ((uint64_t)ms * base)),
+			(uint32_t)((uint64_t)done * 1000U * 200U / ((uint64_t)elapsed_ms * base)),
 			stats.rx_blocks);
 	}
 	LOG_INF("selftest done");
@@ -830,19 +830,28 @@ static void __attribute__((destructor)) hs_release(void)
 }
 #endif /* MULTIAPP_NAME */
 
-int main(void)
+static int radio_init(void)
 {
-	struct usbd_context *ctx;
-	struct settings s;
-	int ret;
+	int ret = esp_sdr_init();
 
-	ret = esp_sdr_init();
 	if (ret != 0) {
 		LOG_ERR("radio: %d", ret);
-		return 0;
+		return ret;
 	}
 	gain_max = (uint16_t)esp_sdr_rx_gain_max();
 	LOG_INF("radio up, gain 0 to %u", gain_max);
+	return 0;
+}
+
+int main(void)
+{
+	struct usbd_context *ctx;
+	struct settings wanted;
+	int ret;
+
+	if (radio_init() != 0) {
+		return 0;
+	}
 
 #if defined(CONFIG_APP_HS_SELFTEST)
 	selftest();
@@ -877,7 +886,7 @@ int main(void)
 			break;
 		}
 		key = k_spin_lock(&want_lock);
-		s = want;
+		wanted = want;
 		k_spin_unlock(&want_lock, key);
 		if (atomic_clear(&stream_ended) != 0) {
 			/* Also for a stop with no run left to end: a stalled host's last transfers. */
@@ -885,11 +894,11 @@ int main(void)
 			index_base = 0U;
 			run_end_cycles = 0U;
 		}
-		if (s.mode != ESDR_MODE_RX || !usb_sdr_enabled() || usbd_is_suspended(ctx)) {
+		if (wanted.mode != ESDR_MODE_RX || !usb_sdr_enabled() || usbd_is_suspended(ctx)) {
 			(void)k_sem_take(&kick, K_MSEC(POLL_MS));
 			continue;
 		}
-		ret = radio_apply(&s);
+		ret = radio_apply(&wanted);
 		/* A request since the snapshot: no run on old settings. */
 		if (atomic_get(&want_gen) != gen) {
 			continue;
@@ -899,7 +908,7 @@ int main(void)
 			continue;
 		}
 		run_gen = gen;
-		stream_run(&s, 0U);
+		stream_run(&wanted, 0U);
 	}
 #if defined(MULTIAPP_NAME)
 	/*

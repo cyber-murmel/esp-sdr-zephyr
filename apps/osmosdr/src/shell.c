@@ -15,45 +15,45 @@
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
-	struct sdr_settings s;
-	struct esdr_stats st;
-	struct esp_sdr_stats d;
-	uint32_t lh[ESP_SDR_RING_LATE_BINS];
+	struct sdr_settings settings;
+	struct esdr_stats stats;
+	struct esp_sdr_stats ring_stats;
+	uint32_t late_hist[ESP_SDR_RING_LATE_BINS];
 	char lhs[160];
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	sdr_get_settings(&s);
-	sdr_get_stats(&st);
-	esp_sdr_get_stats(&d);
+	sdr_get_settings(&settings);
+	sdr_get_stats(&stats);
+	esp_sdr_get_stats(&ring_stats);
 	shell_print(sh, "mode %u, %u bit, %u Hz at %llu Hz, gain %u, digital %u dB, bw %u Hz, "
 		    "corr %d ppb, opt 0x%x",
-		    s.mode, s.bits, s.rate_hz, (unsigned long long)s.freq_hz, s.rx_gain,
-		    sdr_dgain_db(&s), s.bandwidth_hz, s.corr_ppb, s.options);
+		    settings.mode, settings.bits, settings.rate_hz, (unsigned long long)settings.freq_hz, settings.rx_gain,
+		    sdr_dgain_db(&settings), settings.bandwidth_hz, settings.corr_ppb, settings.options);
 	shell_print(sh, "rx: %llu samples, %u blocks, %llu overflowed (%u times), %llu restart gap",
-		    (unsigned long long)st.rx_samples, st.rx_blocks,
-		    (unsigned long long)st.rx_overflow_samples, st.rx_overflows,
-		    (unsigned long long)st.rx_restart_samples);
+		    (unsigned long long)stats.rx_samples, stats.rx_blocks,
+		    (unsigned long long)stats.rx_overflow_samples, stats.rx_overflows,
+		    (unsigned long long)stats.rx_restart_samples);
 	shell_print(sh, "ring: %u runs, %u errors (last %u/0x%08x), %u abandoned, %llu pairs lost, "
 		    "late max %u, %u.%02u cycles/pair, gain re-forced %u",
-		    st.ring_runs, st.ring_errors, st.ring_last_status, st.ring_last_detail,
-		    st.ring_abandoned, (unsigned long long)st.rx_ring_lost_pairs, st.ring_late_max,
-		    st.ring_cycles_x100 / 100U, st.ring_cycles_x100 % 100U, st.ring_gain_refreshed);
-	sdr_get_late_hist(lh);
-	esp_sdr_ring_late_hist_str(lh, lhs, sizeof(lhs));
+		    stats.ring_runs, stats.ring_errors, stats.ring_last_status, stats.ring_last_detail,
+		    stats.ring_abandoned, (unsigned long long)stats.rx_ring_lost_pairs, stats.ring_late_max,
+		    stats.ring_cycles_x100 / 100U, stats.ring_cycles_x100 % 100U, stats.ring_gain_refreshed);
+	sdr_get_late_hist(late_hist);
+	esp_sdr_ring_late_hist_str(late_hist, lhs, sizeof(lhs));
 	shell_print(sh, "ring switch lateness, pairs:units: %s", lhs);
-	shell_print(sh, "usb: %llu bytes in, %llu bytes out", (unsigned long long)st.usb_in_bytes,
-		    (unsigned long long)st.usb_out_bytes);
+	shell_print(sh, "usb: %llu bytes in, %llu bytes out", (unsigned long long)stats.usb_in_bytes,
+		    (unsigned long long)stats.usb_out_bytes);
 	return 0;
 }
 
 static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 {
 	unsigned int decim = argc > 1 ? strtoul(argv[1], NULL, 0) : 64U;
-	struct esp_sdr_ring_bench_result r;
+	struct esp_sdr_ring_bench_result result;
 
-	for (int v = 0; v < 3; v++) {
-		int ret = sdr_bench(decim, v == 1, v == 2, &r);
+	for (int variant = 0; variant < 3; variant++) {
+		int ret = sdr_bench(decim, variant == 1, variant == 2, &result);
 
 		if (ret != 0) {
 			shell_error(sh, "bench: %d", ret);
@@ -61,11 +61,11 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 		}
 		shell_print(sh, "%-10s %u.%02u cycles/pair: unpack %u.%02u, stage 1 %u.%02u, "
 			    "stage 2 %u.%02u, sink %u.%02u (%u samples)",
-			    v == 0 ? "null sink" : v == 1 ? "real sink" : "fs/4 mix",
-			    r.cycles_x100 / 100U, r.cycles_x100 % 100U, r.stage_x100[0] / 100U,
-			    r.stage_x100[0] % 100U, r.stage_x100[1] / 100U, r.stage_x100[1] % 100U,
-			    r.stage_x100[2] / 100U, r.stage_x100[2] % 100U, r.stage_x100[3] / 100U,
-			    r.stage_x100[3] % 100U, r.samples);
+			    variant == 0 ? "null sink" : variant == 1 ? "real sink" : "fs/4 mix",
+			    result.cycles_x100 / 100U, result.cycles_x100 % 100U, result.stage_x100[0] / 100U,
+			    result.stage_x100[0] % 100U, result.stage_x100[1] / 100U, result.stage_x100[1] % 100U,
+			    result.stage_x100[2] / 100U, result.stage_x100[2] % 100U, result.stage_x100[3] / 100U,
+			    result.stage_x100[3] % 100U, result.samples);
 	}
 	return 0;
 }

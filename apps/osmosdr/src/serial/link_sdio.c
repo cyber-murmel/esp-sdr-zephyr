@@ -129,13 +129,13 @@ void sdio_link_init(void)
 ESP_SDR_CODE(PACED_CHUNK, rx_recycle)
 static void rx_recycle(uint32_t k)
 {
-	sdio_slave_ll_desc_t *d = &rx_desc[k];
+	sdio_slave_ll_desc_t *descriptor = &rx_desc[k];
 
-	d->eof = 0;
-	d->length = 0;
-	d->qe.stqe_next = NULL;
-	d->owner = 1;
-	rx_desc[rx_tail].qe.stqe_next = d;
+	descriptor->eof = 0;
+	descriptor->length = 0;
+	descriptor->qe.stqe_next = NULL;
+	descriptor->owner = 1;
+	rx_desc[rx_tail].qe.stqe_next = descriptor;
 	rx_tail = k;
 	sdio_slave_ll_recv_restart(slc);
 	sdio_slave_ll_recv_size_inc(slc);
@@ -175,12 +175,12 @@ bool sdio_link_readable(void)
 		host_restart();
 	}
 	for (;;) {
-		const sdio_slave_ll_desc_t *d = &rx_desc[rx_cur];
+		const sdio_slave_ll_desc_t *descriptor = &rx_desc[rx_cur];
 
-		if (d->owner != 0U) {
+		if (descriptor->owner != 0U) {
 			return false;
 		}
-		if (rx_off < d->length) {
+		if (rx_off < descriptor->length) {
 			return true;
 		}
 		rx_recycle(rx_cur);
@@ -196,18 +196,18 @@ uint8_t sdio_link_getc(void)
 }
 
 ESP_SDR_CODE(PACED_CHUNK, sdio_link_queue)
-bool sdio_link_queue(const uint8_t *p, size_t n, bool block)
+bool sdio_link_queue(const uint8_t *payload, size_t length_bytes, bool block)
 {
-	sdio_slave_ll_desc_t *d;
+	sdio_slave_ll_desc_t *descriptor;
 
-	if (tx.head - tx.start >= SQ || n == 0U || n > 16380U) {
+	if (tx.head - tx.start >= SQ || length_bytes == 0U || length_bytes > 16380U) {
 		return false;
 	}
-	d = &tx.desc[tx.head % SQ];
-	*d = (sdio_slave_ll_desc_t){
-		.size = (n + 3U) & ~3U,
-		.length = n,
-		.buf = p,
+	descriptor = &tx.desc[tx.head % SQ];
+	*descriptor = (sdio_slave_ll_desc_t){
+		.size = (length_bytes + 3U) & ~3U,
+		.length = length_bytes,
+		.buf = payload,
 	};
 	tx.block[tx.head % SQ] = block;
 	tx.head++;
@@ -236,13 +236,13 @@ void sdio_link_pump(void)
 	uint32_t stop = tx.head - tx.end > CHAIN_MAX ? tx.end + CHAIN_MAX : tx.head;
 
 	for (uint32_t k = tx.end; k != stop; k++) {
-		sdio_slave_ll_desc_t *d = &tx.desc[k % SQ];
+		sdio_slave_ll_desc_t *descriptor = &tx.desc[k % SQ];
 		bool last = k + 1U == stop;
 
-		d->eof = last;
-		d->owner = 1;
-		d->qe.stqe_next = last ? NULL : &tx.desc[(k + 1U) % SQ];
-		bytes += d->length;
+		descriptor->eof = last;
+		descriptor->owner = 1;
+		descriptor->qe.stqe_next = last ? NULL : &tx.desc[(k + 1U) % SQ];
+		bytes += descriptor->length;
 	}
 	sdio_slave_ll_send_stop(slc);
 	sdio_slave_ll_send_reset(slc);
