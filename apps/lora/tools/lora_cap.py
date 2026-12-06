@@ -1195,7 +1195,7 @@ def build_parser():
     p.add_argument("--gap", type=int, default=100, help="ms between frames (default 100)")
     p.add_argument("--cfo", type=int, default=0, metavar="HZ", help="`slora tx opt` cfo (default 0)")
     p.add_argument("--tx-inv", type=int, choices=[0, 1], default=0, help="`slora tx opt` inv")
-    p.add_argument("--sx-iq", type=int, choices=[0, 1], default=0, help="SX1280 iq (1 inverted)")
+    p.add_argument("--sx-iq", type=int, choices=[0, 1], default=1, help="SX1280 iq (1 inverted, the polarity that receives the S3 soft TX)")
     p.add_argument("--amp", type=int, default=100, help="`slora tx opt` amp (default 100)")
     p.add_argument("--sync", type=lambda s: int(s, 0), default=0x1424,
                    help="the SX1280's 16 bit sync word (default 0x1424), the 8 bit one is derived")

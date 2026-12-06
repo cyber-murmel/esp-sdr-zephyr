@@ -93,12 +93,29 @@ Data: I/Q pairs. `s16` is in the ring's box4 counts (full scale 8192).
 
 `apps/lora/src/s3tx.c` (`CONFIG_APP_LORA_TX`, selects `ESP_SDR_TX`, `ESP_SDR_LORA`) feeds `lora_tx_render()` (`lib/lora/lora_tx.c`) into the gapless ring:
 
-- Rate 5 MS/s (40 MS/s over 8, linearly interpolated by the DAC). LO = floor(channel MHz) - 1, IF = channel - LO in [1, 2) MHz, so the carrier leak of the LO is outside the channel; `lora_tx_init()` refuses `|IF + cfo| + BW/2 >= 0.45 fs` (BW 1625 needs the channel under 0.43 MHz above a whole MHz).
+- Rate 5 MS/s (40 MS/s over 8, linearly interpolated by the DAC player with the PIE vector routine `esp_sdr_pie_interp8`, about 34 cycles per 8 output samples, checked at boot and shown by `slora tx dac`). LO = floor(channel MHz) - 1, IF = channel - LO in [1, 2) MHz, so the carrier leak of the LO is outside the channel; `lora_tx_init()` refuses `|IF + cfo| + BW/2 >= 0.45 fs` (BW 1625 needs the channel under 0.43 MHz above a whole MHz).
 - Amplitude: `slora tx opt ... <amp>` is the peak of the DAC words (of 511, default 100 as in `samples/tx_tone`). The generator renders `amp * 64` as int16, and the DAC takes `int16 >> 6`.
-- Per frame: gain step set and read back (at most `APP_LORA_TX_GAIN_MAX`, default 0), `esp_sdr_tx_start()` (LO offset 0), zeros of the prebuffer plus a chunk (`ESP_SDR_TX_DAC_PREBUF_MS` 2 ms: the player waits for it), the frame, 1 ms of zeros, wait until the ring is empty plus 3 ms, `esp_sdr_tx_stop()`, receiver LO and gain restored (`rx_set`).
+- Per frame: gain step set and read back (at most `APP_LORA_TX_GAIN_MAX`, default 0), `esp_sdr_tx_start()` (LO offset 0), zeros of the prebuffer plus a chunk (`ESP_SDR_TX_DAC_PREBUF_MS`, 1 ms on the DevKitC: the player waits for it), the frame, 1 ms of zeros, wait until the ring is empty plus 3 ms, `esp_sdr_tx_stop()`, receiver LO and gain restored (`rx_set`).
 - The renderer runs in the shell's thread at priority 6 (the DAC's fillers are 5, the leader on CPU 1), so no stack in the full internal RAM. It keeps at most half the ring queued. Frames of up to `APP_LORA_TX_PRERENDER_KB` (256 KiB, 65536 samples, 13 ms) are rendered before the radio comes on. `slora tx bench` prints the renderer's cycles per sample against the 48 cycle budget of one CPU.
 - `late` is the DAC's under-runs, restarts and late fills at the end of the frame's last write (the zeros after it are not counted); `drop` the input samples it dropped.
-- Memory: the generator state (5.2 kB), a 512 sample chunk and the pre-rendered frame are in the PSRAM, the ring is 64k samples (256 KiB). Image sizes without and with TX (bytes): DevKitC dram0 128976 to 138896, iram0 83576 to 85148, flash 285636 to 353732, ext_dram 6400 KB to 6983 KB. The XIAO keeps TX off: the DAC's stacks and staging buffer (about 7 KiB) would need the internal RAM its receiver fills (`APP_LORA_RX_DRAM_KB` 10 would drop to 2). The T3-S3 does not get TX either.
+- Memory: the generator state (5.2 kB), a 512 sample chunk and the pre-rendered frame are in the PSRAM, the DAC's input ring is 16384 samples (64 KiB) in SRAM bank 0 (`ESP_SDR_TX_DAC_RING_BANK0`), the bank the receive ring reserves, so a TX stream is refused with -EBUSY while the receive ring runs. The ring in the PSRAM was too slow: a block's read cost about 120k cycles at 40 MHz octal. Image sizes without and with TX (bytes): DevKitC dram0 128976 to 138896, iram0 83576 to 85148, flash 285636 to 353732, ext_dram 6400 KB to 6983 KB. The XIAO keeps TX off: the DAC's stacks and staging buffer (about 7 KiB) would need the internal RAM its receiver fills (`APP_LORA_RX_DRAM_KB` 10 would drop to 2). The T3-S3 does not get TX either.
+
+### On-air check
+
+`lora_cap.py txper` (and `tests/host/test_lora_txper.py`, gated on the ports) drives the DevKitC's soft TX and the T3-S3's SX1280 in receive (`slora sx rx`) through the RF switch (load 5). The SX1280 needs inverted I/Q (`--sx-iq 1`, the default) against the S3's `--tx-inv 0`.
+
+Result on 2026-12-09, gain step 0, 2475 MHz, 50 frames of 16 bytes each, no CFO compensation (PER, mean SNR in dB, RSSI about -44 dBm everywhere):
+
+| SF | BW 203 | BW 406 | BW 812 | BW 1625 |
+|----|--------|--------|--------|---------|
+| 5  | 100 %  | 100 %  | 100 %  | 100 %   |
+| 6  | 100 %  | 100 %  | 100 %  | 100 %   |
+| 7  | 100 % (CRC) | 0 %, 13.8 | 0 %, 13.8 | 0 %, 12.7 |
+| 9  | 100 % (CRC) | 0 %, 12.5 | 0 %, 11.4 | 0 %, 10.3 |
+| 11 | 100 %  | 0 %, 8.6 | 0 %, 8.9 | 0 %, 7.6 |
+| 12 | 100 %  | 0 %, 6.5 | 0 %, 6.0 | 0 %, 5.1 |
+
+BW 203 fails on the carrier offset of the S3: with `--cfo -53500` SF7/BW203 receives 10 of 10 (SNR 14.0), with `+53500` none. The other SF at BW 203 with that compensation, the SNR loss at high SF, and SF5/6 (not received at any bandwidth) are open.
 
 ## Live receive
 

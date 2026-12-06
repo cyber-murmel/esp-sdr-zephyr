@@ -18,7 +18,7 @@ lc = load("apps/lora/tools/lora_cap.py", "lora_cap")
 
 
 def args(**kw):
-    d = dict(freq="2450", cr=1, tx_inv=0, sx_iq=0, cfo=0, sync=0x1424, amp=100, n=20, len=16,
+    d = dict(freq="2450", cr=1, tx_inv=0, sx_iq=1, cfo=0, sync=0x1424, amp=100, n=20, len=16,
              gap=100, preamble=12, max_power=-18)
     d.update(kw)
     return argparse.Namespace(**d)
@@ -156,6 +156,12 @@ def test_parser():
     a = lc.build_parser().parse_args(["--tx-port", "a", "--rx-port", "b", "txper", "--sf", "7", "8",
                                       "--bw", "812", "--tx-inv", "1", "--sx-iq", "1"])
     assert a.sf == [7, 8] and a.bw == [812] and a.tx_inv == 1 and a.sx_iq == 1 and a.n == 50
+
+
+def test_parser_defaults_match_bench():
+    # On the bench the SX1280 receives the S3 soft TX only with inverted iq (2026-12-09).
+    a = lc.build_parser().parse_args(["--tx-port", "a", "--rx-port", "b", "txper"])
+    assert a.sx_iq == 1 and a.tx_inv == 0 and a.tx_gain == 0
 
 
 @pytest.mark.parametrize("n", [0, 257])
