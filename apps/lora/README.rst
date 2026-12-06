@@ -117,7 +117,7 @@ Shell
 - The bandwidth is 203, 406, 812 or 1625 kHz, SF is 5 to 12 and the coding rate is 1 to 4 (4/5 to 4/8).
 - A ``cap`` or ``level`` brings the PHY up on first use; nothing transmits at boot.
 - The S3's crystal correction (ppb) moves the whole carrier; each board starts with a measured one.
-  ``slora cal run`` or ``lora_cap.py txcal --store`` stores a better one. For ``store failed`` see the `recovery <../../doc/apps/lora-internals.md#crystal-correction>`__.
+  ``slora cal run`` or ``lora_cap.py txcal --store`` stores a better one (both replace any temperature model). For ``store failed`` see the `recovery <../../doc/apps/lora-internals.md#crystal-correction>`__.
 - The shell takes lines of up to 255 characters; the host tool sends one short line at a time and checks the echo.
 
 S3 transmitter

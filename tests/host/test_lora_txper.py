@@ -195,12 +195,22 @@ def test_board_txper(capsys):
 # ---- txcal ----
 
 def test_txcal_new_ppb_worked_example():
-    # DevKitC bench: its carrier ran +53.5 kHz high at 2475 MHz with no correction applied
-    assert lc.txcal_new_ppb(0, 53500, "2475") == 21616
+    # DevKitC bench: at ppb 0 its carrier ran 53.5 kHz high at 2475 MHz: FEI about -53500
+    assert lc.FEI_SIGN == -1
+    assert lc.txcal_new_ppb(0, -53500, "2475") == 21616
     assert lc.txcal_new_ppb(21616, 0, "2475") == 21616
-    assert lc.txcal_new_ppb(21600, -1000, "2475") == 21600 - 404
-    assert lc.txcal_new_ppb(0, 53500, "2475", sign=-1) == -21616
-    assert lc.FEI_SIGN in (-1, 1)
+    assert lc.txcal_new_ppb(21600, 1000, "2475") == 21600 - 404
+    assert lc.txcal_new_ppb(0, 53500, "2475", sign=1) == 21616
+    # bench 2026-12-09: 21600 ppb applied, mean FEI +292 Hz, residual 0 -> 21482
+    assert lc.txcal_new_ppb(21600, 292, "2475") == 21482
+
+
+def test_txcal_new_ppb_residual():
+    # the LO sat 400 Hz above where it was asked: 400 Hz of the carrier error is not the crystal's
+    assert lc.txcal_new_ppb(0, -53500, "2475", residual_hz=400) == round((53500 - 400) / 2.475)
+    assert lc.txcal_new_ppb(1000, 0, "2475", residual_hz=-500) == 1000 + round(500 / 2.475)
+    # a carrier 400 Hz high only because of the PLL: nothing to correct
+    assert lc.txcal_new_ppb(1000, -400, "2475", residual_hz=400) == 1000
 
 
 def test_txcal_parsers():
@@ -220,42 +230,80 @@ def test_txcal_stats_and_selection():
 
 
 class CalTx(FakeTx):
-    def __init__(self, ppb=1000):
+    def __init__(self, ppb=1000, residual=0, fail=None):
         super().__init__(ch=2475000)
-        self.ppb = ppb
+        self.ppb, self.residual, self.fail, self.source = ppb, residual, fail, "stored"
 
     def command(self, line, **_):
         if line.startswith("slora cal set "):
             self.lines.append(line)
+            if self.fail:
+                self.source = "set by hand this boot, not stored"
+                self.ppb = int(line.split()[-1])
+                return [self.fail]
             self.ppb = int(line.split()[-1])
-            return []
+            return ["cal: saved ppb=%d" % self.ppb]
         if line == "slora cal show":
-            return ["cal: applied_ppb=%d source=stored" % self.ppb]
+            return ["cal: applied_ppb=%d source=%s" % (self.ppb, self.source)]
+        if line == "slora tx show":
+            return [self.show[0], self.show[1] + " residual_hz=%d" % self.residual]
         return super().command(line)
 
 
 def txcal_args(**kw):
-    d = dict(sf=7, bw=812, n=20, store=False, fei_sign=1, switch_load=5, freq="2475")
+    d = dict(sf=7, bw=812, n=20, store=False, fei_sign=None, switch_load=5, freq="2475")
     d.update(kw)
     return args(**d)
 
 
-def run_txcal(monkeypatch, fei_hz, store=False, ppb=1000, sent=20):
+def run_txcal(monkeypatch, fei_hz, store=False, ppb=1000, sent=20, residual=0, fail=None, **kw):
     frames = [frame(i) for i in range(len(fei_hz))]
     rx_out = ["SXFEI seq=%d hz=%d" % (i, v) for i, v in enumerate(fei_hz)]
     monkeypatch.setattr(lc, "configure_sx", lambda *a, **k: None)
     monkeypatch.setattr(lc, "send_and_collect", lambda *a, **k: (
         frames, {"rx": len(frames)}, {"sent": sent}, rx_out))
-    tx = CalTx(ppb)
-    return tx, lc.cmd_txcal(tx, None, txcal_args(store=store))
+    tx = CalTx(ppb, residual, fail)
+    return tx, lc.cmd_txcal(tx, None, txcal_args(store=store, **kw))
 
 
 def test_txcal_stores_only_with_flag(monkeypatch, capsys):
-    tx, rc = run_txcal(monkeypatch, [53500] * 15)
+    tx, rc = run_txcal(monkeypatch, [-53500] * 15)
     assert rc == 0 and tx.ppb == 1000
-    tx, rc = run_txcal(monkeypatch, [53500] * 15, store=True)
+    tx, rc = run_txcal(monkeypatch, [-53500] * 15, store=True)
     assert tx.ppb == 1000 + 21616 and "slora cal set 22616" in tx.lines
-    assert "read back" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "read back" in out and "points=0" in out and "residual_hz=0" in out
+
+
+def test_txcal_removes_residual(monkeypatch):
+    tx, _ = run_txcal(monkeypatch, [-53500] * 15, store=True, residual=400)
+    assert tx.ppb == 1000 + round((53500 - 400) / 2.475)
+
+
+def test_txcal_store_failures(monkeypatch):
+    for line in ["cal: store failed: -95 (storage partition not ZMS?)",
+                 "cal: applied but not stored: -5",
+                 "cal: applied 5 ppb, this image cannot store it"]:
+        with pytest.raises(lc.ToolError, match="failed"):
+            run_txcal(monkeypatch, [-53500] * 15, store=True, fail=line)
+
+
+def test_txcal_store_needs_stored_source(monkeypatch):
+    tx = CalTx()
+    tx.source = "board default"
+    tx.command = lambda line, _c=tx.command, **k: (
+        [] if line.startswith("slora cal set") else _c(line, **k))
+    with pytest.raises(lc.ToolError, match="not stored"):
+        lc.txcal_store(tx, 22616)
+
+
+def test_txcal_store_guards(monkeypatch):
+    with pytest.raises(lc.ToolError, match="--cfo 0"):
+        run_txcal(monkeypatch, [-53500] * 15, store=True, cfo=5000)
+    with pytest.raises(lc.ToolError, match="sx-iq"):
+        run_txcal(monkeypatch, [-53500] * 15, store=True, sx_iq=0)
+    tx, _ = run_txcal(monkeypatch, [-53500] * 15, store=True, sx_iq=0, fei_sign=-1)
+    assert tx.ppb == 22616
 
 
 def test_txcal_refuses_few_frames_and_spread(monkeypatch):
@@ -268,11 +316,12 @@ def test_txcal_refuses_few_frames_and_spread(monkeypatch):
 def test_txcal_parser_defaults():
     a = lc.build_parser().parse_args(["--tx-port", "a", "--rx-port", "b", "txcal"])
     assert a.cmd == "txcal" and a.sf == 7 and a.bw == 812 and a.cfo == 0 and not a.store
+    assert a.fei_sign is None
 
 
 def test_board_txcal(capsys):
-    """On air: measures only (never --store), so it is repeatable; the carrier must be within
-    the thresholds and the printed mean confirms FEI_SIGN against the known board offset."""
+    """On air, never --store: the mean FEI at --cfo 5000 must sit FEI_SIGN * 5000 Hz from the one
+    at --cfo 0 (tx --cfo adds to the carrier; FEI = FEI_SIGN * carrier error), within 1 kHz."""
     tx_port, rx_port = os.environ.get("LORA_TX_PORT"), os.environ.get("LORA_SXRX_PORT")
     if not (tx_port and rx_port):
         pytest.skip("LORA_TX_PORT and LORA_SXRX_PORT not set: no boards")
@@ -283,5 +332,9 @@ def test_board_txcal(capsys):
     if sw:
         lc.select_switch(lc.open_serial_quiet(sw),
                          load=int(os.environ.get("LORA_SWITCH_LOAD", "5")))
-    assert lc.cmd_txcal(tx, rx, txcal_args(n=30)) == 0
-    print(capsys.readouterr().out)
+    mean = {}
+    for cfo in (0, 5000):
+        m = lc.txcal_measure(tx, rx, txcal_args(n=30, cfo=cfo, sf=7, bw=203))
+        mean[cfo] = sum(m["fei"]) / len(m["fei"])
+    print(capsys.readouterr().out, mean)
+    assert abs((mean[5000] - mean[0]) - lc.FEI_SIGN * 5000) < 1000

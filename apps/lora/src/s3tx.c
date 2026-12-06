@@ -524,6 +524,8 @@ static int cmd_opt(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+/* residual_hz: the TX LO's offset from the whole MHz asked for, after the last transmission
+ * (esp_sdr_get_lo_residual_hz(), `lora_cap.py txcal` subtracts it). */
 static int cmd_show(const struct shell *sh, size_t argc, char **argv)
 {
 	struct s3tx_plan plan = {0};
@@ -535,10 +537,11 @@ static int cmd_show(const struct shell *sh, size_t argc, char **argv)
 		    U(s3tx.channel_khz), s3tx.sf, U(s3tx.bw_arg), s3tx.cr,
 		    U(MIN(CONFIG_APP_SX_PREAMBLE, UINT16_MAX)), s3tx.sync, s3tx.invert, (int)s3tx.cfo_hz);
 	shell_print(sh, "tx: lo_mhz=%u if_hz=%d fs_hz=%u gain=%d gain_max=%d amp=%d amp_i16=%d "
-			"prerender_samples=%u ring=%u valid=%u",
+			"prerender_samples=%u ring=%u valid=%u residual_hz=%d",
 		    U(plan.lo_mhz), (int)plan.if_hz, U(TX_RATE_HZ), s3tx.gain,
 		    CONFIG_APP_LORA_TX_GAIN_MAX, s3tx.dac_peak, s3tx.dac_peak * INT16_PER_DAC_STEP,
-		    U(PRERENDER_SAMPLES), U(CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES), ret == 0);
+		    U(PRERENDER_SAMPLES), U(CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES), ret == 0,
+		    (int)esp_sdr_get_lo_residual_hz());
 	return 0;
 }
 

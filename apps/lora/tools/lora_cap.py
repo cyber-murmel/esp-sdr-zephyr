@@ -14,7 +14,7 @@
   lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] txper --freq MHZ --sf SF.. --bw BW.. [--cr CR]
                                                       [--n N] [--len L] [--gap MS] [--cfo HZ]
                                                       [--tx-inv 0|1] [--sx-iq 0|1] [--csv FILE]
-  lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] txcal --freq MHZ [--sf SF] [--bw BW] [--n N] [--store]
+  lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] txcal --freq MHZ [--sf SF] [--bw BW] [--n N] [--store] [--cfo HZ]
   lora_cap.py decode BASE.json [--cfo HZ | --cfo-ppm PPM] [--cfo-search HZ]
   lora_cap.py run "slora show" ...        (lines that cannot transmit)
 
@@ -56,7 +56,8 @@ CRC ok, CRC bad, header bad, missing, wrong payloads (counted as errors), PER, R
 `txcal` calibrates the S3's crystal from the host: like `txper` for one configuration (gain 0, cfo 0),
 it takes the SX1280's frequency error of each good frame (`SXFEI`), averages it, and adds it, as ppb of
 the carrier, to the S3's applied ppb (`slora cal show`). `slora cal set` is sent only with --store, and
-only with enough frames and a small spread; the stored value is read back.
+only with enough frames and a small spread; the stored value is read back (source=stored). It
+replaces any temperature model. The S3's PLL residual (`residual_hz` of `slora tx show`) is removed.
 
 Exit status: 0 good, 1 failed or aborted, 2 done but the capture has gaps, or the level clips.
 """
@@ -1094,17 +1095,21 @@ def cmd_txper(tx, rx, a, switch=None):
 # ---- txcal: crystal calibration of the S3 from the SX1280's frequency error ----
 #
 # Sign. `slora sx rx` prints `SXFEI seq=N hz=F` after each frame, F the SX1280's FEI register
-# (0x954..0x956) scaled to Hz as RadioLib does. The datasheet does not say it in a form the
-# driver comment repeats, so the convention is a named constant: with FEI_SIGN = +1 a positive F
-# means the received carrier sits above the SX1280's own LO, i.e. the S3 carrier runs high.
-# The bench run confirms it (a DevKitC at its 21600 ppb board default needed `--cfo -53500` at
-# 2475 MHz, a carrier about +53.5 kHz high): if `txcal` then prints a positive mean, FEI_SIGN is
-# right; a negative mean means flip it (or pass --fei-sign -1). The SX1280 iq inversion (--sx-iq
-# 1, the polarity that receives the S3) may also flip the sign, the same bench run covers that.
+# (0x954..0x956) scaled to Hz as RadioLib does. The datasheet does not say which way it points,
+# so the convention is a named constant, measured on air (2026-12-09, DevKitC TX at 2475 MHz,
+# SF7/BW203, gain 0, SX1280 RX with --sx-iq 1): applied 21600 ppb gave a mean FEI of +292 Hz
+# (n=30), applied 26600 ppb (5000 ppb more, so the S3 carrier about 12.4 kHz LOWER) gave +13232
+# Hz. A carrier below the SX1280 gives a POSITIVE FEI: FEI_SIGN = -1. Valid only for --sx-iq 1
+# (the polarity that receives the S3); with --sx-iq 0 the sign is not established, --store then
+# needs --fei-sign given explicitly.
 # ppb. esp_sdr_tune asks the PLL for f / (1 + ppb) (include/esp_sdr/esp_sdr_cal.h, apps/lora/src/
 # cal.c), so the LO sits at f (1 + e - ppb) for a crystal error e: the carrier error that remains
 # is e - ppb, and a ppb change by +remaining zeroes it: new_ppb = old_ppb + err_hz / f * 1e9.
-FEI_SIGN = 1
+# PLL residual. The PLL takes whole kHz: the LO sits residual_hz (esp_sdr_get_lo_residual_hz(),
+# `residual_hz=` of `slora tx show`, LO minus asked, TX LO of the last transmission) above where
+# it was asked, so the measured carrier error is the crystal's plus residual_hz:
+# crystal part = FEI_SIGN * mean_fei - residual_hz.
+FEI_SIGN = -1
 TXCAL_MIN_FRAMES = 10
 TXCAL_SD_MAX_PPB = 1000  # LORA_CAL_SD_MAX_PPB of apps/lora/src/cal_math.h
 SXFEI_LINE = re.compile(r"^SXFEI\s+seq=(\d+)\s+hz=(-?\d+)$")
@@ -1130,11 +1135,14 @@ def parse_cal_applied(lines):
     return None
 
 
-def txcal_new_ppb(old_ppb, mean_fei_hz, freq_mhz, sign=FEI_SIGN):
-    """The ppb to store: old_ppb plus the carrier error the SX1280 measured, in ppb of the carrier.
+def txcal_new_ppb(old_ppb, mean_fei_hz, freq_mhz, sign=FEI_SIGN, residual_hz=0):
+    """The ppb to store: old_ppb plus the crystal's carrier error, in ppb of the carrier.
 
-    Worked example: old 0, FEI +53500 Hz at 2475 MHz: the carrier runs 21616 ppb high, new 21616."""
-    return int(round(old_ppb + sign * mean_fei_hz / (float(freq_mhz) * 1e6) * 1e9))
+    The carrier error is sign * mean_fei_hz; the PLL's residual_hz (LO minus asked) is part of it
+    and not the crystal's, so it is taken off. Worked example: old 0, the carrier 53.5 kHz high
+    (FEI about -53500 with FEI_SIGN -1) at 2475 MHz: new about +21616."""
+    err_hz = sign * mean_fei_hz - residual_hz
+    return int(round(old_ppb + err_hz / (float(freq_mhz) * 1e6) * 1e9))
 
 
 def txcal_stats(fei, freq_mhz):
@@ -1157,8 +1165,12 @@ def txcal_fei(frames, fei, n, length):
     return out
 
 
-def cmd_txcal(tx, rx, a, switch=None):
-    """Measure the S3 carrier error at the SX1280 and (with --store) store the corrected ppb."""
+CAL_ERROR = re.compile(r"^cal:\s")
+CAL_SOURCE = re.compile(r"^cal:\s+applied_ppb=-?\d+\s+source=(\w+)")
+
+
+def txcal_measure(tx, rx, a, switch=None):
+    """Send --n frames and measure: dict of fei (list), old (applied ppb) and residual (Hz)."""
     if a.sf is None or a.bw not in BW_HZ:
         raise ToolError("txcal needs --sf and --bw (203, 406, 812 or 1625)")
     if not TXCAL_MIN_FRAMES <= a.n <= TXPER_MAX_N:
@@ -1169,34 +1181,63 @@ def cmd_txcal(tx, rx, a, switch=None):
     if switch is not None:
         select_switch(switch, load=a.switch_load)
     cfg = txper_sx_args(a, a.sf, a.bw)
-    configure_tx(tx, a, a.sf, a.bw)  # reads back gain 0 and cfo 0 or raises
+    configure_tx(tx, a, a.sf, a.bw)  # reads back gain 0 and the cfo (0 unless --cfo) or raises
     configure_sx(rx, cfg)
     frames, done, txn, rx_out = send_and_collect(tx, rx, a, cfg, a.sf, a.bw)
     fei = txcal_fei(frames, parse_sxfei(rx_out), a.n, a.len)
-    # after the frames: the radio runs, so this is the ppb the transmissions had
+    # after the frames: the radio ran, so these are the ppb and the PLL residual of the transmissions
     old = parse_cal_applied(tx.command("slora cal show"))
     if old is None:
         raise ToolError("no `cal: applied_ppb=` line from `slora cal show` (S3 image without cal?)")
-    print("txcal: sent=%d received=%d with FEI=%d, applied_ppb=%d" % (txn["sent"], len(frames),
-                                                                    len(fei), old))
+    residual = parse_tx_show(tx.command("slora tx show")).get("residual_hz")
+    if residual is None:
+        raise ToolError("no `residual_hz=` in `slora tx show` (S3 image too old)")
+    print("txcal: sent=%d received=%d with FEI=%d, applied_ppb=%d residual_hz=%d" %
+          (txn["sent"], len(frames), len(fei), old, residual))
     if len(fei) < TXCAL_MIN_FRAMES:
         raise ToolError("only %d usable frames, %d needed: nothing changed" %
                         (len(fei), TXCAL_MIN_FRAMES))
+    return {"fei": fei, "old": old, "residual": residual}
+
+
+def txcal_store(tx, new):
+    """`slora cal set`, then read `slora cal show` back: ToolError on any `cal:` error line, a
+    source other than stored or another value. (Replaces any temperature model: points=0.)"""
+    for line in tx.command("slora cal set %d" % new):
+        line = line.strip()
+        if CAL_ERROR.match(line) and not line.startswith("cal: saved "):
+            raise ToolError("`slora cal set %d` failed: %s" % (new, line))
+    lines = tx.command("slora cal show")
+    got = parse_cal_applied(lines)
+    m = next((CAL_SOURCE.match(x.strip()) for x in lines if CAL_SOURCE.match(x.strip())), None)
+    if got != new or m is None or m.group(1) != "stored":
+        raise ToolError("`slora cal set %d` read back applied_ppb=%s source=%s, not stored" %
+                        (new, got, m.group(1) if m else None))
+
+
+def cmd_txcal(tx, rx, a, switch=None):
+    """Measure the S3 carrier error at the SX1280 and (with --store) store the corrected ppb."""
+    if a.cfo != 0 and a.store:
+        raise ToolError("--store needs --cfo 0 (--cfo is for the sign test only)")
+    if a.store and a.sx_iq != 1 and a.fei_sign is None:
+        raise ToolError("--store with --sx-iq %d: FEI_SIGN is established for --sx-iq 1 only, "
+                        "give --fei-sign" % a.sx_iq)
+    sign = FEI_SIGN if a.fei_sign is None else a.fei_sign
+    m = txcal_measure(tx, rx, a, switch)
+    fei, old, residual = m["fei"], m["old"], m["residual"]
     n, mean, sd, sd_ppb = txcal_stats(fei, a.freq)
-    new = txcal_new_ppb(old, mean, a.freq, a.fei_sign)
-    print("txcal: n=%d mean_hz=%.0f sd_hz=%.0f (%.0f ppb) min_hz=%d max_hz=%d old_ppb=%d new_ppb=%d"
-          % (n, mean, sd, sd_ppb, min(fei), max(fei), old, new))
+    new = txcal_new_ppb(old, mean, a.freq, sign, residual)
+    print("txcal: n=%d mean_hz=%.0f sd_hz=%.0f (%.0f ppb) min_hz=%d max_hz=%d residual_hz=%d "
+          "old_ppb=%d new_ppb=%d" % (n, mean, sd, sd_ppb, min(fei), max(fei), residual, old, new))
     if sd_ppb > TXCAL_SD_MAX_PPB:
         raise ToolError("spread %.0f ppb is beyond %d: one transmitter, steady? nothing changed" %
                         (sd_ppb, TXCAL_SD_MAX_PPB))
     if not a.store:
         print("txcal: not stored (--store stores %d ppb)" % new)
         return 0
-    tx.command("slora cal set %d" % new)
-    got = parse_cal_applied(tx.command("slora cal show"))
-    if got != new:
-        raise ToolError("`slora cal set %d` read back applied_ppb=%s" % (new, got))
-    print("txcal: stored %d ppb, read back" % new)
+    txcal_store(tx, new)
+    print("txcal: stored %d ppb, read back with source=stored (any temperature model is replaced:"
+          " points=0)" % new)
     return 0
 
 
@@ -1333,10 +1374,14 @@ def build_parser():
     p.add_argument("--sx-iq", type=int, choices=[0, 1], default=1, help="SX1280 iq (default 1)")
     p.add_argument("--sync", type=lambda s: int(s, 0), default=0x1424)
     p.add_argument("--preamble", type=int, default=12, help="preamble, for the airtime")
-    p.add_argument("--fei-sign", type=int, choices=[-1, 1], default=FEI_SIGN,
-                   help="+1: positive FEI means the S3 carrier is high (default, bench to confirm)")
-    p.add_argument("--store", action="store_true", help="send `slora cal set` with the result")
-    p.set_defaults(cfo=0, tx_inv=0, amp=100, sx_freq=None)  # the carrier is measured as it is
+    p.add_argument("--fei-sign", type=int, choices=[-1, 1], default=None,
+                   help="-1: a positive FEI means the S3 carrier is low (default %d, measured with "
+                        "--sx-iq 1; --store with --sx-iq 0 needs it given)" % FEI_SIGN)
+    p.add_argument("--cfo", type=int, default=0,
+                   help="Hz added to the S3 carrier, for the sign test only (--store needs 0)")
+    p.add_argument("--store", action="store_true",
+                   help="send `slora cal set` with the result (replaces any temperature model)")
+    p.set_defaults(tx_inv=0, amp=100, sx_freq=None)  # the carrier is measured as it is
     p = sub.add_parser("run", help="send lines that do not transmit")
     p.add_argument("lines", nargs="+")
     p = sub.add_parser("level", help="burst level and clipping")

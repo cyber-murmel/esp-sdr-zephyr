@@ -51,7 +51,7 @@
 602aa72029c6	apps/lora	"if %d + cfo %d Hz and bw %u Hz reach 0.45 of the %u Hz rate: a "	Shell help text or refusal message of the slora tx commands, used once
 602aa72029c6	apps/lora	"lo offset failed: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
 602aa72029c6	apps/lora	"load_pct=%u"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
-602aa72029c6	apps/lora	"prerender_samples=%u ring=%u valid=%u"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"prerender_samples=%u ring=%u valid=%u residual_hz=%d"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
 602aa72029c6	apps/lora	"recv failed: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
 602aa72029c6	apps/lora	"restarts=%u interp=%u elapsed_us=%u simd=%u/%u"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
 602aa72029c6	apps/lora	"rx start failed: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
