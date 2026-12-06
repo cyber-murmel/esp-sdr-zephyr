@@ -39,7 +39,7 @@ One diagram per chip, in tabs. The ESP32-S3 and ESP32-C6 have register pages beh
 - Red labels are the receive path, blue the transmit path, green the shared parts (T/R switch, LO).
 - A solid block has a known register. A dashed block is inferred, with no register known.
 - A grey box lists the registers that influence its block, with their bits and effect.
-- Purple text names the `esp_sdr` call that drives the block.
+- Purple text names the `zsdr` call that drives the block.
 - The confidence words (*measured*, *working*, *upstream*, *decompile*, *speculative*) follow the register pages: [ESP32-S3 registers](../../dev/registers-esp32s3.md) and [ESP32-C6 registers](../../dev/registers-esp32c6.md) explain them.
 
 :::{dropdown} Regenerating the diagrams

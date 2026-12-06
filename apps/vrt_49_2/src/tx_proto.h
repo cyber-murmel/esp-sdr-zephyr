@@ -95,7 +95,7 @@ struct txp_ping {
 	uint64_t b_ns; /* TXPO only: the board's clock (any epoch, free running, ns) at the arrival */
 };
 
-/* The same fields and byte layout as struct txs_status / txs_status_put() (lib/esp_sdr/src/txs/txs_credit.h). */
+/* The same fields and byte layout as struct txs_status / txs_status_put() (lib/zsdr/src/txs/txs_credit.h). */
 struct txp_status {
 	uint32_t session;
 	uint64_t play;    /* the word the engine plays when the record is made */

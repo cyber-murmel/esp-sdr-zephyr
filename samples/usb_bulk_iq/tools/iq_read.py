@@ -10,7 +10,7 @@ with --out writes the bytes to a file (numpy.fromfile(f, "<i2").reshape(-1, 2) r
   python3 iq_read.py --bytes 4000000 --out iq.bin
 
 Needs pyusb (python3-usb, in the nix shell) and permission to open the device (a udev rule, or
-sudo). The device is 2fe3:0006, product "ESP-SDR usb_bulk_iq".
+sudo). The device is 2fe3:0006, product "zsdr usb_bulk_iq".
 """
 
 import argparse
@@ -24,7 +24,7 @@ except ImportError:
     sys.exit("pyusb is needed (python3-usb)")
 
 VID, PID = 0x2FE3, 0x0006
-PRODUCT = "ESP-SDR usb_bulk_iq"
+PRODUCT = "zsdr usb_bulk_iq"
 BLOCK = 4096
 
 

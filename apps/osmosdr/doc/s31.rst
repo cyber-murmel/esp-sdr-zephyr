@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_osmosdr_s31:
+.. _zsdr_osmosdr_s31:
 
 ########################
 osmosdr on the ESP32-S31
@@ -26,9 +26,9 @@ same chip.
 
 - The host sees the same vendor interface and USB IDs as the S3's osmosdr app, with 512-byte bulk
   packets.
-- The Soapy module and ``../tools/esdr_usb`` work unchanged.
+- The Soapy module and ``../tools/zsdr_usb`` work unchanged.
 - The samples come from the gapless ring through the modem's diagnostic bus
-  (``esp_sdr_diag16.h``).
+  (``zsdr_diag16.h``).
 - `Gapless receive <../../../doc/samples/rings.md>`__ describes the ring.
 
 Rates and formats
@@ -36,7 +36,7 @@ Rates and formats
 
 - Receive only, 8-bit items.
 - 20, 16, 10, 8, 5, 4, 3.2, 2.5 or 2 MS/s: 160 MHz over an even divider.
-- A host that asks ``ESDR_REQ_GET_RATES`` gets them all. The SoapySDR module and ``esdr_usb`` do.
+- A host that asks ``ZSDR_REQ_GET_RATES`` gets them all. The SoapySDR module and ``zsdr_usb`` do.
 - An older host knows 20, 10 and 5.
 
 Copy or no copy
@@ -116,8 +116,8 @@ Build and flash
 .. code-block:: console
 
    west blobs fetch hal_espressif
-   west blobs fetch esp-sdr-zephyr
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr
+   west blobs fetch zsdr
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild zsdr/apps/osmosdr
    west flash --esp-device /dev/serial/by-id/usb-Silicon_Labs_CP2102N_*
 
 The VIEWE board builds as ``ues31s043h800v480c_u/esp32s31/hpcore`` and flashes through its
@@ -139,9 +139,9 @@ name:
 
 .. code-block:: console
 
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr \
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild zsdr/apps/osmosdr \
      -- -Dosmosdr_EXTRA_CONF_FILE=selftest.conf
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr \
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild zsdr/apps/osmosdr \
      -- -Dosmosdr_EXTRA_CONF_FILE=loadlog.conf
 
 `Build and flash <../../../doc/apps/build-and-flash.md>`__ has the steps all apps share.
@@ -156,7 +156,7 @@ Overflow
 --------
 
 The ring never waits. A host that falls behind gets whole blocks or none, with
-``ESDR_BLK_OVERFLOW`` on the next one and the block index jumping over what went.
+``ZSDR_BLK_OVERFLOW`` on the next one and the block index jumping over what went.
 
 Restarts
 --------
@@ -178,7 +178,7 @@ Gaps in the hosts
    * - The Soapy module
      - 1,000,000 samples (50 ms at 20 MS/s)
      - reported with ``SOAPY_SDR_END_BURST`` and in its log
-   * - ``esdr_usb``
+   * - ``zsdr_usb``
      - 100,000,000 samples
      - counted
 
@@ -211,7 +211,7 @@ Measured on one board against a host's xHCI port. The `rate log <../../../doc/de
      - Result
      - Grade
    * - 20 MS/s for 300 s
-     - ``esdr_usb``
+     - ``zsdr_usb``
      - 40.157 MB/s on the wire, block headers included: no gap, no overflow, no bad block
      - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - 20 MS/s for 35 s
@@ -219,7 +219,7 @@ Measured on one board against a host's xHCI port. The `rate log <../../../doc/de
      - no gap
      - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - every rate of the list for 5 s
-     - ``esdr_usb``
+     - ``zsdr_usb``
      - 100 % of the rate, no gap, no overflow
      - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - 16, 3.2 MS/s and 7 MS/s (taken as 8) for 8 s
@@ -263,7 +263,7 @@ Host stalls
 ===========
 
 A host process stopped for 40 ms loses nothing. What the host has queued covers it, 32 transfers
-of 64 KiB in ``esdr_usb`` and the Soapy module, and so does what the device holds. Longer stalls
+of 64 KiB in ``zsdr_usb`` and the Soapy module, and so does what the device holds. Longer stalls
 lose their excess in whole batches, flagged, the host and the device agreeing on the count.
 
 Limitations
@@ -271,10 +271,10 @@ Limitations
 
 - There is no digital filter: a lower rate takes every n-th sample of the bus.
 - The analog low-pass goes no lower than some 13 MHz, so the rates below 20 MS/s alias.
-- Streaming needs a high-speed link: at full speed ``ESDR_MODE_RX`` is refused with a stall.
+- Streaming needs a high-speed link: at full speed ``ZSDR_MODE_RX`` is refused with a stall.
 - A suspend stops the stream and the pads. The port's VBUS is the board's own, so a suspend is
   all a pulled cable leaves.
-- A host that resumes with no bus reset gets its stream back at index 0 with ``ESDR_BLK_GAP``.
+- A host that resumes with no bus reset gets its stream back at index 0 with ``ZSDR_BLK_GAP``.
 - A bus reset ends the stream.
 - Suspend and resume are read from the code, not yet run with a real suspend.
 

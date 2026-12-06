@@ -61,7 +61,7 @@ The firmware answers the WebUSB class requests 0x22 to 0x27 and stalls the rest.
 ## The RP2040 firmware <!-- term-ok -->
 
 Zephyr on one core, from the flash behind the badge's bootloader. What it adds to the stock
-firmware (`include/esp_sdr/mch2022_coproc.h`): <!-- term-ok -->
+firmware (`include/zsdr/mch2022_coproc.h`): <!-- term-ok -->
 
 - Both UARTs on DMA, so nothing is lost at the ESP32's 5 Mbaud. The stock firmware polls them, and <!-- term-ok -->
   [osmosdr serial](../../../apps/osmosdr/doc/serial.rst) stopped at 2 Mbaud
@@ -181,9 +181,9 @@ the badge's display controller and spectrum engine:
 
 | | ESP32 | FPGA |
 |---|---|---|
-| Panel | Zephyr's ILI9341 driver and LVGL, through `esdr,mch2022-fpga-dbi` | 8080 bus, passthrough, its own regions |
-| Samples | snapshots from `lib/esp_sdr`, sent as they are (WORD32) or packed | 8192-sample ring |
-| Spectrum | settings in dB (`esdr_fpga_dsp_config()`) | window, FFT 16..512, power, log2, average, columns |
+| Panel | Zephyr's ILI9341 driver and LVGL, through `zsdr,mch2022-fpga-dbi` | 8080 bus, passthrough, its own regions |
+| Samples | snapshots from `lib/zsdr`, sent as they are (WORD32) or packed | 8192-sample ring |
+| Spectrum | settings in dB (`zsdr_fpga_dsp_config()`) | window, FFT 16..512, power, log2, average, columns |
 | Graphics | palette, region placement | waterfall ring (64 KiB), trace, rendering per TE |
 
 #### The panel's bus
@@ -196,7 +196,7 @@ the badge's display controller and spectrum engine:
 ### The SPI link
 
 One SPI frame (CS low) is one command. The opcodes, memory windows and registers are in
-`include/esp_sdr/esdr_fpga_regs.h`, generated from `gateware/esdr_fpga/regs.py`.
+`include/zsdr/zsdr_fpga_regs.h`, generated from `gateware/zsdr_fpga/regs.py`.
 
 | Opcode | Payload |
 |---|---|

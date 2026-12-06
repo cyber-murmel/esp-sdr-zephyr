@@ -10,7 +10,7 @@ This page explains how to set the receive gain and the transmit power, what the 
 
 ### Gain index
 
-The receive gain is one number, the gain index. `esp_sdr_rx_set_gain()` takes a fixed index or `ESP_SDR_RX_GAIN_AUTO`, which leaves the gain to the hardware AGC (automatic gain control). `esp_sdr_rx_gain_max()` returns the largest calibrated index. [The S3 register page](../dev/registers-esp32s3.md#register-agc_force_reg-0x6001c02c) lists the noise floor with a 50 ohm load per index.
+The receive gain is one number, the gain index. `zsdr_rx_set_gain()` takes a fixed index or `ZSDR_RX_GAIN_AUTO`, which leaves the gain to the hardware AGC (automatic gain control). `zsdr_rx_gain_max()` returns the largest calibrated index. [The S3 register page](../dev/registers-esp32s3.md#register-agc_force_reg-0x6001c02c) lists the noise floor with a 50 ohm load per index.
 
 ### Level per index
 
@@ -46,25 +46,25 @@ A lower index does not buy sensitivity:
 
 ### librftest.a
 
-A fixed receive gain and the transmit power steps use Espressif's `librftest.a`, fetched with `west blobs fetch esp-sdr-zephyr`. `CONFIG_ESP_SDR_RFTEST` (default y) links it.
+A fixed receive gain and the transmit power steps use Espressif's `librftest.a`, fetched with `west blobs fetch zsdr`. `CONFIG_ZSDR_RFTEST` (default y) links it.
 
 | Needs `librftest.a` | Through |
 |---|---|
-| a fixed receive gain on the S3, C6 and C5 | `force_rx_gain()`; `ESP_SDR_RFTEST` links the C5's librftest for it |
+| a fixed receive gain on the S3, C6 and C5 | `force_rx_gain()`; `ZSDR_RFTEST` links the C5's librftest for it |
 | the S3's 18 transmit power steps | `force_tx_gain()`, `force_txon_mode()` |
-| S3 transmit streaming, `CONFIG_ESP_SDR_TX` (needs PSRAM too) | `lib/esp_sdr/Kconfig` |
-| the paced streams of the C6, C5 and S31, `CONFIG_ESP_SDR_PACED` | `lib/esp_sdr/Kconfig` |
+| S3 transmit streaming, `CONFIG_ZSDR_TX` (needs PSRAM too) | `lib/zsdr/Kconfig` |
+| the paced streams of the C6, C5 and S31, `CONFIG_ZSDR_PACED` | `lib/zsdr/Kconfig` |
 | the S31's whole radio, always | it comes up through `esp_phy_rftest_config()`, which lives in that library |
 
-- [ESP-SDR on Zephyr](../../README.rst) says `CONFIG_ESP_SDR_RFTEST=n` leaves transmit out.
-- The Kconfig help (`lib/esp_sdr/Kconfig`) says the receiver then runs on the hardware AGC only and transmit keeps the PHY's own power setting.
+- [zsdr on Zephyr](../../README.rst) says `CONFIG_ZSDR_RFTEST=n` leaves transmit out.
+- The Kconfig help (`lib/zsdr/Kconfig`) says the receiver then runs on the hardware AGC only and transmit keeps the PHY's own power setting.
 - The ESP32 has no such blob: it forces its gain by writing the AGC force register directly.
 
 ### Clip guard
 
-A receiver at a high gain clips a transmitter close by. The clip guard (`CONFIG_ESP_SDR_GAIN_GUARD`) takes the receive gain down a level when packets reach full scale. It takes it up again after a quiet hold, a hold that grows when the source comes in bursts.
+A receiver at a high gain clips a transmitter close by. The clip guard (`CONFIG_ZSDR_GAIN_GUARD`) takes the receive gain down a level when packets reach full scale. It takes it up again after a quiet hold, a hold that grows when the source comes in bursts.
 
-The header `esp_sdr_gain_guard.h` documents its thresholds. [ubertooth](../../apps/ubertooth/README.rst) shows its use (`ubt rx gain guard`).
+The header `zsdr_gain_guard.h` documents its thresholds. [ubertooth](../../apps/ubertooth/README.rst) shows its use (`ubt rx gain guard`).
 
 The Ubertooth app's guard holds twice as long each time it has to step down again within a minute of stepping up, from 10 s up to 160 s. The bench compared it with the old guard (M, [log](../dev/gain-measurements.md#clip-guard-doubling-bench-2026-11-12-night)):
 
@@ -83,7 +83,7 @@ The Ubertooth app's guard holds twice as long each time it has to step down agai
 
 ### Level per chip
 
-On the S3, `esp_sdr_tx_set_gain()` picks one of 18 power steps ([TX gain ladder](#tx-gain-ladder)). The other chips have no gain ladder. What sets the transmit level:
+On the S3, `zsdr_tx_set_gain()` picks one of 18 power steps ([TX gain ladder](#tx-gain-ladder)). The other chips have no gain ladder. What sets the transmit level:
 
 | Chip | Path | What sets the level | Result | Grade |
 |---|---|---|---|---|
@@ -99,10 +99,10 @@ On the S3, `esp_sdr_tx_set_gain()` picks one of 18 power steps ([TX gain ladder]
 
 ### TX gain ladder
 
-On the S3, `esp_sdr_tx_set_gain()` picks one of 18 power steps, 0 to 17, and `esp_sdr_tx_gain_max()` returns the strongest. Each step goes through librftest's `force_tx_gain()`.
+On the S3, `zsdr_tx_set_gain()` picks one of 18 power steps, 0 to 17, and `zsdr_tx_gain_max()` returns the strongest. Each step goes through librftest's `force_tx_gain()`.
 
 - The ladder spans 46.3 dB and is monotonic (D).
-- `esp_sdr_tx_gain_power()` returns a step's vendor target power in quarter dB, relative, not dBm: 4.24 units per dB over the ladder (M).
+- `zsdr_tx_gain_power()` returns a step's vendor target power in quarter dB, relative, not dBm: 4.24 units per dB over the ladder (M).
 - The ladder table and the confidence of each statement are in the [bench log](../dev/gain-measurements.md#tx-gain-ladder-bench-2026-10-05).
 
 :::{dropdown} Ladder fields
@@ -133,7 +133,7 @@ The PHY sets the index the AGC winds up to in AGC_THRESH_REG to the table's top.
 
 ### Lost forced gain
 
-A manual receive gain, set with `esp_sdr_rx_set_gain()` and forced through the vendor blob's `force_rx_gain()`, is occasionally lost after minutes of traffic, on either board of the S3 link. The Wi-Fi AGC takes over. With nothing on air it winds the gain up, and the quiet noise floor rises by up to 30 dB (M). The cause is unknown.
+A manual receive gain, set with `zsdr_rx_set_gain()` and forced through the vendor blob's `force_rx_gain()`, is occasionally lost after minutes of traffic, on either board of the S3 link. The Wi-Fi AGC takes over. With nothing on air it winds the gain up, and the quiet noise floor rises by up to 30 dB (M). The cause is unknown.
 
 Symptoms:
 
@@ -143,7 +143,7 @@ Symptoms:
 - It looks like hardware damage, but re-applying the gain cures it at once.
 - Comparing the AGC force register does not detect it: `force_rx_gain()` writes other registers too.
 
-Fix: the library re-forces the gain at a capture when the last force is more than 20 ms old. Each re-force costs 14 to 51 us (M). `esp_sdr_get_stats()` counts them, and `link status` prints them on its engine line.
+Fix: the library re-forces the gain at a capture when the last force is more than 20 ms old. Each re-force costs 14 to 51 us (M). `zsdr_get_stats()` counts them, and `link status` prints them on its engine line.
 
 - A turnaround back to receive also forces the gain.
 - A ring run ([Gapless receive](../samples/rings.md)) re-forces between units. A re-force is longer than the slack of short units, which then drop a few samples at each one.
@@ -151,7 +151,7 @@ Fix: the library re-forces the gain at a capture when the last force is more tha
 - The re-force intervals of a ring run and the unit that dropped samples are in the [bench log](../dev/gain-measurements.md#lost-forced-gain-bench-date-not-recorded).
 
 :::{dropdown} Where the re-force lives
-`esp_sdr_rx_gain_refresh()` in `lib/esp_sdr/src/esp_sdr_rx.c` does the check, with the interval `GAIN_REFRESH_MS`.
+`zsdr_rx_gain_refresh()` in `lib/zsdr/src/zsdr_rx.c` does the check, with the interval `GAIN_REFRESH_MS`.
 :::
 
 ### Receive headroom

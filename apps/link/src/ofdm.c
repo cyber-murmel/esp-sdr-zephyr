@@ -14,18 +14,18 @@
 #include <math.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/esp_sdr_tx.h>
-#include <esp_sdr/esp_sdr_xtensa.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/zsdr_tx.h>
+#include <zsdr/zsdr_xtensa.h>
 
 #include "ofdm.h"
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
-/* Placed by category (esp_sdr_place.h), never inlined into a caller placed elsewhere. */
+/* Placed by category (zsdr_place.h), never inlined into a caller placed elsewhere. */
 #if defined(__ZEPHYR__)
 #include <zephyr/kernel.h>
-#define OFDM_HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((noinline))
+#define OFDM_HOT(cat, fn) ZSDR_CODE(cat, fn) __attribute__((noinline))
 #else
 #define OFDM_HOT(cat, fn)
 #endif
@@ -223,7 +223,7 @@ static void fft_tables_init(struct ofdm_ctx *ctx, const struct ofdm_cfg *cfg)
 	/* esp-dsp radix-2 table: cos, sin of tau i / nfft for i < nfft / 2, bit reversed. */
 	for (unsigned int i = 0; i < nfft / 2U; i++) {
 		unsigned int reversed = ctx->rev[i] >> 1;
-		float angle = ESP_SDR_TAU_F * (float)reversed / (float)nfft;
+		float angle = ZSDR_TAU_F * (float)reversed / (float)nfft;
 
 		ctx->w[2U * i] = cosf(angle);
 		ctx->w[2U * i + 1U] = sinf(angle);
@@ -320,7 +320,7 @@ static inline void fft16(const struct ofdm_ctx *ctx, int16_t *q, unsigned int si
 {
 	unsigned int key = arch_irq_lock();
 
-	esp_sdr_pie_enable();
+	zsdr_pie_enable();
 	(void)dsps_fft2r_sc16_aes3_(q, (int)size, (int16_t *)ctx->w16);
 	arch_irq_unlock(key);
 }
@@ -388,7 +388,7 @@ static void emit(const struct ofdm_ctx *ctx, struct ofdm_txbuf *txbuf, float gai
 			int_i = int_i > 511 ? 511 : (int_i < -511 ? -511 : int_i);
 			int_q = int_q > 511 ? 511 : (int_q < -511 ? -511 : int_q);
 		}
-		out[i] = esp_sdr_tx_word(int_i, int_q);
+		out[i] = zsdr_tx_word(int_i, int_q);
 	}
 	txbuf->clipped += clipped;
 }
@@ -438,7 +438,7 @@ static inline __attribute__((always_inline)) uint32_t emit_run(const uint32_t *_
 		int clip_q = level_q > 511 ? 511 : (level_q < -511 ? -511 : level_q);
 
 		clipped += (uint32_t)((clip_i != level_i) | (clip_q != level_q));
-		out[i] = esp_sdr_tx_word((int16_t)clip_i, (int16_t)clip_q);
+		out[i] = zsdr_tx_word((int16_t)clip_i, (int16_t)clip_q);
 	}
 	return clipped;
 }
@@ -448,7 +448,7 @@ static inline __attribute__((always_inline)) uint32_t emit_run(const uint32_t *_
  * shift (the shift a constant: no shift register set per sample) and from flash (internal
  * RAM is short; the loop stays in the cache).
  */
-ESP_SDR_CODE(SAMPLE, emit16)
+ZSDR_CODE(SAMPLE, emit16)
 static __attribute__((noinline)) uint32_t emit16(const struct ofdm_ctx *ctx, const int16_t *q,
 						 unsigned int shift, uint32_t *out)
 {
@@ -506,7 +506,7 @@ static void tx_lut(const struct txjob *j, uint32_t lut[64])
 	}
 }
 
-ESP_SDR_CODE(CHUNK, tx_slot16)
+ZSDR_CODE(CHUNK, tx_slot16)
 static __attribute__((noinline)) uint32_t tx_slot16(const struct txjob *j, const uint32_t *lut,
 						    int16_t *q, unsigned int slot)
 {
@@ -745,7 +745,7 @@ static inline __attribute__((always_inline)) void tx_point(const struct tx_layou
 	}
 }
 
-ESP_SDR_CODE(EVENT, ofdm_tx_build)
+ZSDR_CODE(EVENT, ofdm_tx_build)
 size_t ofdm_tx_build(const struct ofdm_ctx *ctx, struct ofdm_txbuf *txbuf, enum ofdm_mod mod,
 		     const uint8_t *hdr, const uint8_t *bits, uint32_t *out)
 {
@@ -823,7 +823,7 @@ static inline __attribute__((always_inline)) int plateau_start(const struct ofdm
  * edge (later ones cut into the next symbol), from a ring of the last cp + 1
  * metrics.
  */
-ESP_SDR_CODE(SAMPLE, sc_scan)
+ZSDR_CODE(SAMPLE, sc_scan)
 static __attribute__((noinline)) void sc_scan(struct ofdm_ctx *ctx, const uint32_t *words, int start,
 					      int end, int stride, int dci, int dcq, struct sc_best *best)
 {
@@ -839,8 +839,8 @@ static __attribute__((noinline)) void sc_scan(struct ofdm_ctx *ctx, const uint32
 	best->t = best->start = -1;
 	for (int offset = 0; offset < half; offset += stride) {
 		uint32_t word_a = words[start + offset], word_b = words[start + offset + half];
-		int a_i = esp_sdr_rx_i(word_a) - dci, a_q = esp_sdr_rx_q(word_a) - dcq;
-		int b_i = esp_sdr_rx_i(word_b) - dci, b_q = esp_sdr_rx_q(word_b) - dcq;
+		int a_i = zsdr_rx_i(word_a) - dci, a_q = zsdr_rx_q(word_a) - dcq;
+		int b_i = zsdr_rx_i(word_b) - dci, b_q = zsdr_rx_q(word_b) - dcq;
 
 		corr_re += a_i * b_i + a_q * b_q;
 		corr_im += a_i * b_q - a_q * b_i;
@@ -869,9 +869,9 @@ static __attribute__((noinline)) void sc_scan(struct ofdm_ctx *ctx, const uint32
 		}
 		{
 			uint32_t word_a = words[pos], word_b = words[pos + half], word_c = words[pos + 2 * half];
-			int a_i = esp_sdr_rx_i(word_a) - dci, a_q = esp_sdr_rx_q(word_a) - dcq;
-			int b_i = esp_sdr_rx_i(word_b) - dci, b_q = esp_sdr_rx_q(word_b) - dcq;
-			int c_i = esp_sdr_rx_i(word_c) - dci, c_q = esp_sdr_rx_q(word_c) - dcq;
+			int a_i = zsdr_rx_i(word_a) - dci, a_q = zsdr_rx_q(word_a) - dcq;
+			int b_i = zsdr_rx_i(word_b) - dci, b_q = zsdr_rx_q(word_b) - dcq;
+			int c_i = zsdr_rx_i(word_c) - dci, c_q = zsdr_rx_q(word_c) - dcq;
 			int energy_mid = b_i * b_i + b_q * b_q;
 
 			corr_re += (b_i * c_i + b_q * c_q) - (a_i * b_i + a_q * b_q);
@@ -905,8 +905,8 @@ static void sc_scan_coarse(struct ofdm_ctx *ctx, const uint32_t *words, int star
 	best->t = best->start = -1;
 	for (int offset = 0; offset < half; offset += stride) {
 		uint32_t word_a = words[start + offset], word_b = words[start + offset + half];
-		int a_i = esp_sdr_rx_i(word_a) - dci, a_q = esp_sdr_rx_q(word_a) - dcq;
-		int b_i = esp_sdr_rx_i(word_b) - dci, b_q = esp_sdr_rx_q(word_b) - dcq;
+		int a_i = zsdr_rx_i(word_a) - dci, a_q = zsdr_rx_q(word_a) - dcq;
+		int b_i = zsdr_rx_i(word_b) - dci, b_q = zsdr_rx_q(word_b) - dcq;
 
 		corr_re += a_i * b_i + a_q * b_q;
 		corr_im += a_i * b_q - a_q * b_i;
@@ -938,9 +938,9 @@ static void sc_scan_coarse(struct ofdm_ctx *ctx, const uint32_t *words, int star
 		}
 		{
 			uint32_t word_a = words[pos], word_b = words[pos + half], word_c = words[pos + 2 * half];
-			int a_i = esp_sdr_rx_i(word_a) - dci, a_q = esp_sdr_rx_q(word_a) - dcq;
-			int b_i = esp_sdr_rx_i(word_b) - dci, b_q = esp_sdr_rx_q(word_b) - dcq;
-			int c_i = esp_sdr_rx_i(word_c) - dci, c_q = esp_sdr_rx_q(word_c) - dcq;
+			int a_i = zsdr_rx_i(word_a) - dci, a_q = zsdr_rx_q(word_a) - dcq;
+			int b_i = zsdr_rx_i(word_b) - dci, b_q = zsdr_rx_q(word_b) - dcq;
+			int c_i = zsdr_rx_i(word_c) - dci, c_q = zsdr_rx_q(word_c) - dcq;
 			int energy_mid = b_i * b_i + b_q * b_q;
 
 			corr_re += (b_i * c_i + b_q * c_q) - (a_i * b_i + a_q * b_q);
@@ -1045,7 +1045,7 @@ static int search(struct ofdm_ctx *ctx, const uint32_t *words, int tmax, int tli
  */
 static void rot_init(struct ofdm_ctx *ctx, float eps)
 {
-	float angle = -ESP_SDR_TAU_F * eps;
+	float angle = -ZSDR_TAU_F * eps;
 	float step_re = cosf(angle), step_im = sinf(angle), rot_re = 1.0f, rot_im = 0.0f;
 
 	for (unsigned int i = 0; i < ctx->rnfft; i++) {
@@ -1124,7 +1124,7 @@ static void derot16(const struct ofdm_ctx *ctx, int16_t *q, const uint32_t *samp
 		       (uint16_t)(int16_t)(ctx->rx.dci * 64);
 	unsigned int key = arch_irq_lock();
 
-	esp_sdr_pie_enable();
+	zsdr_pie_enable();
 	derot_kernel(q, samples, (const int16_t *)ctx->rot16, count / 4U, &dcw, &maskw, clip);
 	arch_irq_unlock(key);
 }
@@ -1165,8 +1165,8 @@ static void take_slot(const struct ofdm_ctx *ctx, struct ofdm_worker *worker,
 
 		for (unsigned int i = 0; i < nfft; i++) {
 			uint32_t word = src[i];
-			float sample_i = (float)(esp_sdr_rx_i(word) - dci) * FFT16_GAIN;
-			float sample_q = (float)(esp_sdr_rx_q(word) - dcq) * FFT16_GAIN;
+			float sample_i = (float)(zsdr_rx_i(word) - dci) * FFT16_GAIN;
+			float sample_q = (float)(zsdr_rx_q(word) - dcq) * FFT16_GAIN;
 			float rot_re = rot[i].re, rot_im = rot[i].im;
 
 			/* A capture with a big offset or a transient must clip, not wrap. */
@@ -1181,7 +1181,7 @@ static void take_slot(const struct ofdm_ctx *ctx, struct ofdm_worker *worker,
 	} else {
 		for (unsigned int i = 0; i < nfft; i++) {
 			uint32_t word = src[i];
-			float sample_i = (float)(esp_sdr_rx_i(word) - dci), sample_q = (float)(esp_sdr_rx_q(word) - dcq);
+			float sample_i = (float)(zsdr_rx_i(word) - dci), sample_q = (float)(zsdr_rx_q(word) - dcq);
 			float rot_re = rot[i].re, rot_im = rot[i].im;
 
 			buf[i].re = sample_i * rot_re - sample_q * rot_im;
@@ -1193,7 +1193,7 @@ static void take_slot(const struct ofdm_ctx *ctx, struct ofdm_worker *worker,
 	(void)fast;
 	for (unsigned int i = 0; i < nfft; i++) {
 		uint32_t word = src[i];
-		float sample_i = (float)(esp_sdr_rx_i(word) - dci), sample_q = (float)(esp_sdr_rx_q(word) - dcq);
+		float sample_i = (float)(zsdr_rx_i(word) - dci), sample_q = (float)(zsdr_rx_q(word) - dcq);
 		float rot_re = rot[i].re, rot_im = rot[i].im;
 
 		buf[i].re = sample_i * rot_re - sample_q * rot_im;
@@ -1632,7 +1632,7 @@ static inline __attribute__((always_inline)) void data_symbol_v(const struct ofd
 	rq32 = (uint32_t)(uint16_t)rot_re | ((uint32_t)(uint16_t)rot_im << 16);
 	veq_taps = e16_select(ctx, worker, veq);
 	irq = arch_irq_lock();
-	esp_sdr_pie_enable();
+	zsdr_pie_enable();
 	{
 		/* Squared error in units of 1 / U, U = 128 / s per unit of the constellation. */
 		float acc = (float)veq_kernel(gathered, veq_taps, groups, sh, &rq32, consts);
@@ -1650,7 +1650,7 @@ static inline __attribute__((always_inline)) void data_symbol_v(const struct ofd
  * fold, for the two that carry the data (from flash: internal RAM is short,
  * and a loop this tight runs from the cache); the others run the generic one.
  */
-ESP_SDR_CODE(CHUNK, data_symbol_16)
+ZSDR_CODE(CHUNK, data_symbol_16)
 static __attribute__((noinline)) void data_symbol_16(const struct ofdm_ctx *ctx,
 						     struct ofdm_worker *worker, struct bitsink *k,
 						     float *err)
@@ -1664,7 +1664,7 @@ static __attribute__((noinline)) void data_symbol_16(const struct ofdm_ctx *ctx,
 	data_symbol_m(ctx, worker, OFDM_16QAM, k, err);
 }
 
-ESP_SDR_CODE(CHUNK, data_symbol_64)
+ZSDR_CODE(CHUNK, data_symbol_64)
 static __attribute__((noinline)) void data_symbol_64(const struct ofdm_ctx *ctx,
 						     struct ofdm_worker *worker, struct bitsink *k,
 						     float *err)
@@ -1881,7 +1881,7 @@ static inline __attribute__((always_inline)) void channel_smooth(struct ofdm_ctx
  * (3 taps 1 2 1, after taking out the phase slope between subcarriers that a
  * timing offset puts there); then conj(H) / |H|^2.
  */
-ESP_SDR_CODE(EVENT, channel)
+ZSDR_CODE(EVENT, channel)
 static void channel(struct ofdm_ctx *ctx, const uint32_t *words)
 {
 	unsigned int channels = ctx->cfg.channels, pilot_count = ctx->cfg.pilots;
@@ -1941,7 +1941,7 @@ static void channel(struct ofdm_ctx *ctx, const uint32_t *words)
 		}
 	}
 	ctx->rx.delay = (rho.re != 0.0f || rho.im != 0.0f)
-				? -atan2f(rho.im, rho.re) * (float)ctx->rnfft / ESP_SDR_TAU_F
+				? -atan2f(rho.im, rho.re) * (float)ctx->rnfft / ZSDR_TAU_F
 				: 0.0f;
 	if (ofdm_chavg && chan_avg(ctx, response)) {
 		return;
@@ -1962,9 +1962,9 @@ static void equalizer(struct ofdm_ctx *ctx, int shift)
 	struct ofdm_cf *response = ctx->eq, phase = {1.0f, 0.0f}, st = {1.0f, 0.0f};
 
 	if (shift != 0) {
-		float first_angle = ESP_SDR_TAU_F * (float)shift *
+		float first_angle = ZSDR_TAU_F * (float)shift *
 			   ((float)sub_freq(channels, 0) / (float)ctx->rnfft + ctx->rx.eps);
-		float angle_step = ESP_SDR_TAU_F * (float)shift / (float)ctx->rnfft;
+		float angle_step = ZSDR_TAU_F * (float)shift / (float)ctx->rnfft;
 
 		phase = (struct ofdm_cf){cosf(first_angle), sinf(first_angle)};
 		st = (struct ofdm_cf){cosf(angle_step), sinf(angle_step)};
@@ -1993,8 +1993,8 @@ static inline __attribute__((always_inline)) void dc_estimate(struct ofdm_rxstat
 	int32_t sum_i = 0, sum_q = 0, count = 0;
 
 	for (size_t k = 0; k < sample_count; k += 4) {
-		sum_i += esp_sdr_rx_i(words[k]);
-		sum_q += esp_sdr_rx_q(words[k]);
+		sum_i += zsdr_rx_i(words[k]);
+		sum_q += zsdr_rx_q(words[k]);
 		count++;
 	}
 	state->dci = (sum_i + (sum_i >= 0 ? count / 2 : -count / 2)) / count;
@@ -2014,9 +2014,9 @@ static inline __attribute__((always_inline)) void overlap_turn(struct ofdm_rxsta
 		return;
 	}
 	for (int i = per; i < (int)sample_count; i++) {
-		int a_i = esp_sdr_rx_i(words[i]) - state->dci, a_q = esp_sdr_rx_q(words[i]) - state->dcq;
-		int b_i = esp_sdr_rx_i(words[i - per]) - state->dci;
-		int b_q = esp_sdr_rx_q(words[i - per]) - state->dcq;
+		int a_i = zsdr_rx_i(words[i]) - state->dci, a_q = zsdr_rx_q(words[i]) - state->dcq;
+		int b_i = zsdr_rx_i(words[i - per]) - state->dci;
+		int b_q = zsdr_rx_q(words[i - per]) - state->dcq;
 
 		corr_re += a_i * b_i + a_q * b_q;
 		corr_im += a_q * b_i - a_i * b_q;
@@ -2095,7 +2095,7 @@ int ofdm_rx_begin(struct ofdm_ctx *ctx, const uint32_t *words, size_t sample_cou
 	return ofdm_rx_begin_period(ctx, words, sample_count, ctx->rlen, hdr, info);
 }
 
-ESP_SDR_CODE(EVENT, ofdm_rx_begin_period)
+ZSDR_CODE(EVENT, ofdm_rx_begin_period)
 int ofdm_rx_begin_period(struct ofdm_ctx *ctx, const uint32_t *words, size_t sample_count,
 			 size_t period, uint8_t *hdr, struct ofdm_rx_info *info)
 {
@@ -2133,7 +2133,7 @@ int ofdm_rx_begin_period(struct ofdm_ctx *ctx, const uint32_t *words, size_t sam
 		return -1;
 	}
 	/* Phase over half a symbol: half a turn per subcarrier spacing. */
-	info->cfo_frac = angle / (ESP_SDR_TAU_F / 2.0f);
+	info->cfo_frac = angle / (ZSDR_TAU_F / 2.0f);
 	info->cfo_hz = info->cfo_frac * ctx->spacing_hz;
 	info->start = state->start;
 	/* Cycles per receive sample. */
@@ -2143,10 +2143,10 @@ int ofdm_rx_begin_period(struct ofdm_ctx *ctx, const uint32_t *words, size_t sam
 	/* Until channel() measures it from the pilots' capture times. */
 	state->sref = 0.5f * (float)(1U + ctx->cfg.pilots);
 	state->dslot = ofdm_sfo != 0 && ofdm_carrier_hz > 0.0f
-			    ? (float)ofdm_sfo * info->cfo_hz / ofdm_carrier_hz * ESP_SDR_TAU_F *
+			    ? (float)ofdm_sfo * info->cfo_hz / ofdm_carrier_hz * ZSDR_TAU_F *
 				      (float)ctx->rslot / (float)ctx->rnfft
 			    : 0.0f;
-	angle = -ESP_SDR_TAU_F * state->eps * (float)ctx->rslot;
+	angle = -ZSDR_TAU_F * state->eps * (float)ctx->rslot;
 	state->us = (struct ofdm_cf){cosf(angle), sinf(angle)};
 	ctx->w0.u = (struct ofdm_cf){1.0f, 0.0f};
 	ctx->w0.wrapped = false;
@@ -2169,7 +2169,7 @@ void ofdm_rx_fork(const struct ofdm_ctx *ctx, struct ofdm_worker *worker, const 
 {
 	unsigned int pilot_slot = ctx->rx.slot + ctx->mid;
 	/* The window phase before the pilot's slot (take_slot() steps it once). */
-	float angle = -ESP_SDR_TAU_F * ctx->rx.eps * (float)ctx->rslot * (float)(pilot_slot - 2U);
+	float angle = -ZSDR_TAU_F * ctx->rx.eps * (float)ctx->rslot * (float)(pilot_slot - 2U);
 	struct ofdm_cf acc = {0.0f, 0.0f};
 	float magnitude;
 

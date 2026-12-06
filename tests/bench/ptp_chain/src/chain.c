@@ -24,7 +24,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "chain.h"
 
@@ -140,7 +140,7 @@ static struct k_timer burst_timer;
 static struct chain_xchg ring[RING_SLOTS];
 static atomic_t ring_head, ring_tail;
 
-static ESP_SDR_CODE(EVENT, chain_slot_done) void chain_slot_done(void *arg)
+static ZSDR_CODE(EVENT, chain_slot_done) void chain_slot_done(void *arg)
 {
 	struct slot *s = arg;
 
@@ -148,7 +148,7 @@ static ESP_SDR_CODE(EVENT, chain_slot_done) void chain_slot_done(void *arg)
 }
 
 /* Own frames the MAC has stamped since the last call: the stamps go to the pairing records. */
-static ESP_SDR_CODE(EVENT, chain_harvest) void chain_harvest(void)
+static ZSDR_CODE(EVENT, chain_harvest) void chain_harvest(void)
 {
 	for (unsigned int i = 0; i < CHAIN_TXN; i++) {
 		struct slot *s = &slots[i];
@@ -178,7 +178,7 @@ static __always_inline void put_stamp(uint8_t *p, uint32_t seq, const struct cha
 /* Queue the next own frame. It carries the rx stamp of the last received frame and the tx stamp of
  * the previous own frame.
  */
-static ESP_SDR_CODE(EVENT, chain_send) bool chain_send(bool reply, uint32_t reply_to,
+static ZSDR_CODE(EVENT, chain_send) bool chain_send(bool reply, uint32_t reply_to,
 						       uint16_t hops)
 {
 	struct slot *s = &slots[tx_seq & (CHAIN_TXN - 1U)];
@@ -276,7 +276,7 @@ static __always_inline void get_stamp(const uint8_t *p, uint32_t *seq, struct ch
 	st->valid = ok;
 }
 
-static ESP_SDR_CODE(EVENT, chain_hook) bool chain_hook(const struct device *dev,
+static ZSDR_CODE(EVENT, chain_hook) bool chain_hook(const struct device *dev,
 						       const struct dwmac_rx_frame *f, void *user)
 {
 	const uint8_t *p;
@@ -354,7 +354,7 @@ static ESP_SDR_CODE(EVENT, chain_hook) bool chain_hook(const struct device *dev,
 }
 
 /* Tick of the seme: the first frame of a burst. */
-static ESP_SDR_CODE(EVENT, chain_burst) void chain_burst(struct k_timer *t)
+static ZSDR_CODE(EVENT, chain_burst) void chain_burst(struct k_timer *t)
 {
 	ARG_UNUSED(t);
 	if (!atomic_cas(&busy, 0, 1)) {

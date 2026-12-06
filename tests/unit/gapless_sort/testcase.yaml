@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.gapless_sort:
+  unit.zsdr.gapless_sort:
     tags:
-      - esp-sdr
+      - zsdr
       - gapless
     platform_allow:
       - native_sim

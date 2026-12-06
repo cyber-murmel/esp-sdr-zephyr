@@ -1,11 +1,11 @@
 tests:
-  unit.esp_sdr.lora_tx:
+  unit.zsdr.lora_tx:
     # 32 frames through the host receiver, up to SF12 at 4 MS/s.
     timeout: 600
     extra_configs:
       - CONFIG_CBPRINTF_FP_SUPPORT=y
     tags:
-      - esp-sdr
+      - zsdr
       - lora
     platform_allow:
       - native_sim

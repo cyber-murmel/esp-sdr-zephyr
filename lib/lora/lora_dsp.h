@@ -15,7 +15,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #define LORA_COS_N 1024U
 
@@ -137,7 +137,7 @@ static inline int16_t lora_sat16(int32_t value)
 static inline void lora_cos_init(int16_t *tab)
 {
 	for (uint32_t i = 0; i < LORA_COS_N; i++) {
-		tab[i] = (int16_t)lrint(32767.0 * cos(ESP_SDR_TAU * i / LORA_COS_N));
+		tab[i] = (int16_t)lrint(32767.0 * cos(ZSDR_TAU * i / LORA_COS_N));
 	}
 }
 
@@ -157,7 +157,7 @@ static inline void lora_taps_init(int16_t *taps, double samples_per_chip, uint32
 				  double half_width_chips, double cutoff, double off)
 {
 	const float beta = 8.0f;
-	const double i0b = (double)esp_sdr_bessel_i0f(beta);
+	const double i0b = (double)zsdr_bessel_i0f(beta);
 
 	for (uint32_t phase_index = 0; phase_index <= phases; phase_index++) {
 		double fraction = off + (double)phase_index / phases;
@@ -169,9 +169,9 @@ static inline void lora_taps_init(int16_t *taps, double samples_per_chip, uint32
 			long q;
 
 			if (fabs(tap_offset) < half_width_chips) {
-				window_value = (double)esp_sdr_bessel_i0f((float)((double)beta * sqrt(kaiser_arg < 0 ? 0 : kaiser_arg))) / i0b;
+				window_value = (double)zsdr_bessel_i0f((float)((double)beta * sqrt(kaiser_arg < 0 ? 0 : kaiser_arg))) / i0b;
 			}
-			tap_value = 2.0 * cutoff * esp_sdr_sinc(2.0 * cutoff * tap_offset) * window_value / samples_per_chip;
+			tap_value = 2.0 * cutoff * zsdr_sinc(2.0 * cutoff * tap_offset) * window_value / samples_per_chip;
 			q = lrint(tap_value * 32768.0);
 			taps[phase_index * stride_taps + tap_index] = (int16_t)(q > 32767 ? 32767 : (q < -32768 ? -32768 : q));
 		}
@@ -208,16 +208,16 @@ static inline void lora_tw_init(int16_t *twiddles, uint32_t point_count)
 	for (uint32_t i = 0; i < point_count / 2; i++) {
 		uint32_t reversed_index = lora_bitrev(i, bits - 1U);
 
-		twiddles[2 * i] = (int16_t)lrint(32767.0 * cos(ESP_SDR_TAU * reversed_index / point_count));
-		twiddles[2 * i + 1] = (int16_t)lrint(32767.0 * sin(ESP_SDR_TAU * reversed_index / point_count));
+		twiddles[2 * i] = (int16_t)lrint(32767.0 * cos(ZSDR_TAU * reversed_index / point_count));
+		twiddles[2 * i + 1] = (int16_t)lrint(32767.0 * sin(ZSDR_TAU * reversed_index / point_count));
 	}
 }
 #else
 static inline void lora_tw_init(int16_t *twiddles, uint32_t point_count)
 {
 	for (uint32_t j = 0; j < point_count / 2; j++) {
-		twiddles[2 * j] = (int16_t)lrint(32767.0 * cos(ESP_SDR_TAU * j / point_count));
-		twiddles[2 * j + 1] = (int16_t)lrint(-32767.0 * sin(ESP_SDR_TAU * j / point_count));
+		twiddles[2 * j] = (int16_t)lrint(32767.0 * cos(ZSDR_TAU * j / point_count));
+		twiddles[2 * j + 1] = (int16_t)lrint(-32767.0 * sin(ZSDR_TAU * j / point_count));
 	}
 }
 #endif

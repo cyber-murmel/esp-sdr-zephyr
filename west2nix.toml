@@ -181,5 +181,5 @@ path = "modules/lib/zcbor"
 hash = "sha256-2lgS4KXxy3BsZvGn75vqu+v5lJOil7G1aq3/iQauH9s="
 
 [manifest.self]
-path = "esp-sdr-zephyr"
+path = "zsdr"
 west-commands = "scripts/west-commands.yml"

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""A burst's half-band filter (apps/micropython/cmod/esdr_hb.c) against the loop it replaced in
-esdr_remote.c, kept here line for line: the same pairs out, bit for bit, however the burst falls
+"""A burst's half-band filter (apps/micropython/cmod/zsdr_hb.c) against the loop it replaced in
+zsdr_remote.c, kept here line for line: the same pairs out, bit for bit, however the burst falls
 into blocks."""
 
 import array
@@ -10,13 +10,13 @@ import struct
 
 import pytest
 
-# ESDR_BURST_MAX: one burst at 40 MS/s from 80 MS/s, and the 8187 pairs it has always given.
+# ZSDR_BURST_MAX: one burst at 40 MS/s from 80 MS/s, and the 8187 pairs it has always given.
 BURST = 16380
 OUT = 8187
 
 
 class Hb(ctypes.Structure):
-    """struct esdr_hb of apps/micropython/cmod/esdr_hb.h."""
+    """struct zsdr_hb of apps/micropython/cmod/zsdr_hb.h."""
     _fields_ = [("i", ctypes.c_int32 * 7), ("q", ctypes.c_int32 * 7), ("n", ctypes.c_uint32)]
 
 
@@ -58,7 +58,7 @@ def pack(pairs, wide):
 
 def run(lib, hb, pairs, wide):
     out = array.array("h", [0x5555] * (2 * ((len(pairs) + 1) // 2) + 2))
-    made = lib.esdr_hb_block(ctypes.byref(hb), pack(pairs, wide), len(pairs), wide,
+    made = lib.zsdr_hb_block(ctypes.byref(hb), pack(pairs, wide), len(pairs), wide,
                              out.buffer_info()[0])
     assert made <= (len(pairs) + 1) // 2
     # Nothing written past what it reports.

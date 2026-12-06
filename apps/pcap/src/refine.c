@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "refine.h"
 
@@ -37,7 +37,7 @@
 /* Stages at most: REFINE_DECIM_MAX = 2^STAGES_MAX. */
 #define STAGES_MAX 6U
 /* A 32-bit binary angle in radians. */
-#define NCO_SCALE  (ESP_SDR_TAU_F / 4294967296.0f)
+#define NCO_SCALE  (ZSDR_TAU_F / 4294967296.0f)
 
 struct hb {
 	/* HB_HIST pairs of history (I, Q), then up to BLK new ones. */

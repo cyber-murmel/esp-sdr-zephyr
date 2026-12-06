@@ -10,11 +10,11 @@ The S31 streams gapless through the modem's diagnostic bus, at up to 80 MS/s. Th
 
 | Property | Value |
 |---|---|
-| Library call | `esp_sdr_diag16_*()` (`esp_sdr_diag16.h`, `CONFIG_ESP_SDR_DIAG16`) |
+| Library call | `zsdr_diag16_*()` (`zsdr_diag16.h`, `CONFIG_ZSDR_DIAG16`) |
 | Source | the diagnostic bus: the top 8 of the 10 bits of each I/Q value |
 | Path | 16 pads into PARLIO, then an AXI GDMA ring in TCM |
 | Rates | 40, 20, 10 and 5 MS/s; 80 MS/s with `cfg.wide4` |
-| Wide mode | `CONFIG_ESP_SDR_DIAG16_WIDE4`, 4 bits each of I/Q |
+| Wide mode | `CONFIG_ZSDR_DIAG16_WIDE4`, 4 bits each of I/Q |
 
 Lower rates are every n-th sample, so 10 and 5 MS/s alias under a 13 MHz floor of the low-pass ([Filters](../radio/filters.md)).
 
@@ -37,9 +37,9 @@ The pads are GPIO 20 to 25, 36 to 40, 42 to 44, 47 and 48. Upstream's GPIO 33 an
 
 | Option | Effect |
 |---|---|
-| `CONFIG_ESP_SDR_DIAG16` | the ring at 40, 20, 10 and 5 MS/s |
-| `CONFIG_ESP_SDR_DIAG16_WIDE4` | the 80 MS/s 4+4 bit mode (`cfg.wide4`) |
-| `CONFIG_ESP_SDR_DIAG16_RING_BURST` | `esp_sdr_diag16_ring_burst()`, off by default, for tests and bring-up |
+| `CONFIG_ZSDR_DIAG16` | the ring at 40, 20, 10 and 5 MS/s |
+| `CONFIG_ZSDR_DIAG16_WIDE4` | the 80 MS/s 4+4 bit mode (`cfg.wide4`) |
+| `CONFIG_ZSDR_DIAG16_RING_BURST` | `zsdr_diag16_ring_burst()`, off by default, for tests and bring-up |
 | `cfg.phase_required` | makes a failed phase check return `-EIO` |
 
 ## The 80 MS/s mode
@@ -53,7 +53,7 @@ The pads are GPIO 20 to 25, 36 to 40, 42 to 44, 47 and 48. Upstream's GPIO 33 an
 - There is no phase search and no DC servo in this mode (`dc_correct` is `-EINVAL`).
 - A real transmit run with the chain on was not tried, so what the chain does to the edge is not measured.
 
-`esp_sdr_diag16_ring_burst()` takes a snapshot beside the running ring. It takes group 1 from every other user for about 15 us.
+`zsdr_diag16_ring_burst()` takes a snapshot beside the running ring. It takes group 1 from every other user for about 15 us.
 Do not use it in an app whose receive mode keeps stacks or frames a MAC reads there, unless the app holds them still.
 
 :::{dropdown} Why a start can be refused
@@ -78,7 +78,7 @@ PARLIO's clock comes from 160 MHz and the bus runs at 80 MHz. About one start in
 
 #### Fix
 
-`esp_sdr_diag16_run()` looks for the fault itself, first with the receiver off and then with it on.
+`zsdr_diag16_run()` looks for the fault itself, first with the receiver off and then with it on.
 
 - With the receiver off, the ADC gives its noise alone, under a step rms, whatever is on the air.
 - Only Q's zero crossings show the fault, about 85 % of them.
@@ -95,14 +95,14 @@ Over 15 LOs from 2300 to 2800 MHz the check took 5 of 16 starts. 4 passed; one e
 
 - **Problem.** GPIO 41 is not bonded. The library's default pads are the RS485 transceiver, the touch controller and the ADC keys here. With GPIO 47 and 48 (the amplifier's enable, the codec's MCLK) Q's top two bits come out late, 1.6 % of them wrong, and no clean phase was found.
 - **Symptom.** A bad Q on the default pads.
-- **Fix.** Use GPIO 2 to 17, the panel's data lines. They are clean: `esp_sdr_diag16_api` 11 of 11, 20 MS/s over USB gapless, which leaves the panel dark (M, [log](../dev/ring-measurements.md#s31-viewe-board-pads)).
-- **Check.** `esp_sdr_diag16_api` passes.
+- **Fix.** Use GPIO 2 to 17, the panel's data lines. They are clean: `zsdr_diag16_api` 11 of 11, 20 MS/s over USB gapless, which leaves the panel dark (M, [log](../dev/ring-measurements.md#s31-viewe-board-pads)).
+- **Check.** `zsdr_diag16_api` passes.
 
 ### The ring or the panel
 
 - **Problem.** Every run resets the whole AXI GDMA group. That takes the panel's channel off the LCD, leaves the ring's pads undriven and, on these pads, drives the panel's data lines.
 - **Symptom.** The panel gets no pixels until a reboot.
-- **Fix.** `esp_sdr_diag16.c` refuses to build with the panel driver. Use the [dump ring](rings-s31-dump.md) there.
+- **Fix.** `zsdr_diag16.c` refuses to build with the panel driver. Use the [dump ring](rings-s31-dump.md) there.
 - **Check.** The build fails with the panel driver on.
 
 Lines 12 to 15 of the ring would also leave on `LCD_DATA_OUT_PAD_OUT0..3`, the panel's blue bits. This was not tried.

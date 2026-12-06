@@ -79,11 +79,11 @@ ways. How the block works is in [Code placement](../../dev/code-placement.md).
 - Its lines keep their sets whatever comes before or after. Built with and without an unrelated
   change (the clip guard's, 144 B of flash code), the block's functions kept their addresses and
   sizes.
-- The block is lib/esp_sdr's since (`CONFIG_ESP_SDR_HOT_TEXT`, `esp_sdr_hot_text()`).
+- The block is lib/zsdr's since (`CONFIG_ZSDR_HOT_TEXT`, `zsdr_hot_text()`).
 - `hot_text_s3.ld` holds the list, which `scripts/place/hot_text.py` makes from `prof dump`
   captures.
 - A function renamed falls back to the catch-all.
-- The link stops if the block outgrows its budget (`CONFIG_ESP_SDR_HOT_TEXT_BUDGET`, 12 KB).
+- The link stops if the block outgrows its budget (`CONFIG_ZSDR_HOT_TEXT_BUDGET`, 12 KB).
 
 #### Block size
 
@@ -111,7 +111,7 @@ and the pack check's) and in 477b629 alone:
 
 ### Freeing internal RAM
 
-- `CONFIG_ESP_SDR_RING_FIR=n` (the ring's FIR stage, unused here) and the BLE finder's search loops
+- `CONFIG_ZSDR_RING_FIR=n` (the ring's FIR stage, unused here) and the BLE finder's search loops
   back in flash freed 3.4 KB below the ring banks and 3.5 KB of the high region.
 - The mode loop's code and the vector and slicer kernels took most of it again.
 - 1488 B are free below the banks, 2.8 KB in the high region (the planes take 2.6 KB).
@@ -120,7 +120,7 @@ and the pack check's) and in 477b629 alone:
 
 ### Without the Wi-Fi driver
 
-`CONFIG_ESP_SDR_PHY_ONLY`, since 2026-11-13:
+`CONFIG_ZSDR_PHY_ONLY`, since 2026-11-13:
 
 - The DRAM image ends 30 KB lower (31000 B free below the banks against 928), and the flash code is
   267 KB smaller.

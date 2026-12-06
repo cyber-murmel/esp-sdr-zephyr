@@ -1,7 +1,7 @@
 # Dependencies
 
 <!-- nav-start -->
-Previous: [ESP-SDR on Zephyr](../README.rst) · Up: [esp-sdr-zephyr](index.rst) · Next: [The radio](radio/index.md)
+Previous: [zsdr on Zephyr](../README.rst) · Up: [zsdr](index.rst) · Next: [The radio](radio/index.md)
 <!-- nav-end -->
 
 The projects `west.yml` pins, which of them are forks, and what each fork changes. Read it before you update a pin. It is part of the reference of the [overview](../README.rst).
@@ -30,5 +30,5 @@ The projects `west.yml` pins, which of them are forks, and what each fork change
 - **MicroPython zsdr:** a Zephyr module. `CONFIG_MICROPY_STDIO_HOOK` gives the REPL to an SSH session on the ESP32-S31.
 
 <!-- nav-start -->
-Previous: [ESP-SDR on Zephyr](../README.rst) · Up: [esp-sdr-zephyr](index.rst) · Next: [The radio](radio/index.md)
+Previous: [zsdr on Zephyr](../README.rst) · Up: [zsdr](index.rst) · Next: [The radio](radio/index.md)
 <!-- nav-end -->

@@ -1,0 +1,41 @@
+common:
+  tags:
+    - zsdr
+    - hardware
+  harness: ztest
+  timeout: 120
+
+tests:
+  # The 16 pads must be free: nothing on J2's GPIO 20 to 25, 36 to 40, 42 to 44, 47 and 48.
+  integration.zsdr.diag16_api.s31:
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+      - ues31s043h800v480c_u/esp32s31/hpcore
+  integration.zsdr.diag16_api.s31.zerocopy:
+    extra_configs:
+      - CONFIG_ZSDR_DIAG16_ZEROCOPY=y
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+  # The half duplex layout (CONFIG_ZSDR_S31_HDX): the ring in TCM group 2, its descriptors and slab pool in the
+  # receive mode's data in group 1, the stacks in group 3. The layout is checked after the link (CMakeLists.txt).
+  integration.zsdr.diag16_api.s31.hdx:
+    extra_configs:
+      - CONFIG_ZSDR_S31_TXMEM=y
+      - CONFIG_ZSDR_S31_HDX=y
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+  # Both cores (CONFIG_SMP): the 80 MS/s start, its check of the run and the burst beside the ring (the other core
+  # stopped for it), in the capture bank layout and the half duplex one, and, in test_80_msps_with_the_other_core_busy,
+  # with a loop through memory on CPU 1.
+  integration.zsdr.diag16_api.s31.smp:
+    extra_configs:
+      - CONFIG_SMP=y
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore
+  integration.zsdr.diag16_api.s31.hdx.smp:
+    extra_configs:
+      - CONFIG_ZSDR_S31_TXMEM=y
+      - CONFIG_ZSDR_S31_HDX=y
+      - CONFIG_SMP=y
+    platform_allow:
+      - esp32s31_function_coreboard/esp32s31/hpcore

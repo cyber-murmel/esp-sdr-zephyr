@@ -2,14 +2,14 @@
 
 ### Analog I2C block 0x67 (BBTOP, analog baseband)
 
-esp_sdr writes the receive and transmit filter codes here.
+zsdr writes the receive and transmit filter codes here.
 
 - BBTOP_R4 and BBTOP_R6 both reading 0x10 is the vendor's sign that BBTOP lost
   its state; it then reruns its init (*decompile* S3 `phy_i2c.o`).
 - Writing the other pairs (0x06/0x07 up to 0x1e/0x1f) disturbed reception until a
-  reboot (*measured* bench 2026-10-06). `esp_sdr_bbtop_read()` and
-  `esp_sdr_bbtop_write()` give unchecked access
-  (`lib/esp_sdr/src/esp_sdr_rx.c:689-708`).
+  reboot (*measured* bench 2026-10-06). `zsdr_bbtop_read()` and
+  `zsdr_bbtop_write()` give unchecked access
+  (`lib/zsdr/src/zsdr_rx.c:689-708`).
 - The PHY's channel bandwidth mode changes these filters too
   ([Filters](../../radio/filters.md#channel-bandwidth-mode)).
 
@@ -74,7 +74,7 @@ from the RC calibration (block 0x6a).
 Evidence:
 
 - *decompile* S3 `phy_api.o` (vendor scaling)
-- BBTOP_RX_LPF: *working* `lib/esp_sdr/src/esp_sdr_rx.c:126-148`; *upstream* curves `modules/lib/esp-sdr/main/common/rx_bandwidth.h:79-84`; *measured* (S3 default) bench 2026-10-05
+- BBTOP_RX_LPF: *working* `lib/zsdr/src/zsdr_rx.c:126-148`; *upstream* curves `modules/lib/esp-sdr/main/common/rx_bandwidth.h:79-84`; *measured* (S3 default) bench 2026-10-05
 
 #### Register BBTOP_R6, BBTOP_R7 (0x67:6, 0x67:7)
 
@@ -119,7 +119,7 @@ Transmit low-pass pair B (0x0e, 0x0f)
 
 Evidence:
 
-- BBTOP_TX_LPF_B: *decompile* S3 `rf_test.o`; *working* `lib/esp_sdr/src/esp_sdr_rx.c:621-678`
+- BBTOP_TX_LPF_B: *decompile* S3 `rf_test.o`; *working* `lib/zsdr/src/zsdr_rx.c:621-678`
 
 #### Register BBTOP_R20, BBTOP_R21, BBTOP_R22, BBTOP_R23 (0x67:20, 0x67:21, 0x67:22, 0x67:23)
 
@@ -157,7 +157,7 @@ Evidence:
 
 ### Analog I2C block 0x6a (bias): RC calibration
 
-Not used by esp_sdr. `get_rc_dout(mode)` measures an on-chip RC time constant: it
+Not used by zsdr. `get_rc_dout(mode)` measures an on-chip RC time constant: it
 writes `0x6a:2[6:5]` = 2, `0x6a:6[4:0]` = 2, `0x6a:4[7:4]` = 7, 11 or 6 by mode,
 `0x61:8[2]` = 1 and `0x6a:4[0]` = 1, pulses `0x6a:4[3]`, waits 100 us, reads
 `0x6a:5[5:0]` and clears `0x61:8[2]` and `0x6a:4[0]`. `rc_cal()` turns the result

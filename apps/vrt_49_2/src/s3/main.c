@@ -12,8 +12,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include "vrt_rx.h"
 #include "vrt_tx.h"
@@ -28,7 +28,7 @@ LOG_MODULE_REGISTER(stream, LOG_LEVEL_INF);
 #define PROCESS_STACK_SIZE 3072
 
 /* Bursts live above the capture bank: frees low DRAM for the USB buffers. */
-K_MEM_SLAB_DEFINE_IN_SECT(burst_slab, ESP_SDR_DATA_F(STATE, burst_slab, NOINIT),
+K_MEM_SLAB_DEFINE_IN_SECT(burst_slab, ZSDR_DATA_F(STATE, burst_slab, NOINIT),
 			  sizeof(struct vrt_rx_burst), CONFIG_APP_RX_BURSTS, 4);
 K_MSGQ_DEFINE(burst_q, sizeof(struct vrt_rx_burst *), CONFIG_APP_RX_BURSTS, 4);
 
@@ -44,18 +44,18 @@ static atomic_t rx_decim = ATOMIC_INIT(1);
 static atomic_t rx_mode = ATOMIC_INIT(VRT_RX_DECIM_CIC);
 
 /* Decimated bursts must fit the burst buffer. */
-BUILD_ASSERT(ESP_SDR_SAMPLES_MAX / VRT_RX_DECIM_MIN <= CONFIG_APP_RX_BURST_SAMPLES + 3U);
-BUILD_ASSERT(sizeof(struct esp_sdr_iq16) == sizeof(struct esp_sdr_iq16));
+BUILD_ASSERT(ZSDR_SAMPLES_MAX / VRT_RX_DECIM_MIN <= CONFIG_APP_RX_BURST_SAMPLES + 3U);
+BUILD_ASSERT(sizeof(struct zsdr_iq16) == sizeof(struct zsdr_iq16));
 
 int vrt_rx_set_rate(uint32_t freq_hz)
 {
-	uint32_t sample_rate_hz = esp_sdr_rx_rate_hz(CONFIG_APP_RX_RATE), mask;
+	uint32_t sample_rate_hz = zsdr_rx_rate_hz(CONFIG_APP_RX_RATE), mask;
 
 	if (freq_hz == 0U || sample_rate_hz % freq_hz != 0U) {
 		return -EINVAL;
 	}
 	mask = sample_rate_hz / freq_hz;
-	if (mask != 1U && (mask < VRT_RX_DECIM_MIN || mask > ESP_SDR_RX_DECIM_MAX)) {
+	if (mask != 1U && (mask < VRT_RX_DECIM_MIN || mask > ZSDR_RX_DECIM_MAX)) {
 		return -EINVAL;
 	}
 	atomic_set(&rx_decim, (atomic_val_t)mask);
@@ -64,7 +64,7 @@ int vrt_rx_set_rate(uint32_t freq_hz)
 
 uint32_t vrt_rx_get_rate(void)
 {
-	return esp_sdr_rx_rate_hz(CONFIG_APP_RX_RATE) / (uint32_t)atomic_get(&rx_decim);
+	return zsdr_rx_rate_hz(CONFIG_APP_RX_RATE) / (uint32_t)atomic_get(&rx_decim);
 }
 
 int vrt_rx_set_decim(enum vrt_rx_decim mode)
@@ -83,7 +83,7 @@ enum vrt_rx_decim vrt_rx_get_decim(void)
 
 static void capture(void *p1, void *p2, void *p3)
 {
-	enum esp_sdr_rate rate = CONFIG_APP_RX_RATE;
+	enum zsdr_rate rate = CONFIG_APP_RX_RATE;
 	uint32_t seq = 0;
 	int ret;
 
@@ -91,9 +91,9 @@ static void capture(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 
-	ret = esp_sdr_init();
+	ret = zsdr_init();
 	if (ret == 0) {
-		ret = esp_sdr_set_freq(CONFIG_APP_FREQ_MHZ);
+		ret = zsdr_set_freq(CONFIG_APP_FREQ_MHZ);
 	}
 	if (ret != 0) {
 		LOG_ERR("radio setup failed (%d)", ret);
@@ -117,30 +117,30 @@ static void capture(void *p1, void *p2, void *p3)
 			uint64_t first;
 
 			if (mode == VRT_RX_DECIM_FOLD) {
-				ret = esp_sdr_rx_capture_folded(rate, ESP_SDR_SAMPLES_MAX / mask * mask,
-								 mask, (struct esp_sdr_iq16 *)burst->iq,
+				ret = zsdr_rx_capture_folded(rate, ZSDR_SAMPLES_MAX / mask * mask,
+								 mask, (struct zsdr_iq16 *)burst->iq,
 								 ARRAY_SIZE(burst->iq), &count, &first);
 				burst->full_scale = 512;
 			} else {
-				ret = esp_sdr_rx_capture_decimated(rate, ESP_SDR_SAMPLES_MAX / mask * mask,
-								    mask, (struct esp_sdr_iq16 *)burst->iq,
+				ret = zsdr_rx_capture_decimated(rate, ZSDR_SAMPLES_MAX / mask * mask,
+								    mask, (struct zsdr_iq16 *)burst->iq,
 								    ARRAY_SIZE(burst->iq), &count, &first);
 				burst->full_scale = 32768;
 			}
 			burst->count = count;
 			burst->timestamp_ns = first;
-			burst->rate_hz = esp_sdr_rx_rate_hz(rate) / mask;
+			burst->rate_hz = zsdr_rx_rate_hz(rate) / mask;
 		} else {
 			uint64_t first;
 
 			/* Converted under the radio lock: a TX session reuses the bank. */
-			ret = esp_sdr_rx_capture_iq(rate, CONFIG_APP_RX_BURST_SAMPLES,
-						    (struct esp_sdr_iq16 *)burst->iq, &first);
+			ret = zsdr_rx_capture_iq(rate, CONFIG_APP_RX_BURST_SAMPLES,
+						    (struct zsdr_iq16 *)burst->iq, &first);
 			if (ret == 0) {
 				burst->count = CONFIG_APP_RX_BURST_SAMPLES;
 				/* The engine starts on the trigger: arming time is the first sample. */
 				burst->timestamp_ns = first;
-				burst->rate_hz = esp_sdr_rx_rate_hz(rate);
+				burst->rate_hz = zsdr_rx_rate_hz(rate);
 				burst->full_scale = 512;
 			}
 		}
@@ -151,8 +151,8 @@ static void capture(void *p1, void *p2, void *p3)
 			continue;
 		}
 		burst->seq = seq++;
-		burst->freq_mhz = esp_sdr_get_freq();
-		burst->gain = esp_sdr_rx_get_gain();
+		burst->freq_mhz = zsdr_get_freq();
+		burst->gain = zsdr_rx_get_gain();
 		atomic_set(&capture_cpu, arch_curr_cpu()->id);
 		k_msgq_put(&burst_q, &burst, K_FOREVER);
 
@@ -212,7 +212,7 @@ static void process(void *p1, void *p2, void *p3)
 	}
 }
 
-ESP_SDR_CODE(COLD, main)
+ZSDR_CODE(COLD, main)
 int main(void)
 {
 	printk("stream %s\n", APP_VERSION_STRING);

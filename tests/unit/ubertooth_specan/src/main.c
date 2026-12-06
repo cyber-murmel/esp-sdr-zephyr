@@ -16,7 +16,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "ubt_specan.h"
 
@@ -45,7 +45,7 @@ static double urand(void)
 
 static double grand(void)
 {
-	return sqrt(-2.0 * log(urand())) * cos(ESP_SDR_TAU * urand());
+	return sqrt(-2.0 * log(urand())) * cos(ZSDR_TAU * urand());
 }
 
 static void before_each(void *fixture)
@@ -90,8 +90,8 @@ static void synth(uint32_t *w, const struct tone *t, unsigned int nt, double sig
 		double db = t[k].dbfs + (use_rolloff ? rolloff_db(t[k].mhz) : 0.0);
 
 		amp[k] = FS_FULL * pow(10.0, db / 20.0);
-		phase[k] = ESP_SDR_TAU * urand();
-		step[k] = ESP_SDR_TAU * t[k].mhz / 80.0;
+		phase[k] = ZSDR_TAU * urand();
+		step[k] = ZSDR_TAU * t[k].mhz / 80.0;
 	}
 	for (unsigned int n = 0; n < CAP; n++) {
 		double i = dc_i, q = dc_q;
@@ -132,7 +132,7 @@ static void fft_dbl(double *re, double *im, unsigned int n)
 	for (unsigned int len = 2; len <= n; len <<= 1) {
 		for (unsigned int i = 0; i < n; i += len) {
 			for (unsigned int k = 0; k < len / 2; k++) {
-				double a = -ESP_SDR_TAU * k / len, c = cos(a), s = sin(a);
+				double a = -ZSDR_TAU * k / len, c = cos(a), s = sin(a);
 				unsigned int x = i + k, y = i + k + len / 2;
 				double tr = re[y] * c - im[y] * s, ti = re[y] * s + im[y] * c;
 
@@ -257,8 +257,8 @@ ZTEST(ubertooth_specan, test_reference_fft_contract)
 
 	/* a tone at bin 37, amplitude 8000: lands at the bit reversed place with amplitude 8000 */
 	for (unsigned int n = 0; n < UBT_SPECAN_N; n++) {
-		buf[2U * n] = (int16_t)lround(8000.0 * cos(ESP_SDR_TAU * 37.0 * n / 256.0));
-		buf[2U * n + 1U] = (int16_t)lround(8000.0 * sin(ESP_SDR_TAU * 37.0 * n / 256.0));
+		buf[2U * n] = (int16_t)lround(8000.0 * cos(ZSDR_TAU * 37.0 * n / 256.0));
+		buf[2U * n + 1U] = (int16_t)lround(8000.0 * sin(ZSDR_TAU * 37.0 * n / 256.0));
 	}
 	ubt_specan_fft_ref(buf);
 	{
@@ -276,8 +276,8 @@ ZTEST(ubertooth_specan, test_reference_fft_contract)
 		for (unsigned int b = 0; b < 7U; b++) {
 			r |= ((i >> b) & 1U) << (6U - b);
 		}
-		zassert_within(ubt_specan_w256[2U * i], 32767.0 * cos(ESP_SDR_TAU * r / 256.0), 1.0);
-		zassert_within(ubt_specan_w256[2U * i + 1U], 32767.0 * sin(ESP_SDR_TAU * r / 256.0),
+		zassert_within(ubt_specan_w256[2U * i], 32767.0 * cos(ZSDR_TAU * r / 256.0), 1.0);
+		zassert_within(ubt_specan_w256[2U * i + 1U], 32767.0 * sin(ZSDR_TAU * r / 256.0),
 			       1.0);
 	}
 	zassert_equal((uintptr_t)ubt_specan_w256 % 16U, 0U, "aligned for the vector kernel");

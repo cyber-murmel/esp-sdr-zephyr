@@ -26,7 +26,7 @@
 			disk-access;
 		};
 
-		/* The microSD card, if one mounts; never formatted (esdr_board.c). */
+		/* The microSD card, if one mounts; never formatted (zsdr_board.c). */
 		sd_fs: sd_fs {
 			compatible = "zephyr,fstab,fatfs";
 			mount-point = "/SD:";
@@ -51,7 +51,7 @@
 
 /*
  * The FPGA as display controller and spectrum engine (the fpga module, qtgui's waterfall and
- * frequency sinks); the bitstream comes with -DCONFIG_ESDR_FPGA_IMAGE=<gateware build>/top.bin.
+ * frequency sinks); the bitstream comes with -DCONFIG_ZSDR_FPGA_IMAGE=<gateware build>/top.bin.
  * Without one the panel stays on SPI and the sinks draw in software.
  */
-#include "../../../dts/esdr/mch2022_fpga.dtsi"
+#include "../../../dts/zsdr/mch2022_fpga.dtsi"

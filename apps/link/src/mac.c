@@ -25,8 +25,8 @@
 #include <zephyr/random/random.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include <esp_attr.h>
 
@@ -39,13 +39,13 @@
 
 LOG_MODULE_REGISTER(link_mac, LOG_LEVEL_INF);
 
-#define RADIO_RATE      ESP_SDR_RATE_80MSPS
+#define RADIO_RATE      ZSDR_RATE_80MSPS
 #define SENSE_SAMPLES   512U
-#define WINDOW_SAMPLES  ESP_SDR_SAMPLES_MAX
+#define WINDOW_SAMPLES  ZSDR_SAMPLES_MAX
 /* An ACK copy plus the search margin, whole kilo-samples. */
 #define ACK_WINDOW_SAMPLES                                                                 \
 	MIN(((QAM_PRE_SYMS + QAM_HDR_SYMS) * QAM_SPS + QAM_SEARCH_MARGIN + 1023U) / 1024U * 1024U, \
-	    (unsigned int)ESP_SDR_SAMPLES_MAX)
+	    (unsigned int)ZSDR_SAMPLES_MAX)
 #define DATA_BANK       1
 #define ACK_BANK        0
 #define CAL_SLOTS       32
@@ -56,7 +56,7 @@ LOG_MODULE_REGISTER(link_mac, LOG_LEVEL_INF);
 
 BUILD_ASSERT(QAM_FRAME_MAX_SAMPLES + QAM_SEARCH_MARGIN <= WINDOW_SAMPLES);
 BUILD_ASSERT((QAM_PRE_SYMS + QAM_HDR_SYMS) * QAM_SPS + QAM_SEARCH_MARGIN <= ACK_WINDOW_SAMPLES);
-BUILD_ASSERT(ESP_SDR_BANKS >= 2, "the MAC needs CONFIG_ESP_SDR_BANK1");
+BUILD_ASSERT(ZSDR_BANKS >= 2, "the MAC needs CONFIG_ZSDR_BANK1");
 
 static struct mac_cfg cfg = {
 	.phy = MAC_PHY_QAM,
@@ -81,35 +81,35 @@ static struct mac_cfg cfg = {
 	.retries = 7,
 };
 
-/* Kconfig cannot express the gap: 1 to 12 MHz is below esp_sdr_rx_bandwidth_range(). */
+/* Kconfig cannot express the gap: 1 to 12 MHz is below zsdr_rx_bandwidth_range(). */
 BUILD_ASSERT(CONFIG_APP_RX_BW_MHZ <= 0 || CONFIG_APP_RX_BW_MHZ >= 13,
 	     "CONFIG_APP_RX_BW_MHZ: -1, 0 or 13 to 69");
 
 /* Pulse tables and frame buffers: above the capture bank, outside the libc heap. */
-static ESP_SDR_DATA_F(STATE, qam_tx_ctx, NOINIT) struct qam_tx qam_tx_ctx;
+static ZSDR_DATA_F(STATE, qam_tx_ctx, NOINIT) struct qam_tx qam_tx_ctx;
 /* ACKs are built while the data context may be busy; they are short, PSRAM will do. */
-static ESP_SDR_DATA(BULK, ack_tx_ctx) struct qam_tx ack_tx_ctx;
+static ZSDR_DATA(BULK, ack_tx_ctx) struct qam_tx ack_tx_ctx;
 /* Two decoders (a pair decodes on both CPUs): state here, codewords in PSRAM. */
-static ESP_SDR_DATA(STATE, qam_rx_ctx) struct qam_rx qam_rx_ctx;
-static ESP_SDR_DATA(STATE, qam_rx2_ctx) struct qam_rx qam_rx2_ctx;
-static ESP_SDR_DATA(BULK, rx_cw) uint8_t rx_cw[2][QAM_RX_CW_BYTES];
+static ZSDR_DATA(STATE, qam_rx_ctx) struct qam_rx qam_rx_ctx;
+static ZSDR_DATA(STATE, qam_rx2_ctx) struct qam_rx qam_rx2_ctx;
+static ZSDR_DATA(BULK, rx_cw) uint8_t rx_cw[2][QAM_RX_CW_BYTES];
 /* Test data, only copied into the codewords: PSRAM is fast enough. */
 /* User data of the frames being built: a QAM pair, or one OFDM frame. */
 #define PAYLOAD_MAX                                                                                \
 	(QAM_NCW_MAX * QAM_UNIT > OFDM_FRAME_CAP_MAX ? QAM_NCW_MAX * QAM_UNIT : OFDM_FRAME_CAP_MAX)
-static ESP_SDR_DATA(BULK, payload) uint8_t payload[WIN_MAX][PAYLOAD_MAX];
+static ZSDR_DATA(BULK, payload) uint8_t payload[WIN_MAX][PAYLOAD_MAX];
 /*
  * OFDM frames: transmit buffers for the builder, receive ones for the MAC
  * thread. The FFT buffer in internal RAM (in PSRAM a build took 20 ms), the
  * byte work in PSRAM.
  */
-static struct ofdm_txbuf ofdm_tb __aligned(16) ESP_SDR_DATA(STATE, ofdm_tb);
-static ESP_SDR_DATA(BULK, ofdm_txw) struct ofdm_fwork ofdm_txw, ofdm_rxw;
-static ESP_SDR_DATA(BULK, ofdm_rx_data) uint8_t ofdm_rx_data[OFDM_FRAME_CAP_MAX];
+static struct ofdm_txbuf ofdm_tb __aligned(16) ZSDR_DATA(STATE, ofdm_tb);
+static ZSDR_DATA(BULK, ofdm_txw) struct ofdm_fwork ofdm_txw, ofdm_rxw;
+static ZSDR_DATA(BULK, ofdm_rx_data) uint8_t ofdm_rx_data[OFDM_FRAME_CAP_MAX];
 /* OFDM ACKs, built by the MAC thread (the builder may be using ofdm_tb meanwhile). */
-static struct ofdm_txbuf ofdm_ack_tb __aligned(16) ESP_SDR_DATA(STATE, ofdm_ack_tb);
+static struct ofdm_txbuf ofdm_ack_tb __aligned(16) ZSDR_DATA(STATE, ofdm_ack_tb);
 /* The second half of an OFDM payload is demodulated on the other CPU with this worker. */
-static struct ofdm_worker ofdm_wk2 __aligned(16) ESP_SDR_DATA(STATE, ofdm_wk2);
+static struct ofdm_worker ofdm_wk2 __aligned(16) ZSDR_DATA(STATE, ofdm_wk2);
 
 static struct mac_stats stats;
 static struct k_spinlock stats_lock;
@@ -170,7 +170,7 @@ static struct {
  */
 #define SEQ_WINDOW 64
 
-static ESP_SDR_DATA(BULK, srcs) struct {
+static ZSDR_DATA(BULK, srcs) struct {
 	bool seen;
 	uint16_t max_seq;
 	uint64_t got;
@@ -260,25 +260,25 @@ static void apply_cfg(void)
 {
 	int ret;
 
-	ret = esp_sdr_set_channel_bw((unsigned int)cfg.cbw);
+	ret = zsdr_set_channel_bw((unsigned int)cfg.cbw);
 	if (ret == 0) {
-		ret = esp_sdr_set_freq(cfg.freq_mhz);
+		ret = zsdr_set_freq(cfg.freq_mhz);
 	}
 	if (ret == 0) {
-		ret = esp_sdr_rx_set_gain(cfg.rx_gain);
+		ret = zsdr_rx_set_gain(cfg.rx_gain);
 	}
 	if (ret == 0) {
-		ret = esp_sdr_tx_set_gain(cfg.tx_gain);
+		ret = zsdr_tx_set_gain(cfg.tx_gain);
 	}
 	if (ret == 0) {
-		ret = esp_sdr_set_turnaround(cfg.turn_us, cfg.turn_retune);
+		ret = zsdr_set_turnaround(cfg.turn_us, cfg.turn_retune);
 	}
 	if (ret == 0) {
-		ret = esp_sdr_tx_set_lpf(cfg.tx_lpf_a, cfg.tx_lpf_b);
+		ret = zsdr_tx_set_lpf(cfg.tx_lpf_a, cfg.tx_lpf_b);
 	}
 	if (ret == 0) {
-		ret = cfg.bw_mhz < 0 ? esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO)
-				     : esp_sdr_rx_set_bandwidth((uint32_t)cfg.bw_mhz);
+		ret = cfg.bw_mhz < 0 ? zsdr_rx_set_lpf(ZSDR_RX_LPF_AUTO)
+				     : zsdr_rx_set_bandwidth((uint32_t)cfg.bw_mhz);
 	}
 	if (ret != 0) {
 		LOG_ERR("radio settings rejected (%d)", ret);
@@ -296,11 +296,11 @@ static void apply_cfg(void)
 /* One sense slot: power of a short capture, or a negative errno. */
 static float sense(void)
 {
-	struct esp_sdr_rx_burst burst;
+	struct zsdr_rx_burst burst;
 	uint32_t start_cyc = now_cyc();
 	float power;
 
-	if (esp_sdr_rx_capture(RADIO_RATE, SENSE_SAMPLES, &burst) != 0) {
+	if (zsdr_rx_capture(RADIO_RATE, SENSE_SAMPLES, &burst) != 0) {
 		return -1.0f;
 	}
 	power = qam_rx_power(burst.words, burst.count);
@@ -332,18 +332,18 @@ static void calibrate(void)
 }
 
 /* Play bank @p bank in a loop for @p air_us, at @p rate. */
-static void transmit(int bank, size_t len, uint32_t air_us, enum esp_sdr_rate rate)
+static void transmit(int bank, size_t len, uint32_t air_us, enum zsdr_rate rate)
 {
 	uint32_t start_cyc = now_cyc(), on_cyc, off_cyc;
 
-	if (esp_sdr_tx_loop_begin(rate) != 0) {
+	if (zsdr_tx_loop_begin(rate) != 0) {
 		return;
 	}
 	on_cyc = now_cyc();
-	(void)esp_sdr_tx_loop_start(bank, len);
+	(void)zsdr_tx_loop_start(bank, len);
 	k_busy_wait(air_us);
 	off_cyc = now_cyc();
-	esp_sdr_tx_loop_end();
+	zsdr_tx_loop_end();
 	STAT(stats.tx_on_us_sum += cyc_us(on_cyc - start_cyc);
 	     stats.tx_off_us_sum += cyc_us(now_cyc() - off_cyc); stats.tx_switches++);
 }
@@ -365,7 +365,7 @@ static void send_ack(uint8_t dst, uint16_t seq, bool other)
 		.seq = seq,
 	};
 	size_t words;
-	uint32_t *bank = esp_sdr_tx_loop_buf(ACK_BANK, &words);
+	uint32_t *bank = zsdr_tx_loop_buf(ACK_BANK, &words);
 	size_t len;
 
 	if (cfg.phy == MAC_PHY_OFDM) {
@@ -611,7 +611,7 @@ static void on_ack(const struct qam_hdr *header)
 	}
 }
 
-static void dump_hand_out(const struct esp_sdr_rx_burst *burst)
+static void dump_hand_out(const struct zsdr_rx_burst *burst)
 {
 	dump_words = burst->words;
 	dump_n = burst->count;
@@ -620,7 +620,7 @@ static void dump_hand_out(const struct esp_sdr_rx_burst *burst)
 }
 
 /* Count one decoded OFDM window: timings and what became of it. */
-static ALWAYS_INLINE void count_ofdm_decode(const struct esp_sdr_rx_burst *burst,
+static ALWAYS_INLINE void count_ofdm_decode(const struct zsdr_rx_burst *burst,
 					    const struct ofdm_rx_info *rx_info, uint32_t start_cyc,
 					    uint32_t fec_cyc, int ret, int corrected)
 {
@@ -654,7 +654,7 @@ static ALWAYS_INLINE void count_ofdm_decode(const struct esp_sdr_rx_burst *burst
 
 /* The payload bits of the OFDM frame, on both CPUs where there are two (from the mid pilot on). */
 static ALWAYS_INLINE void ofdm_payload_bits(struct ofdm_ctx *ofdm,
-					    const struct esp_sdr_rx_burst *burst,
+					    const struct zsdr_rx_burst *burst,
 					    const struct ofdm_fhdr *ofdm_hdr,
 					    struct ofdm_rx_info *rx_info)
 {
@@ -709,14 +709,14 @@ static ALWAYS_INLINE int ofdm_payload_fec(struct ofdm_ctx *ofdm, struct ofdm_fhd
 static void receive_ofdm(void)
 {
 	struct ofdm_ctx *ofdm = link_ofdm();
-	struct esp_sdr_rx_burst burst;
+	struct zsdr_rx_burst burst;
 	struct ofdm_fhdr ofdm_hdr;
 	struct ofdm_rx_info rx_info;
 	uint32_t start_cyc, fec_cyc = 0;
 	int ret, corrected = 0;
 	bool duplicate;
 
-	if (esp_sdr_rx_capture(link_ofdm_rx_rate(),
+	if (zsdr_rx_capture(link_ofdm_rx_rate(),
 			       MIN(WINDOW_SAMPLES, ofdm_rx_window(ofdm, ofdm->rlen)), &burst) != 0) {
 		return;
 	}
@@ -767,13 +767,13 @@ static void receive_ofdm(void)
 static void receive_ofdm_ack(void)
 {
 	struct ofdm_ctx *ofdm = link_ofdm();
-	struct esp_sdr_rx_burst burst;
+	struct zsdr_rx_burst burst;
 	struct ofdm_fhdr ofdm_hdr;
 	struct ofdm_rx_info rx_info;
 	uint32_t start_cyc;
 	int ret;
 
-	if (esp_sdr_rx_capture(link_ofdm_rx_rate(),
+	if (zsdr_rx_capture(link_ofdm_rx_rate(),
 			       MIN(WINDOW_SAMPLES, ofdm_rx_window(ofdm, ofdm_hdr_rsamples(ofdm))), &burst) != 0) {
 		return;
 	}
@@ -804,7 +804,7 @@ static void receive_ofdm_ack(void)
  * A pair window (two frames, one loop): the first frame's payload goes to the other CPU, the
  * second is decoded here. Returns the second's result, @p header and @p info are its.
  */
-static ALWAYS_INLINE int receive_pair(const struct esp_sdr_rx_burst *burst, struct qam_hdr *header,
+static ALWAYS_INLINE int receive_pair(const struct zsdr_rx_burst *burst, struct qam_hdr *header,
 				      struct qam_rx_info *info, uint32_t start_cyc)
 {
 	/* The other frame starts one frame length away, within the loop. */
@@ -868,7 +868,7 @@ static ALWAYS_INLINE void deliver_data(const struct qam_hdr *header, int ret, bo
 /* Capture a full window and act on what it holds. */
 static void receive(void)
 {
-	struct esp_sdr_rx_burst burst;
+	struct zsdr_rx_burst burst;
 	struct qam_hdr header;
 	struct qam_rx_info info;
 	bool pair = false;
@@ -886,7 +886,7 @@ static void receive(void)
 	}
 
 	/* An ACK is short: a small window holds a whole copy and decodes faster. */
-	if (esp_sdr_rx_capture(RADIO_RATE, out.wait_ack ? ACK_WINDOW_SAMPLES : WINDOW_SAMPLES,
+	if (zsdr_rx_capture(RADIO_RATE, out.wait_ack ? ACK_WINDOW_SAMPLES : WINDOW_SAMPLES,
 			       &burst) != 0) {
 		return;
 	}
@@ -962,7 +962,7 @@ static int build_bank = DATA_BANK;
 static size_t build(const struct qam_hdr *headers, unsigned int count)
 {
 	size_t words;
-	uint32_t *bank = esp_sdr_tx_loop_buf(build_bank, &words);
+	uint32_t *bank = zsdr_tx_loop_buf(build_bank, &words);
 
 	if (cfg.phy == MAC_PHY_OFDM) {
 		struct ofdm_fhdr ofdm_hdr = {.type = headers[0].type, .mod = ofdm_mod_of(headers[0].mod),
@@ -1206,11 +1206,11 @@ static void stream_run(void)
 	}
 	len = job.len;
 	job.ready = false;
-	if (esp_sdr_tx_loop_begin(link_ofdm_tx_rate()) != 0) {
+	if (zsdr_tx_loop_begin(link_ofdm_tx_rate()) != 0) {
 		client.active = false;
 		return;
 	}
-	(void)esp_sdr_tx_loop_start(bank, len);
+	(void)zsdr_tx_loop_start(bank, len);
 	deadline = now_cyc() + period;
 	STAT(stats.tx_frames++; stats.tx_attempts++; stats.tx_acked++; stats.tx_bytes_acked += bytes);
 	while (client.active && !atomic_get(&paused) && !atomic_get(&client_dirty) &&
@@ -1235,12 +1235,12 @@ static void stream_run(void)
 		len = job.len;
 		job.ready = false;
 		bank ^= 1;
-		(void)esp_sdr_tx_loop_start(bank, len);
+		(void)zsdr_tx_loop_start(bank, len);
 		deadline += period;
 		STAT(stats.tx_frames++; stats.tx_attempts++; stats.tx_acked++;
 		     stats.tx_bytes_acked += bytes);
 	}
-	esp_sdr_tx_loop_end();
+	zsdr_tx_loop_end();
 	build_bank = DATA_BANK;
 	if (atomic_get(&client_dirty) == 0 && client.end_ms != 0 && k_uptime_get() >= client.end_ms) {
 		client.active = false;
@@ -1265,7 +1265,7 @@ static ALWAYS_INLINE int mac_setup(void)
 	qam_clock = now_cyc;
 	qam_rx_ctx.cw = rx_cw[0];
 	qam_rx2_ctx.cw = rx_cw[1];
-	ret = esp_sdr_init();
+	ret = zsdr_init();
 	if (ret != 0) {
 		LOG_ERR("radio init failed (%d)", ret);
 		return ret;
@@ -1425,7 +1425,7 @@ static ALWAYS_INLINE void busy_turn(void)
 	}
 }
 
-ESP_SDR_CODE(EVENT, mac_loop)
+ZSDR_CODE(EVENT, mac_loop)
 static void mac_loop(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p1);
@@ -1702,8 +1702,8 @@ static void bench_decode(void *arg)
 {
 	struct bench_decode *job = arg;
 	size_t words;
-	uint32_t *tx_buf = esp_sdr_tx_loop_buf(DATA_BANK, &words);
-	uint32_t *rx_buf = esp_sdr_tx_loop_buf(ACK_BANK, &words);
+	uint32_t *tx_buf = zsdr_tx_loop_buf(DATA_BANK, &words);
+	uint32_t *rx_buf = zsdr_tx_loop_buf(ACK_BANK, &words);
 	struct qam_hdr header = {.type = MAC_DATA, .mod = (uint8_t)job->mod, .fec = QAM_FEC_RS,
 			    .ncw = (uint8_t)qam_ncw_max(job->mod, QAM_FEC_RS),
 			    .dst = 1, .src = 2, .seq = 7};

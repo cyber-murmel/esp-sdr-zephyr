@@ -11,7 +11,7 @@
 
 #include <stdint.h>
 
-#include <esp_sdr/esp_sdr_diag16.h>
+#include <zsdr/zsdr_diag16.h>
 
 #define RING_DUMP_NODES 4U
 
@@ -32,7 +32,7 @@ struct ring_check {
 
 #if defined(MULTIAPP_NAME)
 /* The first nodes after 100 ms, which "probe ring" dumps: global in the multiapp build only. */
-extern uint8_t ring_dump[RING_DUMP_NODES * ESP_SDR_DIAG16_PAYLOAD];
+extern uint8_t ring_dump[RING_DUMP_NODES * ZSDR_DIAG16_PAYLOAD];
 #endif
 
 #endif /* RFPROBE_RING_STAGE_H_ */

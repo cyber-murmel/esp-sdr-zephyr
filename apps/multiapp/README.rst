@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_multiapp:
+.. _zsdr_multiapp:
 
 ########
 multiapp
@@ -72,7 +72,7 @@ ESP32-S31
 - A 16 KiB ``calibration`` partition holds the crystal calibration. The FAT volume is in the
   upper 8 MB (offsets in `Flash layout <../../doc/dev/flash-layout.md>`__).
 - Host tools and the SoapySDR module find its stream as they find the standalone app's
-  (``esdr_usb -s <serial> info``).
+  (``zsdr_usb -s <serial> info``).
 
 Build and flash
 ***************
@@ -85,7 +85,7 @@ XIAO ESP32S3
 
 .. code-block:: console
 
-   west build -d build/multiapp --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/multiapp
+   west build -d build/multiapp --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/multiapp
    west flash -d build/multiapp            # first install
    west dfu --storage -d build/multiapp    # the apps' files: the FAT volume
 
@@ -102,7 +102,7 @@ ESP32-S31-Function-CoreBoard-1
 
 .. code-block:: console
 
-   west build -d build/multiapp-s31 --sysbuild -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/apps/multiapp
+   west build -d build/multiapp-s31 --sysbuild -b esp32s31_function_coreboard/esp32s31/hpcore zsdr/apps/multiapp
    west flash -d build/multiapp-s31 --esp-device /dev/serial/by-id/usb-Silicon_Labs_CP2102N_*   # first install, UART
    west dfu --storage -d build/multiapp-s31    # the apps' files, over J4
 
@@ -110,7 +110,7 @@ Later updates go over J4 with ``west dfu``, as on the S3 (``west dfu --esptool``
 
 The S31 image is signed with the project's own ED25519 key:
 
-- When ``ESDR_SIGNING_KEY`` in the environment names its file, the build uses that key. A file
+- When ``ZSDR_SIGNING_KEY`` in the environment names its file, the build uses that key. A file
   that does not exist stops the configure step, which says how to make one.
 - Without the variable, MCUboot is built with its public development key and the configure step
   warns. Anybody can sign an image that bootloader boots, so that is for the bench, as in CI and
@@ -238,7 +238,7 @@ The reboots to and from ``micropython`` run in the HIL suite ``pytest/test_multi
 Limitations
 ***********
 
-- The S31 multiapp has no 80 MS/s mode (``cfg.wide4``, ``CONFIG_ESP_SDR_DIAG16_WIDE4``).
+- The S31 multiapp has no 80 MS/s mode (``cfg.wide4``, ``CONFIG_ZSDR_DIAG16_WIDE4``).
 - Its apps that use diag16, ``rfprobe`` and ``osmosdr``, receive 8+8 bit at up to 40 MS/s
   (`M <../../doc/dev/rate-measurements.md>`__).
 - The 80 MS/s receive is ``apps/vrt_49_2``'s, in the half duplex layout.
@@ -248,7 +248,7 @@ Internals
 
 - Why the S31 has no such mode: its start-up test takes snapshots of the dump engine into the
   bank. In this image the bank is TCM group 2, which is also the diag16 ring and the DAC
-  reader's (``ESP_SDR_S31_GROUP2`` without the half duplex layout).
+  reader's (``ZSDR_S31_GROUP2`` without the half duplex layout).
 - So Kconfig keeps the option off. Forced on, it warns, and the image is the same.
 - The S31 partition table is ``lib/app_common/dts/partitions_s31.dtsi``. Settings live on ZMS.
 - The extensions are RISC-V relocatable objects. Their code runs where llext writes it, in PSRAM.
@@ -277,8 +277,8 @@ the scenario's name under ``--outdir``, and more in a git worktree.
 
 .. code-block:: console
 
-   west twister -p esp32s31_function_coreboard/esp32s31/hpcore -T esp-sdr-zephyr/apps/multiapp \
-       -s sample.esp_sdr.multiapp --short-build-path --build-only
+   west twister -p esp32s31_function_coreboard/esp32s31/hpcore -T zsdr/apps/multiapp \
+       -s sample.zsdr.multiapp --short-build-path --build-only
 
 See also
 ********
@@ -290,7 +290,7 @@ See also
 - `MicroPython and the Wi-Fi driver module <../../doc/apps/multiapp/micropython-and-wifi.md>`__:
   the REPL, Wi-Fi and coex.
 - `Adding an app <../../doc/apps/multiapp/adding-an-app.md>`__: extensions, kernels and modules.
-- `Testing <../../doc/dev/testing.md>`__: the desk checks ``sample.esp_sdr.multiapp.*``.
+- `Testing <../../doc/dev/testing.md>`__: the desk checks ``sample.zsdr.multiapp.*``.
 - `Build and flash <../../doc/apps/build-and-flash.md>`__: DFU updates and esptool recovery.
 
 .. nav-start

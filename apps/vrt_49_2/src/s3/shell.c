@@ -15,15 +15,15 @@
 
 #include <esp_attr.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "app_shell.h"
 #include "vrt_rx.h"
 
 #if defined(CONFIG_APP_TX)
-#include <esp_sdr/esp_sdr_tx.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_tx.h>
+#include <zsdr/zsdr_place.h>
 
 #include "vrt_tx.h"
 #endif
@@ -51,16 +51,16 @@ static int cmd_mem(const struct shell *sh, size_t argc, char **argv)
 /*
  * Transmit synthesis. The DAC runs at its own rate (40 or 80 MS/s, never the
  * 16 MS/s the receiver uses), so every generator works in Hz and seconds and
- * converts with esp_sdr_tx_rate_hz(). One buffer serves all of them.
+ * converts with zsdr_tx_rate_hz(). One buffer serves all of them.
  */
-#define TX_RATE        ESP_SDR_RATE_40MSPS
+#define TX_RATE        ZSDR_RATE_40MSPS
 #define TX_BUF_SAMPLES 2048U /* 51 us at 40 MS/s; RAM below the capture bank is tight */
 /* PSRAM: only CPU copies read it, the DAC plays from the bank. */
-static ESP_SDR_DATA(BULK, tx_buf) uint32_t tx_buf[TX_BUF_SAMPLES];
+static ZSDR_DATA(BULK, tx_buf) uint32_t tx_buf[TX_BUF_SAMPLES];
 
-static enum esp_sdr_rate tx_rate_arg(size_t argc, char **argv, size_t idx)
+static enum zsdr_rate tx_rate_arg(size_t argc, char **argv, size_t idx)
 {
-	return argc > idx ? (enum esp_sdr_rate)strtol(argv[idx], NULL, 0) : TX_RATE;
+	return argc > idx ? (enum zsdr_rate)strtol(argv[idx], NULL, 0) : TX_RATE;
 }
 
 /*
@@ -72,8 +72,8 @@ static int cmd_tonetx(const struct shell *sh, size_t argc, char **argv)
 	double req = argc > 1 ? strtod(argv[1], NULL) : 1000000.0;
 	uint32_t milliseconds = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 0) : 0U;
 	long amp = argc > 3 ? strtol(argv[3], NULL, 0) : 511;
-	enum esp_sdr_rate rate = tx_rate_arg(argc, argv, 4);
-	double sample_rate_hz = (double)esp_sdr_tx_rate_hz(rate);
+	enum zsdr_rate rate = tx_rate_arg(argc, argv, 4);
+	double sample_rate_hz = (double)zsdr_tx_rate_hz(rate);
 	uint32_t bursts = 0;
 	long cycles = 0;
 	size_t count;
@@ -87,22 +87,22 @@ static int cmd_tonetx(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "amplitude must be 1..511 and |hz| below %.0f", sample_rate_hz / 2.0);
 		return -EINVAL;
 	}
-	count = esp_sdr_tone_period(req, sample_rate_hz, ESP_SDR_SAMPLES_MIN, TX_BUF_SAMPLES, &cycles);
+	count = zsdr_tone_period(req, sample_rate_hz, ZSDR_SAMPLES_MIN, TX_BUF_SAMPLES, &cycles);
 	for (size_t k = 0; k < count; k++) {
-		double phase = esp_sdr_tone_phase(cycles, k, count);
+		double phase = zsdr_tone_phase(cycles, k, count);
 
-		tx_buf[k] = esp_sdr_tx_word((int16_t)lround((double)amp * cos(phase)),
+		tx_buf[k] = zsdr_tx_word((int16_t)lround((double)amp * cos(phase)),
 					    (int16_t)lround((double)amp * sin(phase)));
 	}
-	ret = esp_sdr_tx_play_for(rate, tx_buf, count, milliseconds, &bursts);
+	ret = zsdr_tx_play_for(rate, tx_buf, count, milliseconds, &bursts);
 	if (ret != 0) {
 		shell_error(sh, "play: %d", ret);
 		return ret;
 	}
 	shell_print(sh,
 		    "tonetx: %u MHz %+.0f Hz, %u MS/s, period %u, amp %ld, txgain %d, %u bursts in %u ms",
-		    esp_sdr_get_freq(), (double)cycles * sample_rate_hz / (double)count, (unsigned int)(sample_rate_hz / 1e6),
-		    (unsigned int)count, amp, esp_sdr_tx_get_gain(), bursts, milliseconds);
+		    zsdr_get_freq(), (double)cycles * sample_rate_hz / (double)count, (unsigned int)(sample_rate_hz / 1e6),
+		    (unsigned int)count, amp, zsdr_tx_get_gain(), bursts, milliseconds);
 	return 0;
 }
 
@@ -111,21 +111,21 @@ static int cmd_sweep(const struct shell *sh, size_t argc, char **argv)
 	float start_hz = strtof(argv[1], NULL), stop_hz = strtof(argv[2], NULL);
 	uint32_t milliseconds = (uint32_t)strtoul(argv[3], NULL, 0);
 	int amp = argc > 4 ? (int)strtol(argv[4], NULL, 0) : 256;
-	enum esp_sdr_rate rate = tx_rate_arg(argc, argv, 5);
-	struct esp_sdr_tx_sweep_stats stats;
-	int ret = esp_sdr_tx_sweep(rate, start_hz, stop_hz, milliseconds, amp, &stats);
-	double sample_rate_hz = (double)esp_sdr_tx_rate_hz(rate);
+	enum zsdr_rate rate = tx_rate_arg(argc, argv, 5);
+	struct zsdr_tx_sweep_stats stats;
+	int ret = zsdr_tx_sweep(rate, start_hz, stop_hz, milliseconds, amp, &stats);
+	double sample_rate_hz = (double)zsdr_tx_rate_hz(rate);
 
 	if (ret != 0) {
 		shell_error(sh, "sweep: %d (|hz| below rate/2, ms 1..%u, amp 1..511)", ret,
-			    ESP_SDR_TX_PLAY_MAX_MS);
+			    ZSDR_TX_PLAY_MAX_MS);
 		return ret;
 	}
 	shell_print(sh,
 		    "sweep: %+.0f -> %+.0f Hz in %u ms at %u MS/s, txgain %d, amp %d: %u segments, "
 		    "%u samples, duty %.0f %%",
 		    (double)start_hz, (double)stop_hz, stats.elapsed_ms, (unsigned int)(sample_rate_hz / 1e6),
-		    esp_sdr_tx_get_gain(), amp, stats.segments, stats.samples,
+		    zsdr_tx_get_gain(), amp, stats.segments, stats.samples,
 		    100.0 * stats.samples / sample_rate_hz / (stats.elapsed_ms / 1e3));
 	return 0;
 }
@@ -143,21 +143,21 @@ static int set_freq(const struct shell *sh, const char *value)
 {
 	long mhz;
 
-	if (app_shell_long(sh, value, ESP_SDR_FREQ_MIN_MHZ, ESP_SDR_FREQ_MAX_MHZ, &mhz) != 0) {
+	if (app_shell_long(sh, value, ZSDR_FREQ_MIN_MHZ, ZSDR_FREQ_MAX_MHZ, &mhz) != 0) {
 		return -EINVAL;
 	}
-	return esp_sdr_set_freq((uint32_t)mhz);
+	return zsdr_set_freq((uint32_t)mhz);
 }
 
 static int set_rxgain(const struct shell *sh, const char *value)
 {
-	long gain_db = ESP_SDR_RX_GAIN_AUTO;
+	long gain_db = ZSDR_RX_GAIN_AUTO;
 
 	if (strcmp(value, "auto") != 0 &&
-	    app_shell_long(sh, value, ESP_SDR_RX_GAIN_AUTO, esp_sdr_rx_gain_max(), &gain_db) != 0) {
+	    app_shell_long(sh, value, ZSDR_RX_GAIN_AUTO, zsdr_rx_gain_max(), &gain_db) != 0) {
 		return -EINVAL;
 	}
-	return esp_sdr_rx_set_gain((int)gain_db);
+	return zsdr_rx_set_gain((int)gain_db);
 }
 
 static int set_decim(const struct shell *sh, const char *value)
@@ -177,25 +177,25 @@ static int set_txgain(const struct shell *sh, const char *value)
 {
 	long step;
 
-	if (app_shell_long(sh, value, 0, esp_sdr_tx_gain_max(), &step) != 0) {
+	if (app_shell_long(sh, value, 0, zsdr_tx_gain_max(), &step) != 0) {
 		return -EINVAL;
 	}
-	return esp_sdr_tx_set_gain((int)step);
+	return zsdr_tx_set_gain((int)step);
 }
 
 static void print_tx_status(const struct shell *sh)
 {
-	struct esp_sdr_tx_stats board_stats;
-	struct esp_sdr_tx_dac_stats dac_stats;
+	struct zsdr_tx_stats board_stats;
+	struct zsdr_tx_dac_stats dac_stats;
 	struct vrt_tx_stats stats;
 	uint64_t freq;
 	uint32_t rate;
 
 	vrt_tx_get_stats(&stats);
 	vrt_tx_get_settings(&freq, &rate);
-	esp_sdr_tx_get_stats(&board_stats);
-	esp_sdr_tx_dac_get_stats(&dac_stats);
-	shell_print(sh, "tx %s, %llu Hz, %u S/s", esp_sdr_tx_active() ? "active" : "idle",
+	zsdr_tx_get_stats(&board_stats);
+	zsdr_tx_dac_get_stats(&dac_stats);
+	shell_print(sh, "tx %s, %llu Hz, %u S/s", zsdr_tx_active() ? "active" : "idle",
 		    (unsigned long long)freq, rate);
 	shell_print(sh,
 		    "packets %u data, %u commands, %u acks, %u gaps, %u bad, %u errors; "
@@ -274,23 +274,23 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 /* status: receive settings, and the transmit path's state and counters. */
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
-	int gain = esp_sdr_rx_get_gain();
+	int gain = zsdr_rx_get_gain();
 	const char *decim = vrt_rx_get_decim() == VRT_RX_DECIM_FOLD ? "fold" : "cic";
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	if (gain < 0) {
 		shell_print(sh, "rx: freq %u MHz, rxgain auto (max %d), decim %s, %u S/s, %u bit",
-			    esp_sdr_get_freq(), esp_sdr_rx_gain_max(), decim, vrt_rx_get_rate(),
+			    zsdr_get_freq(), zsdr_rx_gain_max(), decim, vrt_rx_get_rate(),
 			    vrt_rx_get_bits());
 	} else {
 		shell_print(sh, "rx: freq %u MHz, rxgain %d (max %d), decim %s, %u S/s, %u bit",
-			    esp_sdr_get_freq(), gain, esp_sdr_rx_gain_max(), decim, vrt_rx_get_rate(),
+			    zsdr_get_freq(), gain, zsdr_rx_gain_max(), decim, vrt_rx_get_rate(),
 			    vrt_rx_get_bits());
 	}
 #if defined(CONFIG_APP_TX)
-	shell_print(sh, "txgain %d (max %d, vendor target power %d)", esp_sdr_tx_get_gain(),
-		    esp_sdr_tx_gain_max(), esp_sdr_tx_gain_power(esp_sdr_tx_get_gain()));
+	shell_print(sh, "txgain %d (max %d, vendor target power %d)", zsdr_tx_get_gain(),
+		    zsdr_tx_gain_max(), zsdr_tx_gain_power(zsdr_tx_get_gain()));
 	print_tx_status(sh);
 #endif
 	return 0;
@@ -305,4 +305,4 @@ SHELL_STATIC_SUBCMD_SET_CREATE(sdr_cmds,
 			       SHELL_CMD(mem, NULL, "system heap use", cmd_mem),
 			       SDR_TX_CMD SHELL_SUBCMD_SET_END);
 
-SHELL_CMD_REGISTER(sdr, &sdr_cmds, "ESP-SDR radio", NULL);
+SHELL_CMD_REGISTER(sdr, &sdr_cmds, "zsdr radio", NULL);

@@ -6,21 +6,21 @@
 # ones in share/sysbuild/images/bootloader/Kconfig, so they win where their condition holds; a
 # value in sysbuild.conf or -DSB_CONFIG_...= wins over both.
 
-config ESDR_SIGNING
+config ZSDR_SIGNING
 	bool "Sign with the project's own ED25519 key"
 	default y if BOARD = "esp32s31_function_coreboard"
 	help
-	  MCUboot verifies the image with an ED25519 key. The environment variable ESDR_SIGNING_KEY
+	  MCUboot verifies the image with an ED25519 key. The environment variable ZSDR_SIGNING_KEY
 	  names the project's own key file, which is not in the repository; a missing file stops the
 	  configure step. Without it MCUboot is built with its public development key (any image signed
 	  with it is accepted by that bootloader: for the bench, never for a product), and the
 	  configure step warns.
 
 choice BOOT_SIGNATURE_TYPE
-	default BOOT_SIGNATURE_TYPE_ED25519 if ESDR_SIGNING
+	default BOOT_SIGNATURE_TYPE_ED25519 if ZSDR_SIGNING
 endchoice
 
-# Without ESDR_SIGNING_KEY this default does not apply, and Zephyr's own does: root-ed25519.pem in
+# Without ZSDR_SIGNING_KEY this default does not apply, and Zephyr's own does: root-ed25519.pem in
 # the MCUboot tree, for the ED25519 type chosen above.
 config BOOT_SIGNATURE_KEY_FILE
-	default "$(ESDR_SIGNING_KEY)" if ESDR_SIGNING && "$(ESDR_SIGNING_KEY)" != ""
+	default "$(ZSDR_SIGNING_KEY)" if ZSDR_SIGNING && "$(ZSDR_SIGNING_KEY)" != ""

@@ -1,21 +1,21 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# SoapySDR module for the osmosdr app ("driver=esdr").
+# SoapySDR module for the osmosdr app ("driver=zsdr").
 
 cmake_minimum_required(VERSION 3.16)
-project(SoapyEsdr CXX)
+project(SoapyZsdr CXX)
 
 find_package(SoapySDR CONFIG REQUIRED)
 find_path(LIBUSB_INCLUDE_DIR libusb.h PATH_SUFFIXES libusb-1.0 REQUIRED)
 find_library(LIBUSB_LIBRARY NAMES usb-1.0 REQUIRED)
 
 SOAPY_SDR_MODULE_UTIL(
-  TARGET EsdrSupport
-  SOURCES SoapyEsdr.cpp
+  TARGET ZsdrSupport
+  SOURCES SoapyZsdr.cpp
   LIBRARIES ${LIBUSB_LIBRARY})
 # The transmit stream's core (tools/tx_core.h, tx_pace.h, src/tx_proto.h, tx_hold.h) is shared with vrt_tx.
-target_include_directories(EsdrSupport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../include
+target_include_directories(ZsdrSupport PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../include
                                                ${CMAKE_CURRENT_SOURCE_DIR}/../../vrt_49_2/src
                                                ${CMAKE_CURRENT_SOURCE_DIR}/../../vrt_49_2/tools
                                                ${LIBUSB_INCLUDE_DIR})
-target_compile_features(EsdrSupport PRIVATE cxx_std_17)
+target_compile_features(ZsdrSupport PRIVATE cxx_std_17)

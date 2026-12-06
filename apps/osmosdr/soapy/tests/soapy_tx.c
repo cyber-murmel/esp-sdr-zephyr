@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * soapy_tx: a SoapySDR C API client to test the esdr module's transmit stream over the VRT link
- * (driver=esdr,vrt=<address>) against apps/vrt_49_2/tools/tx_fake.
+ * soapy_tx: a SoapySDR C API client to test the zsdr module's transmit stream over the VRT link
+ * (driver=zsdr,vrt=<address>) against apps/vrt_49_2/tools/tx_fake.
  *
  *   soapy_tx <device args> [-r rate] [-t seconds] [-F CS8|CS16|CF32] [-A scale] [-b bursts] [-E]
  *                       [-P ms] [-W] [-n samples] [-Q] [-D] [-X ms]

@@ -115,7 +115,7 @@ Divider fraction, low 3 bits
 
 ### Analog I2C block 0x66 (BBPLL)
 
-Documented by the HAL; esp_sdr does not touch the block. Upstream looked for other
+Documented by the HAL; zsdr does not touch the block. Upstream looked for other
 ADC rates (on the S3 through this block); for the C6 it reports that no reliable
 lower-rate path was found (*upstream* `modules/lib/esp-sdr/docs/rx-controls.md:59-61`).
 
@@ -131,9 +131,9 @@ Registers 0 to 10 at 2412 MHz: `18 25 50 08 6b 80 73 00 c2 96 03` (bench
 The C6 libphy groups the filter codes as the S3 does (`filter_dcap_set()`:
 registers 4, 5, 12, 13 from one PHY parameter, 6, 7, 14, 15 from the next), so the
 transmit pairs are probably at the same place as on the S3 (*decompile* C6
-`libphy.a` `phy_i2c.o`). `esp_sdr_tx_set_lpf()` returns -ENOTSUP on the C6.
-`esp_sdr_bbtop_read()` and `esp_sdr_bbtop_write()` give unchecked access
-(`lib/esp_sdr/src/esp_sdr_rx.c:689-708`).
+`libphy.a` `phy_i2c.o`). `zsdr_tx_set_lpf()` returns -ENOTSUP on the C6.
+`zsdr_bbtop_read()` and `zsdr_bbtop_write()` give unchecked access
+(`lib/zsdr/src/zsdr_rx.c:689-708`).
 
 #### Register BBTOP_R4, BBTOP_R5 (0x67:4, 0x67:5)
 
@@ -149,7 +149,7 @@ Bits 7:6 are kept.
 
 Evidence:
 
-- BBTOP_RX_LPF: *working* `lib/esp_sdr/src/esp_sdr_rx.c:126-148`; *upstream* curves `modules/lib/esp-sdr/main/common/rx_bandwidth.h:79-84`
+- BBTOP_RX_LPF: *working* `lib/zsdr/src/zsdr_rx.c:126-148`; *upstream* curves `modules/lib/esp-sdr/main/common/rx_bandwidth.h:79-84`
 
 #### Register BBTOP_R12, BBTOP_R13 (0x67:12, 0x67:13)
 

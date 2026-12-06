@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The Scan app's measurement (apps/micropython/cmod/esdr_scan.c) against numpy: the spectrum of
+"""The Scan app's measurement (apps/micropython/cmod/zsdr_scan.c) against numpy: the spectrum of
 a burst in fixed point (frames centred: on their means, the S3's on the middle of their range;
 Blackman-Harris, mean and strongest frame per bin, dB of a full-scale tone) and the fold into the
 panorama."""
@@ -17,16 +17,16 @@ EMPTY = -200.0
 class Scan:
     def __init__(self, lib):
         self.lib = lib
-        # struct esdr_scan is some 6.5 KB; the C side lays it out.
+        # struct zsdr_scan is some 6.5 KB; the C side lays it out.
         self.mem = ctypes.create_string_buffer(65536)
-        lib.esdr_scan_init(self.mem)
+        lib.zsdr_scan_init(self.mem)
 
     def spectrum(self, iq, frames_max=0, peak=True):
         x = np.ascontiguousarray(np.asarray(iq, dtype=np.int16).reshape(-1, 2))
         mean = np.zeros(N, np.float32)
         pk = np.zeros(N, np.float32)
         clipped = ctypes.c_uint32(0)
-        frames = self.lib.esdr_scan_spectrum(
+        frames = self.lib.zsdr_scan_spectrum(
             self.mem, x.ctypes.data, len(x), frames_max, mean.ctypes.data,
             pk.ctypes.data if peak else None, ctypes.byref(clipped))
         return frames, mean, pk, clipped.value
@@ -34,7 +34,7 @@ class Scan:
     def fold(self, mean, peak, segs, recent, maxh, avg, floor, alpha, rise=1.0, corr=None):
         segs = np.ascontiguousarray(np.asarray(segs, dtype=np.uint16).reshape(-1))
         pmax, fmean = ctypes.c_float(0), ctypes.c_float(0)
-        ret = self.lib.esdr_scan_fold(
+        ret = self.lib.zsdr_scan_fold(
             mean.ctypes.data, peak.ctypes.data if peak is not None else None,
             corr.ctypes.data if corr is not None else None, segs.ctypes.data, len(segs) // 3,
             recent.ctypes.data, maxh.ctypes.data, avg.ctypes.data, floor.ctypes.data,
@@ -45,7 +45,7 @@ class Scan:
     def q8(self, db):
         db = np.ascontiguousarray(db, dtype=np.float32)
         out = np.zeros(len(db), np.uint8)
-        self.lib.esdr_scan_q8(db.ctypes.data, out.ctypes.data, len(db))
+        self.lib.zsdr_scan_q8(db.ctypes.data, out.ctypes.data, len(db))
         return out
 
 

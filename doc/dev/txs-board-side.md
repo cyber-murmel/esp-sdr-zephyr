@@ -1,10 +1,10 @@
 # Transmit stream: the board side
 
 <!-- nav-start -->
-Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)
+Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/zsdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)
 <!-- nav-end -->
 
-Status: built; tested on native_sim (`tests/unit/txs`). This page holds how the board app applies the stream: its sources, the session state machine and the hook. Read it when you change the board side of transmit. It belongs to [Transmit stream library (lib/esp_sdr/src/txs)](txs.md).
+Status: built; tested on native_sim (`tests/unit/txs`). This page holds how the board app applies the stream: its sources, the session state machine and the hook. Read it when you change the board side of transmit. It belongs to [Transmit stream library (lib/zsdr/src/txs)](txs.md).
 
 ## Board side (apps/vrt_49_2)
 
@@ -114,12 +114,12 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
   when the MPLL is not 500 MHz or the APLL not 125 MHz.
   - *In PSRAM*: the stacks of the main thread (the stream's control thread), the system work queue, the log
     thread, the shell, network management (with the ring of its event queue) and the network receive thread (about 16.2 KB,
-    `lib/esp_sdr/esp_sdr_txmem_s31.ld`, by section name), and `vrt_ctl`'s (4 KB, `place.h`). Not the shell's history heap, nor anything else a kernel init hook sets up
+    `lib/zsdr/zsdr_txmem_s31.ld`, by section name), and `vrt_ctl`'s (4 KB, `place.h`). Not the shell's history heap, nor anything else a kernel init hook sets up
     (k_heap, k_mem_slab backing stores: set up at PRE_KERNEL_1 priority 30, while PSRAM is accessible only from
     priority 40: the first board image died on a store fault there). `scripts/tcm_groups.py --tx` fails the
     build when a `kheap_*`, `_k_mem_slab_buf_*`, idle or interrupt stack symbol lies in PSRAM or LP RAM, and the
     linker asserts it for the interrupt stacks and the system heap.
-  - *In LP RAM* (0x2E000000, `.rtc_noinit`, the category region `ESP_SDR_LPRAM` of `esp_sdr_place.h`): the control
+  - *In LP RAM* (0x2E000000, `.rtc_noinit`, the category region `ZSDR_LPRAM` of `zsdr_place.h`): the control
     thread's session state and its counters (`nc` in the transmit-only image's `tx_net.c`; `apps/vrt_49_2` keeps the
     dispatcher's state, `cold` in `net.c`, in PSRAM instead). Written a few times a second. It is not
     zeroed at boot (`net_init()` does it), no atomics, no DMA. Its access time from the HP core is not measured.
@@ -133,7 +133,7 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
     `eth_dwc_ether_1000_core.c`), the pool is aligned to 64 B. The EMAC's DMA reaches PSRAM when the driver
     sets mixed bursts (fixed bursts without a BLEN bit read single beats, and every frame over the 256 byte TX
     FIFO underflows). By default they stay internal (4 x 1536 B and their records, 6.9 KB);
-    `CONFIG_ESP_SDR_S31_TXMEM_NETTX_PSRAM` moves them to PSRAM (see its help). Receive buffers stay
+    `CONFIG_ZSDR_S31_TXMEM_NETTX_PSRAM` moves them to PSRAM (see its help). Receive buffers stay
     internal: in PSRAM they are not tested with mixed bursts.
   - *CPU 1 and PSRAM*: nothing CPU 1 runs touches PSRAM. The flip thread's code is in IRAM and its data in groups
     0 and 3 (`st`, `pub_stats`, the tables, the receive buffers it fills from), `txs_*` and the PIE kernels work on
@@ -166,26 +166,26 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
     `IRAM_ATTR` (the PHY clock code, for one). The 4.4 KB "boot strings" of `esp_psram.c` that a map shows are
     the merged string pool of all code that stays in RAM, not that file's: its own strings are 0.3 KB. The logging
     option is for an image that never erases or writes flash after boot, as this one.
-- **Half duplex layout** (`CONFIG_ESP_SDR_S31_HDX`, `apps/vrt_49_2` is its app). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
-  receive mode in group 1, the other: the output section `.esp_sdr_hdx_rx` from 0x2F020000
-  (`lib/esp_sdr/esp_sdr_txmem_s31.ld`), filled through the usage category `RXMODE` of `esp_sdr_place.h`
+- **Half duplex layout** (`CONFIG_ZSDR_S31_HDX`, `apps/vrt_49_2` is its app). The transmit layout with the diag16 receive ring in group 2, one DAC bank, and the data of a
+  receive mode in group 1, the other: the output section `.zsdr_hdx_rx` from 0x2F020000
+  (`lib/zsdr/zsdr_txmem_s31.ld`), filled through the usage category `RXMODE` of `zsdr_place.h`
   ([Receive mode data](code-placement.md#receive-mode-data)). A transmit run zeroes both groups, so a receive mode
   exists only between runs: its threads, their stacks and the staging memory are in `RXMODE`, stop before a run,
   and are made again after it. The contract for an app's receive mode (the merged stream app, phase 1b):
   what its start and stop paths and the mode switch touch (the ring's enable, replan and stop state and their
   atomics, the lock and the kernel objects the switch waits on) stays in group 0, as the library's own does
-  (`st`, `pool_ready`, `ring_sem`, `esp_sdr_lock`, checked by `tcm_groups.py --hdx`). The ring's descriptors and slab pool (`desc`, `pool` of
-  `esp_sdr_diag16.c`) are in `RXMODE` and made at each start. With the 80 MS/s mode (`CONFIG_ESP_SDR_DIAG16_WIDE4`) the first
+  (`st`, `pool_ready`, `ring_sem`, `zsdr_lock`, checked by `tcm_groups.py --hdx`). The ring's descriptors and slab pool (`desc`, `pool` of
+  `zsdr_diag16.c`) are in `RXMODE` and made at each start. With the 80 MS/s mode (`CONFIG_ZSDR_DIAG16_WIDE4`) the first
   object of `RXMODE` must be `w4_mem_buf` of the same file (checked too): its start-up test's stream goes there, and so does
-  `esp_sdr_diag16_ring_burst()`'s snapshot beside a running ring, which has no other bank in this layout
-  ([rings](../samples/rings-s31-diag.md#the-80-mss-mode)). Group 3 begins with a guard of 64 bytes (`esp_sdr_hdx.h`), the engine never owns it:
-  the diag start gives it group 2 or no group (`CONFIG_ESP_SDR_S31_HDX_DIAG_OWNER_*`), takes no pause of the other
+  `zsdr_diag16_ring_burst()`'s snapshot beside a running ring, which has no other bank in this layout
+  ([rings](../samples/rings-s31-diag.md#the-80-mss-mode)). Group 3 begins with a guard of 64 bytes (`zsdr_hdx.h`), the engine never owns it:
+  the diag start gives it group 2 or no group (`CONFIG_ZSDR_S31_HDX_DIAG_OWNER_*`), takes no pause of the other
   CPU and is flash code. `scripts/tcm_groups.py --hdx` (a post-link step of `apps/vrt_49_2`) fails
   the build when groups 1 and 2 hold anything else, when the library's objects are not where they belong, or when
   the guard is not at the foot of group 3. `tx boot` and `tx init` skip groups 1 and 2 in this layout and keep the
   canary of the free tail of group 3 (the library's guard and the part of group 1 above the receive mode's data are
-  armed and checked by `esp_sdr_hdx_*()` at the mode switches). Hardware: the diag16 API test runs in this layout
-  (`integration.esp_sdr.diag16_api.s31.hdx`).
+  armed and checked by `zsdr_hdx_*()` at the mode switches). Hardware: the diag16 API test runs in this layout
+  (`integration.zsdr.diag16_api.s31.hdx`).
   The merged app `apps/vrt_49_2` is the receive mode of this contract: the receive threads, their stacks, the staging
   cells and the sender's frames in `RXMODE`, one mode owner thread (`src/mode.c`) for every switch, one control port
   for both directions (`README.rst`, "Two modes, one subscriber").
@@ -195,5 +195,5 @@ machine, no Zephyr), `src/tx_filter.h` (the hook's filter, no Zephyr; both are t
 The other pages of this set: [Transmit stream: the library](txs-library.md), [Transmit stream: board findings](txs-board-findings.md) and [Transmit stream: network protocol and Soapy](txs-network.md).
 
 <!-- nav-start -->
-Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)
+Previous: [Transmit stream: network protocol and Soapy](txs-network.md) · Up: [Transmit stream library (lib/zsdr/src/txs)](txs.md) · Next: [Network services on the S31 loader](network-services.md)
 <!-- nav-end -->

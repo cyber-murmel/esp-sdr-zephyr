@@ -10,13 +10,13 @@ How MicroPython runs as a multiapp app, and how the stock Wi-Fi driver, the coex
 
 MicroPython is the app `micropython`, built by `micropython.cmake`, with no built-in copy. It
 takes the CDC-ACM port from the shell for the boot, so the port is its REPL, and the loader's
-commands go through `esdr.shell()`:
+commands go through `zsdr.shell()`:
 
 ```console
 uart:~$ multiapp run micropython
->>> import esdr
->>> print(esdr.shell("multiapp info"))
->>> esdr.shell("multiapp run wpan")
+>>> import zsdr
+>>> print(zsdr.shell("multiapp info"))
+>>> zsdr.shell("multiapp run wpan")
 ```
 
 - `machine.reset()` also leaves it, for a boot without an app or, with the autostart, a new
@@ -30,12 +30,12 @@ uart:~$ multiapp run micropython
 
 - On the ESP32-S31-Function-CoreBoard-1 the same sources build as a RISC-V extension (no display, no USB disks of its
   own, no Xtensa assembly), with the loader's drive and the radio module `sdr`. Its thread has a 32 KB stack in PSRAM (its flash accesses run on a worker), the Python heap is about 14 MB of PSRAM the boot leaves free.
-  The loader owns the FAT volume, so MicroPython mounts no `/FLASH:` there; `esdr.shell()` runs the loader's shell commands.
+  The loader owns the FAT volume, so MicroPython mounts no `/FLASH:` there; `zsdr.shell()` runs the loader's shell commands.
 - `multiapp run micropython` gives the REPL to the CDC-ACM port. With an SSH key added (`ssh key add`), a plain
   `ssh <host>` is the REPL (Ctrl-C and Ctrl-D work), `ssh <host> shell` is the Zephyr shell, and when the session ends the REPL is
   on the port again.
-- `import esdr` is built (snapshots through the radio module; no ring stream, no Pcap engine, no PIE FFT). The REPL, `esdr.shell()` and
-  the calibration requests run on a board (HIL suite); the radio snapshots of `esdr` have not run on this loader.
+- `import zsdr` is built (snapshots through the radio module; no ring stream, no Pcap engine, no PIE FFT). The REPL, `zsdr.shell()` and
+  the calibration requests run on a board (HIL suite); the radio snapshots of `zsdr` have not run on this loader.
 
 ### Boards
 
@@ -69,7 +69,7 @@ uart:~$ net ping <address>
 - After an abrupt reset the access point may still have the board associated, and the first
   attempt fails: try again.
 - The module's PHY is the `phy` module's, shared with `sdr` through the radio arbiter
-  (`esp_sdr_arb.c`, in `phy`), so a Wi-Fi boot loads `phy` too.
+  (`zsdr_arb.c`, in `phy`), so a Wi-Fi boot loads `phy` too.
 - `wifi` needs the area for its heap: an app with `AREA`, and `ieee154`, cannot load with
   it (a CMake error).
 
@@ -96,12 +96,12 @@ uart:~$ net ping <gateway>
   the window against failures, and the gaps the sink counted inside runs.
 - Without power save (`coex ps none`) Wi-Fi never sleeps and every claim times out with
   `-EBUSY`.
-- The other boots are unchanged: without `wifi`, `esp_sdr_init()` keeps a standing claim, so
+- The other boots are unchanged: without `wifi`, `zsdr_init()` keeps a standing claim, so
   `osmosdr`, `wpan`, `capture` and the rest need no claims.
 
 ### ESP-NOW: espnow
 
-The module `espnow` (`espnow.o` of the Wi-Fi blobs, an API in `include/esp_sdr/espnow.h` and
+The module `espnow` (`espnow.o` of the Wi-Fi blobs, an API in `include/zsdr/espnow.h` and
 the `espnow` shell, the commands of the former coexbench app) needs `wifi`, and is in PSRAM
 only. It has no built-in copy, so `espnow.llext` must be on the volume. `coex` loads it, and
 `espnowtest` loads it alone, without joining an access point:

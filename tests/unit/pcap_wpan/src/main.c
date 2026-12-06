@@ -4,7 +4,7 @@
  * Unit test of the 802.15.4 decoder of apps/pcap (apps/pcap/src/dec_wpan.c) and of the receiver
  * instances behind it (lib/ieee802154/ieee154_phy.c), end to end: O-QPSK frames modulated at
  * the C6's 80 MS/s, mixed to a channel of the M = 40 bank with noise and a carrier offset,
- * packed to int8 as the C6 does, through the fixed-point channelizer (lib/esdr/src/esdr_pfbq.c)
+ * packed to int8 as the C6 does, through the fixed-point channelizer (lib/zsdr/src/zsdr_pfbq.c)
  * into burst buffers, decoded from one channel and from the combination of two neighbours; the
  * channel mode's 2 MS/s (the C6's boxcar over a chip); the combination's sign convention on
  * tones; frames with a bad FCS, both phase trackers completing one frame, noise only, two
@@ -15,12 +15,12 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/ieee154_phy.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/ieee154_phy.h>
 #include <test_rng.h>
 
 #include "decode.h"
-#include <esp_sdr/esdr_pfbq.h>
+#include <zsdr/zsdr_pfbq.h>
 
 /* dec_wpan.c's combination, not in decode.h: the tone tests check its convention directly. */
 void dec_wpan_combine(const struct burst *lo, const struct burst *hi, uint64_t m, uint32_t n,
@@ -68,7 +68,7 @@ void dec_wpan_combine(const struct burst *lo, const struct burst *hi, uint64_t m
 static int16_t raw[2U * STREAM_MAX];
 static int8_t items[2U * STREAM_MAX];
 static uint8_t qmem[40000] __aligned(16);
-static struct esdr_pfbq pq;
+static struct zsdr_pfbq pq;
 
 /* A burst buffer of one channel, filled from the quads. */
 struct tb {
@@ -160,7 +160,7 @@ static void oqpsk_sample(uint32_t nchips, uint32_t s, double *i, double *q)
 		if (k >= nchips) {
 			continue;
 		}
-		v = chip_sign(k) * sin(ESP_SDR_TAU / 2.0 * (double)(s - k * SPC) / (double)PULSE);
+		v = chip_sign(k) * sin(ZSDR_TAU / 2.0 * (double)(s - k * SPC) / (double)PULSE);
 		if (k & 1U) {
 			*q += v;
 		} else {
@@ -216,7 +216,7 @@ static uint32_t make_stream(const uint8_t *psdu, uint8_t len, double amp, double
 {
 	uint32_t nchips = build_chips(psdu, len);
 	uint32_t frame = (nchips + 1U) * SPC, total = LEAD_PAIRS + frame + TAIL_PAIRS;
-	double phase0 = test_rng_uniform() * ESP_SDR_TAU;
+	double phase0 = test_rng_uniform() * ZSDR_TAU;
 
 	zassert_true(total <= STREAM_MAX);
 	for (uint32_t s = 0; s < total; s++) {
@@ -225,7 +225,7 @@ static uint32_t make_stream(const uint8_t *psdu, uint8_t len, double amp, double
 		if (s >= LEAD_PAIRS && s < LEAD_PAIRS + frame) {
 			oqpsk_sample(nchips, s - LEAD_PAIRS, &i, &q);
 		}
-		th = phase0 + ESP_SDR_TAU * offset_hz * (double)s / FS_HZ;
+		th = phase0 + ZSDR_TAU * offset_hz * (double)s / FS_HZ;
 		c = cos(th);
 		sn = sin(th);
 		ri = amp * (i * c - q * sn);
@@ -246,7 +246,7 @@ static void make_tone(double amp, double offset_hz, uint32_t pairs)
 {
 	zassert_true(pairs <= STREAM_MAX && amp <= 127.0);
 	for (uint32_t s = 0; s < pairs; s++) {
-		double th = ESP_SDR_TAU * offset_hz * (double)s / FS_HZ;
+		double th = ZSDR_TAU * offset_hz * (double)s / FS_HZ;
 
 		items[2U * s] = (int8_t)lrint(amp * cos(th));
 		items[2U * s + 1U] = (int8_t)lrint(amp * sin(th));
@@ -301,20 +301,20 @@ static void quad_cb(uint64_t m0, const int16_t *iq, uint8_t valid, uint8_t compl
 /* items[] (pairs of them, shift) from absolute index 0 through the bank into tb_lo and tb_hi. */
 static void channelize(uint32_t pairs, unsigned int shift)
 {
-	struct esdr_pfbq_cfg cfg = {.channels = M, .taps = TAPS, .quads = 1, .gain = (float)GAIN};
+	struct zsdr_pfbq_cfg cfg = {.channels = M, .taps = TAPS, .quads = 1, .gain = (float)GAIN};
 
-	zassert_true(esdr_pfbq_mem_size(&cfg) <= sizeof(qmem), "qmem %u",
-		     (unsigned int)esdr_pfbq_mem_size(&cfg));
-	zassert_ok(esdr_pfbq_init(&pq, &cfg, qmem, sizeof(qmem)));
+	zassert_true(zsdr_pfbq_mem_size(&cfg) <= sizeof(qmem), "qmem %u",
+		     (unsigned int)zsdr_pfbq_mem_size(&cfg));
+	zassert_ok(zsdr_pfbq_init(&pq, &cfg, qmem, sizeof(qmem)));
 	tb_reset(&tb_lo, CH_LO);
 	tb_reset(&tb_hi, CH_HI);
 	for (uint32_t off = 0; off < pairs; off += PUSH_PAIRS) {
 		uint32_t n = pairs - off < PUSH_PAIRS ? pairs - off : PUSH_PAIRS;
-		int ret = esdr_pfbq_push(&pq, off, &items[2U * off], n, shift, 0, 0, quad_cb, NULL);
+		int ret = zsdr_pfbq_push(&pq, off, &items[2U * off], n, shift, 0, 0, quad_cb, NULL);
 
 		zassert_true(ret >= 0, "push %d", ret);
 	}
-	zassert_true(esdr_pfbq_flush(&pq, quad_cb, NULL) >= 0);
+	zassert_true(zsdr_pfbq_flush(&pq, quad_cb, NULL) >= 0);
 	zassert_true(tb_lo.b.n > LEAD_PAIRS / D && tb_hi.b.n == tb_lo.b.n, "frames %u and %u",
 		     tb_lo.b.n, tb_hi.b.n);
 }
@@ -534,7 +534,7 @@ static void combine_alt(const struct burst *lo, const struct burst *hi, uint64_t
 {
 	for (uint32_t i = 0; i < n; i++) {
 		uint64_t mm = m + i;
-		double ph = (conj ? 1.0 : -1.0) * (ESP_SDR_TAU / 4.0) * (double)(mm & 3U);
+		double ph = (conj ? 1.0 : -1.0) * (ZSDR_TAU / 4.0) * (double)(mm & 3U);
 		const int16_t *a = lo->iq + 2U * (uint32_t)(mm - lo->m0);
 		const int16_t *b = hi->iq + 2U * (uint32_t)(mm - hi->m0);
 		double zr, zi;
@@ -565,7 +565,7 @@ ZTEST(pcap_wpan, test_combine_convention)
 
 	ARRAY_FOR_EACH(((const double[]){0.0, 0.5e6}), fi) {
 		const double off = fi == 0 ? 0.0 : 0.5e6;
-		const double want_step = ESP_SDR_TAU * off / (double)CHAN_RATE;
+		const double want_step = ZSDR_TAU * off / (double)CHAN_RATE;
 		uint64_t m;
 		double step, mag;
 
@@ -630,7 +630,7 @@ static struct burst direct_burst(const uint8_t *psdu, uint8_t len, double cfo_hz
 	b.iq = dbuf;
 	if (cfo_hz != 0.0) {
 		for (uint32_t k = 0; k < b.n; k++) {
-			double th = ESP_SDR_TAU * cfo_hz * (double)k / (double)CHAN_RATE;
+			double th = ZSDR_TAU * cfo_hz * (double)k / (double)CHAN_RATE;
 			double i = dbuf[2U * k], q = dbuf[2U * k + 1U];
 
 			dbuf[2U * k] = (int16_t)lrint(i * cos(th) - q * sin(th));
@@ -667,7 +667,7 @@ ZTEST(pcap_wpan, test_half_rate)
 
 			for (uint32_t j = 0; j < SPC; j++) {
 				int64_t s = (int64_t)m * SPC + j + taus[ti] - (int64_t)lead * SPC;
-				double th = ESP_SDR_TAU * cfo_hz * (double)(m * SPC + j) / FS_HZ;
+				double th = ZSDR_TAU * cfo_hz * (double)(m * SPC + j) / FS_HZ;
 				double i = 0.0, q = 0.0;
 
 				if (s >= 0) {
@@ -963,7 +963,7 @@ ZTEST(pcap_wpan, test_preamble_run)
 	run_none = preamble_run(&b);
 	zassert_true(run_none < 3U, "noise showed %u", run_none);
 	for (uint32_t k = 0; k < n; k++) {
-		const double th = ESP_SDR_TAU * 100e3 * (double)k / (double)CHAN_RATE;
+		const double th = ZSDR_TAU * 100e3 * (double)k / (double)CHAN_RATE;
 
 		dbuf[2U * k] = (int16_t)lrint(8000.0 * cos(th));
 		dbuf[2U * k + 1U] = (int16_t)lrint(8000.0 * sin(th));

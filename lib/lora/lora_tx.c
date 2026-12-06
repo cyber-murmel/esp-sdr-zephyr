@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Soft LoRa transmitter, see include/esp_sdr/lora_tx.h. The chirp phase follows up_phase() of
+ * Soft LoRa transmitter, see include/zsdr/lora_tx.h. The chirp phase follows up_phase() of
  * apps/lora/tools/lora_ref.py: for a chirp of value s the phase in turns at chip time t is
  *   P(t) = (s / N - 1 / 2) t + t^2 / (2 N), minus t from the fold at t = N - s on,
  * with t = a + j r for sample j of the chirp: a the chip time of its first sample (below r) and
@@ -15,8 +15,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <esp_sdr/lora_tx.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/lora_tx.h>
+#include <zsdr/zsdr_place.h>
 
 /* Samples between two closed form evaluations of the phase: the 32 bit loop loses under 1e-5 of a
  * turn in that time at the smallest step it can hold, and the 64 bit evaluation costs about 100
@@ -315,9 +315,9 @@ static void segment_fold(struct lora_tx_state *gen)
 /* ------------------------------------------------------------------ samples */
 
 /* The inner loop: interpolated table lookup, then the two accumulators. */
-ESP_SDR_HOT_WITH(PACED_SAMPLE, lora_tx_synthesize, noinline, noclone)
+ZSDR_HOT_WITH(PACED_SAMPLE, lora_tx_synthesize, noinline, noclone)
 static void lora_tx_synthesize(const int16_t *table, uint32_t *phase_inout, uint32_t *freq_inout,
-			       uint32_t step, struct esp_sdr_iq16 *out, uint32_t count)
+			       uint32_t step, struct zsdr_iq16 *out, uint32_t count)
 {
 	uint32_t phase = *phase_inout;
 	uint32_t freq = *freq_inout;
@@ -350,7 +350,7 @@ static uint32_t run_length(const struct lora_tx_state *gen, size_t room)
 	return room < run ? (uint32_t)room : run;
 }
 
-static size_t chirp_render(struct lora_tx_state *gen, struct esp_sdr_iq16 *out, size_t room)
+static size_t chirp_render(struct lora_tx_state *gen, struct zsdr_iq16 *out, size_t room)
 {
 	uint32_t run;
 
@@ -369,7 +369,7 @@ static size_t chirp_render(struct lora_tx_state *gen, struct esp_sdr_iq16 *out, 
 	return run;
 }
 
-size_t lora_tx_render(struct lora_tx_state *gen, struct esp_sdr_iq16 *out, size_t count)
+size_t lora_tx_render(struct lora_tx_state *gen, struct zsdr_iq16 *out, size_t count)
 {
 	size_t written = 0;
 

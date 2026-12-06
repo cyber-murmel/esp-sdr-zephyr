@@ -23,7 +23,7 @@ This log holds the setups, dates and bench tables behind [IEEE 802.15.4](../mode
 
 ## Verdict latency and unit size, bench 2026-10-12
 
-Setup: the XIAO S3 against the C6, coax with 30 dB between them, channel 15 unless noted. The values are on [Gapless receive](../modem/ieee802154.md#gapless-receive). The tools for the runs stay in the tree: the ring's unit length as a run parameter (`esp_sdr_ring_cfg::unit_pairs`), `esp_sdr_ring_now()`, `ieee154_phy_rx_position()`, the driver's verdict counters, `wpan set unit` and `wpan bench ack` (see [wpan](../../tests/bench/wpan/README.rst)).
+Setup: the XIAO S3 against the C6, coax with 30 dB between them, channel 15 unless noted. The values are on [Gapless receive](../modem/ieee802154.md#gapless-receive). The tools for the runs stay in the tree: the ring's unit length as a run parameter (`zsdr_ring_cfg::unit_pairs`), `zsdr_ring_now()`, `ieee154_phy_rx_position()`, the driver's verdict counters, `wpan set unit` and `wpan bench ack` (see [wpan](../../tests/bench/wpan/README.rst)).
 
 Verdict latency is the time from the frame's last sample to the PHY's frame callback, read from the ring's live sample index, over 200 frames of 16 bytes:
 

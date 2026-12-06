@@ -3,7 +3,7 @@
  *
  * The "tx" shell command:
  *   tx boot                      addresses per group, run time layout checks, canary
- *   tx init [MHz]                esp_sdr_init() and the first tune (2437) with the network up
+ *   tx init [MHz]                zsdr_init() and the first tune (2437) with the network up
  *   tx tone <20|40> <s> [rf] [amp 1..40] [k 1..175] [fmt iq8|w32] [verify 0|1]
  *                                stream a tone (k cycles per 351 samples) as packets from the
  *                                injector through the txs path; without rf the transmit chain
@@ -28,7 +28,7 @@
 #include <zephyr/shell/shell_uart.h>
 #include <soc/hp_system_reg.h>
 
-#include <esp_sdr/esp_sdr.h>
+#include <zsdr/zsdr.h>
 
 #include "mode.h"
 #include "net.h"
@@ -42,8 +42,8 @@
 #include "txs_expand.h"
 #include "txs_limits.h"
 
-extern bool esp_sdr_ready;
-bool esp_sdr_s31_dump_ready(void);
+extern bool zsdr_ready;
+bool zsdr_s31_dump_ready(void);
 
 #define MAX_MMC 32
 #define DEFAULT_MHZ 2437U
@@ -164,13 +164,13 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 	inited = false;
 	snap(&before);
 	own0 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
-	dr0 = esp_sdr_s31_dump_ready();
+	dr0 = zsdr_s31_dump_ready();
 	start_time = k_uptime_get();
-	shell_print(sh, "tx init: ownership 0x%08x, dump_ready %d, esp_sdr_init()...", own0, dr0);
-	ret = esp_sdr_init();
+	shell_print(sh, "tx init: ownership 0x%08x, dump_ready %d, zsdr_init()...", own0, dr0);
+	ret = zsdr_init();
 	own1 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
-	dr1 = esp_sdr_s31_dump_ready();
-	shell_print(sh, "tx init: esp_sdr_init() returned %d after %u ms, ownership 0x%08x, dump_ready %d",
+	dr1 = zsdr_s31_dump_ready();
+	shell_print(sh, "tx init: zsdr_init() returned %d after %u ms, ownership 0x%08x, dump_ready %d",
 		    ret, (unsigned int)(k_uptime_get() - start_time), own1, dr1);
 	if (ret == 0) {
 		const int64_t end_time = k_uptime_get();
@@ -179,13 +179,13 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 			    mhz);
 		/* exactly this MHz: set_freq() would keep the offset of the last receive tuning */
 		/* tuned without the lock (16 to 160 ms: the gate on vrt_ctl must not wait); rx_lock keeps other writers out */
-		ret2 = tx_tune_init(&fresh, mhz, esp_sdr_set_lo);
+		ret2 = tx_tune_init(&fresh, mhz, zsdr_set_lo);
 		k_mutex_lock(&carrier_lock, K_FOREVER);
 		tx_carrier = fresh;
 		k_mutex_unlock(&carrier_lock);
 		own2 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
-		dr2 = esp_sdr_s31_dump_ready();
-		shell_print(sh, "tx init: tx_tune_init() (esp_sdr_set_lo()) returned %d after %u ms, ownership 0x%08x, "
+		dr2 = zsdr_s31_dump_ready();
+		shell_print(sh, "tx init: tx_tune_init() (zsdr_set_lo()) returned %d after %u ms, ownership 0x%08x, "
 			    "dump_ready %d", ret2, (unsigned int)(k_uptime_get() - end_time), own2, dr2);
 		if (ret2 == 0) {
 			tuned_mhz = mhz;
@@ -212,7 +212,7 @@ static uint32_t cfg_lat = 0U, cfg_tol = 8U, cfg_ovh = 800U;
 
 bool tx_shell_inited(void)
 {
-	return inited && esp_sdr_ready;
+	return inited && zsdr_ready;
 }
 
 int tx_shell_retune(void)
@@ -225,7 +225,7 @@ int tx_shell_retune(void)
 	k_mutex_lock(&carrier_lock, K_FOREVER);
 	tune = tx_carrier;
 	k_mutex_unlock(&carrier_lock);
-	ret = tx_tune_apply(&tune, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
+	ret = tx_tune_apply(&tune, zsdr_get_freq(), zsdr_get_freq_offset(), zsdr_set_lo);
 	k_mutex_lock(&carrier_lock, K_FOREVER);
 	if (tx_carrier.valid == tune.valid && tx_carrier.mhz == tune.mhz && tx_carrier.khz == tune.khz) {
 		tx_carrier.lo_ok = tune.lo_ok;
@@ -333,7 +333,7 @@ static void print_stats(const struct sink *k, const char *tag, const struct tx_s
 	char errs[96] = "";
 	uint64_t exp_sys = 0U;
 	int64_t ppm = 0;
-	const uint32_t cpu_hz = ESP_SDR_CPU_HZ, packets = MAX(stats->pk_done, 1U);
+	const uint32_t cpu_hz = ZSDR_CPU_HZ, packets = MAX(stats->pk_done, 1U);
 	const struct tx_flip_ev *flip_event = &stats->ev;
 
 	if (stats->sys_cyc != 0U && stats->sys_hz != 0U) {
@@ -464,7 +464,7 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "tx tone: rate 20 or 40, 1 to %u s, amp 1..%d, k 1..%d", MAX_SECONDS, MAX_AMP, MAX_K);
 		return -EINVAL;
 	}
-	if (!inited || !esp_sdr_ready) {
+	if (!inited || !zsdr_ready) {
 		shell_error(sh, "tx tone: run tx init first");
 		return -EAGAIN;
 	}
@@ -519,7 +519,7 @@ static int cmd_kern(const struct shell *sh, size_t argc, char **argv)
 	kernel = txs_kern_find(argv[1]);
 	if (kernel == NULL) {
 		shell_error(sh, "tx kern ref|fast|pie: %s is unknown%s", argv[1],
-			    strcmp(argv[1], "pie") == 0 ? " (CONFIG_ESP_SDR_TXS_PIE is off)" : "");
+			    strcmp(argv[1], "pie") == 0 ? " (CONFIG_ZSDR_TXS_PIE is off)" : "");
 		return -EINVAL;
 	}
 	kern = kernel;
@@ -696,9 +696,9 @@ static int cmd_stat(const struct shell *sh, size_t argc, char **argv)
 	tx_stream_stacks(&free_bytes, &control_unused_bytes);
 	shell_print(sh, "tx stat: stack bytes never used: flip thread %u of 3072, control thread (main) %u of %u",
 		    (unsigned int)free_bytes, (unsigned int)control_unused_bytes, (unsigned int)CONFIG_MAIN_STACK_SIZE);
-	shell_print(sh, "tx stat: ownership 0x%08x, tuned %u MHz, esp_sdr_ready %d, dump_ready %d, kernel %s",
-		    (unsigned int)sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG), tuned_mhz, esp_sdr_ready,
-		    esp_sdr_s31_dump_ready(), kern->name);
+	shell_print(sh, "tx stat: ownership 0x%08x, tuned %u MHz, zsdr_ready %d, dump_ready %d, kernel %s",
+		    (unsigned int)sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG), tuned_mhz, zsdr_ready,
+		    zsdr_s31_dump_ready(), kern->name);
 	return 0;
 }
 
@@ -727,7 +727,7 @@ GUARDED(cmd_stat)
 
 SHELL_STATIC_SUBCMD_SET_CREATE(tx_cmds,
 	SHELL_CMD(boot, NULL, "addresses per group, layout checks, canary", g_cmd_boot),
-	SHELL_CMD_ARG(init, NULL, "[MHz]: esp_sdr_init() and the first tune with the network up", g_cmd_init,
+	SHELL_CMD_ARG(init, NULL, "[MHz]: zsdr_init() and the first tune with the network up", g_cmd_init,
 		      1, 1),
 	SHELL_CMD_ARG(tone, NULL, "<20|40> <seconds> [rf] [amp 1..40] [k 1..175] [fmt iq8|w32] [verify 0|1]",
 		      g_cmd_tone, 3, 9),

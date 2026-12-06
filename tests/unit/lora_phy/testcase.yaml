@@ -1,51 +1,51 @@
 tests:
-  unit.esp_sdr.lora_phy:
+  unit.zsdr.lora_phy:
     # The recordings and the opt-in matrix (LORA_MATRIX_DIR) decode seconds of samples.
     timeout: 600
     extra_configs:
       - CONFIG_CBPRINTF_FP_SUPPORT=y
     tags:
-      - esp-sdr
+      - zsdr
       - lora
     platform_allow:
       - native_sim
       - native_sim/native/64
     integration_platforms:
       - native_sim
-  unit.esp_sdr.lora_phy.dif_emu:
+  unit.zsdr.lora_phy.dif_emu:
     # The same suite with the window FFT in the layout of the S3's esp-dsp kernel.
     timeout: 600
     extra_args: LORA_PHY_DIF_EMU=1
     extra_configs:
       - CONFIG_CBPRINTF_FP_SUPPORT=y
     tags:
-      - esp-sdr
+      - zsdr
       - lora
     platform_allow:
       - native_sim/native/64
     integration_platforms:
       - native_sim/native/64
-  unit.esp_sdr.lora_phy.no_kern:
+  unit.zsdr.lora_phy.no_kern:
     # The portable loops (no vector kernels): the scalar front end sees whole chunks.
     timeout: 600
     extra_args: LORA_PHY_NO_KERN=1
     extra_configs:
       - CONFIG_CBPRINTF_FP_SUPPORT=y
     tags:
-      - esp-sdr
+      - zsdr
       - lora
     platform_allow:
       - native_sim/native/64
     integration_platforms:
       - native_sim/native/64
-  unit.esp_sdr.lora_phy.dif_floor:
+  unit.zsdr.lora_phy.dif_floor:
     # The emulated kernel with its flooring FFT: noise must not form preambles (bin 0 bias).
     timeout: 600
     extra_args: LORA_PHY_DIF_EMU=1 LORA_PHY_FFT_FLOOR=1
     extra_configs:
       - CONFIG_CBPRINTF_FP_SUPPORT=y
     tags:
-      - esp-sdr
+      - zsdr
       - lora
     platform_allow:
       - native_sim/native/64

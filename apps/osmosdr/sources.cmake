@@ -3,11 +3,11 @@
 # The sources of the variant Kconfig selected, in the order the image is linked.
 
 if(CONFIG_OSMOSDR_USB_FS)
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
-  # The crystal calibration requests on the library (ESDR_REQ_GET_CAL here).
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_cal.cmake)
-  # The vendor requests' decoding and checks (esdr_req.h).
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_req.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/common.cmake)
+  # The crystal calibration requests on the library (ZSDR_REQ_GET_CAL here).
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_req_cal.cmake)
+  # The vendor requests' decoding and checks (zsdr_req.h).
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_req.cmake)
 
   target_sources(app PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/src/main.c
@@ -18,7 +18,7 @@ if(CONFIG_OSMOSDR_USB_FS)
 elseif(CONFIG_OSMOSDR_USB_HS)
   # A software reset (CONFIG_REBOOT, not in this image: no `kernel reboot`, no reset on a fatal error) would have to stop what
   # the image runs first, MCUboot being loaded over it: lib/app_common/reboot_s31.cmake wraps it then, and does nothing now.
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)
 
   include(${ZEPHYR_BASE}/samples/subsys/usb/common/common.cmake)
 
@@ -26,9 +26,9 @@ elseif(CONFIG_OSMOSDR_USB_HS)
   target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src ${CMAKE_CURRENT_LIST_DIR}/../../include)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/hs/main.c ${CMAKE_CURRENT_LIST_DIR}/src/usb_sdr.c
     ${CMAKE_CURRENT_LIST_DIR}/src/usb_start.c)
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_cal.cmake)
-  # The vendor requests' decoding and checks (esdr_req.h).
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_req.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_req_cal.cmake)
+  # The vendor requests' decoding and checks (zsdr_req.h).
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_req.cmake)
 elseif(CONFIG_OSMOSDR_BRIDGE)
   include(${ZEPHYR_BASE}/samples/subsys/usb/common/common.cmake)
 
@@ -37,22 +37,22 @@ elseif(CONFIG_OSMOSDR_BRIDGE)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/bridge/main.c ${CMAKE_CURRENT_LIST_DIR}/src/usb_sdr.c
     ${CMAKE_CURRENT_LIST_DIR}/src/usb_start.c)
   # The radio over SDIO, shared with the MicroPython app.
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_sdio_host.cmake)
-  # The gapless stream's channelizer (ESDR_REQ_SET_CHANNELIZER), and the CPU clock.
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_pfbq.cmake)
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/app_clock.cmake)
-  # Cycle counts of the channelizer's kernels (esdr_pfbq_prof[]) for ESDR_REQ_SET_CHANNELIZER's
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_sdio_host.cmake)
+  # The gapless stream's channelizer (ZSDR_REQ_SET_CHANNELIZER), and the CPU clock.
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_pfbq.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/app_clock.cmake)
+  # Cycle counts of the channelizer's kernels (zsdr_pfbq_prof[]) for ZSDR_REQ_SET_CHANNELIZER's
   # statistics.
-  set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/../../lib/esdr/src/esdr_pfbq.c APPEND PROPERTY
-    COMPILE_DEFINITIONS ESDR_PFBQ_PROFILE)
+  set_property(SOURCE ${CMAKE_CURRENT_LIST_DIR}/../../lib/zsdr/src/zsdr_pfbq.c APPEND PROPERTY
+    COMPILE_DEFINITIONS ZSDR_PFBQ_PROFILE)
 elseif(CONFIG_OSMOSDR_SERIAL)
-  # The protocol header is the USB_FS variant's; the crystal calibration requests (ESDR_REQ_GET_CAL,
-  # ESDR_REQ_SET_CAL) are the shared ones. No settings store here: the WHY2025 badge's C6 has no
+  # The protocol header is the USB_FS variant's; the crystal calibration requests (ZSDR_REQ_GET_CAL,
+  # ZSDR_REQ_SET_CAL) are the shared ones. No settings store here: the WHY2025 badge's C6 has no
   # RAM for one beside its gapless ring, its P4 keeps the record (apps/micropython's ltecal).
   target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../../include)
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_cal.cmake)
-  # The vendor requests' decoding and checks (esdr_req.h).
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_req.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_req_cal.cmake)
+  # The vendor requests' decoding and checks (zsdr_req.h).
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_req.cmake)
   target_sources(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/serial/main.c)
   target_sources_ifdef(CONFIG_APP_LINK_SDIO app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/serial/link_sdio.c)
   target_sources_ifdef(CONFIG_APP_FW_UPDATE app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/src/serial/fw_update.c)

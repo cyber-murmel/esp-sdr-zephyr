@@ -47,9 +47,9 @@
 #include <zephyr/random/random.h>
 #include <zephyr/sys/atomic.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/util/cycles.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/util/cycles.h>
 
 #include "ctlproto.h"
 #include "mode.h"
@@ -71,7 +71,7 @@
 
 LOG_MODULE_DECLARE(vrt, LOG_LEVEL_INF);
 
-extern bool esp_sdr_ready;
+extern bool zsdr_ready;
 
 #define SILENT_MS (CONFIG_APP_VRT_SILENT_S * 1000)
 #define SLOTS     6U
@@ -80,7 +80,7 @@ extern bool esp_sdr_ready;
 /* The status thread wakes every kernel tick (CONFIG_SYS_CLOCK_TICKS_PER_SEC 10000: 100 us) and sends a
  * status when a flip published one, or ST_TICKS (200 us) after the last; after the end the ENDED status
  * every ENDED_TICKS (20 ms) until the subscription goes. Ticks, not the CPU's cycle counter
- * (esp_sdr_cycles(): 32 bit, wraps in 13 s at 320 MHz). k_cycle_get_32() is the 16 MHz system timer:
+ * (zsdr_cycles(): 32 bit, wraps in 13 s at 320 MHz). k_cycle_get_32() is the 16 MHz system timer:
  * it wraps in 268 s. */
 #define US_TICKS(us) ((us) * CONFIG_SYS_CLOCK_TICKS_PER_SEC / 1000000U)
 BUILD_ASSERT(CONFIG_SYS_CLOCK_TICKS_PER_SEC == 10000, "the status thread's 100 us wake needs the 10 kHz tick (prj.conf)");
@@ -112,7 +112,7 @@ _Static_assert(TXF_PORT == TX_PORT, "the filter's port is the stream's");
 
 /* Receive interrupt, every good frame. Not ours: the stack's (false). A frame to our UDP port: ours, the
  * packet is handed to the stream or dropped here (tx_filter.h says which). */
-static ESP_SDR_CODE(EVENT, tx_hook) bool tx_hook(const struct device *dev,
+static ZSDR_CODE(EVENT, tx_hook) bool tx_hook(const struct device *dev,
 						 const struct dwmac_rx_frame *frame, void *user)
 {
 	uint16_t off, vlen;
@@ -210,7 +210,7 @@ static struct {
 	uint32_t seq;
 #endif
 	uint16_t ip_id;
-} net ESP_SDR_DATA_F(STATE, net, NOINIT);
+} net ZSDR_DATA_F(STATE, net, NOINIT);
 
 /* The dispatcher's state (the cookie protocol with its budgets, the transmit session, the counters) and the
  * control path's counters: cold, written by the control thread and the receive thread of the network on CPU 0
@@ -219,7 +219,7 @@ static struct {
 	struct vrt_disp disp;
 	uint32_t dropped, rejected, rf_stops, no_slot;
 	uint32_t drop_read, drop_budget, drop_full; /* dropped, by where */
-} cold ESP_SDR_DATA_F(BULK, cold, NOINIT);
+} cold ZSDR_DATA_F(BULK, cold, NOINIT);
 
 #if defined(CONFIG_APP_VRT_TX)
 static atomic_t live;      /* a subscriber */
@@ -234,16 +234,16 @@ static atomic_t arm_until_s, arm_gen, sub_gen; /* arm_gen: the subscriber (sub_g
 static uint32_t arm_left_s(void);
 static struct k_spinlock tlk, rlk;
 static bool starting, done_early; /* under rlk: op_start() is between the transmit start and the end of run_state */
-static struct k_sem st_wake ESP_SDR_DATA_F(STATE, st_wake, NOINIT);
-static struct k_thread st_thread ESP_SDR_DATA_F(STATE, st_thread, NOINIT);
+static struct k_sem st_wake ZSDR_DATA_F(STATE, st_wake, NOINIT);
+static struct k_thread st_thread ZSDR_DATA_F(STATE, st_thread, NOINIT);
 static K_THREAD_STACK_DEFINE(st_stack, 1280);
 #endif
 
-static struct k_mutex plk ESP_SDR_DATA_F(STATE, plk, NOINIT);
-static struct k_msgq ctl_q ESP_SDR_DATA_F(STATE, ctl_q, NOINIT);
+static struct k_mutex plk ZSDR_DATA_F(STATE, plk, NOINIT);
+static struct k_msgq ctl_q ZSDR_DATA_F(STATE, ctl_q, NOINIT);
 /* the queue's buffer: plain data of the control path, PSRAM */
-static char ctl_q_buf[CTL_Q_MSGS * sizeof(struct ctlmsg)] __aligned(4) ESP_SDR_DATA_F(BULK, ctl_q_buf, NOINIT);
-static struct k_thread ctl_thread ESP_SDR_DATA_F(STATE, ctl_thread, NOINIT);
+static char ctl_q_buf[CTL_Q_MSGS * sizeof(struct ctlmsg)] __aligned(4) ZSDR_DATA_F(BULK, ctl_q_buf, NOINIT);
+static struct k_thread ctl_thread ZSDR_DATA_F(STATE, ctl_thread, NOINIT);
 
 /* In group 3, not zeroed at boot: `tx net` before net_init() (main waits for the network config first) reads
  * their stack_info */
@@ -257,7 +257,7 @@ static int net_threads_zero(void)
 }
 SYS_INIT(net_threads_zero, POST_KERNEL, 0);
 /* the control thread: cold, its stack in PSRAM (place.h) */
-ESP_SDR_STACK_DEFINE(ctl_stack, 4096);
+ZSDR_STACK_DEFINE(ctl_stack, 4096);
 
 static const struct device *eth_dev;
 static struct net_if *iface;
@@ -269,7 +269,7 @@ static uint64_t now_ns(void)
 
 /* ---- sending: a slot holds the header and the body until the MAC is done with them ---- */
 
-static ESP_SDR_CODE(EVENT, slot_done) void slot_done(void *arg)
+static ZSDR_CODE(EVENT, slot_done) void slot_done(void *arg)
 {
 	atomic_clear((atomic_t *)arg);
 }
@@ -351,21 +351,21 @@ static struct slot *slot_for_sub(struct nf_tmpl *tmpl)
 static int slot_send_timed(struct slot *slot, struct nf_tmpl *tmpl, size_t len, uint32_t *cycles_seal, uint32_t *queue_cycles)
 {
 	struct dwmac_tx_frame frame;
-	const uint32_t start_cycles = esp_sdr_cycles();
+	const uint32_t start_cycles = zsdr_cycles();
 	uint32_t end_cycles;
 
 	nf_seal(tmpl, slot->hdr, 0, slot->body, len);
-	end_cycles = esp_sdr_cycles();
+	end_cycles = zsdr_cycles();
 	frame = (struct dwmac_tx_frame){.b1 = slot->hdr, .l1 = tmpl->len, .b2 = slot->body, .l2 = (uint16_t)len,
 				    .done = slot_done, .arg = &slot->busy};
 	if (dwmac_send_frames(eth_dev, &frame, 1) != 1) {
 		atomic_clear(&slot->busy);
 		*cycles_seal = end_cycles - start_cycles;
-		*queue_cycles = esp_sdr_cycles() - end_cycles;
+		*queue_cycles = zsdr_cycles() - end_cycles;
 		return -EAGAIN;
 	}
 	*cycles_seal = end_cycles - start_cycles;
-	*queue_cycles = esp_sdr_cycles() - end_cycles;
+	*queue_cycles = zsdr_cycles() - end_cycles;
 	return 0;
 }
 
@@ -374,9 +374,9 @@ static bool send_status(void)
 {
 	struct nf_tmpl tmpl;
 	uint32_t flags = 0U, c_hdr, c_rec, c_seal, c_q;
-	const uint32_t start_cycles = esp_sdr_cycles();
+	const uint32_t start_cycles = zsdr_cycles();
 	struct slot *slot = slot_for_sub(&tmpl);
-	uint32_t end_cycles = esp_sdr_cycles();
+	uint32_t end_cycles = zsdr_cycles();
 
 	if (slot == NULL) {
 		net.st_busy++;
@@ -390,7 +390,7 @@ static bool send_status(void)
 		net.st_fail_r++;
 		return false;
 	}
-	c_rec = esp_sdr_cycles() - end_cycles;
+	c_rec = zsdr_cycles() - end_cycles;
 	{
 		const int state = (int)atomic_get(&run_state);
 
@@ -738,7 +738,7 @@ static bool op_rf_ok(void *ctx, uint8_t rate)
 	ARG_UNUSED(ctx);
 	/* the carrier of tx init: the run retunes to it, the LO may be at the receive frequency now. The mode owner asks
 	 * again when the run starts (a `tx init` in between) */
-	return tx_net_armed_s() != 0U && tx_shell_inited() && esp_sdr_ready && tx_shell_rf_ok(RF_K, rate);
+	return tx_net_armed_s() != 0U && tx_shell_inited() && zsdr_ready && tx_shell_rf_ok(RF_K, rate);
 }
 
 /* Nothing of the session changes until the stream has started: a refused start leaves the last run as it was. */

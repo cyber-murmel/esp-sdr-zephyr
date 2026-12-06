@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.zigbee_frame:
+  unit.zsdr.zigbee_frame:
     tags:
-      - esp-sdr
+      - zsdr
       - zigbee
     platform_allow:
       - native_sim

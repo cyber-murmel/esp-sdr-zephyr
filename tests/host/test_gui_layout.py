@@ -3,7 +3,7 @@
 
 from conftest import load
 
-layout = load("apps/micropython/modules/gnuradio/_layout.py", "esdr_gui_layout")
+layout = load("apps/micropython/modules/gnuradio/_layout.py", "zsdr_gui_layout")
 
 ROW = 26
 HEADER = 18

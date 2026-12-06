@@ -37,11 +37,11 @@ def test_a_section_per_physical_board_with_the_commands(tmp_path):
     assert text.count("<details>") == text.count("</details>") == 2
     assert "<summary>Seeed XIAO ESP32S3</summary>" in text
     assert "esptool --chip esp32s3 write-flash 0x0 a.bin" in text
-    assert "`esp-sdr-v1-xiao_esp32s3.zip`" in text and "`multiapp`, `osmosdr`" in text
+    assert "`zsdr-v1-xiao_esp32s3.zip`" in text and "`multiapp`, `osmosdr`" in text
     # The MCH2022's two targets share one section.
     mch = text.split("<summary>MCH2022")[1].split("</details>")[0]
     assert "esptool --chip esp32 write-flash 0x0 b.bin" in mch and "Hold SELECT" in mch
-    assert "esp-sdr-v1-mch2022.zip" in mch and "esp-sdr-v1-mch2022_rp2040.zip" in mch
+    assert "zsdr-v1-mch2022.zip" in mch and "zsdr-v1-mch2022_rp2040.zip" in mch
 
 
 def test_a_board_without_a_name_stops(tmp_path):

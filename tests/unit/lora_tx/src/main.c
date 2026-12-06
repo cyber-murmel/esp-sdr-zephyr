@@ -16,8 +16,8 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/lora_phy.h>
-#include <esp_sdr/lora_tx.h>
+#include <zsdr/lora_phy.h>
+#include <zsdr/lora_tx.h>
 
 #include "vectors.h"
 
@@ -27,11 +27,11 @@ static struct lora_tx_state tx_state;
 static struct lora_phy rx;
 static struct lora_phy_frame frames[4];
 
-static struct esp_sdr_iq16 *render_frame(const struct lora_tx_cfg *cfg, const uint8_t *payload,
+static struct zsdr_iq16 *render_frame(const struct lora_tx_cfg *cfg, const uint8_t *payload,
 					 size_t len, size_t chunk, size_t *count_out)
 {
 	int total = lora_tx_init(&tx_state, cfg, payload, len);
-	struct esp_sdr_iq16 *samples;
+	struct zsdr_iq16 *samples;
 	size_t done = 0;
 
 	zassert_true(total > 0, "init: %d", total);
@@ -80,7 +80,7 @@ ZTEST(lora_tx, test_samples_match_the_reference)
 		const struct txv_case *vec = &txv_cases[c];
 		struct lora_tx_cfg cfg = cfg_of_case(vec);
 		uint8_t payload[8];
-		struct esp_sdr_iq16 *samples;
+		struct zsdr_iq16 *samples;
 		size_t count, points = 0;
 		double square_sum = 0, worst_cycles = 0, worst_amp = 0;
 
@@ -89,7 +89,7 @@ ZTEST(lora_tx, test_samples_match_the_reference)
 		zassert_equal(count, vec->count, "case %zu: %zu samples, the reference has %u", c, count,
 			      vec->count);
 		for (size_t k = 0; k * vec->stride < count; k++, points++) {
-			const struct esp_sdr_iq16 *mine = &samples[k * vec->stride];
+			const struct zsdr_iq16 *mine = &samples[k * vec->stride];
 			const int16_t *ref = &txv_samples[2 * (vec->offset + k)];
 			double phase_diff = atan2((double)mine->q * ref[0] - (double)mine->i * ref[1],
 						  (double)mine->i * ref[0] + (double)mine->q * ref[1]);
@@ -116,7 +116,7 @@ static void chunk_independent(uint8_t sf, uint32_t bw, uint32_t fs, bool inverte
 	struct lora_tx_cfg cfg;
 	uint8_t payload[5] = {1, 2, 3, 4, 250};
 	size_t count_a, count_b, count_c;
-	struct esp_sdr_iq16 *by_one, *by_big, *by_odd;
+	struct zsdr_iq16 *by_one, *by_big, *by_odd;
 
 	lora_tx_cfg_defaults(&cfg);
 	cfg.sf = sf;
@@ -155,7 +155,7 @@ static void loopback_at(uint8_t sf, uint32_t bw, bool inverted, double cfo_hz, u
 				      .iq_inverted = inverted, .gain_q8 = 256,
 				      .cfo_prior_hz = (double)if_hz};
 	struct lora_tx_cfg cfg;
-	struct esp_sdr_iq16 *samples;
+	struct zsdr_iq16 *samples;
 	int16_t *padded;
 	size_t count, lead = (size_t)(2.5 * (1 << sf) * fs / bw), need;
 

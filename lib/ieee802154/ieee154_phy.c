@@ -14,8 +14,8 @@
 #include <stddef.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/ieee154_phy.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/ieee154_phy.h>
 
 /* CALIBRATE: one of 0, 0x55555555, 0xAAAAAAAA, 0xFFFFFFFF.
  * Modulate a frame with ieee154_phy_modulate(), feed it to
@@ -97,7 +97,7 @@ static const uint16_t crc16_nibble[16] = {
 	0x8408, 0x9489, 0xa50a, 0xb58b, 0xc60c, 0xd68d, 0xe70e, 0xf78f,
 };
 
-ESP_SDR_CODE(EVENT, crc16)
+ZSDR_CODE(EVENT, crc16)
 static uint16_t crc16(const uint8_t *data, int length_bytes)
 {
 	uint16_t crc = 0;
@@ -151,7 +151,7 @@ void ieee154_phy_set_rx_cb(ieee154_phy_frame_cb_t callback, void *user)
  * chips_msk[k + 8] == ~chips_msk[k] & DMASK, and its errors are 31 less those of k. Half the
  * popcounts, the same winner, ties to the lowest symbol as before.
  */
-ESP_SDR_CODE(SAMPLE, match)
+ZSDR_CODE(SAMPLE, match)
 static int match(uint32_t window, int *err)
 {
 	int best = 0, best_errors = 33, errors[8];
@@ -185,7 +185,7 @@ static void trk_reset(struct ieee154_phy_trk *trk)
  * one goes to the all-frames callback only, once: both trackers may complete it, a sample or two
  * apart (a good copy from the sibling still follows: ieee154_phy_all_cb_t).
  */
-ESP_SDR_CODE(EVENT, frame_done)
+ZSDR_CODE(EVENT, frame_done)
 static void frame_done(struct ieee154_phy_rx *receiver, struct ieee154_phy_trk *trk)
 {
 	struct ieee154_phy_trk *sib = trk == &receiver->trk[0] ? &receiver->trk[1] : &receiver->trk[0];
@@ -299,7 +299,7 @@ static inline __attribute__((always_inline)) void trk_take_symbol(struct ieee154
  * Everything but a preamble miss while hunting: trk->win and trk->nchip already
  * hold the new chip (ieee154_phy_rx_block_i() keeps the common case inline).
  */
-ESP_SDR_CODE(SAMPLE, trk_chip_slow)
+ZSDR_CODE(SAMPLE, trk_chip_slow)
 static __attribute__((noinline)) void trk_chip_slow(struct ieee154_phy_rx *receiver,
 						    struct ieee154_phy_trk *trk)
 {
@@ -471,7 +471,7 @@ static inline int hunt_close(uint32_t xor_word)
 		w_ = (w_ << 1) | (uint32_t)(phase_step > 0);                                          \
 	} while (0)
 
-ESP_SDR_CODE(SAMPLE, hunt_pairs)
+ZSDR_CODE(SAMPLE, hunt_pairs)
 static __attribute__((noinline, optimize("O2"))) size_t hunt_pairs(struct hunt_st *state,
 								   const int16_t *samples_iq,
 								   size_t pairs, int *hit)
@@ -560,7 +560,7 @@ static __attribute__((noinline, optimize("O2"))) size_t hunt_pairs(struct hunt_s
 		}                                                                            \
 	} while (0)
 
-ESP_SDR_CODE(SAMPLE, ieee154_phy_rx_block_i)
+ZSDR_CODE(SAMPLE, ieee154_phy_rx_block_i)
 void ieee154_phy_rx_block_i(struct ieee154_phy_rx *receiver, const int16_t *samples_iq, size_t count_samples)
 {
 	int32_t dci = receiver->dc_i, dcq = receiver->dc_q, i_prev1 = receiver->pi1, q_prev1 = receiver->pq1, i_prev2 = receiver->pi2,

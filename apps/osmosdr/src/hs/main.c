@@ -1,8 +1,8 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * An ESP32-S31 as a USB high-speed osmosdr device (esdr_proto.h), the radio on the same chip. The
- * ring's nodes (esp_sdr_diag16.h) are blocks of the wire format with their header left out: the
+ * An ESP32-S31 as a USB high-speed osmosdr device (zsdr_proto.h), the radio on the same chip. The
+ * ring's nodes (zsdr_diag16.h) are blocks of the wire format with their header left out: the
  * header goes into the hole, and eight blocks at a time go to USB in memory of their own. See
  * ../../doc/s31.rst.
  */
@@ -19,32 +19,32 @@
 
 #include <zephyr/app_version.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_diag16.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_diag16.h>
+#include <zsdr/zsdr_rx.h>
 
-#include <esp_sdr/esdr_cal.h>
-#include <esp_sdr/esdr_dev.h>
-#include <esp_sdr/esdr_proto.h>
-#include <esp_sdr/esdr_req.h>
+#include <zsdr/zsdr_req_cal.h>
+#include <zsdr/zsdr_dev.h>
+#include <zsdr/zsdr_proto.h>
+#include <zsdr/zsdr_req.h>
 #include "usb_sdr.h"
 #include "usb_start.h"
 
 LOG_MODULE_REGISTER(osmosdr_hs, LOG_LEVEL_INF);
 
-BUILD_ASSERT(ESP_SDR_DIAG16_NODE == ESDR_BLOCK_BYTES, "a node is a block");
-BUILD_ASSERT(ESP_SDR_DIAG16_HOLE == sizeof(struct esdr_block_hdr), "the hole holds the header");
+BUILD_ASSERT(ZSDR_DIAG16_NODE == ZSDR_BLOCK_BYTES, "a node is a block");
+BUILD_ASSERT(ZSDR_DIAG16_HOLE == sizeof(struct zsdr_block_hdr), "the hole holds the header");
 
 /*
  * 20 MS/s fills high-speed bulk's share. The ring takes 160 MHz over an even divider; down to 2
- * MS/s that is these (ESDR_REQ_GET_RATES). Hosts that know only max >> k get 20, 10 and 5.
+ * MS/s that is these (ZSDR_REQ_GET_RATES). Hosts that know only max >> k get 20, 10 and 5.
  */
 #define RATE_MAX_HZ 20000000U
 #define RATE_COUNT  3U
 #define RATE_START  RATE_MAX_HZ
 static const uint32_t rates_hz[] = {20000000U, 16000000U, 10000000U, 8000000U, 5000000U,
 				    4000000U, 3200000U, 2500000U, 2000000U};
-BUILD_ASSERT(ARRAY_SIZE(rates_hz) <= ESDR_RATES_MAX, "more rates than a reply holds");
+BUILD_ASSERT(ARRAY_SIZE(rates_hz) <= ZSDR_RATES_MAX, "more rates than a reply holds");
 
 /* The S31's PLL, with no divided LO; the top end differs a little between chips. */
 #define FREQ_MIN_HZ 2200000000ULL
@@ -52,26 +52,26 @@ BUILD_ASSERT(ARRAY_SIZE(rates_hz) <= ESDR_RATES_MAX, "more rates than a reply ho
 
 /* Eight blocks a transfer, a quarter of the ring: 1.2 kHz at 20 MS/s. */
 #define BATCH_NODES   8U
-#define BATCH_BYTES   (BATCH_NODES * ESDR_BLOCK_BYTES)
-BUILD_ASSERT(CONFIG_ESP_SDR_DIAG16_RING_KB * 1024U % BATCH_BYTES == 0U, "whole batches in the ring");
+#define BATCH_BYTES   (BATCH_NODES * ZSDR_BLOCK_BYTES)
+BUILD_ASSERT(CONFIG_ZSDR_DIAG16_RING_KB * 1024U % BATCH_BYTES == 0U, "whole batches in the ring");
 /*
  * Transfers waiting for the host. The ring never waits, so they have memory of their own: a host
  * that falls behind gets whole blocks or none, never what the DMA has written over them. Copying,
  * that is in_buf; with CONFIG_APP_HS_ZEROCOPY it is the ring's slabs themselves, as many spare
- * ones as the library has (CONFIG_ESP_SDR_DIAG16_SPARE_SLABS, this many).
+ * ones as the library has (CONFIG_ZSDR_DIAG16_SPARE_SLABS, this many).
  */
 #define IN_FLIGHT_MAX 3
-BUILD_ASSERT(!IS_ENABLED(CONFIG_APP_HS_ZEROCOPY) || BATCH_NODES == ESP_SDR_DIAG16_SLAB_NODES,
+BUILD_ASSERT(!IS_ENABLED(CONFIG_APP_HS_ZEROCOPY) || BATCH_NODES == ZSDR_DIAG16_SLAB_NODES,
 	     "a batch is a slab");
 #if defined(CONFIG_APP_HS_ZEROCOPY)
-BUILD_ASSERT(CONFIG_ESP_SDR_DIAG16_SPARE_SLABS >= IN_FLIGHT_MAX, "a spare for every transfer");
+BUILD_ASSERT(CONFIG_ZSDR_DIAG16_SPARE_SLABS >= IN_FLIGHT_MAX, "a spare for every transfer");
 #endif
 
 /* Three transfers take some 3 ms; longer, and the host has stopped reading. */
 #define DRAIN_MS  20
 #define CANCEL_MS 200
 
-#define OUT_BYTES ESDR_BLOCK_BYTES
+#define OUT_BYTES ZSDR_BLOCK_BYTES
 #define BW_MIN_MHZ 13U
 #define POLL_MS    100
 
@@ -87,8 +87,8 @@ struct settings {
 /* Written by the USB thread, read by the stream thread: guarded by the lock. */
 static struct k_spinlock want_lock;
 static struct settings want = {
-	.mode = ESDR_MODE_OFF,
-	.rx_gain = ESDR_GAIN_AUTO,
+	.mode = ZSDR_MODE_OFF,
+	.rx_gain = ZSDR_GAIN_AUTO,
 	.freq_hz = 2412000000ULL,
 	.rate_hz = RATE_START,
 };
@@ -113,7 +113,7 @@ static uint16_t gain_max;
 static atomic_t want_gen;
 static atomic_val_t run_gen;
 
-static struct esdr_stats stats;
+static struct zsdr_proto_stats stats;
 static atomic_t in_flight;
 #if !defined(CONFIG_APP_HS_ZEROCOPY)
 static uint8_t in_buf[IN_FLIGHT_MAX][BATCH_BYTES] __aligned(64);
@@ -141,7 +141,7 @@ static uint8_t out_buf[2][OUT_BYTES] __aligned(64);
 static void stream_replan(void)
 {
 	atomic_inc(&want_gen);
-	esp_sdr_diag16_stop();
+	zsdr_diag16_stop();
 	k_sem_give(&kick);
 }
 
@@ -157,8 +157,8 @@ static void batch_drop(uint32_t dropped_nodes)
 {
 	/* The host is behind: these go, the next block says so. */
 	stats.rx_overflows++;
-	stats.rx_overflow_samples += (uint64_t)dropped_nodes * ESP_SDR_DIAG16_PAYLOAD / 2U;
-	next_flags |= ESDR_BLK_GAP | ESDR_BLK_OVERFLOW;
+	stats.rx_overflow_samples += (uint64_t)dropped_nodes * ZSDR_DIAG16_PAYLOAD / 2U;
+	next_flags |= ZSDR_BLK_GAP | ZSDR_BLK_OVERFLOW;
 }
 
 #if defined(CONFIG_APP_HS_ZEROCOPY)
@@ -170,7 +170,7 @@ static void batch_drop(uint32_t dropped_nodes)
  */
 static void batch_send(void)
 {
-	size_t bytes = batch_n * ESDR_BLOCK_BYTES;
+	size_t bytes = batch_n * ZSDR_BLOCK_BYTES;
 	uint8_t *first = batch_first;
 	uint32_t node_count = batch_n;
 	uint8_t *slab;
@@ -184,27 +184,27 @@ static void batch_send(void)
 		batch_drop(node_count);
 		return;
 	}
-	if (esp_sdr_diag16_slab_detach(batch_index, &slab) != 0) {
+	if (zsdr_diag16_slab_detach(batch_index, &slab) != 0) {
 		batch_drop(node_count);
 		return;
 	}
 	if (IS_ENABLED(CONFIG_APP_HS_SELFTEST)) {
 		/* The swap's cost is the point: the memory goes straight back. */
 		stats.rx_blocks += node_count;
-		(void)esp_sdr_diag16_slab_release(slab);
+		(void)zsdr_diag16_slab_release(slab);
 		return;
 	}
 	atomic_inc(&in_flight);
 	if (usb_sdr_submit_in(first, bytes) != 0) {
 		atomic_dec(&in_flight);
-		(void)esp_sdr_diag16_slab_release(slab);
+		(void)zsdr_diag16_slab_release(slab);
 		batch_drop(node_count);
 	}
 }
 #else
 static void batch_send(void)
 {
-	size_t bytes = batch_n * ESDR_BLOCK_BYTES;
+	size_t bytes = batch_n * ZSDR_BLOCK_BYTES;
 	const uint8_t *first = batch_first;
 	uint8_t *copy = in_buf[in_next];
 	uint32_t block_count = batch_n;
@@ -221,7 +221,7 @@ static void batch_send(void)
 	}
 	memcpy(copy, first, bytes);
 	/* A thread held off long enough has copied what the DMA was writing. */
-	if (!esp_sdr_diag16_node_valid(batch_index)) {
+	if (!zsdr_diag16_node_valid(batch_index)) {
 		batch_drop(block_count);
 		return;
 	}
@@ -242,18 +242,18 @@ static void batch_send(void)
 
 static void ring_sink(void *user, uint8_t *node, uint64_t index)
 {
-	struct esdr_block_hdr *header = (struct esdr_block_hdr *)node;
+	struct zsdr_block_hdr *header = (struct zsdr_block_hdr *)node;
 	/* From the index, never the address: after a swap the nodes are not one run of memory. */
-	uint32_t node_nr = esp_sdr_diag16_node_nr(index);
+	uint32_t node_nr = zsdr_diag16_node_nr(index);
 	uint64_t sample;
 
 	ARG_UNUSED(user);
 	/*
-	 * esp_sdr_diag16_run() clears a stop requested just before it starts: this ends that run.
+	 * zsdr_diag16_run() clears a stop requested just before it starts: this ends that run.
 	 * Quitting counts too: a stop that came after main() read its generation is not a new one.
 	 */
 	if (atomic_get(&want_gen) != run_gen || HS_QUIT()) {
-		esp_sdr_diag16_stop();
+		zsdr_diag16_stop();
 	}
 	if (run_first) {
 		run_first = false;
@@ -272,16 +272,16 @@ static void ring_sink(void *user, uint8_t *node, uint64_t index)
 		/* The consumer fell a ring behind: the samples between are gone, and so is what
 		 * was gathered, which the DMA has been over.
 		 */
-		next_flags |= ESDR_BLK_GAP;
+		next_flags |= ZSDR_BLK_GAP;
 		stats.rx_ring_lost_pairs += sample - next_index +
-					    (uint64_t)batch_n * ESP_SDR_DIAG16_PAYLOAD / 2U;
+					    (uint64_t)batch_n * ZSDR_DIAG16_PAYLOAD / 2U;
 		batch_first = NULL;
 		batch_n = 0U;
 	}
-	next_index = sample + ESP_SDR_DIAG16_PAYLOAD / 2U;
-	header->magic = ESDR_BLOCK_MAGIC;
+	next_index = sample + ZSDR_DIAG16_PAYLOAD / 2U;
+	header->magic = ZSDR_BLOCK_MAGIC;
 	header->flags = next_flags;
-	header->samples = ESP_SDR_DIAG16_PAYLOAD / 2U;
+	header->samples = ZSDR_DIAG16_PAYLOAD / 2U;
 	header->index = sample;
 	next_flags = 0U;
 	if (batch_first == NULL) {
@@ -298,11 +298,11 @@ static void radio_bandwidth(const struct settings *wanted)
 {
 	uint32_t bw_min_mhz, bw_max_mhz, mhz;
 
-	esp_sdr_rx_bandwidth_range(&bw_min_mhz, &bw_max_mhz);
+	zsdr_rx_bandwidth_range(&bw_min_mhz, &bw_max_mhz);
 	/* Open to what the rate holds, as far as the filter goes. */
 	mhz = wanted->bandwidth_hz != 0U ? wanted->bandwidth_hz / 1000000U :
 				      MAX(wanted->rate_hz / 1000000U, BW_MIN_MHZ);
-	(void)esp_sdr_rx_set_bandwidth(CLAMP(mhz, bw_min_mhz, bw_max_mhz));
+	(void)zsdr_rx_set_bandwidth(CLAMP(mhz, bw_min_mhz, bw_max_mhz));
 }
 
 /*
@@ -314,12 +314,12 @@ static void radio_bandwidth(const struct settings *wanted)
 static int radio_apply(const struct settings *wanted)
 {
 	if (!have_valid || wanted->freq_hz != have.freq_hz || wanted->corr_ppb != have.corr_ppb) {
-		struct esdr_lo_split lo_split;
+		struct zsdr_lo_split lo_split;
 		k_spinlock_key_t key;
 
 		/* A fast crystal puts the LO high: program the opposite offset. */
-		esdr_lo_split(wanted->freq_hz, wanted->corr_ppb, &lo_split);
-		tune_ret = esp_sdr_set_lo(lo_split.mhz, lo_split.khz);
+		zsdr_lo_split(wanted->freq_hz, wanted->corr_ppb, &lo_split);
+		tune_ret = zsdr_set_lo(lo_split.mhz, lo_split.khz);
 		if (tune_ret != 0) {
 			LOG_ERR("%u MHz: %d, no stream", lo_split.mhz, tune_ret);
 			stats.ring_errors++;
@@ -335,7 +335,7 @@ static int radio_apply(const struct settings *wanted)
 		k_spin_unlock(&want_lock, key);
 	}
 	if (!have_valid || wanted->rx_gain != have.rx_gain) {
-		(void)esp_sdr_rx_set_gain(wanted->rx_gain == ESDR_GAIN_AUTO ? ESP_SDR_RX_GAIN_AUTO :
+		(void)zsdr_rx_set_gain(wanted->rx_gain == ZSDR_GAIN_AUTO ? ZSDR_RX_GAIN_AUTO :
 									 (int)wanted->rx_gain);
 	}
 	if (!have_valid || wanted->bandwidth_hz != have.bandwidth_hz || wanted->rate_hz != have.rate_hz) {
@@ -348,27 +348,27 @@ static int radio_apply(const struct settings *wanted)
 
 static void stream_run(const struct settings *wanted, uint32_t seconds)
 {
-	struct esp_sdr_diag16_cfg cfg = {
+	struct zsdr_diag16_cfg cfg = {
 		.rate_hz = wanted->rate_hz,
 		.seconds = seconds,
 		.wake_nodes = BATCH_NODES,
 		/* Only a fixed gain has the one setting of the DC DACs to find. */
-		.dc_correct = wanted->rx_gain != ESDR_GAIN_AUTO,
+		.dc_correct = wanted->rx_gain != ZSDR_GAIN_AUTO,
 		/* A host has no way to tell from the blocks: better none than those. */
 		.phase_required = true,
 		.sink = ring_sink,
 	};
-	struct esp_sdr_diag16_stats ring_stats = {0};
+	struct zsdr_diag16_stats ring_stats = {0};
 	int ret;
 
 	batch_first = NULL;
 	batch_n = 0U;
 	next_index = index_base;
-	next_flags = ESDR_BLK_GAP;
+	next_flags = ZSDR_BLK_GAP;
 	run_first = true;
 	run_rate_hz = wanted->rate_hz;
 	stats.ring_runs++;
-	ret = esp_sdr_diag16_run(&cfg, &ring_stats);
+	ret = zsdr_diag16_run(&cfg, &ring_stats);
 	/* A run stopped before its first block stays part of the same gap. */
 	if (ring_stats.consumed != 0U) {
 		run_end_cycles = k_cycle_get_64();
@@ -413,12 +413,12 @@ static void stream_run(const struct settings *wanted, uint32_t seconds)
 	if (IS_ENABLED(CONFIG_APP_HS_ZEROCOPY)) {
 		LOG_INF("slabs: %u swapped, %u no spare, %u too close, %u stale, %u spares free",
 			ring_stats.slab_swaps, ring_stats.slab_nospare, ring_stats.slab_close, ring_stats.slab_stale,
-			esp_sdr_diag16_slabs_free());
+			zsdr_diag16_slabs_free());
 	}
 }
 
 /*
- * The requests through the core (esdr_req.h). An op that changes what the stream was started from
+ * The requests through the core (zsdr_req.h). An op that changes what the stream was started from
  * sets req_changed, and usb_sdr_control_out() then replans once, whatever the core returns. A value
  * already in force changes nothing: restarting the ring for it would only cost samples. Requests
  * run one at a time in the USB thread.
@@ -430,8 +430,8 @@ static int op_reset(void *ctx)
 	k_spinlock_key_t key = k_spin_lock(&want_lock);
 
 	ARG_UNUSED(ctx);
-	want.mode = ESDR_MODE_OFF;
-	want.rx_gain = ESDR_GAIN_AUTO;
+	want.mode = ZSDR_MODE_OFF;
+	want.rx_gain = ZSDR_GAIN_AUTO;
 	want.freq_hz = 2412000000ULL;
 	want.rate_hz = RATE_START;
 	want.bandwidth_hz = 0U;
@@ -449,15 +449,15 @@ static int op_set_mode(void *ctx, uint16_t mode)
 
 	ARG_UNUSED(ctx);
 	/* Full speed carries a twentieth of the lowest rate. */
-	if (mode == ESDR_MODE_RX && !usb_sdr_high_speed()) {
+	if (mode == ZSDR_MODE_RX && !usb_sdr_high_speed()) {
 		LOG_WRN("receiving needs a high-speed link");
 		return -ENOTSUP;
 	}
 	key = k_spin_lock(&want_lock);
-	same = mode == ESDR_MODE_RX && want.mode == ESDR_MODE_RX;
+	same = mode == ZSDR_MODE_RX && want.mode == ZSDR_MODE_RX;
 	want.mode = mode;
 	k_spin_unlock(&want_lock, key);
-	if (mode == ESDR_MODE_OFF) {
+	if (mode == ZSDR_MODE_OFF) {
 		atomic_set(&stream_ended, 1);
 	}
 	req_changed |= !same;
@@ -533,18 +533,18 @@ static int op_cal_begin(void *ctx)
 	return 0;
 }
 
-static void op_get_state(void *ctx, struct esdr_state *out_state)
+static void op_get_state(void *ctx, struct zsdr_state *out_state)
 {
 	k_spinlock_key_t key = k_spin_lock(&want_lock);
 
 	ARG_UNUSED(ctx);
-	*out_state = (struct esdr_state){
+	*out_state = (struct zsdr_state){
 		.mode = want.mode,
 		.bits = 8U,
 		.rx_gain = want.rx_gain,
 		.freq_hz = want.freq_hz,
 		.center_hz = tuned.plan_hz != 0U ?
-			tuned.plan_hz + (int64_t)esp_sdr_get_lo_residual_hz() : 0U,
+			tuned.plan_hz + (int64_t)zsdr_get_lo_residual_hz() : 0U,
 		.sample_rate_hz = want.rate_hz,
 		.bandwidth_hz = want.bandwidth_hz,
 		.freq_corr_ppb = want.corr_ppb,
@@ -554,7 +554,7 @@ static void op_get_state(void *ctx, struct esdr_state *out_state)
 	k_spin_unlock(&want_lock, key);
 }
 
-static const struct esdr_stats *op_get_stats(void *ctx)
+static const struct zsdr_proto_stats *op_get_stats(void *ctx)
 {
 	ARG_UNUSED(ctx);
 	return &stats;
@@ -568,7 +568,7 @@ static uint16_t op_rx_gain_max(void *ctx)
 }
 
 /* Receive only, the ring's bytes, nothing touches the samples: no TX, format, options or dgain. */
-static const struct esdr_req_caps req_caps = {
+static const struct zsdr_req_caps req_caps = {
 	.rate_max_hz = RATE_MAX_HZ,
 	.rate_count = RATE_COUNT,
 	.rate_list = rates_hz,
@@ -576,13 +576,13 @@ static const struct esdr_req_caps req_caps = {
 	.info_freq_min_hz = FREQ_MIN_HZ,
 	.info_freq_max_hz = FREQ_MAX_HZ,
 	.firmware = "osmosdr_hs " APP_VERSION_STRING,
-	.modes = BIT(ESDR_MODE_OFF) | BIT(ESDR_MODE_RX),
+	.modes = BIT(ZSDR_MODE_OFF) | BIT(ZSDR_MODE_RX),
 	.mode_drain = true,
 	.formats = BIT(8),
-	.freq_corr_max_ppb = ESP_SDR_FREQ_CORR_MAX_PPB,
+	.freq_corr_max_ppb = ZSDR_FREQ_CORR_MAX_PPB,
 };
 
-static const struct esdr_req_ops req_ops = {
+static const struct zsdr_req_ops req_ops = {
 	.reset = op_reset,
 	.set_mode = op_set_mode,
 	.set_freq = op_set_freq,
@@ -596,7 +596,7 @@ static const struct esdr_req_ops req_ops = {
 	.rx_gain_max = op_rx_gain_max,
 };
 
-static const struct esdr_req_ctx req = {
+static const struct zsdr_req_ctx req = {
 	.ops = &req_ops,
 	.caps = &req_caps,
 };
@@ -606,7 +606,7 @@ int usb_sdr_control_out(uint8_t req_id, uint16_t value, const uint8_t *data, siz
 	int ret;
 
 	req_changed = false;
-	ret = esdr_req_out(&req, req_id, value, data, (uint16_t)len);
+	ret = zsdr_req_out(&req, req_id, value, data, (uint16_t)len);
 	if (req_changed) {
 		stream_replan();
 	}
@@ -615,19 +615,19 @@ int usb_sdr_control_out(uint8_t req_id, uint16_t value, const uint8_t *data, siz
 
 int usb_sdr_control_in(uint8_t req_id, uint16_t value, uint8_t *buf, size_t max)
 {
-	return esdr_req_in(&req, req_id, value, buf, (uint16_t)max);
+	return zsdr_req_in(&req, req_id, value, buf, (uint16_t)max);
 }
 
 void usb_sdr_in_done(uint8_t *data, size_t len, int err)
 {
 	/* Whatever the outcome: the host is done with the memory, and the ring may have it. */
 	if (IS_ENABLED(CONFIG_APP_HS_ZEROCOPY)) {
-		(void)esp_sdr_diag16_slab_release(data);
+		(void)zsdr_diag16_slab_release(data);
 	}
 	if (err == 0) {
 		stats.usb_in_bytes += len;
-		stats.rx_blocks += (uint32_t)(len / ESDR_BLOCK_BYTES);
-		stats.rx_samples += (uint64_t)(len / ESDR_BLOCK_BYTES) * ESP_SDR_DIAG16_PAYLOAD / 2U;
+		stats.rx_blocks += (uint32_t)(len / ZSDR_BLOCK_BYTES);
+		stats.rx_samples += (uint64_t)(len / ZSDR_BLOCK_BYTES) * ZSDR_DIAG16_PAYLOAD / 2U;
 	}
 	atomic_dec(&in_flight);
 }
@@ -646,7 +646,7 @@ static void stream_off(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&want_lock);
 
-	want.mode = ESDR_MODE_OFF;
+	want.mode = ZSDR_MODE_OFF;
 	k_spin_unlock(&want_lock, key);
 	atomic_set(&stream_ended, 1);
 	stream_replan();
@@ -832,13 +832,13 @@ static void __attribute__((destructor)) hs_release(void)
 
 static int radio_init(void)
 {
-	int ret = esp_sdr_init();
+	int ret = zsdr_init();
 
 	if (ret != 0) {
 		LOG_ERR("radio: %d", ret);
 		return ret;
 	}
-	gain_max = (uint16_t)esp_sdr_rx_gain_max();
+	gain_max = (uint16_t)zsdr_rx_gain_max();
 	LOG_INF("radio up, gain 0 to %u", gain_max);
 	return 0;
 }
@@ -894,7 +894,7 @@ int main(void)
 			index_base = 0U;
 			run_end_cycles = 0U;
 		}
-		if (wanted.mode != ESDR_MODE_RX || !usb_sdr_enabled() || usbd_is_suspended(ctx)) {
+		if (wanted.mode != ZSDR_MODE_RX || !usb_sdr_enabled() || usbd_is_suspended(ctx)) {
 			(void)k_sem_take(&kick, K_MSEC(POLL_MS));
 			continue;
 		}

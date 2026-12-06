@@ -3,7 +3,7 @@
 <device schemaVersion="1.3" xmlns:xs="http://www.w3.org/2001/XMLSchema-instance" xs:noNamespaceSchemaLocation="CMSIS-SVD.xsd">
   <name>ESP32C6_RADIO</name>
   <version>0.1.0</version>
-  <description>Undocumented ESP32-C6 radio registers as esp-sdr-zephyr knows them, additions to Espressif's SVD (github.com/espressif/svd at be20aa1): doc/registers/svdmerge.py merges them, doc/registers/svd2md.py renders doc/dev/registers-esp32c6.md. Peripherals in group ANALOG_I2C are analog I2C blocks, not memory-mapped: base address block &lt;&lt; 8, one 8-bit register per offset.</description>
+  <description>Undocumented ESP32-C6 radio registers as zsdr knows them, additions to Espressif's SVD (github.com/espressif/svd at be20aa1): doc/registers/svdmerge.py merges them, doc/registers/svd2md.py renders doc/dev/registers-esp32c6.md. Peripherals in group ANALOG_I2C are analog I2C blocks, not memory-mapped: base address block &lt;&lt; 8, one 8-bit register per offset.</description>
   <addressUnitBits>8</addressUnitBits>
   <width>32</width>
   <size>32</size>
@@ -95,8 +95,8 @@
           <description>
             Receive side: run, trigger and count of a capture
             No rate field, unlike the S3's: receive runs at 80 MS/s only.
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_priv.h:78-82`,
-            `lib/esp_sdr/src/esp_sdr_rx.c:302-310`; *upstream*
+            Evidence: *working* `lib/zsdr/src/zsdr_priv.h:78-82`,
+            `lib/zsdr/src/zsdr_rx.c:302-310`; *upstream*
             `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:43-46` (DUMP_RUN, DUMP_TRIGGER,
             DUMP_DONE, DUMP_COUNT)
           </description>
@@ -137,7 +137,7 @@
                 never written; the CPUs cannot read the ring while it runs (see "SRAM bank
                 ownership"). The library's triggered snapshots use it.
                 Evidence: *measured* bench 2026-10-19 (sentinel fill, ring size and index);
-                *working* `lib/esp_sdr/src/esp_sdr_trig.c`; *upstream*
+                *working* `lib/zsdr/src/zsdr_trig.c`; *upstream*
                 `modules/lib/esp-sdr/main/common/ring_capture.c:104, 1499-1505`
               </description>
               <bitRange>[17:17]</bitRange>
@@ -161,7 +161,7 @@
             engine writes next, one step per sample (80 MS/s), and bit 14 toggling every lap.
             They read 0 once DUMP_RUN is cleared, so a stopped ring's position has to be read
             just before the stop.
-            Evidence: *measured* bench 2026-10-19; *working* `lib/esp_sdr/src/esp_sdr_trig.c`;
+            Evidence: *measured* bench 2026-10-19; *working* `lib/zsdr/src/zsdr_trig.c`;
             *upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:96, 1507` (write
             index)
           </description>
@@ -184,7 +184,7 @@
               <description>
                 Dump source; 15 = raw receive I/Q, as the stock `adctrig()` (see "Receive
                 rate" above for the other sources). The library writes 15.
-                Evidence: *working* `lib/esp_sdr/src/esp_sdr_priv.h:83-85`; *upstream*
+                Evidence: *working* `lib/zsdr/src/zsdr_priv.h:83-85`; *upstream*
                 `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:6, 39`
               </description>
               <bitRange>[18:15]</bitRange>
@@ -312,7 +312,7 @@
                 four 6-bit lane selectors, lane n in bits 6n+5:6n. The library
                 clears the field, then sets it to 0x000c2040. `adctrig()` mode 8, the BLE
                 dump, uses lanes 0x0e to 0x11 (see "Receive rate" above).
-                Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:258`; *upstream*
+                Evidence: *working* `lib/zsdr/src/zsdr_rx.c:258`; *upstream*
                 `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:38`
                 Evidence: *decompile* C6 `librftest.a` `mac_common.o` (mode 8)
               </description>
@@ -375,21 +375,21 @@
               Wi-Fi fills blocks 0 and 1 (the C6 build of `tests/bench/rfprobe` has `_end` at
               0x408366b0 and its libc heap above that up to block 2), so with Wi-Fi only
               block 2 can be the engine's. Without the Wi-Fi driver (the PHY brought up
-              alone, `CONFIG_ESP_SDR_PHY_ONLY`) an image fits block 0 and block 1 works as
+              alone, `CONFIG_ZSDR_PHY_ONLY`) an image fits block 0 and block 1 works as
               a bank too (bit 9): upstream's rotation over blocks 1 and 2 then runs, the
               switch one write of this register between units.
 
-            Evidence: `lib/esp_sdr/src/esp_sdr_rx.c:246-278`, `lib/esp_sdr/src/esp_sdr.c:123-133`
+            Evidence: `lib/zsdr/src/zsdr_rx.c:246-278`, `lib/zsdr/src/zsdr.c:123-133`
             (save and restore)
-            Evidence: *measured* bench 2026-10-08, `lib/esp_sdr/esp_sdr_bank_c6.ld:32-35`
+            Evidence: *measured* bench 2026-10-08, `lib/zsdr/zsdr_bank_c6.ld:32-35`
             (whole block)
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:262-265, 274-277` (fence)
+            Evidence: *working* `lib/zsdr/src/zsdr_rx.c:262-265, 274-277` (fence)
             Evidence: *measured* build 2026-10-11 (only block 2 with Wi-Fi);
             `modules/zephyr/soc/espressif/esp32c6/memory.h:29-40` (ROM .bss and .data);
-            `lib/esp_sdr/esp_sdr_bank_c6.ld:47-48` (`_heap_sentry`, rfprobe heap)
+            `lib/zsdr/zsdr_bank_c6.ld:47-48` (`_heap_sentry`, rfprobe heap)
             Evidence: *measured* bench 2026-10-21 (block 1 as a bank, a PHY-only image with
             `_end` at 0x40817620; the rotation 120 s without an error);
-            `lib/esp_sdr/esp_sdr_bank_c6.ld`, `lib/esp_sdr/src/esp_sdr_gapless.c`
+            `lib/zsdr/zsdr_bank_c6.ld`, `lib/zsdr/src/zsdr_gapless.c`
           </description>
           <addressOffset>0x4</addressOffset>
           <fields>
@@ -445,7 +445,7 @@
             library writes 0xffffffff here, then 0x7ffff to MODEM_SYSCON_CLK_CONF1_REG,
             then 0xffffffff to MODEM_SYSCON_CLK_CONF_POWER_ST_REG. What loop transmit needs
             besides: see DUMP_DAC_TRIG_REG.
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench
+            Evidence: *working* `lib/zsdr/src/zsdr_rx.c:255-257`; *measured* bench
             2026-10-11 (loop transmit); *upstream*
             `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`;
             `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:21-27, 82-87`
@@ -477,7 +477,7 @@
             Other bits: documented 31:8
             Written 0xffffffff before each capture and each loop transmit, the last of the three
             clock writes (see MODEM_SYSCON_CLK_CONF_REG).
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench
+            Evidence: *working* `lib/zsdr/src/zsdr_rx.c:255-257`; *measured* bench
             2026-10-11 (loop transmit); *upstream*
             `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`;
             `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:151`
@@ -497,7 +497,7 @@
             `esp_system_reset_modules_on_exit()` does on a restart.
             Evidence: *measured* bench 2026-10-09 (symptoms in
             [Chip notes](chips.md#modem-state-survives-a-chip-reset));
-            *working* `lib/esp_sdr/src/esp_sdr.c:29-48`;
+            *working* `lib/zsdr/src/zsdr.c:29-48`;
             `modules/hal/espressif/components/hal/esp32c6/include/hal/modem_syscon_ll.h:325-329`,
             `modules/hal/espressif/components/esp_system/port/soc/esp32c6/system_internal.c:45-46`
           </description>
@@ -510,7 +510,7 @@
             Other bits: documented 23:0
             Bits 18:0 written 1 (0x7ffff) before each capture and each loop transmit, the second
             of the three clock writes (see MODEM_SYSCON_CLK_CONF_REG).
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench
+            Evidence: *working* `lib/zsdr/src/zsdr_rx.c:255-257`; *measured* bench
             2026-10-11 (loop transmit); *upstream*
             `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`;
             `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:281`
@@ -563,7 +563,7 @@
             for why).
             Evidence: *measured* bench 2026-10-09 (symptoms in
             [Chip notes](chips.md#modem-state-survives-a-chip-reset));
-            *working* `lib/esp_sdr/src/esp_sdr.c:29-48`;
+            *working* `lib/zsdr/src/zsdr.c:29-48`;
             `modules/hal/espressif/components/hal/esp32c6/include/hal/modem_lpcon_ll.h:266-270`,
             `modules/hal/espressif/components/esp_system/port/soc/esp32c6/system_internal.c:45-46`
           </description>
@@ -668,7 +668,7 @@
                 clears it in every mode but 8, the BLE baseband dump, which sets it (see
                 "Receive rate" under "Dump engine"); upstream's ESP32-H2 notes call
                 it the trigger source.
-                Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:261`; *decompile* C6
+                Evidence: *working* `lib/zsdr/src/zsdr_rx.c:261`; *decompile* C6
                 `librftest.a` `mac_common.o`; *upstream*
                 `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:40`,
                 `modules/lib/esp-sdr/docs/esp32h2.md:20`
@@ -762,10 +762,10 @@
             On the C6, `force_rx_gain(force, index, 0)` writes only this register. A new
             forced index alone can leave stale receive state, so a gain change reruns the
             front-end setup.
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_priv.h:111-113`; *decompile* C6
+            Evidence: *working* `lib/zsdr/src/zsdr_priv.h:111-113`; *decompile* C6
             `librftest.a` `phy_test.o` (`force_rx_gain`); *upstream*
             `modules/lib/esp-sdr/main/common/burst_gain.h:11-12, 36`
-            Evidence: `lib/esp_sdr/src/esp_sdr_rx.c:164-166` (front-end rerun)
+            Evidence: `lib/zsdr/src/zsdr_rx.c:164-166` (front-end rerun)
           </description>
           <addressOffset>0x2c</addressOffset>
           <fields>
@@ -1099,7 +1099,7 @@
             The C6 `set_txdc_dig(i, q)`, the only code that writes the register, writes only
             FE_TXDC_I and FE_TXDC_Q; the identical C61 function writes 0x600a0c08, the register
             upstream's first C5 code drove CPU-paced I/Q through (`TXDC_REG`, `emit_iq()`).
-            The library's paced transmit (`esp_sdr_paced.c`, `TXDC_REG`) writes it CPU-paced
+            The library's paced transmit (`zsdr_paced.c`, `TXDC_REG`) writes it CPU-paced
             after the vendor CW and `ram_stop_tx_tone()`, keeping bits 31:20.
             Evidence: *decompile* C6 and C61 `librftest.a` `phy_test.o`; *measured* a XIAO
             ESP32C6 transmitting through it (bench 2026-10-12); *upstream*
@@ -1171,8 +1171,8 @@
             The estimator sums the 80 MHz receive input in hardware (ROM `rom_iq_est_enable`,
             `dc_iq_est`); the library selects mode 1 for its paced receive and its trigger.
             Modes 0 to 3 gave the same sums in FE_IQE_POW_REG and FE_IQE_POW_I_REG.
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_priv.h:119-121`,
-            `lib/esp_sdr/src/esp_sdr_paced.c`; *measured* bench 2026-10-19 (modes)
+            Evidence: *working* `lib/zsdr/src/zsdr_priv.h:119-121`,
+            `lib/zsdr/src/zsdr_paced.c`; *measured* bench 2026-10-19 (modes)
           </description>
           <addressOffset>0x470</addressOffset>
           <fields>
@@ -1192,8 +1192,8 @@
             IQ estimator: source, input count, start and enable
             A run sums IQE_COUNT + 1 inputs (at most 32768, 410 us), then stops; the sums
             can be read while it counts. Restarting is enable, then enable with start.
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_priv.h:122-129`,
-            `lib/esp_sdr/src/esp_sdr_paced.c`
+            Evidence: *working* `lib/zsdr/src/zsdr_priv.h:122-129`,
+            `lib/zsdr/src/zsdr_paced.c`
           </description>
           <addressOffset>0x474</addressOffset>
           <fields>
@@ -1237,7 +1237,7 @@
             IQ estimator: sum of I since the run started, times 64 (signed)
             Differencing two readings gives the sum over the inputs between them: the paced
             receive's boxcar decimator.
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_paced.c`
+            Evidence: *working* `lib/zsdr/src/zsdr_paced.c`
           </description>
           <addressOffset>0x488</addressOffset>
           <access>read-only</access>
@@ -1246,7 +1246,7 @@
           <name>IQE_SUM_Q</name>
           <description>
             IQ estimator: sum of Q since the run started, times 64 (signed)
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr_paced.c`
+            Evidence: *working* `lib/zsdr/src/zsdr_paced.c`
           </description>
           <addressOffset>0x48c</addressOffset>
           <access>read-only</access>
@@ -1264,7 +1264,7 @@
             out with FE_IQE_SUM_I_REG and FE_IQE_SUM_Q_REG. Whether it saturates or wraps past
             2^32 is not known: the library restarts the run every 8000 inputs.
             Evidence: *measured* bench 2026-10-20 (simultaneous dump and estimator);
-            *working* `lib/esp_sdr/src/esp_sdr_trig.c`
+            *working* `lib/zsdr/src/zsdr_trig.c`
           </description>
           <addressOffset>0x490</addressOffset>
           <access>read-only</access>
@@ -1796,10 +1796,10 @@
                 the window (code pinned at its maximum); 2 = target above it (code 0). Live
                 for the current code: the S3 vendor's `rfpll_cap_correct()` moves the code
                 in steps of 2, up while it reads 1 and down while it reads 2.
-                `esp_sdr_set_freq()` and `esp_sdr_set_freq_offset()` return -ERANGE when it
+                `zsdr_set_freq()` and `zsdr_set_freq_offset()` return -ERANGE when it
                 is not 0. Window (PLL): 2140 to 2884 MHz.
                 Evidence: *measured* bench 2026-10-09; *working*
-                `lib/esp_sdr/src/esp_sdr.c:78-97, 194-196, 213-215`; *decompile* S3
+                `lib/zsdr/src/zsdr.c:78-97, 194-196, 213-215`; *decompile* S3
                 `phy_rfpll.o`
               </description>
               <bitRange>[3:2]</bitRange>
@@ -1908,9 +1908,9 @@
             - A scan of the C6 blob objects found no access to `0x62:16`.
             - Upstream qualifies the selector on the ESP32, S2, S3, C2, C3 and C6 and warns
               that the C5, C61, H2 and S31 lay out their analog blocks differently.
-            Evidence: *working* `lib/esp_sdr/src/esp_sdr.c:106-108`,
-            `lib/esp_sdr/src/esp_sdr_rx.c:92-95` (when to clear and set)
-            Evidence: `lib/esp_sdr/src/esp_sdr.c:65-76`,
+            Evidence: *working* `lib/zsdr/src/zsdr.c:106-108`,
+            `lib/zsdr/src/zsdr_rx.c:92-95` (when to clear and set)
+            Evidence: `lib/zsdr/src/zsdr.c:65-76`,
             `modules/lib/esp-sdr/main/common/rx_lo.h:15-19` (divider band)
             Evidence: *decompile*, objdump (no access in the C6 blobs)
             Evidence: `modules/lib/esp-sdr/docs/rx-controls.md:102-107` (qualified chips)
@@ -2115,7 +2115,7 @@
       <name>BBPLL</name>
       <description>
         Analog I2C block 0x66 (BBPLL)
-        Documented by the HAL; esp_sdr does not touch the block. Upstream looked for other
+        Documented by the HAL; zsdr does not touch the block. Upstream looked for other
         ADC rates (on the S3 through this block); for the C6 it reports that no reliable
         lower-rate path was found (*upstream* `modules/lib/esp-sdr/docs/rx-controls.md:59-61`).
 
@@ -2137,9 +2137,9 @@
         The C6 libphy groups the filter codes as the S3 does (`filter_dcap_set()`:
         registers 4, 5, 12, 13 from one PHY parameter, 6, 7, 14, 15 from the next), so the
         transmit pairs are probably at the same place as on the S3 (*decompile* C6
-        `libphy.a` `phy_i2c.o`). `esp_sdr_tx_set_lpf()` returns -ENOTSUP on the C6.
-        `esp_sdr_bbtop_read()` and `esp_sdr_bbtop_write()` give unchecked access
-        (`lib/esp_sdr/src/esp_sdr_rx.c:689-708`).
+        `libphy.a` `phy_i2c.o`). `zsdr_tx_set_lpf()` returns -ENOTSUP on the C6.
+        `zsdr_bbtop_read()` and `zsdr_bbtop_write()` give unchecked access
+        (`lib/zsdr/src/zsdr_rx.c:689-708`).
       </description>
       <groupName>ANALOG_I2C</groupName>
       <baseAddress>0x6700</baseAddress>
@@ -2166,7 +2166,7 @@
               <description>
                 Values 0 to 63; larger is narrower, 54 to 12 MHz on the C6. 0 is the widest
                 setting, not a bypass.
-                Evidence: *working* `lib/esp_sdr/src/esp_sdr_rx.c:126-148`; *upstream*
+                Evidence: *working* `lib/zsdr/src/zsdr_rx.c:126-148`; *upstream*
                 curves `modules/lib/esp-sdr/main/common/rx_bandwidth.h:79-84`
               </description>
               <bitRange>[5:0]</bitRange>

@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The threshold servo's decision: the expected steps come from the rules in Kconfig's
- * ESP_SDR_GAPLESS_THR_LINK_PCT and _LOST_PCT, on a budget of 27500 bytes (11 MB/s for the
+ * ZSDR_GAPLESS_THR_LINK_PCT and _LOST_PCT, on a budget of 27500 bytes (11 MB/s for the
  * servo's 2.5 ms).
  */
 
@@ -10,7 +10,7 @@
 
 #include <zephyr/ztest.h>
 
-#include "esp_sdr_gapless_servo.h"
+#include "zsdr_gapless_servo.h"
 
 #define BUDGET 27500U
 

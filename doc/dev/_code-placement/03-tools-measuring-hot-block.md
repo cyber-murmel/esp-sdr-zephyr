@@ -5,7 +5,7 @@ The tools live in `scripts/place/`.
 ### The report
 
 Each build writes `zephyr/place_report.txt` (`scripts/place/place_report.py`, a post-build step;
-`-DESP_SDR_PLACE_REPORT=OFF` leaves it out). It holds:
+`-DZSDR_PLACE_REPORT=OFF` leaves it out). It holds:
 
 - bytes per memory region;
 - the room left below the banks and in the high region;
@@ -27,7 +27,7 @@ Each build writes `zephyr/place_report.txt` (`scripts/place/place_report.py`, a 
 - A tag with no symbol was inlined (or not compiled); one whose symbol is in its object but not in
   the image was removed by the linker.
 - For each such code tag the report adds the callers DWARF says it was inlined into, with their
-  regions, and the region the rules chose for it (`ESP_SDR_REGION_CODE()`, preprocessed with the
+  regions, and the region the rules chose for it (`ZSDR_REGION_CODE()`, preprocessed with the
   source's compile command).
 - A caller elsewhere is marked `!`, since inlined code runs where its caller does.
 - Copies in callers the linker removed are left out, as they never run.
@@ -60,7 +60,7 @@ It proves a change moved nothing, or names what moved.
 
 ### The other CPU's profile
 
-`CONFIG_ESP_SDR_CPU_PROF` (`esp_sdr_prof.h`) samples one CPU from the other.
+`CONFIG_ZSDR_CPU_PROF` (`zsdr_prof.h`) samples one CPU from the other.
 
 - While the receive ring runs, its CPU reads the other CPU's program counter (the debug assist's
   host recorder) and current thread at a fixed period, into PSRAM.
@@ -107,15 +107,15 @@ stack in the timer interrupt on CPU 0 and, through IPIs, on the other CPU (`perf
 
 ## The hot block
 
-`CONFIG_ESP_SDR_HOT_TEXT` (ESP32-S3) gathers an image's hottest flash code into one block of flash
-text aligned to the cache's way (`lib/esp_sdr/hot_text.ld.in`). Its lines keep their cache sets
+`CONFIG_ZSDR_HOT_TEXT` (ESP32-S3) gathers an image's hottest flash code into one block of flash
+text aligned to the cache's way (`lib/zsdr/hot_text.ld.in`). Its lines keep their cache sets
 whatever code comes before or after.
 
 ### Contents and budget
 
-- The block holds the app's list, `esp_sdr_hot_text(<list file>)` in its `CMakeLists.txt`, then
-  the code its rules place in `ESP_SDR_HOTBLOCK`.
-- `CONFIG_ESP_SDR_HOT_TEXT_BUDGET` (12 KB, text and literals) limits it, so that it takes 6 of the
+- The block holds the app's list, `zsdr_hot_text(<list file>)` in its `CMakeLists.txt`, then
+  the code its rules place in `ZSDR_HOTBLOCK`.
+- `CONFIG_ZSDR_HOT_TEXT_BUDGET` (12 KB, text and literals) limits it, so that it takes 6 of the
   8 ways of each set and leaves 2 to the rest.
 - The list is linker script statements per object that claim input sections from the flash
   text's catch-all.
@@ -159,7 +159,7 @@ The categories reach an extension's sections through `multiapp/ext.h`. How the l
 them is in [multiapp internals](../../apps/multiapp-internals-mechanism.md#modules).
 
 An extension's data and bss are in PSRAM, so a thread of an extension whose stack is a static object there must never touch the
-flash. MicroPython on the S31 reaches it only through `esdr.shell()` and the calibration requests, which run on a worker (`mp_flash`) with an
+flash. MicroPython on the S31 reaches it only through `zsdr.shell()` and the calibration requests, which run on a worker (`mp_flash`) with an
 internal stack allocated from the libc arena; the Python thread's own 32 KB stack is in the extension's bss (PSRAM), and `src/flashguard.c`
 refuses a flash call from any thread with a PSRAM stack. `scripts/tcm_groups.py --mp-ext` fails the build if the extension defines any other
 thread stack than that one and the radio worker's, which never touch the flash
@@ -168,7 +168,7 @@ in an extension fails the build too (`exports.py`): the kernel initializes those
 
 | Region | In an extension |
 |---|---|
-| `ESP_SDR_IRAM` | `.module_fast` |
+| `ZSDR_IRAM` | `.module_fast` |
 | PSRAM and the rest | the loader's heaps |
 | the high region's buffers and stacks | the host's area |
 

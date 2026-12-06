@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """digital: the (G)FSK packet blocks for packet flowgraphs on the board (gnuradio/_link.py),
-with GNU Radio's names and parameters. The modem is _fsk.py, run by esdr in C (cmod/esdr_fsk.c)
+with GNU Radio's names and parameters. The modem is _fsk.py, run by zsdr in C (cmod/zsdr_fsk.c)
 when the firmware has it.
 
 gfsk_mod modulates as GNU Radio's does. gfsk_demod with correlate_access_code_bb_ts is a burst
@@ -12,7 +12,7 @@ two lengths, of up to 255 bytes."""
 
 import array
 
-import esdr
+import zsdr
 from gnuradio import gr
 from gnuradio.digital import _fsk
 
@@ -108,10 +108,10 @@ class gfsk_mod(gr.basic_block):
         # gfsk_mod's own 0.999 keeps the samples off full scale.
         a = 0.999 * amp
         need = max(n, pad)
-        if hasattr(esdr, "fsk_mod"):
+        if hasattr(zsdr, "fsk_mod"):
             if buf is None or len(buf) < 4 * need:
                 buf = bytearray(4 * need)
-            esdr.fsk_mod(data, nbits, self._sps, self._taps, self._sens, a, buf, 0.0)
+            zsdr.fsk_mod(data, nbits, self._sps, self._taps, self._sens, a, buf, 0.0)
         else:
             buf = array.array("h", bytes(4 * need))
             _fsk.modulate(data, nbits, self._sps, self._taps, self._sens, a, buf)
@@ -167,7 +167,7 @@ class correlate_access_code_bb_ts(gr.basic_block):
         return self._code
 
     def _receiver(self, sps):
-        if hasattr(esdr, "fsk_rx_init"):
+        if hasattr(zsdr, "fsk_rx_init"):
             return _CReceiver(sps, self._code, self._code_len, self._threshold)
         return _PyReceiver(sps, self._code, self._code_len, self._threshold)
 
@@ -178,8 +178,8 @@ class _PyReceiver(_fsk.Receiver):
 
 
 class _CReceiver:
-    """_fsk.Receiver in esdr (C). Where the radio engine runs it at a fraction of the rate
-    (esdr.RX_FSK_SLOW, the ESP32-C5), it is made for that fraction of the samples per symbol, if
+    """_fsk.Receiver in zsdr (C). Where the radio engine runs it at a fraction of the rate
+    (zsdr.RX_FSK_SLOW, the ESP32-C5), it is made for that fraction of the samples per symbol, if
     at least 4 are left."""
 
     def __init__(self, sps, code, code_len, threshold, max_len=_fsk.LEN_MAX):
@@ -187,23 +187,23 @@ class _CReceiver:
 
         import gnuradio
 
-        slow = getattr(esdr, "RX_FSK_SLOW", 1)
+        slow = getattr(zsdr, "RX_FSK_SLOW", 1)
         self.slow = slow if sps % slow == 0 and sps // slow >= 4 else 1
         code = code.to_bytes(8, "big")
         if gnuradio._rxroom is not None:
             # The room kept for the state since the first import.
             gnuradio._rxroom = None
             gc.collect()
-        self._st = esdr.fsk_rx_init(sps // self.slow, code, code_len, threshold, max_len)
+        self._st = zsdr.fsk_rx_init(sps // self.slow, code, code_len, threshold, max_len)
 
     def reset(self):
-        esdr.fsk_rx_reset(self._st)
+        zsdr.fsk_rx_reset(self._st)
 
     def busy(self):
-        return esdr.fsk_rx_state(self._st) != _fsk.SEARCH
+        return zsdr.fsk_rx_state(self._st) != _fsk.SEARCH
 
     def process(self, iq, n, start=0):
-        return [_fsk.Frame(*t) for t in esdr.fsk_rx(self._st, iq, start, n)]
+        return [_fsk.Frame(*t) for t in zsdr.fsk_rx(self._st, iq, start, n)]
 
     @staticmethod
     def frame(t):

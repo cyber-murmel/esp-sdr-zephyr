@@ -57,23 +57,23 @@ repos:
             apps/multiapp/[^/]+\.py$|
             (apps|samples|lib|include|tests|drivers|modules|subsys)/.+\.(c|h|S)$|
             apps/micropython/(tools|eggs|modules|modules_c5)/|
-            apps/micropython/cmod/(esdr_fsk|esdr_pcap_core|esdr_pcap_dissect)\.[ch]$|
-            apps/micropython/cmod/(esdr_scan|esdr_wf|esdr_hb)\.[ch]$|
+            apps/micropython/cmod/(zsdr_fsk|zsdr_pcap_core|zsdr_pcap_dissect)\.[ch]$|
+            apps/micropython/cmod/(zsdr_scan|zsdr_wf|zsdr_hb)\.[ch]$|
             apps/chancap/tools/ble_pcap\.py$|
-            apps/pcap/tools/esdr_(pcap\.py|gr_pcap\.py|burst\.lua)$|
+            apps/pcap/tools/zsdr_(pcap\.py|gr_pcap\.py|burst\.lua)$|
             apps/pcap/src/(pcap_proto|pcapng|records|decode|burst)\.h$|
             apps/pcap/src/(pcapng|records|dec_ble|dec_wpan|dec_generic|refine)\.c$|
             lib/ieee802154/ieee154_phy\.c$|
-            lib/esp_sdr/src/esp_sdr_ring_stage\.c$|
-            include/esp_sdr/esp_sdr_ring_stage\.h$|
-            include/esp_sdr/esdr_proto\.h$|
-            apps/osmosdr/tools/esdr_serial\.py$|
-            include/esp_sdr/(esdr_link|mch2022_coproc)\.h$|
+            lib/zsdr/src/zsdr_ring_stage\.c$|
+            include/zsdr/zsdr_ring_stage\.h$|
+            include/zsdr/zsdr_proto\.h$|
+            apps/osmosdr/tools/zsdr_serial\.py$|
+            include/zsdr/(zsdr_link|mch2022_coproc)\.h$|
             apps/ubertooth/tools/le_ref\.py$|
             boards/badgeteam/mch2022_rp2040/support/|
             tests/unit/ubertooth_le/src/le_vectors\.h$|
-            gateware/esdr_fpga/|
-            include/esp_sdr/esdr_fpga_regs\.h$|
+            gateware/zsdr_fpga/|
+            include/zsdr/zsdr_fpga_regs\.h$|
             scripts/|
             doc/registers/|
             tests/host/
@@ -93,7 +93,7 @@ repos:
         name: SoapySDR module builds
         entry: scripts/pre-commit/soapy.sh
         language: system
-        files: ^(apps/osmosdr/soapy/|include/esp_sdr/esdr_(proto|link)\.h$)
+        files: ^(apps/osmosdr/soapy/|include/zsdr/zsdr_(proto|link)\.h$)
         pass_filenames: false
 
       # docs.yml "Build": Doxygen and Sphinx with warnings as errors

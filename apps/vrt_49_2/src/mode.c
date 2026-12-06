@@ -6,7 +6,7 @@
  * machine of vrt_mode.c says, one action at a time, and answers a waiting transmit request.
  *
  * Canaries: the guard at the foot of group 3 (the dump engine would write there if it ever owned group 3, or
- * the stacks ran over) and the part of group 1 above the receive mode's data (esp_sdr_hdx.h), checked at each
+ * the stacks ran over) and the part of group 1 above the receive mode's data (zsdr_hdx.h), checked at each
  * switch. Group 2 is the ring through and through: its integrity is the stream's (counters) and the
  * transmit run's own read back.
  */
@@ -19,11 +19,11 @@
 #include <zephyr/shell/shell.h>
 #include <soc/hp_system_reg.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_diag16.h>
-#include <esp_sdr/esp_sdr_hdx.h>
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_diag16.h>
+#include <zsdr/zsdr_hdx.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/zsdr_rx.h>
 
 #include "mode.h"
 #include "vrt_app.h"
@@ -34,9 +34,9 @@
 
 LOG_MODULE_DECLARE(vrt, LOG_LEVEL_INF);
 
-extern bool esp_sdr_ready;
-extern char __esp_sdr_hdx_start[], __esp_sdr_hdx_end[];
-extern char __esp_sdr_grp3_end[];
+extern bool zsdr_ready;
+extern char __zsdr_hdx_start[], __zsdr_hdx_end[];
+extern char __zsdr_grp3_end[];
 
 #define G3_MAX  0x2F07AFB0UL
 #define BOOT_MHZ 2437U
@@ -135,12 +135,12 @@ unsigned int mode_check(const char *when)
 
 	/* no switch meanwhile */
 	k_mutex_lock(&rx_lock, K_FOREVER);
-	bad = esp_sdr_hdx_guard_check(when);
+	bad = zsdr_hdx_guard_check(when);
 	hx.guard_checks++;
 	if (mode_state() == VRT_MODE_RX) {
 		/* the check disarms: the range above the receive data is nobody's, arm it again */
-		bad += esp_sdr_hdx_free_check(when);
-		esp_sdr_hdx_free_arm();
+		bad += zsdr_hdx_free_check(when);
+		zsdr_hdx_free_arm();
 		hx.guard_checks++;
 	}
 	hx.guard_bad += bad;
@@ -282,7 +282,7 @@ static int rx_start(void)
 	uint32_t stamps[5];
 	int ret;
 
-	if (!esp_sdr_ready) {
+	if (!zsdr_ready) {
 		return -EAGAIN;
 	}
 #if defined(CONFIG_APP_VRT_TX)
@@ -290,12 +290,12 @@ static int rx_start(void)
 		return -EBUSY;
 	}
 #endif
-	if (esp_sdr_diag16_active()) {
+	if (zsdr_diag16_active()) {
 		return -EBUSY;
 	}
 	mode_stamp(MODE_T_RX_REQ);
 	stamps[0] = k_cycle_get_32();
-	esp_sdr_hdx_free_arm();
+	zsdr_hdx_free_arm();
 	stamps[1] = k_cycle_get_32();
 	atomic_set(&vrt_rx_quit, 0);
 	ret = radio_threads_start();
@@ -337,7 +337,7 @@ static int rx_stop(void)
 	if (rxs_threads_stop() != 0) {
 		ret = -EBUSY;
 	}
-	if (esp_sdr_diag16_active()) {
+	if (zsdr_diag16_active()) {
 		ret = -EBUSY;
 	}
 	if (ret != 0) {
@@ -353,8 +353,8 @@ static int rx_stop(void)
 		return -EBUSY;
 	}
 	hx.guard_checks += 2U;
-	hx.guard_bad += esp_sdr_hdx_free_check("receive mode stopped");
-	hx.guard_bad += esp_sdr_hdx_guard_check("receive mode stopped");
+	hx.guard_bad += zsdr_hdx_free_check("receive mode stopped");
+	hx.guard_bad += zsdr_hdx_guard_check("receive mode stopped");
 	return 0;
 }
 
@@ -364,7 +364,7 @@ static int tx_start(void)
 	int ret;
 
 	/* groups 1 and 2 are the DAC's from here: the ring must not be active */
-	if (esp_sdr_diag16_active()) {
+	if (zsdr_diag16_active()) {
 		return -EBUSY;
 	}
 	mode_stamp(MODE_T_TX_QUIET);
@@ -405,7 +405,7 @@ static int tx_finish(void)
 	rxs_slots_reset();
 	mode_stamp(MODE_T_TX_END);
 	hx.guard_checks++;
-	hx.guard_bad += esp_sdr_hdx_guard_check("transmit run ended");
+	hx.guard_bad += zsdr_hdx_guard_check("transmit run ended");
 	return 0;
 }
 #endif
@@ -416,7 +416,7 @@ static int perform(enum vrt_mode_act act)
 	case VRT_ACT_RX_START:
 		return rx_start();
 	case VRT_ACT_RX_STOP:
-		hx.rx_was_streaming = esp_sdr_diag16_active();
+		hx.rx_was_streaming = zsdr_diag16_active();
 		return rx_stop();
 #if defined(CONFIG_APP_VRT_TX)
 	case VRT_ACT_TX_START:
@@ -429,7 +429,7 @@ static int perform(enum vrt_mode_act act)
 	}
 }
 
-ESP_SDR_STACK_DEFINE(owner_stack, 4096);
+ZSDR_STACK_DEFINE(owner_stack, 4096);
 static struct k_thread owner_thread;
 
 static void owner_loop(void)
@@ -499,14 +499,14 @@ static void owner_entry(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 	/* the library, then the first tune as `tx init` does it: the dump engine's setup runs once, before any mode */
-	ret = esp_sdr_init();
+	ret = zsdr_init();
 	if (ret == 0) {
-		ret = esp_sdr_set_freq(BOOT_MHZ);
-		LOG_INF("radio up, first tune %u MHz: %d, gain 0 to %d", BOOT_MHZ, ret, esp_sdr_rx_gain_max());
+		ret = zsdr_set_freq(BOOT_MHZ);
+		LOG_INF("radio up, first tune %u MHz: %d, gain 0 to %d", BOOT_MHZ, ret, zsdr_rx_gain_max());
 	} else {
 		LOG_ERR("radio: %d (no receive, no transmit)", ret);
 	}
-	esp_sdr_hdx_guard_arm();
+	zsdr_hdx_guard_arm();
 	k_sem_give(&wake);
 	owner_loop();
 }
@@ -521,9 +521,9 @@ void mode_init(struct net_if *iface)
 	VRT_PIN(&owner_thread, 0);
 	k_thread_start(&owner_thread);
 	LOG_INF("mode owner: group 1 receive data %p..%p (%u B), ring group 2, guard group 3 foot %u B tail %u B",
-		(void *)__esp_sdr_hdx_start, (void *)__esp_sdr_hdx_end,
-		(unsigned int)(__esp_sdr_hdx_end - __esp_sdr_hdx_start), 64U,
-		(unsigned int)(G3_MAX - ROUND_UP((uintptr_t)__esp_sdr_grp3_end, 16U)));
+		(void *)__zsdr_hdx_start, (void *)__zsdr_hdx_end,
+		(unsigned int)(__zsdr_hdx_end - __zsdr_hdx_start), 64U,
+		(unsigned int)(G3_MAX - ROUND_UP((uintptr_t)__zsdr_grp3_end, 16U)));
 }
 
 void mode_print(const struct shell *sh)
@@ -535,7 +535,7 @@ void mode_print(const struct shell *sh)
 	k_spin_unlock(&mlock, key);
 	shell_print(sh, "mode: %s, subscriber %s, receive %s, ring %s; rx starts %u (failed %u), stops %u, tx starts %u "
 		    "(failed %u), ends %u, stray ends %u%s%s%s%s", vrt_mode_name(mode.state), mode.sub ? "yes" : "no",
-		    mode.rx_enabled ? "enabled" : "disabled (vrt rx start)", esp_sdr_diag16_active() ? "running" : "stopped",
+		    mode.rx_enabled ? "enabled" : "disabled (vrt rx start)", zsdr_diag16_active() ? "running" : "stopped",
 		    mode.rx_starts, mode.rx_fails, mode.rx_stops, mode.tx_starts, mode.tx_fails, mode.tx_ends, mode.stray,
 		    mode.rx_failed ? ", the last receive start failed" : "", mode.stop_failed ? ", the last stop failed" : "",
 		    mode.rx_dead ? ", the receive mode does not run (being stopped)" : "",
@@ -548,6 +548,6 @@ void mode_print(const struct shell *sh)
 		    us_between(MODE_T_TX_REQ, MODE_T_TX_QUIET), us_between(MODE_T_TX_REQ, MODE_T_TX_READY),
 		    us_between(MODE_T_TX_REQ, MODE_T_TX_FLIP), us_between(MODE_T_TX_REQ, MODE_T_TX_END) / 1000U);
 	shell_print(sh, "mode: group 1 receive data %p..%p, canary above it to 0x2f040000; the last receive start: "
-		    "canary fill %u us, ring consumer %u us, sender %u us, ring enable %u us", (void *)__esp_sdr_hdx_start,
-		    (void *)__esp_sdr_hdx_end, hx.rx_us[0], hx.rx_us[1], hx.rx_us[2], hx.rx_us[3]);
+		    "canary fill %u us, ring consumer %u us, sender %u us, ring enable %u us", (void *)__zsdr_hdx_start,
+		    (void *)__zsdr_hdx_end, hx.rx_us[0], hx.rx_us[1], hx.rx_us[2], hx.rx_us[3]);
 }

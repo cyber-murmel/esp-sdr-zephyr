@@ -150,7 +150,7 @@ Measured at night:
 
 - A retune of the modes (tune request to the stream's first sample) took 8.8 ms, of which the
   library's retune is 4.2: its 3 ms of settling and a calibration.
-- The radio thread retuned twice: `esp_sdr_rx_set_gain()` retunes too, to apply the gain, which
+- The radio thread retuned twice: `zsdr_rx_set_gain()` retunes too, to apply the gain, which
   every retune applies already.
 - The stop waited 1 ms for the ring before it asked it to stop.
 - Now it sets the gain only when it changes and asks first: 5.8 to 6.0 ms (stop 0.3 to 0.4, retune

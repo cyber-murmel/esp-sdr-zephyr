@@ -70,7 +70,7 @@ Stopping the controller for every snapshot, at a frame's start, and restarting i
 
 ### Snapshots in the vertical blanking
 
-The board's vertical back porch is 32 lines, the vendor's 8. With the VSYNC pulse that gives 1.18 ms from the wait's return to the first line, room for a snapshot at 20 MS/s. The panel runs at 58.5 Hz. The panel's DMA is idle in the blanking; its clocks are not. The wait is `display_esp32_lcd_rgb_wait_blanking()`, just before the capture in `cmod/esdr_local.c`.
+The board's vertical back porch is 32 lines, the vendor's 8. With the VSYNC pulse that gives 1.18 ms from the wait's return to the first line, room for a snapshot at 20 MS/s. The panel runs at 58.5 Hz. The panel's DMA is idle in the blanking; its clocks are not. The wait is `display_esp32_lcd_rgb_wait_blanking()`, just before the capture in `cmod/zsdr_local.c`.
 
 With the PSRAM at 200 MHz:
 

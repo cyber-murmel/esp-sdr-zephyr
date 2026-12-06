@@ -7,7 +7,7 @@ How sure each statement is (the register pages' confidence levels, see [Referenc
 | Statement | Confidence | Source |
 |---|---|---|
 | the ladder's table | decompile | S3 `phy_tx_gain.o` |
-| `esp_sdr_tx_gain_power()` as relative quarter dB | working | `include/esp_sdr/esp_sdr_tx.h` |
+| `zsdr_tx_gain_power()` as relative quarter dB | working | `include/zsdr/zsdr_tx.h` |
 | 4.24 units per dB over the ladder | measured | bench 2026-10-05 |
 
 ## Transmit level per chip, benches (dates not recorded)

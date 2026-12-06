@@ -1,7 +1,7 @@
 # Bundled apps: Data link and Pcap
 
 <!-- nav-start -->
-Previous: [The esdr module and bench scripts](esdr-module.md) · Up: [micropython reference](index.md) · Next: [Bundled apps: Scan](apps-scan.md)
+Previous: [The zsdr module and bench scripts](zsdr-module.md) · Up: [micropython reference](index.md) · Next: [Bundled apps: Scan](apps-scan.md)
 <!-- nav-end -->
 
 How two bundled apps work: Data link sends text between boards over a packet flowgraph, and Pcap captures Bluetooth LE and 802.15.4 packets into a table and a file. Each part gives modulation or capture, screens and tests. Start the apps from the [launcher](launcher.md).
@@ -68,24 +68,24 @@ packets in a table. It is not a GRC export: a packet list is no flowgraph.
 
 - One channel at 2 MS/s: Bluetooth LE advertising 37, 38, 39 or 802.15.4 11 to 26.
 - The detector of apps/pcap's channel mode cuts it into bursts. apps/pcap's decoders run over
-  each burst (`cmod/esdr_pcap.c`, `cmod/esdr_pcap_core.c`): Bluetooth LE packets (LE 1M),
+  each burst (`cmod/zsdr_pcap.c`, `cmod/zsdr_pcap_core.c`): Bluetooth LE packets (LE 1M),
   802.15.4 frames, and for the rest the generic analysis's record of modulation, symbol rate
   and bits.
 - Two bursts a pass, none while the capture is behind; the others are recorded with the
   detector's numbers.
 - The packets are apps/pcap's records byte for byte, with their metadata comment.
 - On the S3 in multiapp (the XIAO, the Communicator), the S31 (the VIEWE board) and the P4 (the
-  WHY2025 badge) an engine of threads captures and decodes (`esdr.pcap_start()`,
-  `esdr.pcap_take_pkts()`).
-- Elsewhere the radio receives into a ring in the heap (`esdr.rx_start(wrap=True)`) and each
-  pass detects and decodes what came (`esdr.pcap_feed()`).
+  WHY2025 badge) an engine of threads captures and decodes (`zsdr.pcap_start()`,
+  `zsdr.pcap_take_pkts()`).
+- Elsewhere the radio receives into a ring in the heap (`zsdr.rx_start(wrap=True)`) and each
+  pass detects and decodes what came (`zsdr.pcap_feed()`).
 - The standalone S3 image has no Pcap app.
 
 [pcap internals](../pcap-internals.md) describes the engine on each platform.
 
 ### The table
 
-- `eggs/pcap/pcap_view.py`; its dissector runs as C on the board, `esdr.pcap_dissect()`,
+- `eggs/pcap/pcap_view.py`; its dissector runs as C on the board, `zsdr.pcap_dissect()`,
   which a host test holds to the Python one.
 - Newest first: time since the start, level (dBFS), protocol, source, type and, where the
   display is wide enough, destination, length, channel and information (the device's name and
@@ -108,9 +108,9 @@ packets in a table. It is not a GRC export: a packet list is no flowgraph.
 ### Gain, Save and Hold
 
 - Gain: automatic or a fixed index.
-- Save writes the packets kept (1500 at most) to the SD card as `/SD:/pcap/esdr-NNN.pcapng`: a
+- Save writes the packets kept (1500 at most) to the SD card as `/SD:/pcap/zsdr-NNN.pcapng`: a
   section header, apps/pcap's three interfaces (Bluetooth LE 256, 802.15.4 TAP 283, bursts 147
-  for `apps/pcap/tools/esdr_burst.lua`) and a packet block each. Wireshark reads it as it
+  for `apps/pcap/tools/zsdr_burst.lua`) and a packet block each. Wireshark reads it as it
   reads apps/pcap's stream.
 - Hold stops the table from changing while the capture goes on.
 
@@ -134,5 +134,5 @@ packets in a table. It is not a GRC export: a packet list is no flowgraph.
 - `tests/host/test_ring_stage.py`: the ring stage.
 
 <!-- nav-start -->
-Previous: [The esdr module and bench scripts](esdr-module.md) · Up: [micropython reference](index.md) · Next: [Bundled apps: Scan](apps-scan.md)
+Previous: [The zsdr module and bench scripts](zsdr-module.md) · Up: [micropython reference](index.md) · Next: [Bundled apps: Scan](apps-scan.md)
 <!-- nav-end -->

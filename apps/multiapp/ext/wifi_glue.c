@@ -22,11 +22,11 @@
 #include <esp_timer.h>
 #include <hal/clk_gate_ll.h>
 
-#include <esp_sdr/esp_sdr_arb.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_arb.h>
+#include <zsdr/zsdr_place.h>
 #include <multiapp/multiapp.h>
 
-ESP_SDR_BUF_DEFINE(STATE, uint8_t, wifi_heap_mem, [CONFIG_MULTIAPP_AREA_SIZE], 16, NOINIT);
+ZSDR_BUF_DEFINE(STATE, uint8_t, wifi_heap_mem, [CONFIG_MULTIAPP_AREA_SIZE], 16, NOINIT);
 
 static struct k_heap wifi_heap;
 static int wifi_clock_refs;
@@ -120,7 +120,7 @@ void wifi_module_disable(void)
  */
 int multiapp_module_up(void)
 {
-	esp_sdr_arb_wifi_attach();
+	zsdr_arb_wifi_attach();
 	return multiapp_wifi_bind(DEVICE_DT_GET(DT_NODELABEL(wifi)));
 }
 
@@ -154,7 +154,7 @@ int multiapp_module_down(void)
 
 	esp_wifi_adapter_release_isrs();
 	(void)multiapp_wifi_unbind(dev);
-	esp_sdr_arb_wifi_detach();
+	zsdr_arb_wifi_detach();
 
 	periph_rcc_enter();
 	if (wifi_clock_refs != 0) {

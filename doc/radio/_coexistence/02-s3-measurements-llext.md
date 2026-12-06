@@ -32,13 +32,13 @@ The modules and what each requires:
 ```
 host:    kernel, net stack, net_if stub, loader, esp_timer, regi2c lock, IRQ reservation,
          cal store
-phy      libphy + librftest + HAL glue + ARBITER (esp_sdr_arb.c); exports = SDR set + Wi-Fi blob
+phy      libphy + librftest + HAL glue + ARBITER (zsdr_arb.c); exports = SDR set + Wi-Fi blob
          set + arbiter API (built)
- |-- sdr        lib/esp_sdr                          REQUIRES phy
+ |-- sdr        lib/zsdr                          REQUIRES phy
  |    `-- ieee154  lib/ieee802154                    REQUIRES sdr
  `-- wifi       pp, net80211, core, manatick.o, esp_adapter.c, wifi_init.c, Zephyr esp_wifi_drv.c,
       |         supplicant (as built: not split into wifi_core and wifi_net)       REQUIRES phy
-      `-- espnow    espnow.o + API (include/esp_sdr/espnow.h) + shell, PSRAM only    REQUIRES wifi
+      `-- espnow    espnow.o + API (include/zsdr/espnow.h) + shell, PSRAM only    REQUIRES wifi
 ```
 
 - The phy, wifi and espnow split must stay portable to the RISC-V `ld -r` recipe, not S3-only. <!-- term-ok -->

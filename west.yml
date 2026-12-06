@@ -2,7 +2,7 @@
 
 manifest:
   self:
-    path: esp-sdr-zephyr
+    path: zsdr
     west-commands: scripts/west-commands.yml
 
   remotes:

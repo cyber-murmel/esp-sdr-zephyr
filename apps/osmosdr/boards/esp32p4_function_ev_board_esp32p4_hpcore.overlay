@@ -7,7 +7,7 @@
 
 / {
 	chosen {
-		esdr,link-sdio = &sdhc1;
+		zsdr,link-sdio = &sdhc1;
 	};
 
 	/* GPIO54 is the ESP32-C6's enable. */

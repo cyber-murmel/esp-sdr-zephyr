@@ -7,7 +7,7 @@
 </defs>
 <rect x="0" y="0" width="1400" height="1090" fill="#ffffff"/>
 <text x="20" y="32" font-size="22" font-weight="bold">ESP32 transceiver</text>
-<text x="20" y="54" font-size="13" fill="#616161">Direct conversion (zero IF, inferred), half duplex; MCH2022 badge, receive only in esp_sdr</text>
+<text x="20" y="54" font-size="13" fill="#616161">Direct conversion (zero IF, inferred), half duplex; MCH2022 badge, receive only in zsdr</text>
 <text x="820" y="26" font-size="12" fill="#c62828">receive</text>
 <text x="878" y="26" font-size="12" fill="#1565c0">transmit</text>
 <text x="944" y="26" font-size="12" fill="#2e7d32">shared</text>
@@ -17,7 +17,7 @@
 <text x="1162" y="26" font-size="12">inferred block, no register known</text>
 <rect x="1006" y="37" width="22" height="14" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1034" y="48" font-size="11" font-family="monospace" fill="#212121">REGISTER location [bits]: effect</text>
-<text x="1270" y="48" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_call()</text>
+<text x="1270" y="48" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_call()</text>
 <path d="M32,530 L55,530" fill="none" stroke="#000000" stroke-width="1.4"/>
 <path d="M100,495 L100,320 L155,320" fill="none" stroke="#000000" stroke-width="1.4" marker-end="url(#arrow)"/>
 <path d="M195,320 L240,320" fill="none" stroke="#000000" stroke-width="1.4"/>
@@ -172,7 +172,7 @@
 <polygon points="308,750 308,790 262,770" fill="#ffffff" stroke="#000000" stroke-width="1.4" stroke-dasharray="5 3"/>
 <text x="285" y="743" font-size="13" text-anchor="middle" fill="#1565c0">PA</text>
 <text x="1238" y="324" font-size="12" fill="#c62828">to samples</text>
-<text x="935" y="774" font-size="12" fill="#1565c0">no esp_sdr transmit path</text>
+<text x="935" y="774" font-size="12" fill="#1565c0">no zsdr transmit path</text>
 <text x="262" y="288" font-size="12" fill="#c62828">I</text>
 <text x="262" y="362" font-size="12" fill="#c62828">Q</text>
 <text x="778" y="738" font-size="12" fill="#1565c0">I</text>
@@ -207,65 +207,65 @@
 <rect x="50" y="140" width="215" height="51.5" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="57" y="155" font-size="11" font-family="monospace" fill="#212121">no register known; gain is one</text>
 <text x="57" y="168.5" font-size="11" font-family="monospace" fill="#212121">index, AGC_FORCE_REG</text>
-<text x="57" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_gain()</text>
+<text x="57" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_rx_set_gain()</text>
 <rect x="204" y="66" width="201.6" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="211" y="81" font-size="11" font-family="monospace" fill="#212121">I/Q mixers, 90° split:</text>
 <text x="211" y="94.5" font-size="11" font-family="monospace" fill="#212121">no register known (zero IF,</text>
 <text x="211" y="108" font-size="11" font-family="monospace" fill="#212121">inferred from BBTOP I and Q)</text>
-<text x="211" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_set_freq()</text>
+<text x="211" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_set_freq()</text>
 <rect x="322" y="140" width="208.3" height="51.5" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="329" y="155" font-size="11" font-family="monospace" fill="#212121">BBTOP 0x67:1/2 [6:0], I and Q</text>
 <text x="329" y="168.5" font-size="11" font-family="monospace" fill="#212121">7 bit: 8 = 67 .. 127 = 12 MHz</text>
-<text x="329" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_lpf()</text>
+<text x="329" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_rx_set_lpf()</text>
 <rect x="472" y="66" width="221.7" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="479" y="81" font-size="11" font-family="monospace" fill="#212121">AGC_FORCE_REG</text>
 <text x="479" y="94.5" font-size="11" font-family="monospace" fill="#212121">[31:24] index, [23] force,</text>
 <text x="479" y="108" font-size="11" font-family="monospace" fill="#212121">written directly (no librftest)</text>
-<text x="479" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_set_gain()</text>
+<text x="479" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_rx_set_gain()</text>
 <rect x="590" y="140" width="208.3" height="51.5" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="597" y="155" font-size="11" font-family="monospace" fill="#212121">no ADC register known:</text>
 <text x="597" y="168.5" font-size="11" font-family="monospace" fill="#212121">rom_set_rxclk_en(1): RX clock</text>
-<text x="597" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_rate_hz()</text>
+<text x="597" y="182" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_rx_rate_hz()</text>
 <rect x="862" y="140" width="201.6" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="869" y="155" font-size="11" font-family="monospace" fill="#212121">DUMP_CTRL_REG [31] RUN</text>
 <text x="869" y="168.5" font-size="11" font-family="monospace" fill="#212121">[15] 40 MS/s, [16] 16 MS/s</text>
 <text x="869" y="182" font-size="11" font-family="monospace" fill="#212121">DUMP_CONFIG_REG lanes</text>
-<text x="869" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture(rate, ..)</text>
+<text x="869" y="195.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_rx_capture(rate, ..)</text>
 <rect x="1000" y="66" width="215" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1007" y="81" font-size="11" font-family="monospace" fill="#212121">DPORT_IRAM_DRAM_AHB_SEL_REG</text>
 <text x="1007" y="94.5" font-size="11" font-family="monospace" fill="#212121">DPORT_MAC_DUMP_MODE = 3: SRAM1</text>
 <text x="1007" y="108" font-size="11" font-family="monospace" fill="#212121">64 KiB to engine</text>
-<text x="1007" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_rx_capture()</text>
+<text x="1007" y="121.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_rx_capture()</text>
 <rect x="125" y="556" width="201.6" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="132" y="571" font-size="11" font-family="monospace" fill="#212121">no T/R register known (ROM):</text>
 <text x="132" y="584.5" font-size="11" font-family="monospace" fill="#212121">rom_pbus_xpd_rx_on(1),</text>
 <text x="132" y="598" font-size="11" font-family="monospace" fill="#212121">rom_pbus_xpd_tx_off()</text>
-<text x="132" y="611.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_init()</text>
+<text x="132" y="611.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_init()</text>
 <rect x="626" y="405" width="221.7" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="633" y="420" font-size="11" font-family="monospace" fill="#212121">ckgen 0x65:0 [4] (ram_chip_i2c,</text>
 <text x="633" y="433.5" font-size="11" font-family="monospace" fill="#212121">host 4): LO = PLL / 1.2, below</text>
 <text x="633" y="447" font-size="11" font-family="monospace" fill="#212121">2210 MHz (upstream rx_lo.h)</text>
-<text x="633" y="460.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_set_freq()</text>
+<text x="633" y="460.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_set_freq()</text>
 <rect x="866" y="405" width="241.8" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="873" y="420" font-size="11" font-family="monospace" fill="#212121">0x62:0 [7] cap hold (ram_chip_i2c)</text>
 <text x="873" y="433.5" font-size="11" font-family="monospace" fill="#212121">released after set_chanfreq: the</text>
 <text x="873" y="447" font-size="11" font-family="monospace" fill="#212121">PLL relocks; no window check</text>
-<text x="873" y="460.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_set_freq()</text>
+<text x="873" y="460.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_set_freq()</text>
 <rect x="770" y="618" width="215" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="777" y="633" font-size="11" font-family="monospace" fill="#212121">no register known: ROM</text>
 <text x="777" y="646.5" font-size="11" font-family="monospace" fill="#212121">rom_set_rf_freq_offset(0, mhz,</text>
 <text x="777" y="660" font-size="11" font-family="monospace" fill="#212121">offset in 1/1024 MHz)</text>
-<text x="777" y="673.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_set_freq_offset()</text>
+<text x="777" y="673.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_set_freq_offset()</text>
 <rect x="1170" y="487" width="194.9" height="65" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
 <text x="1177" y="502" font-size="11" font-family="monospace" fill="#212121">LO and sample clock; no</text>
 <text x="1177" y="515.5" font-size="11" font-family="monospace" fill="#212121">register: ppb correction</text>
 <text x="1177" y="529" font-size="11" font-family="monospace" fill="#212121">scales the PLL word</text>
-<text x="1177" y="542.5" font-size="11" font-family="monospace" fill="#7b1fa2">esp_sdr_set_freq_corr_ppb()</text>
+<text x="1177" y="542.5" font-size="11" font-family="monospace" fill="#7b1fa2">zsdr_set_freq_corr_ppb()</text>
 <rect x="483" y="870" width="228.4" height="51.5" rx="3" fill="#f2f2f2" stroke="#9e9e9e" stroke-width="1"/>
-<text x="490" y="885" font-size="11" font-family="monospace" fill="#212121">transmit chain inferred: esp_sdr</text>
+<text x="490" y="885" font-size="11" font-family="monospace" fill="#212121">transmit chain inferred: zsdr</text>
 <text x="490" y="898.5" font-size="11" font-family="monospace" fill="#212121">has no ESP32 transmit path and</text>
 <text x="490" y="912" font-size="11" font-family="monospace" fill="#212121">no TX register is known</text>
 <text x="20" y="1049" font-size="11" font-family="monospace" fill="#616161">Analog I2C: block 0x67 (bbtop) through ROM rom_chip_i2c_readReg()/writeReg(); the RF PLL (0x62) and the LO divider (0x65)</text>
 <text x="20" y="1062.5" font-size="11" font-family="monospace" fill="#616161">through libphy ram_chip_i2c_readReg()/writeReg(), which reach the hosts the ROM versions do not; all under regi2c_enter_critical().</text>
-<text x="20" y="1076" font-size="11" font-family="monospace" fill="#616161">The PLL status bits are not mapped on the ESP32, so esp_sdr_set_freq() never returns -ERANGE here.</text>
+<text x="20" y="1076" font-size="11" font-family="monospace" fill="#616161">The PLL status bits are not mapped on the ESP32, so zsdr_set_freq() never returns -ERANGE here.</text>
 </svg>

@@ -22,14 +22,14 @@ Source: https://github.com/cnlohr/cnlohr_tricks (README and `archive/CORDIC.md`)
 doing.
 
 Already in the repo, so skipped: binary angles (`apps/pcap/src/refine.c`, `NCO_SCALE`, <!-- term-ok -->
-`esdr_fsk_angle()`), wrap-safe timestamps (`(int32_t)(now - target)`), shift-only IIRs
-(`dc_track()`, `esp_sdr_paced.c:88`), squares instead of sqrt (`peak_within()`), Q14 and Q15 fixed
-point, LFSR whitening and the profile-then-assembly ladder (`esp_sdr_prof`, per-function O3, PIE).
+`zsdr_fsk_angle()`), wrap-safe timestamps (`(int32_t)(now - target)`), shift-only IIRs
+(`dc_track()`, `zsdr_paced.c:88`), squares instead of sqrt (`peak_within()`), Q14 and Q15 fixed
+point, LFSR whitening and the profile-then-assembly ladder (`zsdr_prof`, per-function O3, PIE).
 
 ### 1. TX sweep oscillator drift
 
 `sweep_fill()` rotated `z` by `w` each sample and `w` by `c`, all in float32, for up to
-`ESP_SDR_SAMPLES_MAX` = 16380 samples (`include/esp_sdr/esp_sdr.h:44`) a bank, with no
+`ZSDR_SAMPLES_MAX` = 16380 samples (`include/zsdr/zsdr.h:44`) a bank, with no
 renormalization. A float simulation at 40 MS/s, -15 to +15 MHz in 10 ms, amplitude 511 gave:
 
 | Variant | Worst amplitude error at a bank's end | Worst phase error |
@@ -48,7 +48,7 @@ Two causes:
   chirp rate is small the update `w * c` also loses `c` in the rounding: `cos(c)` is exactly 1 and
   `sin(c)` is added to a number of size 1 with an ulp of 6e-8.
 
-**Done** (2026-11-24, `lib/esp_sdr/src/esp_sdr_sweep.h`, test `tests/unit/tx_sweep`). The unit test
+**Done** (2026-11-24, `lib/zsdr/src/zsdr_sweep.h`, test `tests/unit/tx_sweep`). The unit test
 runs the old recursion and the new fill over full 16380-sample banks of eight sweeps (the fastest
 the API allows, 1 ms across +-39.9 MHz at 80 MS/s and +-19.9 MHz at 40 MS/s, up to 1 Hz in 5 s and
 a constant tone) and compares `z` with the exact double phase:
@@ -92,11 +92,11 @@ the air capture is still to do.
 Zephyr already builds with `-fno-strict-aliasing`, so the page's type-punning advice is covered.
 The remaining optimizer trap is undefined behaviour in fixed-point code: left shifts of negative
 values, `int32` products that overflow before a `>> 15`, shifts by 32. The repo forces
-`optimize("O3")` on many hot functions. Zephyr has `CONFIG_UBSAN` for native_sim. Only `esdr_seg`
-ran a sanitizer before the item below (ASan, `tests/unit/esdr_seg/testcase.yaml`).
+`optimize("O3")` on many hot functions. Zephyr has `CONFIG_UBSAN` for native_sim. Only `zsdr_seg`
+ran a sanitizer before the item below (ASan, `tests/unit/zsdr_seg/testcase.yaml`).
 
 **Item:** a twister variant with `CONFIG_UBSAN=y` (and ASan where it works) for the plain-C DSP
-suites (`gapless_sort`, `pcap_generic`, `ieee154_dsp`, `chancap_dsp`, `esdr_pfbq`,
+suites (`gapless_sort`, `pcap_generic`, `ieee154_dsp`, `chancap_dsp`, `zsdr_pfbq`,
 `ubertooth_*`), run by `scripts/run-unit-tests.sh`. The cost is CI time. The repo's
 `(int32_t)(a - b)` wrap compares use unsigned operands, so they should not fire.
 

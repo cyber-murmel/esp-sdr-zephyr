@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#include <esp_sdr/mch2022_coproc.h>
+#include <zsdr/mch2022_coproc.h>
 
 #include "reset_detect.h"
 

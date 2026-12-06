@@ -20,13 +20,13 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/zsdr_place.h>
 
 #include "app.h"
 #include "decode.h"
 #include "dec_util.h"
-#include <esp_sdr/esdr_pfbq.h>
+#include <zsdr/zsdr_pfbq.h>
 #include "follow.h"
 #include "output.h"
 #include "records.h"
@@ -66,12 +66,12 @@ struct item {
 K_MSGQ_DEFINE(dec_q, sizeof(struct item), DEC_Q, 8);
 static K_THREAD_STACK_DEFINE(dec_stack, DEC_STACK);
 static struct k_thread dec_thread;
-static uint8_t scratch[SCRATCH] __aligned(16) ESP_SDR_DATA(SCRATCH, scratch);
+static uint8_t scratch[SCRATCH] __aligned(16) ZSDR_DATA(SCRATCH, scratch);
 
 K_MSGQ_DEFINE(gen_q, sizeof(struct burst *), GEN_Q, 4);
 static K_THREAD_STACK_ARRAY_DEFINE(gen_stacks, APP_GEN_WORKERS, GEN_STACK);
 static uint8_t gen_scratch[APP_GEN_WORKERS][GEN_SCRATCH] __aligned(16)
-	ESP_SDR_DATA(SCRATCH, gen_scratch);
+	ZSDR_DATA(SCRATCH, gen_scratch);
 
 static struct {
 	/* The burst kept for a neighbour that may follow (802.15.4 between two bins). */
@@ -351,20 +351,20 @@ static void decode_wideband(const struct burst *burst)
 static void decode_wide_run(const struct wide_run *run)
 {
 	/* The mean frequency: the angle of the records' lag-one correlations, 80 MHz a turn. */
-	float turn = atan2f(run->r1_q, run->r1_i) / ESP_SDR_TAU_F;
+	float turn = atan2f(run->r1_q, run->r1_i) / ZSDR_TAU_F;
 	struct pcap_burst_hdr hdr = {
 		.flags = PCAP_BF_WIDEBAND,
 		.freq_hz = (uint64_t)((int64_t)run->centre_hz +
-				      (int64_t)lrintf(turn * (float)ESDR_GAPLESS_RATE_HZ)),
+				      (int64_t)lrintf(turn * (float)ZSDR_PROTO_GAPLESS_RATE_HZ)),
 		.duration_us =
-			(uint32_t)((run->end - run->index) / (ESDR_GAPLESS_RATE_HZ / 1000000U)),
+			(uint32_t)((run->end - run->index) / (ZSDR_PROTO_GAPLESS_RATE_HZ / 1000000U)),
 		.modulation = PCAP_MOD_WIDEBAND,
 		.rx_gain = run->gain,
 		.power_dbfs_x10 = run->power_dbfs_x10,
 		/* The C6 judged the samples; the P4 never saw them: no floor, no peak. */
 		.floor_dbfs_x10 = INT16_MIN,
 		.peak_dbfs_x10 = run->power_dbfs_x10,
-		.sample_rate_hz = ESDR_GAPLESS_RATE_HZ,
+		.sample_rate_hz = ZSDR_PROTO_GAPLESS_RATE_HZ,
 	};
 	int record_bytes;
 
@@ -554,7 +554,7 @@ static void done(struct burst *burst)
 static void handle(struct item *item)
 {
 	struct burst *burst = item->b;
-	uint64_t start_cycles = esdr_pfbq_cycles();
+	uint64_t start_cycles = zsdr_pfbq_cycles();
 
 	if (item->kind == ITEM_WIDE) {
 		decode_wide_run(&item->w);
@@ -576,7 +576,7 @@ static void handle(struct item *item)
 		}
 	}
 	app_stats.decoded++;
-	app_stats.dec_cycles += esdr_pfbq_cycles() - start_cycles;
+	app_stats.dec_cycles += zsdr_pfbq_cycles() - start_cycles;
 }
 
 static void dec_fn(void *p1, void *p2, void *p3)
@@ -632,11 +632,11 @@ static void gen_fn(void *p1, void *p2, void *p3)
 		uint64_t start_cycles;
 
 		(void)k_msgq_get(&gen_q, &burst, K_FOREVER);
-		start_cycles = esdr_pfbq_cycles();
+		start_cycles = zsdr_pfbq_cycles();
 		analyse(k, burst);
 		burst_put(burst);
 		app_stats.generic[k]++;
-		app_stats.generic_cycles[k] += esdr_pfbq_cycles() - start_cycles;
+		app_stats.generic_cycles[k] += zsdr_pfbq_cycles() - start_cycles;
 	}
 }
 

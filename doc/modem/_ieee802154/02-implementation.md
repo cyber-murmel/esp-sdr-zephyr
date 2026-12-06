@@ -2,9 +2,9 @@
 
 ### Code map
 
-- **PHY** in `lib/ieee802154/ieee154_phy.c` and `include/esp_sdr/ieee154_phy.h`: the portable PHY with the receive discriminator, despreader and frame state machine. It also holds the reference transmit modulator and the CRC-16, and has no Zephyr dependencies.
+- **PHY** in `lib/ieee802154/ieee154_phy.c` and `include/zsdr/ieee154_phy.h`: the portable PHY with the receive discriminator, despreader and frame state machine. It also holds the reference transmit modulator and the CRC-16, and has no Zephyr dependencies.
 - **Signal processing** in `lib/ieee802154/ieee154_dsp.h`: the driver's signal processing as portable inline C, shared with the unit test. It covers DAC words from slot templates, the receive mix and decimation, and the measurement helpers.
-- **Driver** in `lib/ieee802154/ieee154_esp_sdr.c` and `include/esp_sdr/ieee154_esp_sdr.h`: the `ieee802154_radio_api` driver and its diagnostics. The device is `esp_sdr_154`, enabled by `CONFIG_ESP_SDR_IEEE802154`.
+- **Driver** in `lib/ieee802154/ieee154_zsdr.c` and `include/zsdr/ieee154_zsdr.h`: the `ieee802154_radio_api` driver and its diagnostics. The device is `zsdr_154`, enabled by `CONFIG_ZSDR_IEEE802154`.
 - **wpan shell** in `tests/bench/wpan/`: test frames and counters on the S3 software radio or a C6 native radio.
 - **Unit tests** in `tests/unit/ieee154_phy/` and `tests/unit/ieee154_dsp/`: twister tests on native_sim of the PHY and of the driver's chain. With `IEEE154_TABLES` set they also print the PHY's error rate table and the driver chain's decimator table (`scripts/unit-tables.sh`).
 
@@ -40,9 +40,9 @@ The LO sits 4 MHz below the channel. Why is in [Tuning](../../radio/tuning.md#lo
 
 #### Gapless receive
 
-- **Needs** `CONFIG_ESP_SDR_RING` and SMP.
+- **Needs** `CONFIG_ZSDR_RING` and SMP.
 - **Ring.** The 16 MS/s ring on CPU 1 takes every fourth sample at the phase where the mix by -fs/4 is 1. It writes them into a sample ring in internal RAM, and the PHY thread drains it on CPU 0.
-- **Kconfig.** With `CONFIG_ESP_SDR_IEEE802154_RX_SUMS` the ring sums four samples instead of taking every fourth (only in builds without ACKs). `CONFIG_ESP_SDR_RING_BOX4`, selected by the driver, builds both paths.
+- **Kconfig.** With `CONFIG_ZSDR_IEEE802154_RX_SUMS` the ring sums four samples instead of taking every fourth (only in builds without ACKs). `CONFIG_ZSDR_RING_BOX4`, selected by the driver, builds both paths.
 - **Units.** The ring runs in units of 1024 samples, which is 64 us. The PHY decides a frame about 120 us after its end (M, [log](../../dev/ieee802154-measurements.md#verdict-latency-and-unit-size-bench-2026-10-12)). With ACKs on it rotates through two banks and keeps the third for the ACK waveform.
 
 :::{dropdown} Why not the boxcar
@@ -59,7 +59,7 @@ The LO sits 4 MHz below the channel. Why is in [Tuning](../../radio/tuning.md#lo
 
 #### Transmit
 
-- `esp_sdr_tx_dac_play_gen()`, a generator mode of the DAC stream, plays the frame gapless at 40 MS/s. It uses 18 half-sine slot templates, one chip period each, with the +4 MHz offset included.
+- `zsdr_tx_dac_play_gen()`, a generator mode of the DAC stream, plays the frame gapless at 40 MS/s. It uses 18 half-sine slot templates, one chip period each, with the +4 MHz offset included.
 - A transmission stops the ring and restarts it afterwards.
 - A block that is filled late ends the session with silence, and the call returns `-EIO`.
 
@@ -72,15 +72,15 @@ The LO sits 4 MHz below the channel. Why is in [Tuning](../../radio/tuning.md#lo
 
 #### Without the L2
 
-- Without `CONFIG_NET_L2_IEEE802154` the driver is a plain device with a frame callback (`ieee154_esp_sdr_set_rx_cb()`). Raw 802.15.4 mode would compile out the interface layer the Wi-Fi driver needs.
+- Without `CONFIG_NET_L2_IEEE802154` the driver is a plain device with a frame callback (`ieee154_zsdr_set_rx_cb()`). Raw 802.15.4 mode would compile out the interface layer the Wi-Fi driver needs.
 - The callback runs on the PHY thread with the PHY lock held and must not call back into the driver.
 
 #### Diagnostics
 
-- `ieee154_esp_sdr_set_invert()` conjugates RX (after the mix) or TX, to check a peer's I/Q convention.
-- `ieee154_esp_sdr_measure()` and `_dump()` capture 1 ms at the current channel: carrier offset, power, chip phase step histogram, or the samples themselves for the host.
+- `ieee154_zsdr_set_invert()` conjugates RX (after the mix) or TX, to check a peer's I/Q convention.
+- `ieee154_zsdr_measure()` and `_dump()` capture 1 ms at the current channel: carrier offset, power, chip phase step histogram, or the samples themselves for the host.
 - A breadcrumb trail and the PCs of a stalled CPU 0 are kept in RTC memory across resets (`wpan crash`). <!-- term-ok -->
 
 #### Memory
 
-The driver keeps its stacks and tables in `ESP_SDR_HIGH_RAM` ([Code placement](../../dev/code-placement.md)).
+The driver keeps its stacks and tables in `ZSDR_HIGH_RAM` ([Code placement](../../dev/code-placement.md)).

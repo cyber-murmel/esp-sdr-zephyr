@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""lib/esp_sdr's ring stage (src/esp_sdr_ring_stage.c, include/esp_sdr/esp_sdr_ring_stage.h),
+"""lib/zsdr's ring stage (src/zsdr_ring_stage.c, include/zsdr/zsdr_ring_stage.h),
 built with the host compiler on a buffer of the test's in place of SRAM bank 2: the sink's
 words in order, the stream index over holes and new runs, pairs averaged at half the rate, a
 reader the sink laps, and samples overwritten while read."""
@@ -25,12 +25,12 @@ class Reader(ctypes.Structure):
 # stream index's low 32 bits (a reader keeping up after each piece, or none).
 BANK_C = """
 #include <stdint.h>
-#include <esp_sdr/esp_sdr_ring_stage.h>
+#include <zsdr/zsdr_ring_stage.h>
 
-unsigned char esp_sdr_stage_host_bank[65536] __attribute__((aligned(16)));
+unsigned char zsdr_stage_host_bank[65536] __attribute__((aligned(16)));
 static uint32_t piece[2048];
 
-void put_run(struct esp_sdr_stage_reader *r, uint64_t at, uint64_t n)
+void put_run(struct zsdr_stage_reader *r, uint64_t at, uint64_t n)
 {
 	for (uint64_t k = 0; k < n; k += 2048U) {
 		const uint32_t m = n - k < 2048U ? (uint32_t)(n - k) : 2048U;
@@ -41,9 +41,9 @@ void put_run(struct esp_sdr_stage_reader *r, uint64_t at, uint64_t n)
 		for (uint32_t j = 0; j < m; j++) {
 			piece[j] = (uint32_t)(at + k + j);
 		}
-		esp_sdr_stage_put((const int16_t *)piece, m, at + k);
-		while (r != 0 && (got = esp_sdr_stage_peek(r, &w, &idx, 4096U)) != 0U) {
-			esp_sdr_stage_advance(r, got);
+		zsdr_stage_put((const int16_t *)piece, m, at + k);
+		while (r != 0 && (got = zsdr_stage_peek(r, &w, &idx, 4096U)) != 0U) {
+			zsdr_stage_advance(r, got);
 		}
 	}
 }
@@ -60,20 +60,20 @@ def lib(tmp_path_factory):
     bank.write_text(BANK_C)
     out = d / "libstage.so"
     subprocess.run([cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC",
-                    "-DESP_SDR_STAGE_HOST", "-I" + str(REPO / "include"), "-o", str(out),
-                    str(REPO / "lib/esp_sdr/src/esp_sdr_ring_stage.c"), str(bank)], check=True)
+                    "-DZSDR_STAGE_HOST", "-I" + str(REPO / "include"), "-o", str(out),
+                    str(REPO / "lib/zsdr/src/zsdr_ring_stage.c"), str(bank)], check=True)
     so = ctypes.CDLL(str(out))
-    so.esp_sdr_stage_init.argtypes = [ctypes.c_bool]
-    so.esp_sdr_stage_sink.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
+    so.zsdr_stage_init.argtypes = [ctypes.c_bool]
+    so.zsdr_stage_sink.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p,
                                       ctypes.c_size_t, ctypes.c_uint64]
-    so.esp_sdr_stage_written.restype = ctypes.c_uint32
-    so.esp_sdr_stage_reader_init.argtypes = [ctypes.POINTER(Reader)]
-    so.esp_sdr_stage_peek.restype = ctypes.c_uint32
-    so.esp_sdr_stage_peek.argtypes = [ctypes.POINTER(Reader), ctypes.POINTER(ctypes.c_void_p),
+    so.zsdr_stage_written.restype = ctypes.c_uint32
+    so.zsdr_stage_reader_init.argtypes = [ctypes.POINTER(Reader)]
+    so.zsdr_stage_peek.restype = ctypes.c_uint32
+    so.zsdr_stage_peek.argtypes = [ctypes.POINTER(Reader), ctypes.POINTER(ctypes.c_void_p),
                                       ctypes.POINTER(ctypes.c_uint64), ctypes.c_uint32]
-    so.esp_sdr_stage_advance.restype = ctypes.c_bool
-    so.esp_sdr_stage_advance.argtypes = [ctypes.POINTER(Reader), ctypes.c_uint32]
-    so.esp_sdr_stage_put.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint64]
+    so.zsdr_stage_advance.restype = ctypes.c_bool
+    so.zsdr_stage_advance.argtypes = [ctypes.POINTER(Reader), ctypes.c_uint32]
+    so.zsdr_stage_put.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_uint64]
     so.put_run.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64]
     return so
 
@@ -81,17 +81,17 @@ def lib(tmp_path_factory):
 class Stage:
     def __init__(self, lib, halve=False):
         self.lib = lib
-        lib.esp_sdr_stage_init(halve)
+        lib.zsdr_stage_init(halve)
         self.r = Reader()
-        lib.esp_sdr_stage_reader_init(ctypes.byref(self.r))
+        lib.zsdr_stage_reader_init(ctypes.byref(self.r))
 
     def run_start(self):
-        self.lib.esp_sdr_stage_run_start()
+        self.lib.zsdr_stage_run_start()
 
     def sink(self, i, q, index):
         i = np.ascontiguousarray(i, np.int16)
         q = np.ascontiguousarray(q, np.int16)
-        self.lib.esp_sdr_stage_sink(None, i.ctypes.data, q.ctypes.data, len(i), index)
+        self.lib.zsdr_stage_sink(None, i.ctypes.data, q.ctypes.data, len(i), index)
 
     def read(self, max_words=64):
         """Everything new: (I, Q, stream index) per sample, each run's advance's verdict."""
@@ -99,14 +99,14 @@ class Stage:
         while True:
             w = ctypes.c_void_p()
             idx = ctypes.c_uint64()
-            n = self.lib.esp_sdr_stage_peek(ctypes.byref(self.r), ctypes.byref(w),
+            n = self.lib.zsdr_stage_peek(ctypes.byref(self.r), ctypes.byref(w),
                                             ctypes.byref(idx), max_words)
             if n == 0:
                 return out, oks
             words = np.frombuffer((ctypes.c_uint32 * n).from_address(w.value), np.uint32)
             for k, v in enumerate(words):
                 out.append((np.int16(v & 0xFFFF), np.int16(v >> 16), idx.value + k))
-            oks.append(self.lib.esp_sdr_stage_advance(ctypes.byref(self.r), n))
+            oks.append(self.lib.zsdr_stage_advance(ctypes.byref(self.r), n))
 
 
 def ramp(a, n):
@@ -123,7 +123,7 @@ def test_words_in_order(lib):
     assert [int(g[0]) for g in got] == list(range(1000))
     assert [int(g[1]) for g in got] == [-k for k in range(1000)]
     assert all(oks)
-    assert lib.esp_sdr_stage_written() == 1000
+    assert lib.zsdr_stage_written() == 1000
 
 
 def test_holes_move_the_index(lib):
@@ -142,7 +142,7 @@ def test_holes_move_the_index(lib):
     st2.sink(*ramp(0, 10), 0)
     st2.sink(*ramp(10, 10), 30)
     w, i = ctypes.c_void_p(), ctypes.c_uint64()
-    assert lib.esp_sdr_stage_peek(ctypes.byref(st2.r), ctypes.byref(w), ctypes.byref(i), 64) == 10
+    assert lib.zsdr_stage_peek(ctypes.byref(st2.r), ctypes.byref(w), ctypes.byref(i), 64) == 10
 
 
 def test_pairs_averaged(lib):
@@ -182,20 +182,20 @@ def test_overwritten_while_read(lib):
     st = Stage(lib)
     st.sink(*ramp(0, 100), 0)
     w, i = ctypes.c_void_p(), ctypes.c_uint64()
-    m = lib.esp_sdr_stage_peek(ctypes.byref(st.r), ctypes.byref(w), ctypes.byref(i), 64)
+    m = lib.zsdr_stage_peek(ctypes.byref(st.r), ctypes.byref(w), ctypes.byref(i), 64)
     assert m == 64
     # The sink comes round before the reader is done.
     k = 100
     while k < WORDS + 100:
         st.sink(*ramp(k, 500), k)
         k += 500
-    assert not lib.esp_sdr_stage_advance(ctypes.byref(st.r), m)
+    assert not lib.zsdr_stage_advance(ctypes.byref(st.r), m)
 
 
 def peek1(lib, st):
     """The next run of words and its index: (n, index, first word)."""
     w, i = ctypes.c_void_p(), ctypes.c_uint64()
-    n = lib.esp_sdr_stage_peek(ctypes.byref(st.r), ctypes.byref(w), ctypes.byref(i), 4096)
+    n = lib.zsdr_stage_peek(ctypes.byref(st.r), ctypes.byref(w), ctypes.byref(i), 4096)
     first = ctypes.c_uint32.from_address(w.value).value if n else None
     return n, i.value, first
 
@@ -217,7 +217,7 @@ def test_index_after_2_31_samples(lib, keep_up):
     assert n + 10 * 2048 - WORDS // 2 - 64 <= index <= n + 10 * 2048 - WORDS // 2
     # Read to the end, then a new run: one more than the last index.
     while got:
-        lib.esp_sdr_stage_advance(ctypes.byref(st.r), got)
+        lib.zsdr_stage_advance(ctypes.byref(st.r), got)
         got, index, first = peek1(lib, st)
     end = st.r.index
     st.run_start()
@@ -227,14 +227,14 @@ def test_index_after_2_31_samples(lib, keep_up):
 
 
 def test_a_stage_started_over(lib):
-    """esp_sdr_stage_init() again under a reader (the S31 after a paused run): the reader starts
+    """zsdr_stage_init() again under a reader (the S31 after a paused run): the reader starts
     over at the new stage's oldest sample, its old words no longer stand."""
     st = Stage(lib)
     lib.put_run(None, 0, 5000)
     got, index, _ = peek1(lib, st)
     assert got and index == 0
-    lib.esp_sdr_stage_init(False)
-    assert not lib.esp_sdr_stage_advance(ctypes.byref(st.r), got)
+    lib.zsdr_stage_init(False)
+    assert not lib.zsdr_stage_advance(ctypes.byref(st.r), got)
     lib.put_run(None, 0, 300)
     got, index, first = peek1(lib, st)
     assert (got, index, first) == (300, 0, 0)
@@ -256,7 +256,7 @@ def test_more_holes_than_the_log(lib):
     while got:
         _, index, first = peek1(lib, st)
         assert index & 0xFFFFFFFF == first
-        lib.esp_sdr_stage_advance(ctypes.byref(st.r), got)
+        lib.zsdr_stage_advance(ctypes.byref(st.r), got)
         total += got
         got, index, first = peek1(lib, st)
     assert st.r.index == at - 50

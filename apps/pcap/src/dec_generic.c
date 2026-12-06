@@ -13,7 +13,7 @@
  * then measured again (or, when no further step can follow and the bins coarsen little, the
  * measurement carried over: the spectra are a short burst's main cost): the analysis runs at a
  * rate fitting the signal, without the noise beside it. The transforms are this file's (radix 4
- * where the size allows, the tables built by symmetry), cheaper than esp_sdr_fft()'s on the P4.
+ * where the size allows, the tables built by symmetry), cheaper than zsdr_fft()'s on the P4.
  *
  * Classify, from the envelope and the phase steps (dec_step(), about the measured centre):
  * - OOK: the smoothed power splits into two levels (Otsu), the lower one near the noise, with a
@@ -46,7 +46,7 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "dec_util.h"
 #include "decode.h"
@@ -227,7 +227,7 @@ static void sincos_turn(float turns, float *cos_out, float *sin_out)
 		turns = -0.5f - turns;
 		k = -1.0f;
 	}
-	angle = ESP_SDR_TAU_F * turns;
+	angle = ZSDR_TAU_F * turns;
 	angle_squared = angle * angle;
 	*sin_out =
 		angle * (1.0f - angle_squared * (1.0f / 6.0f) *
@@ -302,7 +302,7 @@ static const float qwave[SPEC_N / 4U + 1U] = {
 };
 _Static_assert(SPEC_N == 256U, "qwave is the quarter wave of 256 points");
 
-/* The transform's twiddles (esp_sdr_fft_twiddles()'s for SPEC_N) from the quarter wave, by
+/* The transform's twiddles (zsdr_fft_twiddles()'s for SPEC_N) from the quarter wave, by
  * symmetry. */
 static void twiddles(struct gws *work)
 {
@@ -383,7 +383,7 @@ static void fft4(struct gws *work, uint32_t length)
 }
 
 /*
- * The forward transform of ws->re, ws->im in place (esp_sdr_fft()'s, @p length points, a power of
+ * The forward transform of ws->re, ws->im in place (zsdr_fft()'s, @p length points, a power of
  * two from 4 to SPEC_N), the inputs in bit-reversed order (spectrum() loads them so), the output in
  * natural order: radix 2, the first two stages without multiplications (twiddles 1 and -j), the
  * twiddles loaded once a stage and index.
@@ -1172,7 +1172,7 @@ static bool grid_phase(struct gws *work, float period, uint32_t blk, float *peri
 	for (uint32_t block = 0; block < block_count; block++) {
 		float delta = block_phase[block] - prev;
 
-		delta -= ESP_SDR_TAU_F * (float)iround(delta / ESP_SDR_TAU_F);
+		delta -= ZSDR_TAU_F * (float)iround(delta / ZSDR_TAU_F);
 		unw = block == 0U ? block_phase[0] : unw + delta;
 		prev = block_phase[block];
 		block_phase[block] = unw;
@@ -1192,8 +1192,8 @@ static bool grid_phase(struct gws *work, float period, uint32_t blk, float *peri
 		       (block_phase[block] - phase_sum);
 	}
 	slope = stt > 0.0f ? stp / stt : 0.0f;
-	*period_out = period * (1.0f + slope * period / ESP_SDR_TAU_F);
-	*origin_out = work->tr[0] + (phase_sum - slope * time_sum) / ESP_SDR_TAU_F * period;
+	*period_out = period * (1.0f + slope * period / ZSDR_TAU_F);
+	*origin_out = work->tr[0] + (phase_sum - slope * time_sum) / ZSDR_TAU_F * period;
 	return *period_out > 0.0f;
 }
 
@@ -1598,7 +1598,7 @@ static float slice_ook(struct ctx *ctx, float low_level, float high_level)
  */
 static float slice_psk(struct ctx *ctx, unsigned int order, float drift)
 {
-	const float spacing = ESP_SDR_TAU_F / (float)order;
+	const float spacing = ZSDR_TAU_F / (float)order;
 	float prev_re = 0.0f, prev_im = 0.0f, rot_re = cosf(drift * ctx->g.t),
 	      rot_im = -sinf(drift * ctx->g.t);
 	float mag = 0.0f, mag2;
@@ -2051,7 +2051,7 @@ static bool try_psk(struct ctx *ctx, uint32_t lag0)
 	}
 	ctx->mod = order == 2U ? PCAP_MOD_BPSK : PCAP_MOD_QPSK;
 	ctx->have_grid = true;
-	if (slice_psk(ctx, order, ESP_SDR_TAU_F * carrier / ctx->rate) > eye_bad(ctx)) {
+	if (slice_psk(ctx, order, ZSDR_TAU_F * carrier / ctx->rate) > eye_bad(ctx)) {
 		drop_bits(ctx);
 		ctx->have_grid = false;
 		ctx->mod = PCAP_MOD_UNKNOWN;

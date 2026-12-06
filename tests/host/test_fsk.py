@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """apps/micropython: the (G)FSK modem of the gnuradio.digital stand-ins. The Python reference
 (modules/gnuradio/digital/_fsk.py) from modulator to receiver through a channel with noise, a
-carrier offset and a random phase; and the C modem the board runs (cmod/esdr_fsk.c), built here
+carrier offset and a random phase; and the C modem the board runs (cmod/zsdr_fsk.c), built here
 with the host compiler, frame for frame against the reference (skipped without a compiler)."""
 
 import array
@@ -194,9 +194,9 @@ def clib(fsk_clib):
 class CReceiver:
     def __init__(self, lib, sps, code, code_len, threshold, max_len=255):
         self.lib = lib
-        size = lib.esdr_fsk_rx_size(sps, code_len)
+        size = lib.zsdr_fsk_rx_size(sps, code_len)
         self.mem = ctypes.create_string_buffer(size)
-        assert lib.esdr_fsk_rx_init(self.mem, size, sps, code, code_len, threshold, max_len) == 0
+        assert lib.zsdr_fsk_rx_init(self.mem, size, sps, code, code_len, threshold, max_len) == 0
         self.frames = []
         self.cb = FSK_EMIT(self._emit)
 
@@ -209,7 +209,7 @@ class CReceiver:
         self.frames = []
         buf = (ctypes.c_int16 * (2 * n)).from_buffer_copy(
             array.array("h", iq[2 * start:2 * (start + n)]))
-        self.lib.esdr_fsk_rx_process(self.mem, buf, n, self.cb, None)
+        self.lib.zsdr_fsk_rx_process(self.mem, buf, n, self.cb, None)
         return self.frames
 
 
@@ -221,7 +221,7 @@ def test_c_angle(clib):
         if rnd.random() < 0.3:
             re >>= rnd.randint(0, 31)
             im >>= rnd.randint(0, 31)
-        assert clib.esdr_fsk_angle(re, im) == fsk.angle(re, im), (re, im)
+        assert clib.zsdr_fsk_angle(re, im) == fsk.angle(re, im), (re, im)
 
 
 def test_c_receiver_matches(clib):
@@ -253,9 +253,9 @@ def test_c_modulator_matches(clib):
     out = (ctypes.c_int16 * (2 * n))()
     taps = (ctypes.c_float * len(TAPS))(*TAPS)
     ph = ctypes.c_float(0.25)
-    assert clib.esdr_fsk_mod(data, nbits, SPS, taps, len(TAPS), SENS, 0.7, out, n - 1,
+    assert clib.zsdr_fsk_mod(data, nbits, SPS, taps, len(TAPS), SENS, 0.7, out, n - 1,
                              ctypes.byref(ph)) == 0
-    assert clib.esdr_fsk_mod(data, nbits, SPS, taps, len(TAPS), SENS, 0.7, out, n,
+    assert clib.zsdr_fsk_mod(data, nbits, SPS, taps, len(TAPS), SENS, 0.7, out, n,
                              ctypes.byref(ph)) == n
     assert max(abs(a - b) for a, b in zip(out, py)) <= 3
     assert ph.value == pytest.approx(ph_py, abs=1e-3)

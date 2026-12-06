@@ -8,7 +8,7 @@
 - It needs the C6 and a C5 on a coax link with a 30 dB attenuator between their U.FL ports, at
   2437 MHz.
 - The pytest asks twister for the flashed boards, lets go of their consoles (the stream is raw)
-  and drives them with `apps/osmosdr/tools/esdr_serial.py`.
+  and drives them with `apps/osmosdr/tools/zsdr_serial.py`.
 - For each direction (C6 to C5, C5 to C6) and for the receive rates 250 and 31.25 kS/s, one board
   transmits a tone at 125 kS/s.
 - After 15 s (the transmitter's tone drifts a few ppm while it warms up) the other records 10 s.
@@ -31,10 +31,10 @@
 
 | Setting | Desk value | Override |
 |---|---|---|
-| C5 receive gain index | 40, about 10 dB below full scale; from index 48 up the C5 clips | `ESP_SDR_STREAM_C5_RX_GAIN` |
-| C6 receive gain index | 30 | `ESP_SDR_STREAM_C6_RX_GAIN` |
-| transmit step | 2 | `ESP_SDR_STREAM_C5_TX_STEP`, `ESP_SDR_STREAM_C6_TX_STEP` |
-| recording time | 10 s | `ESP_SDR_STREAM_CAPTURE_S` |
+| C5 receive gain index | 40, about 10 dB below full scale; from index 48 up the C5 clips | `ZSDR_STREAM_C5_RX_GAIN` |
+| C6 receive gain index | 30 | `ZSDR_STREAM_C6_RX_GAIN` |
+| transmit step | 2 | `ZSDR_STREAM_C5_TX_STEP`, `ZSDR_STREAM_C6_TX_STEP` |
+| recording time | 10 s | `ZSDR_STREAM_CAPTURE_S` |
 
 Another chip pair is another entry in the pytest's `CHIPS` and the gains, and another set of ids in
 `testcase.yaml`.
@@ -50,7 +50,7 @@ samples, 758 index jumps and 761 receiver overflows, while the other three strea
 `gapcheck.py` also runs by hand on any recording:
 
 ```
-esdr_serial.py <port> rx --out x.npy
+zsdr_serial.py <port> rx --out x.npy
 gapcheck.py x.npy --rate 250000
 ```
 
@@ -65,7 +65,7 @@ gapcheck.py x.npy --rate 250000
 
 | Command | Board | What it does |
 |---|---|---|
-| `probe f` | both | tunes and prints `esp_sdr_set_freq()`'s return code |
+| `probe f` | both | tunes and prints `zsdr_set_freq()`'s return code |
 | `probe tone on`/`off` | S3 | loops a tone (loop transmit, gapless) |
 | `probe rx 8192 0` | C6 | dumps 8192 samples at 80 MS/s as base64 |
 
@@ -105,7 +105,7 @@ gapcheck.py x.npy --rate 250000
 - At the last 3 MHz inside each end, wherever both boards tune without `-ERANGE` (the C6 8 MHz
   further in, or 16 if it reports `-ERANGE` itself), the tone must arrive. At least 2 of the 3 per
   end must tune.
-- `-ERANGE` itself is conservative (`esp_sdr.h`) and is not checked for being reported too often.
+- `-ERANGE` itself is conservative (`zsdr.h`) and is not checked for being reported too often.
 
 The VCO window and the lock limits these checks rest on are in
 [Tuning](../../radio/tuning.md#vco-window-and--erange).

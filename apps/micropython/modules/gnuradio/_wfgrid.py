@@ -8,9 +8,9 @@ row rate shows as uneven lines rather than as a wrong time."""
 
 import array
 
-# In lines(): a coarse line (ESDR_WF_LINE_COARSE, cmod/esdr_wf.h).
+# In lines(): a coarse line (ZSDR_WF_LINE_COARSE, cmod/zsdr_wf.h).
 COARSE = 0x8000
-# A row's time line (ESDR_WF_MARK_*).
+# A row's time line (ZSDR_WF_MARK_*).
 MARK_FINE = 1
 MARK_COARSE = 2
 # Frequency lines closer than this are not drawn: a solid plot, and a long loop.
@@ -63,7 +63,7 @@ def time_levels(fine, coarse, rows, update):
 
 def lines(hz, bw, w, n, fine, coarse):
     """The columns of the lines around hz over w columns of an n-point spectrum, in order, COARSE
-    on the coarse ones. A column is where esdr.psd draws the frequency: a bin's centre lies half a
+    on the coarse ones. A column is where zsdr.psd draws the frequency: a bin's centre lies half a
     bin (w / 2n columns) to the right of the plain mapping."""
     mask = bytearray(w)
     den = 2 * n * bw

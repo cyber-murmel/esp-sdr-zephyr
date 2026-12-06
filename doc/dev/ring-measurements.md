@@ -49,7 +49,7 @@ Without `CONFIG_IPI_OPTIMIZE`, Zephyr sends the other CPU an IPI for every threa
 
 - wpan's ring then opened some 1700 windows a second: its PHY thread sleeps 100 us at a time, worst lateness 110 pairs instead of 7, a few lost pairs.
 - Ubertooth's ring opened 32.
-- The esp_timer interrupt lands on the CPU that starts the timer. Without the driver the first `esp_sdr_init()` did that (Ubertooth's main, on CPU 1: the PHY's PLL tracking opened a window a second).
+- The esp_timer interrupt lands on the CPU that starts the timer. Without the driver the first `zsdr_init()` did that (Ubertooth's main, on CPU 1: the PHY's PLL tracking opened a window a second).
 
 ## S3 switch lateness 2026-11-24
 
@@ -59,8 +59,8 @@ A limit of 768 ran without a LATE error and left cycles a pair unchanged (osmosd
 
 ## S3 lateness histogram and capture addresses
 
-- `esp_sdr_ring_late_bin()` maps a lateness to its bin; the update is one `nsau` and an increment where `late_max` is updated, with interrupts masked.
-- `wpan status` and `sdr status` print `ring switch lateness, pairs:units: ...` with the empty bins left out. It is not in the USB stats struct, so `esdr_usb stats` still shows only `late max`.
+- `zsdr_ring_late_bin()` maps a lateness to its bin; the update is one `nsau` and an increment where `late_max` is updated, with interrupts masked.
+- `wpan status` and `sdr status` print `ring switch lateness, pairs:units: ...` with the empty bins left out. It is not in the USB stats struct, so `zsdr_usb stats` still shows only `late max`.
 
 
 - `DUMP_CTRL` 0x24000 starts the engine on a 16384-pair ring; its write index is at 0x60033d60.
@@ -83,7 +83,7 @@ An earlier, undated measurement gave 2.5 cycles to copy, 9 to 13 cycles to pack,
 - The link never limited: 1.4 to 4.2 MB/s of its 11 at thresholds from 1.25 to 5 times the baseline.
 - A unit (154 us) keeps only what the CPU can copy before its block is reused, about 4000 samples.
 - A burst arrives whole up to some 50 us, 100 us when it straddles a switch. The records were at most 91 to 104 us long, their median 26 to 32 us.
-- The staging ring (64 KiB of raw words, 205 us at 80 MS/s, as built then) did not limit a single burst. `CONFIG_ESP_SDR_GAPLESS_STAGE_KB` defaults to 48 KiB (154 us) today.
+- The staging ring (64 KiB of raw words, 205 us at 80 MS/s, as built then) did not limit a single burst. `CONFIG_ZSDR_GAPLESS_STAGE_KB` defaults to 48 KiB (154 us) today.
 - Only short packets arrived whole: a Bluetooth LE packet of up to some 25 bytes on air, no 802.15.4 frame (an ACK lasts 352 us).
 - In the office, with Wi-Fi, no Bluetooth LE packet was decoded; its bursts were nearly all shorter than 64 us.
 - The ring ran 120 s (9.6 G samples) without an error. The CPU packs some 1000 samples a unit while kept windows come in, about the link's 11 MB/s.
@@ -100,7 +100,7 @@ How to raise the maximum burst length.
 
 ## C6 threshold servo 2026-11-04
 
-`CONFIG_ESP_SDR_GAPLESS_THR_LINK_PCT` (95 %) and `CONFIG_ESP_SDR_GAPLESS_THR_LOST_PCT` (5 %). The share used to be none: a single lost sample raised the threshold. Four 20 s surveys each, taking turns:
+`CONFIG_ZSDR_GAPLESS_THR_LINK_PCT` (95 %) and `CONFIG_ZSDR_GAPLESS_THR_LOST_PCT` (5 %). The share used to be none: a single lost sample raised the threshold. Four 20 s surveys each, taking turns:
 
 | | Samples kept | Abandoned | Bluetooth LE packets |
 |---|---|---|---|
@@ -144,7 +144,7 @@ Results:
 
 ## S31 diag16 wide4 mode 2026-11-30
 
-`cfg.wide4` (`CONFIG_ESP_SDR_DIAG16_WIDE4`), measured on the CoreBoard with `esp_sdr_diag16_api`.
+`cfg.wide4` (`CONFIG_ZSDR_DIAG16_WIDE4`), measured on the CoreBoard with `zsdr_diag16_api`.
 
 Mechanism:
 
@@ -161,7 +161,7 @@ Mechanism:
 Where the test's stream and snapshot go:
 
 - The snapshot goes to the bank (group 3) where there is one. In the half duplex layout, where group 3 is the stacks', it goes to group 2, the ring's, idle while the test runs.
-- The stream goes to the slab in ring position 0 (never the fixed start of the ring: after `esp_sdr_diag16_slab_detach()` that memory can be a consumer's) and, half duplex, to a 14 KB buffer in group 1, which `scripts/tcm_groups.py --hdx` checks to be the first thing there.
+- The stream goes to the slab in ring position 0 (never the fixed start of the ring: after `zsdr_diag16_slab_detach()` that memory can be a consumer's) and, half duplex, to a 14 KB buffer in group 1, which `scripts/tcm_groups.py --hdx` checks to be the first thing there.
 - PARLIO is started by the snapshot itself, right before its trigger, with interrupts off and the engine's group taken (the other core stopped, where the group is the CPU's). The reference then lies 1048 to 1051 bytes (13.1 us) into the 12240 bytes of the stream with one core and 1066 to 1072 with two (PARLIO 0.2 us ahead of the trigger there, the pause of the other core in between), over 24 boots of the five layouts (`stats.mode.ref_at_min`, `ref_at_max`, `start_x10us_max`).
 - Before that change the hook ran after the trigger with interrupts on in the half duplex layout: PARLIO 1.1 us after it, the reference 950 to 953 bytes in, of the 1024 the engine's own start and the lead give (12.8 us), so 11.7 us to spare in 6 boots. In the other layouts the hook ran before the group was taken, and the SMP pause of the other core lost windows (4 of 8 in one boot), and after them both edges: a start that failed.
 
@@ -169,19 +169,19 @@ Check of the run against a snapshot:
 
 - The start checks the run itself once against a snapshot, before the consumer sees a byte (a boot had 402 of 768 samples wrong after 3 clean windows). With a bank, a snapshot of 768 samples is taken with the ring running, the stream around it copied from the ring's nodes into the bank beyond the snapshot's words, and the snapshot searched for in it as a window does. Not found, or not bit for bit, in 3 tries: `-EIO` (`stats.mode.verify_bad`, 768 when the snapshot was not in the stream at all), which a caller tries again.
 - `stats.mode.verified` says it was done. Half duplex has no group for it that the ring's DMA does not use: `verified` is false, and an app knows.
-- `esp_sdr_diag16_ring_burst()` (`CONFIG_ESP_SDR_DIAG16_RING_BURST`, off by default, for tests and bring-up) takes such a snapshot from the sink. Half duplex has no bank, and a snapshot into group 2 beside the ring drops the DMA's writes there (1867 of 2048 samples differ), so it goes to group 1, at the start of the receive mode's data, with this core's interrupts off and the other stopped. The ring's descriptors are in group 1, and a descriptor write-back lost is a node the interrupt never counts: the ring stops.
+- `zsdr_diag16_ring_burst()` (`CONFIG_ZSDR_DIAG16_RING_BURST`, off by default, for tests and bring-up) takes such a snapshot from the sink. Half duplex has no bank, and a snapshot into group 2 beside the ring drops the DMA's writes there (1867 of 2048 samples differ), so it goes to group 1, at the start of the receive mode's data, with this core's interrupts off and the other stopped. The ring's descriptors are in group 1, and a descriptor write-back lost is a node the interrupt never counts: the ring stops.
 - At 80 MS/s (a node is 51 us) the DMA's descriptor register changes to the next node's once a node, at a time c. Ownership that covers c + 32 us or so kills the ring (3 of 3 tries each with a 5 us snapshot at 28 and 32 us after c, and with an 18 us one from 16 us on); anything that ends before does not.
 - The snapshot starts 2 us after c from IRAM code and is 768 samples, 13 us: it ends about 15 us after c, 17 before the DMA's first access. It measures its own ownership; one that ends later than 24 us after c is `-ETIME` and counted (`stats.mode.bursts_late`, the longest in `burst_own_us_max`).
 - It does not turn the receiver on (its PHY calls put a gain transient into the ring) and puts the engine's control word back as the diag start left it.
 - 1837 snapshots in a 3 s run (one a lap) left the ring as it was (no gap, no skip, no overrun, DMA status clean) in every layout, and the snapshot is found in the stream bit for bit (0 of 768 samples differ).
 - It takes group 1 from every other user for those 15 us: not for an app whose receive mode keeps stacks or frames a MAC reads there, unless it holds them still (a caller whose stack is in the group is refused with `-EINVAL`).
 - The engine is stopped before it is given the group: the diag setting leaves it running circular over 16383 words with no group, and one that gets a group while it runs writes some 15 words of its own at its index (anywhere in the first 64 KB of group 1) before the snapshot's control writes stop it. This found the sentinel of a stack in `apps/vrt_49_2` (the canary of `test_80_msps_bursts_beside_the_ring`: 140 bytes changed in 1837 snapshots, none now).
-- `esp_sdr_diag16_ring_verify()` is the start's check for the layouts without a bank: it takes the snapshot into a scratch of 36 KB and compares it with the ring's nodes (`apps/vrt_49_2` calls it from a thread of its own at every start, with its MAC held for each snapshot; on cb1 it takes 27 to 37 ms with a clean edge, and a wrong edge forced is found out with 313 to 373 of 768 samples differing).
+- `zsdr_diag16_ring_verify()` is the start's check for the layouts without a bank: it takes the snapshot into a scratch of 36 KB and compares it with the ring's nodes (`apps/vrt_49_2` calls it from a thread of its own at every start, with its MAC held for each snapshot; on cb1 it takes 27 to 37 ms with a clean edge, and a wrong edge forced is found out with 313 to 373 of 768 samples differing).
 
 Half duplex and series:
 
 - Half duplex, receive then transmit then receive: the transmit run is the image's with the chain off (no RF): both groups zeroed, the DAC reader playing group 2 for 30 ms. Every start tests the edge again, the one that was clean last first, and does not cache it: the chain on may move the PLL and the LO. The test costs 3 windows when the edge is the last one's (27 ms from the call to the first node) and 5 when it is not (135 ms). A real transmit run with the chain on was not tried, so what the chain does to the edge is untested.
-- `esp_sdr_diag16_api` over 15 boots, 7 with the bank and 8 half duplex: the edge is 1 on 6 and 2 on 9 of them, every run is 3 s at 80 MB/s with 0 to 2 ppm/100 against the timer, no gap, no skip, DMA status clean.
+- `zsdr_diag16_api` over 15 boots, 7 with the bank and 8 half duplex: the edge is 1 on 6 and 2 on 9 of them, every run is 3 s at 80 MB/s with 0 to 2 ppm/100 against the timer, no gap, no skip, DMA status clean.
 - A second series, 24 boots (bank layout 5, with slabs for a consumer 4, half duplex 5, and both cores in the bank layout 5 and the half duplex one 5), each with 12 starts at 80 MS/s, a run against a snapshot beside the ring, 1837 snapshots beside the ring in a 3 s run and, with two cores, the same with the other core busy: 22 clean, 2 not, both half duplex with one core.
 - In those 2 the start was refused up to 7 times (no clean edge: windows with 600 to 3400 wrong samples on both edges), accepted starts took 4 to 10 windows, and in one an accepted edge (3 clean windows) was followed by a run that differed from its snapshot in 402 of 768 samples. A start refused is `-EIO` and the next one can succeed (the test starts again, twice at most).
 - Such boots are 6 of some 90 of this session (one of them with the old hook, 1 of 6), in both half duplex variants and the bank one, and also with nothing else running on the host. Why, and whether the board's temperature or the pads' wiring has a part, is open.
@@ -190,7 +190,7 @@ Half duplex and series:
 
 - GPIO 41 is not bonded.
 - The library's default pads are the RS485 transceiver, the touch controller and the ADC keys here. With GPIO 47 and 48 (the amplifier's enable, the codec's MCLK) Q's top two bits come out late, 1.6 % of them wrong, and no clean phase was found.
-- GPIO 2 to 17, the panel's data lines, are clean: `esp_sdr_diag16_api` 11 of 11, 20 MS/s over USB gapless, which leaves the panel dark.
+- GPIO 2 to 17, the panel's data lines, are clean: `zsdr_diag16_api` 11 of 11, 20 MS/s over USB gapless, which leaves the panel dark.
 - Lines 12 to 15 of the ring would also leave on `LCD_DATA_OUT_PAD_OUT0..3`, the panel's blue bits. Not tried.
 
 ## S31 dump ring turns
@@ -200,7 +200,7 @@ Half duplex and series:
 - 1 s at 20 MS/s: 19999813 of the 20000754 words its time allows (the rest the unread last unit and the settling start), 10800 turns.
 - A turn takes up to 21 us, a fifth of the time. A busy thread on the other core keeps 74 % of its speed.
 - A load from TCM stalls its use some 5 cycles at 320 MHz. Copying 2048 words: unrolled with the loads first 2.4 cycles a word, `memcpy` 2.7, a volatile pointer with a masked index 7, storing alone 3, a loop that uses each word as it loads it near 10.
-- Up to 312.5 kS/s: the decimator in `cmod/esdr_local.c` takes 12 of the 14.6 CPU cycles a word it has at 250 kS/s. 250 kS/s and below ran 30 to 60 s gapless; 312.5 kS/s restarts some 1.3 times a second. CPU 0 waits about a tenth of the time, and the panel keeps 59 frames a second without an underrun.
+- Up to 312.5 kS/s: the decimator in `cmod/zsdr_local.c` takes 12 of the 14.6 CPU cycles a word it has at 250 kS/s. 250 kS/s and below ran 30 to 60 s gapless; 312.5 kS/s restarts some 1.3 times a second. CPU 0 waits about a tenth of the time, and the panel keeps 59 frames a second without an underrun.
 - 2 MS/s: the ring captures at 10 MS/s; a third-order CIC of ratio 5 is 2.6 dB down at 500 kHz and folds in what lies 1.5 MHz off 30 dB down. The analog filter keeps out what lies 10 MHz from the center: some 12 dB on the LO's side (its narrowest setting), 28 dB on the other. The LO goes above the center from 2441.75 MHz on. A crystal harmonic every 40 MHz is the exception.
 - On the VIEWE board, Bluetooth LE 39 saw 107 wideband bursts in 15 s against 2629 on 37.
 - Into a buffer the 2 MS/s stream ran 10 s gapless while CPU 0 idled. With the Pcap detector reading a PSRAM buffer the run restarted 65 times in 5 s, and it collapsed under PSRAM copies on CPU 0.

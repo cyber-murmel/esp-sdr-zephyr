@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of the gapless receiver's width sorting (lib/esp_sdr/src/esp_sdr_gapless_sort.h):
+ * Unit test of the gapless receiver's width sorting (lib/zsdr/src/zsdr_gapless_sort.h):
  * chunks of synthetic 80 MS/s dump words (10-bit I and Q in a word, noise added, quantized)
  * judged wide or narrow: band-limited noise 17 MHz wide (Wi-Fi's occupied band) wide, Bluetooth
  * LE GFSK, 802.15.4 O-QPSK (MSK) and two equal tones at any spacing narrow, quiet chunks
@@ -14,10 +14,10 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 #include <test_rng.h>
 
-#include "esp_sdr_gapless_sort.h"
+#include "zsdr_gapless_sort.h"
 
 #define FS     80e6
 #define N      SORT_CHUNK
@@ -63,15 +63,15 @@ static void band_noise(double width, double offset)
 	for (int k = 0; k < TAPS; k++) {
 		double x = k - (TAPS - 1) / 2.0;
 
-		h[k] = 2.0 * fc * esp_sdr_sinc(2.0 * fc * x) *
-		       (0.54 - 0.46 * cos(ESP_SDR_TAU * k / (TAPS - 1)));
+		h[k] = 2.0 * fc * zsdr_sinc(2.0 * fc * x) *
+		       (0.54 - 0.46 * cos(ZSDR_TAU * k / (TAPS - 1)));
 	}
 	for (int k = 0; k < N + TAPS; k++) {
 		wi[k] = test_rng_gauss();
 		wq[k] = test_rng_gauss();
 	}
 	for (int k = 0; k < N; k++) {
-		double a = 0.0, b = 0.0, ph = ESP_SDR_TAU * offset / FS * k;
+		double a = 0.0, b = 0.0, ph = ZSDR_TAU * offset / FS * k;
 
 		for (int j = 0; j < TAPS; j++) {
 			a += h[j] * wi[k + j];
@@ -99,7 +99,7 @@ static void fsk(double rate, double h, double bt, double offset)
 		}
 	}
 	if (bt > 0.0) {
-		double sigma = sqrt(log(2.0)) / (ESP_SDR_TAU * bt) * sps, sum = 0.0;
+		double sigma = sqrt(log(2.0)) / (ZSDR_TAU * bt) * sps, sum = 0.0;
 		int half = (int)(3.0 * sigma);
 
 		for (int k = 0; k < N + 512; k++) {
@@ -118,7 +118,7 @@ static void fsk(double rate, double h, double bt, double offset)
 		memcpy(f, nrz, sizeof(f));
 	}
 	for (int k = 0; k < N; k++) {
-		phase += ESP_SDR_TAU * (offset / FS) + ESP_SDR_TAU / 2.0 * h * f[k] / sps;
+		phase += ZSDR_TAU * (offset / FS) + ZSDR_TAU / 2.0 * h * f[k] / sps;
 		si[k] = cos(phase);
 		sq[k] = sin(phase);
 	}
@@ -126,11 +126,11 @@ static void fsk(double rate, double h, double bt, double offset)
 
 static void tones(double f1, double f2)
 {
-	double p1 = ESP_SDR_TAU * test_rng_uniform(), p2 = ESP_SDR_TAU * test_rng_uniform();
+	double p1 = ZSDR_TAU * test_rng_uniform(), p2 = ZSDR_TAU * test_rng_uniform();
 
 	for (int k = 0; k < N; k++) {
-		si[k] = cos(p1 + ESP_SDR_TAU * f1 / FS * k) + cos(p2 + ESP_SDR_TAU * f2 / FS * k);
-		sq[k] = sin(p1 + ESP_SDR_TAU * f1 / FS * k) + sin(p2 + ESP_SDR_TAU * f2 / FS * k);
+		si[k] = cos(p1 + ZSDR_TAU * f1 / FS * k) + cos(p2 + ZSDR_TAU * f2 / FS * k);
+		sq[k] = sin(p1 + ZSDR_TAU * f1 / FS * k) + sin(p2 + ZSDR_TAU * f2 / FS * k);
 	}
 }
 
@@ -266,12 +266,12 @@ ZTEST(gapless_sort, test_mean_frequency)
 			band_noise(17e6, off);
 			quantize(NOISE * 100.0, 0, 0);
 			(void)judge(0, 0, THR, false, &r);
-			f = atan2(r.r1_q, r.r1_i) / ESP_SDR_TAU * FS;
+			f = atan2(r.r1_q, r.r1_i) / ZSDR_TAU * FS;
 			zassert_within(f, off, 3.5e6, "at %.1f MHz: %.2f MHz", off / 1e6, f / 1e6);
 			ci += r.r1_i / hypot(r.r1_i, r.r1_q);
 			cq += r.r1_q / hypot(r.r1_i, r.r1_q);
 		}
-		f = atan2(cq, ci) / ESP_SDR_TAU * FS;
+		f = atan2(cq, ci) / ZSDR_TAU * FS;
 		zassert_within(f, off, 0.75e6, "at %.1f MHz, 16 chunks: %.2f MHz", off / 1e6,
 			       f / 1e6);
 	}

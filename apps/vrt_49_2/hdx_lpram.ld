@@ -7,7 +7,7 @@
  * Only what is written before it is read.
  */
 
-.esp_sdr_hdx_lp (NOLOAD) :
+.zsdr_hdx_lp (NOLOAD) :
 {
 	. = ALIGN(4);
 	/* the shell's output buffer (shell_uart.c): the shell writes it before it prints it */

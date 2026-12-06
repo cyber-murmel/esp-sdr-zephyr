@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_micropython:
+.. _zsdr_micropython:
 
 ###########
 micropython
@@ -92,7 +92,7 @@ On the Hackaday Communicator badge the app uses the board's own hardware (Zephyr
 documentation):
 
 - The 428x142 NV3007 display. The launcher and the GUI lay out for its size
-  (``esdr.display_size()``). What does not fit below the header scrolls into view when it takes
+  (``zsdr.display_size()``). What does not fit below the header scrolls into view when it takes
   the focus.
 - The keyboard in place of the knob. Up and down move the focus, left and right change values,
   Enter selects and Esc goes back. Esc held 1.5 s returns to the launcher.
@@ -105,18 +105,18 @@ Build and flash
 
 .. code-block:: console
 
-   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/micropython
+   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/micropython
    west flash   # first install, over USB-Serial-JTAG
    west dfu     # updates
 
 ``west dfu`` finds the REPL on the CDC-ACM port and runs the MCUboot shell's commands through
-``esdr.shell()``. It interrupts the running app with Ctrl-C, checks the new image and confirms it,
+``zsdr.shell()``. It interrupts the running app with Ctrl-C, checks the new image and confirms it,
 then restarts the launcher with Ctrl-D. By hand, or after ``west dfu --no-confirm``::
 
-   >>> import esdr; esdr.shell("mcuboot confirm")
+   >>> import zsdr; zsdr.shell("mcuboot confirm")
 
 Without DFU access, hand the USB port to the USB-Serial-JTAG from the REPL
-(``esdr.shell("usj")``) and write the image with ``esptool``. ``west dfu --esptool`` does all
+(``zsdr.shell("usj")``) and write the image with ``esptool``. ``west dfu --esptool`` does all
 of it. `Build and flash <../../doc/apps/build-and-flash.md>`__ has the recovery steps and the DFU updates all apps
 share.
 
@@ -135,7 +135,7 @@ Storage and USB
 - ``/SD:`` is the SD card, if one mounts (FAT or exFAT; it is never formatted).
 - Both volumes are USB drives (mass storage, LUN 0 FLASH, LUN 1 SD card).
 - The REPL is on the CDC-ACM port,
-  ``/dev/serial/by-id/usb-Zephyr_Project_ESP-SDR_MicroPython_<serial>-if00``.
+  ``/dev/serial/by-id/usb-Zephyr_Project_zsdr_MicroPython_<serial>-if00``.
 
 Running an export
 =================
@@ -155,7 +155,7 @@ More pages
   running without a display.
 - `GRC blocks and packet flowgraphs <../../doc/apps/micropython/grc-blocks.md>`__: which blocks
   run and how packet flowgraphs work.
-- `The esdr module and bench scripts <../../doc/apps/micropython/esdr-module.md>`__.
+- `The zsdr module and bench scripts <../../doc/apps/micropython/zsdr-module.md>`__.
 - `Data link and Pcap <../../doc/apps/micropython/apps-datalink-pcap.md>`__ and
   `Scan <../../doc/apps/micropython/apps-scan.md>`__: the bundled apps.
 - `VIEWE ESP32-S31 <../../doc/apps/micropython/boards-s31.md>`__: the board with a touch panel.
@@ -163,11 +163,11 @@ More pages
 WHY2025 badge image
 ===================
 
-The image carries the C6's ``osmosdr-serial`` image (``CONFIG_ESDR_C6_IMAGE``). It checks the
+The image carries the C6's ``osmosdr-serial`` image (``CONFIG_ZSDR_C6_IMAGE``). It checks the
 C6's flash by MD5 at every boot and writes it on a mismatch
 (`WHY2025 badge <../../doc/apps/why2025.md>`__, and
 `Updating the C6 <../../doc/apps/micropython/boards-c5-badges.md#updating-the-c6>`__ for
-``esdr.c6_update()`` and ``CONFIG_ESDR_C6_UPDATE_AT_BOOT=n``).
+``zsdr.c6_update()`` and ``CONFIG_ZSDR_C6_UPDATE_AT_BOOT=n``).
 
 Limitations
 ***********
@@ -175,7 +175,7 @@ Limitations
 - While the board writes a volume (a ``file_sink`` at the end of a capture) the host sees the
   medium removed, for at least 3 s. It reads the volume afresh when it comes back. Copy scripts
   while no flowgraph writes.
-- The Hackaday Communicator has no SD card: ``esdr.sd_info()`` raises ENODEV.
+- The Hackaday Communicator has no SD card: ``zsdr.sd_info()`` raises ENODEV.
 
 Internals
 *********
@@ -212,7 +212,7 @@ Configuration
 
 - ``prj.conf`` has what all boards share, ``socs/esp32s3_procpu.conf`` what both S3 boards share,
   ``boards/<board>.conf`` the rest.
-- The C5 builds ``cmod/esdr_c5.c`` instead of the S3's engines and helpers. It freezes
+- The C5 builds ``cmod/zsdr_c5.c`` instead of the S3's engines and helpers. It freezes
   ``manifest_c5.py`` and runs MicroPython from the port's own ``main()``, as the P4 and the
   ESP32 do.
 

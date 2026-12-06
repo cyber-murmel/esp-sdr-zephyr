@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# API reference of the esp_sdr library (include/esp_sdr/). Run "doxygen" in
+# API reference of the zsdr library (include/zsdr/). Run "doxygen" in
 # this directory; the HTML lands in _build_doxygen/html. Only settings that
 # differ from Doxygen's defaults are listed ("doxygen -x" shows them).
 
-PROJECT_NAME           = "esp-sdr-zephyr"
+PROJECT_NAME           = "zsdr"
 PROJECT_BRIEF          = "Raw I/Q receive and transmit on the ESP32-S3/C6 Wi-Fi radio, for Zephyr"
 OUTPUT_DIRECTORY       = _build_doxygen
 STRIP_FROM_PATH        = ../include
@@ -43,8 +43,8 @@ ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
 PREDEFINED             = CONFIG_SOC_SERIES_ESP32S3=1 \
-                         CONFIG_ESP_SDR_TX=1 \
-                         CONFIG_ESP_SDR_BANK1=1 \
-                         CONFIG_ESP_SDR_RING=1 \
+                         CONFIG_ZSDR_TX=1 \
+                         CONFIG_ZSDR_BANK1=1 \
+                         CONFIG_ZSDR_RING=1 \
                          "__attribute__(x)="
 HAVE_DOT               = NO

@@ -33,7 +33,7 @@ raw / CIC decimate / fold`"]
         R8["`**USB CDC-NCM**
 device side`"]
         R9["`**Host NIC**
-esdr0`"]
+zsdr0`"]
         R10["`**Host script**
 decode to IQ samples`"]
         R1 --> R2 --> R3 --> R4 --> R5 --> R6 --> R7 --> R8 --> R9 --> R10
@@ -44,7 +44,7 @@ decode to IQ samples`"]
         T1["`**Host script**
 encode VITA packets`"]
         T2["`**Host NIC**
-esdr0`"]
+zsdr0`"]
         T3["`**USB CDC-NCM**
 device side`"]
         T4["`**UDP receive**
@@ -65,9 +65,9 @@ The radio`"]
 ```
 
 :::{dropdown} Code behind each step
-- Receive library: `esp_sdr_rx`; packing: `iq_pack`; packets: `vrt_rx.c`; send: `transport_udp.c`.
+- Receive library: `zsdr_rx`; packing: `iq_pack`; packets: `vrt_rx.c`; send: `transport_udp.c`.
 - USB CDC-NCM: `cdc_ncm_eth0` on the dwc2 device controller.
-- Host scripts: `esp_sdr_lab.py` or `vrt_rx.py` on receive, `esp_sdr_lab.py txstream` or `vrt_tx.py` on transmit.
+- Host scripts: `zsdr_lab.py` or `vrt_rx.py` on receive, `zsdr_lab.py txstream` or `vrt_tx.py` on transmit.
 - Transmit device side: `vrt_tx.c` receives, decodes and timestamps; the leader's filler interpolates.
 :::
 
@@ -75,11 +75,11 @@ The radio`"]
 
 The dump engine writes raw I/Q words straight into a DRAM bank. The CPU touches no sample until the snapshot is complete ([Snapshots](snapshots.md)). The receive library then reads the words raw, CIC-decimated or folded, and packs them into 8, 12 or 16-bit items.
 
-The app puts the items into VITA 49.2 packets and sends them over UDP/IPv6 through USB CDC-NCM. On the host they arrive at the network interface `esdr0`. A host script decodes them to I/Q samples. [Host transports](transports.md) describes the link.
+The app puts the items into VITA 49.2 packets and sends them over UDP/IPv6 through USB CDC-NCM. On the host they arrive at the network interface `zsdr0`. A host script decodes them to I/Q samples. [Host transports](transports.md) describes the link.
 
 ### Transmit chain
 
-On the host, a script encodes VITA 49.2 packets and sends them through `esdr0` and USB CDC-NCM. The device receives them over UDP, decodes them, places them by their timestamps and queues the samples in a ring in PSRAM.
+On the host, a script encodes VITA 49.2 packets and sends them through `zsdr0` and USB CDC-NCM. The device receives them over UDP, decodes them, places them by their timestamps and queues the samples in a ring in PSRAM.
 
 The bank fill writes the idle one of two DAC banks, interpolating with PIE or in C. The DAC plays the banks in loop mode, flipping between them. The mechanism is in [Gapless streaming](transmit.md#gapless-streaming).
 
@@ -150,22 +150,22 @@ The block below names each path with its header and Kconfig option. The rates an
 :::{dropdown} Paths, headers and Kconfig
 | Path | Header | Kconfig | Chips | Page |
 |---|---|---|---|---|
-| Snapshots | `esp_sdr_rx.h` | `CONFIG_ESP_SDR`; decimated and folded with `CONFIG_ESP_SDR_RX_DECIM` | S3, C6, C5, S31, ESP32 | [Snapshots](snapshots.md) |
-| Triggered snapshots | `esp_sdr_trig.h` | `CONFIG_ESP_SDR_TRIG` | C6 | [Snapshots](snapshots.md) |
-| Ring of three banks | `esp_sdr_ring.h` | `CONFIG_ESP_SDR_RING`, `CONFIG_ESP_SDR_RING_BOX4`, `CONFIG_ESP_SDR_RING_RAW` | S3 | [Gapless receive](rings.md) |
-| Channelized snapshots | `esp_sdr_chancap.h` | `CONFIG_ESP_SDR_CHANCAP` | S3 | [Channelizer](../modem/channelizer.md) |
-| Gapless 80 MS/s ring | `esp_sdr_gapless.h` | `CONFIG_ESP_SDR_GAPLESS` (with `CONFIG_ESP_SDR_PHY_ONLY`) | C6 | [Gapless receive](rings.md) |
-| Diagnostic-bus ring, 4+4 bit | `esp_sdr_diag.h` | `CONFIG_ESP_SDR_DIAG` | C5 | [Gapless receive](rings.md) |
-| Diagnostic-bus ring, 8+8 bit | `esp_sdr_diag16.h` | `CONFIG_ESP_SDR_DIAG16` | S31 | [Gapless receive](rings.md) |
-| Dump-engine ring | `esp_sdr_dumpring.h` | `CONFIG_ESP_SDR_DUMPRING` | S31 | [Gapless receive](rings.md) |
-| Transmit and loop transmit | `esp_sdr_tx.h` | `CONFIG_ESP_SDR`; two-bank loops with `CONFIG_ESP_SDR_BANK1` | S3 | [Transmit](transmit.md) |
-| Gapless transmit stream | `esp_sdr_tx.h` | `CONFIG_ESP_SDR_TX` (needs PSRAM and `librftest.a`) | S3 | [Transmit](transmit.md) |
-| Loop transmit | `esp_sdr_replay.h` | `CONFIG_ESP_SDR_REPLAY` | C5, S31 | [Transmit](transmit.md) |
-| Transmit stream from the network | `lib/esp_sdr/src/txs` (no public header) | `CONFIG_ESP_SDR_S31_TXMEM`, `CONFIG_ESP_SDR_TXS_PIE` | S31 | [Transmit stream library](../dev/txs.md) |
-| Carrier | `esp_sdr_tx.h` (`esp_sdr_tx_tone_start()`) | | S31 | [Transmit](transmit.md) |
-| Paced receive | `esp_sdr_paced.h` | `CONFIG_ESP_SDR_PACED` | C6, C5 | [Paced streams](paced.md) |
-| Paced transmit | `esp_sdr_paced.h` | `CONFIG_ESP_SDR_PACED` | C6, C5, S31 | [Paced streams](paced.md) |
-| Memory to memory DMA | `esp_sdr_dma.h` | `CONFIG_ESP_SDR_DMA` | S3 | [DMA chains for I/Q](../dev/dma-chains.md) |
+| Snapshots | `zsdr_rx.h` | `CONFIG_ZSDR`; decimated and folded with `CONFIG_ZSDR_RX_DECIM` | S3, C6, C5, S31, ESP32 | [Snapshots](snapshots.md) |
+| Triggered snapshots | `zsdr_trig.h` | `CONFIG_ZSDR_TRIG` | C6 | [Snapshots](snapshots.md) |
+| Ring of three banks | `zsdr_ring.h` | `CONFIG_ZSDR_RING`, `CONFIG_ZSDR_RING_BOX4`, `CONFIG_ZSDR_RING_RAW` | S3 | [Gapless receive](rings.md) |
+| Channelized snapshots | `zsdr_chancap.h` | `CONFIG_ZSDR_CHANCAP` | S3 | [Channelizer](../modem/channelizer.md) |
+| Gapless 80 MS/s ring | `zsdr_gapless.h` | `CONFIG_ZSDR_GAPLESS` (with `CONFIG_ZSDR_PHY_ONLY`) | C6 | [Gapless receive](rings.md) |
+| Diagnostic-bus ring, 4+4 bit | `zsdr_diag.h` | `CONFIG_ZSDR_DIAG` | C5 | [Gapless receive](rings.md) |
+| Diagnostic-bus ring, 8+8 bit | `zsdr_diag16.h` | `CONFIG_ZSDR_DIAG16` | S31 | [Gapless receive](rings.md) |
+| Dump-engine ring | `zsdr_dumpring.h` | `CONFIG_ZSDR_DUMPRING` | S31 | [Gapless receive](rings.md) |
+| Transmit and loop transmit | `zsdr_tx.h` | `CONFIG_ZSDR`; two-bank loops with `CONFIG_ZSDR_BANK1` | S3 | [Transmit](transmit.md) |
+| Gapless transmit stream | `zsdr_tx.h` | `CONFIG_ZSDR_TX` (needs PSRAM and `librftest.a`) | S3 | [Transmit](transmit.md) |
+| Loop transmit | `zsdr_replay.h` | `CONFIG_ZSDR_REPLAY` | C5, S31 | [Transmit](transmit.md) |
+| Transmit stream from the network | `lib/zsdr/src/txs` (no public header) | `CONFIG_ZSDR_S31_TXMEM`, `CONFIG_ZSDR_TXS_PIE` | S31 | [Transmit stream library](../dev/txs.md) |
+| Carrier | `zsdr_tx.h` (`zsdr_tx_tone_start()`) | | S31 | [Transmit](transmit.md) |
+| Paced receive | `zsdr_paced.h` | `CONFIG_ZSDR_PACED` | C6, C5 | [Paced streams](paced.md) |
+| Paced transmit | `zsdr_paced.h` | `CONFIG_ZSDR_PACED` | C6, C5, S31 | [Paced streams](paced.md) |
+| Memory to memory DMA | `zsdr_dma.h` | `CONFIG_ZSDR_DMA` | S3 | [DMA chains for I/Q](../dev/dma-chains.md) |
 :::
 
 ## Per chip
@@ -195,7 +195,7 @@ While the engine writes or reads a bank, the CPUs cannot reach any of it, so not
 
 ### Radio without the Wi-Fi driver
 
-`CONFIG_ESP_SDR_PHY_ONLY` brings the PHY up without the Wi-Fi driver. The C6 needs it for the gapless ring, the S3 gains RAM from it, and the S31 always runs this way.
+`CONFIG_ZSDR_PHY_ONLY` brings the PHY up without the Wi-Fi driver. The C6 needs it for the gapless ring, the S3 gains RAM from it, and the S31 always runs this way.
 
 **ESP32-S3.** Unlike on the C6, the level does not drop. Against the same builds with the driver, on an S3 board:
 

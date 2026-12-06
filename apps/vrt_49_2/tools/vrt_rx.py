@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Receive the stream VITA 49 stream over UDP and print per-second statistics.
 
-Usage: vrt_rx.py [--iface esdr0] [--port 4991] [--seconds N] [--out file.cs16]
+Usage: vrt_rx.py [--iface zsdr0] [--port 4991] [--seconds N] [--out file.cs16]
                  [--expect-freq MHZ] [--expect-rate HZ]
 
 Exit status is 0 when data and context packets arrived with no bad packets
@@ -108,7 +108,7 @@ def iq_power_dbfs(body):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--iface", default="esdr0")
+    ap.add_argument("--iface", default="zsdr0")
     ap.add_argument("--port", type=int, default=4991)
     ap.add_argument("--seconds", type=float, default=0, help="0: run until interrupted")
     ap.add_argument("--out", help="append raw little endian complex int16 samples")

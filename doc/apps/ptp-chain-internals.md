@@ -1,7 +1,7 @@
 # PTP chain internals
 
 <!-- nav-start -->
-Previous: [PTP chain](../../tests/bench/ptp_chain/README.rst) · Up: [Apps](index.md) · Next: [ESP-SDR receive bench](../../tests/bench/rxbench/README.rst)
+Previous: [PTP chain](../../tests/bench/ptp_chain/README.rst) · Up: [Apps](index.md) · Next: [zsdr receive bench](../../tests/bench/rxbench/README.rst)
 <!-- nav-end -->
 
 How the [PTP chain](../../tests/bench/ptp_chain/README.rst) bench turns frames into clock offsets: the frame layout, the pairing of exchanges, the servo math, the PPS registers and the real-time rules. Read it to change the app or to judge what its numbers can and cannot say. The results are in the [PTP chain measurements](../dev/ptp-chain-measurements.md).
@@ -92,5 +92,5 @@ Counters (tx sent, slot busy, driver refused, tx stamp missing, rx stale or lost
 - [PTP chain measurements](../dev/ptp-chain-measurements.md): the dated bench runs.
 
 <!-- nav-start -->
-Previous: [PTP chain](../../tests/bench/ptp_chain/README.rst) · Up: [Apps](index.md) · Next: [ESP-SDR receive bench](../../tests/bench/rxbench/README.rst)
+Previous: [PTP chain](../../tests/bench/ptp_chain/README.rst) · Up: [Apps](index.md) · Next: [zsdr receive bench](../../tests/bench/rxbench/README.rst)
 <!-- nav-end -->

@@ -5,7 +5,7 @@
  * (mp_glue.c): CONFIG_APP_MP_PSRAM_HEAP_KB is a token here.
  */
 
-#include "mpconfigport_esdr.h"
+#include "mpconfigport_zsdr.h"
 
 /* After the port's own config, which includes autoconf.h again. */
 /* The host's serial shell is gone by the time this runs: no zephyr.shell_exec() on it. */
@@ -27,14 +27,14 @@ void multiapp_mp_cstack_init(void);
 #define MICROPY_PORT_INIT_FUNC                                                                    \
 	do {                                                                                       \
 		multiapp_mp_cstack_init();                                                         \
-		esdr_port_init();                                                                  \
+		zsdr_port_init();                                                                  \
 		multiapp_mp_heap_add();                                                            \
 		MP_STATE_MEM(gc_alloc_threshold) = (size_t)-1;                                     \
 	} while (0)
 #else
 #define MICROPY_PORT_INIT_FUNC                                                                    \
 	do {                                                                                       \
-		esdr_port_init();                                                                  \
+		zsdr_port_init();                                                                  \
 		multiapp_mp_heap_add();                                                            \
 		MP_STATE_MEM(gc_alloc_threshold) = (size_t)-1;                                     \
 	} while (0)

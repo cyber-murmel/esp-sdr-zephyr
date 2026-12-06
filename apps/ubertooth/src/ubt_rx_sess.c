@@ -10,8 +10,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_xtensa.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_xtensa.h>
 
 #include "ubt_attr.h"
 #include "ubt_radio.h"
@@ -22,7 +22,7 @@
 LOG_MODULE_DECLARE(ubt_mode);
 
 /* The session is touched every sample: internal RAM (the high region). */
-static struct ubt_rx_sess sess ESP_SDR_DATA_F(STATE, sess, NOINIT);
+static struct ubt_rx_sess sess ZSDR_DATA_F(STATE, sess, NOINIT);
 
 int ubt_rx_gain = UBT_RX_GAIN;
 
@@ -81,14 +81,14 @@ void ubt_rx_sess_poll(struct ubt_rx_sess *sess, struct ubt_rx_poll *poll)
 	 * The statistics' clock: this CPU's cycle counter (the mode thread is pinned to CPU 0);
 	 * plat->cycles() reads the system timer under a spinlock, some 1.7 % of CPU 0 at 4 a poll.
 	 */
-	uint32_t start_cycles = esp_sdr_ccount();
+	uint32_t start_cycles = zsdr_ccount();
 	size_t off = 0;
 	size_t count = ubt_radio_rx_read8(sess->bi, sess->bq, UBT_RX_CHUNK, GFSK_IN_HIST, &first, &gap,
 				      &off);
 	uint32_t elapsed_cycles;
 	bool was_open;
 
-	sess->rd_cycles += esp_sdr_ccount() - start_cycles;
+	sess->rd_cycles += zsdr_ccount() - start_cycles;
 	memset(poll, 0, sizeof(*poll));
 	if (count == 0U) {
 		if (gap != 0U) {
@@ -122,9 +122,9 @@ void ubt_rx_sess_poll(struct ubt_rx_sess *sess, struct ubt_rx_poll *poll)
 	}
 	poll->samples = count;
 	was_open = sess->dm.open != 0U;
-	start_cycles = esp_sdr_ccount();
+	start_cycles = zsdr_ccount();
 	poll->nsym = gfsk_demod_push(&sess->dm, sess->bi + off, sess->bq + off, count, sess->syms, ARRAY_SIZE(sess->syms));
-	elapsed_cycles = esp_sdr_ccount() - start_cycles;
+	elapsed_cycles = zsdr_ccount() - start_cycles;
 	sess->dm_cycles += elapsed_cycles;
 	sess->dm_samples += count;
 	if (was_open || sess->dm.open != 0U || poll->nsym != 0U) {
@@ -191,7 +191,7 @@ void ubt_rx_sess_wait_until(const struct ubt_rx_sess *sess, uint64_t t100)
 		if (now >= cyc) {
 			return;
 		}
-		wait_us = (cyc - now) / (ESP_SDR_CPU_HZ / 1000000U);
+		wait_us = (cyc - now) / (ZSDR_CPU_HZ / 1000000U);
 		if (wait_us > 1500U) {
 			/* Sleep most of it (tick granularity), spin the rest. */
 			k_sleep(K_USEC((int32_t)(wait_us - 1000U)));

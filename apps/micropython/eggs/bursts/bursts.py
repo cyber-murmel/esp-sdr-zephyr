@@ -1,20 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bursts: 80 MHz around the tuned frequency in channels, from either of two sources.
 
-Gapless (esdr.gapless_start(), the WHY2025 badge's ESP32-C6): the C6 watches the whole 80 MHz
+Gapless (zsdr.gapless_start(), the WHY2025 badge's ESP32-C6): the C6 watches the whole 80 MHz
 without a gap and sends the 10 us windows that stand out over its quiet power, as many as the
 link budget holds; the P4 channelizes them (a polyphase filterbank of 40 channels of 2 MHz, the
 BLE grid at 2.44 GHz) and a detector per channel opens on a burst and closes after it
-(esdr.chan_power(), esdr.chan_bursts()). Three bands: each channel's mean power (blue), its
+(zsdr.chan_power(), zsdr.chan_bursts()). Three bands: each channel's mean power (blue), its
 floor (green) and its loudest block (red) over the last tenth of a second, the channels'
 loudest blocks over time (newest on top), and the bursts that ended, newest first: offset from
 the centre, length, level. The second slider sets the detector's opening level over each
 channel's floor; the header counts the bursts and shows the channelizer's load.
 
-Snapshots (esdr.trig_start()): the radio sends a snapshot of 205 us at 80 MS/s whenever a burst
+Snapshots (zsdr.trig_start()): the radio sends a snapshot of 205 us at 80 MS/s whenever a burst
 rises past the threshold over the quiet power (the WHY2025 badge's C6 watches continuously, the
 MCH2022 badge's ESP32 checks a burst every few milliseconds), and each is cut into 64 channels of
-1.25 MHz (esdr.channelize()). Three bands: each channel's peak (blue) and mean (red) power in
+1.25 MHz (zsdr.channelize()). Three bands: each channel's peak (blue) and mean (red) power in
 the newest snapshot, the channels' peaks over time (a row per snapshot shown, newest on top),
 and the newest snapshot as time (top to bottom, the line marks the trigger) by frequency. The
 second slider sets the threshold; the radio sends some tens of snapshots a second in a busy
@@ -27,7 +27,7 @@ import array
 import errno
 import time
 
-import esdr
+import zsdr
 from gnuradio import _gui, qtgui
 from PyQt5 import Qt, QtCore
 
@@ -63,19 +63,19 @@ class _Gapless:
         self._st = 0
 
     def start(self):
-        esdr.gapless_start(ratio=self.RATIO, budget=self.BUDGET, monitor=False,
+        zsdr.gapless_start(ratio=self.RATIO, budget=self.BUDGET, monitor=False,
                            channels=self.CHANNELS, open_db=self.thr)
 
     def stop(self):
-        esdr.gapless_stop()
+        zsdr.gapless_stop()
 
     def poll(self):
         now = time.ticks_ms()
         if time.ticks_diff(now, self._t) < 100:
             return
         self._t = now
-        esdr.chan_power(self.power, self.floor, self.peak, self.open)
-        new = esdr.chan_bursts()
+        zsdr.chan_power(self.power, self.floor, self.peak, self.open)
+        new = zsdr.chan_bursts()
         self.count += len(new)
         self.bursts.extend(new)
         del self.bursts[:-LIST]
@@ -84,7 +84,7 @@ class _Gapless:
         self.fresh = [True, True, True]
         self._st += 1
         if self._st % 10 == 0:
-            st = esdr.gapless_stats()
+            st = zsdr.gapless_stats()
             pairs = st["chan_pairs"]
             self.load = "{:.0f} cyc/S, {} dropped".format(
                 st["chan_cycles"] / pairs if pairs else 0, st["chan_dropped"])
@@ -110,7 +110,7 @@ class _Snapshots:
     ROWS = 64
 
     def __init__(self):
-        self.buf = bytearray(2 * esdr.TRIG_SAMPLES)
+        self.buf = bytearray(2 * zsdr.TRIG_SAMPLES)
         self.mean = array.array("f", bytes(4 * self.NFFT))
         self.peak = array.array("f", bytes(4 * self.NFFT))
         self.image = bytearray(self.ROWS * self.NFFT)
@@ -122,19 +122,19 @@ class _Snapshots:
         self.rows = []  # peaks for the occupancy band, oldest first
 
     def start(self):
-        esdr.trig_start(ratio=10 ** (self.thr / 10))
+        zsdr.trig_start(ratio=10 ** (self.thr / 10))
 
     def stop(self):
-        esdr.trig_stop()
+        zsdr.trig_stop()
 
     def poll(self):
-        r = esdr.trig_get(self.buf, self.seq)
+        r = zsdr.trig_get(self.buf, self.seq)
         if r is None:
             return
         self.seq, self.trig = r
         self.taken += 1
         level = _state["level"]
-        esdr.channelize(self.buf, self.NFFT, self.mean, self.peak, self.image, level - 50, level)
+        zsdr.channelize(self.buf, self.NFFT, self.mean, self.peak, self.image, level - 50, level)
         self.rows.append(array.array("f", self.peak))
         del self.rows[:-8]
         self.fresh = [True, True, True]
@@ -146,7 +146,7 @@ class _Snapshots:
         return ((self.mean, _gui.TRACE[1]), (self.peak, _gui.TRACE[0]))
 
     def third(self):
-        return _Burst(self, 2, "Burst {} us".format(esdr.TRIG_SAMPLES * 1000000 // esdr.TRIG_RATE),
+        return _Burst(self, 2, "Burst {} us".format(zsdr.TRIG_SAMPLES * 1000000 // zsdr.TRIG_RATE),
                       0.1)
 
 
@@ -183,8 +183,8 @@ class _Power(_Band):
         for k in range(1, 4):
             fb.vline(x + k * w // 4, y, h, _gui.DIM)
         for vec, colour in s.traces():
-            esdr.stretch(vec, self.cols)
-            esdr.fb_trace(buf, self._w, x, y, w, h, self.cols, level - s.SPAN, level + 10, colour)
+            zsdr.stretch(vec, self.cols)
+            zsdr.fb_trace(buf, self._w, x, y, w, h, self.cols, level - s.SPAN, level + 10, colour)
 
 
 class _Occupancy(_Band):
@@ -195,9 +195,9 @@ class _Occupancy(_Band):
         x, y, w, h = self._plot()
         level = _state["level"]
         while s.rows:
-            esdr.stretch(s.rows.pop(0), self.cols)
-            esdr.fb_scroll(self._buf, self._w, x, y, w, h)
-            esdr.fb_wf_row(self._buf, self._w, x, y, w, 1, self.cols, level - 50, level,
+            zsdr.stretch(s.rows.pop(0), self.cols)
+            zsdr.fb_scroll(self._buf, self._w, x, y, w, h)
+            zsdr.fb_wf_row(self._buf, self._w, x, y, w, 1, self.cols, level - 50, level,
                            _gui.PALETTE)
 
 
@@ -228,8 +228,8 @@ class _Burst(_Band):
             return
         s.fresh[self.k] = False
         x, y, w, h = self._plot()
-        esdr.fb_image(self._buf, self._w, x, y, w, h, s.image, s.NFFT, _gui.PALETTE)
-        self._fbo.hline(x, y + s.trig * h // esdr.TRIG_SAMPLES, w, _gui.FG)
+        zsdr.fb_image(self._buf, self._w, x, y, w, h, s.image, s.NFFT, _gui.PALETTE)
+        self._fbo.hline(x, y + s.trig * h // zsdr.TRIG_SAMPLES, w, _gui.FG)
 
 
 _centre = [0.0]
@@ -238,7 +238,7 @@ _state = {"freq": 2.44e9, "level": -30}
 
 def _restart(src):
     src.stop()
-    _centre[0] = esdr.tune(_state["freq"], offset=False)
+    _centre[0] = zsdr.tune(_state["freq"], offset=False)
     src.start()
 
 
@@ -283,12 +283,12 @@ def _show(srcs, at, pick):
 
 
 def main():
-    esdr.init()
-    esdr.channel_bw(2)
-    esdr.rx_gain(30)
+    zsdr.init()
+    zsdr.channel_bw(2)
+    zsdr.rx_gain(30)
     # Gapless first; a radio without the stream (a C6 not built for it) refuses it at the start
     # (EOPNOTSUPP). Any other error (a request that timed out) ends the app as in the others.
-    kinds = ([_Gapless] if hasattr(esdr, "gapless_start") else []) + [_Snapshots]
+    kinds = ([_Gapless] if hasattr(zsdr, "gapless_start") else []) + [_Snapshots]
     srcs = [k() for k in kinds]
     at = [0]
     switch = [None]

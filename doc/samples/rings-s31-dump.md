@@ -10,8 +10,8 @@ The S31 dump ring receives gapless at 20 MS/s or lower without the diagnostic bu
 
 | Property | Value |
 |---|---|
-| Library call | `esp_sdr_dumpring_*()` (`CONFIG_ESP_SDR_DUMPRING`) |
-| Header | `include/esp_sdr/esp_sdr_dumpring.h` |
+| Library call | `zsdr_dumpring_*()` (`CONFIG_ZSDR_DUMPRING`) |
+| Header | `include/zsdr/zsdr_dumpring.h` |
 | Rate | 20 MS/s or lower |
 | Memory | TCM groups 2 and 3, units of 1536 words |
 | Panel on VIEWE | uses 4 of the bus ring's signals, so this is the only gapless receive there |
@@ -48,7 +48,7 @@ A load from TCM stalls its use some 5 cycles at 320 MHz. Copying 2048 words cost
 ### Up to 312.5 kS/s
 
 - The dump ring runs on CPU 1, the image built for both cores with only the radio worker there.
-- Its decimator in `cmod/esdr_local.c` carries its state from one call to the next.
+- Its decimator in `cmod/zsdr_local.c` carries its state from one call to the next.
 - It captures at 20 MS/s as the snapshots do, with PIE copies in the ring's turns.
 - The decimator takes 12 of the 14.6 CPU cycles a word it has at 250 kS/s (M, [log](../dev/ring-measurements.md#s31-dump-ring-turns)).
 

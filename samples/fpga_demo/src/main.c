@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Shell for the MCH2022 badge's FPGA (bitstream from CONFIG_ESDR_FPGA_IMAGE): reset, registers,
+ * Shell for the MCH2022 badge's FPGA (bitstream from CONFIG_ZSDR_FPGA_IMAGE): reset, registers,
  * an SPI round-trip test.
  */
 
@@ -14,12 +14,12 @@
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 
-#include <esp_sdr/esdr_fpga.h>
-#include <esp_sdr/esdr_fpga_regs.h>
-#include <esp_sdr/esp_sdr_dsp.h>
-#ifdef CONFIG_ESP_SDR
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr_fpga.h>
+#include <zsdr/zsdr_fpga_regs.h>
+#include <zsdr/zsdr_dsp.h>
+#ifdef CONFIG_ZSDR
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_rx.h>
 #endif
 
 static const struct device *const fpga = DEVICE_DT_GET(DT_NODELABEL(fpga));
@@ -41,9 +41,9 @@ static int cmd_reg(const struct shell *sh, size_t argc, char **argv)
 
 	if (argc > 2) {
 		w = strtoul(argv[2], NULL, 0);
-		ret = esdr_fpga_reg_write(fpga, addr, &w, 1);
+		ret = zsdr_fpga_reg_write(fpga, addr, &w, 1);
 	} else {
-		ret = esdr_fpga_reg_read(fpga, addr, &w, 1);
+		ret = zsdr_fpga_reg_read(fpga, addr, &w, 1);
 		shell_print(sh, "0x%04x: 0x%04x", addr, w);
 	}
 	return ret;
@@ -57,18 +57,18 @@ static int cmd_rate(const struct shell *sh, size_t argc, char **argv)
 	int64_t t0, t1;
 
 	t0 = k_uptime_get();
-	esdr_fpga_reg_read(fpga, addr, &a, 1);
+	zsdr_fpga_reg_read(fpga, addr, &a, 1);
 	k_msleep(ms);
 	t1 = k_uptime_get();
-	esdr_fpga_reg_read(fpga, addr, &b, 1);
+	zsdr_fpga_reg_read(fpga, addr, &b, 1);
 	shell_print(sh, "0x%04x: %u in %lld ms, %u/s", addr, (uint16_t)(b - a), t1 - t0,
 		    (uint32_t)((uint16_t)(b - a) * 1000LL / (t1 - t0)));
 	return 0;
 }
 
-/* The gateware's scratch RAM (gateware/esdr_fpga/core.py) and SCRATCH register. */
-#define SCRATCH_RAM ESDR_FPGA_SCRATCH_RAM
-#define SCRATCH_REG ESDR_FPGA_REG_SCRATCH
+/* The gateware's scratch RAM (gateware/zsdr_fpga/core.py) and SCRATCH register. */
+#define SCRATCH_RAM ZSDR_FPGA_SCRATCH_RAM
+#define SCRATCH_REG ZSDR_FPGA_REG_SCRATCH
 
 static uint16_t tx_words[256], rx_words[256];
 
@@ -81,7 +81,7 @@ static int cmd_test(const struct shell *sh, size_t argc, char **argv)
 	int64_t start = k_uptime_get();
 
 	if (hz) {
-		esdr_fpga_set_read_frequency(fpga, hz);
+		zsdr_fpga_set_read_frequency(fpga, hz);
 	}
 	for (unsigned int r = 0; r < rounds; r++) {
 		size_t n = 1 + (seed % 256);
@@ -90,10 +90,10 @@ static int cmd_test(const struct shell *sh, size_t argc, char **argv)
 			seed = seed * 1664525U + 1013904223U;
 			tx_words[i] = seed >> 16;
 		}
-		if (esdr_fpga_reg_write(fpga, SCRATCH_RAM, tx_words, n) ||
-		    esdr_fpga_reg_read(fpga, SCRATCH_RAM, rx_words, n) ||
-		    esdr_fpga_reg_write(fpga, SCRATCH_REG, &tx_words[0], 1) ||
-		    esdr_fpga_reg_read(fpga, SCRATCH_REG, &rx_words[n], 1)) {
+		if (zsdr_fpga_reg_write(fpga, SCRATCH_RAM, tx_words, n) ||
+		    zsdr_fpga_reg_read(fpga, SCRATCH_RAM, rx_words, n) ||
+		    zsdr_fpga_reg_write(fpga, SCRATCH_REG, &tx_words[0], 1) ||
+		    zsdr_fpga_reg_read(fpga, SCRATCH_REG, &rx_words[n], 1)) {
 			shell_error(sh, "bus error in round %u", r);
 			return -EIO;
 		}
@@ -119,7 +119,7 @@ static void palette(uint16_t *pal)
 	static const uint8_t stops[][3] = {
 		{0, 0, 0}, {0, 0, 200}, {0, 200, 255}, {255, 255, 0}, {255, 0, 0}, {255, 255, 255},
 	};
-	const int n = ESDR_FPGA_PAL_BG;
+	const int n = ZSDR_FPGA_PAL_BG;
 	const int segs = ARRAY_SIZE(stops) - 1;
 
 	for (int i = 0; i < n; i++) {
@@ -133,10 +133,10 @@ static void palette(uint16_t *pal)
 		}
 		pal[i] = rgb565(c[0], c[1], c[2]);
 	}
-	pal[ESDR_FPGA_PAL_BG] = rgb565(0, 0, 0);
-	pal[ESDR_FPGA_PAL_TRACE] = rgb565(255, 255, 0);
-	pal[ESDR_FPGA_PAL_CENTER] = rgb565(200, 0, 0);
-	for (int i = ESDR_FPGA_PAL_CENTER + 1; i < 256; i++) {
+	pal[ZSDR_FPGA_PAL_BG] = rgb565(0, 0, 0);
+	pal[ZSDR_FPGA_PAL_TRACE] = rgb565(255, 255, 0);
+	pal[ZSDR_FPGA_PAL_CENTER] = rgb565(200, 0, 0);
+	for (int i = ZSDR_FPGA_PAL_CENTER + 1; i < 256; i++) {
 		pal[i] = rgb565(255, 0, 255);
 	}
 }
@@ -153,7 +153,7 @@ static int cmd_gfx(const struct shell *sh, size_t argc, char **argv)
 	const struct device *disp = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
 	uint32_t secs = argc > 1 ? strtoul(argv[1], NULL, 0) : 10;
 	bool te = argc > 2 ? strtoul(argv[2], NULL, 0) : 1;
-	const struct esdr_fpga_trace trace = {.flags = ESDR_FPGA_SP_CENTER};
+	const struct zsdr_fpga_trace trace = {.flags = ZSDR_FPGA_SP_CENTER};
 	uint32_t seed = 1, n = 0;
 	uint64_t cpu = 0;
 	uint16_t r0, r1;
@@ -162,15 +162,15 @@ static int cmd_gfx(const struct shell *sh, size_t argc, char **argv)
 
 	display_blanking_off(disp);
 	palette(pal);
-	ret = esdr_fpga_palette(fpga, 0, pal, 256);
-	ret = ret ?: esdr_fpga_spectrum(fpga, 0, 0, GFX_W, SP_H, &trace);
-	ret = ret ?: esdr_fpga_waterfall(fpga, 0, SP_H, GFX_W, WF_H);
-	ret = ret ?: esdr_fpga_render(fpga, true, te, true);
+	ret = zsdr_fpga_palette(fpga, 0, pal, 256);
+	ret = ret ?: zsdr_fpga_spectrum(fpga, 0, 0, GFX_W, SP_H, &trace);
+	ret = ret ?: zsdr_fpga_waterfall(fpga, 0, SP_H, GFX_W, WF_H);
+	ret = ret ?: zsdr_fpga_render(fpga, true, te, true);
 	if (ret) {
 		shell_error(sh, "setup: %d", ret);
 		return ret;
 	}
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_RENDERS, &r0, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_RENDERS, &r0, 1);
 	t0 = k_uptime_get();
 	end = t0 + secs * 1000;
 	while (k_uptime_get() < end) {
@@ -186,16 +186,16 @@ static int cmd_gfx(const struct shell *sh, size_t argc, char **argv)
 			v += 0.7f * expf(-(x - tone) * (x - tone) / 8.0f);
 			v += 0.5f * expf(-(x - 80) * (x - 80) / 2.0f);
 			v = MIN(v, 1.0f);
-			line[x] = (uint8_t)(v * (ESDR_FPGA_PAL_BG - 1));
+			line[x] = (uint8_t)(v * (ZSDR_FPGA_PAL_BG - 1));
 			rows[x] = (uint8_t)((1.0f - v) * (SP_H - 1));
 		}
-		esdr_fpga_columns(fpga, rows, GFX_W);
-		esdr_fpga_wf_line(fpga, line, GFX_W);
+		zsdr_fpga_columns(fpga, rows, GFX_W);
+		zsdr_fpga_wf_line(fpga, line, GFX_W);
 		cpu += k_cycle_get_32() - c0;
 		n++;
 		k_msleep(5);
 	}
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_RENDERS, &r1, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_RENDERS, &r1, 1);
 	shell_print(sh, "gfx: %u lines, %u renders in %u s, %llu us CPU per line", n,
 		    (uint16_t)(r1 - r0), secs,
 		    k_cyc_to_us_floor64(cpu / MAX(n, 1)));
@@ -219,9 +219,9 @@ static int cmd_dsp(const struct shell *sh, size_t argc, char **argv)
 	uint8_t log2n = argc > 2 ? strtoul(argv[2], NULL, 0) : 9;
 	uint8_t fpl = argc > 3 ? strtoul(argv[3], NULL, 0) : 4;
 	uint32_t repeat = argc > 4 ? MAX(strtoul(argv[4], NULL, 0), 1) : 1;
-	const struct esdr_fpga_trace trace = {.flags = ESDR_FPGA_SP_CENTER};
-	const struct esdr_fpga_dsp dsp = {
-		.log2n = log2n, .window = ESP_SDR_WINDOW_BLACKMAN_HARRIS, .alpha = 0.5f,
+	const struct zsdr_fpga_trace trace = {.flags = ZSDR_FPGA_SP_CENTER};
+	const struct zsdr_fpga_dsp dsp = {
+		.log2n = log2n, .window = ZSDR_WINDOW_BLACKMAN_HARRIS, .alpha = 0.5f,
 		.frames_per_line = fpl, .cols = GFX_W,
 		.wf_min_db = -90.0f, .wf_max_db = -10.0f,
 		.tr_top_db = 0.0f, .tr_bottom_db = -100.0f, .tr_rows = SP_H,
@@ -235,23 +235,23 @@ static int cmd_dsp(const struct shell *sh, size_t argc, char **argv)
 
 	display_blanking_off(disp);
 	palette(pal);
-	ret = esdr_fpga_palette(fpga, 0, pal, 256);
-	ret = ret ?: esdr_fpga_spectrum(fpga, 0, 0, GFX_W, SP_H, &trace);
-	ret = ret ?: esdr_fpga_waterfall(fpga, 0, SP_H, GFX_W, WF_H);
-	ret = ret ?: esdr_fpga_dsp_config(fpga, &dsp);
-	ret = ret ?: esdr_fpga_render(fpga, true, true, true);
-	ret = ret ?: esdr_fpga_dsp_run(fpga, true, &dsp);
+	ret = zsdr_fpga_palette(fpga, 0, pal, 256);
+	ret = ret ?: zsdr_fpga_spectrum(fpga, 0, 0, GFX_W, SP_H, &trace);
+	ret = ret ?: zsdr_fpga_waterfall(fpga, 0, SP_H, GFX_W, WF_H);
+	ret = ret ?: zsdr_fpga_dsp_config(fpga, &dsp);
+	ret = ret ?: zsdr_fpga_render(fpga, true, true, true);
+	ret = ret ?: zsdr_fpga_dsp_run(fpga, true, &dsp);
 	if (ret) {
 		shell_error(sh, "setup: %d", ret);
 		return ret;
 	}
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_FRAMES, &f0, 1);
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_LINES, &l0, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_FRAMES, &f0, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_LINES, &l0, 1);
 	t0 = k_uptime_get();
 	end = t0 + secs * 1000;
 	while (k_uptime_get() < end) {
 		uint32_t c0 = k_cycle_get_32();
-		float step = ESP_SDR_TAU_F * 0.35f * sinf(sweep);
+		float step = ZSDR_TAU_F * 0.35f * sinf(sweep);
 
 		for (int k = 0; k < DSP_CHUNK; k++) {
 			float i = 120.0f * cosf(ph) + 3.8f * cosf(ph2);
@@ -263,20 +263,20 @@ static int cmd_dsp(const struct shell *sh, size_t argc, char **argv)
 			iq[2 * k] = (int8_t)CLAMP(lroundf(i), -128, 127);
 			iq[2 * k + 1] = (int8_t)CLAMP(lroundf(q), -128, 127);
 			ph += step;
-			ph2 += ESP_SDR_TAU_F / 4.0f;
+			ph2 += ZSDR_TAU_F / 4.0f;
 		}
-		ph = fmodf(ph, ESP_SDR_TAU_F);
-		ph2 = fmodf(ph2, ESP_SDR_TAU_F);
+		ph = fmodf(ph, ZSDR_TAU_F);
+		ph2 = fmodf(ph2, ZSDR_TAU_F);
 		sweep += 0.01f;
 		for (uint32_t r = 0; r < repeat; r++) {
-			esdr_fpga_samples(fpga, ESDR_FPGA_FMT_IQ8, false, iq, sizeof(iq));
+			zsdr_fpga_samples(fpga, ZSDR_FPGA_FMT_IQ8, false, iq, sizeof(iq));
 		}
 		cpu += k_cycle_get_32() - c0;
 		sent += DSP_CHUNK * repeat;
 	}
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_FRAMES, &f1, 1);
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_LINES, &l1, 1);
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_OVERRUNS, &ovr, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_FRAMES, &f1, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_LINES, &l1, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_OVERRUNS, &ovr, 1);
 	shell_print(sh, "dsp: N %u, %u samples, %u frames, %u lines in %u s, %u overruns, "
 		    "%llu us CPU per %u samples", 1U << log2n, sent, (uint16_t)(f1 - f0),
 		    (uint16_t)(l1 - l0), secs, ovr, k_cyc_to_us_floor64(cpu * DSP_CHUNK / sent),
@@ -284,14 +284,14 @@ static int cmd_dsp(const struct shell *sh, size_t argc, char **argv)
 
 	/* A fixed tone now: where is it, how strong? */
 	for (int k = 0; k < DSP_CHUNK; k++) {
-		iq[2 * k] = (int8_t)lroundf(127.0f * cosf(ESP_SDR_TAU_F * k / 8.0f));
-		iq[2 * k + 1] = (int8_t)lroundf(127.0f * sinf(ESP_SDR_TAU_F * k / 8.0f));
+		iq[2 * k] = (int8_t)lroundf(127.0f * cosf(ZSDR_TAU_F * k / 8.0f));
+		iq[2 * k + 1] = (int8_t)lroundf(127.0f * sinf(ZSDR_TAU_F * k / 8.0f));
 	}
 	for (int r = 0; r < 4 * fpl; r++) {
-		esdr_fpga_samples(fpga, ESDR_FPGA_FMT_IQ8, r == 0, iq, sizeof(iq));
+		zsdr_fpga_samples(fpga, ZSDR_FPGA_FMT_IQ8, r == 0, iq, sizeof(iq));
 	}
 	k_msleep(50);
-	esdr_fpga_dsp_columns(fpga, levels, GFX_W);
+	zsdr_fpga_dsp_columns(fpga, levels, GFX_W);
 	int peak = 0;
 
 	for (int c = 1; c < GFX_W; c++) {
@@ -300,12 +300,12 @@ static int cmd_dsp(const struct shell *sh, size_t argc, char **argv)
 		}
 	}
 	shell_print(sh, "dsp: tone at +fs/8: column %d of %d (want %d), %d.%01d dB", peak, GFX_W,
-		    GFX_W / 2 + GFX_W / 8, (int)esdr_fpga_l_to_db(levels[peak]),
-		    abs((int)(10.0f * esdr_fpga_l_to_db(levels[peak]))) % 10);
+		    GFX_W / 2 + GFX_W / 8, (int)zsdr_fpga_l_to_db(levels[peak]),
+		    abs((int)(10.0f * zsdr_fpga_l_to_db(levels[peak]))) % 10);
 	return 0;
 }
 
-#ifdef CONFIG_ESP_SDR
+#ifdef CONFIG_ZSDR
 #define BURST 16380
 
 static bool radio_up;
@@ -315,21 +315,21 @@ static int radio_init(const struct shell *sh, uint32_t mhz)
 	int ret = 0;
 
 	if (!radio_up) {
-		ret = esp_sdr_init();
+		ret = zsdr_init();
 		radio_up = ret == 0;
 	}
-	ret = ret ?: esp_sdr_set_freq(mhz);
+	ret = ret ?: zsdr_set_freq(mhz);
 	if (ret) {
 		shell_error(sh, "radio: %d", ret);
 	}
 	return ret;
 }
 
-/* ESDR_FPGA_FMT_IQ8 in place: each word's int8 pair, I in the low byte. */
+/* ZSDR_FPGA_FMT_IQ8 in place: each word's int8 pair, I in the low byte. */
 static size_t pack_iq8(const uint32_t *words, size_t count, uint8_t *out)
 {
 	for (size_t j = 0; j < count; j++) {
-		uint32_t iq = esp_sdr_rx_iq8(words[j]);
+		uint32_t iq = zsdr_rx_iq8(words[j]);
 
 		out[2 * j] = (uint8_t)iq;
 		out[2 * j + 1] = (uint8_t)(iq >> 8);
@@ -338,7 +338,7 @@ static size_t pack_iq8(const uint32_t *words, size_t count, uint8_t *out)
 }
 
 /*
- * ESDR_FPGA_FMT_IQ10P in place: the words' 20-bit I/Q fields little endian, two samples in
+ * ZSDR_FPGA_FMT_IQ10P in place: the words' 20-bit I/Q fields little endian, two samples in
  * five bytes (a pair is read before its bytes are written).
  */
 static size_t pack_iq10(const uint32_t *words, size_t count, uint8_t *out)
@@ -369,16 +369,16 @@ static int cmd_radio(const struct shell *sh, size_t argc, char **argv)
 	const struct device *disp = DEVICE_DT_GET(DT_CHOSEN(zephyr_display));
 	uint32_t mhz = strtoul(argv[1], NULL, 0);
 	uint32_t secs = argc > 2 ? strtoul(argv[2], NULL, 0) : 10;
-	enum esp_sdr_rate rate = argc > 3 ? strtoul(argv[3], NULL, 0) : ESP_SDR_RATE_40MSPS;
-	uint8_t fmt = argc > 4 ? strtoul(argv[4], NULL, 0) : ESDR_FPGA_FMT_WORD32;
-	const struct esdr_fpga_trace trace = {.flags = ESDR_FPGA_SP_CENTER};
-	const struct esdr_fpga_dsp dsp = {
-		.log2n = 9, .window = ESP_SDR_WINDOW_BLACKMAN_HARRIS, .alpha = 0.25f,
+	enum zsdr_rate rate = argc > 3 ? strtoul(argv[3], NULL, 0) : ZSDR_RATE_40MSPS;
+	uint8_t fmt = argc > 4 ? strtoul(argv[4], NULL, 0) : ZSDR_FPGA_FMT_WORD32;
+	const struct zsdr_fpga_trace trace = {.flags = ZSDR_FPGA_SP_CENTER};
+	const struct zsdr_fpga_dsp dsp = {
+		.log2n = 9, .window = ZSDR_WINDOW_BLACKMAN_HARRIS, .alpha = 0.25f,
 		.frames_per_line = 8, .cols = GFX_W,
 		.wf_min_db = -95.0f, .wf_max_db = -35.0f,
 		.tr_top_db = -10.0f, .tr_bottom_db = -110.0f, .tr_rows = SP_H,
 	};
-	struct esp_sdr_rx_burst b;
+	struct zsdr_rx_burst b;
 	uint64_t t_cap = 0, t_pack = 0, t_send = 0;
 	uint16_t f0, f1, l0, l1;
 	uint32_t bursts = 0;
@@ -391,40 +391,40 @@ static int cmd_radio(const struct shell *sh, size_t argc, char **argv)
 	}
 	display_blanking_off(disp);
 	palette(pal);
-	ret = esdr_fpga_palette(fpga, 0, pal, 256);
-	ret = ret ?: esdr_fpga_spectrum(fpga, 0, 0, GFX_W, SP_H, &trace);
-	ret = ret ?: esdr_fpga_waterfall(fpga, 0, SP_H, GFX_W, WF_H);
-	ret = ret ?: esdr_fpga_dsp_config(fpga, &dsp);
-	ret = ret ?: esdr_fpga_render(fpga, true, true, true);
-	ret = ret ?: esdr_fpga_dsp_run(fpga, true, &dsp);
+	ret = zsdr_fpga_palette(fpga, 0, pal, 256);
+	ret = ret ?: zsdr_fpga_spectrum(fpga, 0, 0, GFX_W, SP_H, &trace);
+	ret = ret ?: zsdr_fpga_waterfall(fpga, 0, SP_H, GFX_W, WF_H);
+	ret = ret ?: zsdr_fpga_dsp_config(fpga, &dsp);
+	ret = ret ?: zsdr_fpga_render(fpga, true, true, true);
+	ret = ret ?: zsdr_fpga_dsp_run(fpga, true, &dsp);
 	if (ret) {
 		shell_error(sh, "setup: %d", ret);
 		return ret;
 	}
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_FRAMES, &f0, 1);
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_LINES, &l0, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_FRAMES, &f0, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_LINES, &l0, 1);
 	t0 = k_uptime_get();
 	end = t0 + secs * 1000;
 	while (k_uptime_get() < end) {
 		uint32_t c0 = k_cycle_get_32(), c1, c2;
 		size_t len;
 
-		ret = esp_sdr_rx_capture(rate, BURST, &b);
+		ret = zsdr_rx_capture(rate, BURST, &b);
 		if (ret) {
 			shell_error(sh, "capture: %d", ret);
 			break;
 		}
 		c1 = k_cycle_get_32();
 		/* Packed in place: the bank is DMA-capable memory. */
-		if (fmt == ESDR_FPGA_FMT_IQ10P) {
+		if (fmt == ZSDR_FPGA_FMT_IQ10P) {
 			len = pack_iq10(b.words, b.count, (uint8_t *)b.words);
-		} else if (fmt == ESDR_FPGA_FMT_IQ8) {
+		} else if (fmt == ZSDR_FPGA_FMT_IQ8) {
 			len = pack_iq8(b.words, b.count, (uint8_t *)b.words);
 		} else {
 			len = b.count * 4;
 		}
 		c2 = k_cycle_get_32();
-		ret = esdr_fpga_samples(fpga, fmt, true, b.words, len);
+		ret = zsdr_fpga_samples(fpga, fmt, true, b.words, len);
 		if (ret) {
 			shell_error(sh, "samples: %d", ret);
 			break;
@@ -436,8 +436,8 @@ static int cmd_radio(const struct shell *sh, size_t argc, char **argv)
 	}
 	int64_t ms = k_uptime_get() - t0;
 
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_FRAMES, &f1, 1);
-	esdr_fpga_reg_read(fpga, ESDR_FPGA_REG_LINES, &l1, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_FRAMES, &f1, 1);
+	zsdr_fpga_reg_read(fpga, ZSDR_FPGA_REG_LINES, &l1, 1);
 	shell_print(sh, "radio: %u MHz, %u bursts of %u in %lld ms, %u frames, %u lines; per "
 		    "burst: capture %llu us, pack %llu us, send %llu us", mhz, bursts, BURST, ms,
 		    (uint16_t)(f1 - f0), (uint16_t)(l1 - l0),
@@ -451,13 +451,13 @@ static int cmd_radio(const struct shell *sh, size_t argc, char **argv)
 static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
 {
 	uint32_t mhz = strtoul(argv[1], NULL, 0);
-	enum esp_sdr_rate rate = argc > 2 ? strtoul(argv[2], NULL, 0) : ESP_SDR_RATE_40MSPS;
-	struct esp_sdr_rx_burst b;
+	enum zsdr_rate rate = argc > 2 ? strtoul(argv[2], NULL, 0) : ZSDR_RATE_40MSPS;
+	struct zsdr_rx_burst b;
 	char line[16 * 5 + 1];
 	int ret;
 
 	ret = radio_init(sh, mhz);
-	ret = ret ?: esp_sdr_rx_capture(rate, BURST, &b);
+	ret = ret ?: zsdr_rx_capture(rate, BURST, &b);
 	if (ret) {
 		shell_error(sh, "capture: %d", ret);
 		return ret;
@@ -482,7 +482,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(fpga_cmds,
 		      cmd_gfx, 1, 2),
 	SHELL_CMD_ARG(dsp, NULL, "dsp [seconds] [log2n] [frames per line] [repeat]: the FPGA's "
 		      "FFT on samples made here", cmd_dsp, 1, 4),
-#ifdef CONFIG_ESP_SDR
+#ifdef CONFIG_ZSDR
 	SHELL_CMD_ARG(radio, NULL, "radio <MHz> [seconds] [rate] [format]: bursts into the FPGA",
 		      cmd_radio, 2, 3),
 	SHELL_CMD_ARG(dump, NULL, "dump <MHz> [rate]: one burst as hex", cmd_dump, 2, 1),
@@ -498,6 +498,6 @@ SHELL_CMD_REGISTER(fpga, &fpga_cmds, "MCH2022 FPGA", NULL);
 int main(void)
 {
 	printk("fpga: %s\n", !device_is_ready(fpga) ? "not ready"
-			      : esdr_fpga_loaded(fpga) ? "loaded" : "not loaded");
+			      : zsdr_fpga_loaded(fpga) ? "loaded" : "not loaded");
 	return 0;
 }

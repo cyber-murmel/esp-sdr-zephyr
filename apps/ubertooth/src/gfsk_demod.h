@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * 1 Msym/s GFSK demodulator (Bluetooth BR and LE) for the 4 MS/s planar stream of the ring
- * receiver (ESP_SDR_RING_DECIM_BOX4 with shift_fs4: sums of 4, or every 4th pair) as the sample
+ * receiver (ZSDR_RING_DECIM_BOX4 with shift_fs4: sums of 4, or every 4th pair) as the sample
  * ring stores it: 8 bits, the int16 stream >> 6. The wanted channel sits at DC in that stream,
  * the LO 4 MHz below it (at +1 MHz until 2026-11-12, see gfsk_ref.h).
  * If the hardware turns out to mirror the spectrum (the deviation inverted), pass the q plane as

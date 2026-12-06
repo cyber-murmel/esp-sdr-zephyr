@@ -11,7 +11,7 @@ changes.
 - The PHY is the `phy` module's (`REQUIRES phy`), shared with the SDR. The module has no `libphy`
   or `phy_init.c` of its own; `phy.ver` exports what it imports, and `esp_phy_enable()` and
   `esp_phy_disable()` go to the arbiter (`WRAP`). Its `multiapp_module_up()` tells the arbiter
-  that Wi-Fi is in this boot (`esp_sdr_arb_wifi_attach()`).
+  that Wi-Fi is in this boot (`zsdr_arb_wifi_attach()`).
 - A Wi-Fi boot therefore loads `phy` first, and `sdr` too when its app asks. `wifi` also cannot
   load with an `AREA` app or `ieee154`: its heap is the area (a CMake error).
 
@@ -27,7 +27,7 @@ changes.
   while Wi-Fi holds the PHY and the SDR does not (`win.wifi_on && !win.claimed`, read without a
   lock because the timer holds the PHY lock the arbiter's real calls take). The timer runs as it
   did before; its callback does nothing in boots without Wi-Fi and under an SDR claim.
-- The SDR alone: `esp_sdr_init()` finds no Wi-Fi attached and takes a standing claim with no
+- The SDR alone: `zsdr_init()` finds no Wi-Fi attached and takes a standing claim with no
   deadline, so `osmosdr`, `wpan`, `capture` and the others need no claims. With Wi-Fi attached it
   takes none and an app claims per window (`coex`). A standing claim held when Wi-Fi attaches
   (`sdr` loaded first) is released; an app that needs both should require `wifi` before `sdr`.
@@ -44,8 +44,8 @@ changes.
   and `esp_wifi_get_mode()`, `esp_wifi_set_mode()`, `esp_wifi_get_mac()` and
   `esp_wifi_connectionless_module_set_wake_interval()` for the module's own code
   (`tests/host/test_exports.py`).
-- `ext/espnow.c` is the module's code: `include/esp_sdr/espnow.h` (init in station mode if the
-  driver left none, peers, `esp_sdr_espnow_send()` with a counted send status, receive into a
+- `ext/espnow.c` is the module's code: `include/zsdr/espnow.h` (init in station mode if the
+  driver left none, peers, `zsdr_espnow_send()` with a counted send status, receive into a
   `k_msgq` or a callback, wake window, statistics) and the `espnow` shell (`init`, `peer`, `send`,
   `stats`, `window`, `chan`, `rx`), the commands of the former `coexbench` app, plus `rx`. `espnow.ver` exports that API and
   `esp_now_*`; a root command needs a `PROXY(espnow)` in `src/apps.c`.
@@ -63,7 +63,7 @@ changes.
 - `ext/coex.c` and `ext/wifitest.c` (the `wifi` commands, the AP password only from the shell) on
   `REQUIRES wifi sdr espnow`, no `AREA`: ESP-NOW under the ring windows.
 - `coex ps`, `coex listen`, `coex chan`, `coex sdr` and `coex arb` are the former `coexbench` app's;
-  `coex sdr` now runs on CPU 1 with ring windows (`ESP_SDR_RING_WINDOW` ends, sink gaps counted),
+  `coex sdr` now runs on CPU 1 with ring windows (`ZSDR_RING_WINDOW` ends, sink gaps counted),
   not bursts (`burst` returns `-ENOTSUP`). `coex cap` was not ported. The driver
   calls it makes (`esp_wifi_set_ps()` and a few more) are exported by `wifi.ver`. The PHY event
   log (`coex log`) was not ported (it needs `--wrap` of Wi-Fi blob symbols).

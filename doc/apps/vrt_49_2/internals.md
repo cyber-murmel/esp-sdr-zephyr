@@ -33,7 +33,7 @@ The machine that says what the owner does next is `src/vrt_mode.c` (plain C, on 
 | rx | the ring (group 2), the consumer (CPU 0), the sender (CPU 1), the staging cells (group 1) | the receive mode's |
 | tx | the dump engine, the flip thread (CPU 1) | the DAC banks |
 
-- idle to rx: the library is up (`esp_sdr_init()` and the first tune run once at boot, in this thread). The group 1 canary is filled, the consumer and the sender are created and pinned, and the radio is enabled. Nothing of the receive mode's data survives a transmit run, so everything is made again here.
+- idle to rx: the library is up (`zsdr_init()` and the first tune run once at boot, in this thread). The group 1 canary is filled, the consumer and the sender are created and pinned, and the radio is enabled. Nothing of the receive mode's data survives a transmit run, so everything is made again here.
 - rx to tx: `radio_enable(false)` ends the ring and both threads are joined. The ring must not be active. The MAC must have completed every frame of the sender (its in-flight count is not forced to zero) and every context frame in a group 1 slot. The canaries are checked. Only then `tx_stream_start()` zeroes both groups.
 - If any of that does not hold, groups 1 and 2 are not handed over. The run is refused (`TXAK` `BUSY`), and `vrt mode` shows the receive mode as `rx` but flagged "not running (being stopped)". The owner tries the stop again every second. When it works, the receive mode starts afresh if it is still wanted, else the board is idle. A start that fails part way ends what it started, so a receive thread never outlives it in an idle board.
 - tx to rx: the stream is idle (the end of the run, its report), and the receive mode's context slots are made afresh. The guard is checked, and the receive mode starts again if the subscriber is still there. If the stream is still active two seconds after its report, nothing is written to groups 1 and 2. The owner tries again every second, and the board stays in the transmit mode.
@@ -51,10 +51,10 @@ VITA 49.2 command packets (`src/vrt_cmd.c`, plain C):
 
 ## Memory and cores
 
-Layout (`CONFIG_ESP_SDR_S31_HDX`, see "Receive mode data" in [Code placement](../../dev/code-placement.md)):
+Layout (`CONFIG_ZSDR_S31_HDX`, see "Receive mode data" in [Code placement](../../dev/code-placement.md)):
 
 - Group 0 holds the image.
-- Group 1 holds the receive mode's data (the category `RXMODE` of `esp_sdr_place.h`) and a DAC bank.
+- Group 1 holds the receive mode's data (the category `RXMODE` of `zsdr_place.h`) and a DAC bank.
 - Group 2 holds the ring and the other DAC bank.
 - Group 3 holds the stacks, pools and the guard.
 
@@ -101,7 +101,7 @@ What the reboot code stops:
 
 - the receive ring's PARLIO and GDMA;
 - the dump engine and the DAC reader;
-- the group ownership register, through `esp_sdr_s31_halt()`, which also stalls the other core;
+- the group ownership register, through `zsdr_s31_halt()`, which also stalls the other core;
 - the Ethernet MAC's DMA, whose descriptors and receive buffers are in group 3 (`net_buf_data_rx_bufs` at 0x2F061A40 and `dwmac_rx_descs` at 0x2F0772B0 in the default image).
 
 Board-verified on 2026-12-01: `kernel reboot cold` runs MCUboot again (see "Reset through MCUboot" in [Regression tests](../../dev/testing-regression.md)). A hardware or watchdog reset runs no software and can still hit a running DMA.

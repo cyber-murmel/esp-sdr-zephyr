@@ -12,7 +12,7 @@
 #include <math.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "hamming.h"
 #include "qam.h"
@@ -45,11 +45,11 @@
 #endif
 
 /* Hot loops in IRAM on the target: code and literals then skip the flash cache. */
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
-/* Placed by category (esp_sdr_place.h), never inlined into a caller placed elsewhere. */
+/* Placed by category (zsdr_place.h), never inlined into a caller placed elsewhere. */
 #if defined(__ZEPHYR__)
-#define QAM_HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((noinline))
+#define QAM_HOT(cat, fn) ZSDR_CODE(cat, fn) __attribute__((noinline))
 #else
 #define QAM_HOT(cat, fn)
 #endif
@@ -216,7 +216,7 @@ static const uint32_t crc32_nibble[16] = {
  * same followed by k zero bytes, so four bytes are four lookups (slicing by 4)
  * from an aligned word.
  */
-static ESP_SDR_DATA(TABLE, crc32_tab) uint32_t crc32_tab[4][256];
+static ZSDR_DATA(TABLE, crc32_tab) uint32_t crc32_tab[4][256];
 static bool crc32_ready;
 
 void qam_crc_init(void)
@@ -310,9 +310,9 @@ static float rc(float symbols)
 	float scaled = 2.0f * beta * symbols;
 
 	if (fabsf(1.0f - scaled * scaled) < 1e-5f) {
-		return ESP_SDR_TAU_F / 8.0f * esp_sdr_sincf(1.0f / (2.0f * beta));
+		return ZSDR_TAU_F / 8.0f * zsdr_sincf(1.0f / (2.0f * beta));
 	}
-	return esp_sdr_sincf(symbols) * cosf(ESP_SDR_TAU_F / 2.0f * beta * symbols) / (1.0f - scaled * scaled);
+	return zsdr_sincf(symbols) * cosf(ZSDR_TAU_F / 2.0f * beta * symbols) / (1.0f - scaled * scaled);
 }
 
 static inline __attribute__((always_inline)) void pulse_table_add(struct qam_tx *transmitter, int span_index, int phase,
@@ -530,7 +530,7 @@ static inline __attribute__((always_inline)) void units_encode(struct qam_tx *tr
 }
 
 /* Map one frame's symbols to tx->sym_* from @p ks0; returns its length in samples, 0 if bad. */
-ESP_SDR_CODE(EVENT, map_frame)
+ZSDR_CODE(EVENT, map_frame)
 static size_t map_frame(struct qam_tx *transmitter, const struct qam_hdr *hdr, const uint8_t *data,
 			size_t ks0)
 {
@@ -638,7 +638,7 @@ static void shape(struct qam_tx *transmitter, size_t nsym, uint32_t *out)
 				i = i > 511 ? 511 : (i < -511 ? -511 : i);
 				value_q = value_q > 511 ? 511 : (value_q < -511 ? -511 : value_q);
 			}
-			out[symbol_index * QAM_SPS + phase] = esp_sdr_tx_word(i, value_q);
+			out[symbol_index * QAM_SPS + phase] = zsdr_tx_word(i, value_q);
 		}
 	}
 }
@@ -686,7 +686,7 @@ float qam_rx_power(const uint32_t *words, size_t sample_count)
 		size_t chunk_end = MIN_SZ(sample_count, chunk_start + 1024);
 
 		for (size_t j = chunk_start; j < chunk_end; j++) {
-			int i = esp_sdr_rx_i(words[j]), q = esp_sdr_rx_q(words[j]);
+			int i = zsdr_rx_i(words[j]), q = zsdr_rx_q(words[j]);
 
 			sum_i += i;
 			sum_q += q;
@@ -743,7 +743,7 @@ static inline struct cf sample(const struct rxs *rx_state, int index)
 {
 	uint32_t word = rx_state->w[index];
 
-	return (struct cf){(float)esp_sdr_rx_i(word) - rx_state->dcfi, (float)esp_sdr_rx_q(word) - rx_state->dcfq};
+	return (struct cf){(float)zsdr_rx_i(word) - rx_state->dcfi, (float)zsdr_rx_q(word) - rx_state->dcfq};
 }
 
 /* Cubic Lagrange interpolation between samples index and index + 1, fraction in [0, 1). */
@@ -869,8 +869,8 @@ static int search(const uint32_t *words, int dci, int dcq, int imin, int imax, f
 
 	for (int pair_index = 0; pair_index < half; pair_index++) {
 		uint32_t word_first = cursor[pair_index * step], word_second = cursor[pair_index * step + lag];
-		int first_i = esp_sdr_rx_i(word_first) - dci, first_q = esp_sdr_rx_q(word_first) - dcq;
-		int second_i = esp_sdr_rx_i(word_second) - dci, second_q = esp_sdr_rx_q(word_second) - dcq;
+		int first_i = zsdr_rx_i(word_first) - dci, first_q = zsdr_rx_q(word_first) - dcq;
+		int second_i = zsdr_rx_i(word_second) - dci, second_q = zsdr_rx_q(word_second) - dcq;
 
 		corr_re += first_i * second_i + first_q * second_q;
 		corr_im += first_q * second_i - first_i * second_q;
@@ -894,9 +894,9 @@ static int search(const uint32_t *words, int dci, int dcq, int imin, int imax, f
 		}
 		/* Slide: drop the products at the cursor, add those one lag (h) ahead. */
 		uint32_t word_first = cursor[0], word_second = cursor[lag], word_third = cursor[2 * lag];
-		int first_i = esp_sdr_rx_i(word_first) - dci, first_q = esp_sdr_rx_q(word_first) - dcq;
-		int second_i = esp_sdr_rx_i(word_second) - dci, second_q = esp_sdr_rx_q(word_second) - dcq;
-		int third_i = esp_sdr_rx_i(word_third) - dci, third_q = esp_sdr_rx_q(word_third) - dcq;
+		int first_i = zsdr_rx_i(word_first) - dci, first_q = zsdr_rx_q(word_first) - dcq;
+		int second_i = zsdr_rx_i(word_second) - dci, second_q = zsdr_rx_q(word_second) - dcq;
+		int third_i = zsdr_rx_i(word_third) - dci, third_q = zsdr_rx_q(word_third) - dcq;
 		int second_energy = second_i * second_i + second_q * second_q;
 
 		corr_re += second_i * third_i + second_q * third_q - (first_i * second_i + first_q * second_q);
@@ -1074,7 +1074,7 @@ static inline unsigned int slice(float value, unsigned int k, float inv_c, float
 }
 
 /* Least squares equalizer over the preamble; false if it is singular. */
-ESP_SDR_CODE(EVENT, train)
+ZSDR_CODE(EVENT, train)
 static bool train(struct qam_rx *receiver, struct rxs *rx_state, struct eq *equalizer, struct qam_rx_info *info)
 {
 	struct cf normal_matrix[UNK][UNK], cross_vector[UNK], solution[UNK];
@@ -1206,8 +1206,8 @@ static void dc_estimate(struct rxs *rx_state, int *dci, int *dcq)
 	int32_t sum_i = 0, sum_q = 0, cnt = 0;
 
 	for (int sample_index = 0; sample_index < rx_state->n; sample_index += SEARCH_STEP) {
-		sum_i += esp_sdr_rx_i(rx_state->w[sample_index]);
-		sum_q += esp_sdr_rx_q(rx_state->w[sample_index]);
+		sum_i += zsdr_rx_i(rx_state->w[sample_index]);
+		sum_q += zsdr_rx_q(rx_state->w[sample_index]);
 		cnt++;
 	}
 	rx_state->dcfi = (float)sum_i / (float)cnt;
@@ -1298,7 +1298,7 @@ static void setup_avg(struct rxs *rx_state, int want)
 static inline __attribute__((always_inline)) int timing_fine_search(const struct rxs *rxs, struct cf *phasor, int t_center,
 						 float cfo, float *correlation_best)
 {
-	struct cf step = cis(-ESP_SDR_TAU_F * cfo * QAM_SPS);
+	struct cf step = cis(-ZSDR_TAU_F * cfo * QAM_SPS);
 	struct cf current = {1.0f, 0.0f};
 	int center = t_center, tbest = 0;
 	float cbest = -1.0f;
@@ -1366,7 +1366,7 @@ static inline __attribute__((always_inline)) float cfo_refine(const struct rxs *
 		product.re += sample_first.re * sample_second.re + sample_first.im * sample_second.im;
 		product.im += sample_first.im * sample_second.re - sample_first.re * sample_second.im;
 	}
-	return -atan2f(product.im, product.re) / (ESP_SDR_TAU_F * (float)lag);
+	return -atan2f(product.im, product.re) / (ZSDR_TAU_F * (float)lag);
 }
 
 /* Header: each new sample y(k + HALF) yields the output for symbol k. */
@@ -1413,7 +1413,7 @@ static inline __attribute__((always_inline)) void wrap_phase_estimate(struct rxs
  * From a coarse start and offset: fine timing, the offset again, training
  * and the header. Leaves rx->job ready for the payload.
  */
-ESP_SDR_CODE(EVENT, acquire)
+ZSDR_CODE(EVENT, acquire)
 static int acquire(struct qam_rx *receiver, size_t window_samples, int t_center, float cfo, struct qam_hdr *hdr,
 		   struct qam_rx_info *info)
 {
@@ -1442,8 +1442,8 @@ static int acquire(struct qam_rx *receiver, size_t window_samples, int t_center,
 	ratio = receiver->carrier_hz > 0.0f ? 1.0f - info->cfo_hz / receiver->carrier_hz : 1.0f;
 	j->r.pos = (int64_t)j->r.t0 << 32;
 	j->r.step_q = (int64_t)((double)QAM_SPS * (double)ratio * 4294967296.0);
-	j->r.rot = cis(-ESP_SDR_TAU_F * cfo * (float)j->r.t0);
-	j->r.step = cis(-ESP_SDR_TAU_F * cfo * QAM_SPS * ratio);
+	j->r.rot = cis(-ZSDR_TAU_F * cfo * (float)j->r.t0);
+	j->r.step = cis(-ZSDR_TAU_F * cfo * QAM_SPS * ratio);
 	if (!train(receiver, &j->r, equalizer, info)) {
 		return QAM_RX_NONE;
 	}
@@ -1460,7 +1460,7 @@ static int acquire(struct qam_rx *receiver, size_t window_samples, int t_center,
 		return QAM_RX_HEADER;
 	}
 	j->r.len_q = (int64_t)((double)j->r.len * (double)ratio * 4294967296.0);
-	j->r.wrap = cis(ESP_SDR_TAU_F * cfo * (float)j->r.len);
+	j->r.wrap = cis(ZSDR_TAU_F * cfo * (float)j->r.len);
 	/*
 	 * The equalizer reads HALF symbols past the frame end and interpolation
 	 * two samples more: measure whenever those reads leave the window.
@@ -1509,7 +1509,7 @@ int qam_rx_begin(struct qam_rx *receiver, const uint32_t *words, size_t window_s
 	j->prof_t = prof_t;
 	/* Coarse offset (cycles per sample) from the half lag. */
 	return acquire(receiver, window_samples, ibest * SEARCH_STEP,
-		       -atan2f(pbi, pbr) / (ESP_SDR_TAU_F * (float)(SEARCH_HALF * SEARCH_STEP)),
+		       -atan2f(pbi, pbr) / (ZSDR_TAU_F * (float)(SEARCH_HALF * SEARCH_STEP)),
 		       hdr, info);
 }
 

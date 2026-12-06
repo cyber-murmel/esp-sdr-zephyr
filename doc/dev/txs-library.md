@@ -1,10 +1,10 @@
 # Transmit stream: the library
 
 <!-- nav-start -->
-Previous: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Transmit stream: board findings](txs-board-findings.md)
+Previous: [Transmit stream library (lib/zsdr/src/txs)](txs.md) · Up: [Transmit stream library (lib/zsdr/src/txs)](txs.md) · Next: [Transmit stream: board findings](txs-board-findings.md)
 <!-- nav-end -->
 
-Status: built; tested on native_sim (`tests/unit/txs`). This page belongs to [Transmit stream (lib/esp_sdr/src/txs)](txs.md); the other pages are [Transmit stream: board findings](txs-board-findings.md), [Transmit stream: network protocol and Soapy](txs-network.md) and [Transmit stream: the board side](txs-board-side.md).
+Status: built; tested on native_sim (`tests/unit/txs`). This page belongs to [Transmit stream (lib/zsdr/src/txs)](txs.md); the other pages are [Transmit stream: board findings](txs-board-findings.md), [Transmit stream: network protocol and Soapy](txs-network.md) and [Transmit stream: the board side](txs-board-side.md).
 
 ## Headers
 
@@ -89,7 +89,7 @@ Rules the tests pin down:
 - An 8+8 packet carries an even number of samples (the payload is whole 32 bit words).
 - The payload of a frame sits at 2 mod 4 (Ethernet 14, IPv4 20 or IPv6 40, UDP 8, VITA 49.2 header 16); the
   kernels take 0 and 2 mod 4 and read nothing past the payload (tested under the address
-  sanitizer, `unit.esp_sdr.txs.asan`).
+  sanitizer, `unit.zsdr.txs.asan`).
 - Words played after a late OFF (an engine switched off after the end of the DRAIN window) are not
   counted by the scheduler.
 
@@ -108,8 +108,8 @@ else. For the other core (CPU0):
 
 ## Placement
 
-The hot functions carry `ESP_SDR_CODE(PACED_CHUNK, ...)` (scheduler, cursor) and
-`ESP_SDR_CODE(PACED_SAMPLE, ...)` (kernels), the nearest existing categories. Everything of this
+The hot functions carry `ZSDR_CODE(PACED_CHUNK, ...)` (scheduler, cursor) and
+`ZSDR_CODE(PACED_SAMPLE, ...)` (kernels), the nearest existing categories. Everything of this
 module that the CPU1 thread calls is PACED_CHUNK or PACED_SAMPLE now, the wire parser, the status
 record, the snapshot, `txs_flip_aim()` and `txs_flip_stop()` too (they ran from flash in the first
 board runs). What it calls outside the module: `net_buf_unref()` (the thread gives each
@@ -143,5 +143,5 @@ CPU1 thread (IRAM, no flash fetch in the window) is done by per-function rules i
 flash.
 
 <!-- nav-start -->
-Previous: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Up: [Transmit stream library (lib/esp_sdr/src/txs)](txs.md) · Next: [Transmit stream: board findings](txs-board-findings.md)
+Previous: [Transmit stream library (lib/zsdr/src/txs)](txs.md) · Up: [Transmit stream library (lib/zsdr/src/txs)](txs.md) · Next: [Transmit stream: board findings](txs-board-findings.md)
 <!-- nav-end -->

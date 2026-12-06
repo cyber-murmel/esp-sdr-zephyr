@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#define APP_SHELL_LABEL "ESP-SDR shell"
+#define APP_SHELL_LABEL "zsdr shell"
 #include "../../../lib/app_common/dts/s3_cdc_shell.dtsi"
 
 / {

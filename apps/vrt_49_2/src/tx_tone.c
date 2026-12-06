@@ -11,14 +11,14 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "tx_tone.h"
 #include "tx_tone_gen.h"
 #include "txs_expand.h"
 
-static uint32_t tbl_w[TX_TONE_PERIOD] ESP_SDR_DATA_F(BULK, tbl_w, NOINIT);
-static uint16_t tbl_8[TX_TONE_PERIOD] ESP_SDR_DATA_F(BULK, tbl_8, NOINIT);
+static uint32_t tbl_w[TX_TONE_PERIOD] ZSDR_DATA_F(BULK, tbl_w, NOINIT);
+static uint16_t tbl_8[TX_TONE_PERIOD] ZSDR_DATA_F(BULK, tbl_8, NOINIT);
 
 /* The tables are for this k and amp (0: none yet). The tone of the network's verify (TXTG_K, TXTG_AMP) comes from
  * the constant tables of tx_tone_gen.h, with no math; others are computed (soft float: milliseconds). */
@@ -76,7 +76,7 @@ void tx_tone_pack(uint8_t *dst, uint64_t first, uint32_t words, enum txs_fmt fmt
 	}
 }
 
-ESP_SDR_CODE(PACED_CHUNK, tx_tone_word)
+ZSDR_CODE(PACED_CHUNK, tx_tone_word)
 uint32_t tx_tone_word(uint64_t idx, enum txs_fmt fmt)
 {
 	const uint32_t i = txtg_mod(idx);

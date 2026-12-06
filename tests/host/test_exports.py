@@ -200,7 +200,7 @@ def test_psram_section(tmp_path, run_main, lib, monkeypatch):
 
 # The phy module's version script (apps/multiapp/ext/phy.ver): what its importers need.
 PHY_VER = Path(exports.__file__).parent / "ext/phy.ver"
-ARB_H = PHY_VER.parents[3] / "include/esp_sdr/esp_sdr_arb.h"
+ARB_H = PHY_VER.parents[3] / "include/zsdr/zsdr_arb.h"
 
 
 def version_globals(path):
@@ -210,14 +210,14 @@ def version_globals(path):
 
 
 def test_phy_exports_the_arbiter_api():
-    # Every function of esp_sdr_arb.h but the weak trace hook is imported by the sdr module,
+    # Every function of zsdr_arb.h but the weak trace hook is imported by the sdr module,
     # the wifi module or an app: the phy module must export it. The gate is private to the
-    # library (esp_sdr_priv.h), the wraps are the wifi module's.
+    # library (zsdr_priv.h), the wraps are the wifi module's.
     names = version_globals(PHY_VER)
-    api = set(re.findall(r"^[\w ]+?\**\s*(esp_sdr_arb_\w+)\(", ARB_H.read_text(), re.M))
-    assert {"esp_sdr_arb_claim", "esp_sdr_arb_release", "esp_sdr_arb_wifi_attach"} <= api
-    assert (api - {"esp_sdr_arb_trace"}) <= names
-    assert {"esp_sdr_arb_gate", "__wrap_esp_phy_enable", "__wrap_esp_phy_disable"} <= names
+    api = set(re.findall(r"^[\w ]+?\**\s*(zsdr_arb_\w+)\(", ARB_H.read_text(), re.M))
+    assert {"zsdr_arb_claim", "zsdr_arb_release", "zsdr_arb_wifi_attach"} <= api
+    assert (api - {"zsdr_arb_trace"}) <= names
+    assert {"zsdr_arb_gate", "__wrap_esp_phy_enable", "__wrap_esp_phy_disable"} <= names
 
 
 def test_phy_exports_what_wifi_calls():
@@ -256,16 +256,16 @@ def test_wifi_exports_what_espnow_imports():
 
 def test_espnow_exports_its_api():
     text = ESPNOW_VER.read_text()
-    assert "esp_now_*;" in text and "esp_sdr_espnow_*;" in text
-    header = (PHY_VER.parents[3] / "include/esp_sdr/espnow.h").read_text()
+    assert "esp_now_*;" in text and "zsdr_espnow_*;" in text
+    header = (PHY_VER.parents[3] / "include/zsdr/espnow.h").read_text()
     # What the header declares is defined in ext/espnow.c, which the glob exports.
     src = (PHY_VER.parent / "espnow.c").read_text()
-    for name in re.findall(r"^[\w ]+?\**\s*(esp_sdr_espnow_\w+)\(", header, re.M):
+    for name in re.findall(r"^[\w ]+?\**\s*(zsdr_espnow_\w+)\(", header, re.M):
         assert re.search(rf"^\w[\w ]*\**\s*{name}\(", src, re.M), name
 
 
 def test_area_has_one_owner(tmp_path, run_main, lib):
-    # coex's stack went to the area (ESP_SDR_PLACE_STACK is the high region) while wifi's heap was
+    # coex's stack went to the area (ZSDR_PLACE_STACK is the high region) while wifi's heap was
     # the whole area: an extension that does not own the area may not have buffers there.
     with pytest.raises(SystemExit) as err:
         generate(tmp_path, run_main, lib, owners=("wifi",))

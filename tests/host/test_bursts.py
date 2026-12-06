@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """apps/micropython/eggs/bursts: the hand-written Bursts app with the board's gnuradio stand-ins
-on a fake esdr module, its GUI loop replaced by a script: the gapless stream first where the
+on a fake zsdr module, its GUI loop replaced by a script: the gapless stream first where the
 radio has it, the triggered snapshots on a radio that refuses it (a C6 not built for it) or
 lacks it (the MCH2022 badge's ESP32), and the chooser between the two where both work; another
 error leaves the gapless source alone."""
@@ -17,17 +17,17 @@ from conftest import REPO
 
 MODULES = REPO / "apps/micropython/modules"
 EGG = REPO / "apps/micropython/eggs/bursts"
-OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "esdr", "framebuf", "bursts")
+OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "zsdr", "framebuf", "bursts")
 
 
 class FakeRadio(types.ModuleType):
-    """esdr as the app uses it: what runs, and the numbers it reads."""
+    """zsdr as the app uses it: what runs, and the numbers it reads."""
 
     TRIG_SAMPLES = 16320
     TRIG_RATE = 80000000
 
     def __init__(self, gapless=True, refuse=False, fail=None):
-        super().__init__("esdr")
+        super().__init__("zsdr")
         self.running = None
         self.calls = []
         self.refuse = refuse
@@ -102,7 +102,7 @@ def app(monkeypatch):
         framebuf = types.ModuleType("framebuf")
         framebuf.RGB565 = 1
         framebuf.FrameBuffer = object
-        monkeypatch.setitem(sys.modules, "esdr", radio)
+        monkeypatch.setitem(sys.modules, "zsdr", radio)
         monkeypatch.setitem(sys.modules, "framebuf", framebuf)
         clock = [1000]
         monkeypatch.setattr(time, "ticks_ms", lambda: clock[0], raising=False)

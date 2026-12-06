@@ -26,11 +26,11 @@
  * before the group sits at a1 + 0.
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "gfsk_demod_off.h"
 
-	ESP_SDR_ASM_SECTION(SAMPLE, gfsk_groups)
+	ZSDR_ASM_SECTION(SAMPLE, gfsk_groups)
 	.align	4
 	.global	gfsk_groups_fast
 	.type	gfsk_groups_fast, @function

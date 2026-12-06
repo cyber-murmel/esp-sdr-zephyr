@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.lora_cal:
+  unit.zsdr.lora_cal:
     tags:
-      - esp-sdr
+      - zsdr
       - lora
     platform_allow:
       - native_sim

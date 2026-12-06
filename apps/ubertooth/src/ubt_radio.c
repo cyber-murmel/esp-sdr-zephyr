@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * See ubt_radio.h. The ring thread, sink and sample ring follow
- * lib/ieee802154/ieee154_esp_sdr.c.
+ * lib/ieee802154/ieee154_zsdr.c.
  */
 
 #include <errno.h>
@@ -13,10 +13,10 @@
 #include <zephyr/sys/atomic.h>
 
 #include <esp_attr.h>
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_ring.h>
-#include <esp_sdr/esp_sdr_rx.h>
-#include <esp_sdr/esp_sdr_xtensa.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_ring.h>
+#include <zsdr/zsdr_rx.h>
+#include <zsdr/zsdr_xtensa.h>
 
 #include "ubt_attr.h"
 #include "ubt_pack.h"
@@ -52,7 +52,7 @@ struct ubt_high {
 	K_KERNEL_STACK_MEMBER(ring_stack, RING_STACK);
 };
 
-static struct ubt_high high ESP_SDR_DATA_F(STATE, high, NOINIT);
+static struct ubt_high high ZSDR_DATA_F(STATE, high, NOINIT);
 
 static struct k_thread ring_thread;
 static K_MUTEX_DEFINE(radio_lock);
@@ -60,7 +60,7 @@ static K_SEM_DEFINE(run_sem, 0, 1);
 static atomic_t waiters;
 static atomic_t want_run;
 static uint16_t run_channel;
-static int run_gain = ESP_SDR_RX_GAIN_AUTO;
+static int run_gain = ZSDR_RX_GAIN_AUTO;
 static bool run_started;
 
 /*
@@ -83,7 +83,7 @@ static uint32_t tune_us_last;
 static uint32_t start_us_last;
 static uint32_t stop_us_last;
 static uint32_t runs;
-static struct esp_sdr_ring_stats ring_st;
+static struct zsdr_ring_stats ring_st;
 
 /* Cycle count at stream sample 0, from the ring position (refreshed by the reader). */
 static uint64_t origin_cyc;
@@ -140,8 +140,8 @@ static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t cou
  * Short units keep the latency of the sink low: 192 us (in 2048 pairs about one unit a second was
  * abandoned, in 3072 none).
  */
-static struct esp_sdr_ring_cfg ring_cfg = {
-	.decim = ESP_SDR_RING_DECIM_BOX4,
+static struct zsdr_ring_cfg ring_cfg = {
+	.decim = ZSDR_RING_DECIM_BOX4,
 	.shift_fs4 = true,
 	.sink = ring_sink,
 };
@@ -179,7 +179,7 @@ void ubt_radio_take(void)
 	 * until it lets go: a run clears the stop requests made before it started.
 	 */
 	do {
-		esp_sdr_ring_stop();
+		zsdr_ring_stop();
 	} while (k_mutex_lock(&radio_lock, K_MSEC(1)) != 0);
 }
 
@@ -189,7 +189,7 @@ void ubt_radio_give(void)
 	k_mutex_unlock(&radio_lock);
 }
 
-ESP_SDR_CODE(EVENT, ring_thread_fn)
+ZSDR_CODE(EVENT, ring_thread_fn)
 static void ring_thread_fn(void *p1, void *p2, void *p3)
 {
 	ARG_UNUSED(p1);
@@ -197,7 +197,7 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	for (;;) {
-		struct esp_sdr_ring_stats stats = {0};
+		struct zsdr_ring_stats stats = {0};
 		uint64_t start_cycles;
 		int ret;
 
@@ -215,14 +215,14 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 			continue;
 		}
 		start_cycles = k_cycle_get_64();
-		ret = esp_sdr_set_freq((uint32_t)((int)run_channel + lo_offset()));
+		ret = zsdr_set_freq((uint32_t)((int)run_channel + lo_offset()));
 		tune_us_last = (uint32_t)((k_cycle_get_64() - start_cycles) / (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000U));
-		if (ret == 0 && run_gain != esp_sdr_rx_get_gain()) {
+		if (ret == 0 && run_gain != zsdr_rx_get_gain()) {
 			/*
 			 * A retune of its own (settling and all, some 4 ms): only when the gain changes.
 			 * set_freq()'s retune applies the gain already set.
 			 */
-			ret = esp_sdr_rx_set_gain(run_gain);
+			ret = zsdr_rx_set_gain(run_gain);
 		}
 		if (ret != 0) {
 			LOG_WRN("tune/gain failed (%d)", ret);
@@ -235,7 +235,7 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 		runs++;
 		run_started = true;
 		ring_cfg.unit_pairs = ubt_radio_unit_pairs != 0U ? ubt_radio_unit_pairs : 3072U;
-		ret = esp_sdr_ring_run(&ring_cfg, &stats);
+		ret = zsdr_ring_run(&ring_cfg, &stats);
 		ring_st = stats;
 		k_mutex_unlock(&radio_lock);
 		if (ret != 0) {
@@ -249,14 +249,14 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 int ubt_radio_init(void)
 {
 	k_tid_t tid;
-	int ret = esp_sdr_init();
+	int ret = zsdr_init();
 
 	if (ret != 0) {
 		LOG_ERR("radio init: %d", ret);
 		return ret;
 	}
-	(void)esp_sdr_set_channel_bw(0);
-	(void)esp_sdr_rx_set_bandwidth(13);
+	(void)zsdr_set_channel_bw(0);
+	(void)zsdr_rx_set_bandwidth(13);
 	tid = k_thread_create(&ring_thread, high.ring_stack, K_KERNEL_STACK_SIZEOF(high.ring_stack),
 			      ring_thread_fn, NULL, NULL, NULL, K_PRIO_COOP(2), 0, K_FOREVER);
 	k_thread_name_set(tid, "ubt_ring");
@@ -297,7 +297,7 @@ void ubt_radio_rx_stop(void)
 	uint64_t start_cycles = k_cycle_get_64();
 
 	atomic_set(&want_run, 0);
-	if (run_started || esp_sdr_ring_active()) {
+	if (run_started || zsdr_ring_active()) {
 		ubt_radio_take();
 		ubt_radio_give();
 	}
@@ -351,7 +351,7 @@ static bool rd_commit(uint32_t from, uint32_t count, uint32_t *gap)
 				gap);
 }
 
-ESP_SDR_CODE(CHUNK, ubt_radio_rx_read)
+ZSDR_CODE(CHUNK, ubt_radio_rx_read)
 size_t ubt_radio_rx_read(int16_t *i, int16_t *q, size_t max, uint32_t *first, uint32_t *gap)
 {
 	uint32_t taken = rd_begin(max, 0, first, gap);
@@ -391,7 +391,7 @@ size_t ubt_radio_rx_read8(int8_t *dst_i, int8_t *dst_q, size_t max, uint32_t his
 	from = (rd.r & ~15U) - hist;
 	len = (rd.r - from + taken + 15U) & ~15U;
 	key = arch_irq_lock();
-	esp_sdr_pie_enable();
+	zsdr_pie_enable();
 	while (done < len) {
 		uint32_t ring_pos = (from + done) & (SRING_SAMPLES - 1U);
 		uint32_t take = MIN(len - done, SRING_SAMPLES - ring_pos);
@@ -410,7 +410,7 @@ uint64_t ubt_radio_rx_cycles(uint64_t index)
 	if (!origin_valid) {
 		uint64_t pair;
 		uint64_t start_cycles = k_cycle_get_64();
-		bool locked = esp_sdr_ring_now(&pair);
+		bool locked = zsdr_ring_now(&pair);
 		uint64_t end_cycles = k_cycle_get_64();
 
 		if (locked) {

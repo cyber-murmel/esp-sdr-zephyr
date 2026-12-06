@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Merge doc/registers/<chip>.svd into Espressif's SVD: --out DIR gets <chip>-esp-sdr.svd.
+"""Merge doc/registers/<chip>.svd into Espressif's SVD: --out DIR gets <chip>-zsdr.svd.
 
 Espressif's SVD comes from github.com/espressif/svd at a pinned commit (checked
 by SHA-256), or from --official DIR. Our peripherals are added; in Espressif's,
@@ -109,9 +109,9 @@ def merge(chip, base, ours):
             else:
                 regs.append(copy.deepcopy(r))
     root = base.getroot()
-    root.find("version").text += "+esp-sdr"
+    root.find("version").text += "+zsdr"
     root.find("description").text += (
-        " With the undocumented radio registers of esp-sdr-zephyr (doc/registers).")
+        " With the undocumented radio registers of zsdr (doc/registers).")
 
 
 def main():
@@ -124,7 +124,7 @@ def main():
         base = official(svd.stem, args.official or args.out / "espressif")
         merge(svd.stem, base, ET.parse(svd))
         ET.indent(base)
-        base.write(args.out / f"{svd.stem}-esp-sdr.svd", encoding="utf-8", xml_declaration=True)
+        base.write(args.out / f"{svd.stem}-zsdr.svd", encoding="utf-8", xml_declaration=True)
     return 0
 
 

@@ -10,7 +10,7 @@ The C6 receives the whole 80 MHz band gapless, but its CPU is too slow to keep e
 
 | Property | Value |
 |---|---|
-| Mode | `ESDR_MODE_GAPLESS` (`CONFIG_ESP_SDR_GAPLESS`) |
+| Mode | `ZSDR_MODE_GAPLESS` (`CONFIG_ZSDR_GAPLESS`) |
 | Rate | 80 MS/s, or 40 MS/s at half rate |
 | CPU | 160 MHz rv32imac, no SIMD, no FPU |
 | Cycles per sample | 2 at 80 MS/s |
@@ -29,15 +29,15 @@ At 80 MS/s the C6 has 2 cycles a sample and cannot touch every sample, so nothin
 - The ring takes two blocks, so the image must fit block 0: the radio comes up without the Wi-Fi driver ([Radio without the Wi-Fi driver](chain.md#radio-without-the-wi-fi-driver)).
 - The other modes (paced receive and transmit, triggered snapshots, snapshots) stay in the image.
 - The run keeps the PHY in its 20 MHz mode with the widest low-pass, unless the host set a bandwidth ([Filters](../radio/filters.md)).
-- `lib/esp_sdr/src/esp_sdr_gapless.c` runs with interrupts off. Everything on its path must be in IRAM (paced code, `esp_sdr_place.h`).
+- `lib/zsdr/src/zsdr_gapless.c` runs with interrupts off. Everything on its path must be in IRAM (paced code, `zsdr_place.h`).
 
 ### Burst gating by the IQ estimator
 
 - The IQ estimator's 10 us windows over the full band decide what is kept: windows past a threshold over the quiet baseline, with one before and one after.
 - A unit is readable for about one unit only. Kept windows are copied raw into staging at once, while their block can still be read.
 - They are packed to int8 later, with a shift from the window's power and DC (the DC left in and reported).
-- The packed segments go into `ESDR_BLK_SEG` blocks (`esdr_seg.h`) and out over SDIO.
-- Every segment keeps its index on the run's axis (80 MS/s, 40 with `ESDR_GAPLESS_F_HALF`), across the runs a request or a ring error restarts.
+- The packed segments go into `ZSDR_BLK_SEG` blocks (`zsdr_seg.h`) and out over SDIO.
+- Every segment keeps its index on the run's axis (80 MS/s, 40 with `ZSDR_GAPLESS_F_HALF`), across the runs a request or a ring error restarts.
 
 ### Staging and whole bursts
 
@@ -60,19 +60,19 @@ Reading a block while the engine writes it, as upstream's C3 port does, is impos
 
 ## Configure
 
-Two servos keep 5 to 10 % headroom (`ESDR_REQ_SET_GAPLESS`). The threshold rises and falls so that what is kept fills the link's budget short of it. With automatic gain, the receive gain steps so that the loudest windows' peaks stay short of full scale.
+Two servos keep 5 to 10 % headroom (`ZSDR_REQ_SET_GAPLESS`). The threshold rises and falls so that what is kept fills the link's budget short of it. With automatic gain, the receive gain steps so that the loudest windows' peaks stay short of full scale.
 
 | Option | Default | Effect |
 |---|---|---|
-| `CONFIG_ESP_SDR_GAPLESS_THR_LINK_PCT` | 95 % | how full the link may get |
-| `CONFIG_ESP_SDR_GAPLESS_THR_LOST_PCT` | 5 % | the share of kept samples the CPU may lose in a period before the threshold rises 2 dB |
-| `CONFIG_ESP_SDR_GAPLESS_STAGE_KB` | 48 KiB | the staging ring (154 us at 80 MS/s) |
+| `CONFIG_ZSDR_GAPLESS_THR_LINK_PCT` | 95 % | how full the link may get |
+| `CONFIG_ZSDR_GAPLESS_THR_LOST_PCT` | 5 % | the share of kept samples the CPU may lose in a period before the threshold rises 2 dB |
+| `CONFIG_ZSDR_GAPLESS_STAGE_KB` | 48 KiB | the staging ring (154 us at 80 MS/s) |
 
 A share of 5 % kept more samples than a share of none (one lost sample raises the threshold) in four 20 s surveys each. That was 37.4 M against 21.3 M at 80 MS/s, and 46.1 M against 42.0 M at 40 MS/s (M, [log](../dev/ring-measurements.md#c6-threshold-servo-2026-11-04)). The link still carried only 34 % and 42 % of its budget (M, same log).
 
 ### Half rate
 
-With `ESDR_GAPLESS_F_HALF` the dump engine runs at 40 MS/s. The pcap host tool sets it with `--survey-rate 40` (`PCAP_MODE_F_HALF`). Every index, count and window of the run is then on the 40 MS/s axis.
+With `ZSDR_GAPLESS_F_HALF` the dump engine runs at 40 MS/s. The pcap host tool sets it with `--survey-rate 40` (`PCAP_MODE_F_HALF`). Every index, count and window of the run is then on the 40 MS/s axis.
 
 - A unit lasts 307 us, so the CPU has twice the time to copy a sample.
 - A unit's cap is twice the samples, each twice as long, so a burst stays whole some three times as long as at 80 MS/s.
@@ -102,7 +102,7 @@ The link never limited: it carried 1.4 to 4.2 MB/s of its 11 (M, [log](../dev/ri
 
 - **Problem.** A flash cache miss of thousands of cycles on the ring's path.
 - **Symptom.** Switches came late.
-- **Fix.** Place everything on the path in IRAM (paced code, `esp_sdr_place.h`).
+- **Fix.** Place everything on the path in IRAM (paced code, `zsdr_place.h`).
 - **Check.** No separate check exists; the 120 s run under Results ended without an error.
 
 ## Results

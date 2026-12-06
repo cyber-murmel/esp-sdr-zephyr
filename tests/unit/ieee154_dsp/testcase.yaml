@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.ieee154_dsp:
+  unit.zsdr.ieee154_dsp:
     tags:
-      - esp-sdr
+      - zsdr
       - ieee802154
     platform_allow:
       - native_sim

@@ -20,8 +20,8 @@ answer on the board's port 4992 (one subscriber each), and the module tells them
 The rest of this section is the receive side, the same for the receive-only image and `vrt_49_2`:
 
 ```console
-SoapySDRUtil --probe="driver=esdr,vrt=192.0.2.10"
-gqrx        # device string: soapy=0,driver=esdr,vrt=fe80::1234%eth0
+SoapySDRUtil --probe="driver=zsdr,vrt=192.0.2.10"
+gqrx        # device string: soapy=0,driver=zsdr,vrt=fe80::1234%eth0
 ```
 
 Address forms: `192.0.2.10`, `host.name`, `192.0.2.10:4992`, a link-local IPv6
@@ -33,7 +33,7 @@ no settings: it does not subscribe). Each address of the name is tried in turn, 
 the others) before IPv4, with 1.5 s for each to answer; if none does, opening fails with an error
 saying how many were tried.
 
-How it works (`VrtLink` in `SoapyEsdr.cpp`, the packet words in `vrt_wire.h`):
+How it works (`VrtLink` in `SoapyZsdr.cpp`, the packet words in `vrt_wire.h`):
 
 - One UDP socket, `connect()`ed to the board and used both ways. The board answers from its
   port 4992, so no inbound firewall rule is needed. Addresses are tried IPv6 first (link-local,
@@ -117,7 +117,7 @@ only), the 4-bit wire format. Transmit to the ESP32-S31 is the next section.
 
 In gqrx, open *File, Configure I/O devices* and set:
 
-- Device `Other`, with the device string `soapy=0,driver=esdr,vrt=fe80::1234%eth0`. The address is
+- Device `Other`, with the device string `soapy=0,driver=zsdr,vrt=fe80::1234%eth0`. The address is
   the board's IPv6 address, link-local with the host's interface, or its IPv4 address; `soapy=0`
   is needed.
 - Input rate `20000000` (any rate above; gqrx also offers `40000000`).
@@ -136,14 +136,14 @@ What the stream asks of the host (IPv4, MTU 1492: 2 bytes a sample plus 66 bytes
   the process.
 - Start at 8 or 10 MS/s and go up while the log shows no `kernel dropped` and the waterfall no
   zero bursts.
-- The log line when the stream stops (`esdr: vrt: ... lost ...`) says how many packets and
+- The log line when the stream stops (`zsdr: vrt: ... lost ...`) says how many packets and
   samples went missing.
 
 ## Half duplex over Ethernet: the `vrt_49_2` board
 
 [vrt_49_2](../../../apps/vrt_49_2/README.rst) is one S31 image that receives (as the receive-only image did) and transmits (as
 the transmit-only one did), **one at a time**, on one port with one subscriber: `SoapySDRUtil --probe` shows `Channels: 1 Rx, 1 Tx`,
-hardware `ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)`. Opening it takes the state query (it answers it in every mode, from any
+hardware `zsdr vrt_49_2 (half duplex VITA 49.2 over UDP)`. Opening it takes the state query (it answers it in every mode, from any
 host, two a second from a source) and a TXGO before subscribing, with the rate 0 (answered "not the subscriber", code 6: a stranger is
 told that before anything else is looked at, so it starts nothing, and even the subscriber's would be refused): both answered means
 this image, also when another app has the board. A TXGO answered but the query not is asked again (up to 3 times, 0.1 s

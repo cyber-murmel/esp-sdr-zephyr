@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.chancap_dsp:
+  unit.zsdr.chancap_dsp:
     tags:
-      - esp-sdr
+      - zsdr
       - chancap
     platform_allow:
       - native_sim

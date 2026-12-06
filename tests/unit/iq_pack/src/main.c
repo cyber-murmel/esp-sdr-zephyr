@@ -23,7 +23,7 @@ static void pack1(unsigned int bits, int32_t full_scale, int16_t i, int16_t q, i
 	/* A whole quantum of samples so the block/tail packing paths both see real data;
 	 * only sample 0 is examined (item() has no cross-sample dependency).
 	 */
-	struct esp_sdr_iq16 s[4] = {{.i = i, .q = q}};
+	struct zsdr_iq16 s[4] = {{.i = i, .q = q}};
 	uint32_t words[8];
 	int16_t iq[8];
 
@@ -41,7 +41,7 @@ ZTEST(iq_pack, test_16bit_is_lossless)
 	static const int16_t values[] = {0, 1, -1, 100, -100, 32767, -32768, 12345, -12345};
 
 	ARRAY_FOR_EACH(values, k) {
-		struct esp_sdr_iq16 s[1] = {{.i = values[k], .q = (int16_t)(values[k] ^ 0x5a5a)}};
+		struct zsdr_iq16 s[1] = {{.i = values[k], .q = (int16_t)(values[k] ^ 0x5a5a)}};
 		uint32_t word;
 		int16_t iq[2];
 
@@ -151,7 +151,7 @@ ZTEST(iq_pack, test_partial_quantum_tail)
 		size_t quantum = iq_sample_quantum(bits);
 
 		for (size_t n = 1; n <= 2U * quantum + 1U; n++) {
-			struct esp_sdr_iq16 s[2 * 4 + 1];
+			struct zsdr_iq16 s[2 * 4 + 1];
 			uint32_t words[16];
 			int16_t iq[2 * (2 * 4 + 1)];
 			size_t w, got;

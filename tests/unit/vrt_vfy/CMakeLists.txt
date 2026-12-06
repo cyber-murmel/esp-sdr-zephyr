@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Unit test of the 80 MS/s check's state machine of apps/vrt_49_2 (rx_verify.c): whose answer counts, with the library's
-# esp_sdr_diag16_ring_verify(), the engine's mode and the MAC's hold stubbed so that the test decides when and what the
+# zsdr_diag16_ring_verify(), the engine's mode and the MAC's hold stubbed so that the test decides when and what the
 # thread answers. On native_sim.
 
 cmake_minimum_required(VERSION 3.20.0)

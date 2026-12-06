@@ -4,7 +4,7 @@
 Previous: [Transceiver](transceiver.md) · Up: [The radio](index.md) · Next: [Gain](gain.md)
 <!-- nav-end -->
 
-This page says which frequencies each chip tunes to, what `esp_sdr_set_freq()` returns outside that range, and where the apps put the LO beside the channel. The first sections need no register knowledge. Mechanism sits in collapsed blocks.
+This page says which frequencies each chip tunes to, what `zsdr_set_freq()` returns outside that range, and where the apps put the LO beside the channel. The first sections need no register knowledge. Mechanism sits in collapsed blocks.
 
 ## Tuning range
 
@@ -26,13 +26,13 @@ The C6 upper end is an {term}`at least` value: the S3 transmitter that served as
 
 ### What the call returns
 
-The accepted range is 100 to 6000 MHz (`ESP_SDR_FREQ_MIN_MHZ`, `ESP_SDR_FREQ_MAX_MHZ`). `esp_sdr_set_freq()` returns `-EINVAL` outside it. Inside it can still refuse:
+The accepted range is 100 to 6000 MHz (`ZSDR_FREQ_MIN_MHZ`, `ZSDR_FREQ_MAX_MHZ`). `zsdr_set_freq()` returns `-EINVAL` outside it. Inside it can still refuse:
 
 - When the PLL may not lock at the tuned LO, the call returns `-ERANGE`. The radio has tuned, but the signal is not reliable ([VCO window and -ERANGE](#vco-window-and--erange)).
 - The `-ERANGE` limits sit about 12 MHz inside the lock limits, so a refused value may still work.
 - The ESP32 never returns `-ERANGE`: its PLL status is not mapped. The ESP32-C5 compares the LO with measured windows instead of a lock flag.
-- `esp_sdr_set_freq()` followed by `esp_sdr_set_freq_offset()` also checks the old offset at the new MHz, which can lie outside the window.
-- To move MHz and offset together, use `esp_sdr_set_lo(mhz, khz)`: one retune, and only the final LO is checked.
+- `zsdr_set_freq()` followed by `zsdr_set_freq_offset()` also checks the old offset at the new MHz, which can lie outside the window.
+- To move MHz and offset together, use `zsdr_set_lo(mhz, khz)`: one retune, and only the final LO is checked.
 
 ### Conflicting figures
 

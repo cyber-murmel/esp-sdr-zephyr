@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_zstack:
+.. _zsdr_zstack:
 
 ######
 zstack
@@ -50,7 +50,7 @@ ESP32-C6 over USB-Serial-JTAG:
 
 .. code-block:: console
 
-   west build -b xiao_esp32c6/esp32c6/hpcore esp-sdr-zephyr/apps/zstack
+   west build -b xiao_esp32c6/esp32c6/hpcore zsdr/apps/zstack
    west flash --esp-device /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<mac>-if00
 
 - The build uses the chip antenna by default; add ``-DCONFIG_XIAO_ESP32C6_EXT_ANTENNA=y`` to build

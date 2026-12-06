@@ -12,7 +12,7 @@
 
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "gfsk_ref.h"
 
@@ -810,7 +810,7 @@ static void save_history(struct gfsk_ref *demod, const int16_t *i, const int16_t
 }
 
 /* The reference the bench and the unit tests compare against: never in a mode. */
-ESP_SDR_CODE(COLD, gfsk_ref_push)
+ZSDR_CODE(COLD, gfsk_ref_push)
 size_t gfsk_ref_push(struct gfsk_ref *demod, const int16_t *i, const int16_t *q, size_t count,
 		       struct gfsk_sym *out, size_t out_cap)
 {

@@ -4,7 +4,7 @@
 # MicroPython app's Scan: the kernels alone, its IDF scaffolding stays out. include() it, then
 # esp_dsp_s3_fft(<var>) sets <var> to the kernels' files (float and 16-bit radix 2), to add to a
 # target's sources. A caller defines what they expect of their surroundings (apps/link's ofdm.c,
-# apps/micropython's cmod/esdr_scan_pie.c).
+# apps/micropython's cmod/zsdr_scan_pie.c).
 
 function(esp_dsp_s3_fft out_var)
   set(dir "${WEST_TOPDIR}/modules/lib/esp-dsp")

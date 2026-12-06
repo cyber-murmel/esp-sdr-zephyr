@@ -105,17 +105,17 @@ Symmetric to `multiapp_module_up()`, exported by name. A nonzero return keeps th
   - the hal's `esp_wifi_adapter_release_isrs()`;
   - `multiapp_wifi_unbind()`: interface down, IPv4 addresses and gateway removed, the loader's idle
     device back, `NO_AUTO_START`;
-  - `esp_sdr_arb_wifi_detach()`.
+  - `zsdr_arb_wifi_detach()`.
 
   It prints what the private heap still holds (a leak) and any clock reference left.
-- **sdr** (`ext/sdr_up.c`): `esp_sdr_release_radio()` stops a ring run (`esp_sdr_ring_stop()`, waits)
-  and a snapshot, ends the DAC's player and filler threads (`esp_sdr_tx_dac_release()`: quit flag,
+- **sdr** (`ext/sdr_up.c`): `zsdr_release_radio()` stops a ring run (`zsdr_ring_stop()`, waits)
+  and a snapshot, ends the DAC's player and filler threads (`zsdr_tx_dac_release()`: quit flag,
   semaphores, `k_thread_join()`), releases the arbiter's claim (standing or window: the PHY powers
   down unless Wi-Fi holds it) and clears the arbiter's hooks into the library (`set_ops(NULL)`,
   stop hook).
 - **espnow** (`ext/espnow.c`): callbacks off, `esp_now_deinit()`, the receive queue and callback
   forgotten.
-- **phy** (`ext/phy_down.c`): `esp_sdr_arb_shutdown()`: refuses (`-EBUSY`) if a client holds the PHY,
+- **phy** (`ext/phy_down.c`): `zsdr_arb_shutdown()`: refuses (`-EBUSY`) if a client holds the PHY,
   else powers it down and drops the hooks. The PHY's PLL timer goes with the last `esp_phy_disable()`.
   It unloads only when no module of the next boot needs it; it reloads with the stored calibration.
 
@@ -153,7 +153,7 @@ The same code, with these differences (run on the CoreBoard in the hot-swap roun
   at between two survey steps and a semaphore for the pause), as its `main()` never returns.
   `osmosdr` has the vendor class (profile 0x6): to and from it, a reboot.
 - **`osmosdr`** (the S31 extension: `apps/osmosdr/src/hs/main.c`, `apps/osmosdr/src/usb_start.c`,
-  `lib/esdr/src/esdr_cal.c` and `esdr_req.c`; the stop code is in `main.c`, in the multiapp build only, under
+  `lib/zsdr/src/zsdr_req_cal.c` and `zsdr_req.c`; the stop code is in `main.c`, in the multiapp build only, under
   `#if defined(MULTIAPP_NAME)`): `multiapp_app_stop()` sets a quit flag, ends a ring run
   (`stream_replan()`) and wakes `main()`, which leaves its loop. The library's ring interrupt is
   taken and freed per run, so no ISR or thread of the app is left. The flag is read after the
@@ -173,10 +173,10 @@ The same code, with these differences (run on the CoreBoard in the hot-swap roun
   - `-EBUSY` after the second forget puts the app back as it was, loaded, and reboots.
   - The same cutoff runs when an app's constructors fail.
   - `tests/host/test_multiapp_forwarders.py` runs the forwarders on the host.
-- **`sdr`** (the one radio module, `ext/sdr_up.c`): `esp_sdr_release_radio()` has an S31 version in
-  `lib/esp_sdr/src/esp_sdr.c`. It does these in order:
+- **`sdr`** (the one radio module, `ext/sdr_up.c`): `zsdr_release_radio()` has an S31 version in
+  `lib/zsdr/src/zsdr.c`. It does these in order:
   - ends a ring run that is still going;
-  - takes `esp_sdr_lock` with a one second timeout (a lock a dead thread holds is `-EBUSY`: the loop
+  - takes `zsdr_lock` with a one second timeout (a lock a dead thread holds is `-EBUSY`: the loop
     transmit and the paced streams must be stopped by the thread that started them);
   - stops a DAC loop and a tone;
   - marks the library not ready;

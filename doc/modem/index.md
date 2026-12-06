@@ -1,7 +1,7 @@
 # Modulation and coding
 
 <!-- nav-start -->
-Previous: [Host transports](../samples/transports.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Receiver tasks](receiver-tasks.md)
+Previous: [Host transports](../samples/transports.md) · Up: [zsdr](../index.rst) · Next: [Receiver tasks](receiver-tasks.md)
 <!-- nav-end -->
 
 This part turns the samples of [Samples in and out](../samples/index.md) into packets, and packets back into samples. You learn how the code finds signals in a band, demodulates them, finds their frames and corrects their errors, and which chip runs which technique.
@@ -50,5 +50,5 @@ fec
 ```
 
 <!-- nav-start -->
-Previous: [Host transports](../samples/transports.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Receiver tasks](receiver-tasks.md)
+Previous: [Host transports](../samples/transports.md) · Up: [zsdr](../index.rst) · Next: [Receiver tasks](receiver-tasks.md)
 <!-- nav-end -->

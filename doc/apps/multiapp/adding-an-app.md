@@ -26,7 +26,7 @@ multiapp_extension(rfprobe STACK 2048 SOURCES ${bench_dir}/rfprobe/src/main.c)
 - It exports from the loader exactly what the extensions import (`exports.py`).
 - `APP <dir>` gives the extension its app's own `CONFIG_APP_*` values (`appconfig.py`).
 - `USB` names the classes it needs.
-- `AREA` puts its internal RAM buffers (`ESP_SDR_HIGH_BUF_DEFINE()`) in the area.
+- `AREA` puts its internal RAM buffers (`ZSDR_HIGH_BUF_DEFINE()`) in the area.
 
 ### Kernels
 

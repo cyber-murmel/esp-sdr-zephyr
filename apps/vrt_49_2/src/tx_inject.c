@@ -19,8 +19,8 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/barrier.h>
 
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/util/cycles.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/util/cycles.h>
 
 #include "tx_inject.h"
 #include "tx_stream.h"
@@ -40,7 +40,7 @@ static K_THREAD_STACK_DEFINE(inj_stack, 2048);
 /* In group 3 with the stack (place.h, uninitialized as all of group 3): group 0 has no room for its 464 B
  * beside the network side. tx_inject_start() zeroes it before each k_thread_create(), as .bss would.
  */
-static struct k_thread inj_thread ESP_SDR_DATA_F(STATE, inj_thread, NOINIT);
+static struct k_thread inj_thread ZSDR_DATA_F(STATE, inj_thread, NOINIT);
 static atomic_t alive;
 static struct net_buf *ring[TX_BUFFERS];
 static struct txs_wire_cfg wc;
@@ -109,7 +109,7 @@ static uint32_t ring_nfree(void)
 }
 
 /* A free ring buffer (the stream is done with it), patched for the packet at idx; one reference more. */
-static ESP_SDR_CODE(EVENT, inj_take) struct net_buf *inj_take(uint32_t *rounds, uint64_t idx, uint8_t count)
+static ZSDR_CODE(EVENT, inj_take) struct net_buf *inj_take(uint32_t *rounds, uint64_t idx, uint8_t count)
 {
 	for (uint32_t i = 0; i < TX_BUFFERS; i++) {
 		struct net_buf *buffer = ring[(*rounds + i) % TX_BUFFERS];
@@ -326,7 +326,7 @@ int tx_inject_bench(enum txs_fmt fmt, uint32_t milliseconds, uint64_t *words_per
 		return -ENOMEM;
 	}
 	start_time = k_uptime_get();
-	start_cycles = esp_sdr_cycles();
+	start_cycles = zsdr_cycles();
 	do {
 		for (uint32_t i = 0; i < 256U; i++) {
 			struct net_buf *buffer = inj_take(&rounds, (uint64_t)count * pkt_words, (uint8_t)count);
@@ -338,7 +338,7 @@ int tx_inject_bench(enum txs_fmt fmt, uint32_t milliseconds, uint64_t *words_per
 		}
 		end_time = k_uptime_get();
 	} while (end_time - start_time < (int64_t)milliseconds);
-	end_cycles = esp_sdr_cycles();
+	end_cycles = zsdr_cycles();
 	ring_free();
 	*words_per_s = count * pkt_words * 1000U / (uint64_t)MAX(end_time - start_time, 1);
 	*cyc_per_pkt = count != 0U ? (end_cycles - start_cycles) / (uint32_t)MIN(count, 0xffffffffULL) : 0U;

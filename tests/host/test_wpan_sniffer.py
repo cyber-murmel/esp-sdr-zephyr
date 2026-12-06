@@ -150,19 +150,19 @@ def test_extcap_interfaces(monkeypatch, tmp_path, run_main, capsys):
     node.write_text("")
     byid = fake_ports(monkeypatch, tmp_path, [
         port("/dev/ttyS0", None, None, None, None),
-        port(str(node), 0x2FE3, 0x0005, "ESP-SDR 802.15.4", "A1B2"),
+        port(str(node), 0x2FE3, 0x0005, "zsdr 802.15.4", "A1B2"),
         port("/dev/ttyACM7", 0x303A, 0x1001, "USB JTAG/serial debug unit", "40:4C:CA:00:11:22"),
         port("/dev/ttyACM8", 0x2FE3, 0x0001, "USBD sample", "X"),  # a Zephyr port of something else
         port("/dev/ttyUSB0", 0x10C4, 0xEA60, "CP2102", "0001"),
     ])
-    (byid / "usb-Zephyr_Project_ESP-SDR_802.15.4_A1B2-if00").symlink_to(node)
+    (byid / "usb-Zephyr_Project_zsdr_802.15.4_A1B2-if00").symlink_to(node)
     assert run_main(ws, "--extcap-interfaces") == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0].startswith("extcap {version=")
     assert out[1:] == [
         "interface {value=/dev/ttyACM7}"
         "{display=wpan sniffer, USB-Serial-JTAG (40:4C:CA:00:11:22)}",
-        "interface {value=" + str(byid / "usb-Zephyr_Project_ESP-SDR_802.15.4_A1B2-if00") + "}"
+        "interface {value=" + str(byid / "usb-Zephyr_Project_zsdr_802.15.4_A1B2-if00") + "}"
         "{display=wpan sniffer, ESP32-S3 software radio (A1B2)}",
     ]
 

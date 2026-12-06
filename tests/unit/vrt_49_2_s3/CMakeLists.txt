@@ -2,7 +2,7 @@
 #
 # Unit test of the S3 build of apps/vrt_49_2 (src/s3/) on native_sim: the datagram handler of
 # UDP port 4992 (vrt_tx.c), the receive stream's packets (vrt_rx.c, iq_pack.c) against golden
-# bytes captured from the code. The esp_sdr calls, the socket and the transport are stubs that
+# bytes captured from the code. The zsdr calls, the socket and the transport are stubs that
 # record what they were asked.
 
 cmake_minimum_required(VERSION 3.20.0)
@@ -21,7 +21,7 @@ target_sources(app PRIVATE
 target_include_directories(app PRIVATE ${APP} ${CMAKE_CURRENT_LIST_DIR}/../../../include
   ${CMAKE_CURRENT_LIST_DIR}/src)
 # The Kconfig symbols of apps/vrt_49_2/Kconfig.s3 the S3 files read, at their defaults, and the SoC
-# series that esp_sdr_tx.h declares the transmit calls for. The socket types in their POSIX names
+# series that zsdr_tx.h declares the transmit calls for. The socket types in their POSIX names
 # (sockaddr_in6, AF_INET6) are net_ip.h's compat mode, which the app gets from its networking.
 target_compile_definitions(app PRIVATE
   CONFIG_SOC_SERIES_ESP32S3=1

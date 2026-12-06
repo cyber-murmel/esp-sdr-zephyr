@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_link:
+.. _zsdr_link:
 
 ####
 link
@@ -14,7 +14,7 @@ Previous: `usb_bulk_iq <../../samples/usb_bulk_iq/README.rst>`__ · Up: `Apps <.
 
 App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
 
-A packet radio link between two ESP32-S3 boards, on the raw Wi-Fi I/Q paths of the ``esp-sdr``
+A packet radio link between two ESP32-S3 boards, on the raw Wi-Fi I/Q paths of the ``zsdr``
 module at the native 80 MS/s. It has an iperf style throughput test on the USB shell.
 Read it to run the link and know its rates; you need two ESP32-S3 boards.
 
@@ -48,7 +48,7 @@ Build with sysbuild (MCUboot, USB DFU) and flash each board once:
 
 .. code-block:: console
 
-   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/link
+   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/link
    west flash
 
 Later updates go over USB DFU with ``west dfu -d <build dir> [-s <usb serial>]``
@@ -97,7 +97,7 @@ capture saved with ``dump``.
 Shell
 =====
 
-The shell is on ``/dev/serial/by-id/usb-Zephyr_Project_ESP-SDR_Link_*``.
+The shell is on ``/dev/serial/by-id/usb-Zephyr_Project_zsdr_Link_*``.
 
 Link commands
 -------------

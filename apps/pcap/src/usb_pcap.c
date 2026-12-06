@@ -16,7 +16,7 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/usb/usbd.h>
 
-#include <esp_sdr/esdr_proto.h>
+#include <zsdr/zsdr_proto.h>
 #include "pcap_proto.h"
 #include "usb_pcap.h"
 
@@ -27,14 +27,14 @@ LOG_MODULE_REGISTER(usb_pcap, LOG_LEVEL_INF);
 
 UDC_BUF_POOL_DEFINE(pcap_ep_pool, PCAP_XFERS, 0, sizeof(struct udc_buf_info), NULL);
 
-/* Every request the radio answers (esdr_proto.h), and this app's own. */
+/* Every request the radio answers (zsdr_proto.h), and this app's own. */
 static const struct usbd_cctx_vendor_req pcap_vregs = USBD_VENDOR_REQ(
-	ESDR_REQ_GET_INFO, ESDR_REQ_SET_MODE, ESDR_REQ_SET_FREQ, ESDR_REQ_SET_SAMPLE_RATE,
-	ESDR_REQ_SET_RX_GAIN, ESDR_REQ_SET_TX_GAIN, ESDR_REQ_SET_BANDWIDTH, ESDR_REQ_SET_FORMAT,
-	ESDR_REQ_SET_FREQ_CORR, ESDR_REQ_GET_STATE, ESDR_REQ_GET_STATS, ESDR_REQ_SET_OPTIONS,
-	ESDR_REQ_SET_DIGITAL_GAIN, ESDR_REQ_RESET, ESDR_REQ_SET_GAPLESS, ESDR_REQ_GET_GAPLESS_STATS,
-	ESDR_REQ_SET_CHANNELIZER, ESDR_REQ_USB_TO_C6, ESDR_REQ_GET_TEMP, ESDR_REQ_GET_CAL,
-	ESDR_REQ_SET_CAL, PCAP_REQ_START, PCAP_REQ_STOP, PCAP_REQ_SET_TIME, PCAP_REQ_SET_DECODERS,
+	ZSDR_REQ_GET_INFO, ZSDR_REQ_SET_MODE, ZSDR_REQ_SET_FREQ, ZSDR_REQ_SET_SAMPLE_RATE,
+	ZSDR_REQ_SET_RX_GAIN, ZSDR_REQ_SET_TX_GAIN, ZSDR_REQ_SET_BANDWIDTH, ZSDR_REQ_SET_FORMAT,
+	ZSDR_REQ_SET_FREQ_CORR, ZSDR_REQ_GET_STATE, ZSDR_REQ_GET_STATS, ZSDR_REQ_SET_OPTIONS,
+	ZSDR_REQ_SET_DIGITAL_GAIN, ZSDR_REQ_RESET, ZSDR_REQ_SET_GAPLESS, ZSDR_REQ_GET_GAPLESS_STATS,
+	ZSDR_REQ_SET_CHANNELIZER, ZSDR_REQ_USB_TO_C6, ZSDR_REQ_GET_TEMP, ZSDR_REQ_GET_CAL,
+	ZSDR_REQ_SET_CAL, PCAP_REQ_START, PCAP_REQ_STOP, PCAP_REQ_SET_TIME, PCAP_REQ_SET_DECODERS,
 	PCAP_REQ_GET_STATS, PCAP_REQ_ADD_AA, PCAP_REQ_SET_MODE);
 
 struct pcap_desc {
@@ -219,4 +219,4 @@ static const struct usbd_class_api pcap_api = {
 	.init = pcap_init,
 };
 
-USBD_DEFINE_CLASS(esp_sdr_pcap, &pcap_api, NULL, &pcap_vregs);
+USBD_DEFINE_CLASS(zsdr_pcap_app, &pcap_api, NULL, &pcap_vregs);

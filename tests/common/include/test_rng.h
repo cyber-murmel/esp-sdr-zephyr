@@ -12,7 +12,7 @@
 #include <math.h>
 #include <stdint.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 static uint64_t test_rng_state;
 
@@ -39,7 +39,7 @@ static inline double test_rng_uniform(void)
 /* A standard normal deviate. */
 static inline double test_rng_gauss(void)
 {
-	return sqrt(-2 * log(test_rng_uniform())) * cos(ESP_SDR_TAU * test_rng_uniform());
+	return sqrt(-2 * log(test_rng_uniform())) * cos(ZSDR_TAU * test_rng_uniform());
 }
 
 #endif /* TEST_RNG_H_ */

@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * WHY2025 badge, ESP32-P4: the board's 720x720 display and keyboard; the REPL on CDC-ACM and DFU
- * on USB-C port J8 (OTG HS), which cmod/esdr_usb.c can hand to the ESP32-C6 for a while; boot
+ * on USB-C port J8 (OTG HS), which cmod/zsdr_usb.c can hand to the ESP32-C6 for a while; boot
  * messages on the CH340 (UART0); the radio is the badge's ESP32-C6.
  */
 
@@ -15,22 +15,22 @@
 		zephyr,console = &cdc_acm_uart0;
 		zephyr,shell-uart = &cdc_acm_uart0;
 		/*
-		 * The radio: the C6's osmosdr (serial variant) (cmod/esdr_remote.c) over SDIO (its default on
+		 * The radio: the C6's osmosdr (serial variant) (cmod/zsdr_remote.c) over SDIO (its default on
 		 * this board). For the UART link instead (a C6 image built with
-		 * -DEXTRA_CONF_FILE=uart.conf): esdr,link-uart = &uart1.
+		 * -DEXTRA_CONF_FILE=uart.conf): zsdr,link-uart = &uart1.
 		 */
-		esdr,link-sdio = &sdhc1;
+		zsdr,link-sdio = &sdhc1;
 	};
 
 	/*
-	 * GPIO2 hands USB-C port J8 to the ESP32-C6 (cmod/esdr_usb.c); GPIO12 is its enable,
+	 * GPIO2 hands USB-C port J8 to the ESP32-C6 (cmod/zsdr_usb.c); GPIO12 is its enable,
 	 * GPIO13 its boot strap (low: the ROM's download mode), as the stock firmware drives them.
 	 */
 	zephyr,user {
 		usb-mux-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
 		c6-enable-gpios = <&gpio0 12 GPIO_ACTIVE_HIGH>;
 		c6-download-gpios = <&gpio0 13 GPIO_ACTIVE_LOW>;
-		/* The C6's ROM loader (esdr_c6_flash.h): UART1 is wired to the C6's UART0. */
+		/* The C6's ROM loader (zsdr_c6_flash.h): UART1 is wired to the C6's UART0. */
 		c6-rom-uart = <&uart1>;
 	};
 
@@ -52,7 +52,7 @@
 		};
 
 		/* The microSD card on the compute module (sdhc0), if one mounts; never formatted
-		 * (esdr_board.c sets FS_MOUNT_FLAG_NO_FORMAT).
+		 * (zsdr_board.c sets FS_MOUNT_FLAG_NO_FORMAT).
 		 */
 		sd_fs: sd_fs {
 			compatible = "zephyr,fstab,fatfs";
@@ -90,7 +90,7 @@ zephyr_udc0: &usb_otg {
 	/* The REPL's console. */
 	cdc_acm_uart0: cdc_acm_uart0 {
 		compatible = "zephyr,cdc-acm-uart";
-		label = "ESP-SDR MicroPython REPL";
+		label = "zsdr MicroPython REPL";
 	};
 };
 

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Host side of the unit tests' benchmarks (tests/unit/esdr_pfb, esdr_pfbq), built into the native
+ * Host side of the unit tests' benchmarks (tests/unit/zsdr_pfb, zsdr_pfbq), built into the native
  * simulator's runner with the host's libc: its monotonic clock, and this process's core cycles in
  * user mode where perf events are allowed, summed over the core types of a hybrid CPU (a generic
  * cycle event counts on one type only).

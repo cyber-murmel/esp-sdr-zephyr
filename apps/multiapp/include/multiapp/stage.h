@@ -6,7 +6,7 @@
  *
  * In the app, one stage is one function pointer behind a name:
  *
- *	MULTIAPP_STAGE_DEFINE(ring_sink, esp_sdr_diag16_sink_t, ring_sink_default);
+ *	MULTIAPP_STAGE_DEFINE(ring_sink, zsdr_diag16_sink_t, ring_sink_default);
  *	...
  *	sink = ring_sink_stage_sync();   // before the stage runs: the quiescent point
  *	run(sink);                       // only this function is called, by any thread

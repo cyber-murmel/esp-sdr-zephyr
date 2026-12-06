@@ -16,8 +16,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/ieee154_phy.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/ieee154_phy.h>
 
 #include "dec_util.h"
 #include "decode.h"
@@ -255,7 +255,7 @@ static int32_t cfo_estimate(const int16_t *iq_pairs, uint32_t sample_count)
 		return 0;
 	}
 	/* arg(-S) = 2 tau f T */
-	return (int32_t)lrintf(atan2f(-square_im, -square_re) / (ESP_SDR_TAU_F * 1e-6f));
+	return (int32_t)lrintf(atan2f(-square_im, -square_re) / (ZSDR_TAU_F * 1e-6f));
 }
 
 /* Chip j (0, 1, ... from the first preamble chip) of a frame as +-1: SHR, PHR, then the PSDU. */

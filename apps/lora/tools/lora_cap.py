@@ -81,7 +81,7 @@ HDR = struct.Struct("<4sHHIIIIhBBIIII")
 HDR_LEN = HDR.size  # 44, the C side's DUMP_HDR_LEN
 FMTS = {0: "s16", 1: "s8"}
 NO_GAP = 0xFFFFFFFF
-# The ring's box4 output full scale (esp_sdr_ring.h), what the app's samples are counted in.
+# The ring's box4 output full scale (zsdr_ring.h), what the app's samples are counted in.
 FULL_SCALE = 8192
 BW_HZ = {203: 203125.0, 406: 406250.0, 812: 812500.0, 1625: 1625000.0}
 LINE_MAX = 200  # the app's shell takes 255; one short line
@@ -401,9 +401,9 @@ def select_switch(ser, timeout=5.0, log=None, prompt_wait=0.5, boot_wait=3.0, lo
 def find_port(port=None):
     if port:
         return port
-    ports = glob.glob("/dev/serial/by-id/*ESP-SDR_LoRa*")
+    ports = glob.glob("/dev/serial/by-id/*zsdr_LoRa*")
     if len(ports) != 1:
-        raise ToolError("%d ports match /dev/serial/by-id/*ESP-SDR_LoRa*: pass --port, or "
+        raise ToolError("%d ports match /dev/serial/by-id/*zsdr_LoRa*: pass --port, or "
                         "--rx-port or --tx-port" % len(ports))
     return ports[0]
 
@@ -1102,10 +1102,10 @@ def cmd_txper(tx, rx, a, switch=None):
 # Hz. A carrier below the SX1280 gives a POSITIVE FEI: FEI_SIGN = -1. Valid only for --sx-iq 1
 # (the polarity that receives the S3); with --sx-iq 0 the sign is not established, --store then
 # needs --fei-sign given explicitly.
-# ppb. esp_sdr_tune asks the PLL for f / (1 + ppb) (include/esp_sdr/esp_sdr_cal.h, apps/lora/src/
+# ppb. zsdr_tune asks the PLL for f / (1 + ppb) (include/zsdr/zsdr_cal.h, apps/lora/src/
 # cal.c), so the LO sits at f (1 + e - ppb) for a crystal error e: the carrier error that remains
 # is e - ppb, and a ppb change by +remaining zeroes it: new_ppb = old_ppb + err_hz / f * 1e9.
-# PLL residual. The PLL takes whole kHz: the LO sits residual_hz (the TX LO's, esp_sdr_get_lo_residual_hz(),
+# PLL residual. The PLL takes whole kHz: the LO sits residual_hz (the TX LO's, zsdr_get_lo_residual_hz(),
 # `residual_hz=` of `slora tx show`, LO minus asked, latched at the start of the last transmission,
 # `none` before the first) above where
 # it was asked, so the measured carrier error is the crystal's plus residual_hz:

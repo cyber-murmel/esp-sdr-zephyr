@@ -18,7 +18,7 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/net_buf.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "rxb.h"
 #include "rxb_parse.h"
@@ -64,7 +64,7 @@ static int64_t start_ms;
 static struct k_spinlock lock;
 
 /* In the receive interrupt, for every good frame in one descriptor: take it or leave it. */
-static ESP_SDR_CODE(EVENT, rxb_hook) bool rxb_hook(const struct device *dev,
+static ZSDR_CODE(EVENT, rxb_hook) bool rxb_hook(const struct device *dev,
 						   const struct dwmac_rx_frame *f, void *user)
 {
 	struct rxb_hit hit;
@@ -100,7 +100,7 @@ static ESP_SDR_CODE(EVENT, rxb_hook) bool rxb_hook(const struct device *dev,
 }
 
 /* After the interrupt's frames: wake the consumer once. */
-static ESP_SDR_CODE(EVENT, rxb_batch) void rxb_batch(const struct device *dev, unsigned int n,
+static ZSDR_CODE(EVENT, rxb_batch) void rxb_batch(const struct device *dev, unsigned int n,
 						     void *user)
 {
 	ARG_UNUSED(dev);
@@ -109,7 +109,7 @@ static ESP_SDR_CODE(EVENT, rxb_batch) void rxb_batch(const struct device *dev, u
 	k_sem_give(&wake);
 }
 
-static ESP_SDR_CODE(EVENT, rxb_consume) __noinline void rxb_consume(struct rxb_seq *seq,
+static ZSDR_CODE(EVENT, rxb_consume) __noinline void rxb_consume(struct rxb_seq *seq,
 								    atomic_val_t *gen)
 {
 	struct rxb_totals loc;

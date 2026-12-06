@@ -52,7 +52,7 @@ TX_ARET, the 1 us timer, `TEST` and the "deliver bad-FCS frames" option are desc
                                                          │
  PC (USB) ── XIAO ESP32S3 "SDR"  ◄───────────────────────┘ antenna connector (U.FL)
                wpan,
-               radio = esp_sdr_154 (software radio)
+               radio = zsdr_154 (software radio)
 ```
 
 ### Roles
@@ -161,13 +161,13 @@ board-specific is in the devicetree overlay.
   retransmission (TX_ARET) in hardware, so the 192 us turnaround never crosses the link. The host
   only needs millisecond-level latency, which a Zephyr L2 or OpenThread tolerates.
 - **The protocol is portable C shared by both sides,** in the style of `ieee154_phy.c`: one header
-  `include/esp_sdr/ieee154_rcp.h` and one codec file compiled into the Zephyr driver, the AVR
+  `include/zsdr/ieee154_rcp.h` and one codec file compiled into the Zephyr driver, the AVR
   image and a host test. It is not ZigBit-specific; another radio could implement the device
   side.
 - **The Zephyr driver is board-independent.** It uses only the UART, SPI and GPIO APIs and a
-  devicetree binding (for example `esp-sdr,ieee154-rcp`, a child of a `uart` or `spi` node, with
-  `reset-gpios` and `irq-gpios`). Kconfig `CONFIG_ESP_SDR_IEEE802154_RCP` sits next to
-  `CONFIG_ESP_SDR_IEEE802154`.
+  devicetree binding (for example `zsdr,ieee154-rcp`, a child of a `uart` or `spi` node, with
+  `reset-gpios` and `irq-gpios`). Kconfig `CONFIG_ZSDR_IEEE802154_RCP` sits next to
+  `CONFIG_ZSDR_IEEE802154`.
 - **The XMEGA image** (bare-metal avr-gcc; Zephyr has no AVR port) holds the RF233 register
   driver, the device side of the protocol, a 1 us timer for timestamps, the factory EUI-64 and the
   XTAL trim.

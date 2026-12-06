@@ -13,9 +13,9 @@
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/sys_heap.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_rx.h>
-#include <esp_sdr/esp_sdr_chancap.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_rx.h>
+#include <zsdr/zsdr_chancap.h>
 
 #include "app.h"
 #include "app_shell.h"
@@ -61,24 +61,24 @@ static int cmd_stop(const struct shell *sh, size_t argc, char **argv)
 
 static void print_settings(const struct shell *sh, const struct cc_settings *active)
 {
-	const struct esp_sdr_chancap_cfg *cfg = &active->cfg;
+	const struct zsdr_chancap_cfg *cfg = &active->cfg;
 
 	shell_print(sh, "%s: %u channels from %u Hz every %u Hz at %u S/s; gates wb %s ch %s, "
 		    "thresholds %d / %d dB, lookback %u hang %u max %u us; rxgain %d, bw %d MHz",
-		    esp_sdr_chancap_active() ? "running" : "stopped", cfg->n_channels,
+		    zsdr_chancap_active() ? "running" : "stopped", cfg->n_channels,
 		    cfg->first_freq_hz, cfg->spacing_hz, cfg->channel_rate_hz,
 		    cfg->wb_gate ? "on" : "off", cfg->ch_gate ? "on" : "off",
 		    cfg->wb_threshold_db, cfg->ch_threshold_db, cfg->lookback_us, cfg->hang_us,
 		    cfg->max_capture_us, active->rx_gain, active->rx_bw_mhz);
 }
 
-static void print_plan(const struct shell *sh, const struct esp_sdr_chancap_plan *plan)
+static void print_plan(const struct shell *sh, const struct zsdr_chancap_plan *plan)
 {
 	shell_print(sh, "plan: %s m %u d %u, %u taps, LO %llu Hz", plan->pfb ? "pfb" : "ddc",
 		    plan->m, plan->d, plan->taps, (unsigned long long)plan->lo_hz);
 }
 
-static void print_chancap_stats(const struct shell *sh, const struct esp_sdr_chancap_stats *stats)
+static void print_chancap_stats(const struct shell *sh, const struct zsdr_chancap_stats *stats)
 {
 	shell_print(sh, "pairs %llu, channelized %llu, captures %u (%u truncated, %u dropped), "
 		    "overruns %u, gaps %u, %u.%02u cycles per pair, block max %u, lag max %u, "
@@ -94,11 +94,11 @@ static void print_chancap_stats(const struct shell *sh, const struct esp_sdr_cha
 		    stats->ring.cycles_x100 / 100U, stats->ring.cycles_x100 % 100U);
 }
 
-static void print_ring_detail(const struct shell *sh, const struct esp_sdr_chancap_stats *stats)
+static void print_ring_detail(const struct shell *sh, const struct zsdr_chancap_stats *stats)
 {
-	struct esp_sdr_stats rx_stats;
+	struct zsdr_stats rx_stats;
 
-	esp_sdr_get_stats(&rx_stats);
+	zsdr_get_stats(&rx_stats);
 	shell_print(sh, "ring detail: %llu pairs, %u irq windows (lines 0x%08x), %u stalls, "
 		    "slice max %u; gain re-forced %u in the ring, %u in all (last %u us)",
 		    (unsigned long long)stats->ring.pairs, stats->ring.irq_windows,
@@ -117,15 +117,15 @@ static void print_vrt_stats(const struct shell *sh, const struct vrt_cc_stats *v
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_chancap_stats stats;
-	struct esp_sdr_chancap_plan plan;
+	struct zsdr_chancap_stats stats;
+	struct zsdr_chancap_plan plan;
 	struct vrt_cc_stats vrt_stats;
 	struct sys_memory_stats heap_stats;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	esp_sdr_chancap_get_stats(&stats);
-	esp_sdr_chancap_get_plan(&plan);
+	zsdr_chancap_get_stats(&stats);
+	zsdr_chancap_get_plan(&plan);
 	vrt_cc_get_stats(&vrt_stats);
 	print_settings(sh, cc_settings());
 	print_plan(sh, &plan);
@@ -143,14 +143,14 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_chancap_bench_result result;
+	struct zsdr_chancap_bench_result result;
 	long pairs = 8192;
 	int ret;
 
 	if (argc > 1 && app_shell_long(sh, argv[1], 512, 1 << 20, &pairs) != 0) {
 		return -EINVAL;
 	}
-	ret = esp_sdr_chancap_bench(&cc_settings()->cfg, (uint32_t)(pairs & ~511L), &result);
+	ret = zsdr_chancap_bench(&cc_settings()->cfg, (uint32_t)(pairs & ~511L), &result);
 	if (ret != 0) {
 		shell_error(sh, "bench: %d", ret);
 		return ret;
@@ -200,7 +200,7 @@ static int set_channels(const struct shell *sh, const char *value_text)
 {
 	long value;
 
-	if (app_shell_long(sh, value_text, 1, ESP_SDR_CHANCAP_CHANNELS_MAX, &value) != 0) {
+	if (app_shell_long(sh, value_text, 1, ZSDR_CHANCAP_CHANNELS_MAX, &value) != 0) {
 		return -EINVAL;
 	}
 	cc_settings()->cfg.n_channels = (uint16_t)value;
@@ -231,10 +231,10 @@ static int set_db(const struct shell *sh, const char *value_text, int16_t *out)
 
 static int push_thresholds_to_running_capture(const struct cc_settings *active)
 {
-	if (!esp_sdr_chancap_active()) {
+	if (!zsdr_chancap_active()) {
 		return 0;
 	}
-	return esp_sdr_chancap_set_thresholds(active->cfg.wb_threshold_db,
+	return zsdr_chancap_set_thresholds(active->cfg.wb_threshold_db,
 					      active->cfg.ch_threshold_db);
 }
 
@@ -285,8 +285,8 @@ static int set_gate(const struct shell *sh, const char *value_text, bool *out)
 	struct cc_settings *active = cc_settings();
 	int ret = parse_onoff(sh, value_text, out);
 
-	if (ret == 0 && esp_sdr_chancap_active()) {
-		ret = esp_sdr_chancap_set_gates(active->cfg.wb_gate, active->cfg.ch_gate);
+	if (ret == 0 && zsdr_chancap_active()) {
+		ret = zsdr_chancap_set_gates(active->cfg.wb_gate, active->cfg.ch_gate);
 	}
 	return ret;
 }
@@ -306,7 +306,7 @@ static int set_rxgain(const struct shell *sh, const char *value_text)
 	long gain_index = -1;
 
 	if (strcmp(value_text, "auto") != 0 &&
-	    app_shell_long(sh, value_text, 0, esp_sdr_rx_gain_max(), &gain_index) != 0) {
+	    app_shell_long(sh, value_text, 0, zsdr_rx_gain_max(), &gain_index) != 0) {
 		return -EINVAL;
 	}
 	cc_settings()->rx_gain = (int)gain_index;

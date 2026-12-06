@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The DAC stream: packets in, whole-group ownership flips out, on one thread pinned to
- * CPU 1, with the txs module (lib/esp_sdr/src/txs) doing the position model, the flip schedule, the
+ * CPU 1, with the txs module (lib/zsdr/src/txs) doing the position model, the flip schedule, the
  * jitter cursor and the credits. CPU 0 puts packets in (tx_stream_put(): the receive hook, or the
  * injector in tx_inject.c) and reads the status.
  */

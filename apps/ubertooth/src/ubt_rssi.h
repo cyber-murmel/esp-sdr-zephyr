@@ -38,7 +38,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <esp_sdr/esp_sdr_gain_guard.h>
+#include <zsdr/zsdr_gain_guard.h>
 
 /* The 79 BR channels, 2402 to 2480 MHz. */
 #define UBT_RSSI_CHANNELS 79U
@@ -150,7 +150,7 @@ struct ubt_floor_hist {
 };
 
 /*
- * The clip guard of the BLE modes (lib/esp_sdr's, esp_sdr_gain_guard.h, with these thresholds). At
+ * The clip guard of the BLE modes (lib/zsdr's, zsdr_gain_guard.h, with these thresholds). At
  * the sniffer's gain (index 60) a transmitter within a metre or so (the host's own adapter, a phone
  * on the desk) reaches full scale: its packets, the CONNECT_IND of a connection to follow among
  * them, come out with bit errors or not at all. The guard steps the gain down a level after
@@ -173,8 +173,8 @@ struct ubt_floor_hist {
 extern const uint8_t ubt_guard_gain[UBT_GUARD_LEVELS];
 extern const uint8_t ubt_guard_drop_x2[UBT_GUARD_LEVELS];
 
-/* The guard's thresholds for lib/esp_sdr's clip guard (esp_sdr_gain_guard.h). */
-extern const struct esp_sdr_gain_guard_cfg ubt_guard_cfg;
+/* The guard's thresholds for lib/zsdr's clip guard (zsdr_gain_guard.h). */
+extern const struct zsdr_gain_guard_cfg ubt_guard_cfg;
 
 void ubt_floor_hist_init(struct ubt_floor_hist *hist);
 void ubt_floor_hist_add(struct ubt_floor_hist *hist, uint8_t pwr);

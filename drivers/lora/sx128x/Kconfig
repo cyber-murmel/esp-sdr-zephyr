@@ -10,4 +10,4 @@ config LORA_SX128X
 	help
 	  Out-of-tree driver for the Semtech SX1280 2.4 GHz transceiver (LoRa modem only), adapted
 	  from the native SX128x driver of Zephyr pull request #120893. It does not use the LoRa
-	  module backend choice. The extensions are in <esp_sdr/lora_sx128x.h>.
+	  module backend choice. The extensions are in <zsdr/lora_sx128x.h>.

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The "canary" shell command, for the transmit memory layout (CONFIG_ESP_SDR_S31_TXMEM):
+ * The "canary" shell command, for the transmit memory layout (CONFIG_ZSDR_S31_TXMEM):
  *   canary fill [seed]   write a pattern to TCM groups 1 and 2 (0x2F020000 to 0x2F060000)
  *   canary check         compare: a word that differs was written by something since the fill
  * Nothing of the image lives there, so after a run of rxb (DMA into group 3, both cores) every word

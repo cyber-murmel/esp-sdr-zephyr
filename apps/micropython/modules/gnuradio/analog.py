@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""analog: the signal source for transmit flowgraphs. sig_source_c runs in esdr's transmit
+"""analog: the signal source for transmit flowgraphs. sig_source_c runs in zsdr's transmit
 engine (C, a sine table with linear interpolation, 16-bit output), not in Python; its setters
 take effect at once while the flowgraph transmits. The non-sinusoidal waveforms are real (the
 Q part is zero)."""
 
-import esdr
+import zsdr
 from gnuradio import gr
 
 GR_CONST_WAVE = 100

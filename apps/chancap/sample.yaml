@@ -1,11 +1,11 @@
 sample:
-  name: ESP-SDR chancap
+  name: zsdr chancap
   description: >-
     Channelized burst capture: one VITA 49.2 stream per channel of a uniform
     grid over a vendor bulk endpoint, one capture per packet
 common:
   tags:
-    - esp-sdr
+    - zsdr
     - chancap
   sysbuild: true
   platform_allow:
@@ -15,5 +15,5 @@ common:
     - xiao_esp32s3/esp32s3/procpu
 tests:
   # Needs a host: run tools/chancap_bridge.py (see README).
-  sample.esp_sdr.chancap:
+  sample.zsdr.chancap:
     build_only: true

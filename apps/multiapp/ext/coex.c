@@ -27,13 +27,13 @@
 
 #include <esp_wifi.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_arb.h>
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/esp_sdr_ring.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_arb.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/zsdr_ring.h>
+#include <zsdr/zsdr_rx.h>
 
-#define CAP_RATE    ESP_SDR_RATE_40MSPS
+#define CAP_RATE    ZSDR_RATE_40MSPS
 #define CAP_SAMPLES 4096U
 
 /* For a debugger after a hang: 1 before a claim, 2 claimed, 3 in the ring, 4 ring returned, 5 released. */
@@ -60,7 +60,7 @@ static bool use_ring;
 static uint32_t run_ms;
 /* The worker sleeps this long before its first claim ("coex sdr ... bg <delay>"). */
 static uint32_t start_delay_s;
-#if defined(CONFIG_ESP_SDR_RING)
+#if defined(CONFIG_ZSDR_RING)
 /* The sink's own counters: it runs with interrupts masked. */
 static uint64_t sink_samples, sink_next;
 static uint32_t sink_gaps;
@@ -77,8 +77,8 @@ static void channel_refresh(void)
 
 	if (esp_wifi_get_channel(&primary, &second) == ESP_OK) {
 		wifi_chan = primary;
-		/* From this thread: the arbiter makes no driver call on the SDR's (esp_sdr_arb.h). */
-		esp_sdr_arb_wifi_set_channel(primary, (int)second);
+		/* From this thread: the arbiter makes no driver call on the SDR's (zsdr_arb.h). */
+		zsdr_arb_wifi_set_channel(primary, (int)second);
 	}
 }
 
@@ -88,10 +88,10 @@ static uint32_t chan_mhz(uint8_t chan)
 }
 
 static struct k_thread sdr_thread;
-ESP_SDR_STACK_DEFINE(sdr_stack, 3072);
+ZSDR_STACK_DEFINE(sdr_stack, 3072);
 
-#if defined(CONFIG_ESP_SDR_RING)
-ESP_SDR_CODE(PACED_SAMPLE, ring_sink)
+#if defined(CONFIG_ZSDR_RING)
+ZSDR_CODE(PACED_SAMPLE, ring_sink)
 static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t sample_count, uint64_t index)
 {
 	ARG_UNUSED(user);
@@ -110,36 +110,36 @@ static void end_expired(struct k_timer *timer)
 {
 	ARG_UNUSED(timer);
 	run_over = true;
-#if defined(CONFIG_ESP_SDR_RING)
-	esp_sdr_ring_stop();
+#if defined(CONFIG_ZSDR_RING)
+	zsdr_ring_stop();
 #endif
 }
 
 static void window_ring(void)
 {
-#if defined(CONFIG_ESP_SDR_RING)
-	struct esp_sdr_ring_cfg cfg = {
-		.decim = ESP_SDR_RING_DECIM_MIN * 2U,
+#if defined(CONFIG_ZSDR_RING)
+	struct zsdr_ring_cfg cfg = {
+		.decim = ZSDR_RING_DECIM_MIN * 2U,
 		/* Banks 0 and 1 only: bank 2 is the module heap in this boot (BANK2). */
 		.unit_pairs = 2048U,
 		.spare_bank_app = true,
 		.sink = ring_sink,
 	};
-	struct esp_sdr_ring_stats ring_stats;
+	struct zsdr_ring_stats ring_stats;
 	int ret;
 
 	sink_first = true;
 	sink_samples = 0U;
 	sink_gaps = 0U;
-	ret = esp_sdr_ring_run(&cfg, &ring_stats);
+	ret = zsdr_ring_run(&cfg, &ring_stats);
 	res.ring_runs++;
 	res.samples += sink_samples;
 	res.gaps += sink_gaps;
 	res.late_max = MAX(res.late_max, ring_stats.late_max);
 	res.ring_status_last = (int)ring_stats.status;
-	if (ring_stats.status == ESP_SDR_RING_WINDOW) {
+	if (ring_stats.status == ZSDR_RING_WINDOW) {
 		res.ring_window_ends++;
-	} else if (ret != 0 || ring_stats.status != ESP_SDR_RING_OK) {
+	} else if (ret != 0 || ring_stats.status != ZSDR_RING_OK) {
 		res.ring_fail++;
 	}
 #endif
@@ -147,10 +147,10 @@ static void window_ring(void)
 
 static void window_burst(void)
 {
-	while (!esp_sdr_arb_window_over() && !run_over) {
-		struct esp_sdr_rx_burst burst;
+	while (!zsdr_arb_window_over() && !run_over) {
+		struct zsdr_rx_burst burst;
 
-		if (esp_sdr_rx_capture(CAP_RATE, CAP_SAMPLES, &burst) == 0) {
+		if (zsdr_rx_capture(CAP_RATE, CAP_SAMPLES, &burst) == 0) {
 			res.bursts++;
 			res.samples += burst.count;
 		} else {
@@ -173,7 +173,7 @@ static void sdr_worker(void *p1, void *p2, void *p3)
 		int ret;
 
 		coex_step = 1U;
-		ret = esp_sdr_arb_claim(K_MSEC(MIN(2000U, run_ms)), &deadline);
+		ret = zsdr_arb_claim(K_MSEC(MIN(2000U, run_ms)), &deadline);
 
 		if (ret != 0) {
 			switch (ret) {
@@ -204,7 +204,7 @@ static void sdr_worker(void *p1, void *p2, void *p3)
 		} else {
 			window_burst();
 		}
-		esp_sdr_arb_release();
+		zsdr_arb_release();
 		coex_step = 5U;
 	}
 	k_sem_give(&done_sem);
@@ -217,7 +217,7 @@ static int64_t run_t0;
 
 static int sdr_report(const struct shell *sh, bool wait)
 {
-	struct esp_sdr_arb_stats arb;
+	struct zsdr_arb_stats arb;
 	int64_t elapsed_ms;
 
 	if (!running) {
@@ -237,9 +237,9 @@ static int sdr_report(const struct shell *sh, bool wait)
 	k_timer_stop(&end_timer);
 	(void)k_thread_join(&sdr_thread, K_SECONDS(2));
 	elapsed_ms = k_uptime_get() - run_t0;
-	(void)esp_sdr_rx_set_passive(true);
+	(void)zsdr_rx_set_passive(true);
 
-	esp_sdr_arb_get_stats(&arb);
+	zsdr_arb_get_stats(&arb);
 	shell_print(sh, "ring %u MHz, %lld ms", run_mhz, elapsed_ms);
 	shell_print(sh, "windows %u (claims failed: busy %u again %u other %u canceled %u)",
 		    res.windows, res.claim_ebusy, res.claim_eagain, res.claim_other,
@@ -262,13 +262,13 @@ static int sdr_report(const struct shell *sh, bool wait)
 /* ring or burst, from the argument after the seconds: sets use_ring; 0 or -errno (already told). */
 static int sdr_choose_ring(const struct shell *sh, size_t argc, char **argv)
 {
-	use_ring = IS_ENABLED(CONFIG_ESP_SDR_RING);
+	use_ring = IS_ENABLED(CONFIG_ZSDR_RING);
 	if (argc > 2) {
 		if (strcmp(argv[2], "burst") == 0) {
 			use_ring = false;
 		} else if (strcmp(argv[2], "ring") != 0) {
 			return -EINVAL;
-		} else if (!IS_ENABLED(CONFIG_ESP_SDR_RING)) {
+		} else if (!IS_ENABLED(CONFIG_ZSDR_RING)) {
 			shell_error(sh, "built without the ring: burst only");
 			return -ENOTSUP;
 		}
@@ -322,15 +322,15 @@ static int cmd_sdr(const struct shell *sh, size_t argc, char **argv)
 		mhz = chan_mhz(wifi_chan != 0U ? wifi_chan : 6U);
 	}
 	/* The SDR owns the front end in its windows: forced, at the frequency asked. */
-	(void)esp_sdr_rx_set_passive(false);
-	ret = esp_sdr_set_freq(mhz);
+	(void)zsdr_rx_set_passive(false);
+	ret = zsdr_set_freq(mhz);
 	if (ret != 0) {
 		shell_error(sh, "set_freq %u: %d", mhz, ret);
-		(void)esp_sdr_rx_set_passive(true);
+		(void)zsdr_rx_set_passive(true);
 		return ret;
 	}
 	memset(&res, 0, sizeof(res));
-	esp_sdr_arb_reset_stats();
+	zsdr_arb_reset_stats();
 	run_over = false;
 	run_ms = (uint32_t)secs * 1000U;
 	run_mhz = mhz;
@@ -360,23 +360,23 @@ static int cmd_sdr(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_arb(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_arb_stats arb_stats;
+	struct zsdr_arb_stats arb_stats;
 
-	esp_sdr_arb_get_stats(&arb_stats);
+	zsdr_arb_get_stats(&arb_stats);
 	shell_print(sh, "Wi-Fi: awake %d, enables %u, disables %u, learned period %u us, "
 			"interval error %d..%d us",
-		    esp_sdr_arb_wifi_awake(), arb_stats.wifi_on, arb_stats.wifi_off, arb_stats.period_us,
+		    zsdr_arb_wifi_awake(), arb_stats.wifi_on, arb_stats.wifi_off, arb_stats.period_us,
 		    arb_stats.jitter_min_us == INT32_MAX ? 0 : arb_stats.jitter_min_us,
 		    arb_stats.jitter_max_us == INT32_MIN ? 0 : arb_stats.jitter_max_us);
 	shell_print(sh, "SDR: holds %d, windows %u, total %llu us, longest %u us, claim wait max %u us, "
 			"own PHY power-up %llu us",
-		    esp_sdr_arb_holds(), arb_stats.windows, arb_stats.sdr_us, arb_stats.hold_max_us,
+		    zsdr_arb_holds(), arb_stats.windows, arb_stats.sdr_us, arb_stats.hold_max_us,
 		    arb_stats.claim_wait_max_us,
 		    arb_stats.powerup_us);
 	shell_print(sh, "preemptions %u, timeouts %u, wait max %u us, deadline misses %u", arb_stats.preempts,
 		    arb_stats.preempt_timeouts, arb_stats.preempt_wait_max_us, arb_stats.deadline_misses);
 	if (argc > 1 && strcmp(argv[1], "clear") == 0) {
-		esp_sdr_arb_reset_stats();
+		zsdr_arb_reset_stats();
 		shell_print(sh, "counters cleared");
 	}
 	return 0;
@@ -438,14 +438,14 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_SUBCMD_SET_END);
 SHELL_CMD_REGISTER(coex, &coex_cmds, "Wi-Fi and the SDR on one radio", NULL);
 
-/* The AGC and the PHY's filter codes are Wi-Fi's until a window asks (esp_sdr_rx_set_passive()). */
+/* The AGC and the PHY's filter codes are Wi-Fi's until a window asks (zsdr_rx_set_passive()). */
 extern void (*wifitest_stop_hook)(void);
 void coex_stop(void);
 
 static int coex_init(void)
 {
 	wifitest_stop_hook = coex_stop;
-	(void)esp_sdr_rx_set_passive(true);
+	(void)zsdr_rx_set_passive(true);
 	return 0;
 }
 SYS_INIT(coex_init, APPLICATION, 0);
@@ -459,5 +459,5 @@ void coex_stop(void)
 		(void)k_thread_join(&sdr_thread, K_SECONDS(5));
 		running = false;
 	}
-	(void)esp_sdr_rx_set_passive(true);
+	(void)zsdr_rx_set_passive(true);
 }

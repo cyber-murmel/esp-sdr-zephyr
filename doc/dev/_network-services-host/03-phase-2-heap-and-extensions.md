@@ -14,12 +14,12 @@ kernel objects stay out of LP RAM), so the room comes from where osmosdr's 104 K
   in that heap is internal RAM, as `.module_fast` needs (the hot swap refuses a kernel outside it).
 - `CONFIG_MULTIAPP_MODULE_HEAP_SIZE` goes from 117760 to 16384 (radio module 9.2 KB, about 7 KB for an app's
   fast kernels: rfprobe's hot swap needs at least 1.5 KB of that free). Group 0 gains 101376 bytes.
-- The guard: `ext/sdr_up.c` calls `esp_sdr_bank2_reserve()` when the boot lent group 3; from then
-  `esp_sdr_bank_usage()` (every capture, loop transmit, transmit, trigger and gapless path) and `esp_sdr_s31_capture()`,
+- The guard: `ext/sdr_up.c` calls `zsdr_bank2_reserve()` when the boot lent group 3; from then
+  `zsdr_bank_usage()` (every capture, loop transmit, transmit, trigger and gapless path) and `zsdr_s31_capture()`,
   `_dac_start()` and `_ring_start()` return `-EBUSY`. The diagnostic-bus ring (osmosdr's stream) is unchanged: it
   writes group 2.
-- The dump engine does own group 3 for a moment: `dump_setup()` (once, in `esp_sdr_init()`, before osmosdr
-  is loaded) and `esp_sdr_s31_diag_start()` (CPU parked and interrupts off, about 64 spins with the engine
+- The dump engine does own group 3 for a moment: `dump_setup()` (once, in `zsdr_init()`, before osmosdr
+  is loaded) and `zsdr_s31_diag_start()` (CPU parked and interrupts off, about 64 spins with the engine
   running, then ownership back). In that window nothing reads the heap (that code is NOCACHE IRAM and uses the
   radio module's data in group 0), but the engine may write words at the group's start: the heap therefore begins
   1 KiB (256 words) into the group (`BANK2_GUARD`, `src/bank2.h`), about 16 times what the window can write at 20 MS/s
@@ -68,7 +68,7 @@ indefinite-length CBOR (mcumgrlib decodes them).
 ### Signed extensions (`apptrail.py --key`, `src/extsig.c`)
 
 Files loaded from the volume are code the loader runs, so they are signed like the images. `apptrail.py --key
-<ed25519 pem> --name <name>` (the MCUboot signing key: `ESDR_SIGNING_KEY`, or MCUboot's development
+<ed25519 pem> --name <name>` (the MCUboot signing key: `ZSDR_SIGNING_KEY`, or MCUboot's development
 key when it is unset; the build passes `CONFIG_MCUBOOT_SIGNATURE_KEY_FILE`) appends a block after the 32 byte trailer: the 64 byte ED25519
 signature, then `SIG1`. What is signed is the SHA-256 of `MAPSIG1`, 0, the name, 0, the ELF and the trailer (its
 magic, size, CRC, stack and build id): the name binds the file, so a signed `hello.llext` copied to `capture.llext`
@@ -81,7 +81,7 @@ tinycrypt's SHA-512 and SHA-256, is built into the loader: about 16 KB of flash)
 (its frame is 3136 bytes, `-fstack-usage`), so it runs on a worker thread with its own 6 KiB stack in group 0, which
 main and the shell wait on. A file that fails is not used: the loader logs why and falls back to the built-in copy
 (a module or a kernel has none: the load fails and the stage keeps its function). A build without the own key
-(`SB_CONFIG_ESDR_SIGNING=n`, the S3) warns at configure, signs and checks nothing; one with it (`MULTIAPP_SIGNED_EXTENSIONS`)
+(`SB_CONFIG_ZSDR_SIGNING=n`, the S3) warns at configure, signs and checks nothing; one with it (`MULTIAPP_SIGNED_EXTENSIONS`)
 stops at configure if the key cannot sign extensions (not ED25519, unreadable), and `fs_mgmt` refuses writes of
 names that FAT would open as an extension (`*.llext`, any case, trailing dots, `~` aliases). The log says
 `verifying N bytes` and `signature ok after N us`. Board (cb2, 2026-11-26): `sdr` 113524 bytes in 45 ms,

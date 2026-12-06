@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Find gaps in a received single-tone I/Q recording (esdr_serial.py rx --out FILE.npy).
+"""Find gaps in a received single-tone I/Q recording (zsdr_serial.py rx --out FILE.npy).
 
     gapcheck.py FILE.npy --rate HZ [--block 64] [--step-deg 30] [--dip 0.3] [--json]
     gapcheck.py --selftest

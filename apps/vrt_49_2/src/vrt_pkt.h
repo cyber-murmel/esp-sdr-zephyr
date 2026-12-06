@@ -40,7 +40,7 @@ static inline unsigned int vrt_format_size(uint32_t rate)
 	return rate == VRT_RATE_4BIT_HZ ? VRT_FMT_SIZE_4BIT : VRT_FMT_SIZE_8BIT;
 }
 
-/** The windows of the 4 bit items: bits [lsb+3:lsb] of the receiver's 10 bit values (the library's ESP_SDR_DIAG16_LSB_MIN, _MAX), and "choose". */
+/** The windows of the 4 bit items: bits [lsb+3:lsb] of the receiver's 10 bit values (the library's ZSDR_DIAG16_LSB_MIN, _MAX), and "choose". */
 #define VRT_LSB_MIN  2
 #define VRT_LSB_MAX  6
 #define VRT_LSB_AUTO (-1)
@@ -65,8 +65,8 @@ enum vrt_lsb_src {
  * fixed gain the library's own choice from a burst at the start plus VRT_LSB_MARGIN, capped at VRT_LSB_MAX; a window pinned by
  * the shell (@p pin, VRT_LSB_MIN to VRT_LSB_MAX, else none) wins over both. Returns where it comes from.
  *
- * @param[out] lsb The window for esp_sdr_diag16_cfg::lsb: a value, or VRT_LSB_AUTO (choose from the level).
- * @param[out] margin esp_sdr_diag16_cfg::lsb_margin: steps to add to the level's choice (0 when lsb is a value).
+ * @param[out] lsb The window for zsdr_diag16_cfg::lsb: a value, or VRT_LSB_AUTO (choose from the level).
+ * @param[out] margin zsdr_diag16_cfg::lsb_margin: steps to add to the level's choice (0 when lsb is a value).
  */
 static inline enum vrt_lsb_src vrt_lsb_policy(bool agc, int pin, int agc_lsb, int *lsb, unsigned int *margin)
 {

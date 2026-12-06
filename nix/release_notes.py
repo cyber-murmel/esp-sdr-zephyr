@@ -56,7 +56,7 @@ def section(title, boards, assets, tag):
         boot = [i["name"] for i in every if i.get("bootloader")]
         extra = (f" The images with a bootloader (`mcuboot.bin`, its offset in `flash_args`): "
                  + ", ".join(f"`{n}`" for n in boot) + ".") if boot else ""
-        out.append(f"`esp-sdr-{tag}-{board}.zip` holds every image of the board with its ELF, map and "
+        out.append(f"`zsdr-{tag}-{board}.zip` holds every image of the board with its ELF, map and "
                    f"RAM and ROM report files: {names}.{extra}")
         out.append("")
     out.append("</details>")
@@ -70,7 +70,7 @@ def notes(assets, tag):
     if found - known:
         sys.exit(f"release_notes.py: no BOARDS entry for {', '.join(sorted(found - known))}")
     out = ["## Images per board", "",
-           "One image per chip is a release file, named `esp-sdr-<name>-" + tag + "-<board>-<chip>.bin` (`.uf2` for the RP2040). "
+           "One image per chip is a release file, named `zsdr-<name>-" + tag + "-<board>-<chip>.bin` (`.uf2` for the RP2040). "
            "Each board's zip has all of its images with their map and report files, "
            "and for the images that have an MCUboot its `mcuboot.bin` and `flash_args`.", ""]
     for title, boards in BOARDS:

@@ -15,7 +15,7 @@
 
 ## Signal path
 
-- The app takes the ring's 16 MS/s as 4 MS/s through the boxcar-4 setup of `esp_sdr_ring_run()`
+- The app takes the ring's 16 MS/s as 4 MS/s through the boxcar-4 setup of `zsdr_ring_run()`
   (`shift_fs4`), which [Gapless receive](../../samples/rings.md) describes.
 - The LO sits 4 MHz below the wanted channel ([Tuning](../../radio/tuning.md)). So the channel appears
   at DC in the stream, and the LO leakage, mixed to -4 MHz, on one of the boxcar's nulls.
@@ -181,7 +181,7 @@ Measured 2026-11-11, evening.
 
 - A profiler showed why. It was then the app's `ubt prof`: the ring sink on CPU 1 recorded CPU 0's
   program counter and thread once a sink call.
-- The library's `CONFIG_ESP_SDR_CPU_PROF` and `prof` replace it ([Profiles of CPU 0](#profiles-of-cpu-0)).
+- The library's `CONFIG_ZSDR_CPU_PROF` and `prof` replace it ([Profiles of CPU 0](#profiles-of-cpu-0)).
 - The instruction cache is 16 KB. A poll runs some 15 KB of the USB stack from flash.
 - That is 79 functions: the DWC2 driver's interrupt handler and thread, usbd's control transfers
   and the buffer pool's heap.

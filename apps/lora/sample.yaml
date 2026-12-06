@@ -2,9 +2,9 @@ sample:
   name: lora
   description: >-
     SX1280 as a reference 2.4 GHz LoRa transmitter, recorded by the ESP32-S3's
-    own Wi-Fi receiver through the esp-sdr gapless ring
+    own Wi-Fi receiver through the zsdr gapless ring
 common:
-  tags: esp-sdr
+  tags: zsdr
   sysbuild: true
   platform_allow:
     - t3_s3_sx1280pa/esp32s3/procpu
@@ -15,5 +15,5 @@ common:
     - esp32s3_devkitc/esp32s3/procpu
     - xiao_esp32s3/esp32s3/procpu
 tests:
-  sample.esp_sdr.lora:
+  sample.zsdr.lora:
     build_only: true

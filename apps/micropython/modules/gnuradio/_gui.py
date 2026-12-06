@@ -2,9 +2,9 @@
 """The board's stand-in for the Qt GUI of GRC exports, on LVGL: a header with the window title,
 a row (label and slider) per QT GUI Range variable, and the qtgui sinks sharing the rest of
 the display in bands, top to bottom in the order the flowgraph creates them. A sink
-owns an RGB565 buffer shown by an lv.canvas; the esdr C helpers draw into it. QApplication
+owns an RGB565 buffer shown by an lv.canvas; the zsdr C helpers draw into it. QApplication
 .exec_() runs the loop here: sinks redraw at their update time from the latest samples
-(esdr.rx_latest()), the encoder moves between the sliders (turn) and edits one (press, turn,
+(zsdr.rx_latest()), the encoder moves between the sliders (turn) and edits one (press, turn,
 press), and Ctrl-C runs the flowgraph's SIGINT handler as Qt would.
 
 Colours are native RGB565: the display glue swaps the bytes when it flushes. LVGL runs only in
@@ -16,15 +16,15 @@ the display's place (gnuradio/_console.py)."""
 import time
 
 import dusk
-import esdr
+import zsdr
 from gnuradio import _layout as _layout_mod
 
-# The display LVGL draws on (esdr.display_size(), absent on the C5); 320x240 without one.
-W, H = getattr(esdr, "display_size", lambda: (0, 0))()
+# The display LVGL draws on (zsdr.display_size(), absent on the C5); 320x240 without one.
+W, H = getattr(zsdr, "display_size", lambda: (0, 0))()
 if not W:
     W, H = 320, 240
 # A touch screen's rows take a finger, and a slider gives a place rather than a number of steps.
-TOUCH = getattr(esdr, "has_touch", lambda: False)()
+TOUCH = getattr(zsdr, "has_touch", lambda: False)()
 HEADER = 18
 ROW = 44 if TOUCH else 26
 LABEL = 9
@@ -70,8 +70,8 @@ _frames = {}
 _busy = [0, 0]
 _headless = None
 
-# A keyboard's Shift key held (esdr.shift(); boards without a keyboard, and the C5, never).
-shift = getattr(esdr, "shift", lambda: False)
+# A keyboard's Shift key held (zsdr.shift(); boards without a keyboard, and the C5, never).
+shift = getattr(zsdr, "shift", lambda: False)
 
 
 def headless():

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * What the stubs of the esp_sdr, rate, socket and transport calls recorded.
+ * What the stubs of the zsdr, rate, socket and transport calls recorded.
  */
 #ifndef STUBS_H_
 #define STUBS_H_
@@ -15,7 +15,7 @@
 #define MAX_PKTS    8
 
 struct stub_state {
-	/* what the esp_sdr calls return (the radio's state) */
+	/* what the zsdr calls return (the radio's state) */
 	uint32_t freq_mhz;
 	int rx_gain;
 	int rx_gain_max;

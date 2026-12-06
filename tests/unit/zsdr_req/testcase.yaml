@@ -1,0 +1,11 @@
+common:
+  tags:
+    - zsdr
+    - osmosdr
+  platform_allow:
+    - native_sim
+    - native_sim/native/64
+tests:
+  unit.zsdr.zsdr_req:
+    integration_platforms:
+      - native_sim

@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.pcap_ble:
+  unit.zsdr.pcap_ble:
     tags:
-      - esp-sdr
+      - zsdr
       - pcap
     platform_allow:
       - native_sim

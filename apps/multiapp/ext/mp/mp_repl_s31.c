@@ -230,14 +230,14 @@ static void mp_entry(void *p1, void *p2, void *p3)
  * The thread's stack is in PSRAM (the extension's bss, CONFIG_MULTIAPP_MICROPYTHON_STACK): Python needs depth, internal RAM
  * has none to spare. A thread whose stack is in PSRAM must never touch the flash itself: the flash driver turns the
  * cache off and its own stack goes with it. So everything MicroPython calls that can reach the flash runs on a worker with an
- * internal stack (mp_flash_run(): esdr.shell()'s commands), and the host refuses a flash operation from any thread
+ * internal stack (mp_flash_run(): zsdr.shell()'s commands), and the host refuses a flash operation from any thread
  * whose stack is in PSRAM (src/flashguard.c: an error and a log line instead of a hang).
  */
 static struct k_thread mp_thread;
 
 /*
  * Below the SSH server (10), the net threads and the USB device, and above the shell (14): the REPL
- * must not hold up a stream or the network, and an app's own threads (esdr's workers) are lower still.
+ * must not hold up a stream or the network, and an app's own threads (zsdr's workers) are lower still.
  */
 #define MP_THREAD_PRIO 13
 
@@ -327,13 +327,13 @@ static int mp_flash_run(int (*fn)(void *arg), void *arg)
 	return j.ret;
 }
 
-/* What the port's callers in the extension (esdr's calibration requests, esdr_local.c) run on the worker */
+/* What the port's callers in the extension (zsdr's calibration requests, zsdr_local.c) run on the worker */
 int multiapp_mp_flash_call(int (*fn)(void *arg), void *arg)
 {
 	return mp_flash_run(fn, arg);
 }
 
-/* What esdr.shell() collects: the host's output of the command, CR LF as LF, up to the buffer */
+/* What zsdr.shell() collects: the host's output of the command, CR LF as LF, up to the buffer */
 struct shell_job {
 	const char *cmd;
 	char *buf;
@@ -360,7 +360,7 @@ static int shell_job_fn(void *arg)
 }
 
 /*
- * esdr.shell(): a host command, which may read the volume or write settings, on the worker, in the host's own
+ * zsdr.shell(): a host command, which may read the volume or write settings, on the worker, in the host's own
  * shell instance (the same as `ssh <host> '<command>'` uses). Like every other writer of the volume it does not run
  * while a stream runs (src/netsvc.c, the same rule as SSH's key file).
  */
@@ -393,7 +393,7 @@ int multiapp_mp_shell_exec(const char *cmd, char *buf, size_t cap, size_t *len)
 
 static void flash_refused(void)
 {
-	mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("the host owns the flash and the volume (use esdr.shell())"));
+	mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("the host owns the flash and the volume (use zsdr.shell())"));
 }
 
 int __wrap_flash_area_read(const struct flash_area *fa, off_t off, void *dst, size_t len)
@@ -466,7 +466,7 @@ void __wrap_sys_reboot(int type)
 }
 
 /*
- * esdr.stacks(): the sizes and peaks (CONFIG_INIT_STACKS) the stack sizes are set from, and the libc arena's state: bytes
+ * zsdr.stacks(): the sizes and peaks (CONFIG_INIT_STACKS) the stack sizes are set from, and the libc arena's state: bytes
  * free and allocated now (the worker's stack is in the allocated, from its first use), to measure what the rest of the
  * host takes of it (CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE).
  */

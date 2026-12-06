@@ -28,7 +28,7 @@ zephyr_udc0: &usb_otg {
 	/* The REPL's console while OTG owns the USB port. */
 	cdc_acm_uart0: cdc_acm_uart0 {
 		compatible = "zephyr,cdc-acm-uart";
-		label = "ESP-SDR MicroPython REPL";
+		label = "zsdr MicroPython REPL";
 	};
 };
 

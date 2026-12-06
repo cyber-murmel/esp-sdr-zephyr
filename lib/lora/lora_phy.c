@@ -11,15 +11,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <esp_sdr/lora_phy.h>
+#include <zsdr/lora_phy.h>
 
 #include "lora_dsp.h"
 
 /* Hot code in IRAM on the S3 (the flash cache would thrash on the state machine and the soft
  * float library), never inlined into a caller placed elsewhere. */
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 #ifdef LORA_PHY_IRAM
-#define LORA_HOT(fn) ESP_SDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)
+#define LORA_HOT(fn) ZSDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)
 #else
 #define LORA_HOT(fn)
 #endif
@@ -35,7 +35,7 @@ const uint8_t lora_brt[256] = {
 };
 
 #ifdef LORA_PHY_PROF
-#include <esp_sdr/util/cycles.h>
+#include <zsdr/util/cycles.h>
 
 /* Self time per part: a stack of the part that runs, the cycles since the last switch go to it. */
 struct lora_phy_prof lora_phy_prof;
@@ -46,7 +46,7 @@ static uint32_t prof_last;
 
 static ALWAYS_INLINE uint32_t prof_now(void)
 {
-	return esp_sdr_cycles();
+	return zsdr_cycles();
 }
 
 void lora_prof_enter(unsigned id)
@@ -2768,7 +2768,7 @@ uint16_t lora_phy_gain_for(double rms_in, double target)
 
 #if defined(LORA_FFT_DIF_EMU) && defined(LORA_PHY_PIE_KERN)
 /*
- * Test hook (unit.esp_sdr.lora_phy.dif_emu): lora_wdot_ring over a ring of 100 chips at every start and
+ * Test hook (unit.zsdr.lora_phy.dif_emu): lora_wdot_ring over a ring of 100 chips at every start and
  * for chunk sizes 8 to 64 against lora_pie_wdot_model on the linear stream, so that every case of the
  * wrap (taps across it, outputs on both sides, a chunk wholly past it) occurs. Returns the number of
  * mismatching outputs.

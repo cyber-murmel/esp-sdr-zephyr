@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_vrt_49_2_s3:
+.. _zsdr_vrt_49_2_s3:
 
 ########################
 vrt_49_2 on the ESP32-S3
@@ -8,7 +8,7 @@ vrt_49_2 on the ESP32-S3
 
 .. nav-start
 
-Previous: `ESP-SDR half duplex VITA 49.2 over Ethernet <../README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
+Previous: `zsdr half duplex VITA 49.2 over Ethernet <../README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
 
 .. nav-end
 
@@ -24,7 +24,7 @@ The app turns a XIAO ESP32S3 into a small SDR on a USB network link. Raw I/Q fro
 receiver goes to the host as VITA 49.2 over UDP and IPv6, and VITA 49.2 from the host is
 transmitted through the Wi-Fi DAC.
 
-- **Receive**: CPU 0 captures snapshots with the ``esp-sdr`` library, CPU 1 packs them with
+- **Receive**: CPU 0 captures snapshots with the ``zsdr`` library, CPU 1 packs them with
   ``libvrt`` and sends them (SMP).
 
   - Raw snapshots of 1404 samples at 16 MS/s.
@@ -65,11 +65,11 @@ On NixOS:
 
 .. code-block:: nix
 
-   systemd.network.links."10-esp-sdr" = {
+   systemd.network.links."10-zsdr" = {
      matchConfig.MACAddress = "00:00:5e:00:53:01";
-     linkConfig.Name = "esdr0";
+     linkConfig.Name = "zsdr0";
    };
-   networking.firewall.interfaces.esdr0.allowedUDPPorts = [ 4991 ];
+   networking.firewall.interfaces.zsdr0.allowedUDPPorts = [ 4991 ];
 
 Every board uses the same MAC address: with several boards, match the links by USB path instead
 and keep them link-local only. The host tools find a board's interface from its USB serial
@@ -82,14 +82,14 @@ The app needs MCUboot (sysbuild) and the manual gain blob:
 
 .. code-block:: console
 
-   west blobs fetch esp-sdr-zephyr
-   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/vrt_49_2
+   west blobs fetch zsdr
+   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/vrt_49_2
    west flash
 
 Later updates: ``west dfu -s <usb serial>`` (see `Building and flashing <../../../doc/apps/build-and-flash.md>`__).
 
 Transmit needs ``CONFIG_APP_TX``, which needs PSRAM and ``librftest.a``
-(``CONFIG_ESP_SDR_TX``); without it the port serves the receiver's commands only.
+(``CONFIG_ZSDR_TX``); without it the port serves the receiver's commands only.
 
 Usage
 *****
@@ -99,7 +99,7 @@ Receiving
 
 .. code-block:: console
 
-   python3 esp-sdr-zephyr/apps/vrt_49_2/tools/vrt_rx.py --iface esdr0 --seconds 10 --out iq.cs16
+   python3 zsdr/apps/vrt_49_2/tools/vrt_rx.py --iface zsdr0 --seconds 10 --out iq.cs16
 
 The script prints rates, decoded context and counter gaps, writes the samples as little endian
 complex int16, and exits 0 when the stream is valid.
@@ -160,18 +160,18 @@ describes the DAC stream behind it.
 Host tools
 ==========
 
-``tools/esp_sdr_lab.py`` drives two boards (by USB serial) and records the receiver:
+``tools/zsdr_lab.py`` drives two boards (by USB serial) and records the receiver:
 
 .. code-block:: shell
 
    # tone or chirp from A to B, decimated capture at B, cs16 + json on a real time axis
-   python3 esp_sdr_lab.py link --tx <serial> --rx <serial> --signal chirp --offset 0 \
+   python3 zsdr_lab.py link --tx <serial> --rx <serial> --signal chirp --offset 0 \
        --span 80000 --tx-rate 250000 --tx-bits 12 --rx-bits 12 --out chirp.cs16
    # spectrum painter: a picture on the receiver's waterfall, also saved as picture_rx.png
-   python3 esp_sdr_lab.py link --tx <serial> --rx <serial> --signal image --image picture.png \
+   python3 zsdr_lab.py link --tx <serial> --rx <serial> --signal image --image picture.png \
        --offset 0 --tx-rate 250000 --tx-bits 12 --rx-bits 12 --out picture_rx.cs16
    # the same picture to an IQ file, no boards
-   python3 esp_sdr_lab.py paint picture.png --out picture.cs16
+   python3 zsdr_lab.py paint picture.png --out picture.cs16
 
 ``tools/vrt_tx.py`` checks the transmit control and data handling on its own.
 
@@ -237,6 +237,6 @@ See also
 
 .. nav-start
 
-Previous: `ESP-SDR half duplex VITA 49.2 over Ethernet <../README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
+Previous: `zsdr half duplex VITA 49.2 over Ethernet <../README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
 
 .. nav-end

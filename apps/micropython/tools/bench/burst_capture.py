@@ -7,7 +7,7 @@ import array
 import binascii
 import time
 
-import esdr
+import zsdr
 
 FREQ = globals().get("FREQ", 2440e6)
 RATE = globals().get("RATE", 250000)
@@ -15,13 +15,13 @@ GAIN = globals().get("GAIN", 32)
 N = 50000
 B = 1250
 
-esdr.init()
-esdr.tune(FREQ)
-esdr.rx_gain(GAIN)
+zsdr.init()
+zsdr.tune(FREQ)
+zsdr.rx_gain(GAIN)
 buf = bytearray(4 * N)
 for t in range(30):
-    esdr.rx_start(RATE, buf, N)
-    esdr.rx_wait(3000)
+    zsdr.rx_start(RATE, buf, N)
+    zsdr.rx_wait(3000)
     a = array.array("h", bytes(buf))
     pw = []
     for k in range(0, 2 * N, 2 * B):

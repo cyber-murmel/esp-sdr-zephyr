@@ -12,7 +12,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 #include <test_rng.h>
 
 #include "hamming.h"
@@ -66,7 +66,7 @@ ZTEST_SUITE(link_qam, NULL, suite_setup, before_each, NULL, NULL);
 static void channel(const uint32_t *f, size_t len, const struct chan *c, double snr_db)
 {
 	size_t off = test_rng_u32() % len;
-	double ph = ESP_SDR_TAU * test_rng_uniform(), sig = 0.0, prev[2][2] = {{0}};
+	double ph = ZSDR_TAU * test_rng_uniform(), sig = 0.0, prev[2][2] = {{0}};
 	double fr = c->cfo_hz / 80e6, s;
 
 	for (size_t n = 0; n < WIN; n++) {
@@ -79,7 +79,7 @@ static void channel(const uint32_t *f, size_t len, const struct chan *c, double 
 		prev[1][1] = prev[0][1];
 		prev[0][0] = i;
 		prev[0][1] = q;
-		ph += ESP_SDR_TAU * fr + c->pn_rad * test_rng_gauss();
+		ph += ZSDR_TAU * fr + c->pn_rad * test_rng_gauss();
 		xi[n] = c->gain * (yi * cos(ph) - yq * sin(ph));
 		xq[n] = c->gain * (yi * sin(ph) + yq * cos(ph));
 		sig += xi[n] * xi[n] + xq[n] * xq[n];

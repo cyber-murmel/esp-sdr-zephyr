@@ -12,8 +12,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_rx.h>
 
 #include "ubt_mode.h"
 #include "ubt_pie.h"
@@ -97,14 +97,14 @@ static struct specan_ctx *specan_open(struct ubt_dev *dev, uint16_t low, uint16_
 	ubt_pie_init(sctx->w);
 	ubt_specan_init(&sctx->sp, ubt_pie_fft256, UBT_SPECAN_IN_SHIFT);
 	ubt_specan_packer_init(&sctx->packer, packer_clock, packer_emit, sctx);
-	(void)esp_sdr_rx_set_bandwidth(SPECAN_BW_MHZ);
-	ret = esp_sdr_rx_set_gain(SPECAN_GAIN);
+	(void)zsdr_rx_set_bandwidth(SPECAN_BW_MHZ);
+	ret = zsdr_rx_set_gain(SPECAN_GAIN);
 	if (ret != 0) {
 		LOG_WRN("fixed gain not available (%d): AGC", ret);
-		(void)esp_sdr_rx_set_gain(ESP_SDR_RX_GAIN_AUTO);
+		(void)zsdr_rx_set_gain(ZSDR_RX_GAIN_AUTO);
 	}
 	ubt_specan_cfg_default(&cfg);
-	/* The PLL locks about 1817 to 2793 MHz (esp_sdr.h); stay inside. */
+	/* The PLL locks about 1817 to 2793 MHz (zsdr.h); stay inside. */
 	cfg.lo_min_mhz = 1900;
 	cfg.lo_max_mhz = 2700;
 	if (ubt_specan_plan(&sctx->plan, low, high, &cfg) != 0) {
@@ -117,8 +117,8 @@ static struct specan_ctx *specan_open(struct ubt_dev *dev, uint16_t low, uint16_
 
 static void specan_close(void)
 {
-	(void)esp_sdr_rx_set_bandwidth(13);
-	(void)esp_sdr_rx_set_gain(ESP_SDR_RX_GAIN_AUTO);
+	(void)zsdr_rx_set_bandwidth(13);
+	(void)zsdr_rx_set_gain(ZSDR_RX_GAIN_AUTO);
 	ubt_radio_give();
 }
 
@@ -128,10 +128,10 @@ static void sweep(struct specan_ctx *sctx)
 	struct ubt_specan_cal cal = {.fs_dbm_q8 = fs_dbm_q8, .flat = NULL, .mirror = false};
 
 	for (unsigned int k = 0; k < sctx->plan.n_lo; k++) {
-		struct esp_sdr_rx_burst burst;
+		struct zsdr_rx_burst burst;
 
-		if (esp_sdr_set_freq(sctx->plan.lo_mhz[k]) != 0 ||
-		    esp_sdr_rx_capture_bank(ESP_SDR_RATE_80MSPS, UBT_SPECAN_CAPTURE, 0, &burst) != 0) {
+		if (zsdr_set_freq(sctx->plan.lo_mhz[k]) != 0 ||
+		    zsdr_rx_capture_bank(ZSDR_RATE_80MSPS, UBT_SPECAN_CAPTURE, 0, &burst) != 0) {
 			LOG_WRN("specan capture failed");
 			k_sleep(K_MSEC(10));
 			continue;

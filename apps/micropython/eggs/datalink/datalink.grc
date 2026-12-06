@@ -1,6 +1,6 @@
 options:
   parameters:
-    author: esp-sdr
+    author: zsdr
     catch_exceptions: 'True'
     category: '[GRC Hier Blocks]'
     cmake_opt: ''
@@ -693,7 +693,7 @@ blocks:
     dc_offset0: '0'
     dc_offset1: '0'
     dev_args: ''''''
-    driver: esdr
+    driver: zsdr
     freq_correction0: '0'
     freq_correction1: '0'
     gain0: tx_gain
@@ -734,7 +734,7 @@ blocks:
     dc_removal0: 'False'
     dc_removal1: 'True'
     dev_args: ''''''
-    driver: esdr
+    driver: zsdr
     freq_correction0: '0'
     freq_correction1: '0'
     gain0: rx_gain

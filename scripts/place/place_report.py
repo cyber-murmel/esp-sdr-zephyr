@@ -5,28 +5,28 @@
     place_report.py <zephyr.elf or a build directory> [--out FILE] [--sources compile_commands.json]
                     [--manifest FILE] [--inlined] [--untagged BYTES] [--quiet]
 
-Regions come from the Espressif linker scripts' output section names (IRAM, DRAM, the esp_sdr high
+Regions come from the Espressif linker scripts' output section names (IRAM, DRAM, the zsdr high
 region, PSRAM, flash code and rodata, RTC); sections of other names are listed by themselves.
-The room left: below the receive banks (_libc_heap_size, which the esp_sdr bank snippets set to
+The room left: below the receive banks (_libc_heap_size, which the zsdr bank snippets set to
 the gap up to the lowest bank), in the high region up to DRAM_USER_END (from the build's
 linker.cmd), and the flash hot block against its budget when the image has one.
 
 With the build's compile_commands.json (--sources, found next to the build directory's zephyr/ by
-default) it adds the usage categories (include/esp_sdr/esp_sdr_place.h): every ESP_SDR_CODE(),
-ESP_SDR_HOT(), ESP_SDR_HOT_WITH(), ESP_SDR_DATA*(), ESP_SDR_BUF_DEFINE(), ESP_SDR_STACK_DEFINE() and ESP_SDR_ASM_SECTION() of the
-compiled sources, also through a file's wrapper macros (#define HOT(cat, fn) ESP_SDR_HOT(cat, fn), or a wrapper of
-ESP_SDR_CODE() or ESP_SDR_HOT_WITH(), with a fixed category or more attributes
+default) it adds the usage categories (include/zsdr/zsdr_place.h): every ZSDR_CODE(),
+ZSDR_HOT(), ZSDR_HOT_WITH(), ZSDR_DATA*(), ZSDR_BUF_DEFINE(), ZSDR_STACK_DEFINE() and ZSDR_ASM_SECTION() of the
+compiled sources, also through a file's wrapper macros (#define HOT(cat, fn) ZSDR_HOT(cat, fn), or a wrapper of
+ZSDR_CODE() or ZSDR_HOT_WITH(), with a fixed category or more attributes
 ...), with the symbols each became and the region they are in, as bytes per category and region,
 and the tags with no symbol in the image: removed by the linker (unused), or with no symbol in the
 object either (inlined, or left out by #if). An assembler tag stands for the symbols of the input
 section it names. The sources of a multiapp extension (a <name>_ext_llext_lib target) are counted
 from their objects, by input section, per extension; a buffer the host defines for one
 (multiapp_<extension>_<name>, multiapp/ext.h) from the host image. A parameterless wrapper
-(#define W ESP_SDR_CODE(cat, group)) stands for the functions whose names start with its group's
+(#define W ZSDR_CODE(cat, group)) stands for the functions whose names start with its group's
 name. --manifest writes the tags as JSON.
 
 --inlined adds, for each code tag of the image with no symbol, the functions DWARF says it was
-inlined into and their regions, and the region the rules chose for it (ESP_SDR_REGION_CODE(), by
+inlined into and their regions, and the region the rules chose for it (ZSDR_REGION_CODE(), by
 preprocessing a probe with its source's compile command); a caller in another region is marked
 "!": the code runs where its caller does. Tags in code the build leaves out by #if (the source
 preprocessed with its compile command) are listed by themselves, so that a function of the same
@@ -34,7 +34,7 @@ name in the branch the build compiles is not taken for theirs. --untagged BYTES 
 sections of the repository's own sources (those of compile_commands.json below the directory this
 script's repository sits in) of at least BYTES in the image whose symbols carry no tag. --quiet
 prints nothing and turns a failure into a warning, for the post-build step
-(lib/esp_sdr/place.cmake).
+(lib/zsdr/place.cmake).
 """
 
 import argparse
@@ -48,13 +48,13 @@ REGIONS = [
     ("DRAM data", re.compile(r"^\.dram0\.(data|rodata|.*_area)|^\.dram0\.end|^\.(k_|z_).*_area$")),
     ("DRAM noinit", re.compile(r"^\.dram0\.noinit")),
     ("DRAM bss", re.compile(r"^\.dram0\.bss")),
-    ("high region", re.compile(r"^\.esp_sdr_high")),
+    ("high region", re.compile(r"^\.zsdr_high")),
     ("PSRAM", re.compile(r"^\.ext_ram")),
     ("flash code", re.compile(r"^\.flash\.text|^\.text$")),
     ("flash rodata", re.compile(r"^\.flash\.|^\.rodata")),
     ("RTC", re.compile(r"^\.rtc")),
 ]
-HOT_MARKERS = [("__esp_sdr_hot_text_start", "__esp_sdr_hot_text_end"),
+HOT_MARKERS = [("__zsdr_hot_text_start", "__zsdr_hot_text_end"),
                ("__ubt_hot_text_start", "__ubt_hot_text_end")]
 
 
@@ -93,14 +93,14 @@ def load(elf_path):
 
 
 TAG = re.compile(
-    r"\b(?P<macro>ESP_SDR_CODE|ESP_SDR_HOT_WITH|ESP_SDR_HOT|ESP_SDR_DATA_F2|ESP_SDR_DATA_F"
-    r"|ESP_SDR_DATA|ESP_SDR_BUF_DEFINE"
-    r"|ESP_SDR_STACK_DEFINE|ESP_SDR_ASM_SECTION)\s*\((?P<args>[^()]*(?:\([^()]*\)[^()]*)*)\)")
+    r"\b(?P<macro>ZSDR_CODE|ZSDR_HOT_WITH|ZSDR_HOT|ZSDR_DATA_F2|ZSDR_DATA_F"
+    r"|ZSDR_DATA|ZSDR_BUF_DEFINE"
+    r"|ZSDR_STACK_DEFINE|ZSDR_ASM_SECTION)\s*\((?P<args>[^()]*(?:\([^()]*\)[^()]*)*)\)")
 WRAPPER = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(?P<name>\w+)(?:\((?P<params>[^)]*)\))?[ \t]+"
-                     r"ESP_SDR_(?:CODE|HOT_WITH|HOT)\((?P<cat>\w+),\s*(?P<fn>\w+)\s*(?:,[^)]*)?\)", re.M)
+                     r"ZSDR_(?:CODE|HOT_WITH|HOT)\((?P<cat>\w+),\s*(?P<fn>\w+)\s*(?:,[^)]*)?\)", re.M)
 COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 DEFINE_LINE = re.compile(r"^[ \t]*#[ \t]*define\b.*?(?<!\\)$", re.M | re.S)
-FILE_Q = re.compile(r"^[ \t]*#[ \t]*define[ \t]+ESP_SDR_PLACE_FILE[ \t]+(\w+)", re.M)
+FILE_Q = re.compile(r"^[ \t]*#[ \t]*define[ \t]+ZSDR_PLACE_FILE[ \t]+(\w+)", re.M)
 CLONE = r"(?:[.$](?:constprop|isra|part|cold|lto_priv|localalias)(?:[.$]\d+)?)*"
 EXT_TARGET = re.compile(r"CMakeFiles/(\w+)_ext_llext_lib\.dir/")
 # An extension's input sections (multiapp's ext.h and module scripts) and where they load.
@@ -109,7 +109,7 @@ OBJ_REGIONS = [
     ("DRAM", re.compile(r"^\.dram1")),
     ("PSRAM", re.compile(r"^\.(bss\.)?ext_ram")),
     ("noinit", re.compile(r"^\.(bss\.)?noinit")),
-    ("high region", re.compile(r"^\.(bss\.)?esp_sdr_high")),
+    ("high region", re.compile(r"^\.(bss\.)?zsdr_high")),
     ("text", re.compile(r"^\.(text|literal)")),
     ("data", re.compile(r"^\.(data|bss|rodata|sdata|sbss)")),
 ]
@@ -137,7 +137,7 @@ def tags_in(text, wrappers):
     """The tags of one source: dicts of macro, cat, name, flags and, for a group, group=True.
 
     Tags inside a #define count only for data in an object-like macro (#define TX_STACK_ATTR
-    ESP_SDR_DATA_F(STACK, tx_stack, NOINIT)): a function-like one is a wrapper, and code in an
+    ZSDR_DATA_F(STACK, tx_stack, NOINIT)): a function-like one is a wrapper, and code in an
     object-like one a group (wrappers_in())."""
     code = strip_comments(text)
     body = DEFINE_LINE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), code)
@@ -151,21 +151,21 @@ def tags_in(text, wrappers):
             continue
         for m in TAG.finditer(d.group(0)):
             args = [a.strip() for a in m.group("args").split(",")]
-            if m.group("macro").startswith("ESP_SDR_DATA") and len(args) >= 2:
+            if m.group("macro").startswith("ZSDR_DATA") and len(args) >= 2:
                 out.append({"macro": m.group("macro"), "cat": args[0], "name": args[1],
                             "flags": args[2:], "line": line_at(d.start())})
     for m in TAG.finditer(body):
         args = [a.strip() for a in m.group("args").split(",")]
         macro = m.group("macro")
-        if macro == "ESP_SDR_BUF_DEFINE":
+        if macro == "ZSDR_BUF_DEFINE":
             if len(args) >= 6:
                 out.append({"macro": macro, "cat": args[0], "name": args[2], "flags": [args[-1]],
                             "line": line_at(m.start())})
-        elif macro == "ESP_SDR_STACK_DEFINE":
+        elif macro == "ZSDR_STACK_DEFINE":
             out.append({"macro": macro, "cat": "STACK", "name": args[0], "flags": [],
                         "line": line_at(m.start())})
         elif len(args) >= 2:
-            is_hot = macro.startswith("ESP_SDR_HOT")  # ESP_SDR_HOT_WITH's rest is attributes
+            is_hot = macro.startswith("ZSDR_HOT")  # ZSDR_HOT_WITH's rest is attributes
             out.append({"macro": macro, "cat": args[0], "name": args[1],
                         "flags": [] if is_hot else args[2:],
                         "line": line_at(m.start())})
@@ -216,11 +216,11 @@ def scan_sources(cc_path):
             continue
         seen.add((src, ext))
         text = src.read_text(errors="replace")
-        if "ESP_SDR_" not in text and not any(w in text for w in wrappers):
+        if "ZSDR_" not in text and not any(w in text for w in wrappers):
             continue
         own = dict(wrappers)
         own.update(wrappers_in(strip_comments(text)))
-        m = re.search(r"-DESP_SDR_PLACE_SCOPE=(\w+)", cmd)
+        m = re.search(r"-DZSDR_PLACE_SCOPE=(\w+)", cmd)
         fq = FILE_Q.search(text)
         for t in tags_in(text, own):
             t.update(file=str(src), scope=m.group(1) if m else None,
@@ -265,9 +265,9 @@ def symbols_of(path, kinds=("STT_FUNC", "STT_OBJECT")):
 
 
 def matches(t, by_name, any_file=False):
-    want = "STT_OBJECT" if t["macro"].startswith(("ESP_SDR_DATA", "ESP_SDR_BUF", "ESP_SDR_STACK")) \
+    want = "STT_OBJECT" if t["macro"].startswith(("ZSDR_DATA", "ZSDR_BUF", "ZSDR_STACK")) \
         else "STT_FUNC"
-    if t["macro"] == "ESP_SDR_ASM_SECTION":
+    if t["macro"] == "ZSDR_ASM_SECTION":
         want = None
     fname = Path(t["file"]).name
     if t.get("group"):
@@ -334,7 +334,7 @@ def resolve(tags, elf_path, hot=None):
 
     for t in tags:
         out, t["absent"] = [], None
-        if t["macro"] == "ESP_SDR_ASM_SECTION":
+        if t["macro"] == "ZSDR_ASM_SECTION":
             names, sec_size = asm_names(t)
             if t.get("ext"):
                 syms = obj_syms(t["obj"]) or {}
@@ -376,13 +376,13 @@ def resolve(tags, elf_path, hot=None):
 CODE_CATS = ("PACED_SAMPLE", "PACED_CHUNK", "PACED_EVENT", "SAMPLE", "CHUNK", "EVENT", "COLD",
              "NOCACHE")
 # A region token for a code region, as region_of() names the sections.
-CODE_REGION = {"ESP_SDR_IRAM": "IRAM", "ESP_SDR_FLASH": "flash code",
-               "ESP_SDR_HOTBLOCK": "hot block"}
+CODE_REGION = {"ZSDR_IRAM": "IRAM", "ZSDR_FLASH": "flash code",
+               "ZSDR_HOTBLOCK": "hot block"}
 
 
 def absent_code(tags):
     return [t for t in tags if t.get("absent") == "no symbol" and not t.get("ext")
-            and not t.get("group") and t["cat"] in CODE_CATS and t["macro"] != "ESP_SDR_ASM_SECTION"
+            and not t.get("group") and t["cat"] in CODE_CATS and t["macro"] != "ZSDR_ASM_SECTION"
             and t.get("_cmd")]
 
 
@@ -453,7 +453,7 @@ def left_out(tags):
 
 def rule_regions(tags):
     """Each absent code tag's region as the rules choose it (t["rule"]), from its source's compile
-    command run on a probe that expands ESP_SDR_REGION_CODE()."""
+    command run on a probe that expands ZSDR_REGION_CODE()."""
     import subprocess
     import tempfile
 
@@ -464,10 +464,10 @@ def rule_regions(tags):
         out = preprocess_args(cmd, src)
         with tempfile.NamedTemporaryFile("w", suffix=".c", delete=False) as f:
             if fq:
-                f.write(f"#define ESP_SDR_PLACE_FILE {fq}\n")
-            f.write("#include <esp_sdr/esp_sdr_place.h>\n")
+                f.write(f"#define ZSDR_PLACE_FILE {fq}\n")
+            f.write("#include <zsdr/zsdr_place.h>\n")
             for i, t in enumerate(ts):
-                f.write(f"@@{i} ESP_SDR_REGION_CODE({t['cat']}, {t['name']})\n")
+                f.write(f"@@{i} ZSDR_REGION_CODE({t['cat']}, {t['name']})\n")
             probe = f.name
         try:
             r = subprocess.run(out + ["-E", "-P", probe], cwd=cwd, capture_output=True, text=True)
@@ -681,7 +681,7 @@ def report(elf_path, budget=None, tags=None, inlined=False, untagged_min=None, c
     for name, addr, size in secs:
         if is_dummy(name):
             continue  # address space held for the other bus's view of the same RAM
-        if name.startswith(".esp_sdr_bank"):
+        if name.startswith(".zsdr_bank"):
             banks.append((name, size))
             continue
         for region, pat in REGIONS:
@@ -709,11 +709,11 @@ def report(elf_path, budget=None, tags=None, inlined=False, untagged_min=None, c
     if "_libc_heap_size" in syms and "_end" in syms:
         lines.append(f"  free below the banks: {syms['_libc_heap_size']} B "
                      f"(_end 0x{syms['_end']:08x})")
-    if "__esp_sdr_high_end" in syms:
+    if "__zsdr_high_end" in syms:
         end = dram_user_end(elf_path)
         if end is not None:
-            lines.append(f"  free in the high region: {end - syms['__esp_sdr_high_end']} B "
-                         f"(end 0x{syms['__esp_sdr_high_end']:08x}, limit 0x{end:08x})")
+            lines.append(f"  free in the high region: {end - syms['__zsdr_high_end']} B "
+                         f"(end 0x{syms['__zsdr_high_end']:08x}, limit 0x{end:08x})")
     for start, stop in HOT_MARKERS:
         if start in syms and stop in syms:
             size = syms[stop] - syms[start]
@@ -757,7 +757,7 @@ def run(args):
     budget = None
     cfg = elf.parent / ".config"
     if cfg.is_file():
-        m = re.search(r"^CONFIG_ESP_SDR_HOT_TEXT_BUDGET=(\d+)", cfg.read_text(), re.M)
+        m = re.search(r"^CONFIG_ZSDR_HOT_TEXT_BUDGET=(\d+)", cfg.read_text(), re.M)
         budget = int(m.group(1)) if m else None
     cc = Path(args.sources) if args.sources else elf.parent.parent / "compile_commands.json"
     tags = scan_sources(cc) if cc.is_file() else None

@@ -1,6 +1,6 @@
 common:
   tags:
-    - esp-sdr
+    - zsdr
     - txs
   platform_allow:
     - native_sim
@@ -11,9 +11,9 @@ common:
   timeout: 300
 
 tests:
-  unit.esp_sdr.txs: {}
+  unit.zsdr.txs: {}
   # The same under the address sanitizer: the exact-size array tests of the expansion kernels and
   # the parser can fail there.
-  unit.esp_sdr.txs.asan:
+  unit.zsdr.txs.asan:
     extra_configs:
       - CONFIG_ASAN=y

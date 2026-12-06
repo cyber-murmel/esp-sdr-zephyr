@@ -22,7 +22,7 @@
 
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "ubt_rssi.h"
 
@@ -247,7 +247,7 @@ void ubt_floor_hist_init(struct ubt_floor_hist *hist)
 	memset(hist, 0, sizeof(*hist));
 }
 
-ESP_SDR_CODE(SAMPLE, ubt_floor_hist_add)
+ZSDR_CODE(SAMPLE, ubt_floor_hist_add)
 void ubt_floor_hist_add(struct ubt_floor_hist *hist, uint8_t pwr)
 {
 	uint16_t *bin = &hist->n[pwr >> 1];
@@ -283,7 +283,7 @@ uint8_t ubt_floor_hist_get(const struct ubt_floor_hist *hist)
 const uint8_t ubt_guard_gain[UBT_GUARD_LEVELS] = {60, 52, 44, 36};
 const uint8_t ubt_guard_drop_x2[UBT_GUARD_LEVELS] = {0, 17, 34, 50};
 
-const struct esp_sdr_gain_guard_cfg ubt_guard_cfg = {
+const struct zsdr_gain_guard_cfg ubt_guard_cfg = {
 	.levels = UBT_GUARD_LEVELS,
 	.down_n = UBT_GUARD_DOWN_N,
 	.down_ms = UBT_GUARD_DOWN_MS,

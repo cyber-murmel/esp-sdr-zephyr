@@ -5,8 +5,8 @@ import struct
 
 from amaranth.sim import Simulator
 
-from esdr_fpga import model
-from esdr_fpga.dsp import DSP, FMT_IQ8, FMT_IQ10P, FMT_IQ16, FMT_WORD32, OP_SAMPLES
+from zsdr_fpga import model
+from zsdr_fpga.dsp import DSP, FMT_IQ8, FMT_IQ10P, FMT_IQ16, FMT_WORD32, OP_SAMPLES
 
 N_BITS = 6
 N = 1 << N_BITS
@@ -164,7 +164,7 @@ def test_zoom_in():
 def test_full_ring_drops():
     """Samples faster than the DSP reads them: the reader skips ahead between frames, the
     full ring refuses samples during one, and nothing overwrites the frame being read."""
-    from esdr_fpga.dsp import RING
+    from zsdr_fpga.dsp import RING
     dut = DSP()
     sim = Simulator(dut)
     sim.add_clock(1 / 30e6, domain="sync")

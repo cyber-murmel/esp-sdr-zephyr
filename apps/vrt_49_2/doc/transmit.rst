@@ -21,11 +21,11 @@ The S31 DAC streamed by whole-group ownership flips on CPU 1, fed over UDP by ``
 (``tools/vrt_tx.c``; control on port 4992, samples on port 4994, ``../src/net.c``, protocol in
 ``doc/dev/txs.md``) or, with ``CONFIG_APP_VRT_TX_INJECT`` (``-Dvrt_49_2_EXTRA_CONF_FILE=injector.conf``), by a tone
 from an injector thread that stands in for the network, in the transmit memory layout
-(``CONFIG_ESP_SDR_S31_TXMEM``: TCM groups 1 and 2 the DAC banks, image in group 0, buffers, heaps
+(``CONFIG_ZSDR_S31_TXMEM``: TCM groups 1 and 2 the DAC banks, image in group 0, buffers, heaps
 and stacks in group 3), with the gigabit Ethernet up (DHCP, IPv6). The flip thread is in
 ``src/tx_stream.c``, the injector in ``src/tx_inject.c``, the signal in ``src/tx_tone.c``; the
 position model, the flip schedule, the jitter cursor and the credits are the txs module
-(``lib/esp_sdr/src/txs``, ``doc/dev/txs.md``). The main thread is the stream's control thread: it
+(``lib/zsdr/src/txs``, ``doc/dev/txs.md``). The main thread is the stream's control thread: it
 turns the chain on and off (on one thread, the library's lock needs it) and prints the report.
 
 Build
@@ -33,7 +33,7 @@ Build
 
 From the workspace root::
 
-    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/vrt_49_2
+    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild zsdr/apps/vrt_49_2
     # the injector variant: add  -- -Dvrt_49_2_EXTRA_CONF_FILE=injector.conf
 
 The link runs ``scripts/tcm_groups.py --hdx`` itself (``../README.rst``).
@@ -54,7 +54,7 @@ sysbuild image keeps the logging code in IRAM (an image built without MCUboot ha
 ``main()`` logs once the PSRAM size, speed and init time and the PLL-derived clocks (MPLL, the EMAC reference,
 PLL_F80M, CPLL); ``tx boot`` prints them again. ``doc/dev/txs.md``, "Memory tiers".
 
-The half duplex layout (``CONFIG_ESP_SDR_S31_HDX``, ``doc/dev/txs.md``, "Half duplex layout") is ``prj.conf``'s, not an option:
+The half duplex layout (``CONFIG_ZSDR_S31_HDX``, ``doc/dev/txs.md``, "Half duplex layout") is ``prj.conf``'s, not an option:
 the diag16 ring in group 2 and the region of a receive mode's data in group 1. The ``scripts/tcm_groups.py --hdx`` check runs
 after the link (``../README.rst``), and ``tx boot`` and ``tx init`` check the layout at run time with the canary of the groups.
 
@@ -70,7 +70,7 @@ so and does nothing (it used to print ``start failed: -134``).
     the canary of groups 1 and 2 and the free tail of group 3 over 200 ms (in the half duplex layout: the
     guard at the foot of group 3 and the free tail; groups 1 and 2 are the receive mode's and the ring's).
 ``tx init [MHz]``
-    ``esp_sdr_init()`` and the first tune (2437, exactly this MHz, LO offset 0): the ownership register before and after each,
+    ``zsdr_init()`` and the first tune (2437, exactly this MHz, LO offset 0): the ownership register before and after each,
     the MAC's counters around it, the canary, the time. A failing tune leaves the board counted as
     not tuned (``tx tone`` refuses until a tune succeeds).
     The frequency is the carrier of every transmit run after it: each receive start tunes the LO to the receive
@@ -131,8 +131,8 @@ First test without RF, on the board and then from the host (``tools/vrt_tx``)::
     tx boot ; tx init ; tx net
     vrt_tx --to <board address> --rate 20 --fmt iq8 --source board --verify --seconds 180
 
-From GNU Radio or any SoapySDR app: the esdr module's ``vrt=<address>`` (``apps/osmosdr/soapy``) transmits to
-this image with the same core as ``vrt_tx`` (device ``driver=esdr,vrt=<board address>``, RF off unless ``tx_rf=1``; the carrier is
+From GNU Radio or any SoapySDR app: the zsdr module's ``vrt=<address>`` (``apps/osmosdr/soapy``) transmits to
+this image with the same core as ``vrt_tx`` (device ``driver=zsdr,vrt=<board address>``, RF off unless ``tx_rf=1``; the carrier is
 still ``tx init <MHz>`` here, and ``tx arm <minutes>`` is typed when the module says it waits for it). See
 ``apps/osmosdr/README.rst``, "Transmit over Ethernet", and ``doc/dev/txs.md``, "Soapy".
 

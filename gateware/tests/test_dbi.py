@@ -3,9 +3,9 @@ import struct
 
 from amaranth.sim import Simulator
 
-from esdr_fpga.core import Core
-from esdr_fpga.dbi import F_NOCMD, OP_DBI
-from esdr_fpga.regs import REGS
+from zsdr_fpga.core import Core
+from zsdr_fpga.dbi import F_NOCMD, OP_DBI
+from zsdr_fpga.regs import REGS
 from spimaster import SPIMaster
 
 

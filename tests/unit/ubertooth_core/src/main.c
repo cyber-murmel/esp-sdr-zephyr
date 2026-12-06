@@ -60,8 +60,8 @@ static const struct ubt_platform plat = {
 	.reset = plat_reset,
 	.serial = plat_serial,
 	.cycles = plat_cycles,
-	.rev = "esdr-test",
-	.compile_info = "ubertooth esdr-test (unit) now",
+	.rev = "zsdr-test",
+	.compile_info = "ubertooth zsdr-test (unit) now",
 	.part_num = 0x12345678U,
 };
 
@@ -274,11 +274,11 @@ ZTEST(ubertooth_core, test_rev_and_compile_info)
 
 	/* The host asks for 258 bytes and reads result[2] as the length. */
 	n = req_in(UBERTOOTH_GET_REV_NUM, 0, 0, buf, sizeof(buf));
-	zassert_equal(n, 2 + 1 + (int)strlen("esdr-test"));
+	zassert_equal(n, 2 + 1 + (int)strlen("zsdr-test"));
 	zassert_equal(buf[0], 0);
 	zassert_equal(buf[1], 0);
-	zassert_equal(buf[2], strlen("esdr-test"));
-	zassert_mem_equal(&buf[3], "esdr-test", strlen("esdr-test"));
+	zassert_equal(buf[2], strlen("zsdr-test"));
+	zassert_mem_equal(&buf[3], "zsdr-test", strlen("zsdr-test"));
 
 	n = req_in(UBERTOOTH_GET_COMPILE_INFO, 0, 0, buf, 256);
 	zassert_equal(buf[0], strlen(plat.compile_info));

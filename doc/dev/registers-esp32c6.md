@@ -4,7 +4,7 @@
 Previous: [ESP32-S3 registers](registers-esp32s3.md) · Up: [Reference](index.md) · Next: [Tuning bench](tuning-measurements.md)
 <!-- nav-end -->
 
-This page records what this project knows about the ESP32-C6 registers that `lib/esp_sdr` relies
+This page records what this project knows about the ESP32-C6 registers that `lib/zsdr` relies
 on, or that a later feature could use, and that Espressif does not document, or documents without
 the behaviour that matters. For each register it gives where it is, its fields, what it does, the
 values seen, and how sure we are.

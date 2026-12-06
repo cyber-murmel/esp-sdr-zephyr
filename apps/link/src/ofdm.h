@@ -18,15 +18,15 @@
  * Carrier offset correction covers +-1 subcarrier spacing.
  */
 
-#ifndef ESDR_LINK_OFDM_H
-#define ESDR_LINK_OFDM_H
+#ifndef ZSDR_LINK_OFDM_H
+#define ZSDR_LINK_OFDM_H
 
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
-/* Receive and transmit words: esp_sdr_rx_i/q(), esp_sdr_tx_word(). */
-#include <esp_sdr/esp_sdr.h>
+/* Receive and transmit words: zsdr_rx_i/q(), zsdr_tx_word(). */
+#include <zsdr/zsdr.h>
 
 #define OFDM_NFFT_MIN 16U
 /* 256 covers every layout in use (26 MHz at 80 MS/s); 512 would cost 8 KB of internal RAM. */

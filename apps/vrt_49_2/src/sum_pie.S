@@ -22,10 +22,10 @@
  * Whether the dependent accumulator chains stall the pipe: not measured.
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 /* void vrt_sum_pie_enable(void): CSR 0x7f2 on for this core (per core, not saved by the context switch) */
-	ESP_SDR_ASM_SECTION(PACED_CHUNK, vrt_sum_pie_enable)
+	ZSDR_ASM_SECTION(PACED_CHUNK, vrt_sum_pie_enable)
 	.align	2
 	.global	vrt_sum_pie_enable
 	.type	vrt_sum_pie_enable, @function
@@ -48,7 +48,7 @@ vrt_sum_pie_enable:
 	esp.vmin.s8	q7, q7, q2
 	.endm
 
-	ESP_SDR_ASM_SECTION(PACED_CHUNK, vrt_sum_pie)
+	ZSDR_ASM_SECTION(PACED_CHUNK, vrt_sum_pie)
 	.align	2
 	.global	vrt_sum_pie
 	.type	vrt_sum_pie, @function

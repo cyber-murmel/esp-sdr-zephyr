@@ -12,10 +12,10 @@ tests:
   # The image is the app's with MCUboot (sysbuild: true); the cases marked `reboot` reset the board (`kernel reboot cold`) idle,
   # while receiving and while transmitting and check it comes back through MCUboot (VRT_49_2_NO_REBOOT=1 skips them).
   # Never `--fixture` on twister's command line: it tags every entry of the map. Run it with
-  # scripts/run-regression-tests.sh -s regression.esp_sdr.vrt_49_2; see doc/dev/testing.md.
-  regression.esp_sdr.vrt_49_2:
+  # scripts/run-regression-tests.sh -s regression.zsdr.vrt_49_2; see doc/dev/testing.md.
+  regression.zsdr.vrt_49_2:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -33,9 +33,9 @@ tests:
       fixture: vrt_49_2
   # The same on the one core image (onecore.conf): no transmit mode, so the cases marked `tx` are skipped, and no 80 MS/s mode
   # (CONFIG_APP_VRT_RX80=n, apps/vrt_49_2/README.rst): the 80 MS/s cases are skipped and test_rx_80_refused asserts the refusal.
-  regression.esp_sdr.vrt_49_2.onecore:
+  regression.zsdr.vrt_49_2.onecore:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:

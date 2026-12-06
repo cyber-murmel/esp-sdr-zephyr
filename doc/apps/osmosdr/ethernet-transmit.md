@@ -18,15 +18,15 @@ handshake (`VRTS`/`VRTC`) but no VITA 49.2 command, so opening it logs "transmit
 status records, a sender thread fed from a ring.
 
 ```console
-SoapySDRUtil --probe="driver=esdr,vrt=fe80::1234%eth0"
+SoapySDRUtil --probe="driver=zsdr,vrt=fe80::1234%eth0"
 ```
 
 ```text
 ----------------------------------------------------
 -- Device identification
 ----------------------------------------------------
-  driver=esdr
-  hardware=ESP-SDR transmit-only (DAC stream over UDP)
+  driver=zsdr
+  hardware=zsdr transmit-only (DAC stream over UDP)
   serial=vrt:127.0.0.1:24777
 
 ----------------------------------------------------
@@ -55,7 +55,7 @@ SoapySDRUtil --probe="driver=esdr,vrt=fe80::1234%eth0"
   Sample rates: 20, 40 MSps
 ```
 
-(The probe above is from a run against `tx_fake` on the loopback, `driver=esdr,vrt=127.0.0.1,vrt_port=...,vrt_dport=...`,
+(The probe above is from a run against `tx_fake` on the loopback, `driver=zsdr,vrt=127.0.0.1,vrt_port=...,vrt_dport=...`,
 with SoapySDR from nixpkgs; the exact text depends on the SoapySDR version. The TX frequency range is where the board allows RF:
 the carrier itself is set on the board.)
 
@@ -133,14 +133,14 @@ CF32 for 4 counts; the module's log says what it did):
 from gnuradio import gr, analog, blocks, osmosdr
 tb = gr.top_block()
 src = analog.sig_source_c(20e6, analog.GR_COS_WAVE, 1e6, 0.03)
-snk = osmosdr.sink(args="numchan=1 soapy=0,driver=esdr,vrt=fe80::1234%eth0")
+snk = osmosdr.sink(args="numchan=1 soapy=0,driver=zsdr,vrt=fe80::1234%eth0")
 snk.set_sample_rate(20e6)
 snk.set_center_freq(2437e6)   # only noted: set the carrier with `tx init 2437` on the board
 tb.connect(src, snk)
 tb.run()
 ```
 
-With gr-soapy the sink block takes `driver=esdr,vrt=...` as its device argument and the same rate; the
+With gr-soapy the sink block takes `driver=zsdr,vrt=...` as its device argument and the same rate; the
 stream format is CF32 (or CS8 for iq8 sources). Test without RF first: leave `tx_rf` off and read `tx net` on
 the board (`apps/vrt_49_2/doc/transmit.rst`).
 

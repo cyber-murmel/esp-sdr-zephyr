@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of the radio arbiter's wake predictor (lib/esp_sdr/src/esp_sdr_arb_pred.h): the
+ * Unit test of the radio arbiter's wake predictor (lib/zsdr/src/zsdr_arb_pred.h): the
  * period as the median of the enable-to-enable intervals and the phase from the last enable,
  * for the wake patterns measured on the S3 (coexistence.md): modem sleep at DTIM 1 (102.4 ms),
  * MAX modem with a listen interval of 3 (307.2 ms) and ESP-NOW windows (about 103 ms), with
@@ -10,7 +10,7 @@
 
 #include <zephyr/ztest.h>
 
-#include "esp_sdr_arb_pred.h"
+#include "zsdr_arb_pred.h"
 
 #define MS(x) ((int64_t)(x) * 1000)
 

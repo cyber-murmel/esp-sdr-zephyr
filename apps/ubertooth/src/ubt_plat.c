@@ -14,7 +14,7 @@
 #include <zephyr/sys/reboot.h>
 
 #include <esp_attr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "app_usb.h"
 #include "ubt_mode.h"
@@ -31,7 +31,7 @@ LOG_MODULE_REGISTER(ubt_plat, LOG_LEVEL_INF);
 
 struct ubt_dev ubt;
 /* The packet slots are only touched under the queue indices' ordering: PSRAM is fine. */
-static ESP_SDR_DATA(BULK, queue_slots) usb_pkt_rx queue_slots[UBT_QUEUE_SLOTS];
+static ZSDR_DATA(BULK, queue_slots) usb_pkt_rx queue_slots[UBT_QUEUE_SLOTS];
 
 #if DT_NODE_HAS_STATUS(DT_ALIAS(led0), okay)
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
@@ -79,7 +79,7 @@ static void plat_serial(uint8_t serial[16])
 	}
 }
 
-ESP_SDR_CODE(EVENT, plat_cycles)
+ZSDR_CODE(EVENT, plat_cycles)
 static uint64_t plat_cycles(void)
 {
 	return k_cycle_get_64();
@@ -91,8 +91,8 @@ static const struct ubt_platform plat = {
 	.reset = plat_reset,
 	.serial = plat_serial,
 	.cycles = plat_cycles,
-	.rev = "esp-sdr " APP_VERSION_STRING,
-	.compile_info = "ubertooth esp-sdr " APP_VERSION_STRING " (zephyr " KERNEL_VERSION_STRING ")",
+	.rev = "zsdr " APP_VERSION_STRING,
+	.compile_info = "ubertooth zsdr " APP_VERSION_STRING " (zephyr " KERNEL_VERSION_STRING ")",
 	.part_num = PART_NUM,
 };
 

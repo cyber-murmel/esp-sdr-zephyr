@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * apps/vrt_49_2/src/s3 on the host: what the S3 build answers to command packets and which esp_sdr
+ * apps/vrt_49_2/src/s3 on the host: what the S3 build answers to command packets and which zsdr
  * calls it makes (vrt_tx_datagram()), and the context and signal data packets of the receive stream
  * (vrt_rx_burst()). The expected replies, calls and packets in golden.h are what the code produced
  * when they were captured; a case without or with a differing entry fails and prints the line to
@@ -778,7 +778,7 @@ ZTEST(vrt_49_2_s3, test_rx_stream)
 
 	for (size_t i = 0; i < ARRAY_SIZE(sizes); i++) {
 		zassert_equal(vrt_rx_set_bits(sizes[i]), 0);
-		fill_burst(40, 16000000U, ESP_SDR_RX_GAIN_AUTO, 512);
+		fill_burst(40, 16000000U, ZSDR_RX_GAIN_AUTO, 512);
 		snprintf(name, sizeof(name), "burst_%u_first", sizes[i]);
 		burst_check(name, &burst);
 		/* the same burst again: data only, no context */

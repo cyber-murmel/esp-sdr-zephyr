@@ -21,7 +21,7 @@ static struct {
 	int ret;
 } radio;
 
-/* like esp_sdr_set_lo(): the frequency is stored also when the return value is -ERANGE */
+/* like zsdr_set_lo(): the frequency is stored also when the return value is -ERANGE */
 static int fake_set_lo(uint32_t mhz, int32_t khz)
 {
 	radio.calls++;
@@ -52,7 +52,7 @@ ZTEST(vrt_tune, test_rx_then_tx_then_rx)
 	radio.khz = 300;
 	zassert_equal(tx_tune_init(&t, 2450U, fake_set_lo), 0);
 	zassert_equal(radio.khz, 0, "tx init tunes exactly its MHz");
-	/* a receive start at 2412.3 moves the LO (radio_apply() does this with esp_sdr_set_lo()) */
+	/* a receive start at 2412.3 moves the LO (radio_apply() does this with zsdr_set_lo()) */
 	zassert_equal(fake_set_lo(2412U, 300), 0);
 	radio.calls = 0U;
 	zassert_equal(tx_run(&t), 0);

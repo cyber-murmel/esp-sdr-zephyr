@@ -102,7 +102,7 @@ int rec_burst(uint8_t *buf, size_t cap, const struct pcap_burst_hdr *hdr, const 
 
 /* ---- the metadata comment ---- */
 
-/* rec_meta.gain for automatic gain (ESDR_SEG_GAIN_AUTO of esdr_proto.h). */
+/* rec_meta.gain for automatic gain (ZSDR_SEG_GAIN_AUTO of zsdr_proto.h). */
 #define REC_GAIN_AUTO 255U
 /* A buffer that holds every comment whose phy name is at most 20 bytes, the NUL included. */
 #define REC_COMMENT_MAX 192U
@@ -129,7 +129,7 @@ struct rec_meta {
  * frame.comment): one line, no newline, NUL terminated in @p text but written to the stream
  * without it, of this exact shape:
  *
- *   esdr: 2426.000 MHz, ch 12/40 at 4.000 MS/s, LE 1M, offset +12.3 kHz, power -42.1 dBFS,
+ *   zsdr: 2426.000 MHz, ch 12/40 at 4.000 MS/s, LE 1M, offset +12.3 kHz, power -42.1 dBFS,
  *   floor -78.0 dBFS, snr 35.9 dB, gain 30, 376 us
  *
  * in this order: the channel's centre frequency (MHz, three decimals), its index and the bank's

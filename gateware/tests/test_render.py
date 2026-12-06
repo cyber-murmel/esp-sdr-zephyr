@@ -3,12 +3,12 @@ import struct
 
 from amaranth.sim import Simulator
 
-from esdr_fpga.core import COLUMNS, PALETTE, Core
-from esdr_fpga.dbi import F_HOLD, F_NOCMD, OP_DBI
-from esdr_fpga.model import Panel, spectrum_indices, waterfall_indices
-from esdr_fpga.regs import REGS
-from esdr_fpga.render import SP_CENTER, SP_ON
-from esdr_fpga.waterfall import OP_WFLINE
+from zsdr_fpga.core import COLUMNS, PALETTE, Core
+from zsdr_fpga.dbi import F_HOLD, F_NOCMD, OP_DBI
+from zsdr_fpga.model import Panel, spectrum_indices, waterfall_indices
+from zsdr_fpga.regs import REGS
+from zsdr_fpga.render import SP_CENTER, SP_ON
+from zsdr_fpga.waterfall import OP_WFLINE
 from spimaster import SPIMaster
 
 PAL = [(i * 0x0123 + 0x4000) & 0xffff for i in range(256)]

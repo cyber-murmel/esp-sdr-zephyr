@@ -5,7 +5,7 @@
 #include <errno.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "netframe.h"
 #include "vrt_cells.h"
@@ -43,7 +43,7 @@ void vrt_cells_start(struct vrt_cells *cells, uint32_t payload_len, uint32_t rat
  * registers before the first store, no branch in the loop, 5 instructions a word.
  */
 /* Once per sample word: at -O3, the app is -Os. */
-static ESP_SDR_CODE(PACED_SAMPLE, copy_sum) __attribute__((optimize("O3")))
+static ZSDR_CODE(PACED_SAMPLE, copy_sum) __attribute__((optimize("O3")))
 uint64_t copy_sum(uint32_t *restrict dest, const uint32_t *restrict source, size_t count)
 {
 	uint32_t sum_low = 0, sum_high = 0;
@@ -96,7 +96,7 @@ static void gap(struct vrt_cells *cells)
 	cells->gaps++;
 }
 
-ESP_SDR_CODE(PACED_SAMPLE, vrt_cells_push) __attribute__((optimize("O3")))
+ZSDR_CODE(PACED_SAMPLE, vrt_cells_push) __attribute__((optimize("O3")))
 int vrt_cells_push(struct vrt_cells *cells, const uint8_t *data, size_t len, uint64_t index)
 {
 	uint32_t need;

@@ -11,7 +11,7 @@
 
 #include <zephyr/toolchain.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "ubt_ctrl.h"
 
@@ -605,7 +605,7 @@ static ALWAYS_INLINE int ctrl_regs(struct ubt_dev *dev, const struct ubt_req *re
 	}
 }
 
-ESP_SDR_CODE(EVENT, ubt_ctrl)
+ZSDR_CODE(EVENT, ubt_ctrl)
 int ubt_ctrl(struct ubt_dev *dev, const struct ubt_req *req, uint8_t *data, size_t len)
 {
 	/* Direct calls, not a function-pointer table: the groups must inline so their bodies stay in

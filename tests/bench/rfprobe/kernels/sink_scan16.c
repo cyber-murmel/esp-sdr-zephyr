@@ -15,8 +15,8 @@
 
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_diag16.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_diag16.h>
+#include <zsdr/zsdr_place.h>
 
 #include <multiapp/stage.h>
 
@@ -24,7 +24,7 @@
 
 #define SCAN_MASK 15U
 
-ESP_SDR_CODE(PACED_SAMPLE, sink_scan16)
+ZSDR_CODE(PACED_SAMPLE, sink_scan16)
 static void sink_scan16(void *user, uint8_t *node, uint64_t index)
 {
 	struct ring_check *c = user;
@@ -32,11 +32,11 @@ static void sink_scan16(void *user, uint8_t *node, uint64_t index)
 	if (index != c->expect) {
 		c->gaps++;
 	}
-	c->expect = index + ESP_SDR_DIAG16_PAYLOAD;
-	if (((index / ESP_SDR_DIAG16_PAYLOAD) & SCAN_MASK) == 0U) {
-		const int8_t *s = (const int8_t *)(node + ESP_SDR_DIAG16_HOLE);
+	c->expect = index + ZSDR_DIAG16_PAYLOAD;
+	if (((index / ZSDR_DIAG16_PAYLOAD) & SCAN_MASK) == 0U) {
+		const int8_t *s = (const int8_t *)(node + ZSDR_DIAG16_HOLE);
 
-		for (size_t j = 0; j < ESP_SDR_DIAG16_PAYLOAD; j++) {
+		for (size_t j = 0; j < ZSDR_DIAG16_PAYLOAD; j++) {
 			if (s[j] >= RING_OUTLIER || s[j] <= -RING_OUTLIER) {
 				c->outliers++;
 			}
@@ -44,10 +44,10 @@ static void sink_scan16(void *user, uint8_t *node, uint64_t index)
 		c->scanned++;
 	}
 	if (index >= c->dump_from && c->dumped < c->nodes) {
-		memcpy(&ring_dump[c->dumped * ESP_SDR_DIAG16_PAYLOAD], node + ESP_SDR_DIAG16_HOLE,
-		       ESP_SDR_DIAG16_PAYLOAD);
+		memcpy(&ring_dump[c->dumped * ZSDR_DIAG16_PAYLOAD], node + ZSDR_DIAG16_HOLE,
+		       ZSDR_DIAG16_PAYLOAD);
 		c->dumped++;
 	}
 }
 
-MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
+MULTIAPP_KERNEL_DEFINE(ring_sink, zsdr_diag16_sink_t, sink_scan16);

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Signal processing of the esp_sdr 802.15.4 driver, portable C so the unit
+ * Signal processing of the zsdr 802.15.4 driver, portable C so the unit
  * test (tests/unit/ieee154_dsp) runs the same code: the transmit
  * waveform from slot templates at the DAC rate, and the receive mix and
  * decimation of 16 MS/s capture words to the PHY's 4 MS/s.
@@ -18,10 +18,10 @@
 #include <zephyr/sys/util.h>
 #include <zephyr/toolchain.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/esp_sdr_rx.h>
-#include <esp_sdr/esp_sdr_tx.h>
-#include <esp_sdr/ieee154_phy.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/zsdr_rx.h>
+#include <zsdr/zsdr_tx.h>
+#include <zsdr/ieee154_phy.h>
 
 /* The LO sits this far below the channel: its leakage and the DC offset stay out of the band. */
 #define IEEE154_DSP_LO_OFFSET_MHZ 4U
@@ -48,8 +48,8 @@ struct ieee154_dsp_tx {
 
 /*
  * A waveform generator: DAC words [index, index + n) of the frame in @p user (a struct
- * ieee154_dsp_tx) into dst, the shape of esp_sdr_ring_gen_t and esp_sdr_tx_dac_gen_t. The type of
- * the driver's hot-swap stage tx_gen (lib/ieee802154/ieee154_esp_sdr.c; its kernels are in
+ * ieee154_dsp_tx) into dst, the shape of zsdr_ring_gen_t and zsdr_tx_dac_gen_t. The type of
+ * the driver's hot-swap stage tx_gen (lib/ieee802154/ieee154_zsdr.c; its kernels are in
  * tests/bench/wpan/kernels, which share this header: it is the stage's ABI).
  */
 typedef void (*ieee154_dsp_tx_gen_fn_t)(void *user, uint32_t *dst, uint64_t index, uint32_t n);
@@ -68,17 +68,17 @@ static inline void ieee154_dsp_tmpl_init_slot(ieee154_dsp_tmpl_t *tmpl, float am
 	const float prv = ieee154_dsp_chip_sign(prv_chip);
 
 	for (unsigned int slot_sample = 0; slot_sample < IEEE154_DSP_SLOT; slot_sample++) {
-		float cur_phase = ESP_SDR_TAU_F * (float)slot_sample;
-		float prv_phase = ESP_SDR_TAU_F * (float)(slot_sample + 20U);
+		float cur_phase = ZSDR_TAU_F * (float)slot_sample;
+		float prv_phase = ZSDR_TAU_F * (float)(slot_sample + 20U);
 		float cur_pulse = cur * sinf(cur_phase / 80.0f);
 		float prv_pulse = prv * sinf(prv_phase / 80.0f);
 		float i = parity == 0 ? cur_pulse : prv_pulse, q = parity == 0 ? prv_pulse : cur_pulse;
-		float mix_phase_rad = ESP_SDR_TAU_F * (float)IEEE154_DSP_LO_OFFSET_MHZ / 40.0f *
+		float mix_phase_rad = ZSDR_TAU_F * (float)IEEE154_DSP_LO_OFFSET_MHZ / 40.0f *
 				      (float)slot_sample;
 		float i_rotated = amp * (i * cosf(mix_phase_rad) - q * sinf(mix_phase_rad));
 		float q_rotated = amp * (i * sinf(mix_phase_rad) + q * cosf(mix_phase_rad));
 
-		(*tmpl)[parity][cur_chip][prv_chip][slot_sample] = esp_sdr_tx_word(
+		(*tmpl)[parity][cur_chip][prv_chip][slot_sample] = zsdr_tx_word(
 			(int16_t)lrintf(i_rotated), (int16_t)lrintf(conj ? -q_rotated : q_rotated));
 	}
 }
@@ -206,7 +206,7 @@ ieee154_dsp_copy_slot_any(bool vec, uint32_t *dst, const uint32_t *src)
 }
 
 /*
- * DAC words for samples [index, index + count_samples) of the frame (an esp_sdr_tx_dac_gen_t
+ * DAC words for samples [index, index + count_samples) of the frame (an zsdr_tx_dac_gen_t
  * body). Has to beat the DAC (40 MS/s) with room to spare.
  *
  * Whole slots that have a next chip run off a shift register of the chips: the next slot's
@@ -314,10 +314,10 @@ static inline int16_t *ieee154_dsp_premix(uint32_t *words, size_t count_words)
 	size_t word_index = 0;
 
 	for (; word_index + 4U <= count_words; word_index += 4U) {
-		const int32_t i_word0 = esp_sdr_rx_i(words[word_index]), q_word0 = esp_sdr_rx_q(words[word_index]);
-		const int32_t i_word1 = esp_sdr_rx_i(words[word_index + 1U]), q_word1 = esp_sdr_rx_q(words[word_index + 1U]);
-		const int32_t i_word2 = esp_sdr_rx_i(words[word_index + 2U]), q_word2 = esp_sdr_rx_q(words[word_index + 2U]);
-		const int32_t i_word3 = esp_sdr_rx_i(words[word_index + 3U]), q_word3 = esp_sdr_rx_q(words[word_index + 3U]);
+		const int32_t i_word0 = zsdr_rx_i(words[word_index]), q_word0 = zsdr_rx_q(words[word_index]);
+		const int32_t i_word1 = zsdr_rx_i(words[word_index + 1U]), q_word1 = zsdr_rx_q(words[word_index + 1U]);
+		const int32_t i_word2 = zsdr_rx_i(words[word_index + 2U]), q_word2 = zsdr_rx_q(words[word_index + 2U]);
+		const int32_t i_word3 = zsdr_rx_i(words[word_index + 3U]), q_word3 = zsdr_rx_q(words[word_index + 3U]);
 
 		/* (-j)^n: 1, -j, -1, j. */
 		words[word_index] = (uint16_t)i_word0 | ((uint32_t)(uint16_t)q_word0 << 16);
@@ -326,7 +326,7 @@ static inline int16_t *ieee154_dsp_premix(uint32_t *words, size_t count_words)
 		words[word_index + 3U] = (uint16_t)-q_word3 | ((uint32_t)(uint16_t)i_word3 << 16);
 	}
 	for (; word_index < count_words; word_index++) {
-		const int32_t i = esp_sdr_rx_i(words[word_index]), q = esp_sdr_rx_q(words[word_index]);
+		const int32_t i = zsdr_rx_i(words[word_index]), q = zsdr_rx_q(words[word_index]);
 		static const int8_t cos_sign[4] = {1, 0, -1, 0}, sin_sign[4] = {0, 1, 0, -1};
 		const int32_t i_mixed = cos_sign[word_index & 3U] * i + sin_sign[word_index & 3U] * q;
 		const int32_t q_mixed = cos_sign[word_index & 3U] * q - sin_sign[word_index & 3U] * i;
@@ -418,7 +418,7 @@ static inline float ieee154_dsp_cfo(const int16_t *samples_iq, size_t count_samp
 		return 0.0f;
 	}
 	/* arg(-S) = 2 tau f T, T = 0.5 us */
-	return (float)(atan2(-sum_sq_im, -sum_sq_re) / (2.0 * ESP_SDR_TAU * 0.5e-6));
+	return (float)(atan2(-sum_sq_im, -sum_sq_re) / (2.0 * ZSDR_TAU * 0.5e-6));
 }
 
 /*
@@ -461,7 +461,7 @@ static inline float ieee154_dsp_freq(const int16_t *samples_iq, size_t count_sam
 		cnt++;
 	}
 	/* One sample is 0.25 us. */
-	return cnt != 0U ? (float)(sum / (double)cnt / (ESP_SDR_TAU * 0.25e-6)) : 0.0f;
+	return cnt != 0U ? (float)(sum / (double)cnt / (ZSDR_TAU * 0.25e-6)) : 0.0f;
 }
 
 /*
@@ -489,7 +489,7 @@ static inline void ieee154_dsp_steps(const int16_t *samples_iq, size_t count_sam
 			continue;
 		}
 		double angle_rad = atan2(x_q * y_i - x_i * y_q, x_i * y_i + x_q * y_q);
-		int bin_index = (int)((angle_rad + ESP_SDR_TAU / 2.0) / (ESP_SDR_TAU / 8.0));
+		int bin_index = (int)((angle_rad + ZSDR_TAU / 2.0) / (ZSDR_TAU / 8.0));
 
 		hist[bin_index < 0 ? 0 : (bin_index > 7 ? 7 : bin_index)]++;
 	}

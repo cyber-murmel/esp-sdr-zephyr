@@ -23,8 +23,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Receive and transmit words: esp_sdr_rx_i/q(), esp_sdr_tx_word(). */
-#include <esp_sdr/esp_sdr.h>
+/* Receive and transmit words: zsdr_rx_i/q(), zsdr_tx_word(). */
+#include <zsdr/zsdr.h>
 
 #include "rs.h"
 

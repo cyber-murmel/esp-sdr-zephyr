@@ -6,7 +6,7 @@
 #
 # GNU Radio Python Flow Graph
 # Title: Data link
-# Author: esp-sdr
+# Author: zsdr
 # Description: Text messages between two boards running this app (or a GNU Radio peer): GFSK at 25 kbaud, CRC-32, acknowledged and sent again until acknowledged; received text and link statistics on the display.
 # GNU Radio version: 3.10.12.0
 
@@ -173,7 +173,7 @@ class datalink(gr.top_block, Qt.QWidget):
         for c in range(0, 2):
             self.tabs_grid_layout_0.setColumnStretch(c, 1)
         self.soapy_custom_source_0 = None
-        dev = 'driver=' + 'esdr'
+        dev = 'driver=' + 'zsdr'
         stream_args = ''
         tune_args = ['']
         settings = ['']
@@ -191,7 +191,7 @@ class datalink(gr.top_block, Qt.QWidget):
         self.soapy_custom_source_0.set_dc_offset(0, 0)
         self.soapy_custom_source_0.set_iq_balance(0, 0)
         self.soapy_custom_sink_0 = None
-        dev = 'driver=' + 'esdr'
+        dev = 'driver=' + 'zsdr'
         stream_args = ''
         tune_args = ['']
         settings = ['']

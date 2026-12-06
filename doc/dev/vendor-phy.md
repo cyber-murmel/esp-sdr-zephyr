@@ -10,9 +10,9 @@ This page holds the vendor PHY calls the library makes on the ESP32-S3 and ESP32
 
 | Function | Chip | Library | Called as | Evidence |
 |---|---|---|---|---|
-| `set_chanfreq(mhz, cbw)` | ESP32-S3 | libphy | `(channel ? mhz : 2412, cbw)`, cbw 0 or 2 | *working* `esp_sdr_tune()` in `lib/esp_sdr/src/esp_sdr.c`; *decompile* S3 `phy_rfpll.o` |
-| `chip_v7_set_chan(mhz, mode)` | ESP32-C6 | libphy | `(channel ? mhz : 2412, cbw)` | *working* `esp_sdr_tune()` in `lib/esp_sdr/src/esp_sdr.c`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:12-19` |
-| `set_rf_freq_offset(xtal, mhz, khz)` | ESP32-S3 | libphy | `(0, PLL MHz, kHz + offset)` | *working* `esp_sdr_tune()` in `lib/esp_sdr/src/esp_sdr.c`, its declaration in `lib/esp_sdr/src/esp_sdr_priv.h`; *decompile* S3 `phy_rfpll.o`; *measured*: the bench SDM values fit 40 MHz |
+| `set_chanfreq(mhz, cbw)` | ESP32-S3 | libphy | `(channel ? mhz : 2412, cbw)`, cbw 0 or 2 | *working* `zsdr_tune()` in `lib/zsdr/src/zsdr.c`; *decompile* S3 `phy_rfpll.o` |
+| `chip_v7_set_chan(mhz, mode)` | ESP32-C6 | libphy | `(channel ? mhz : 2412, cbw)` | *working* `zsdr_tune()` in `lib/zsdr/src/zsdr.c`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:12-19` |
+| `set_rf_freq_offset(xtal, mhz, khz)` | ESP32-S3 | libphy | `(0, PLL MHz, kHz + offset)` | *working* `zsdr_tune()` in `lib/zsdr/src/zsdr.c`, its declaration in `lib/zsdr/src/zsdr_priv.h`; *decompile* S3 `phy_rfpll.o`; *measured*: the bench SDM values fit 40 MHz |
 | `phy_set_freq(mhz, khz)` | ESP32-C6 | libphy | `(PLL MHz, kHz + offset)` | *decompile* C6 `libphy.a` `phy_rfpll.o` |
 
 - `set_chanfreq()` converts MHz to a channel (`rom_mhz2ieee`), then calls
@@ -31,8 +31,8 @@ This page holds the vendor PHY calls the library makes on the ESP32-S3 and ESP32
 
 | Functions | Chip | Library | Called as | Evidence |
 |---|---|---|---|---|
-| `stop_tx_tone`, `rom_pbus_workmode`, `rom_pbus_xpd_tx_off`, `rom_pbus_xpd_rx_on`, `rom_set_rxclk_en`, `rom_pbus_xpd_tx_on` | ESP32-S3 | libphy, ROM | receive: `stop_tx_tone(1)`, `workmode()`, `xpd_tx_off()`, `xpd_rx_on(1)`, `set_rxclk_en(1)`; transmit: `workmode()`, `xpd_rx_on(0)`, `xpd_tx_on(1)` | *working* `rx_front_end()` in `lib/esp_sdr/src/esp_sdr_rx.c`, `esp_sdr_tx_front_end()` in `lib/esp_sdr/src/esp_sdr_tx.c`; *upstream* `modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:92-106` |
-| `ram_stop_tx_tone`, `pbus_workmode`, `rom_pbus_xpd_tx_off`, `ram_pbus_xpd_rx_on`, `set_rxclk_en` | ESP32-C6 | libphy, ROM | receive: `stop_tx_tone(1)`, `workmode()`, `xpd_tx_off()`, `xpd_rx_on(1)`, `set_rxclk_en(1)` | *working* `rx_front_end()` in `lib/esp_sdr/src/esp_sdr_rx.c`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h` declares the calls, and the S3 sequence in `targets/esp32s3/receiver.c:92-106` is the model |
+| `stop_tx_tone`, `rom_pbus_workmode`, `rom_pbus_xpd_tx_off`, `rom_pbus_xpd_rx_on`, `rom_set_rxclk_en`, `rom_pbus_xpd_tx_on` | ESP32-S3 | libphy, ROM | receive: `stop_tx_tone(1)`, `workmode()`, `xpd_tx_off()`, `xpd_rx_on(1)`, `set_rxclk_en(1)`; transmit: `workmode()`, `xpd_rx_on(0)`, `xpd_tx_on(1)` | *working* `rx_front_end()` in `lib/zsdr/src/zsdr_rx.c`, `zsdr_tx_front_end()` in `lib/zsdr/src/zsdr_tx.c`; *upstream* `modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:92-106` |
+| `ram_stop_tx_tone`, `pbus_workmode`, `rom_pbus_xpd_tx_off`, `ram_pbus_xpd_rx_on`, `set_rxclk_en` | ESP32-C6 | libphy, ROM | receive: `stop_tx_tone(1)`, `workmode()`, `xpd_tx_off()`, `xpd_rx_on(1)`, `set_rxclk_en(1)` | *working* `rx_front_end()` in `lib/zsdr/src/zsdr_rx.c`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h` declares the calls, and the S3 sequence in `targets/esp32s3/receiver.c:92-106` is the model |
 
 The sequence (from upstream's `prepare_rx()`) forces the analog chain and the receive clock on with
 the MAC idle, so the engine sees live ADC data. The chain then needs to settle: after a retune see
@@ -43,9 +43,9 @@ the MAC idle, so the engine sees live ADC data. The chain then needs to settle: 
 
 | Function | Chip | Library | Called as | What it does | Evidence |
 |---|---|---|---|---|---|
-| `force_rx_gain(force, index, bt)` | ESP32-S3, ESP32-C6 | librftest | `(manual, index, 0)`; index 40 while the AGC is in charge | forces AGC_FORCE_REG (above) | `gain_apply()` in `lib/esp_sdr/src/esp_sdr_rx.c` |
-| `force_tx_gain(gain, bb, dig)` | ESP32-S3 | librftest | the ladder step, dig 0 | turns TX power tracking off, writes TX gain memory slot 0 (`rom_set_tx_gain_mem(0, 1, ...)`) and the digital gain; the ladder is in [Gain](../radio/gain.md) | *working* `tx_ladder` and `tx_gain_apply()` in `lib/esp_sdr/src/esp_sdr_tx.c`; *decompile* S3 `wifi.o` |
-| `force_txon_mode(en, mode, ofs)` | ESP32-S3 | librftest | `(1, 0, 0)` for transmit, `(0, 0, 0)` for receive | writes FE_TX_CTRL_REG and FE_R110_REG; ends with `rom_force_txon` | *working* `esp_sdr_tx_front_end()` in `lib/esp_sdr/src/esp_sdr_tx.c`; *decompile* S3 `phy_test.o` |
+| `force_rx_gain(force, index, bt)` | ESP32-S3, ESP32-C6 | librftest | `(manual, index, 0)`; index 40 while the AGC is in charge | forces AGC_FORCE_REG (above) | `gain_apply()` in `lib/zsdr/src/zsdr_rx.c` |
+| `force_tx_gain(gain, bb, dig)` | ESP32-S3 | librftest | the ladder step, dig 0 | turns TX power tracking off, writes TX gain memory slot 0 (`rom_set_tx_gain_mem(0, 1, ...)`) and the digital gain; the ladder is in [Gain](../radio/gain.md) | *working* `tx_ladder` and `tx_gain_apply()` in `lib/zsdr/src/zsdr_tx.c`; *decompile* S3 `wifi.o` |
+| `force_txon_mode(en, mode, ofs)` | ESP32-S3 | librftest | `(1, 0, 0)` for transmit, `(0, 0, 0)` for receive | writes FE_TX_CTRL_REG and FE_R110_REG; ends with `rom_force_txon` | *working* `zsdr_tx_front_end()` in `lib/zsdr/src/zsdr_tx.c`; *decompile* S3 `phy_test.o` |
 
 ## Dump engine reference
 
@@ -56,10 +56,10 @@ dump engine's registers (*decompile*: S3 `mac_common.o`).
 
 | Functions | Chip | Called as | Evidence |
 |---|---|---|---|
-| `esp_wifi_set_ps()`, `esp_wifi_set_promiscuous()`, `esp_wifi_set_channel()` | ESP32-S3, ESP32-C6 | `WIFI_PS_NONE`; `true`; `(1, WIFI_SECOND_CHAN_NONE)` | *working* `radio_up()` in `lib/esp_sdr/src/esp_sdr.c` |
+| `esp_wifi_set_ps()`, `esp_wifi_set_promiscuous()`, `esp_wifi_set_channel()` | ESP32-S3, ESP32-C6 | `WIFI_PS_NONE`; `true`; `(1, WIFI_SECOND_CHAN_NONE)` | *working* `radio_up()` in `lib/zsdr/src/zsdr.c` |
 
 - The register pages state that the engine and the PHY calls need the Wi-Fi driver up.
-- `CONFIG_ESP_SDR_PHY_ONLY` brings the PHY up without the driver on the S3, C6 and S31
+- `CONFIG_ZSDR_PHY_ONLY` brings the PHY up without the driver on the S3, C6 and S31
   ([Samples in and out](../samples/chain.md#radio-without-the-wi-fi-driver)).
 - NULL mode accepts a channel only in promiscuous mode.
 

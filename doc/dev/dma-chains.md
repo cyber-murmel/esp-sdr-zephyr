@@ -11,7 +11,7 @@ Status: roadmap with two built pieces, the S3 gather and the S3 backup DMA's reg
 This page is a roadmap, with two built pieces (the S3 gather, [below](dma-chains-experiments.md#the-s3-layer-as-built), and the S3 backup DMA's register lists, [below](dma-chains-experiments.md#the-s3-backup-dma-register-lists)). It asks whether descriptor lists
 (GDMA chains, rings and re-linking, REGDMA) can become one project-wide way of moving I/Q samples.
 It says how each chip moves samples today, ranks the four places where a list would replace a CPU
-copy, sketches one common layer (`esp_sdr_dma`) and lists the experiments that decide each lever.
+copy, sketches one common layer (`zsdr_dma`) and lists the experiments that decide each lever.
 It sits in the reference part because it plans work; the guides of Part 2 describe what exists.
 
 Only the S3 layer is built, and its sections give the numbers measured on the DevKitC. The S31's transmit-side

@@ -323,7 +323,7 @@ static const struct shell_transport_api tp_api = {
 static const struct shell_transport shell_transport_ssh = {.api = &tp_api, .ctx = &shell_tp};
 
 /* The log queue is of no use: the session's shell takes no log (shell_init(..., false, ...)). */
-SHELL_DEFINE(ssh_sh, "esdr:~$ ", &shell_transport_ssh, 64, 0, SHELL_FLAG_OLF_CRLF);
+SHELL_DEFINE(ssh_sh, "zsdr:~$ ", &shell_transport_ssh, 64, 0, SHELL_FLAG_OLF_CRLF);
 
 static bool shell_taken;
 /* The shell thread's life: ssh_sh_thread is one object, made again by every shell_init() */
@@ -599,7 +599,7 @@ static void exec_run(void *arg)
 }
 
 /*
- * A command of the Zephyr shell for a caller inside the host (the MicroPython extension's esdr.shell()), on this
+ * A command of the Zephyr shell for a caller inside the host (the MicroPython extension's zsdr.shell()), on this
  * instance as an exec request is: its output goes to @p out. One at a time, and not while an SSH session has the shell
  * (-EBUSY after a wait). The caller's thread runs the command, so it must be one that may touch the flash.
  */

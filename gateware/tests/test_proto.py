@@ -3,8 +3,8 @@ import random
 
 from amaranth.sim import Simulator
 
-from esdr_fpga.core import SCRATCH_RAM, Core
-from esdr_fpga.regs import ID, REGS
+from zsdr_fpga.core import SCRATCH_RAM, Core
+from zsdr_fpga.regs import ID, REGS
 from spimaster import SPIMaster
 
 

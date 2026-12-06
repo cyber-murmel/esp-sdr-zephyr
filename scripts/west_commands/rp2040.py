@@ -23,7 +23,7 @@ BADGE_ID = (0x16D0, 0x0F9A)
 ROM_ID = (0x2E8A, 0x0003)
 FLASH_BYTES = 2 * 1024 * 1024
 
-# esp_sdr/mch2022_coproc.h
+# zsdr/mch2022_coproc.h
 IF_LINK = 6
 IF_WEBUSB_ESP32 = 4
 REQ_GET_INFO = 0x01

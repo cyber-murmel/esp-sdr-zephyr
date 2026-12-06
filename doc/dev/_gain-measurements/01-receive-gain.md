@@ -22,7 +22,7 @@ Setup of the S3 result: the Ubertooth app of the first entry, on the same XIAO E
 The loss was seen after minutes of traffic on either board of the S3 link. The AGC force register is `0x6001c02c`.
 
 - A ring run re-forces between units: every 20 ms when it sends bursts, every second when it only receives. `apps/chancap`'s 128 us units dropped a few samples at each re-force.
-- The library's check lives in `esp_sdr_rx_gain_refresh()` in `lib/esp_sdr/src/esp_sdr_rx.c`, with `GAIN_REFRESH_MS`.
+- The library's check lives in `zsdr_rx_gain_refresh()` in `lib/zsdr/src/zsdr_rx.c`, with `GAIN_REFRESH_MS`.
 
 ## Clip guard doubling, bench 2026-11-12, night
 

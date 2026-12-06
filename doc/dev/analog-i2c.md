@@ -43,10 +43,10 @@ The host values in code are therefore cosmetic, and inconsistent across the chip
 - Upstream's docs say host 1 for BBTOP on every chip, while its S3 code passes 0.
 - The HAL headers give hosts that do not match the routing (`I2C_BBPLL_HOSTID 1` for a master 0
   block).
-- Evidence, ESP32-S3: `BBTOP_HOST` in `lib/esp_sdr/src/esp_sdr_priv.h`;
+- Evidence, ESP32-S3: `BBTOP_HOST` in `lib/zsdr/src/zsdr_priv.h`;
   `modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:76`;
   `modules/hal/espressif/components/soc/esp32s3/include/soc/regi2c_bbpll.h:18-19`.
-- Evidence, ESP32-C6: `BBTOP_HOST` in `lib/esp_sdr/src/esp_sdr_priv.h`.
+- Evidence, ESP32-C6: `BBTOP_HOST` in `lib/zsdr/src/zsdr_priv.h`.
 - Evidence, upstream's docs: `modules/lib/esp-sdr/docs/rx-controls.md:43`.
 
 ## Locking
@@ -58,20 +58,20 @@ The host values in code are therefore cosmetic, and inconsistent across the chip
   (`modules/hal/espressif/components/esp_phy/src/phy_override.c:50-58`).
 - The Wi-Fi PHY code may run a sequence at any time, on two cores even at the same time as the
   library. So every `rom_chip_i2c_*` sequence in the library takes `regi2c_enter_critical()` too
-  (*working*: its declaration in `lib/esp_sdr/src/esp_sdr_priv.h`).
+  (*working*: its declaration in `lib/zsdr/src/zsdr_priv.h`).
 
 ## Cost
 
 An access costs tens of microseconds, so the library writes the filter codes at front-end setup,
 not around every capture (*measured*: the comment above `lpf_apply()` in
-`lib/esp_sdr/src/esp_sdr_rx.c`).
+`lib/zsdr/src/zsdr_rx.c`).
 
 ## Block map
 
 Register counts are the loop bounds of the vendor's debug dump `phy_i2c_check()`. The S3 names are
 the dump's strings, the C6 names the HAL's comment.
 
-| Block | Diagram block | ESP32-S3 name, registers | Used by `esp_sdr` | ESP32-C6 name, registers | Used by `esp_sdr` |
+| Block | Diagram block | ESP32-S3 name, registers | Used by `zsdr` | ESP32-C6 name, registers | Used by `zsdr` |
 |---|---|---|---|---|---|
 | 0x61 | | `i2c_ulp`, 9 | no | ULP, 11 | no (a symptom of stale modem state) |
 | 0x62 | VCO and its calibration | `i2c_rfpll`, 13 (0 to 12) | VCO status | PLL, 19 (0 to 18) | VCO status, LO divider |

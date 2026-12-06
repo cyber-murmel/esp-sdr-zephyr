@@ -26,7 +26,7 @@
 #include <zephyr/sys/util.h>
 
 #include <esp_attr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 #include <hal/gpio_ll.h>
 #include <hal/sdio_slave_ll.h>
 #include <soc/gpio_struct.h>
@@ -126,7 +126,7 @@ void sdio_link_init(void)
 }
 
 /* An emptied receive buffer back to the tail of the DMA's list, with its token. */
-ESP_SDR_CODE(PACED_CHUNK, rx_recycle)
+ZSDR_CODE(PACED_CHUNK, rx_recycle)
 static void rx_recycle(uint32_t k)
 {
 	sdio_slave_ll_desc_t *descriptor = &rx_desc[k];
@@ -142,7 +142,7 @@ static void rx_recycle(uint32_t k)
 }
 
 /* The host restarted: drop what it will not read, start the counters again. */
-ESP_SDR_CODE(PACED_CHUNK, host_restart)
+ZSDR_CODE(PACED_CHUNK, host_restart)
 static void host_restart(void)
 {
 	sdio_slave_ll_send_stop(slc);
@@ -165,7 +165,7 @@ static void host_restart(void)
 	}
 }
 
-ESP_SDR_CODE(PACED_CHUNK, sdio_link_readable)
+ZSDR_CODE(PACED_CHUNK, sdio_link_readable)
 bool sdio_link_readable(void)
 {
 	sdio_slave_ll_slvint_t slv;
@@ -189,13 +189,13 @@ bool sdio_link_readable(void)
 	}
 }
 
-ESP_SDR_CODE(PACED_CHUNK, sdio_link_getc)
+ZSDR_CODE(PACED_CHUNK, sdio_link_getc)
 uint8_t sdio_link_getc(void)
 {
 	return rx_buf[rx_cur][rx_off++];
 }
 
-ESP_SDR_CODE(PACED_CHUNK, sdio_link_queue)
+ZSDR_CODE(PACED_CHUNK, sdio_link_queue)
 bool sdio_link_queue(const uint8_t *payload, size_t length_bytes, bool block)
 {
 	sdio_slave_ll_desc_t *descriptor;
@@ -214,7 +214,7 @@ bool sdio_link_queue(const uint8_t *payload, size_t length_bytes, bool block)
 	return true;
 }
 
-ESP_SDR_CODE(PACED_CHUNK, sdio_link_pump)
+ZSDR_CODE(PACED_CHUNK, sdio_link_pump)
 void sdio_link_pump(void)
 {
 	if (tx.end != tx.start) {
@@ -253,13 +253,13 @@ void sdio_link_pump(void)
 	tx.end = stop;
 }
 
-ESP_SDR_CODE(PACED_CHUNK, sdio_link_pending)
+ZSDR_CODE(PACED_CHUNK, sdio_link_pending)
 uint32_t sdio_link_pending(void)
 {
 	return tx.head - tx.start;
 }
 
-ESP_SDR_CODE(PACED_CHUNK, sdio_link_blocks_done)
+ZSDR_CODE(PACED_CHUNK, sdio_link_blocks_done)
 uint32_t sdio_link_blocks_done(void)
 {
 	return tx.blocks_done;

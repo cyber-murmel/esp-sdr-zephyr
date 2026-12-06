@@ -3,7 +3,7 @@
 
 import struct
 
-from esdr_fpga.proto import OP_READ, OP_WRITE
+from zsdr_fpga.proto import OP_READ, OP_WRITE
 
 __all__ = ["SPIMaster"]
 
@@ -38,7 +38,7 @@ class SPIMaster:
         await self.frame(ctx, struct.pack(f"<BH{len(words)}H", OP_WRITE, addr, *words))
 
     async def read(self, ctx, addr, n):
-        """As esdr_fpga_reg_read(): a 7-byte header, then 2n bytes in."""
+        """As zsdr_fpga_reg_read(): a 7-byte header, then 2n bytes in."""
         head = struct.pack("<BHHH", OP_READ, addr, n, 0)
         rx = await self.frame(ctx, head, 2 * n)
         return list(struct.unpack(f"<{n}H", rx[-2 * n:]))

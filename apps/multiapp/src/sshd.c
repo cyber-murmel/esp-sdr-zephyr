@@ -809,7 +809,7 @@ static void server_up(void)
 		char ver[40];
 
 		gitver_text(ver, sizeof(ver));
-		snprintf(banner, sizeof(banner), "esp-sdr multiapp %s\n", ver);
+		snprintf(banner, sizeof(banner), "zsdr multiapp %s\n", ver);
 		ssh_server_set_banner(banner);
 	}
 	/* publickey only: no password; any user name (the key is the identity) */

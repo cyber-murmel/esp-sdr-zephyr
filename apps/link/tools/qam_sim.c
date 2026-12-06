@@ -18,7 +18,7 @@
 #include <string.h>
 #include <time.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "qam.h"
 #include "hamming.h"
@@ -35,7 +35,7 @@ static double gauss(void)
 {
 	double uniform_a = (rand() + 1.0) / (RAND_MAX + 2.0), uniform_b = (rand() + 1.0) / (RAND_MAX + 2.0);
 
-	return sqrt(-2.0 * log(uniform_a)) * cos(ESP_SDR_TAU * uniform_b);
+	return sqrt(-2.0 * log(uniform_a)) * cos(ZSDR_TAU * uniform_b);
 }
 
 static int rs_selftest(void)
@@ -110,7 +110,7 @@ static void channel(const uint32_t *frame_words, size_t len, const struct chan *
 	if (getenv("SEG")) {
 		printf("true start %zu (and +%zu)\n", (len - off) % len, len);
 	}
-	double phase = ESP_SDR_TAU * rand() / RAND_MAX, sig = 0.0, prev[2][2] = {{0}};
+	double phase = ZSDR_TAU * rand() / RAND_MAX, sig = 0.0, prev[2][2] = {{0}};
 	double cfo_step = impair->cfo_hz / 80e6;
 	static double rot_i[WIN], rot_q[WIN];
 
@@ -125,7 +125,7 @@ static void channel(const uint32_t *frame_words, size_t len, const struct chan *
 		prev[1][1] = prev[0][1];
 		prev[0][0] = i;
 		prev[0][1] = q;
-		phase += ESP_SDR_TAU * cfo_step + impair->pn_rad * gauss();
+		phase += ZSDR_TAU * cfo_step + impair->pn_rad * gauss();
 		rot_i[index] = impair->gain * (isi_i * cos(phase) - isi_q * sin(phase));
 		rot_q[index] = impair->gain * (isi_i * sin(phase) + isi_q * cos(phase));
 		sig += rot_i[index] * rot_i[index] + rot_q[index] * rot_q[index];

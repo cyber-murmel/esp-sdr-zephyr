@@ -1,8 +1,8 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The expansion kernels (txs_expand.h): the 8+8 word against esp_sdr_tx_word() and
- * esp_sdr_replay_word() for every 16 bit value, the fast kernels against the reference for
+ * The expansion kernels (txs_expand.h): the 8+8 word against zsdr_tx_word() and
+ * zsdr_replay_word() for every 16 bit value, the fast kernels against the reference for
  * every count up to 70 and big ones, sources at 0 and 2 mod 4, canaries around the destination,
  * zero fill of a range, selection by name.
  */
@@ -11,8 +11,8 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_replay.h>
-#include <esp_sdr/esp_sdr_tx.h>
+#include <zsdr/zsdr_replay.h>
+#include <zsdr/zsdr_tx.h>
 #include <test_rng.h>
 
 #include "txs_asan.h"
@@ -26,10 +26,10 @@ ZTEST(txs_expand, test_word_golden)
 	for (uint32_t x = 0; x < 65536U; x++) {
 		int16_t i = (int8_t)(x & 0xffU), q = (int8_t)(x >> 8);
 
-		zassert_equal(txs_iq8_word(x), esp_sdr_tx_word(i * 4, q * 4), "x %04x", x);
+		zassert_equal(txs_iq8_word(x), zsdr_tx_word(i * 4, q * 4), "x %04x", x);
 		/* the replay word clamps at -511: only -128 differs, and only there */
 		if (i != -128 && q != -128) {
-			zassert_equal(txs_iq8_word(x), esp_sdr_replay_word(i * 4, q * 4), "x %04x", x);
+			zassert_equal(txs_iq8_word(x), zsdr_replay_word(i * 4, q * 4), "x %04x", x);
 		}
 	}
 	zassert_equal(txs_iq8_word(0x0000), 0U);
@@ -47,7 +47,7 @@ ZTEST(txs_expand, test_ref_reads_wire_order)
 
 	txs_kern_ref.iq8(d, b, 4);
 	for (int k = 0; k < 4; k++) {
-		zassert_equal(d[k], esp_sdr_tx_word((int8_t)b[2 * k] * 4, (int8_t)b[2 * k + 1] * 4));
+		zassert_equal(d[k], zsdr_tx_word((int8_t)b[2 * k] * 4, (int8_t)b[2 * k + 1] * 4));
 	}
 }
 

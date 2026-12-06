@@ -10,9 +10,9 @@ duplex). gr.top_block plans a flowgraph here when it has the packet blocks:
 
 Either chain may be missing. The stream blocks between the PDU blocks see one packet at a time
 (a tagged stream's packet is a burst on the air). The radio receives into a ring in memory
-(esdr.rx_start(wrap=True)), which esdr's FSK receiver (C, as digital/_fsk.py) reads at every
+(zsdr.rx_start(wrap=True)), which zsdr's FSK receiver (C, as digital/_fsk.py) reads at every
 pass of the Qt GUI loop; where the radio engine runs the receiver itself (the ESP32-C5, short
-of RAM for a ring: esdr.rx_start(fsk=...)), the pass collects its frames (esdr.fsk_frames()).
+of RAM for a ring: zsdr.rx_start(fsk=...)), the pass collects its frames (zsdr.fsk_frames()).
 The frames come out of tagged_stream_to_pdu as PDUs whose metadata
 holds what the access code measured: "snr" (dB), "rssi" (dBFS), "freq_offset" (Hz), "errors"
 (access code bit errors). A PDU into pdu_to_tagged_stream becomes a burst: the receiver stops,
@@ -32,7 +32,7 @@ frequency set; a new frequency starts the correction again.
 
 import time
 
-import esdr
+import zsdr
 from gnuradio import _gui, gr
 
 # The guard: the ESP32-C5 listens again some 25 ms after its burst (retuning takes 19 ms).
@@ -41,8 +41,8 @@ DEFER_MS = 300
 # The capture ring, and the most a pass takes from it (0.1 s at 250 kS/s).
 RING_S = 0.5
 PASS_SAMPLES = 25000
-# The transmitter starts once this much is queued (CONFIG_ESP_SDR_TX_DAC_PREBUF_MS, the S3; a
-# board's esdr.TX_PREBUF_S says otherwise): bursts are padded with silence to it, and stopped
+# The transmitter starts once this much is queued (CONFIG_ZSDR_TX_DAC_PREBUF_MS, the S3; a
+# board's zsdr.TX_PREBUF_S says otherwise): bursts are padded with silence to it, and stopped
 # once their samples have played.
 PREBUF_S = 0.02
 PAD_SAMPLES = 256
@@ -91,8 +91,8 @@ class Link:
         self._plan_rx()
         self._plan_tx()
         self.ring = None
-        # The radio engine runs the receiver (esdr.fsk_frames()), or the passes do on a ring.
-        self.engine = hasattr(esdr, "fsk_frames")
+        # The radio engine runs the receiver (zsdr.fsk_frames()), or the passes do on a ring.
+        self.engine = hasattr(zsdr, "fsk_frames")
         self.rx_on = False
         self.tx = False
         self.bursts = []
@@ -129,8 +129,8 @@ class Link:
             if b._kind != "pkt":
                 raise ValueError("{} on the way to tagged_stream_to_pdu".format(b.name()))
             self.rx_chain.append(b)
-        if self.rate not in esdr.RATES:
-            raise ValueError("a packet receiver runs at one of {}".format(esdr.RATES))
+        if self.rate not in zsdr.RATES:
+            raise ValueError("a packet receiver runs at one of {}".format(zsdr.RATES))
         sps = self.demod.samples_per_symbol()
         self.rx = self.sync._receiver(sps)
 
@@ -177,7 +177,7 @@ class Link:
     # ---- running ----
 
     def start(self):
-        if not hasattr(esdr, "rx_count"):
+        if not hasattr(zsdr, "rx_count"):
             raise OSError("this firmware has no ring capture for packet flowgraphs: update it")
         import array
 
@@ -196,10 +196,10 @@ class Link:
     def stop(self):
         _gui.poll(self.poll_fn, False)
         if self.tx:
-            esdr.tx_stop()
+            zsdr.tx_stop()
             self.tx = False
         if self.rx_on:
-            esdr.rx_stop()
+            zsdr.rx_stop()
             self.rx_on = False
         self.bursts = []
         for b in (self.source, self.sink):
@@ -226,13 +226,13 @@ class Link:
     def retune(self):
         """soapy.source's settings changed: the receiver starts again with them."""
         if self.rx_on:
-            esdr.rx_stop()
+            zsdr.rx_stop()
             self._rx_start()
 
     def _poll(self):
         if self.tx:
-            st = esdr.tx_stats()
-            if st["played"] < self.tx_n and esdr.tx_busy() and \
+            st = zsdr.tx_stats()
+            if st["played"] < self.tx_n and zsdr.tx_busy() and \
                     time.ticks_diff(time.ticks_ms(), self.tx_end) < 0:
                 return
             self._tx_done()
@@ -255,15 +255,15 @@ class Link:
         now = time.ticks_ms()
         if time.ticks_diff(now, self.gaps_t) < GAPS_MS:
             return False
-        gaps = esdr.rx_stats()["gaps"]
+        gaps = zsdr.rx_stats()["gaps"]
         lost = gaps - self.gaps > GAPS_MAX
         self.gaps_t, self.gaps = now, gaps
         return lost and not self.bursts and not self.rx.busy()
 
     def _receive(self):
         if self.engine:
-            self.read = esdr.rx_count()
-            frames = [self.rx.frame(t) for t in esdr.fsk_frames()]
+            self.read = zsdr.rx_count()
+            frames = [self.rx.frame(t) for t in zsdr.fsk_frames()]
         else:
             frames = self._ring_frames()
         for f in frames:
@@ -272,7 +272,7 @@ class Link:
             self._deliver(f)
 
     def _ring_frames(self):
-        total = esdr.rx_count()
+        total = zsdr.rx_count()
         cap = len(self.ring) // 2
         if total - self.read > cap - 4096:
             # The loop fell behind the ring: start the receiver afresh behind the writer.
@@ -293,7 +293,7 @@ class Link:
         import math
 
         sps = self.demod.samples_per_symbol()
-        fs = esdr.FULL_SCALE
+        fs = zsdr.FULL_SCALE
         off = f.offset_hz(self.rate, sps)  # against the receive tuning
         afc = self.source._afc
         if f.errors <= AFC_ERRORS and abs(off) >= AFC_MIN_HZ:
@@ -322,7 +322,7 @@ class Link:
         del self.bursts[8:]
 
     def _modulate(self, items, amp):
-        pad = int(getattr(esdr, "TX_PREBUF_S", PREBUF_S) * self.rate) + PAD_SAMPLES
+        pad = int(getattr(zsdr, "TX_PREBUF_S", PREBUF_S) * self.rate) + PAD_SAMPLES
         try:
             buf, n, used = self.mod._burst(items, amp, pad, self.txbuf)
         except MemoryError:
@@ -364,7 +364,7 @@ class Link:
     def _send_burst(self):
         if self.rx_on:
             # Before the modulation: on the ESP32-C5 the receiver takes most of its one CPU.
-            esdr.rx_stop()
+            zsdr.rx_stop()
             self.rx_on = False
         burst, n = self._modulate(*self.bursts.pop(0))
         if burst is None:
@@ -376,12 +376,12 @@ class Link:
         self.tx_n = n
         self.tx_end = time.ticks_add(time.ticks_ms(), n * 1000 // self.rate + TX_LATE_MS)
         self.stats["bursts"] += 1
-        if not esdr.tx_busy():
+        if not zsdr.tx_busy():
             # It played inside tx_start (the ESP32-C5): listen again at once, not a pass later.
             self._tx_done()
 
     def _tx_done(self):
-        esdr.tx_stop()
+        zsdr.tx_stop()
         self.tx = False
         if self.source is not None:
             self._rx_start()

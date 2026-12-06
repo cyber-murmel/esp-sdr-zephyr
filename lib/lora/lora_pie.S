@@ -43,8 +43,8 @@
  *   aligned. n_up = n | up << 31, n a multiple of 8 (six arguments are all the registers take).
  */
 
-#include <esp_sdr/esp_sdr_place.h>
-	ESP_SDR_ASM_SECTION(PACED_SAMPLE, lora_pie)
+#include <zsdr/zsdr_place.h>
+	ZSDR_ASM_SECTION(PACED_SAMPLE, lora_pie)
 	.align	4
 	.global	lora_pie_rs
 	.type	lora_pie_rs, @function

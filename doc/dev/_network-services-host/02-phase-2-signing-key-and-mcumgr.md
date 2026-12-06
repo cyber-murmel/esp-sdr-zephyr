@@ -8,15 +8,15 @@ heap below.
 
 Until now every image was signed with MCUboot's public development key (`root-*.pem` in the MCUboot
 tree), which protects nothing. The S31 multiapp takes its own ED25519 key, kept outside the repository, when
-`ESDR_SIGNING_KEY` names it; without the variable it is built with the development key. Make the key (the path is
+`ZSDR_SIGNING_KEY` names it; without the variable it is built with the development key. Make the key (the path is
 only a suggestion) and point the variable at it:
 
 ```
-mkdir -p ~/.config/esp-sdr/keys && chmod 700 ~/.config/esp-sdr/keys
+mkdir -p ~/.config/zsdr/keys && chmod 700 ~/.config/zsdr/keys
 nix-shell -p mcuboot-imgtool --run \
-  'imgtool keygen -k ~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem -t ed25519'
-chmod 600 ~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem
-export ESDR_SIGNING_KEY=~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem
+  'imgtool keygen -k ~/.config/zsdr/keys/zsdr-mcuboot-ed25519.pem -t ed25519'
+chmod 600 ~/.config/zsdr/keys/zsdr-mcuboot-ed25519.pem
+export ZSDR_SIGNING_KEY=~/.config/zsdr/keys/zsdr-mcuboot-ed25519.pem
 ```
 
 There is no second copy: whoever loses the key reflashes MCUboot over the UART. Never print, copy or commit
@@ -24,18 +24,18 @@ it; the public key is compiled into MCUboot (not secret).
 
 - `apps/multiapp/Kconfig.sysbuild` sources `lib/app_common/sysbuild/Kconfig.signing`, which defaults
   `SB_CONFIG_BOOT_SIGNATURE_TYPE_ED25519` and `SB_CONFIG_BOOT_SIGNATURE_KEY_FILE` for the board
-  `esp32s31_function_coreboard` (`SB_CONFIG_ESDR_SIGNING`, which any other app turns on the same way:
+  `esp32s31_function_coreboard` (`SB_CONFIG_ZSDR_SIGNING`, which any other app turns on the same way:
   source that file ahead of `share/sysbuild/Kconfig`, `include()` `lib/app_common/sysbuild/signing.cmake`).
-- `ESDR_SIGNING_KEY` names the key file. A file that does not exist fails the configure step with the
+- `ZSDR_SIGNING_KEY` names the key file. A file that does not exist fails the configure step with the
   recipe above (`signing.cmake` checks that it exists; it never reads it).
-- Without `ESDR_SIGNING_KEY`, Zephyr's own default applies: MCUboot's development key (`root-ed25519.pem` in its
+- Without `ZSDR_SIGNING_KEY`, Zephyr's own default applies: MCUboot's development key (`root-ed25519.pem` in its
   tree), and the configure step prints a boxed warning, as anybody can sign an image that bootloader boots. That is
   the right build when nothing is flashed: CI (`.github/workflows/build.yml`, the runner has no key), a clone
   without the key, and the Nix release, whose S31 CoreBoard multiapp is marked bench only. It also serves to check
   that an image signed with the development key is refused by a bootloader built with the own key (`s31-qol-devkey`
   is such a build: its bootloader accepts dev-key images, the product one does not).
 - The build directory's `.config` remembers the key file of its first configure. Remove the build directory when the
-  key changes: `signing.cmake` stops a configure whose `ESDR_SIGNING_KEY` differs from the remembered file, and
+  key changes: `signing.cmake` stops a configure whose `ZSDR_SIGNING_KEY` differs from the remembered file, and
   warns when the variable is unset but the remembered file is not the development key.
 - No downgrade prevention: any image signed with the own key may be uploaded, an older one included.
 - The version of an image is VERSION's `major.minor.patch` plus a build number that is the git short hash of the
@@ -96,7 +96,7 @@ A reboot disarms (RAM only). Refused, and logged (`mcumgr: refused ...`, one lin
 | the host is writing to the drive and its disk access does not end in 2 s, or another user holds the volume | a file command | busy (rc 10, `MGMT_ERR_EBUSY`); the volume would not mount: unknown (rc 1) |
 | the build cannot verify extension signatures | writes of `*.llext` files | access denied |
 
-"A stream runs" means a ring is running and, for the SDR's USB class, that the host keeps reading it (see below): a ring is running: the radio module's `esp_sdr_diag16_active()` or `esp_sdr_ring_active()`
+"A stream runs" means a ring is running and, for the SDR's USB class, that the host keeps reading it (see below): a ring is running: the radio module's `zsdr_diag16_active()` or `zsdr_ring_active()`
 (`multiapp_ring_running()`, the same predicate that keeps the host's drive away), checked at each command, or an open
 `multiapp_stream_hold()`: an app that streams otherwise (vrt_49_2, when it is a multiapp app) calls it at start and
 `multiapp_stream_release()` at the end; nothing calls it yet. An SDR host that is connected but not streaming allows
@@ -142,7 +142,7 @@ planned as phase 5, was not built): refuse them with the same "streaming" error,
 
 `scripts/west_commands/mcumgr.py` with a small client of its own, `mcumgrlib.py` (a CBOR subset and the 8 byte header):
 smpmgr 0.18.0 does speak UDP but cannot choose the port (it always uses 1337), and the dev shell has no cbor2.
-Targets: `-t <IPv4|IPv6|name>` (`fe80::1%eth0` for link-local; `esdr<mac>.local` needs mDNS on the host), port 4996.
+Targets: `-t <IPv4|IPv6|name>` (`fe80::1%eth0` for link-local; `zsdr<mac>.local` needs mDNS on the host), port 4996.
 Tests: `tests/host/test_mcumgrlib.py` (CBOR vectors from RFC 8949, framing, chunking, TLV hash, a UDP loopback board).
 
 A network update, start to end (the gate closes at every reset, and the new image boots on trial):
@@ -157,7 +157,7 @@ west mcumgr -t <host> confirm                                          # within 
 
 ```
 # on the board's shell: mcumgr arm 10
-west mcumgr -t esdr0123456789ab.local echo hello                  # is the gate open
+west mcumgr -t zsdr0123456789ab.local echo hello                  # is the gate open
 west mcumgr -t <host> list                                        # slots, versions, hashes, flags
 west mcumgr -t <host> upload build/multiapp/zephyr/zephyr.signed.bin   # uploads, marks for a test boot
 west mcumgr -t <host> reset                                       # swap, boots the new image on trial

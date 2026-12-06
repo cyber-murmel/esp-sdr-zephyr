@@ -49,7 +49,7 @@ def rgb565(c):
 
 
 def heat(n=128, gamma=1.0):
-    """The heat scale in n RGB565 entries, coldest first (esdr.fb_wf_row's palette). Entry k
+    """The heat scale in n RGB565 entries, coldest first (zsdr.fb_wf_row's palette). Entry k
     shows the scale at (k / (n - 1)) ** gamma: above 1 the weaker values stay dark longer and
     the strong ones stand out, below 1 the reverse."""
     import array

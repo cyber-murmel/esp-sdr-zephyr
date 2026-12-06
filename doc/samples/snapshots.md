@@ -9,7 +9,7 @@ A snapshot is taken in one shot: the dump engine fills a bank and the CPU reads 
 ## How a snapshot is captured
 
 - The dump engine writes raw I/Q words directly into the selected DRAM bank.
-- The CPU does not touch samples until `esp_sdr_rx_capture_iq()` reads that bank after the snapshot completes.
+- The CPU does not touch samples until `zsdr_rx_capture_iq()` reads that bank after the snapshot completes.
 
 ### Short captures
 
@@ -19,7 +19,7 @@ A snapshot is taken in one shot: the dump engine fills a bank and the CPU reads 
 
 ## Lengths and rates
 
-- A snapshot holds 256 to 16380 samples. The upper limit is a 14-bit count (`ESP_SDR_SAMPLES_MAX`).
+- A snapshot holds 256 to 16380 samples. The upper limit is a 14-bit count (`ZSDR_SAMPLES_MAX`).
 - In the looped mode a frame must fit twice into one capture window, so that a whole copy is always present. The bytes a window can carry therefore depend on the payload bits each captured sample holds.
 - The analog low-pass filter limits the band before the engine ([Filters](../radio/filters.md)). An optional CIC decimation follows in software.
 - The gapless ring and the channelized capture built on it are in [Gapless receive](rings.md) and [Channelizer](../modem/channelizer.md).
@@ -30,7 +30,7 @@ A snapshot is taken in one shot: the dump engine fills a bank and the CPU reads 
 | ESP32-C6 | 80 only (S) | `DUMP_CTRL_REG`, [ESP32-C6 registers](../dev/registers-esp32c6.md) |
 | ESP32-C5 | 80, 40, 20, 10, 8, 4 (M) | the rate index ([ESP32-C5](#esp32-c5)) |
 | ESP32-S31 | 80, 40, 20, 10, 8, 4 (M) | the rate field ([ESP32-S31](#esp32-s31)) |
-| ESP32 | 80, 40, 16 (S) | `lib/esp_sdr/Kconfig` |
+| ESP32 | 80, 40, 16 (S) | `lib/zsdr/Kconfig` |
 
 ## Capture modes
 
@@ -38,10 +38,10 @@ A snapshot is taken in one shot: the dump engine fills a bank and the CPU reads 
 
 | Mode | Function | Kconfig | What the CPU does |
 |---|---|---|---|
-| Raw | `esp_sdr_rx_capture_iq()` | `CONFIG_ESP_SDR` | reads the bank after the snapshot |
-| Decimated | `esp_sdr_rx_capture_decimated()` | `CONFIG_ESP_SDR_RX_DECIM` | filters the snapshot with a CIC and decimates it |
-| Folded | `esp_sdr_rx_capture_folded()` | `CONFIG_ESP_SDR_RX_DECIM` | folds the snapshot instead of filtering it |
-| Callback | `esp_sdr_rx_capture_with()` | `CONFIG_ESP_SDR` | hands the raw words to the caller's function, under the lock |
+| Raw | `zsdr_rx_capture_iq()` | `CONFIG_ZSDR` | reads the bank after the snapshot |
+| Decimated | `zsdr_rx_capture_decimated()` | `CONFIG_ZSDR_RX_DECIM` | filters the snapshot with a CIC and decimates it |
+| Folded | `zsdr_rx_capture_folded()` | `CONFIG_ZSDR_RX_DECIM` | folds the snapshot instead of filtering it |
+| Callback | `zsdr_rx_capture_with()` | `CONFIG_ZSDR` | hands the raw words to the caller's function, under the lock |
 
 The callback mode is what the S31 MicroPython's stream decimator uses.
 
@@ -55,7 +55,7 @@ The library captures C6 snapshots at 80 MS/s only. The gapless ring uses the eng
 
 The dump engine is the C6's with a rate field. It was measured on one ESP32-C5-Zero ([Chip notes](../dev/chips.md) lists the bench). The field addresses are in [Sample memory](../dev/sample-memory.md#esp32-c5-snapshot-registers).
 
-- `ESP_SDR_RATE_20MSPS` to `_4MSPS` are C5 only.
+- `ZSDR_RATE_20MSPS` to `_4MSPS` are C5 only.
 - The C5 build skips the C6's dump source gate register, whose access stalls the bus ([Chip notes](../dev/chips.md)).
 
 | Rate index | Rate | 16380 samples took | Grade |
@@ -78,7 +78,7 @@ The dump engine is the C6's with a rate field. It was measured on one ESP32-C5-Z
 
 ### ESP32-S31
 
-The S31's finite mode writes at TCM offset 0, over the image, so a snapshot runs in the circular mode and stops before it wraps. The `esp_sdr_rx_api` test checks the code's CRC around snapshots.
+The S31's finite mode writes at TCM offset 0, over the image, so a snapshot runs in the circular mode and stops before it wraps. The `zsdr_rx_api` test checks the code's CRC around snapshots.
 
 The snapshot durations match the rates to the microsecond (M).
 
@@ -106,19 +106,19 @@ The MCH2022 badge's ESP32 chip streams 16 MS/s snapshots decimated by the librar
 
 ## Triggered snapshots
 
-On the ESP32-C6, `ESDR_MODE_TRIGGER` keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/README.rst), [osmosdr serial](../../apps/osmosdr/doc/serial.rst) and [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst) take the snapshots to a host. The option is `CONFIG_ESP_SDR_TRIG` (`include/esp_sdr/esp_sdr_trig.h`).
+On the ESP32-C6, `ZSDR_MODE_TRIGGER` keeps the whole 80 MS/s, but only around bursts. [osmosdr](../../apps/osmosdr/README.rst), [osmosdr serial](../../apps/osmosdr/doc/serial.rst) and [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst) take the snapshots to a host. The option is `CONFIG_ZSDR_TRIG` (`include/zsdr/zsdr_trig.h`).
 
 ### Trigger rule
 
 - The dump engine writes a circular ring of 16384 samples (205 us) into SRAM block 2.
 - Meanwhile the CPU reads the IQ estimator's running sums of I^2 + Q^2 and of the I sum and the Q sum over the same 80 MHz input. It does so every 10 us and subtracts the last reading. That gives each window's power about its mean, so the receiver's DC does not count.
 - Three windows in a row whose power passes the threshold after a quiet one let the engine run on, for the samples asked for after the first of them. Then the engine stops.
-- The threshold (`ESDR_REQ_SET_TRIGGER`) is a multiple of the quiet baseline, 8 by default.
+- The threshold (`ZSDR_REQ_SET_TRIGGER`) is a multiple of the quiet baseline, 8 by default.
 - Bursts shorter than 20 to 30 us do not trigger. That keeps out a 1.75 us glitch the Wi-Fi driver puts into the receiver every 139 ms in some of its states (M).
 
 ### Ring and dead time
 
-- The newest 16320 samples (`ESDR_TRIG_SAMPLES`) make a snapshot. [osmosdr serial](../../apps/osmosdr/doc/serial.rst) sends it to the host: its blocks, flags and sample index are in that README.
+- The newest 16320 samples (`ZSDR_TRIG_SAMPLES`) make a snapshot. [osmosdr serial](../../apps/osmosdr/doc/serial.rst) sends it to the host: its blocks, flags and sample index are in that README.
 - The engine never writes the block's upper 64 KiB: the blocks are packed there and sent by DMA from it, after which the ring runs again.
 - That dead time is about 4 ms: packing, and 33 KB over SDIO at 11.5 MB/s (D). So a busy band yields some tens of snapshots a second (D).
 

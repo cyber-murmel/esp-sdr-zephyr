@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.zigbee_crypto:
+  unit.zsdr.zigbee_crypto:
     tags:
-      - esp-sdr
+      - zsdr
       - zigbee
     platform_allow:
       - native_sim

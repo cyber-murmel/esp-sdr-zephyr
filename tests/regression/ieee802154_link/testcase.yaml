@@ -5,18 +5,18 @@ tests:
   # tests/regression/hardware-map.yaml (see doc/dev/testing.md). Twister flashes
   # and resets both, so the two per-board ids below exist only to be built
   # (build_only), and are referenced by id from the scenario id.
-  regression.esp_sdr.ieee802154_link.c6:
+  regression.zsdr.ieee802154_link.c6:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
       - xiao_esp32c6/esp32c6/hpcore
     build_only: true
 
-  regression.esp_sdr.ieee802154_link.s3:
+  regression.zsdr.ieee802154_link.s3:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -27,9 +27,9 @@ tests:
   # The driver as a Zephyr L2 network interface (doc/modem/ieee802154.md, "Open"): built only, so
   # that the path keeps compiling. The L2 takes about 400 bytes more DRAM than the image has
   # below the ring banks; the kernel heap gives them up here, as the image is not run.
-  regression.esp_sdr.ieee802154_link.s3_l2:
+  regression.zsdr.ieee802154_link.s3_l2:
     tags:
-      - esp-sdr
+      - zsdr
       - regression
     platform_allow:
       - xiao_esp32s3/esp32s3/procpu
@@ -40,9 +40,9 @@ tests:
     build_only: true
 
   # The ESP32-S3-DevKitC (N16R8) in place of the XIAO S3; tests/bench/wpan/boards/ gives it its PSRAM.
-  regression.esp_sdr.ieee802154_link.s3_devkit:
+  regression.zsdr.ieee802154_link.s3_devkit:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -52,9 +52,9 @@ tests:
 
   # The XIAO C6 on its chip antenna: with the board's U.FL switch unpowered the radio is nearly
   # deaf, so tests/bench/wpan drives the switch itself (WPAN_C6_CHIP_ANTENNA). For desks without coax.
-  regression.esp_sdr.ieee802154_link.c6_chip:
+  regression.zsdr.ieee802154_link.c6_chip:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -64,9 +64,9 @@ tests:
       - CONFIG_WPAN_C6_CHIP_ANTENNA=y
     build_only: true
 
-  regression.esp_sdr.ieee802154_link:
+  regression.zsdr.ieee802154_link:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -84,16 +84,16 @@ tests:
       pytest_dut_scope: module
       required_devices:
         - platform: xiao_esp32s3/esp32s3/procpu
-          application: regression.esp_sdr.ieee802154_link.s3
+          application: regression.zsdr.ieee802154_link.s3
     build: false
     required_applications:
-      - application: regression.esp_sdr.ieee802154_link.c6
+      - application: regression.zsdr.ieee802154_link.c6
 
   # The same two tests on the desk with the DevKitC and the C6 on its chip antenna.
-  # Run only this one: scripts/run-regression-tests.sh -O <dir> -s regression.esp_sdr.ieee802154_link.devkit
-  regression.esp_sdr.ieee802154_link.devkit:
+  # Run only this one: scripts/run-regression-tests.sh -O <dir> -s regression.zsdr.ieee802154_link.devkit
+  regression.zsdr.ieee802154_link.devkit:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -107,7 +107,7 @@ tests:
       pytest_dut_scope: module
       required_devices:
         - platform: esp32s3_devkitc/esp32s3/procpu
-          application: regression.esp_sdr.ieee802154_link.s3_devkit
+          application: regression.zsdr.ieee802154_link.s3_devkit
     build: false
     required_applications:
-      - application: regression.esp_sdr.ieee802154_link.c6_chip
+      - application: regression.zsdr.ieee802154_link.c6_chip

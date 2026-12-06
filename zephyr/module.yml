@@ -1,14 +1,14 @@
-name: esp-sdr-zephyr
+name: zsdr
 build:
   cmake: .
   kconfig: Kconfig
-  # After the HAL: lib/esp_sdr links the PHY blob with its esp_blobs_link().
+  # After the HAL: lib/zsdr links the PHY blob with its esp_blobs_link().
   depends:
     - hal_espressif
   settings:
     # boards/waveshare/esp32c5_zero
     board_root: .
-    # dts/bindings: the esdr devices (drivers/)
+    # dts/bindings: the zsdr devices (drivers/)
     dts_root: .
 samples:
   - apps

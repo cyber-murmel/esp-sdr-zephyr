@@ -4,7 +4,7 @@ on the board's display (_gui.py); the other sinks accept their samples and draw 
 Range and RangeWidget become variables the encoder changes. Line colours, labels and other
 styling calls are accepted and ignored, grids except a waterfall's and a frequency sink's. While the radio streams
 gapless with the channelizer (soapy.source at 80 and 40 MS/s), the spectrum sinks draw the bursts
-it found, each at its channel, over quiet noise (esdr.chan_spectrum()), instead of the latest
+it found, each at its channel, over quiet noise (zsdr.chan_spectrum()), instead of the latest
 samples' spectrum."""
 
 import array
@@ -12,7 +12,7 @@ import framebuf
 import time
 
 import dusk
-import esdr
+import zsdr
 from gnuradio import _fpga, _gui, _wfgrid, gr, soapy
 from PyQt5._nothing import Nothing
 
@@ -143,17 +143,17 @@ _row = [None, 0, 0]
 
 def _composed(cols):
     """A row of the bursts' spectrum over cols; False without a channelizer."""
-    if not hasattr(esdr, "chan_spectrum"):
+    if not hasattr(zsdr, "chan_spectrum"):
         return False
     now = time.ticks_ms()
     if _row[0] is None:
-        _row[0] = array.array("f", [0.0] * esdr.CHAN_SPEC_MAX)
+        _row[0] = array.array("f", [0.0] * zsdr.CHAN_SPEC_MAX)
     if not _row[1] or time.ticks_diff(now, _row[2]) >= _ROW_MS:
-        _row[1] = esdr.chan_spectrum(_row[0])
+        _row[1] = zsdr.chan_spectrum(_row[0])
         _row[2] = now
     if not _row[1]:
         return False
-    esdr.stretch(memoryview(_row[0])[: _row[1]], cols)
+    zsdr.stretch(memoryview(_row[0])[: _row[1]], cols)
     return True
 
 
@@ -218,7 +218,7 @@ class _spectrum(_sink):
 
     def set_fft_size(self, n):
         """GRC has no callback for it: a flowgraph's Python Snippet connects a chooser here. At the
-        rates the channelizer draws (esdr.chan_spectrum()) its bins set the resolution instead."""
+        rates the channelizer draws (zsdr.chan_spectrum()) its bins set the resolution instead."""
         n = _fft_points(n)
         if n != self._size:
             self._size = n
@@ -253,8 +253,8 @@ class _spectrum(_sink):
         row of the channelizer's."""
         if _composed(self._cols):
             return None
-        total = esdr.rx_latest(self._src)
-        esdr.psd(self._src, self._cols, self._state, self._avg, self._win)
+        total = zsdr.rx_latest(self._src)
+        zsdr.psd(self._src, self._cols, self._state, self._avg, self._win)
         return total
 
 
@@ -312,7 +312,7 @@ class freq_sink_c(_spectrum):
         fb.fill_rect(x, y, w, h, _gui.BG)
         if self._grid:
             self._paint_grid(x, y, w, h)
-        esdr.fb_trace(buf, self._w, x, y, w, h, self._cols, self._ymin, self._ymax, _gui.TRACE[0])
+        zsdr.fb_trace(buf, self._w, x, y, w, h, self._cols, self._ymin, self._ymax, _gui.TRACE[0])
 
 
 class waterfall_sink_c(_spectrum):
@@ -425,7 +425,7 @@ class waterfall_sink_c(_spectrum):
 
     def _compose(self):
         x, y, w, h = self._plot()
-        esdr.fb_wf_compose(self._buf, self._w, x, y, w, h, self._img, self._rhead, self._col0,
+        zsdr.fb_wf_compose(self._buf, self._w, x, y, w, h, self._img, self._rhead, self._col0,
                            self._marks, self._view, self._palette[0], self._lines, _gui.FG,
                            _gui.MUTED)
 
@@ -444,7 +444,7 @@ class waterfall_sink_c(_spectrum):
         self._marks[r] = self._time.row(time.ticks_diff(now, self._last))
         self._last = now
         if self._settle.known(total, self._size):
-            esdr.fb_wf_row(self._img, self._w, 0, r, self._w, 1, self._cols, self._imin,
+            zsdr.fb_wf_row(self._img, self._w, 0, r, self._w, 1, self._cols, self._imin,
                            self._imax, self._palette)
         else:
             self._fbi.fill_rect(0, r, self._w, 1, self._palette[0])
@@ -456,7 +456,7 @@ class time_sink_c(_sink):
 
     def __init__(self, size, samp_rate, name, nconnections=1, parent=None):
         super().__init__("time_sink_c", "c", name)
-        self._size = max(16, min(esdr.MON_SAMPLES, int(size)))
+        self._size = max(16, min(zsdr.MON_SAMPLES, int(size)))
         self._rate = float(samp_rate)
         self._ymin = -1.0
         self._ymax = 1.0
@@ -476,21 +476,21 @@ class time_sink_c(_sink):
         self._rate = float(r)
 
     def set_nsamps(self, n):
-        self._size = max(16, min(esdr.MON_SAMPLES, int(n)))
+        self._size = max(16, min(zsdr.MON_SAMPLES, int(n)))
         self._src = bytearray(4 * self._size)
 
     def _label(self):
         return "{} {} S".format(self._title, self._size)
 
     def _draw(self):
-        esdr.rx_latest(self._src)
-        esdr.iq_cols(self._src, self._i, self._q)
+        zsdr.rx_latest(self._src)
+        zsdr.iq_cols(self._src, self._i, self._q)
         fb, buf = self._fbo, self._buf
         x, y, w, h = self._plot()
         fb.fill_rect(x, y, w, h, _gui.BG)
         fb.hline(x, y + h // 2, w, _gui.DIM)
-        esdr.fb_trace(buf, self._w, x, y, w, h, self._i, self._ymin, self._ymax, _gui.TRACE[0])
-        esdr.fb_trace(buf, self._w, x, y, w, h, self._q, self._ymin, self._ymax, _gui.TRACE[1])
+        zsdr.fb_trace(buf, self._w, x, y, w, h, self._i, self._ymin, self._ymax, _gui.TRACE[0])
+        zsdr.fb_trace(buf, self._w, x, y, w, h, self._q, self._ymin, self._ymax, _gui.TRACE[1])
 
 
 class const_sink_c(_sink):
@@ -500,7 +500,7 @@ class const_sink_c(_sink):
 
     def __init__(self, size, name, nconnections=1, parent=None):
         super().__init__("const_sink_c", "c", name)
-        self._size = max(16, min(esdr.MON_SAMPLES, int(size)))
+        self._size = max(16, min(zsdr.MON_SAMPLES, int(size)))
         self._src = bytearray(4 * self._size)
         self._x = (-2.0, 2.0)
         self._y = (-2.0, 2.0)
@@ -512,11 +512,11 @@ class const_sink_c(_sink):
         self._y = (float(ymin), float(ymax))
 
     def set_nsamps(self, n):
-        self._size = max(16, min(esdr.MON_SAMPLES, int(n)))
+        self._size = max(16, min(zsdr.MON_SAMPLES, int(n)))
         self._src = bytearray(4 * self._size)
 
     def _draw(self):
-        esdr.rx_latest(self._src)
+        zsdr.rx_latest(self._src)
         fb, buf = self._fbo, self._buf
         x, y, w, h = self._plot()
         fb.fill_rect(x, y, w, h, _gui.BG)
@@ -524,8 +524,8 @@ class const_sink_c(_sink):
         x0 = x + (w - side) // 2
         fb.hline(x0, y + side // 2, side, _gui.DIM)
         fb.vline(x0 + side // 2, y, side, _gui.DIM)
-        fs = esdr.FULL_SCALE
-        esdr.fb_points(buf, self._w, x0, y, side, side, self._src, self._x[0] * fs,
+        fs = zsdr.FULL_SCALE
+        zsdr.fb_points(buf, self._w, x0, y, side, side, self._src, self._x[0] * fs,
                        self._x[1] * fs, self._y[0] * fs, self._y[1] * fs, _gui.TRACE[0])
 
 
@@ -648,7 +648,7 @@ class RangeWidget:
 
     def _trim(self):
         # What a frequency's slider covers on a touch screen, where it has no pixel to waste.
-        reach = getattr(esdr, "freq_range", None)
+        reach = getattr(zsdr, "freq_range", None)
         if not _gui.TOUCH or reach is None or self.r.min < self.FREQUENCY:
             return
         lo, hi = reach()

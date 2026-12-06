@@ -17,7 +17,7 @@ Summary of the bench logs behind [multiapp internals](multiapp-internals.md): th
 | Python speed as an app, against standalone | +4 to +13 %, allocate -5 % (D) | ESP32-S3 (N16R8) | [Python speed](multiapp-internals-micropython-measurements.md#python-speed) |
 | Receive gaps, 500 kS/s down to 15.6 kS/s | 0 (M) | ESP32-S3 (N16R8) | [Receiving and transmitting](multiapp-internals-micropython-measurements.md#receiving-and-transmitting) |
 | Stack sizes | 32 KB Python stack, 2144 B worker (M) | ESP32-S31 CoreBoard | [MicroPython on the S31](multiapp-internals-micropython-measurements.md#micropython-on-the-s31) |
-| REPL, `esdr.shell()`, flash guard | no figure: checked by the HIL suite (M) | ESP32-S31 CoreBoard | [MicroPython on the S31](multiapp-internals-micropython-measurements.md#micropython-on-the-s31) |
+| REPL, `zsdr.shell()`, flash guard | no figure: checked by the HIL suite (M) | ESP32-S31 CoreBoard | [MicroPython on the S31](multiapp-internals-micropython-measurements.md#micropython-on-the-s31) |
 | REPL answers after the reset | 1.95 s (M); 1.31 s standalone | XIAO ESP32S3 | [Starting it on the XIAO](multiapp-internals-display-measurements.md#starting-it-on-the-xiao) |
 | REPL answers after the reset | 2.35 s (M); 1.64 s standalone | Communicator | [Starting it on the Communicator](multiapp-internals-display-measurements.md#starting-it-on-the-communicator) |
 | Unload soak, 100 cycles | 100 of 100 passed, no reboot, about 6 s a cycle (M) | DevKitC (ESP32-S3) | [Unload soak on the DevKitC, 2026-11-24](multiapp-internals-modules-measurements.md#unload-soak-on-the-devkitc-2026-11-24) |

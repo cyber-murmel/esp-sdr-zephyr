@@ -41,12 +41,12 @@ def test_image_list_matches_golden():
 
 
 @pytest.mark.parametrize("app,test,expected", [
-    ("osmosdr", "sample.esp_sdr.osmosdr.s31", "osmosdr"),
-    ("osmosdr", "sample.esp_sdr.osmosdr.s31.loadlog", "osmosdr-loadlog"),
-    ("osmosdr", "sample.esp_sdr.osmosdr.serial.diag", "osmosdr-serial-diag"),
-    ("vrt_49_2", "sample.esp_sdr.vrt_49_2.s3", "vrt_49_2"),
-    ("why2025_badge", "sample.esp_sdr.why2025_badge.p4", "why2025_badge"),
-    ("capture", "sample.esp_sdr.capture", "capture"),
+    ("osmosdr", "sample.zsdr.osmosdr.s31", "osmosdr"),
+    ("osmosdr", "sample.zsdr.osmosdr.s31.loadlog", "osmosdr-loadlog"),
+    ("osmosdr", "sample.zsdr.osmosdr.serial.diag", "osmosdr-serial-diag"),
+    ("vrt_49_2", "sample.zsdr.vrt_49_2.s3", "vrt_49_2"),
+    ("why2025_badge", "sample.zsdr.why2025_badge.p4", "why2025_badge"),
+    ("capture", "sample.zsdr.capture", "capture"),
 ])
 def test_image_name_rule(app, test, expected):
     assert images.image_name(app, test, "apps/x/sample.yaml") == expected
@@ -54,7 +54,7 @@ def test_image_name_rule(app, test, expected):
 
 def test_image_name_needs_app_in_id():
     with pytest.raises(SystemExit, match=r"apps/x/sample.yaml: .*osmosdr"):
-        images.image_name("osmosdr", "sample.esp_sdr.other.s3", "apps/x/sample.yaml")
+        images.image_name("osmosdr", "sample.zsdr.other.s3", "apps/x/sample.yaml")
 
 
 if __name__ == "__main__":

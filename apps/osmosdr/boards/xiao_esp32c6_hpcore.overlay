@@ -16,7 +16,7 @@
 	status = "disabled";
 };
 
-/* The die temperature for ESDR_REQ_GET_TEMP. */
+/* The die temperature for ZSDR_REQ_GET_TEMP. */
 &coretemp {
 	status = "okay";
 };

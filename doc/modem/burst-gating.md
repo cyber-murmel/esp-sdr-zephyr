@@ -24,14 +24,14 @@ The C6 can sort what it keeps by width before it reaches the link. It is opt-in 
 The C6's gapless receive and its burst gating by the IQ estimator are in [Gapless receive](../samples/rings-c6.md#esp32-c6-gapless-80-mss).
 
 :::{dropdown} The rule, the record and the code
-- The sorting is the user's choice for the C6 (`lib/esp_sdr/src/esp_sdr_gapless_sort.h`), flag `ESDR_GAPLESS_F_WIDE`.
+- The sorting is the user's choice for the C6 (`lib/zsdr/src/zsdr_gapless_sort.h`), flag `ZSDR_GAPLESS_F_WIDE`.
 - **Rule.** The C6 judges each chunk of kept samples (an estimator interval's length) by how fast it decorrelates: its correlations 4, 6 and 10 samples apart (50 to 125 ns) against its power above the noise, at 50 points.
 - All three below a half means a wide band (Wi-Fi).
 - A flat 17 MHz band gives 0.17, 0.19, 0.06; a 2 MHz one 0.98, 0.96, 0.90; two equal narrow tones keep one of the three above 0.5 at any spacing.
-- **Record.** A wide chunk goes to the link as a 4-sample record (`ESDR_SEG_WIDE`, `struct esdr_seg_wide`): its span, the lag-one correlation whose angle is the signal's mean frequency, and the three correlations.
-- The threshold servo counts the bytes saved. `ESDR_REQ_GET_GAPLESS_STATS` counts the chunks judged, those sent as records and the cycles by activity.
+- **Record.** A wide chunk goes to the link as a 4-sample record (`ZSDR_SEG_WIDE`, `struct zsdr_seg_wide`): its span, the lag-one correlation whose angle is the signal's mean frequency, and the three correlations.
+- The threshold servo counts the bytes saved. `ZSDR_REQ_GET_GAPLESS_STATS` counts the chunks judged, those sent as records and the cycles by activity.
 - Its arithmetic is 32-bit throughout: 64-bit divisions went to libgcc in ROM and made the ring's switch late.
-- Sorting is off at 40 MS/s (`ESDR_GAPLESS_F_HALF`).
+- Sorting is off at 40 MS/s (`ZSDR_GAPLESS_F_HALF`).
 :::
 
 ### Survey assembler
@@ -44,8 +44,8 @@ Each channel of the P4's filterbank has a detector. The survey assembler turns t
 - **Discards.** Bursts that never got loud after a hole go back unseen.
 
 :::{dropdown} Survey assembler symbols
-- The bank is `esdr_pfbq`, a detector `esdr_detq`, the assembler `src/survey.c`.
-- A burst is the struct of `burst.h`, filled with `esdr_detq_take()`. A hole sets `BURST_F_HOLE`.
+- The bank is `zsdr_pfbq`, a detector `zsdr_detq`, the assembler `src/survey.c`.
+- A burst is the struct of `burst.h`, filled with `zsdr_detq_take()`. A hole sets `BURST_F_HOLE`.
 :::
 
 ### Channel detector
@@ -115,7 +115,7 @@ The decoder uses the PHY of [IEEE 802.15.4](ieee802154.md) on a channel of the g
 
 :::{dropdown} Combining two bins and reading at 2 MS/s
 - The decoder is `src/dec_wpan.c`, the PHY `lib/ieee802154/ieee154_phy.c` with receiver instances.
-- Two neighbours combine as `z[m] = y_k[m] (-j)^m + y_(k+1)[m] j^m`, with m the absolute frame index: the bank keeps absolute phase (`esdr_pfb.h`).
+- Two neighbours combine as `z[m] = y_k[m] (-j)^m + y_(k+1)[m] j^m`, with m the absolute frame index: the bank keeps absolute phase (`zsdr_pfb.h`).
 - The interpolated sample is the cubic midpoint `(9 (x[m] + x[m+1]) - x[m-1] - x[m+2]) / 16`.
 - The carrier offset uses O-QPSK as MSK: chip j turns the phase by (-1)^(j+1) c[j] c[j-1] times 90 degrees. The usual estimate is the squared phase step a chip.
 :::
@@ -157,15 +157,15 @@ The modulation classes and the fields of the burst record are in the [pcap](../.
 
 ## Use it
 
-Run the modes of [pcap](../../apps/pcap/README.rst) on the WHY2025 badge's shell: `pcap start survey` for the filterbank survey, `pcap start channel` for one channel at 2 MS/s, `pcap start follow` for the follow mode. `pcap stats` shows the counters, and `pcap dec` picks the decoders. The host tool `apps/pcap/tools/esdr_gr_pcap.py` runs the same detector and decoders on a wideband stream.
+Run the modes of [pcap](../../apps/pcap/README.rst) on the WHY2025 badge's shell: `pcap start survey` for the filterbank survey, `pcap start channel` for one channel at 2 MS/s, `pcap start follow` for the follow mode. `pcap stats` shows the counters, and `pcap dec` picks the decoders. The host tool `apps/pcap/tools/zsdr_gr_pcap.py` runs the same detector and decoders on a wideband stream.
 
 ## Where it runs
 
 | Where | What runs | Code |
 | --- | --- | --- |
 | ESP32-P4 with the ESP32-C6 as radio | survey and channel mode, detectors, decoders, analysis | [pcap](../../apps/pcap/README.rst) |
-| MicroPython boards | the same channel detector and decoders | `cmod/esdr_pcap_core.c` ([micropython](../../apps/micropython/README.rst)) |
-| Host | the same, every channel of a wideband stream | `apps/pcap/tools/esdr_gr_pcap.py` ([pcap](../../apps/pcap/README.rst)) |
+| MicroPython boards | the same channel detector and decoders | `cmod/zsdr_pcap_core.c` ([micropython](../../apps/micropython/README.rst)) |
+| Host | the same, every channel of a wideband stream | `apps/pcap/tools/zsdr_gr_pcap.py` ([pcap](../../apps/pcap/README.rst)) |
 
 How the host tool merges the records of several channels of one stream is in the [pcap](../../apps/pcap/README.rst) README.
 

@@ -10,11 +10,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include <esp_sdr/esp_sdr_chancap.h>
+#include <zsdr/zsdr_chancap.h>
 
 struct cc_settings {
-	struct esp_sdr_chancap_cfg cfg;
-	/* ESP_SDR_RX_GAIN_AUTO or a gain index; bandwidth in MHz (0 widest, -1 the PHY's). */
+	struct zsdr_chancap_cfg cfg;
+	/* ZSDR_RX_GAIN_AUTO or a gain index; bandwidth in MHz (0 widest, -1 the PHY's). */
 	int rx_gain;
 	int rx_bw_mhz;
 };
@@ -33,8 +33,8 @@ struct vrt_cc_stats {
 };
 
 int vrt_cc_init(void);
-/* The capture callback (esp_sdr_chancap_cb_t). */
-void vrt_cc_capture(void *user, const struct esp_sdr_chancap *cap);
+/* The capture callback (zsdr_chancap_cb_t). */
+void vrt_cc_capture(void *user, const struct zsdr_chancap *cap);
 void vrt_cc_get_stats(struct vrt_cc_stats *st);
 
 #endif /* CHANCAP_APP_H_ */

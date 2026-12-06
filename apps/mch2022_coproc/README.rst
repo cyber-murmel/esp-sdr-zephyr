@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_mch2022_coproc:
+.. _zsdr_mch2022_coproc:
 
 ##############
 mch2022_coproc
@@ -28,7 +28,7 @@ It does all the stock firmware does and keeps its interfaces (`Kept interfaces`_
 launcher, ``west flash`` on the ESP32, Zephyr's ``mch2022`` board drivers and the
 ``/dev/serial/by-id`` names go on as they were.
 
-What it adds (``include/esp_sdr/mch2022_coproc.h``):
+What it adds (``include/zsdr/mch2022_coproc.h``):
 
 .. term-ok
 

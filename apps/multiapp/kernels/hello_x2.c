@@ -6,13 +6,13 @@
  * "multiapp stage load hello_op hello_x2", or kswap.py.
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include <multiapp/stage.h>
 
 #include "hello_stage.h"
 
-ESP_SDR_CODE(PACED_SAMPLE, hello_x2_op)
+ZSDR_CODE(PACED_SAMPLE, hello_x2_op)
 static int hello_x2_op(int value)
 {
 	return 2 * value + hello_stage_bias;

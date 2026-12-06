@@ -1,13 +1,13 @@
 sample:
-  name: ESP-SDR USB bulk I/Q
+  name: zsdr USB bulk I/Q
   description: >-
     Receive I/Q with the ring and stream it to the host over a vendor bulk IN endpoint
 common:
-  tags: esp-sdr
+  tags: zsdr
   # Needs a host: run tools/iq_read.py (see README).
   build_only: true
 tests:
-  sample.esp_sdr.usb_bulk_iq.s3:
+  sample.zsdr.usb_bulk_iq.s3:
     platform_allow:
       - xiao_esp32s3/esp32s3/procpu
       - communicator_badge/esp32s3/procpu

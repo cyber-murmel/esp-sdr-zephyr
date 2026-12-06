@@ -5,7 +5,7 @@
 Sends control, query-state and signal data packets to the board, checks the
 acknowledges, then compares the board's own counters (shell "sdr status").
 
-Usage: vrt_tx.py [--iface esdr0] [--device ADDR] [--freq MHZ] [--rate HZ]
+Usage: vrt_tx.py [--iface zsdr0] [--device ADDR] [--freq MHZ] [--rate HZ]
                  [--tone HZ] [--seconds N] [--shell /dev/serial/by-id/...]
 
 The board's address is learnt from its receive stream unless --device is given.
@@ -140,7 +140,7 @@ def shell_tx_stats(path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--iface", default="esdr0")
+    ap.add_argument("--iface", default="zsdr0")
     ap.add_argument("--device", help="board IPv6 link-local address")
     ap.add_argument("--port", type=int, default=4992)
     ap.add_argument("--rx-port", type=int, default=4991)
@@ -185,7 +185,7 @@ def main():
           abs(a.get("rate", 0) - args.rate) < 1,
           f"(rf {a.get('rf', 0) / 1e6:.3f} MHz, rate {a.get('rate', 0):.0f} S/s)")
 
-    shell = args.shell or (glob.glob("/dev/serial/by-id/usb-Zephyr_Project_ESP-SDR*") or [None])[0]
+    shell = args.shell or (glob.glob("/dev/serial/by-id/usb-Zephyr_Project_zsdr*") or [None])[0]
     before = shell_tx_stats(shell) if shell else None
 
     # Complex tone, paced at the sample rate.

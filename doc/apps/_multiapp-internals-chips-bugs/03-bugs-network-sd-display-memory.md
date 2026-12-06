@@ -42,7 +42,7 @@
 
 #### The standalone app on the Communicator
 
-- **Problem.** The standalone app no longer fit the Communicator, by 32 bytes: "DRAM image overlaps the ring banks", with code that had come in since (`corr_model` and friends in `lib/esp_sdr`).
+- **Problem.** The standalone app no longer fit the Communicator, by 32 bytes: "DRAM image overlaps the ring banks", with code that had come in since (`corr_model` and friends in `lib/zsdr`).
 - **Fix.** The board's fragment gives up 64 bytes of the kernel heap's 15872, which the loader's `extconfig.py` pass is told to ignore.
 - **Check.** That heap's peak cannot be read on the image (no runtime statistics). It boots and runs the whole set of tests above, and 13312 once failed to bring USB up, so there is not much more to take from it.
 
@@ -58,9 +58,9 @@
 - **Symptom.** Colours were wrong, and nothing said so. The panel worked, in the wrong colours.
 - **Fix.** A missing fragment now fails configure.
 
-#### esdr.init() during a capture
+#### zsdr.init() during a capture
 
-- **Problem.** `esdr.init()` with a capture running never returns. It waits for the radio's lock, which the running ring holds, and Ctrl-C cannot reach it. The standalone app has the same code.
+- **Problem.** `zsdr.init()` with a capture running never returns. It waits for the radio's lock, which the running ring holds, and Ctrl-C cannot reach it. The standalone app has the same code.
 - **Symptom.** The REPL goes silent.
 - **Fix.** Not fixed: stop the capture first.
 

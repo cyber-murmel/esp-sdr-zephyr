@@ -4,7 +4,7 @@
 # configuration of apps/multiapp, which every S31 image shares (boards/ or socs/ include the layout too).
 include(${CMAKE_CURRENT_LIST_DIR}/../../lib/app_common/sysbuild/mcuboot_s31.cmake)
 
-if(SB_CONFIG_ESDR_C6_APPS)
+if(SB_CONFIG_ZSDR_C6_APPS)
   set(c6apps ${APP_DIR}/c6apps)
   set(mcuboot_EXTRA_CONF_FILE ${c6apps}/mcuboot.conf CACHE INTERNAL "")
   set(mcuboot_EXTRA_DTC_OVERLAY_FILE ${c6apps}/mcuboot.overlay CACHE INTERNAL "")

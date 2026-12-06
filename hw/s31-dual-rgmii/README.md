@@ -32,7 +32,7 @@ B to A: 311 to 318).
 
 **Per side** (X is 1 for A, 2 for B):
 
-- `UX01` ESP32-S31-WROOM-3, footprint `esp-sdr:ESP32-S31-WROOM-3`. It is a custom footprint and
+- `UX01` ESP32-S31-WROOM-3, footprint `zsdr:ESP32-S31-WROOM-3`. It is a custom footprint and
   must be drawn from the datasheet land pattern. The module has its own 40 MHz crystal, flash and
   PSRAM. The `USB_DP`/`USB_DM` pins (HS OTG, 40 and 41) stay open.
 - `JX01` USB-C receptacle (GCT USB4105, 16 pins) for power and the USB-Serial-JTAG console: D+ to

@@ -13,7 +13,7 @@ WARN = -Wall -Wextra -Wshadow
 SAN ?= -fsanitize=address,undefined -fno-sanitize-recover=undefined
 TOOLS = ../../../apps/vrt_49_2/tools
 SRC = ../../../apps/vrt_49_2/src
-TXS = ../../../lib/esp_sdr/src/txs
+TXS = ../../../lib/zsdr/src/txs
 INC = -I$(SRC) -I$(TOOLS) -I$(TOOLS)/stub -I$(TXS)
 HDRS = $(SRC)/tx_proto.h $(TOOLS)/tx_pace.h $(TOOLS)/tx_board.h $(TOOLS)/tx_src.h $(TOOLS)/tx_check.h
 RXHDRS = $(TOOLS)/vrt_unpack.h

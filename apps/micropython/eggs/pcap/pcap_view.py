@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The Pcap app's packets and its capture view, without the display (tests/host/test_pcap_egg.py).
 
-A packet comes from esdr.pcap_feed() as apps/pcap's pcapng payload (pcap_proto.h, records.h):
+A packet comes from zsdr.pcap_feed() as apps/pcap's pcapng payload (pcap_proto.h, records.h):
 Bluetooth LE with its LINKTYPE 256 header, IEEE 802.15.4 behind its TAP header (LINKTYPE 283),
 or a burst record (LINKTYPE_USER0). Pkt reads what the table shows: the protocol, its type (the
 advertising PDU, the frame type, the modulation), the source and destination addresses and a
@@ -15,9 +15,9 @@ import binascii
 import struct
 
 try:
-    # The board's dissector in C (cmod/esdr_pcap_dissect.c): the same fields, some 30 times
+    # The board's dissector in C (cmod/zsdr_pcap_dissect.c): the same fields, some 30 times
     # faster (tests/host/test_pcap_egg.py holds the two to each other).
-    from esdr import pcap_dissect as _c_dissect
+    from zsdr import pcap_dissect as _c_dissect
 except ImportError:
     _c_dissect = None
 
@@ -84,7 +84,7 @@ _LAZY = ("channel", "phy", "kind", "src", "dst", "random", "info", "length")
 
 
 class Pkt:
-    """One packet of the capture: what esdr.pcap_feed() gave, and what the table shows of it."""
+    """One packet of the capture: what zsdr.pcap_feed() gave, and what the table shows of it."""
 
     def __init__(self, no, t, freq, raw):
         (self.iface, self.at, self.ok, power, floor, self.offset, self.us, self.rec,

@@ -5,7 +5,7 @@ blocks.file_source, blocks.vector_source_c) through throttle, multiply_const or 
 to soapy.sink; a packet flowgraph (digital.gfsk_mod, gfsk_demod and the blocks around them)
 shares the radio between its receive and transmit chains (gnuradio/_link.py).
 
-A flowgraph runs in esdr's engines, not in Python: start() configures the radio and starts
+A flowgraph runs in zsdr's engines, not in Python: start() configures the radio and starts
 the capture or the transmission, the REPL stays free (input() and the like), stop() ends it
 and writes the file sinks, wait() returns when a bounded run (head, a file played once) has
 finished.
@@ -15,7 +15,7 @@ blocks connected to the port, dispatch() hands the queue to their handlers in or
 GUI loop dispatches (gnuradio/_gui.py), so do packet flowgraphs' radio passes.
 """
 
-import esdr
+import zsdr
 
 sizeof_char = 1
 sizeof_short = 2
@@ -144,7 +144,7 @@ sync_block = basic_block
 
 
 class tx_source(basic_block):
-    """The signal of a transmit flowgraph: its _tx_args() tell esdr's transmit engine what to
+    """The signal of a transmit flowgraph: its _tx_args() tell zsdr's transmit engine what to
     play, {"gen": f(scale) -> (wave, cycles, amp, dc_i, dc_q)} or {"buf": int16 I/Q,
     "repeat": bool}. soapy.sink starts the engine; stop() and wait() end up here."""
 
@@ -159,10 +159,10 @@ class tx_source(basic_block):
         raise NotImplementedError
 
     def _stop(self, tb):
-        esdr.tx_stop()
+        zsdr.tx_stop()
 
     def _wait(self, tb):
-        esdr.tx_wait()
+        zsdr.tx_wait()
 
 
 def _block_of(point):

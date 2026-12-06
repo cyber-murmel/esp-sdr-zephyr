@@ -18,7 +18,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "le_conn.h"
 #include "ubt_le.h"
@@ -74,15 +74,15 @@ struct le_run {
 	uint32_t follows, ended[LE_REASON_PHY + 1];
 	/* The clip guard (ubt_rx_gain UBT_RX_GAIN_GUARD) and the noise floor at each of its levels. */
 	bool guard;
-	struct esp_sdr_gain_guard gg;
+	struct zsdr_gain_guard gg;
 	uint8_t floors[UBT_GUARD_LEVELS];
 	uint32_t level_changes;
 };
 
 /* Per packet state only: ordinary internal RAM (place.h; the high region holds the session). */
-static ESP_SDR_DATA_F(STATE, run, NOINIT) struct le_run run;
+static ZSDR_DATA_F(STATE, run, NOINIT) struct le_run run;
 
-ESP_SDR_CODE(EVENT, clk_of_sample)
+ZSDR_CODE(EVENT, clk_of_sample)
 static uint32_t clk_of_sample(void *ctx, uint32_t sample_index)
 {
 	/* Not ctx: the finder passes le->ctx, which promiscuous mode takes over for its emit hook. */
@@ -96,7 +96,7 @@ static uint32_t clk_of_sample(void *ctx, uint32_t sample_index)
 	return clk;
 }
 
-ESP_SDR_CODE(EVENT, time_of_sample)
+ZSDR_CODE(EVENT, time_of_sample)
 static uint64_t time_of_sample(void *ctx, uint32_t sample_index)
 {
 	struct le_run *lrun = ctx;
@@ -105,7 +105,7 @@ static uint64_t time_of_sample(void *ctx, uint32_t sample_index)
 }
 
 /* Every packet of the finder: to the host, and to le_conn when following. */
-ESP_SDR_CODE(EVENT, emit_pkt)
+ZSDR_CODE(EVENT, emit_pkt)
 static void emit_pkt(void *ctx, const usb_pkt_rx *pkt)
 {
 	struct le_run *lrun = ctx;
@@ -350,7 +350,7 @@ static ALWAYS_INLINE bool le_measure_floors(struct le_run *lrun, uint16_t mhz, u
 	struct ubt_rx_sess *sess = lrun->s;
 
 	lrun->guard = ubt_rx_gain == UBT_RX_GAIN_GUARD;
-	esp_sdr_gain_guard_init(&lrun->gg, &ubt_guard_cfg, k_uptime_get());
+	zsdr_gain_guard_init(&lrun->gg, &ubt_guard_cfg, k_uptime_get());
 	for (int guard_level = lrun->guard ? (int)UBT_GUARD_LEVELS - 1 : 0; guard_level >= 0; guard_level--) {
 		if (lrun->guard) {
 			sess->gain = ubt_guard_gain[guard_level];
@@ -482,7 +482,7 @@ static ALWAYS_INLINE bool le_guard_step(struct le_run *lrun, uint8_t mode)
 {
 	struct ubt_rx_sess *sess = lrun->s;
 
-	if (!esp_sdr_gain_guard_update(&lrun->gg, k_uptime_get(), sess->le.stats.clipped, sess->le.stats.loud)) {
+	if (!zsdr_gain_guard_update(&lrun->gg, k_uptime_get(), sess->le.stats.clipped, sess->le.stats.loud)) {
 		return true;
 	}
 	lrun->level_changes++;
@@ -514,7 +514,7 @@ static ALWAYS_INLINE void le_log_stop(const struct le_run *lrun)
 	}
 }
 
-ESP_SDR_CODE(CHUNK, le_run)
+ZSDR_CODE(CHUNK, le_run)
 static void le_run(struct ubt_dev *dev, uint8_t mode)
 {
 	struct le_run *lrun = &run;

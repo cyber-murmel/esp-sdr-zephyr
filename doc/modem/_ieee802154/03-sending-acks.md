@@ -22,11 +22,11 @@ The ACK timeout is `IEEE802154_ACK_TIMEOUT_REG`, 16 bits in units of 16 us. `esp
 
 ### How it is built
 
-With `CONFIG_ESP_SDR_IEEE802154_AUTO_ACK` (default y) the driver reports `IEEE802154_HW_RX_TX_ACK` and `IEEE802154_HW_FILTER`.
+With `CONFIG_ZSDR_IEEE802154_AUTO_ACK` (default y) the driver reports `IEEE802154_HW_RX_TX_ACK` and `IEEE802154_HW_FILTER`.
 
 #### Ring
 
-The ring keeps bank 2 for the ACK waveform (`esp_sdr_ring_cfg::spare_bank`, `esp_sdr_ring_burst_*()`). It plays the waveform once at a unit boundary after the frame's end and restarts the capture. It is described in [Spare bank and snapshot play from a run](../../samples/rings-s3.md#spare-bank-and-snapshot-play-from-a-run).
+The ring keeps bank 2 for the ACK waveform (`zsdr_ring_cfg::spare_bank`, `zsdr_ring_burst_*()`). It plays the waveform once at a unit boundary after the frame's end and restarts the capture. It is described in [Spare bank and snapshot play from a run](../../samples/rings-s3.md#spare-bank-and-snapshot-play-from-a-run).
 
 #### PHY
 
@@ -37,13 +37,13 @@ The ring keeps bank 2 for the ACK waveform (`esp_sdr_ring_cfg::spare_bank`, `esp
 - **Decision.** It decides from the frame control, PAN ID and destination address whether an ACK is due (`filter()`, not in promiscuous mode).
 - **Arming.** It arms with the sequence number and fires `ack_delay` (192 us) after the end when the FCS passes. It cancels when the PHY is past the end without a verdict.
 - **Precomputed waveform.** The first 416 slots of every ACK (preamble, SFD, PHR, frame control low nibble) go to bank 2 before each run.
-- **Priority.** While armed the PHY thread does not sleep and runs at `CONFIG_ESP_SDR_IEEE802154_ACK_PRIORITY`.
+- **Priority.** While armed the PHY thread does not sleep and runs at `CONFIG_ZSDR_IEEE802154_ACK_PRIORITY`.
 - **Front end.** The switch between RX and TX and its cost per ROM and PHY call are in [Front-end switch cost](../../samples/transmit.md#front-end-switch-cost). The ACK's switch to TX leaves out the 50 us settle wait.
 - **Not sent:** Enh-Ack (frame version 2) and ACKs to frames without a destination address as PAN coordinator. The frame pending bit is always 0, so there is no table for polling end devices.
 
 #### wpan
 
-The ACK commands (`wpan set ack`, `wpan bench acktx`) and the counters in `wpan status` are in [wpan](../../../tests/bench/wpan/README.rst). The ring's unit length is a run parameter (`esp_sdr_ring_cfg::unit_pairs`, `wpan set unit`), and `wpan bench ack` times the waveform build.
+The ACK commands (`wpan set ack`, `wpan bench acktx`) and the counters in `wpan status` are in [wpan](../../../tests/bench/wpan/README.rst). The ring's unit length is a run parameter (`zsdr_ring_cfg::unit_pairs`, `wpan set unit`), and `wpan bench ack` times the waveform build.
 
 #### ACK waveform
 

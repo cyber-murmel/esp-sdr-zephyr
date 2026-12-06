@@ -25,8 +25,8 @@ Status: steps 1 to 5 are done or built on the ESP32-S3, steps 6 to 8 are open. T
 3. **Shared `phy`:** `wifi` has no libphy, and `phy.ver` is widened. The arbiter is in `phy`. PLL tracking is filtered to Wi-Fi's own holds. `module_heap` is 35840 bytes, which `wifi` and `phy` fill, and `sdr` loads into bank 2 (see the "RAM pressure on the S3" block under [Runtime loading](../radio/coexistence.md#runtime-loading-llext)). The `coex` app runs ring windows only.
 4. **`espnow` module:** it holds `espnow.o` of libespnow, a Zephyr-side API and the `espnow` shell, in PSRAM. `manatick.o` stays in `wifi` because net80211 reads it. `coex` requires it, and `espnowtest` boots ESP-NOW without an access point.
 5. **Driver deinit and unload:**
-   - The driver gains `esp32_wifi_shutdown()`: disconnect, stop, `esp_wifi_deinit()`, event thread ended, callback removed. `wifi`'s `multiapp_module_down()` calls it, then the hal's interrupt release, `multiapp_wifi_unbind()` and `esp_sdr_arb_wifi_detach()`.
-   - `sdr` stops its ring and DAC threads and releases the arbiter (`esp_sdr_release_radio()`). `espnow` calls `esp_now_deinit()`. `phy` shuts the arbiter down and unloads only with no client left.
+   - The driver gains `esp32_wifi_shutdown()`: disconnect, stop, `esp_wifi_deinit()`, event thread ended, callback removed. `wifi`'s `multiapp_module_down()` calls it, then the hal's interrupt release, `multiapp_wifi_unbind()` and `zsdr_arb_wifi_detach()`.
+   - `sdr` stops its ring and DAC threads and releases the arbiter (`zsdr_release_radio()`). `espnow` calls `esp_now_deinit()`. `phy` shuts the arbiter down and unloads only with no client left.
    - `multiapp run` switches apps in place when the USB profile matches and no console app is involved. It unloads the modules the next boot's list does not share (as a stack: the first difference and everything after it). Otherwise it reboots.
    - Not done: the blobs' PSRAM buffers are not in a private arena. A leak there shows in `multiapp info` as `psram_*` or `kernel` shrinking, and the soak is the check.
 6. **C6 resident variant:** Wi-Fi heap over the gapless region, deinit before gapless.

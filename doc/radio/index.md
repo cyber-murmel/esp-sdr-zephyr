@@ -1,7 +1,7 @@
 # The radio
 
 <!-- nav-start -->
-Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Radio concepts](concepts.md)
+Previous: [Dependencies](../overview-dependencies.md) · Up: [zsdr](../index.rst) · Next: [Radio concepts](concepts.md)
 <!-- nav-end -->
 
 This part follows the signal through the analog radio of each chip: antenna to ADC on receive, DAC to
@@ -53,5 +53,5 @@ coexistence
 ```
 
 <!-- nav-start -->
-Previous: [Dependencies](../overview-dependencies.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Radio concepts](concepts.md)
+Previous: [Dependencies](../overview-dependencies.md) · Up: [zsdr](../index.rst) · Next: [Radio concepts](concepts.md)
 <!-- nav-end -->

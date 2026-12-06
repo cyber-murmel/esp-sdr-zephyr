@@ -10,7 +10,7 @@ The C5 streams 40 MS/s gapless by reading the modem's diagnostic bus through the
 
 | Property | Value |
 |---|---|
-| Library call | `ESP_SDR_DIAG` (`esp_sdr_diag.h`, `CONFIG_ESP_SDR_DIAG`) |
+| Library call | `ZSDR_DIAG` (`zsdr_diag.h`, `CONFIG_ZSDR_DIAG`) |
 | Rate | 40 MS/s |
 | Source | the modem's diagnostic bus, four bits each of I/Q |
 | Sampler | PARLIO RX, 8 bits wide |

@@ -4,7 +4,7 @@ sample:
     Clock offset between the DWMAC IEEE 1588 clocks of two ESP32-S31 CoreBoards on a direct
     Ethernet cable, from a ping-pong of raw frames stamped by the MAC hardware
 common:
-  tags: esp-sdr
+  tags: zsdr
   # MCUboot and the image, flashed as merged.bin at 0 (Kconfig.sysbuild, sysbuild.cmake)
   sysbuild: true
   platform_allow:
@@ -12,5 +12,5 @@ common:
   integration_platforms:
     - esp32s31_function_coreboard/esp32s31/hpcore
 tests:
-  sample.esp_sdr.ptp_chain:
+  sample.zsdr.ptp_chain:
     build_only: true

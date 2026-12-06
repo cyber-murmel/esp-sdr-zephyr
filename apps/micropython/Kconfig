@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-mainmenu "ESP-SDR MicroPython"
+mainmenu "zsdr MicroPython"
 
 # The MicroPython symbols (CONFIG_MICROPYTHON, CONFIG_MICROPY_*) are the module's
 # (modules/micropython/zephyr/Kconfig); these are the app's.
-menu "ESP-SDR MicroPython"
+menu "zsdr MicroPython"
 
 config APP_EGGS
 	string "Bundled apps"
@@ -17,7 +17,7 @@ config APP_MP_STACK_SIZE
 	int "MicroPython thread stack, bytes"
 	default 16384
 	help
-	  In the SRAM above the ring banks (ESP_SDR_HIGH_RAM, about 38 KiB,
+	  In the SRAM above the ring banks (ZSDR_HIGH_RAM, about 38 KiB,
 	  shared with the ring, the DAC stream and their threads).
 	  Bounds the recursion depth, about 300 bytes per Python call. A
 	  GUI export with LVGL peaked at 11.9 KiB.
@@ -39,10 +39,10 @@ config APP_CONSOLE_REMOTE
 	  also while an app runs (src/console_remote.c).
 
 config APP_PROF
-	bool "Sampling profiler (esdr.prof_start())"
+	bool "Sampling profiler (zsdr.prof_start())"
 	depends on RISCV
 	help
-	  esdr.prof_start(), prof_stop() and prof_read(): at every kernel tick
+	  zsdr.prof_start(), prof_stop() and prof_read(): at every kernel tick
 	  the PC CPU 0 was interrupted at, and its return address, go to a
 	  buffer of 32768 samples in PSRAM, kept over soft resets, so that a
 	  run started in the REPL covers an app the launcher starts.
@@ -57,10 +57,10 @@ config APP_MP_PSRAM_HEAP_KB
 	  buffered here; the rest of the 8 MiB PSRAM is the Wi-Fi heap and the
 	  transmit ring.
 
-endmenu # ESP-SDR MicroPython
+endmenu # zsdr MicroPython
 
 rsource "../../lib/app_common/Kconfig"
-rsource "../../lib/esdr/Kconfig.c6"
+rsource "../../lib/zsdr/Kconfig.c6"
 
 # USB device identity (VID, PID, strings) for the sample USB helper.
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

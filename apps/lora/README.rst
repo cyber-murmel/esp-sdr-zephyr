@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_lora:
+.. _zsdr_lora:
 
 ####
 lora
@@ -13,7 +13,7 @@ Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `
 .. nav-end
 
 The SX1280 on the LILYGO T3-S3 SX1280 PA is a reference 2.4 GHz LoRa transmitter. The ESP32-S3's
-own Wi-Fi receiver records it (the ``esp-sdr`` gapless ring at 2 or 4 MS/s). The captures are the
+own Wi-Fi receiver records it (the ``zsdr`` gapless ring at 2 or 4 MS/s). The captures are the
 input of the software modem in ``tools/lora_ref.py``.
 
 Overview
@@ -58,10 +58,10 @@ Build and flash
 
 .. code-block:: console
 
-   west build --sysbuild -b t3_s3_sx1280pa/esp32s3/procpu esp-sdr-zephyr/apps/lora
+   west build --sysbuild -b t3_s3_sx1280pa/esp32s3/procpu zsdr/apps/lora
    west flash                    # first install; later: west dfu -s <usb serial>
 
-The shell is a CDC-ACM port on the USB OTG port (``ESP-SDR LoRa``), with MCUboot and DFU as the
+The shell is a CDC-ACM port on the USB OTG port (``zsdr LoRa``), with MCUboot and DFU as the
 other S3 apps. Zephyr's own ``lora`` shell is left out: its tx-power
 argument would set the drive.
 

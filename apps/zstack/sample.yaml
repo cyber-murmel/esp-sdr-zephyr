@@ -5,7 +5,7 @@ sample:
     zigbee2mqtt and zigpy-znp
 common:
   tags:
-    - esp-sdr
+    - zsdr
     - zigbee
   platform_allow:
     - xiao_esp32c6/esp32c6/hpcore
@@ -14,5 +14,5 @@ common:
     - xiao_esp32c6/esp32c6/hpcore
 tests:
   # Needs a host: see README.
-  sample.esp_sdr.zstack:
+  sample.zsdr.zstack:
     build_only: true

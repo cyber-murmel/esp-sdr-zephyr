@@ -5,9 +5,9 @@ tests:
   # runs it with tests/regression/hardware-map.yaml (see doc/dev/testing.md). Twister flashes and
   # resets both, so the per-board ids below exist only to be built (build_only), and are
   # referenced by id from the scenario ids.
-  regression.esp_sdr.stream_gapless.c6:
+  regression.zsdr.stream_gapless.c6:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -15,9 +15,9 @@ tests:
     build_only: true
 
   # The C5 with the receive paced by the CPU through the IQ estimator (the app's default).
-  regression.esp_sdr.stream_gapless.c5:
+  regression.zsdr.stream_gapless.c5:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -25,9 +25,9 @@ tests:
     build_only: true
 
   # The C5 with the receive from the diagnostic-bus ring (diag.conf of the app).
-  regression.esp_sdr.stream_gapless.c5_diag:
+  regression.zsdr.stream_gapless.c5_diag:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -36,9 +36,9 @@ tests:
       - EXTRA_CONF_FILE=diag.conf
     build_only: true
 
-  regression.esp_sdr.stream_gapless.c6_c5:
+  regression.zsdr.stream_gapless.c6_c5:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -52,14 +52,14 @@ tests:
       pytest_dut_scope: module
       required_devices:
         - platform: waveshare_esp32c5_zero/esp32c5/hpcore
-          application: regression.esp_sdr.stream_gapless.c5
+          application: regression.zsdr.stream_gapless.c5
     build: false
     required_applications:
-      - application: regression.esp_sdr.stream_gapless.c6
+      - application: regression.zsdr.stream_gapless.c6
 
-  regression.esp_sdr.stream_gapless.c6_c5_diag:
+  regression.zsdr.stream_gapless.c6_c5_diag:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -72,7 +72,7 @@ tests:
       pytest_dut_scope: module
       required_devices:
         - platform: waveshare_esp32c5_zero/esp32c5/hpcore
-          application: regression.esp_sdr.stream_gapless.c5_diag
+          application: regression.zsdr.stream_gapless.c5_diag
     build: false
     required_applications:
-      - application: regression.esp_sdr.stream_gapless.c6
+      - application: regression.zsdr.stream_gapless.c6

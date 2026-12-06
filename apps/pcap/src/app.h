@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #include "burst.h"
-#include <esp_sdr/esdr_proto.h>
+#include <zsdr/zsdr_proto.h>
 #include "pcap_proto.h"
 
 /* The capture's settings: what the host or the shell set, taken at each start. */
@@ -24,14 +24,14 @@ struct app_cfg {
 	/* The survey's centre and the channel mode's frequency and rate, as asked for. */
 	uint64_t survey_hz, channel_hz;
 	uint32_t channel_rate_hz;
-	/* Receive gain index or ESDR_GAIN_AUTO. */
+	/* Receive gain index or ZSDR_GAIN_AUTO. */
 	uint16_t rx_gain;
 	/* The channelizer: M, the detector's opening ratio, the channels kept. */
 	uint16_t channels;
 	float open_ratio;
 	uint32_t mask[3];
-	/* The C6's gapless settings (ESDR_REQ_SET_GAPLESS as the host sent it). */
-	struct esdr_gapless_cfg gapless;
+	/* The C6's gapless settings (ZSDR_REQ_SET_GAPLESS as the host sent it). */
+	struct zsdr_proto_gapless_cfg gapless;
 	/* What runs over the bursts. */
 	struct pcap_decoders dec;
 };
@@ -93,8 +93,8 @@ int decoder_aa(uint16_t operation, uint32_t access_address, uint32_t crc_init);
 
 /*
  * The stream thread to the survey of the gapless segments around @p centre_hz (the radio's
- * centre) at @p in_rate_hz (the C6's rate: ESDR_GAPLESS_RATE_HZ, or half with
- * ESDR_GAPLESS_F_HALF), to the channel mode at @p freq_hz and @p rate_hz, or to idle; what was
+ * centre) at @p in_rate_hz (the C6's rate: ZSDR_PROTO_GAPLESS_RATE_HZ, or half with
+ * ZSDR_GAPLESS_F_HALF), to the channel mode at @p freq_hz and @p rate_hz, or to idle; what was
  * open goes to the decoder, cut. Called from the control thread: they wait for the stream
  * thread. 0 or a negative errno.
  */

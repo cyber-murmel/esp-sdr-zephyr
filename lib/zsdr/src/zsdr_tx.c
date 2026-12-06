@@ -1,0 +1,377 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Transmit through the dump engine's DAC side: power ladder, one-shot
+ * playback and sweeps, and the DAC session the DAC stream uses.
+ */
+
+#include <errno.h>
+#include <math.h>
+#include <stdbool.h>
+
+#include <zephyr/kernel.h>
+#include <zephyr/logging/log.h>
+#include <zephyr/sys/util.h>
+
+#include <zsdr/zsdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_dsp.h>
+
+#include <esp_attr.h>
+
+/* Upstream helper, used unmodified. */
+#include "rx_lo.h"
+
+#include "zsdr_priv.h"
+#include "zsdr_sweep.h"
+
+/* One physical LO selector feeds both mixers; named for the transmit side. */
+#define tx_lo_select rx_lo_select
+
+LOG_MODULE_DECLARE(zsdr, CONFIG_ZSDR_LOG_LEVEL);
+
+/*
+ * Vendor TX power ladder (phy_tx_gain.o .rodata, read by tx_gain_set()):
+ * gain memory index, baseband gain code and target power per step, strongest
+ * first. zsdr_tx_set_gain() counts the other way, 0 = weakest.
+ */
+static const struct {
+	uint8_t gain;
+	uint16_t bb;
+	int16_t power;
+} tx_ladder[] = {
+	{127, 0x0a0, 48},  {127, 0x020, 40},  {127, 0x100, 32}, {127, 0x080, 24}, {127, 0x000, 16},
+	{111, 0x000, 12},  {95, 0x000, 6},    {107, 0x000, 0},  {119, 0x000, -7}, {87, 0x000, -16},
+	{115, 0x000, -30}, {82, 0x000, -53},  {81, 0x000, -63}, {49, 0x000, -78}, {48, 0x000, -99},
+	{32, 0x000, -110}, {16, 0x000, -124}, {0, 0x000, -148},
+};
+#define TX_GAIN_INDEX_MAX     ((int)ARRAY_SIZE(tx_ladder) - 1)
+/* Weakest step by default; raise deliberately, with the attenuated link connected. */
+#define TX_GAIN_DEFAULT_INDEX 0
+
+static int tx_gain_index = TX_GAIN_DEFAULT_INDEX;
+
+/*
+ * Mirror of zsdr_rx_prepare() for zsdr_tx_play(): swap the analog front end from
+ * RX to TX before arming the DAC trigger, zsdr_rx_resume() afterwards; the
+ * module's resting state is always RX-ready.
+ */
+/* Ladder step 0 (weakest) .. TX_GAIN_INDEX_MAX into gain memory slot 0. */
+static void tx_gain_apply(int step)
+{
+#if defined(CONFIG_ZSDR_RFTEST)
+	force_tx_gain(tx_ladder[TX_GAIN_INDEX_MAX - step].gain,
+		      tx_ladder[TX_GAIN_INDEX_MAX - step].bb, 0);
+#else
+	ARG_UNUSED(step);
+#endif
+}
+
+void zsdr_tx_prepare(void)
+{
+	zsdr_corr_refresh();
+	zsdr_tx_front_end();
+	k_busy_wait(zsdr_turn_settle_us);
+}
+
+ZSDR_CODE(PACED_EVENT, zsdr_tx_front_end) void zsdr_tx_front_end(void)
+{
+	if (zsdr_turn_retune) {
+		zsdr_tune();
+	}
+	rom_pbus_workmode();
+	rom_pbus_xpd_rx_on(0);
+	rom_pbus_xpd_tx_on(1);
+	tx_gain_apply(tx_gain_index);
+	/*
+	 * zsdr_tune() leaves the 5/6 LO divider off; select it after the TX
+	 * setup, as rx_front_end() does for RX, or the divider band goes out at 6/5.
+	 */
+	regi2c_enter_critical();
+	tx_lo_select(zsdr_lo_divided());
+	regi2c_exit_critical();
+#if defined(CONFIG_ZSDR_RFTEST)
+	/* Without a frame in flight the MAC never enables TX on its own. */
+	force_txon_mode(1, 0, 0);
+#endif
+}
+
+int zsdr_tx_set_gain(int index)
+{
+	if (!IS_ENABLED(CONFIG_ZSDR_RFTEST)) {
+		return -ENOTSUP;
+	}
+	if (index < 0 || index > TX_GAIN_INDEX_MAX) {
+		return -EINVAL;
+	}
+	k_mutex_lock(&zsdr_lock, K_FOREVER);
+	/* Picked up by zsdr_tx_prepare() on the next zsdr_tx_play(); no immediate effect. */
+	tx_gain_index = index;
+	k_mutex_unlock(&zsdr_lock);
+	return 0;
+}
+
+int zsdr_tx_get_gain(void)
+{
+	return tx_gain_index;
+}
+
+int zsdr_tx_gain_max(void)
+{
+	return TX_GAIN_INDEX_MAX;
+}
+
+int zsdr_tx_gain_power(int index)
+{
+	if (index < 0 || index > TX_GAIN_INDEX_MAX) {
+		return INT_MIN;
+	}
+	return tx_ladder[TX_GAIN_INDEX_MAX - index].power;
+}
+
+/*
+ * DAC-side trigger (dactrig() in librftest.a, minus its ramp-fill): plays
+ * `words` out of the shared capture bank through the TX DAC. Swaps the
+ * analog front end to TX for the duration (zsdr_tx_prepare()) and always leaves
+ * it back in its resting RX-ready state (zsdr_rx_resume()) before returning.
+ * Caller is still responsible for RF safety (dummy load / attenuated link).
+ */
+uint32_t zsdr_tx_rate_hz(enum zsdr_rate rate)
+{
+	switch (rate) {
+	case ZSDR_RATE_80MSPS:
+		return 80000000U;
+	case ZSDR_RATE_40MSPS:
+		return 40000000U;
+	default:
+		return 0U;
+	}
+}
+
+static enum zsdr_rate dac_rate;
+static uint32_t dac_usage, dac_saved;
+
+/*
+ * One DAC burst over the first `count` words of the bank the engine owns, in a session
+ * (zsdr_dac_begin()); true once the engine reports it done.
+ */
+static bool dac_burst(size_t count)
+{
+	uint32_t ctrl = DUMP_CTRL_RUN | (dac_rate == ZSDR_RATE_80MSPS ? DAC_CTRL_80MSPS : 0U) |
+			FIELD_PREP(DUMP_CTRL_COUNT, count);
+	uint32_t start_cycles = k_cycle_get_32();
+	bool done;
+
+	REG_WRITE(DAC_TRIG_REG, 0);
+	REG_WRITE(DAC_TRIG_REG, ctrl);
+	REG_WRITE(DAC_TRIG_REG, ctrl | DUMP_CTRL_TRIGGER);
+	REG_WRITE(DAC_TRIG_REG, ctrl);
+	do {
+		done = (REG_READ(DAC_TRIG_REG) & DUMP_CTRL_DONE) != 0U;
+	} while (!done && k_cyc_to_us_floor32(k_cycle_get_32() - start_cycles) < DUMP_TIMEOUT_US);
+	return done;
+}
+
+int zsdr_tx_play_for(enum zsdr_rate rate, const uint32_t *words, size_t count,
+			uint32_t duration_ms, uint32_t *bursts)
+{
+	volatile uint32_t *bank = __zsdr_bank_start;
+	uint32_t burst_count = 0;
+	size_t len = count;
+	int64_t end;
+	bool done;
+	int ret;
+
+	if (count < ZSDR_SAMPLES_MIN || count > ZSDR_SAMPLES_MAX ||
+	    duration_ms > ZSDR_TX_PLAY_MAX_MS) {
+		return -EINVAL;
+	}
+	/* Front end once, then retrigger back to back: the switch costs ~6 ms, a burst ~1 ms. */
+	ret = zsdr_dac_begin(rate);
+	if (ret != 0) {
+		return ret;
+	}
+
+	/* Each retrigger leaves a ~1.35 us hole: tile the burst over the bank to
+	 * make the holes rare.
+	 */
+	if (duration_ms > 0U) {
+		len = ZSDR_SAMPLES_MAX / count * count;
+	}
+	for (size_t j = 0; j < len; j++) {
+		bank[j] = words[j % count];
+	}
+	count = len;
+
+	zsdr_dac_select(0);
+	end = k_uptime_get() + duration_ms;
+	do {
+		done = dac_burst(count);
+		burst_count++;
+	} while (done && k_uptime_get() < end);
+	zsdr_dac_end();
+
+	if (bursts != NULL) {
+		*bursts = burst_count;
+	}
+	return done ? 0 : -ETIMEDOUT;
+}
+
+int zsdr_dac_begin(enum zsdr_rate rate)
+{
+	int ret;
+
+	if (zsdr_tx_rate_hz(rate) == 0U || zsdr_bank_usage(&dac_usage) != 0) {
+		return -EINVAL;
+	}
+	k_mutex_lock(&zsdr_lock, K_FOREVER);
+	if (!zsdr_ready) {
+		k_mutex_unlock(&zsdr_lock);
+		return -EAGAIN;
+	}
+	ret = zsdr_arb_gate(false);
+	if (ret != 0) {
+		k_mutex_unlock(&zsdr_lock);
+		return ret;
+	}
+	dac_rate = rate;
+	zsdr_tx_prepare();
+	dac_saved = REG_READ(SENSITIVE_INTERNAL_SRAM_USAGE_3_REG);
+	return 0;
+}
+
+uint32_t *zsdr_dac_buf(int idx, size_t *words)
+{
+	*words = DUMP_BANK_SIZE / sizeof(uint32_t);
+#if defined(CONFIG_ZSDR_BANK1)
+	if (idx != 0) {
+		return (uint32_t *)__zsdr_bank1_start;
+	}
+#endif
+	return (uint32_t *)__zsdr_bank_start;
+}
+
+ZSDR_CODE(PACED_CHUNK, zsdr_dac_select) void zsdr_dac_select(int idx)
+{
+	uint32_t usage = idx == 0 ? dac_usage : BIT(1) << SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE_S;
+
+	REG_WRITE(SENSITIVE_INTERNAL_SRAM_USAGE_3_REG,
+		  (dac_saved & ~SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE_M) | usage);
+}
+
+void zsdr_dac_loop(int idx, size_t count)
+{
+	uint32_t ctrl = DUMP_CTRL_RUN | (dac_rate == ZSDR_RATE_80MSPS ? DAC_CTRL_80MSPS : 0U) |
+			FIELD_PREP(DUMP_CTRL_COUNT, count);
+
+	zsdr_dac_select(idx);
+	REG_WRITE(DAC_TRIG_REG, 0);
+	REG_WRITE(DAC_TRIG_REG, ctrl);
+	/* Held, not pulsed: the engine wraps instead of stopping after one pass. */
+	REG_WRITE(DAC_TRIG_REG, ctrl | DUMP_CTRL_TRIGGER);
+}
+
+ZSDR_CODE(PACED_EVENT, zsdr_dac_halt) void zsdr_dac_halt(void)
+{
+	REG_WRITE(DAC_TRIG_REG, 0);
+}
+
+ZSDR_CODE(PACED_EVENT, zsdr_dac_end) void zsdr_dac_end(void)
+{
+	REG_WRITE(DAC_TRIG_REG, 0);
+	REG_WRITE(DUMP_CTRL_REG, 0);
+	zsdr_counters.dac_sessions++;
+	REG_WRITE(SENSITIVE_INTERNAL_SRAM_USAGE_3_REG, dac_saved);
+	zsdr_rx_resume();
+	k_mutex_unlock(&zsdr_lock);
+}
+
+int zsdr_tx_play(enum zsdr_rate rate, const uint32_t *words, size_t count)
+{
+	return zsdr_tx_play_for(rate, words, count, 0, NULL);
+}
+
+ZSDR_CODE(COLD, zsdr_tx_sweep)
+int zsdr_tx_sweep(enum zsdr_rate rate, float f0_hz, float f1_hz, uint32_t duration_ms,
+		     int amp, struct zsdr_tx_sweep_stats *stats)
+{
+	volatile uint32_t *bank = __zsdr_bank_start;
+	struct zsdr_tx_sweep_stats sweep_stats = {0};
+	double rate_hz = (double)zsdr_tx_rate_hz(rate);
+	double duration_s = (double)duration_ms / 1e3;
+	double slope_hz_per_s = (double)(f1_hz - f0_hz) / duration_s;
+	uint64_t start;
+	int ret;
+
+	if (rate_hz == 0.0 || duration_ms == 0U || duration_ms > ZSDR_TX_PLAY_MAX_MS ||
+	    (double)fabsf(f0_hz) >= rate_hz / 2 || (double)fabsf(f1_hz) >= rate_hz / 2 || amp < 1 ||
+	    amp > 511) {
+		return -EINVAL;
+	}
+	ret = zsdr_dac_begin(rate);
+	if (ret != 0) {
+		return ret;
+	}
+
+	start = k_cycle_get_64();
+	for (;;) {
+		double elapsed_s = (double)k_cyc_to_ns_floor64(k_cycle_get_64() - start) / 1e9;
+		size_t segment_samples = MIN((size_t)ZSDR_SAMPLES_MAX,
+					     (size_t)((duration_s - elapsed_s) * rate_hz));
+
+		if (elapsed_s >= duration_s || segment_samples < ZSDR_SAMPLES_MIN) {
+			break;
+		}
+		/* The engine only sees bank writes made while the CPU owns the bank. */
+		REG_WRITE(SENSITIVE_INTERNAL_SRAM_USAGE_3_REG, dac_saved);
+		zsdr_sweep_fill(bank, segment_samples, elapsed_s, rate_hz, f0_hz, slope_hz_per_s,
+				   (float)amp);
+		zsdr_dac_select(0);
+		if (!dac_burst(segment_samples)) {
+			ret = -ETIMEDOUT;
+			break;
+		}
+		sweep_stats.segments++;
+		sweep_stats.samples += segment_samples;
+	}
+	sweep_stats.elapsed_ms =
+		(uint32_t)(k_cyc_to_ns_floor64(k_cycle_get_64() - start) / 1000000U);
+	zsdr_dac_end();
+	if (stats != NULL) {
+		*stats = sweep_stats;
+	}
+	return ret;
+}
+
+int zsdr_tx_loop_begin(enum zsdr_rate rate)
+{
+	return zsdr_dac_begin(rate);
+}
+
+uint32_t *zsdr_tx_loop_buf(int bank, size_t *words)
+{
+	if (bank < 0 || bank >= ZSDR_BANKS) {
+		return NULL;
+	}
+	return zsdr_dac_buf(bank, words);
+}
+
+int zsdr_tx_loop_start(int bank, size_t count)
+{
+	if (bank < 0 || bank >= ZSDR_BANKS || count < ZSDR_SAMPLES_MIN ||
+	    count > ZSDR_SAMPLES_MAX) {
+		return -EINVAL;
+	}
+	zsdr_dac_loop(bank, count);
+	return 0;
+}
+
+void zsdr_tx_loop_halt(void)
+{
+	zsdr_dac_halt();
+}
+
+void zsdr_tx_loop_end(void)
+{
+	zsdr_dac_end();
+}

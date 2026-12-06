@@ -23,8 +23,8 @@
 #include <zephyr/sys/sys_heap.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include <esp_attr.h>
 
@@ -354,7 +354,7 @@ static int cmd_stop(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-ESP_SDR_CODE(COLD, cmd_status)
+ZSDR_CODE(COLD, cmd_status)
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
 	struct mac_cfg config;
@@ -395,9 +395,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 			    stats.pair_us_sum / stats.pair_n);
 	}
 	{
-		struct esp_sdr_stats engine;
+		struct zsdr_stats engine;
 
-		esp_sdr_get_stats(&engine);
+		zsdr_get_stats(&engine);
 		shell_print(sh, "engine: %u transmissions, rx gain re-forced %u times (%u us each)",
 			    engine.dac_sessions, engine.gain_refreshed, engine.gain_apply_us);
 	}
@@ -540,11 +540,11 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 }
 
 /* Internal RAM read speed: 4096 reads over 1024 words. */
-static ESP_SDR_DATA(SCRATCH, bench_ram) uint32_t bench_ram[1024];
-static ESP_SDR_DATA_F(SCRATCH, bench_high, NOINIT) uint32_t bench_high[1024];
+static ZSDR_DATA(SCRATCH, bench_ram) uint32_t bench_ram[1024];
+static ZSDR_DATA_F(SCRATCH, bench_high, NOINIT) uint32_t bench_high[1024];
 
 struct noise_decode {
-	const struct esp_sdr_rx_burst *b;
+	const struct zsdr_rx_burst *b;
 	struct qam_rx_info info;
 	uint32_t cycles;
 	int ret;
@@ -554,8 +554,8 @@ struct noise_decode {
 static void noise_decode(void *arg)
 {
 	/* PSRAM: internal RAM is short with both dump banks reserved. */
-	static ESP_SDR_DATA(BULK, rx) struct qam_rx rx;
-	static ESP_SDR_DATA(BULK, cw) uint8_t cw[QAM_RX_CW_BYTES];
+	static ZSDR_DATA(BULK, rx) struct qam_rx rx;
+	static ZSDR_DATA(BULK, cw) uint8_t cw[QAM_RX_CW_BYTES];
 	struct noise_decode *job = arg;
 	struct qam_hdr header;
 	uint32_t start;
@@ -578,23 +578,23 @@ static uint32_t bench_reads(const struct shell *sh, const char *what, const vola
 	return acc;
 }
 
-static void bench_capture(const struct shell *sh, struct esp_sdr_rx_burst *burst)
+static void bench_capture(const struct shell *sh, struct zsdr_rx_burst *burst)
 {
 	uint32_t start = k_cycle_get_32();
-	int ret = esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 1024, burst);
+	int ret = zsdr_rx_capture(ZSDR_RATE_80MSPS, 1024, burst);
 	uint32_t stop = k_cycle_get_32();
 
 	shell_print(sh, "capture 1024: %u us (engine %u us, ret %d)",
 		    k_cyc_to_us_floor32(stop - start), burst->elapsed_us, ret);
 	start = k_cycle_get_32();
-	(void)esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 16380, burst);
+	(void)zsdr_rx_capture(ZSDR_RATE_80MSPS, 16380, burst);
 	stop = k_cycle_get_32();
 	shell_print(sh, "capture 16380: %u us (engine %u us)", k_cyc_to_us_floor32(stop - start),
 		    burst->elapsed_us);
 }
 
 /* Bank, RAM and float timings; the bank and RAM reads sum into one value so they stay live. */
-static void bench_memory(const struct shell *sh, const struct esp_sdr_rx_burst *burst)
+static void bench_memory(const struct shell *sh, const struct zsdr_rx_burst *burst)
 {
 	volatile float factor = 1.0001f;
 	float value = 1.0f;
@@ -640,10 +640,10 @@ static void bench_memory(const struct shell *sh, const struct esp_sdr_rx_burst *
 /* bench <rate 0|1> <us>: one loop session on bank 1 at 80 or 40 MS/s. */
 static void bench_tx_loop(const struct shell *sh, size_t argc, char **argv)
 {
-	enum esp_sdr_rate rate = argv[1][0] == '1' ? ESP_SDR_RATE_40MSPS : ESP_SDR_RATE_80MSPS;
+	enum zsdr_rate rate = argv[1][0] == '1' ? ZSDR_RATE_40MSPS : ZSDR_RATE_80MSPS;
 	uint32_t wait_us = argc > 2 ? (uint32_t)atoi(argv[2]) : 700U;
 	size_t words;
-	uint32_t *bank = esp_sdr_tx_loop_buf(1, &words);
+	uint32_t *bank = zsdr_tx_loop_buf(1, &words);
 	uint32_t start, stop;
 	int ret;
 
@@ -651,14 +651,14 @@ static void bench_tx_loop(const struct shell *sh, size_t argc, char **argv)
 		bank[i] = 0;
 	}
 	start = k_cycle_get_32();
-	ret = esp_sdr_tx_loop_begin(rate);
+	ret = zsdr_tx_loop_begin(rate);
 	stop = k_cycle_get_32();
 	shell_print(sh, "tx begin %d: %u us", ret, k_cyc_to_us_floor32(stop - start));
 	if (ret == 0) {
-		(void)esp_sdr_tx_loop_start(1, 4096);
+		(void)zsdr_tx_loop_start(1, 4096);
 		k_busy_wait(wait_us);
 		start = k_cycle_get_32();
-		esp_sdr_tx_loop_end();
+		zsdr_tx_loop_end();
 		stop = k_cycle_get_32();
 		shell_print(sh, "tx end: %u us", k_cyc_to_us_floor32(stop - start));
 	}
@@ -666,14 +666,14 @@ static void bench_tx_loop(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_rx_burst burst;
+	struct zsdr_rx_burst burst;
 	struct noise_decode job = {.b = &burst};
 	int ret;
 
 	link_mac_pause(true);
 	bench_capture(sh, &burst);
 	bench_memory(sh, &burst);
-	(void)esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 16380, &burst);
+	(void)zsdr_rx_capture(ZSDR_RATE_80MSPS, 16380, &burst);
 	ret = link_mac_run_paused(noise_decode, &job);
 	if (ret == 0) {
 		ret = job.ret;
@@ -731,7 +731,7 @@ static int cmd_mem(const struct shell *sh, size_t argc, char **argv)
 static int cmd_reg(const struct shell *sh, size_t argc, char **argv)
 {
 	if (argc == 3) {
-		esp_sdr_bbtop_write((unsigned int)strtoul(argv[1], NULL, 0),
+		zsdr_bbtop_write((unsigned int)strtoul(argv[1], NULL, 0),
 				    (unsigned int)strtoul(argv[2], NULL, 0));
 		return 0;
 	}
@@ -740,7 +740,7 @@ static int cmd_reg(const struct shell *sh, size_t argc, char **argv)
 		int len = snprintf(line, sizeof(line), "%02x:", reg);
 
 		for (unsigned int k = reg; k < MIN(reg + 8U, 0x39U); k++) {
-			len += snprintf(&line[len], sizeof(line) - len, " %02x", esp_sdr_bbtop_read(k));
+			len += snprintf(&line[len], sizeof(line) - len, " %02x", zsdr_bbtop_read(k));
 		}
 		shell_print(sh, "%s", line);
 	}
@@ -797,7 +797,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(link_cmds,
 		      cmd_dump, 1, 2),
 	SHELL_SUBCMD_SET_END);
 
-SHELL_CMD_REGISTER(link, &link_cmds, "ESP-SDR QAM link", NULL);
+SHELL_CMD_REGISTER(link, &link_cmds, "zsdr QAM link", NULL);
 
 static int perf_init(void)
 {

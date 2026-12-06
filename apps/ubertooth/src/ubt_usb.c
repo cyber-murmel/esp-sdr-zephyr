@@ -13,8 +13,8 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/usb/usbd.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include "app_usb.h"
 #include "ubt_ctrl.h"
@@ -139,7 +139,7 @@ static atomic_t busy;
 static struct {
 	uint8_t stage[INFLIGHT][64];
 	uint8_t req_data[(REQ_DATA_MAX + 3U) & ~3U];
-} usb_high __aligned(4) ESP_SDR_DATA_F2(SCRATCH, usb_high, NOINIT, DMA);
+} usb_high __aligned(4) ZSDR_DATA_F2(SCRATCH, usb_high, NOINIT, DMA);
 #define stage    usb_high.stage
 #define req_data usb_high.req_data
 static struct k_work tx_work;

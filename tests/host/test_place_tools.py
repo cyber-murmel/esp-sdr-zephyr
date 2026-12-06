@@ -121,34 +121,34 @@ def test_diff_allow_size_keeps_other_moves():
 
 def test_report_finds_tags_through_wrappers():
     src = textwrap.dedent("""\
-        #define ESP_SDR_PLACE_FILE dac
-        #define HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((hot))
-        #define APP_HOT(fn) ESP_SDR_CODE(PACED_CHUNK, fn)
-        /* ESP_SDR_CODE(COLD, in_a_comment) */
+        #define ZSDR_PLACE_FILE dac
+        #define HOT(cat, fn) ZSDR_CODE(cat, fn) __attribute__((hot))
+        #define APP_HOT(fn) ZSDR_CODE(PACED_CHUNK, fn)
+        /* ZSDR_CODE(COLD, in_a_comment) */
         HOT(PACED_SAMPLE, fill)
         static void fill(void) {}
         APP_HOT(feed)
         static void feed(void) {}
-        #define GL_HOT(cat, fn) ESP_SDR_HOT_WITH(cat, fn, hot)
+        #define GL_HOT(cat, fn) ZSDR_HOT_WITH(cat, fn, hot)
         GL_HOT(PACED_SAMPLE, gl_fill)
         static void gl_fill(void) {}
-        ESP_SDR_HOT(PACED_CHUNK, o3_fill)
+        ZSDR_HOT(PACED_CHUNK, o3_fill)
         static void o3_fill(void) {}
-        ESP_SDR_HOT_WITH(PACED_SAMPLE, direct_with, optimize("O3"))
+        ZSDR_HOT_WITH(PACED_SAMPLE, direct_with, optimize("O3"))
         static void direct_with(void) {}
-        #define LORA_HOT(fn) ESP_SDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)
+        #define LORA_HOT(fn) ZSDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)
         LORA_HOT(lora_sym)
         static void lora_sym(void) {}
-        #define W_HOT(cat, fn) ESP_SDR_HOT(cat, fn)
+        #define W_HOT(cat, fn) ZSDR_HOT(cat, fn)
         W_HOT(PACED_CHUNK, w_fill)
         static void w_fill(void) {}
-        ESP_SDR_CODE(EVENT, done)
+        ZSDR_CODE(EVENT, done)
         static void done(void) {}
-        static ESP_SDR_DATA_F2(STATE, sk, NOINIT, ATOMIC) struct { int a; } sk;
-        static int ring[4] ESP_SDR_DATA(BULK, ring);
-        ESP_SDR_BUF_DEFINE(SCRATCH, uint8_t, heap, [64], 16, NOINIT);
-        ESP_SDR_STACK_DEFINE(rx_stack, 2048);
-        #define TX_STACK_ATTR ESP_SDR_DATA_F(STACK, tx_stack, NOINIT)
+        static ZSDR_DATA_F2(STATE, sk, NOINIT, ATOMIC) struct { int a; } sk;
+        static int ring[4] ZSDR_DATA(BULK, ring);
+        ZSDR_BUF_DEFINE(SCRATCH, uint8_t, heap, [64], 16, NOINIT);
+        ZSDR_STACK_DEFINE(rx_stack, 2048);
+        #define TX_STACK_ATTR ZSDR_DATA_F(STACK, tx_stack, NOINIT)
         """)
     tags = place_report.tags_in(src, place_report.wrappers_in(place_report.strip_comments(src)))
     got = sorted((t["cat"], t["name"], tuple(t["flags"])) for t in tags)
@@ -288,17 +288,17 @@ def test_report_leaves_out_tags_the_build_does_not_compile(tmp_path):
     # link's FFT: tagged in the C branch, an inline wrapper of the same name in the one built.
     src = tmp_path / "x.c"
     src.write_text(textwrap.dedent("""\
-        #define ESP_SDR_CODE(cat, fn)
-        #define HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((noinline))
+        #define ZSDR_CODE(cat, fn)
+        #define HOT(cat, fn) ZSDR_CODE(cat, fn) __attribute__((noinline))
         #if defined(USE_KERNEL)
         static inline int twice(int x) { return x << 1; }
         #else
         HOT(SAMPLE, twice)
         static int twice(int x) { return 2 * x; }
         #endif
-        ESP_SDR_CODE(EVENT, kept)
+        ZSDR_CODE(EVENT, kept)
         static inline int kept(int x) { return x + 1; }
-        ESP_SDR_CODE(CHUNK, same_line) static inline int same_line(int x) { return x - 1; }
+        ZSDR_CODE(CHUNK, same_line) static inline int same_line(int x) { return x - 1; }
         int caller(int x) { return twice(x) + kept(x) + same_line(x); }
         """))
     text = src.read_text()
@@ -323,9 +323,9 @@ def test_report_leaves_out_tags_the_build_does_not_compile(tmp_path):
 def test_report_inline_sites_leave_out_callers_the_linker_removed(tmp_path):
     src = tmp_path / "y.c"
     src.write_text(textwrap.dedent("""\
-        #define ESP_SDR_CODE(cat, fn)
+        #define ZSDR_CODE(cat, fn)
         static volatile int sink;
-        ESP_SDR_CODE(EVENT, step)
+        ZSDR_CODE(EVENT, step)
         static inline int step(int x) { sink = x; return sink * 3 + 1; }
         __attribute__((noinline)) int used(int x) { return step(x) + 2; }
         __attribute__((noinline)) int unused(int x) { return step(x) - 2; }

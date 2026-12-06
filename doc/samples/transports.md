@@ -55,7 +55,7 @@ The ESP32-C6 and ESP32-C5 carry the osmosdr protocol over byte streams.
 - The only USB port of the C6 and the C5 is USB-Serial-JTAG.
 - The osmosdr vendor requests travel as frames on the byte stream, with receive blocks and transmit samples in between.
 - The app drives the port's FIFOs itself. One direction runs at a time, as on the S3.
-- The serial transport is described in `esdr_proto.h`.
+- The serial transport is described in `zsdr_proto.h`.
 - The port carries about 500 kB/s each way: 250 kS/s receive fits as 8-bit items only, 16 bit up to 125 kS/s.
 
 #### FIFO service
@@ -83,7 +83,7 @@ The sources disagree about transmit at 250 kS/s from a host over USB-Serial-JTAG
 - The Wi-Fi driver brings the radio up. How to build it is in [osmosdr serial](../../apps/osmosdr/doc/serial.rst).
 
 :::{dropdown} UART option
-The link is chosen with `esdr,link-uart`.
+The link is chosen with `zsdr,link-uart`.
 :::
 
 ### SDIO
@@ -169,7 +169,7 @@ The flag is `GINTSTS.SOF` and full speed is `DCFG.DEVSPD` 1. The setting `adj_vr
 
 The MCH2022 badge's ESP32 chip reaches USB through the badge's RP2040, which bridges its UART0 without flow control wires. The plain transport works through any RP2040 image. With [mch2022_coproc](../../apps/mch2022_coproc/README.rst) on the RP2040 there are two more ways:
 
-- **The framed link** (`esp_sdr/esdr_link.h`) on the RP2040's USB interface 6: blocks go by their length, with a checksum and a credit that keeps the buffers behind them from overrunning.
+- **The framed link** (`zsdr/zsdr_link.h`) on the RP2040's USB interface 6: blocks go by their length, with a checksum and a credit that keeps the buffers behind them from overrunning.
 - **The fast line**: blocks go from the ESP32 by SPI DMA into the FPGA and on at 15 Mbaud to the RP2040, which merges them onto interface 6.
 
 Both, their throughput and the stream rates they give are in [MCH2022 badge](../apps/mch2022.md).

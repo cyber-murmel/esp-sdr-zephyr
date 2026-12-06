@@ -5,7 +5,7 @@ edges, the levels, the marker's text and the saved lines.
 
 Frequencies are integer MHz (the LOs, on a 5 MHz grid) and panorama bins 312.5 kHz apart (16 to
 5 MHz); Hz only in text and files (past 2^30 a MicroPython int is a heap object). A hop is an
-80 MS/s burst at an LO, its spectrum 256 bins with DC at bin 128 (esdr.scan_hop()). Each panorama
+80 MS/s burst at an LO, its spectrum 256 bins with DC at bin 128 (zsdr.scan_hop()). Each panorama
 bin comes from one hop of a plan: the nearest LO, unless it lies within the guard around that LO
 (its DC, 1/f and the window's main lobe), then the neighbour on its side, never farther than the
 usable half span U. Two plans whose LOs differ take turns, so what moves with the LO (its DC
@@ -18,9 +18,9 @@ GRID = 5
 GAP_MIN = 10
 EMPTY = -200.0
 
-# Per radio chip (esdr.RADIO); all radio values ints:
-#   bw     the receive filter (esdr.rx_bandwidth()), the widest the chip takes
-#   cbw    the S3's PHY channel bandwidth mode (esdr.channel_bw()), None elsewhere
+# Per radio chip (zsdr.RADIO); all radio values ints:
+#   bw     the receive filter (zsdr.rx_bandwidth()), the widest the chip takes
+#   cbw    the S3's PHY channel bandwidth mode (zsdr.channel_bw()), None elsewhere
 #   d      LO step of a plan (MHz, on the grid): the farthest a bin of the core is read from its
 #          LO (a guard's bins from the neighbour), so where the filter is still flat
 #   u      half span (MHz) read at all, in the flanks beyond the outer LOs

@@ -3,8 +3,8 @@
 """Render the receive filter plots doc/radio/filters-*.svg.
 
 filters-rx-codes.svg: the receive low-pass capacitor code against the two-sided bandwidth, per
-chip. These are the curves esp_sdr_rx_set_bandwidth() interpolates in (upstream's
-modules/lib/esp-sdr/main/common/rx_bandwidth.h, included by lib/esp_sdr/src/esp_sdr_rx.c):
+chip. These are the curves zsdr_rx_set_bandwidth() interpolates in (upstream's
+modules/lib/esp-sdr/main/common/rx_bandwidth.h, included by lib/zsdr/src/zsdr_rx.c):
 approximate full -3 dB widths from median noise spectra.
 
 filters-attenuation.svg: how far a line drops below its pass-band level by its distance from the

@@ -85,7 +85,7 @@ vrt_49_2), its UART on the PC and its Ethernet port on a cable to the PC. What b
 and not to the repository comes from the environment, and only from there: VRT_49_2_ADDR (the
 board's IPv6 link-local address) and VRT_49_2_IFACE (the PC's interface), VRT_49_2_TOOLS (a
 directory with vrt_udp, vrt_tx, soapy_tx and soapy_hdx, and SoapySDRUtil if it is not on the PATH) and
-VRT_49_2_MODULE (the directory with libEsdrSupport.so), built in one shell with one libc
+VRT_49_2_MODULE (the directory with libZsdrSupport.so), built in one shell with one libc
 (doc/dev/testing.md). Not `--fixture` on twister's command line: it tags every entry of the map, and
 twister then picks the first one of the platform.
 """
@@ -414,7 +414,7 @@ class Board:
         return self.run_tool(self.vrt_tx_args(rate, seconds), seconds + 90)
 
     def device(self) -> str:
-        return f"driver=esdr,vrt={self.address}%{self.iface}"
+        return f"driver=zsdr,vrt={self.address}%{self.iface}"
 
     def soapy_tx(self, rate: int, extra: list[str], timeout: float = 150) -> tuple[int, str]:
         return self.run_tool(self.tool_args("soapy_tx", self.device(), "-r", f"{rate}e6", *extra), timeout)
@@ -545,7 +545,7 @@ def board(dut):
         missing = [n for n, v in zip(names, (address, iface, tools, module)) if not v]
         pytest.fail(f"not set in the environment: {', '.join(missing)}. VRT_49_2_ADDR: the board's IPv6 "
                     "link-local address, VRT_49_2_IFACE: the PC's interface to it, VRT_49_2_TOOLS: the "
-                    "directory of vrt_udp, vrt_tx, soapy_tx and soapy_hdx, VRT_49_2_MODULE: that of libEsdrSupport.so "
+                    "directory of vrt_udp, vrt_tx, soapy_tx and soapy_hdx, VRT_49_2_MODULE: that of libZsdrSupport.so "
                     "(doc/dev/testing.md, \"vrt_49_2\"). Not --fixture: it tags every entry of the hardware map.")
     port = dut.device_config.serial_configs[0].port
     build_dir = Path(dut.device_config.build_dir)
@@ -558,7 +558,7 @@ def board(dut):
                 "through " + " ".join(ssh) if ssh else "here")
     for tool in ("vrt_udp", *(("vrt_tx", "soapy_tx", "soapy_hdx") if b.tx_ok else ())):
         b.require_tool(tool)
-    assert b.is_file(Path(module) / "libEsdrSupport.so"), f"{Path(module) / 'libEsdrSupport.so'} does not exist"
+    assert b.is_file(Path(module) / "libZsdrSupport.so"), f"{Path(module) / 'libZsdrSupport.so'} does not exist"
     b.have_util = b.is_file(Path(tools) / "SoapySDRUtil")
     assert HDX_CYCLE.is_file(), f"{HDX_CYCLE} does not exist"
 
@@ -767,7 +767,7 @@ def test_soapy_probe(board):
     rc, out = board.probe()
     assert rc == 0, out[-1500:]
     assert "Channels: 1 Rx, 1 Tx" in out, out[-1500:]
-    assert "ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)" in out, out[-1500:]
+    assert "zsdr vrt_49_2 (half duplex VITA 49.2 over UDP)" in out, out[-1500:]
     assert "Full-duplex: NO" in out, out[-1500:]
     time.sleep(PAUSE_S)
 

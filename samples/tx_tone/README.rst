@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_tx_tone:
+.. _zsdr_tx_tone:
 
 #######
 tx_tone
@@ -8,14 +8,14 @@ tx_tone
 
 .. nav-start
 
-Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ESP-SDR half duplex VITA 49.2 over Ethernet <../../apps/vrt_49_2/README.rst>`__
+Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `zsdr half duplex VITA 49.2 over Ethernet <../../apps/vrt_49_2/README.rst>`__
 
 .. nav-end
 
 App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
 
 A steady tone from the transmitter of an ESP32-S3 or ESP32-S31, the smallest use of the transmit
-API (``esp_sdr_tx.h``), written to be copied. Read it to transmit one tone into a load. You need a
+API (``zsdr_tx.h``), written to be copied. Read it to transmit one tone into a load. You need a
 cable, an attenuator or a shielded load on the antenna port.
 
 Overview
@@ -39,20 +39,20 @@ a tone for ``CONFIG_TX_TONE_SECONDS``, ``CONFIG_TX_TONE_OFFSET_KHZ`` above the L
 The chips differ in how the carrier is made, and that is the only ``#if`` of ``src/main.c``:
 
 - **ESP32-S3**: the DAC plays a bank of I/Q words in a loop. The calls are
-  ``esp_sdr_tx_loop_begin()`` and ``esp_sdr_tx_loop_buf()``. They are followed by
-  ``esp_sdr_tx_loop_start()`` and ``esp_sdr_tx_loop_end()``.
+  ``zsdr_tx_loop_begin()`` and ``zsdr_tx_loop_buf()``. They are followed by
+  ``zsdr_tx_loop_start()`` and ``zsdr_tx_loop_end()``.
 
-  - The bank holds a whole number of periods of the tone (``esp_sdr_tone_period()``,
-    ``esp_sdr_tone_phase()``), so the loop has no phase jump.
-  - The power step is the weakest one, ``esp_sdr_tx_set_gain(0)``, with a low digital amplitude.
+  - The bank holds a whole number of periods of the tone (``zsdr_tone_period()``,
+    ``zsdr_tone_phase()``), so the loop has no phase jump.
+  - The power step is the weakest one, ``zsdr_tx_set_gain(0)``, with a low digital amplitude.
 
-- **ESP32-S31**: the PHY's own tone generator, ``esp_sdr_tx_tone_start()`` at the largest
-  attenuation. For samples of your own it has the paced stream ``esp_sdr_tx_paced_start()``
-  (``esp_sdr_paced.h``; ``tests/integration/esp_sdr_tx_paced_api`` shows it).
+- **ESP32-S31**: the PHY's own tone generator, ``zsdr_tx_tone_start()`` at the largest
+  attenuation. For samples of your own it has the paced stream ``zsdr_tx_paced_start()``
+  (``zsdr_paced.h``; ``tests/integration/zsdr_tx_paced_api`` shows it).
 
 The ESP32-C6 and C5 have no tone call, only the paced stream; the sample leaves them out.
 
-The front end switches to transmit in ``esp_sdr_tx_loop_begin()``, before the bank is filled. So
+The front end switches to transmit in ``zsdr_tx_loop_begin()``, before the bank is filled. So
 the time on air is ``CONFIG_TX_TONE_SECONDS`` plus the time to fill the bank. The S3 loop API
 cannot fill before it begins.
 
@@ -80,9 +80,9 @@ Build and flash
 .. code-block:: console
 
    # Check what it would do; transmits nothing.
-   west build -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/samples/tx_tone
+   west build -b xiao_esp32s3/esp32s3/procpu zsdr/samples/tx_tone
    # Transmit, into a load.
-   west build -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/samples/tx_tone -- -DCONFIG_TX_TONE_ENABLE=y
+   west build -b xiao_esp32s3/esp32s3/procpu zsdr/samples/tx_tone -- -DCONFIG_TX_TONE_ENABLE=y
    west flash
 
 The options ``CONFIG_TX_TONE_FREQ_MHZ`` (LO), ``CONFIG_TX_TONE_OFFSET_KHZ`` and
@@ -121,12 +121,12 @@ See also
 ********
 
 - `Transmit <../../doc/samples/transmit.md>`__: loop transmit and the carrier behind this sample.
-- `Paced streams <../../doc/samples/paced.md>`__: the stream ``esp_sdr_tx_paced_start()`` starts.
+- `Paced streams <../../doc/samples/paced.md>`__: the stream ``zsdr_tx_paced_start()`` starts.
 - `capture <../capture/README.rst>`__: a receiver to watch the tone with.
 - `Build and flash <../../doc/apps/build-and-flash.md>`__: the steps all apps share.
 
 .. nav-start
 
-Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ESP-SDR half duplex VITA 49.2 over Ethernet <../../apps/vrt_49_2/README.rst>`__
+Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `zsdr half duplex VITA 49.2 over Ethernet <../../apps/vrt_49_2/README.rst>`__
 
 .. nav-end

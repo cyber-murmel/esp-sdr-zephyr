@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.ptp_chain:
+  unit.zsdr.ptp_chain:
     tags:
-      - esp-sdr
+      - zsdr
     platform_allow:
       - native_sim
       - native_sim/native/64

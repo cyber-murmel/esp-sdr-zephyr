@@ -5,7 +5,7 @@
  * REPL talks to, DFU, watchdog) starts from here. The port's main(), compiled as real_main()
  * (CMakeLists.txt), runs in its own thread on CPU 0 with its stack in the SRAM above the ring
  * banks: internal RAM, which flash access needs (doc/dev/code-placement.md), but outside
- * the DRAM image, which must end below the ring banks. esdr_port_init() points MicroPython's
+ * the DRAM image, which must end below the ring banks. zsdr_port_init() points MicroPython's
  * stack check at that stack.
  */
 
@@ -13,8 +13,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include "app_cpu.h"
 #include "app_usb.h"
@@ -30,7 +30,7 @@ int mp_usbd_init(void)
 	return 0;
 }
 
-ESP_SDR_STACK_DEFINE(mp_stack, CONFIG_APP_MP_STACK_SIZE);
+ZSDR_STACK_DEFINE(mp_stack, CONFIG_APP_MP_STACK_SIZE);
 static struct k_thread mp_thread;
 
 static void mp_entry(void *p1, void *p2, void *p3)

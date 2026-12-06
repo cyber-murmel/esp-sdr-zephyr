@@ -14,13 +14,13 @@ The S3 receives gapless at 16 MS/s: the dump engine writes three SRAM banks in a
 | Rate into the ring | 16 MS/s |
 | Filter | two-stage decimating FIR on the vector unit |
 | CPU budget | 15 cycles per pair on CPU 1 (240 MHz) |
-| Library call | `esp_sdr_ring_run()` |
+| Library call | `zsdr_ring_run()` |
 
 ## How it works
 
 ### Circular capture
 
-The engine writes a 16384-pair ring over and over and exposes its write index. Switching the bank select while it runs splits the stream into gapless units. `lib/esp_sdr/src/esp_sdr_ring.c` (from upstream) rotates through banks 0 to 2 and proves continuity with sentinel windows.
+The engine writes a 16384-pair ring over and over and exposes its write index. Switching the bank select while it runs splits the stream into gapless units. `lib/zsdr/src/zsdr_ring.c` (from upstream) rotates through banks 0 to 2 and proves continuity with sentinel windows.
 
 Two timing rules hold the ring together:
 
@@ -55,10 +55,10 @@ The ring runs on CPU 1 under `arch_irq_lock()`. On SMP, `irq_lock()` takes a glo
 
 | Option | Effect |
 |---|---|
-| `CONFIG_ESP_SDR_RING_BOX4` | delivers 4 MS/s with a boxcar of 4 |
-| `CONFIG_ESP_SDR_RING_RAW` | gives the sink the unpacked 16 MS/s stream |
-| `CONFIG_ESP_SDR_RING_FIR=n` | leaves out the decimating FIR (raw-only images) |
-| `CONFIG_ESP_SDR_RING_LATE_PAIRS` | sets the lateness the ring allows (0 to 2000, default 0) |
+| `CONFIG_ZSDR_RING_BOX4` | delivers 4 MS/s with a boxcar of 4 |
+| `CONFIG_ZSDR_RING_RAW` | gives the sink the unpacked 16 MS/s stream |
+| `CONFIG_ZSDR_RING_FIR=n` | leaves out the decimating FIR (raw-only images) |
+| `CONFIG_ZSDR_RING_LATE_PAIRS` | sets the lateness the ring allows (0 to 2000, default 0) |
 
 ### Decimation by four
 
@@ -78,25 +78,25 @@ The measurements are in [ubertooth internals](../apps/ubertooth-internals.md). T
 
 ### Switch lateness
 
-`esp_sdr_ring_stats.late_hist` counts every unit switch by how many pairs it came after its threshold. The bins are powers of two, from 0 up to 2048 and more (13 bins). Updating costs a few cycles a unit, with interrupts masked ([details](../dev/ring-measurements.md#s3-lateness-histogram-and-capture-addresses)).
+`zsdr_ring_stats.late_hist` counts every unit switch by how many pairs it came after its threshold. The bins are powers of two, from 0 up to 2048 and more (13 bins). Updating costs a few cycles a unit, with interrupts masked ([details](../dev/ring-measurements.md#s3-lateness-histogram-and-capture-addresses)).
 
-- A unit later than the limit is counted too, then the run fails with `ESP_SDR_RING_LATE`.
+- A unit later than the limit is counted too, then the run fails with `ZSDR_RING_LATE`.
 - wpan: `wpan status` prints the histogram next to `late max`.
 - osmosdr: `sdr status` prints the same line for all runs since boot.
 
 The worst switch was 439 pairs under osmosdr and 65 to 69 under wpan (M, [log](../dev/ring-measurements.md#s3-switch-lateness-2026-11-24)). Nearly every unit is at most 7 pairs late (M, same log). A limit of 768 left the cycles per pair unchanged, so the default stays.
 
 :::{dropdown} Lateness limit and sentinel geometry
-With `CONFIG_ESP_SDR_RING_LATE_PAIRS` at 0 the ring keeps `late = min(2000, sg - 128)`, `sg = min(3072, unit)` and `eg = min(4096, 2 late + 128)`. At 1024-pair units that is 896, 1024 and 1920: 2944 sentinel words a unit; at the default unit 7168.
+With `CONFIG_ZSDR_RING_LATE_PAIRS` at 0 the ring keeps `late = min(2000, sg - 128)`, `sg = min(3072, unit)` and `eg = min(4096, 2 late + 128)`. At 1024-pair units that is 896, 1024 and 1920: 2944 sentinel words a unit; at the default unit 7168.
 
 A value from 64 uses `late = min(value, that)`, `sg = late + 128` and `eg = 2 late + 128`. A unit starts at most `late` after its earliest start and ends at most `2 late` after its earliest end, plus 64 pairs of margin each. With 256 that is 384 + 640 words a unit at any unit length.
 
-A switch later than the limit still fails the run with LATE and restarts it, counted. A smaller `late` also moves the point where the filter stops starting slices (`thr + late / 2`) earlier. `geom_init()` is in `lib/esp_sdr/src/esp_sdr_ring_geom.h` and unit tested for every unit length (`tests/unit/ring_geom`).
+A switch later than the limit still fails the run with LATE and restarts it, counted. A smaller `late` also moves the point where the filter stops starting slices (`thr + late / 2`) earlier. `geom_init()` is in `lib/zsdr/src/zsdr_ring_geom.h` and unit tested for every unit length (`tests/unit/ring_geom`).
 :::
 
 ### Raw mode
 
-`ESP_SDR_RING_DECIM_RAW` gives the sink the unpacked 16 MS/s stream, in chunks of up to 512 pairs with 64 pairs of history in front.
+`ZSDR_RING_DECIM_RAW` gives the sink the unpacked 16 MS/s stream, in chunks of up to 512 pairs with 64 pairs of history in front.
 
 - It costs the unpack's 3 cycles per pair on the ring CPU, plus about 1 for the history.
 - An image that runs the ring only raw saves about 1 KiB of IRAM with the FIR left out.
@@ -104,7 +104,7 @@ A switch later than the limit still fails the run with LATE and restarts it, cou
 
 ### Spare bank and snapshot play from a run
 
-With `esp_sdr_ring_cfg::spare_bank` and `esp_sdr_ring_burst_*()` a run can transmit without stopping for long. The 802.15.4 ACK is the example ([IEEE 802.15.4](../modem/ieee802154.md)).
+With `zsdr_ring_cfg::spare_bank` and `zsdr_ring_burst_*()` a run can transmit without stopping for long. The 802.15.4 ACK is the example ([IEEE 802.15.4](../modem/ieee802154.md)).
 
 - The ring runs units of 1024 pairs and rotates through banks 0 and 1 only, so bank 2 is the CPUs' for the ACK waveform.
 - Armed with the frame's end pair, the run builds the rest of the waveform between its polls. It stops at the first unit boundary at or after the end.
@@ -116,7 +116,7 @@ With `esp_sdr_ring_cfg::spare_bank` and `esp_sdr_ring_burst_*()` a run can trans
 
 ### Ring stage
 
-`esp_sdr_ring_stage.h` is a sink that writes SRAM bank 2 from IRAM, with `spare_bank_app` and units of 2048 pairs. It holds 16240 samples, 8 ms at 2 MS/s. MicroPython's Pcap engine uses it ([pcap internals](../apps/pcap-internals.md)).
+`zsdr_ring_stage.h` is a sink that writes SRAM bank 2 from IRAM, with `spare_bank_app` and units of 2048 pairs. It holds 16240 samples, 8 ms at 2 MS/s. MicroPython's Pcap engine uses it ([pcap internals](../apps/pcap-internals.md)).
 
 The reader places itself from its own position after a lap. A place found against the written count alone lost the index once the newest hole was 2^31 samples old, 18 minutes at 2 MS/s.
 
@@ -126,21 +126,21 @@ The reader places itself from its own position after a lap. A place found agains
 
 - **Problem.** CPU interrupt line 0 is the Wi-Fi MAC's. It fires for every packet the receiver decodes at the tuned frequency, hundreds of times a second on busy air, and its handler is far longer than a window.
 - **Symptom.** The ring abandoned units until the run failed. The receive path then lost whole frames, in snapshots that came and went with the neighbours' traffic and flipped with unrelated code changes.
-- **Fix.** `esp_sdr_ring_run()` disables line 0 on its CPU for the run and serves the interrupt afterwards.
+- **Fix.** `zsdr_ring_run()` disables line 0 on its CPU for the run and serves the interrupt afterwards.
 - **Check.** `ring irq windows` and `lines` in `wpan status` show how many windows ran and which lines were pending. With the fix, abandoned units stay at 0 even with the C6 sending back to back.
 
 ### Scheduler IPIs
 
 - **Problem.** Without `CONFIG_IPI_OPTIMIZE`, Zephyr sends the other CPU an IPI for every thread it makes ready, even one pinned away from it. With the Wi-Fi driver, CPU 1's IPI happened to get line 0 and waited out each run with the MAC. Without the driver it got line 1.
 - **Symptom.** wpan's ring opened some 1700 windows a second, because its PHY thread sleeps 100 us at a time. Worst lateness was 110 pairs instead of 7, with a few lost pairs (M, [log](../dev/ring-measurements.md#s3-interrupt-windows-2026-11-15)). Ubertooth's ring opened 32.
-- **Fix.** `lib/esp_sdr/Kconfig` turns the option on for SMP builds with the ring, whose cooperative thread then draws none.
+- **Fix.** `lib/zsdr/Kconfig` turns the option on for SMP builds with the ring, whose cooperative thread then draws none.
 - **Check.** No separate check is recorded; `wpan status` prints the windows a second.
 
 ### The esp_timer interrupt
 
-- **Problem.** The esp_timer interrupt lands on the CPU that starts the timer. Without the driver the first `esp_sdr_init()` did that, in Ubertooth's main on CPU 1.
+- **Problem.** The esp_timer interrupt lands on the CPU that starts the timer. Without the driver the first `zsdr_init()` did that, in Ubertooth's main on CPU 1.
 - **Symptom.** The PHY's PLL tracking opened a window a second.
-- **Fix.** lib/esp_sdr starts the timer at boot, on CPU 0.
+- **Fix.** lib/zsdr starts the timer at boot, on CPU 0.
 - **Check.** No separate check is recorded; `wpan status` prints the windows a second.
 
 ## Results

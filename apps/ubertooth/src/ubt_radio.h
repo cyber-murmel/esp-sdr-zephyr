@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The radio of the Ubertooth firmware: ownership, tuning and the gapless
- * receive stream. One thread runs the library's ring (esp_sdr_ring_run(), CPU 1,
+ * receive stream. One thread runs the library's ring (zsdr_ring_run(), CPU 1,
  * interrupts masked) at 4 MS/s into a sample ring; the DSP thread drains it with
  * ubt_radio_rx_read().
  *

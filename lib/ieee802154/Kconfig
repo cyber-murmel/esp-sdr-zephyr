@@ -1,28 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-config ESP_SDR_IEEE802154
-	bool "IEEE 802.15.4 radio on esp_sdr"
-	depends on ESP_SDR_TX && NETWORKING && IEEE802154 && HWINFO
-	depends on ESP_SDR_RING && SMP
-	select ESP_SDR_RING_BOX4
+config ZSDR_IEEE802154
+	bool "IEEE 802.15.4 radio on zsdr"
+	depends on ZSDR_TX && NETWORKING && IEEE802154 && HWINFO
+	depends on ZSDR_RING && SMP
+	select ZSDR_RING_BOX4
 	help
 	  Software 2.4 GHz O-QPSK PHY and an ieee802154_radio_api driver
-	  (device "esp_sdr_154"): receive gapless through the 16 MS/s ring
-	  decimated by 4 (ESP_SDR_RING_DECIM_BOX4) on CPU 1, the PHY on CPU 0
+	  (device "zsdr_154"): receive gapless through the 16 MS/s ring
+	  decimated by 4 (ZSDR_RING_DECIM_BOX4) on CPU 1, the PHY on CPU 0
 	  through a sample ring in internal RAM; transmit through the DAC
 	  stream. With CONFIG_NET_L2_IEEE802154 it is a network interface;
 	  without, a plain device whose frames go to
-	  ieee154_esp_sdr_set_rx_cb() (raw 802.15.4 mode would compile out
+	  ieee154_zsdr_set_rx_cb() (raw 802.15.4 mode would compile out
 	  the interface layer the Wi-Fi driver needs). Waits for ACKs, sends
-	  them with ESP_SDR_IEEE802154_AUTO_ACK; no CCA: see
+	  them with ZSDR_IEEE802154_AUTO_ACK; no CCA: see
 	  doc/modem/ieee802154.md. Needs CONFIG_IEEE802154 (packet fields) and
 	  CONFIG_HWINFO (the extended address comes from the chip's id).
 
-if ESP_SDR_IEEE802154
+if ZSDR_IEEE802154
 
-config ESP_SDR_IEEE802154_RX_SUMS
+config ZSDR_IEEE802154_RX_SUMS
 	bool "Receive through the ring's sums of four"
-	depends on !ESP_SDR_IEEE802154_AUTO_ACK
+	depends on !ZSDR_IEEE802154_AUTO_ACK
 	help
 	  The ring decimates by summing each four pairs (the boxcar) instead
 	  of taking every fourth one: the noise of the 12 MHz outside the
@@ -33,7 +33,7 @@ config ESP_SDR_IEEE802154_RX_SUMS
 	  units of 2048 pairs, not 1024: the receiver takes 2048, and its
 	  verdict on a frame comes too late for an ACK (doc/modem/ieee802154.md).
 
-config ESP_SDR_IEEE802154_AUTO_ACK
+config ZSDR_IEEE802154_AUTO_ACK
 	bool "Send ACKs"
 	default y
 	help
@@ -43,24 +43,24 @@ config ESP_SDR_IEEE802154_AUTO_ACK
 	  such a frame, plays the ACK 192 us after it once the PHY has checked
 	  the FCS, and restarts. Not in promiscuous mode.
 
-config ESP_SDR_IEEE802154_ACK_PRIORITY
+config ZSDR_IEEE802154_ACK_PRIORITY
 	int "PHY thread priority while an ACK is armed"
 	default 0
-	depends on ESP_SDR_IEEE802154_AUTO_ACK
+	depends on ZSDR_IEEE802154_AUTO_ACK
 	help
 	  From the frame's header to the verdict on its FCS (about 100 us
 	  after its end) the PHY thread runs at this priority, so that no
 	  other thread on CPU 0 delays the ACK.
 
-config ESP_SDR_IEEE802154_HIGH_RAM_APP
+config ZSDR_IEEE802154_HIGH_RAM_APP
 	bool "Internal RAM from the application"
 	help
 	  The driver's buffers and thread stacks (about 22 KiB, otherwise in
-	  the high region) come from ieee154_esp_sdr_high_ram(), which the
+	  the high region) come from ieee154_zsdr_high_ram(), which the
 	  application defines, so it can use that RAM otherwise in boots
 	  without the radio (apps/multiapp).
 
-config ESP_SDR_IEEE802154_PHY_PRIORITY
+config ZSDR_IEEE802154_PHY_PRIORITY
 	int "PHY thread priority"
 	default 13
 	help
@@ -71,8 +71,8 @@ config ESP_SDR_IEEE802154_PHY_PRIORITY
 	  sample), they keep the rest, and printing to the console does not
 	  hold it off for a ring's length.
 
-module = ESP_SDR_IEEE802154
-module-str = esp_sdr_ieee802154
+module = ZSDR_IEEE802154
+module-str = zsdr_ieee802154
 source "subsys/logging/Kconfig.template.log_config"
 
-endif # ESP_SDR_IEEE802154
+endif # ZSDR_IEEE802154

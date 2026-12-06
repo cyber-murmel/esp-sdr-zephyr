@@ -2,7 +2,7 @@
 """The radio's crystal calibration against LTE, measured on this chip.
 
 On the WHY2025 badge the ESP32-P4 measures its ESP32-C6's crystal from the C6's 2 MS/s stream
-with the library's estimator (esdr.lte_detect) and hands the result to the C6 (ESDR_REQ_SET_CAL),
+with the library's estimator (zsdr.lte_detect) and hands the result to the C6 (ZSDR_REQ_SET_CAL),
 which corrects its tuning from then on and follows a model over its die temperature once points
 at several temperatures exist. The C6 has no room for a settings store, so the record lives
 here, in FILE, and goes to the radio again at every start (restore(), from the launcher).
@@ -22,15 +22,15 @@ import os
 import struct
 import time
 
-import esdr
+import zsdr
 
 GET_CAL, SET_CAL = 0x19, 0x1A
 CAL_ADD, CAL_SET, CAL_CLEAR, CAL_LOAD = 0, 1, 2, 3
 TEMP_UNKNOWN = -32768
 POINTS = 8
-# struct esdr_cal: corr_ppb, lo_residual_hz, temp_dc, stored, last_store, reserved; then the
+# struct zsdr_req_cal: corr_ppb, lo_residual_hz, temp_dc, stored, last_store, reserved; then the
 # record: ppb, spread_ppb, carrier_khz, cell_id, estimates, temp_dc, points, reserved and
-# POINTS points (temp_dc, reserved, ppb); struct esdr_cal_meas for CAL_ADD.
+# POINTS points (temp_dc, reserved, ppb); struct zsdr_cal_meas for CAL_ADD.
 _HDR = "<iihhhH"
 _REC = "<iiIhHhBB"
 _PT = "<hhi"
@@ -61,8 +61,8 @@ def _rec(b):
 
 
 def cal():
-    """The radio's answer to ESDR_REQ_GET_CAL as a dict, the record under 'rec'."""
-    b = esdr.request(GET_CAL, 0, None, CAL_SIZE)
+    """The radio's answer to ZSDR_REQ_GET_CAL as a dict, the record under 'rec'."""
+    b = zsdr.request(GET_CAL, 0, None, CAL_SIZE)
     if len(b) != CAL_SIZE:
         raise OSError("short GET_CAL reply")
     h = struct.unpack_from(_HDR, b)
@@ -91,7 +91,7 @@ def show():
 
 def keep():
     """The record in force on the radio into FILE."""
-    b = esdr.request(GET_CAL, 0, None, CAL_SIZE)
+    b = zsdr.request(GET_CAL, 0, None, CAL_SIZE)
     with open(FILE, "wb") as f:
         f.write(bytes(b[HDR_SIZE:HDR_SIZE + REC_SIZE]))
 
@@ -105,17 +105,17 @@ def restore():
         return False
     if len(b) != REC_SIZE:
         return False
-    esdr.request(SET_CAL, CAL_LOAD, b)
+    zsdr.request(SET_CAL, CAL_LOAD, b)
     return True
 
 
 def set_ppb(ppb):
-    esdr.request(SET_CAL, CAL_SET, struct.pack("<i", int(ppb)))
+    zsdr.request(SET_CAL, CAL_SET, struct.pack("<i", int(ppb)))
     keep()
 
 
 def clear():
-    esdr.request(SET_CAL, CAL_CLEAR)
+    zsdr.request(SET_CAL, CAL_CLEAR)
     try:
         os.remove(FILE)
     except OSError:
@@ -159,39 +159,39 @@ def _order(pw, start, candidates):
 
 def survey(start=2110, stop=2170, gain=30):
     """Received power (mean I^2 + Q^2 of three 2 ms captures) at each MHz, as a list."""
-    esdr.init()
-    old_gain = esdr.rx_gain()
-    esdr.rx_gain(gain)
+    zsdr.init()
+    old_gain = zsdr.rx_gain()
+    zsdr.rx_gain(gain)
     buf = bytearray(4 * N_SURVEY)
     pw = []
     try:
         for mhz in range(start, stop + 1):
-            esdr.tune(mhz * 1000000)
+            zsdr.tune(mhz * 1000000)
             p = 0.0
             for k in range(3):
-                esdr.rx_start(FS, buf, N_SURVEY)
-                esdr.rx_wait(2000)
-                p += esdr.iq_power(buf)
+                zsdr.rx_start(FS, buf, N_SURVEY)
+                zsdr.rx_wait(2000)
+                p += zsdr.iq_power(buf)
             pw.append(p / 3)
     finally:
-        esdr.rx_gain(old_gain)
+        zsdr.rx_gain(old_gain)
     return pw
 
 
 def measure(mhz, buf=None, verbose=False):
-    """One capture at mhz through the estimator: the dict of esdr.lte_detect() with 'ppb'
+    """One capture at mhz through the estimator: the dict of zsdr.lte_detect() with 'ppb'
     on top of the correction in force ('corr_ppb'), the die temperature ('temp_dc') and
     'good' (a cell decoded with margin whose reference signals cohere: a false SSS decode on
     noise has none), or None without a PSS. About 20 s on the P4 (the transforms run from
     PSRAM)."""
     if buf is None:
         buf = bytearray(4 * N)
-    esdr.tune(mhz * 1000000)
-    esdr.rx_start(FS, buf, N)
-    esdr.rx_wait(3000)
-    centre = esdr.radio_state()["centre"]
+    zsdr.tune(mhz * 1000000)
+    zsdr.rx_start(FS, buf, N)
+    zsdr.rx_wait(3000)
+    centre = zsdr.radio_state()["centre"]
     c = cal()
-    r = esdr.lte_detect(buf, FS, centre, max_offset=MAX_OFFSET)
+    r = zsdr.lte_detect(buf, FS, centre, max_offset=MAX_OFFSET)
     if r is None:
         return None
     r["good"] = r["valid"] and r["crs_symbols"] > 0
@@ -210,10 +210,10 @@ def measure(mhz, buf=None, verbose=False):
 
 def calibrate(start=2110, stop=2170, gain=30, candidates=6, tries=4, estimates=5, verbose=True):
     """Measure the radio's crystal against an LTE cell and keep the result, as
-    esp_sdr_lte_calibrate() does on a chip with the radio on it: a power survey of the band
+    zsdr_lte_calibrate() does on a chip with the radio on it: a power survey of the band
     (the LTE band 1 downlink by default), captures of 20 ms at the strongest places until a cell
     decodes, then `estimates` from that cell. Their median becomes a point of the radio's
-    temperature model (ESDR_CAL_ADD), applied from its next tuning, and the record goes to
+    temperature model (ZSDR_CAL_ADD), applied from its next tuning, and the record goes to
     FILE. Returns the result as a dict, or None without a cell."""
     t0 = time.ticks_ms()
     pw = survey(start, stop, gain)
@@ -221,8 +221,8 @@ def calibrate(start=2110, stop=2170, gain=30, candidates=6, tries=4, estimates=5
     if verbose:
         print("survey %d to %d MHz: %d places to search (%d ms)"
               % (start, stop, len(order), time.ticks_diff(time.ticks_ms(), t0)))
-    old_gain = esdr.rx_gain()
-    esdr.rx_gain(gain)
+    old_gain = zsdr.rx_gain()
+    zsdr.rx_gain(gain)
     buf = bytearray(4 * N)
     est, temps = [], []
     cell = None
@@ -253,7 +253,7 @@ def calibrate(start=2110, stop=2170, gain=30, candidates=6, tries=4, estimates=5
             if cell is not None:
                 break
     finally:
-        esdr.rx_gain(old_gain)
+        zsdr.rx_gain(old_gain)
     if not est:
         if verbose:
             print("no cell decoded in %d captures" % captures)
@@ -271,7 +271,7 @@ def calibrate(start=2110, stop=2170, gain=30, candidates=6, tries=4, estimates=5
             print("estimates disagree: spread %d ppb, nothing applied" % spread)
         res["applied"] = False
         return res
-    esdr.request(SET_CAL, CAL_ADD,
+    zsdr.request(SET_CAL, CAL_ADD,
                  struct.pack(_MEAS, ppb, spread, raster, cell, len(est), temp, 0))
     keep()
     c = cal()

@@ -6,7 +6,7 @@
 #
 # GNU Radio Python Flow Graph
 # Title: Tone
-# Author: esp-sdr
+# Author: zsdr
 # Description: Transmits a tone at the weakest gain step; the knob sets its offset (+-100 kHz) and the frequency (2.401 to 2.482 GHz, the 2.4 GHz ISM band).
 # GNU Radio version: 3.10.12.0
 

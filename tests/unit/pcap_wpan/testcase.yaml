@@ -1,10 +1,10 @@
 tests:
-  unit.esp_sdr.pcap_wpan:
+  unit.zsdr.pcap_wpan:
     # Twenty frames modulated at 80 MS/s and channelized with the C kernels take a while on a
     # loaded machine; the timeout only bounds hangs.
     timeout: 300
     tags:
-      - esp-sdr
+      - zsdr
       - pcap
     platform_allow:
       - native_sim

@@ -8,7 +8,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/mch2022_coproc.h>
+#include <zsdr/mch2022_coproc.h>
 
 #include "regmap.h"
 

@@ -88,7 +88,7 @@ static const uint32_t dec_recip_table[256] = {
  * atan2(imag, real) as a binary angle, -32768 .. 32768 for -pi .. pi (65536 a turn; +32768 at pi
  * itself, real < 0 and imag == 0, which callers that store an int16, dec_ble.c's angles() and
  * dec_generic.c's wrap16(), make -32768, the same angle), within 0.25 degrees; the angle of
- * apps/micropython/cmod/esdr_fsk.c's esdr_fsk_angle(), inline for the decoders. The quotient on
+ * apps/micropython/cmod/zsdr_fsk.c's zsdr_fsk_angle(), inline for the decoders. The quotient on
  * RISC-V (the P4, the S31) from a reciprocal in a table with one correction, which beat divu
  * (the P4's Bluetooth LE decoder 16.5 against 20.0 ms on a fixed stream); on the S3 quou beat
  * the table (21.1 against 23.3 ms).

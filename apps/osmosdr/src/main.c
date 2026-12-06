@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * USB SDR after HackRF's model, for osmosdr / GNU Radio hosts: a vendor
- * interface with control requests and bulk sample endpoints (esdr_proto.h),
+ * interface with control requests and bulk sample endpoints (zsdr_proto.h),
  * next to the CDC-ACM shell and DFU. The receive ring owns CPU 1; the system
  * threads and USB stay on CPU 0.
  */

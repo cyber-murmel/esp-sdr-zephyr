@@ -22,7 +22,7 @@ The P4 has two cores at 360 MHz. The pipeline's threads and their CPUs:
 
 ```
 C6 --SDIO--> sdio_reader (2, CPU 0) --blocks--> stream thread (5, CPU 1)
-                                          survey: esdr_pfbq -> esdr_detq -> assembler
+                                          survey: zsdr_pfbq -> zsdr_detq -> assembler
                                           channel: power detector (narrow.c)
                                               |  closed bursts (PSRAM pool)
                                               v
@@ -33,7 +33,7 @@ C6 --SDIO--> sdio_reader (2, CPU 0) --blocks--> stream thread (5, CPU 1)
                                               |                         |
                                               v                         v
                                           pcapng (output.c) -> USB bulk IN (7, CPU 0)
-host: tools/esdr_pcap.py (extcap) sets up, starts, copies; Wireshark, tools/esdr_burst.lua
+host: tools/zsdr_pcap.py (extcap) sets up, starts, copies; Wireshark, tools/zsdr_burst.lua
 ```
 
 ### Threads and cores
@@ -139,8 +139,8 @@ The measurements of the follow mode are in [the log](#following-802154-2026-11-0
 
 ### Vendor requests
 
-- `esdr_proto.h`'s requests below 0x40 go to the C6. Frequency and gapless settings are kept and
-  applied at the start; `ESDR_REQ_SET_CHANNELIZER` sets the bank.
+- `zsdr_proto.h`'s requests below 0x40 go to the C6. Frequency and gapless settings are kept and
+  applied at the start; `ZSDR_REQ_SET_CHANNELIZER` sets the bank.
 - The app's own start at 0x40 (`src/pcap_proto.h`): `START`, `STOP`, `SET_TIME`, `SET_DECODERS`,
   `GET_STATS`, `ADD_AA`, `SET_MODE`.
 - The host leaving (interface disabled) stops the capture.

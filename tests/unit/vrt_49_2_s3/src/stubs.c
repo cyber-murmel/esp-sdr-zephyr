@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Stubs for what apps/vrt_49_2/src/s3/vrt_tx.c and vrt_rx.c call: esp_sdr, the receive rate
+ * Stubs for what apps/vrt_49_2/src/s3/vrt_tx.c and vrt_rx.c call: zsdr, the receive rate
  * (main.c), the socket and the transport. They record every call that changes something.
  */
 
@@ -12,8 +12,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_tx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_tx.h>
 
 #include "stubs.h"
 #include "transport.h"
@@ -38,19 +38,19 @@ void stub_reset(void)
 {
 	memset(&st, 0, sizeof(st));
 	st.freq_mhz = 2412;
-	st.rx_gain = ESP_SDR_RX_GAIN_AUTO;
+	st.rx_gain = ZSDR_RX_GAIN_AUTO;
 	st.rx_gain_max = 10;
 	st.tx_gain = 0;
 	st.tx_gain_max = 8;
 	st.rx_rate_hz = 16000000U;
 }
 
-uint32_t esp_sdr_get_freq(void)
+uint32_t zsdr_get_freq(void)
 {
 	return st.freq_mhz;
 }
 
-int esp_sdr_set_freq(uint32_t mhz)
+int zsdr_set_freq(uint32_t mhz)
 {
 	note("set_freq(%u);", mhz);
 	if (st.set_freq_ret == 0) {
@@ -59,12 +59,12 @@ int esp_sdr_set_freq(uint32_t mhz)
 	return st.set_freq_ret;
 }
 
-int esp_sdr_rx_get_gain(void)
+int zsdr_rx_get_gain(void)
 {
 	return st.rx_gain;
 }
 
-int esp_sdr_rx_set_gain(int index)
+int zsdr_rx_set_gain(int index)
 {
 	note("rx_set_gain(%d);", index);
 	if (st.rx_gain_ret == 0) {
@@ -73,22 +73,22 @@ int esp_sdr_rx_set_gain(int index)
 	return st.rx_gain_ret;
 }
 
-int esp_sdr_rx_gain_max(void)
+int zsdr_rx_gain_max(void)
 {
 	return st.rx_gain_max;
 }
 
-uint32_t esp_sdr_rx_rate_hz(enum esp_sdr_rate rate)
+uint32_t zsdr_rx_rate_hz(enum zsdr_rate rate)
 {
-	return rate == ESP_SDR_RATE_16MSPS ? 16000000U : 0U;
+	return rate == ZSDR_RATE_16MSPS ? 16000000U : 0U;
 }
 
-int esp_sdr_tx_get_gain(void)
+int zsdr_tx_get_gain(void)
 {
 	return st.tx_gain;
 }
 
-int esp_sdr_tx_set_gain(int index)
+int zsdr_tx_set_gain(int index)
 {
 	note("tx_set_gain(%d);", index);
 	if (st.tx_gain_ret == 0) {
@@ -97,31 +97,31 @@ int esp_sdr_tx_set_gain(int index)
 	return st.tx_gain_ret;
 }
 
-int esp_sdr_tx_gain_max(void)
+int zsdr_tx_gain_max(void)
 {
 	return st.tx_gain_max;
 }
 
-bool esp_sdr_tx_active(void)
+bool zsdr_tx_active(void)
 {
 	return st.tx_active;
 }
 
-int esp_sdr_tx_start(uint64_t freq_hz, uint32_t rate_hz)
+int zsdr_tx_start(uint64_t freq_hz, uint32_t rate_hz)
 {
 	note("tx_start(%llu,%u);", (unsigned long long)freq_hz, rate_hz);
 	st.tx_active = true;
 	return 0;
 }
 
-int esp_sdr_tx_stop(void)
+int zsdr_tx_stop(void)
 {
 	note("tx_stop();");
 	st.tx_active = false;
 	return 0;
 }
 
-int esp_sdr_tx_write(const struct esp_sdr_iq16 *samples, size_t count)
+int zsdr_tx_write(const struct zsdr_iq16 *samples, size_t count)
 {
 	ARG_UNUSED(samples);
 	note("tx_write(%zu);", count);

@@ -14,7 +14,7 @@
 	chosen {
 		zephyr,console = &usb_serial;
 		zephyr,shell-uart = &usb_serial;
-		esdr,link-uart = &uart0;
+		zsdr,link-uart = &uart0;
 	};
 };
 
@@ -37,7 +37,7 @@
 	pinctrl-0 = <&uart0_link>;
 };
 
-/* The die temperature for ESDR_REQ_GET_TEMP. */
+/* The die temperature for ZSDR_REQ_GET_TEMP. */
 &coretemp {
 	status = "okay";
 };

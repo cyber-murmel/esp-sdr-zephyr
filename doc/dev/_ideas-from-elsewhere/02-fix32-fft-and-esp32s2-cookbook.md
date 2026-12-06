@@ -3,10 +3,10 @@
 Source: https://github.com/cnlohr/fix32_fft (MIT, optionally New BSD).
 
 **Verdict.** Worth it in one place: the no-FPU chips (C6, C5), where the repo runs a soft-float
-FFT: `esp_sdr_fft()` (`include/esp_sdr/esp_sdr_dsp.h:176`) as the LTE crystal calibration uses it
-(`esp_sdr_lte.h:352`, `esp_sdr_lte_pss_search()` at `:446`, rfprobe on the XIAO C6 with
-`CONFIG_ESP_SDR_LTE_CAL`). Elsewhere the repo has something as fast or faster: S3 PIE, P4 PIE with
-FPU, the int32 and Q15 kernel in `apps/micropython/cmod/esdr_scan.c`, the PFB kernels.
+FFT: `zsdr_fft()` (`include/zsdr/zsdr_dsp.h:176`) as the LTE crystal calibration uses it
+(`zsdr_lte.h:352`, `zsdr_lte_pss_search()` at `:446`, rfprobe on the XIAO C6 with
+`CONFIG_ZSDR_LTE_CAL`). Elsewhere the repo has something as fast or faster: S3 PIE, P4 PIE with
+FPU, the int32 and Q15 kernel in `apps/micropython/cmod/zsdr_scan.c`, the PFB kernels.
 
 **What it is.** A single header with a radix-2 in-place complex FFT on split `int32_t` arrays up
 to 2^24 points, Q31 `mulh` multiplies (one instruction on RV32IM) and no saturation (the caller
@@ -20,8 +20,8 @@ instructions plus 2 per taken branch, a guess for the in-order core, not measure
 | --- | --- | --- | --- | --- |
 | fix32_fft, default rounding | 173 | 196 | 221 | 214 |
 | fix32_fft, precise rounding | 287 | 336 | 389 | 354 |
-| repo `esdr_scan.c` int32 and Q15 twiddles | 144 | 180 | 214 | 189 |
-| repo `esp_sdr_fft()`, soft float | 3559 | 4471 | 5387 | 5386 |
+| repo `zsdr_scan.c` int32 and Q15 twiddles | 144 | 180 | 214 | 189 |
+| repo `zsdr_fft()`, soft float | 3559 | 4471 | 5387 | 5386 |
 
 About 1.3 ms for 1024 points on the C6 (160 MHz) and 0.9 ms on the C5 (240 MHz), against about
 34 ms and 23 ms soft float.
@@ -33,7 +33,7 @@ dBFS, spur -83 dBc). Default rounding is already 30 dB below the input's own qua
 precise rounding (+70 % instructions) buys nothing. The Q15 kernel is fine for a 256-point display
 of 8 to 10 bit samples but loses weak signals in long transforms.
 
-**Where it helps.** `esp_sdr_lte_pss_search()` runs 230 or more transforms a capture (3 sequences,
+**Where it helps.** `zsdr_lte_pss_search()` runs 230 or more transforms a capture (3 sequences,
 about 71 coarse offsets, fine refinements, each a pointwise product and an inverse FFT of `n_fft`,
 1024 on the C6), and only 1.3 % of C6 captures hold a PSS pair. The FFT is about 85 % of the
 soft-float cost. Swapping it alone is 4 to 5 times faster; doing the product and peak search in
@@ -44,8 +44,8 @@ stays the same, so it does not fix the C5-Zero's missing SRAM.
 kept. The upstream README prohibits AI contributions and takes no regular PRs, so nothing is sent
 upstream and the port is an in-repo function, not a vendored header.
 
-**Item:** `esp_sdr_fft_q31()` in `esp_sdr_dsp.h`, used only without an FPU: exp(-j...) sign, a full
-Q31 twiddle table (4 KB at 1024 points), the first two stages without multiplies as `esdr_scan.c`
+**Item:** `zsdr_fft_q31()` in `zsdr_dsp.h`, used only without an FPU: exp(-j...) sign, a full
+Q31 twiddle table (4 KB at 1024 points), the first two stages without multiplies as `zsdr_scan.c`
 does, about 130 to 150 instructions a point **(estimate)**. Keep the float path as the host
 reference (`tests/unit/lte`) and measure on the C6 before claiming a speedup.
 

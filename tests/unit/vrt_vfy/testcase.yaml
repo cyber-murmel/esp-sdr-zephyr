@@ -1,6 +1,6 @@
 common:
   tags:
-    - esp-sdr
+    - zsdr
     - stream
   platform_allow:
     - native_sim
@@ -8,4 +8,4 @@ common:
   integration_platforms:
     - native_sim
 tests:
-  unit.esp_sdr.vrt_vfy: {}
+  unit.zsdr.vrt_vfy: {}

@@ -27,8 +27,8 @@ the upstream projects or earlier measurements on this tree, as marked.
 ## Why an FPGA
 
 The S31 radio puts its raw I/Q on pads as a 16-bit diag bus (8 bits I, 8 bits Q), up to 80 MS/s
-(rate field `DUMP_MODE_RATE`, 0x20109008 bits 24:21 in `lib/esp_sdr/src/esp_sdr_priv.h`: 0 is
-80 MS/s, which `dump_regs()` in `esp_sdr_s31.c` sets for the diag bus). The S31 itself captures that
+(rate field `DUMP_MODE_RATE`, 0x20109008 bits 24:21 in `lib/zsdr/src/zsdr_priv.h`: 0 is
+80 MS/s, which `dump_regs()` in `zsdr_s31.c` sets for the diag bus). The S31 itself captures that
 bus with PARLIO RX, whose IO clock is limited to 40 MHz (datasheet v0.5, 4.2.2.14): 40 MS/s is
 the most the chip can take in, measured gapless on the CoreBoard. An FPGA on the same pads has no
 such limit and needs neither the S31's CPU nor its DMA.
@@ -79,10 +79,10 @@ truncate and report clipping in the header.
 
 Capture timing: the diag bus has no clock. The S31 drives a CLKOUT channel from the same PLL on a
 spare pad (output index 184, 185 or 245); the ECP5 PLL locks to it and steps its sampling phase
-(dynamic phase shift) until the Q lines read clean. `esp_sdr_diag16.c` has the check: on the edge,
+(dynamic phase shift) until the Q lines read clean. `zsdr_diag16.c` has the check: on the edge,
 large Q values appear at Q's zero crossings (85 % of them when wrong). Not yet known: whether the
 S31 pads drive 80 MHz cleanly over a ribbon cable (our 80 MHz captures were the chip's own); note
-that `pads_route()` in `esp_sdr_diag16.c` sets the weakest drive (`GPIO_DRIVE_CAP_0`) on the diag
+that `pads_route()` in `zsdr_diag16.c` sets the weakest drive (`GPIO_DRIVE_CAP_0`) on the diag
 pads, which a cable will need raised.
 
 ## Transmit: compression
@@ -157,7 +157,7 @@ hat's Pmod 3.3 V comes from its AMS1117: do not power the S31 from it.
   (L2, K1, K2, K3, P1, R1: hat Pmods 1 to 4, including the proposed diag bus), the shared PHY
   reset R6 (which on V8.x also stops the 25 MHz the FPGA runs on), the LED T6, PHY1 (K15, K16,
   J14, J15, J16, L16) and SDRAM data (A13, A14, B14). Hat Pmod 7 (`pmod 6`) lists A14 twice and
-  lacks A15; r8_0 still names the B50612D. This tree's own gateware (`gateware/esdr_fpga`) is
+  lacks A15; r8_0 still names the B50612D. This tree's own gateware (`gateware/zsdr_fpga`) is
   Amaranth.
 - PHY bring-up: the B50612D (V7.0) runs without MDIO setup in the LiteX target with tx_delay 0;
   the RTL8211F (V8.x) sets its delays by straps on its RX pins, values not documented: try the

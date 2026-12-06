@@ -3,8 +3,8 @@
 
 The radio hops its LO over the whole range its PLL locks in (found by bisection where tune()
 refuses an LO out of lock, else from a table of a measured chip: a C6 firmware that does not report
-the lock), an 80 MS/s burst at each LO, its spectrum in 312.5 kHz bins (esdr.scan_hop(): 32 frames
-of 256, Blackman-Harris, each frame's DC out; on a second CPU, esdr.scan_start(), while the next
+the lock), an 80 MS/s burst at each LO, its spectrum in 312.5 kHz bins (zsdr.scan_hop(): 32 frames
+of 256, Blackman-Harris, each frame's DC out; on a second CPU, zsdr.scan_start(), while the next
 hop tunes). The hops' bins go into the panorama (scan_view.py): the nearest hop's,
 except near its LO, two plans taking turns. The panorama shows, in dB of a full-scale tone in a bin:
 
@@ -37,7 +37,7 @@ import array
 import time
 
 import dusk
-import esdr
+import zsdr
 from gnuradio import _gui, blocks, qtgui
 from PyQt5 import Qt
 from PyQt5._nothing import Nothing
@@ -130,7 +130,7 @@ class Scan:
 
     def _try(self, mhz):
         try:
-            esdr.tune(mhz * 1000000, offset=False)
+            zsdr.tune(mhz * 1000000, offset=False)
             return True
         except (OSError, ValueError):
             return False
@@ -143,15 +143,15 @@ class Scan:
             return False
         if r["table"] is None:
             return True
-        state = getattr(esdr, "radio_state", None)
+        state = getattr(zsdr, "radio_state", None)
         return state is not None and state().get("locked") is not None
 
     def setup(self):
         r = self.r
         if r["cbw"] is not None:
-            esdr.channel_bw(r["cbw"])
-        esdr.rx_bandwidth(r["bw"])
-        esdr.rx_gain(self.gain)
+            zsdr.channel_bw(r["cbw"])
+        zsdr.rx_bandwidth(r["bw"])
+        zsdr.rx_gain(self.gain)
         if self._bisect():
             lo, hi = sv.edges(self._try, r["edges"])
             self.edges_from = "bisect"
@@ -208,10 +208,10 @@ class Scan:
         buf = self.buf[self.next_buf]
         for attempt in range(2):
             try:
-                esdr.tune(lo * 1000000, offset=False)
+                zsdr.tune(lo * 1000000, offset=False)
                 # The worker may still read it (a hop that ended as it started).
-                esdr.scan_wait(buf)
-                esdr.rx_start(RATE, buf, COUNT, offset=False)
+                zsdr.scan_wait(buf)
+                zsdr.rx_start(RATE, buf, COUNT, offset=False)
                 self.inflight = (p, k, buf, time.ticks_add(time.ticks_ms(), self.r["deadline"]))
                 self.next_buf ^= 1
                 return True
@@ -223,13 +223,13 @@ class Scan:
     def _bad():
         """The capture lost blocks (the link's gaps or resyncs: each run counts from 0) or stopped
         short."""
-        st = esdr.rx_stats()
-        return st.get("gaps", 0) != 0 or st.get("resyncs", 0) != 0 or esdr.rx_count() < COUNT
+        st = zsdr.rx_stats()
+        return st.get("gaps", 0) != 0 or st.get("resyncs", 0) != 0 or zsdr.rx_count() < COUNT
 
     def _fold(self, done):
         p, k, buf = done[0], done[1], done[2]
         segs = self.plans[p][k][1]
-        clipped, peak, floor = esdr.scan_hop(buf, segs, self.recent, self.maxh, self.avg,
+        clipped, peak, floor = zsdr.scan_hop(buf, segs, self.recent, self.maxh, self.avg,
                                              self.floor, ALPHA, RISE, self.corr,
                                              clip_max=CLIP_MAX)
         clip = clipped > CLIP_MAX
@@ -273,7 +273,7 @@ class Scan:
     def _close_row(self, now):
         row = self.rows % ROWS
         n = self.geo.n
-        esdr.scan_q8(self.recent, memoryview(self.ring)[row * n:(row + 1) * n])
+        zsdr.scan_q8(self.recent, memoryview(self.ring)[row * n:(row + 1) * n])
         self.ring_t[row] = int(time.time() - self.t_start)
         self.ring_n[row] = self.row_sweeps
         self.last_row[:] = self.recent
@@ -303,12 +303,12 @@ class Scan:
                 # the fold no longer covers it: waited for here, within this pass's time.
                 left = min(time.ticks_diff(deadline, time.ticks_ms()),
                            SCAN_MS - time.ticks_diff(time.ticks_ms(), t0))
-                if self.wait_capture and left > 0 and esdr.rx_busy():
-                    esdr.rx_wait(left)
-                if esdr.rx_busy():
+                if self.wait_capture and left > 0 and zsdr.rx_busy():
+                    zsdr.rx_wait(left)
+                if zsdr.rx_busy():
                     if time.ticks_diff(time.ticks_ms(), deadline) < 0:
                         break
-                    esdr.rx_stop()
+                    zsdr.rx_stop()
                     self.inflight = None
                     self._fail(p, k)
                     if self._advance():
@@ -321,12 +321,12 @@ class Scan:
                             self._end_sweep()
                     else:
                         # Its spectrum on the second CPU while this one tunes on.
-                        esdr.scan_start(buf)
+                        zsdr.scan_start(buf)
                         self.done = (p, k, buf)
                         self.done_ends = self._advance()
             if self.pending_gain is not None and self.inflight is None:
                 try:
-                    esdr.rx_gain(self.pending_gain)
+                    zsdr.rx_gain(self.pending_gain)
                 except OSError:
                     # The link timed out (P4) or a stopped capture winds down (S3): the next
                     # pass tries again.
@@ -360,10 +360,10 @@ class Scan:
                 break
 
     def stop(self):
-        if self.inflight is not None or esdr.rx_busy():
-            esdr.rx_stop()
+        if self.inflight is not None or zsdr.rx_busy():
+            zsdr.rx_stop()
             self.inflight = None
-        esdr.scan_wait()
+        zsdr.scan_wait()
 
     def lo_now(self):
         if self.inflight is None:
@@ -407,7 +407,7 @@ class Scan:
         was = self.paused
         self.paused = True
         self.stop()
-        esdr.claim(vol)
+        zsdr.claim(vol)
         try:
             blocks._makedirs(path)
             geo = self.geo
@@ -436,7 +436,7 @@ class Scan:
                         geo.hz(j), self.avg[j], self.maxh[j], self.floor[j],
                         sv.known(geo, j, r["lines"])), path)
         finally:
-            esdr.release(vol)
+            zsdr.release(vol)
             self.paused = was
         return path
 
@@ -591,8 +591,8 @@ class _Panorama(qtgui._sink):
         if s.sweeps:
             for arr, colour in ((s.floor, _gui.TRACE[2]), (s.avg, _gui.TRACE[0]),
                                 (s.maxh, _gui.TRACE[1])):
-                esdr.stretch(memoryview(arr)[a:b], cols)
-                esdr.fb_trace(buf, self._w, x, y, w, h, cols, lo_db, hi_db, colour)
+                zsdr.stretch(memoryview(arr)[a:b], cols)
+                zsdr.fb_trace(buf, self._w, x, y, w, h, cols, lo_db, hi_db, colour)
         # The marker.
         if a <= self.marker < b:
             fb.vline(x + (self.marker - a) * w // (b - a), y, h, _gui.TRACE[3])
@@ -695,9 +695,9 @@ class _History(qtgui._sink):
             if self._levels is None and s.levels is not None:
                 self._levels = s.levels
             lo_db, hi_db = self._levels if self._levels is not None else (-100, -20)
-            esdr.stretch(memoryview(row)[a:b], self._cols)
-            esdr.fb_scroll(self._buf, self._w, x, y, w, h)
-            esdr.fb_wf_row(self._buf, self._w, x, y, w, 1, self._cols, lo_db, hi_db,
+            zsdr.stretch(memoryview(row)[a:b], self._cols)
+            zsdr.fb_scroll(self._buf, self._w, x, y, w, h)
+            zsdr.fb_wf_row(self._buf, self._w, x, y, w, 1, self._cols, lo_db, hi_db,
                            _gui.PALETTE)
         return True
 
@@ -732,7 +732,7 @@ def _tabbed():
 
 
 def _gains():
-    top = esdr.rx_gain_max()
+    top = zsdr.rx_gain_max()
     out = list(range(0, top + 1, 8))
     if out[-1] != top:
         out.append(top)
@@ -800,8 +800,8 @@ def _gui_up(scan):
 
 
 def main():
-    esdr.init()
-    radio = getattr(esdr, "RADIO", "esp32s3")
+    zsdr.init()
+    radio = getattr(zsdr, "RADIO", "esp32s3")
     if radio not in sv.RADIOS:
         raise OSError("Scan: no plan for the radio " + radio)
     scan = Scan(radio)

@@ -11,7 +11,7 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "netframe.h"
 #include "sum_pie.h"
@@ -30,7 +30,7 @@ void vrt_sum_pie(const uint8_t *src, uint32_t blocks16, uint32_t out[OUT_WORDS])
 
 atomic_t vrt_sum_pie_state = ATOMIC_INIT(VRT_SUM_PIE_UNTESTED);
 static atomic_t frames;
-static uint8_t chk_buf[CHECK_BYTES] __aligned(16) ESP_SDR_DATA_F(RXMODE, chk_buf, NOINIT);
+static uint8_t chk_buf[CHECK_BYTES] __aligned(16) ZSDR_DATA_F(RXMODE, chk_buf, NOINIT);
 
 const char *vrt_sum_pie_state_name(void)
 {
@@ -54,7 +54,7 @@ void vrt_sum_pie_count(void)
 	atomic_inc(&frames);
 }
 
-ESP_SDR_CODE(PACED_CHUNK, vrt_sum_pie_bytes)
+ZSDR_CODE(PACED_CHUNK, vrt_sum_pie_bytes)
 uint64_t vrt_sum_pie_bytes(const uint8_t *bytes, size_t len_bytes, size_t *done_bytes, bool *clip)
 {
 	uint32_t out[OUT_WORDS] __aligned(16);

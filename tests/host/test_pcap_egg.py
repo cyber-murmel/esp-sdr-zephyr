@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""apps/micropython's Pcap app (eggs/pcap): its packet capture (cmod/esdr_pcap_core.c with
+"""apps/micropython's Pcap app (eggs/pcap): its packet capture (cmod/zsdr_pcap_core.c with
 apps/pcap's decoders, built here with the host compiler) on synthetic streams, its dissector and
 capture view (eggs/pcap/pcap_view.py: filters, groups, sorts, the table's text), and the app on
-a fake radio whose esdr.pcap_* are that same C: packets in the table, the choosers, a gap, a
+a fake radio whose zsdr.pcap_* are that same C: packets in the table, the choosers, a gap, a
 ring overrun, and Save's pcapng read back by the specification's reader."""
 
 import ctypes
@@ -20,19 +20,19 @@ import pytest
 
 from conftest import REPO
 from test_ble_pcap import VECS, gfsk
-from test_esdr_pcap import read_pcapng
+from test_zsdr_pcap import read_pcapng
 
 MODULES = REPO / "apps/micropython/modules"
 EGG = REPO / "apps/micropython/eggs/pcap"
-OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "esdr", "framebuf", "pcap", "pcap_view",
+OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "zsdr", "framebuf", "pcap", "pcap_view",
        "dusk")
 RATE = 2_000_000
 ADV_AA = 0x8E89BED6
 
-SOURCES = ["apps/micropython/cmod/esdr_pcap_core.c", "apps/pcap/src/dec_ble.c",
+SOURCES = ["apps/micropython/cmod/zsdr_pcap_core.c", "apps/pcap/src/dec_ble.c",
            "apps/pcap/src/dec_wpan.c", "apps/pcap/src/dec_generic.c", "apps/pcap/src/refine.c",
            "apps/pcap/src/records.c", "apps/pcap/src/pcapng.c", "lib/ieee802154/ieee154_phy.c",
-           "lib/bluetooth_le/bluetooth_le.c", "apps/micropython/cmod/esdr_pcap_dissect.c"]
+           "lib/bluetooth_le/bluetooth_le.c", "apps/micropython/cmod/zsdr_pcap_dissect.c"]
 INCLUDES = ["include", "apps/pcap/src", "lib/bluetooth_le", "apps/micropython/cmod"]
 
 
@@ -83,45 +83,45 @@ def core(tmp_path_factory):
     cc = shutil.which("cc") or shutil.which("gcc")
     if cc is None:
         pytest.skip("no C compiler")
-    out = tmp_path_factory.mktemp("pcap") / "libesdr_pcap.so"
+    out = tmp_path_factory.mktemp("pcap") / "libzsdr_pcap.so"
     args = [cc, "-std=gnu11", "-O2", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-o",
             str(out)]
     args += ["-I" + str(REPO / i) for i in INCLUDES] + [str(REPO / s) for s in SOURCES] + ["-lm"]
     subprocess.run(args, check=True)
     lib = ctypes.CDLL(str(out))
-    lib.esdr_pcap_size.restype = ctypes.c_size_t
-    lib.esdr_pcap_size.argtypes = [ctypes.POINTER(Cfg)]
-    lib.esdr_pcap_init.restype = ctypes.c_void_p
-    lib.esdr_pcap_init.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(Cfg)]
-    lib.esdr_pcap_tune.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint8]
-    lib.esdr_pcap_feed.restype = ctypes.c_uint32
-    lib.esdr_pcap_feed.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
+    lib.zsdr_pcap_size.restype = ctypes.c_size_t
+    lib.zsdr_pcap_size.argtypes = [ctypes.POINTER(Cfg)]
+    lib.zsdr_pcap_init.restype = ctypes.c_void_p
+    lib.zsdr_pcap_init.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.POINTER(Cfg)]
+    lib.zsdr_pcap_tune.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint8]
+    lib.zsdr_pcap_feed.restype = ctypes.c_uint32
+    lib.zsdr_pcap_feed.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
                                    ctypes.c_int64, ctypes.c_uint32]
-    lib.esdr_pcap_flush.restype = ctypes.c_uint32
-    lib.esdr_pcap_flush.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
-    lib.esdr_pcap_detect.restype = None
-    lib.esdr_pcap_detect.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
+    lib.zsdr_pcap_flush.restype = ctypes.c_uint32
+    lib.zsdr_pcap_flush.argtypes = [ctypes.c_void_p, ctypes.c_uint32]
+    lib.zsdr_pcap_detect.restype = None
+    lib.zsdr_pcap_detect.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
                                      ctypes.c_int64]
-    lib.esdr_pcap_end.restype = None
-    lib.esdr_pcap_end.argtypes = [ctypes.c_void_p]
-    lib.esdr_pcap_decode.restype = ctypes.c_uint32
-    lib.esdr_pcap_decode.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
-    lib.esdr_pcap_pending.restype = ctypes.c_uint32
-    lib.esdr_pcap_pending.argtypes = [ctypes.c_void_p]
-    lib.esdr_pcap_next.restype = ctypes.c_bool
-    lib.esdr_pcap_next.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(CPkt)]
-    lib.esdr_pcap_get_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(CStats)]
-    lib.esdr_pcap_head.restype = ctypes.c_int
-    lib.esdr_pcap_head.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
+    lib.zsdr_pcap_end.restype = None
+    lib.zsdr_pcap_end.argtypes = [ctypes.c_void_p]
+    lib.zsdr_pcap_decode.restype = ctypes.c_uint32
+    lib.zsdr_pcap_decode.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
+    lib.zsdr_pcap_pending.restype = ctypes.c_uint32
+    lib.zsdr_pcap_pending.argtypes = [ctypes.c_void_p]
+    lib.zsdr_pcap_next.restype = ctypes.c_bool
+    lib.zsdr_pcap_next.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(CPkt)]
+    lib.zsdr_pcap_get_stats.argtypes = [ctypes.c_void_p, ctypes.POINTER(CStats)]
+    lib.zsdr_pcap_head.restype = ctypes.c_int
+    lib.zsdr_pcap_head.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_char_p,
                                    ctypes.c_char_p, ctypes.c_char_p]
-    lib.esdr_pcap_epb.restype = ctypes.c_int
-    lib.esdr_pcap_epb.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint32,
+    lib.zsdr_pcap_epb.restype = ctypes.c_int
+    lib.zsdr_pcap_epb.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint32,
                                   ctypes.c_uint64, ctypes.c_char_p, ctypes.c_uint32,
                                   ctypes.c_char_p]
-    lib.esdr_pcap_epb_size.restype = ctypes.c_size_t
-    lib.esdr_pcap_epb_size.argtypes = [ctypes.c_uint32, ctypes.c_char_p]
-    lib.esdr_pcap_dissect.restype = None
-    lib.esdr_pcap_dissect.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t,
+    lib.zsdr_pcap_epb_size.restype = ctypes.c_size_t
+    lib.zsdr_pcap_epb_size.argtypes = [ctypes.c_uint32, ctypes.c_char_p]
+    lib.zsdr_pcap_dissect.restype = None
+    lib.zsdr_pcap_dissect.argtypes = [ctypes.c_uint32, ctypes.c_char_p, ctypes.c_size_t,
                                       ctypes.POINTER(CFields)]
     lib.ieee154_phy_modulate.restype = ctypes.c_size_t
     lib.ieee154_phy_modulate.argtypes = [ctypes.c_char_p, ctypes.c_uint8, ctypes.c_int16,
@@ -132,17 +132,17 @@ def core(tmp_path_factory):
 
 
 class Capture:
-    """esdr.pcap_new()'s state through ctypes; feed() returns esdr.pcap_feed()'s tuples."""
+    """zsdr.pcap_new()'s state through ctypes; feed() returns zsdr.pcap_feed()'s tuples."""
 
     def __init__(self, lib, freq, rate=RATE, decoders=DEC_DEFAULT, shift=0, gain=255,
                  burst_max=0, pool=0):
         self.lib = lib
         cfg = Cfg(int(freq), rate, shift, gain, 4.0, decoders, burst_max, None, pool)
-        size = lib.esdr_pcap_size(ctypes.byref(cfg))
+        size = lib.zsdr_pcap_size(ctypes.byref(cfg))
         if size == 0:
             raise ValueError("pcap: rate 2 or 4 MS/s, shift 0..8")
         self.mem = ctypes.create_string_buffer(size + 16)
-        self.st = lib.esdr_pcap_init(self.mem, size + 16, ctypes.byref(cfg))
+        self.st = lib.zsdr_pcap_init(self.mem, size + 16, ctypes.byref(cfg))
         self.pool = pool
         assert self.st
 
@@ -150,40 +150,40 @@ class Capture:
         out = []
         p = CPkt()
         for k in range(n):
-            assert self.lib.esdr_pcap_next(self.st, k, ctypes.byref(p))
+            assert self.lib.zsdr_pcap_next(self.st, k, ctypes.byref(p))
             out.append((p.iface, p.at, p.ok, p.power_x10, p.floor_x10, p.offset_hz,
                         p.duration_us, ctypes.string_at(p.rec, p.len),
                         p.comment.decode() if p.comment else None))
-        assert not self.lib.esdr_pcap_next(self.st, n, ctypes.byref(p))
+        assert not self.lib.zsdr_pcap_next(self.st, n, ctypes.byref(p))
         return out
 
     def feed(self, iq, at, analyse=1):
         a = np.ascontiguousarray(iq, dtype=np.int16)
-        n = self.lib.esdr_pcap_feed(self.st, a.ctypes.data, len(a) // 2, at, analyse)
+        n = self.lib.zsdr_pcap_feed(self.st, a.ctypes.data, len(a) // 2, at, analyse)
         return self._packets(n)
 
     def flush(self, analyse=1):
-        return self._packets(self.lib.esdr_pcap_flush(self.st, analyse))
+        return self._packets(self.lib.zsdr_pcap_flush(self.st, analyse))
 
     def detect(self, iq, at):
         a = np.ascontiguousarray(iq, dtype=np.int16)
-        self.lib.esdr_pcap_detect(self.st, a.ctypes.data, len(a) // 2, at)
+        self.lib.zsdr_pcap_detect(self.st, a.ctypes.data, len(a) // 2, at)
 
     def end(self):
-        self.lib.esdr_pcap_end(self.st)
+        self.lib.zsdr_pcap_end(self.st)
 
     def decode(self, most=64, analyse=1):
-        return self._packets(self.lib.esdr_pcap_decode(self.st, most, analyse))
+        return self._packets(self.lib.zsdr_pcap_decode(self.st, most, analyse))
 
     def pending(self):
-        return self.lib.esdr_pcap_pending(self.st)
+        return self.lib.zsdr_pcap_pending(self.st)
 
     def tune(self, freq, gain=255):
-        self.lib.esdr_pcap_tune(self.st, int(freq), gain)
+        self.lib.zsdr_pcap_tune(self.st, int(freq), gain)
 
     def stats(self):
         s = CStats()
-        self.lib.esdr_pcap_get_stats(self.st, ctypes.byref(s))
+        self.lib.zsdr_pcap_get_stats(self.st, ctypes.byref(s))
         return {k: getattr(s, k) for k in STATS}
 
 
@@ -273,7 +273,7 @@ def test_bad_settings(core):
 
 def test_detector_and_decoders_apart(core):
     """The detector closes bursts into the pool, the decoders take them later: the packets of
-    esdr_pcap_feed(), in order; an open burst at the end goes out with esdr_pcap_end()."""
+    zsdr_pcap_feed(), in order; an open burst at the end goes out with zsdr_pcap_end()."""
     airs = [v["air"] for v in V37] * 2
     iq, starts = ble_stream(airs)
     ref = [p for p in feed_chunks(Capture(core, 2402e6), iq, [4096]) if p[0] == 0]
@@ -345,7 +345,7 @@ def test_ble_advertising_packets(core, sizes):
         assert offset == pytest.approx(20e3, abs=8e3)
         assert -150 < power < -100 and power - floor > 200
         assert us == (1 + 4 + len(v["pdu"]) + 3) * 8
-        assert comment.startswith("esdr: 2402.000 MHz, ch 0/1 at 2.000 MS/s, LE 1M, offset +")
+        assert comment.startswith("zsdr: 2402.000 MHz, ch 0/1 at 2.000 MS/s, LE 1M, offset +")
     st = cap.stats()
     assert st["ble"] == len(V37) and st["ble_bad"] == 0 and st["lost"] == 0
     assert st["samples"] == len(iq) // 2
@@ -470,19 +470,19 @@ def test_shift_as_scaled_samples(core, shift):
 
 def test_pcapng_blocks(core):
     buf = ctypes.create_string_buffer(2048)
-    n = core.esdr_pcap_head(buf, 2048, b"board", b"Zephyr", b"app")
+    n = core.zsdr_pcap_head(buf, 2048, b"board", b"Zephyr", b"app")
     head = buf.raw[:n]
     rec = bytes(range(37))
-    size = core.esdr_pcap_epb_size(len(rec), b"hello")
-    m = core.esdr_pcap_epb(buf, 2048, 1, 123456789012, rec, len(rec), b"hello")
+    size = core.zsdr_pcap_epb_size(len(rec), b"hello")
+    m = core.zsdr_pcap_epb(buf, 2048, 1, 123456789012, rec, len(rec), b"hello")
     assert m == size
     blocks = read_pcapng(head + buf.raw[:m])
     assert [b["type"] for b in blocks] == ["SHB", "IDB", "IDB", "IDB", "EPB"]
     assert [b["linktype"] for b in blocks[1:4]] == [256, 283, 147]
     assert blocks[4]["interface"] == 1 and blocks[4]["timestamp"] == 123456789012
     assert blocks[4]["data"] == rec
-    assert core.esdr_pcap_epb(buf, 2048, 3, 0, rec, len(rec), None) < 0
-    assert core.esdr_pcap_head(buf, 64, b"board", b"Zephyr", b"app") < 0
+    assert core.zsdr_pcap_epb(buf, 2048, 3, 0, rec, len(rec), None) < 0
+    assert core.zsdr_pcap_head(buf, 64, b"board", b"Zephyr", b"app") < 0
 
 
 # ---- the dissector and the view ----
@@ -594,9 +594,9 @@ def packets(pv):
 
 
 def c_fields(core, iface, rec):
-    """esdr_pcap_dissect()'s fields as the Python dissector names them."""
+    """zsdr_pcap_dissect()'s fields as the Python dissector names them."""
     f = CFields()
-    core.esdr_pcap_dissect(iface, rec, len(rec), ctypes.byref(f))
+    core.zsdr_pcap_dissect(iface, rec, len(rec), ctypes.byref(f))
 
     def text(t):
         return bytes(t.s[:t.len]).decode("utf-8")
@@ -656,7 +656,7 @@ def dissector_records(pv):
 
 
 def test_dissector_in_c(pv, core):
-    """esdr_pcap_dissect() (the board's) gives the Python dissector's fields: for every record
+    """zsdr_pcap_dissect() (the board's) gives the Python dissector's fields: for every record
     above, every record cut short, and random bytes behind each interface's header."""
     rng = np.random.default_rng(7)
     recs = dissector_records(pv)
@@ -763,13 +763,13 @@ def test_detail(pv):
 
 
 class FakeRadio(types.ModuleType):
-    """esdr as the Pcap app uses it: a ring the test fills, pcap_* through the C above."""
+    """zsdr as the Pcap app uses it: a ring the test fills, pcap_* through the C above."""
 
     RATES = (2000000, 1000000)
     FULL_SCALE = 16384
 
     def __init__(self, lib, stream, rate=RATE, engine=False):
-        super().__init__("esdr")
+        super().__init__("zsdr")
         self.rate = rate
         self.made = []
         # The S3's engine: the detector runs as the radio produces (its thread), the decoders
@@ -895,14 +895,14 @@ class FakeRadio(types.ModuleType):
 
     def pcapng_head(self, hw, os, appl):
         buf = ctypes.create_string_buffer(4096)
-        n = self.lib.esdr_pcap_head(buf, 4096, hw.encode(), os.encode(), appl.encode())
+        n = self.lib.zsdr_pcap_head(buf, 4096, hw.encode(), os.encode(), appl.encode())
         return buf.raw[:n]
 
     def pcapng_epb(self, iface, t_ns, rec, comment=None):
         c = comment.encode() if comment else None
-        size = self.lib.esdr_pcap_epb_size(len(rec), c)
+        size = self.lib.zsdr_pcap_epb_size(len(rec), c)
         buf = ctypes.create_string_buffer(size)
-        n = self.lib.esdr_pcap_epb(buf, size, iface, t_ns, rec, len(rec), c)
+        n = self.lib.zsdr_pcap_epb(buf, size, iface, t_ns, rec, len(rec), c)
         return buf.raw[:n]
 
     def claim(self, vol):
@@ -942,7 +942,7 @@ def app(monkeypatch, core, tmp_path):
         framebuf = types.ModuleType("framebuf")
         framebuf.RGB565 = 1
         framebuf.FrameBuffer = object
-        monkeypatch.setitem(sys.modules, "esdr", radio)
+        monkeypatch.setitem(sys.modules, "zsdr", radio)
         monkeypatch.setitem(sys.modules, "framebuf", framebuf)
         clock = [1000]
         # MicroPython's gc.mem_free(): the ring takes a share of what is free.
@@ -1033,9 +1033,9 @@ def test_the_app_shows_and_saves(app, core, monkeypatch, capsys):
     assert seen["groups"] == [("c6:55:44:33:22:11", 6), ("d7:aa:99:88:77:66", 3)]
     assert seen["tuned"] == [("gain", -1), ("start",)]
     assert ("tune", 2405e6) in a.radio.calls
-    assert seen["note"] == "saved esdr-000.pcapng"
+    assert seen["note"] == "saved zsdr-000.pcapng"
     assert a.radio.claimed == [("claim", "/SD:"), ("release", "/SD:")]
-    blocks = read_pcapng((a.sd / "pcap/esdr-000.pcapng").read_bytes())
+    blocks = read_pcapng((a.sd / "pcap/zsdr-000.pcapng").read_bytes())
     assert [b["type"] for b in blocks] == ["SHB", "IDB", "IDB", "IDB"] + ["EPB"] * 9
     assert all(b["interface"] == 0 for b in blocks[4:])
     assert blocks[4]["data"][10:14] == struct.pack("<I", ADV_AA)
@@ -1057,7 +1057,7 @@ def test_overrun_and_radio_gaps(app, monkeypatch):
         seen["overruns"] = cap.overruns
         a.radio.gaps += 1
         passes(a, 30)
-        seen["gaps"] = esdr_stats(a, cap)["gaps"]
+        seen["gaps"] = zsdr_proto_stats(a, cap)["gaps"]
         seen["n"] = len(cap.pkts)
         return 0
 
@@ -1068,7 +1068,7 @@ def test_overrun_and_radio_gaps(app, monkeypatch):
     assert 0 < seen["n"] < 12
 
 
-def esdr_stats(a, cap):
+def zsdr_proto_stats(a, cap):
     return a.radio.pcap_stats(cap.state)
 
 
@@ -1096,7 +1096,7 @@ def test_the_s3_takes_its_packet_rate(app, monkeypatch, packet_rates):
 
 
 def test_the_engine_decodes_in_the_loop(app, monkeypatch):
-    """With esdr.pcap_start() (the S3 in multiapp) no ring: the radio's engine detects, each
+    """With zsdr.pcap_start() (the S3 in multiapp) no ring: the radio's engine detects, each
     pass decodes what it closed; a retune stops and flushes it, then starts it again."""
     iq, _ = ble_stream([v["air"] for v in V37] * 2)
     a = app(iq, engine=True)

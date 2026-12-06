@@ -63,7 +63,7 @@ candidates):
   `authorized_keys` are listed with their size and `NOT USED`. Built both ways (`tests/net/lib/ssh/ssh_server` with it on, the scratch key test
   with it off); the client, which signs with RSA only, has no public key authentication without it.
 - `ssh_server_set_banner()`: the text sent before the login (the default is "Welcome to Zephyr OS build ..." and a tilde-dot hint, to every
-  session, exec included). The board sends `esp-sdr multiapp 0.2.0 (g<hash>)`; OpenSSH shows it on stderr unless `LogLevel` is below INFO.
+  session, exec included). The board sends `zsdr multiapp 0.2.0 (g<hash>)`; OpenSSH shows it on stderr unless `LogLevel` is below INFO.
 - `NET_SHELL_SSH_KEYGEN` (default y): the `net ssh_key` commands, which can print private keys, with their 2 KB buffer; the
   loader turns it off.
 
@@ -72,7 +72,7 @@ identity). No RSA in the loader.
 
 **Post-quantum key exchange.** OpenSSH 10 warns `connection is not using a post-quantum key exchange algorithm`, because the server only has
 `curve25519-sha256`. The warning is harmless for a board on a LAN; a client silences it with `-o WarnWeakCrypto=no` (or in `~/.ssh/config`:
-`Host esdr*` and `WarnWeakCrypto no`). The hybrid `mlkem768x25519-sha256` is not available here: the TF-PSA-Crypto of this tree has no ML-KEM
+`Host zsdr*` and `WarnWeakCrypto no`). The hybrid `mlkem768x25519-sha256` is not available here: the TF-PSA-Crypto of this tree has no ML-KEM
 (only an ML-DSA driver, `drivers/pqcp`, which SSH does not use), and the SSH library would need the key exchange method as well. Not implemented. No locking in the build's mbedTLS (Zephyr's port has no threading layer): PSA calls of two
 threads must not interleave. `sshd.c` changes the key table at a priority above the server thread's (the server is blocked
 outside PSA then). The per-connection buffers are fixed in `ssh_transport.h` (4 KB key exchange heap, two 2 KB packet buffers,

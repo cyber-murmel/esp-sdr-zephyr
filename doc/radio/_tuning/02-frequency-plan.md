@@ -18,7 +18,7 @@ The SDM word sits in analog block 0x63, registers 3 to 5 on the S3 and 3 to 6 on
 
 ### Whole MHz and the kHz offset
 
-The library hands the PLL a whole MHz and a kHz offset. The crystal correction reaches the PLL in whole kHz too, so the LO can stay a few hundred Hz from the frequency asked for. [Crystal calibration](../crystal-calibration.md) gives that residual and `esp_sdr_get_lo_residual_hz()`.
+The library hands the PLL a whole MHz and a kHz offset. The crystal correction reaches the PLL in whole kHz too, so the LO can stay a few hundred Hz from the frequency asked for. [Crystal calibration](../crystal-calibration.md) gives that residual and `zsdr_get_lo_residual_hz()`.
 
 :::{dropdown} Vendor calls per chip
 Both calls are listed in [Vendor PHY](../../dev/vendor-phy.md).
@@ -35,10 +35,10 @@ Below 2210 MHz the S3's LO comes through the divider and reaches 1817 MHz (M, [C
 
 - The VCO does not reach below about 2130 MHz on the ESP32-C6 or 2180 MHz on the ESP32-S3, so there the divider is the only choice.
 - The PLL stays inside the VCO's reach, and the LO reaches down to the VCO's lower limit divided by 1.2.
-- The C5 and the S31 have no qualified divided LO path (`esp_sdr_lo_divided()`). Upstream warns that the C5, C61, H2 and S31 lay out their analog blocks differently.
+- The C5 and the S31 have no qualified divided LO path (`zsdr_lo_divided()`). Upstream warns that the C5, C61, H2 and S31 lay out their analog blocks differently.
 
 :::{dropdown} Why not upstream's switch point
-- The library switches at `LO_DIVIDER_BELOW_MHZ` in `lib/esp_sdr/src/esp_sdr.c`. Transmit goes through the divider too.
+- The library switches at `LO_DIVIDER_BELOW_MHZ` in `lib/zsdr/src/zsdr.c`. Transmit goes through the divider too.
 - Upstream's `rx_lo_plan()` uses the divider from 1842 MHz only and tries the PLL directly below.
 - `tests/regression/lo_tuning` checks the divider band, the switch at 2209/2210 MHz and that a transmission in the divider band goes out where it should ([Testing](../../dev/testing.md)).
 :::

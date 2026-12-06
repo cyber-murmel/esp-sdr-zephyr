@@ -25,8 +25,8 @@ These run without a board:
 
 ### Bug story: `coex` worker stack in the area
 
-- **Problem:** `ESP_SDR_STACK_DEFINE()` follows `ESP_SDR_PLACE_STACK`, the high region on the S3,
-  which in an extension is `ESP_SDR_HIGH_STACK_DEFINE()`: a loader object in the area at offset 0.
+- **Problem:** `ZSDR_STACK_DEFINE()` follows `ZSDR_PLACE_STACK`, the high region on the S3,
+  which in an extension is `ZSDR_HIGH_STACK_DEFINE()`: a loader object in the area at offset 0.
 - **Symptom:** `coex`'s worker stack (3 KB, painted 0xaa when the thread started) overlaid the
   Wi-Fi module's heap.
 - **Fix:** the stack is pinned to PSRAM (`place.h`). `wifitest` has no such object.

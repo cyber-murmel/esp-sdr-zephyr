@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Espressif Systems (Shanghai) Co., Ltd.
 # SPDX-License-Identifier: Apache-2.0
-# Adapted from Zephyr samples/net/ieee802154/sniffer/scripts (cf45cd71868) for esp-sdr-zephyr tests/bench/wpan
+# Adapted from Zephyr samples/net/ieee802154/sniffer/scripts (cf45cd71868) for zsdr tests/bench/wpan
 
 """Wireshark extcap plugin for the sniffer mode of tests/bench/wpan (and Zephyr's 802.15.4 sniffer sample).
 
@@ -48,12 +48,12 @@ if sys.platform.startswith("linux"):
 
 EXTCAP_VERSION = "1.0"
 # Not published anywhere: the README sits next to the firmware.
-DOC_URL = "tests/bench/wpan/README.rst (section Sniffer) in esp-sdr-zephyr"
+DOC_URL = "tests/bench/wpan/README.rst (section Sniffer) in zsdr"
 
 # The boards that are listed in Wireshark; any other port still works with --extcap-interface.
 # The S3 shows up as a Zephyr CDC-ACM port (CONFIG_SAMPLE_USBD_VID/PID/PRODUCT in
 # tests/bench/wpan/socs/esp32s3_procpu.conf), the C6s as the chip's USB-Serial-JTAG.
-S3_VID, S3_PID, S3_PRODUCT = 0x2FE3, 0x0005, "ESP-SDR 802.15.4"
+S3_VID, S3_PID, S3_PRODUCT = 0x2FE3, 0x0005, "zsdr 802.15.4"
 C6_VID, C6_PID = 0x303A, 0x1001
 BY_ID_DIR = "/dev/serial/by-id"
 
@@ -307,7 +307,7 @@ def stable_path(device):
 
 
 def extcap_interfaces():
-    """Offer the ports of our boards: the ESP-SDR CDC-ACM port of the ESP32-S3 and the
+    """Offer the ports of our boards: the zsdr CDC-ACM port of the ESP32-S3 and the
     USB-Serial-JTAG of any Espressif chip. Other ports are left out of Wireshark's list (they
     still capture when named with --extcap-interface)."""
     if comports is None:

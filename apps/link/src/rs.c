@@ -19,11 +19,11 @@
 
 #include "rs.h"
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
-/* Placed by category (esp_sdr_place.h), never inlined into a caller placed elsewhere. */
+/* Placed by category (zsdr_place.h), never inlined into a caller placed elsewhere. */
 #if defined(__ZEPHYR__)
-#define RS_HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((noinline))
+#define RS_HOT(cat, fn) ZSDR_CODE(cat, fn) __attribute__((noinline))
 #else
 #define RS_HOT(cat, fn)
 #endif
@@ -38,7 +38,7 @@ static uint8_t alpha_to[RS_N + 1], index_of[RS_N + 1];
 /* Generator polynomial in index form, genpoly[RS_NROOTS] = 1 (monic). */
 static uint8_t genpoly[RS_NROOTS + 1];
 /* Feedback byte times the generator taps, packed for the word-wide register. */
-static ESP_SDR_DATA(TABLE, enc_table) uint32_t enc_table[256][WORDS];
+static ZSDR_DATA(TABLE, enc_table) uint32_t enc_table[256][WORDS];
 
 static inline unsigned int modnn(unsigned int value)
 {

@@ -29,7 +29,7 @@
 #include <zephyr/usb/class/usbd_msc.h>
 #include <zephyr/usb/usbd.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include <multiapp/multiapp.h>
 
@@ -67,7 +67,7 @@ static int drive_ret = -EAGAIN;
 static ssize_t file_size[MAX_APPS];
 static bool file_same[MAX_APPS];
 
-static ESP_SDR_DATA(BULK, chunk) uint8_t chunk[READ_CHUNK];
+static ZSDR_DATA(BULK, chunk) uint8_t chunk[READ_CHUNK];
 
 static void file_path(char *path, size_t len, const char *name)
 {
@@ -241,9 +241,9 @@ int multiapp_drive_file(const char *name, ssize_t *size, bool *same)
 #define PROXY_NAME "HFLASH"
 static char usb_flash_disk[8] = PROXY_NAME;
 
-USBD_DEFINE_MSC_LUN(a_fat, usb_flash_disk, "ESP-SDR", "multiapp", "1.0");
+USBD_DEFINE_MSC_LUN(a_fat, usb_flash_disk, "zsdr", "multiapp", "1.0");
 #if DT_NODE_EXISTS(DT_NODELABEL(sd_fs))
-USBD_DEFINE_MSC_LUN(b_sd, "USD", "ESP-SDR", "SD card", "1.0");
+USBD_DEFINE_MSC_LUN(b_sd, "USD", "zsdr", "SD card", "1.0");
 #endif
 
 void multiapp_drive_app_disks(void)

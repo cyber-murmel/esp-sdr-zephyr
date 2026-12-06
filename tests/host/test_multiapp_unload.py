@@ -78,19 +78,19 @@ def test_wifi_down_path():
     glue = (MULTIAPP / "ext/wifi_glue.c").read_text()
     down = glue[glue.index("int multiapp_module_down"):]
     for call in ("esp32_wifi_shutdown", "esp_wifi_adapter_release_isrs", "multiapp_wifi_unbind",
-                 "esp_sdr_arb_wifi_detach"):
+                 "zsdr_arb_wifi_detach"):
         assert call in down, call
     # The detach is exported by phy, the unbind is the host's.
-    assert "esp_sdr_arb_wifi_detach" in exported("phy.ver")
+    assert "zsdr_arb_wifi_detach" in exported("phy.ver")
     assert re.search(r"^int multiapp_wifi_unbind\(", (MULTIAPP / "src/wifi_netif.c").read_text(),
                      re.M)
 
 
 def test_sdr_down_releases_the_radio():
-    assert "esp_sdr_release_radio" in (MULTIAPP / "ext/sdr_up.c").read_text()
-    lib = (REPO / "lib/esp_sdr/src/esp_sdr.c").read_text()
-    body = lib[lib.index("int esp_sdr_release_radio"):]
-    for call in ("esp_sdr_tx_dac_release", "esp_sdr_arb_release", "esp_sdr_arb_set_ops(NULL)"):
+    assert "zsdr_release_radio" in (MULTIAPP / "ext/sdr_up.c").read_text()
+    lib = (REPO / "lib/zsdr/src/zsdr.c").read_text()
+    body = lib[lib.index("int zsdr_release_radio"):]
+    for call in ("zsdr_tx_dac_release", "zsdr_arb_release", "zsdr_arb_set_ops(NULL)"):
         assert call in body, call
 
 
@@ -128,7 +128,7 @@ def test_a_switch_asks_for_the_app_before_it_unloads():
 # ---- the ESP32-S31 branch: the same unload, with the radio module's own down path ----
 
 CMAKE = (MULTIAPP / "CMakeLists.txt").read_text()
-ESP_SDR_C = (REPO / "lib/esp_sdr/src/esp_sdr.c").read_text()
+ZSDR_C = (REPO / "lib/zsdr/src/zsdr.c").read_text()
 OSMOSDR_C = (MULTIAPP / "src/osmosdr.c").read_text()
 HS_MAIN = (REPO / "apps/osmosdr/src/hs/main.c").read_text()
 
@@ -154,8 +154,8 @@ def test_unload_is_on_by_default_on_both_socs():
 def test_s31_down_undoes_what_radio_up_did():
     # radio_up() of the PHY-only radio, then radio_down(): each power-up step has its inverse
     # (the modem clock is reference counted by the host: a reload would take a second one).
-    up = body(ESP_SDR_C, r"^static int radio_up\(void\)", contains="esp_timer_init")
-    down = body(ESP_SDR_C, r"^static void radio_down\(void\)")
+    up = body(ZSDR_C, r"^static int radio_up\(void\)", contains="esp_timer_init")
+    down = body(ZSDR_C, r"^static void radio_down\(void\)")
     for step, inverse in (("esp_phy_enable(PHY_MODEM_WIFI)", "esp_phy_disable(PHY_MODEM_WIFI)"),
                           ("phy_wifi_enable_set(1)", "phy_wifi_enable_set(0)"),
                           ("modem_clock_module_enable(PERIPH_WIFI_MODULE)",
@@ -170,21 +170,21 @@ def test_s31_down_undoes_what_radio_up_did():
 
 
 def test_s31_release_radio_stops_what_an_app_may_have_left():
-    start = ESP_SDR_C.index("#if defined(CONFIG_SOC_SERIES_ESP32S31) && "
-                            "defined(CONFIG_ESP_SDR_PHY_ONLY)\n/*\n * The S31's radio")
-    s31 = ESP_SDR_C[start:ESP_SDR_C.index("#else\nint esp_sdr_release_radio", start)]
-    for call in ("esp_sdr_diag16_stop", "esp_sdr_diag16_active", "esp_sdr_replay_stop",
-                 "esp_sdr_tx_tone_stop", "radio_down"):
+    start = ZSDR_C.index("#if defined(CONFIG_SOC_SERIES_ESP32S31) && "
+                            "defined(CONFIG_ZSDR_PHY_ONLY)\n/*\n * The S31's radio")
+    s31 = ZSDR_C[start:ZSDR_C.index("#else\nint zsdr_release_radio", start)]
+    for call in ("zsdr_diag16_stop", "zsdr_diag16_active", "zsdr_replay_stop",
+                 "zsdr_tx_tone_stop", "radio_down"):
         assert call in s31, call
     # A lock a dead thread still holds must not hang the switch: timed, and -EBUSY.
-    assert "k_mutex_lock(&esp_sdr_lock, K_SECONDS(1))" in s31
+    assert "k_mutex_lock(&zsdr_lock, K_SECONDS(1))" in s31
     assert "return -EBUSY" in s31
     # The library is "not ready" before the PHY goes, and the lock is let go at the end.
-    assert (s31.index("esp_sdr_ready = false") < s31.index("radio_down();")
+    assert (s31.index("zsdr_ready = false") < s31.index("radio_down();")
             < s31.index("k_mutex_unlock"))
     # The S3's version stays as it was: the arbiter, the DAC threads, the ring.
-    s3 = ESP_SDR_C[ESP_SDR_C.index("#else\nint esp_sdr_release_radio", start):]
-    for call in ("esp_sdr_ring_stop", "esp_sdr_tx_dac_release", "esp_sdr_arb_release"):
+    s3 = ZSDR_C[ZSDR_C.index("#else\nint zsdr_release_radio", start):]
+    for call in ("zsdr_ring_stop", "zsdr_tx_dac_release", "zsdr_arb_release"):
         assert call in s3, call
 
 
@@ -345,7 +345,7 @@ def test_osmosdr_stop_hook_exists_only_in_the_multiapp_build():
     assert (main.index("k_sem_reset(&kick)") < main.index("gen = atomic_get(&want_gen)")
             < main.index("HS_QUIT()") < main.index("k_spin_lock(&want_lock)"))
     assert main.count("HS_QUIT()") == 1
-    # The ring's sink ends the run for the flag too (esp_sdr_diag16_run() clears a stop that
+    # The ring's sink ends the run for the flag too (zsdr_diag16_run() clears a stop that
     # came just before it started).
     sink = body(HS_MAIN, r"^static void ring_sink")
     assert re.search(r"atomic_get\(&want_gen\) != run_gen \|\| HS_QUIT\(\)", sink)
@@ -409,20 +409,20 @@ def test_drive_claim_api():
     assert "msc_exported" not in drive
     # The radio module tells the host whether a ring runs, and takes it back before it unloads.
     up = (MULTIAPP / "ext/sdr_up.c").read_text()
-    assert up.index("multiapp_drive_busy_hook(NULL)") < up.index("ret = esp_sdr_release_radio()")
+    assert up.index("multiapp_drive_busy_hook(NULL)") < up.index("ret = zsdr_release_radio()")
     assert "multiapp_drive_busy_hook(ring_runs)" in up
 
 
 def test_the_calibration_store_names_no_multiapp_symbol():
     # The store has its own partition in the multiapp host: no claim of the volume, no lock but its
     # own, and the same code in every build (standalone apps keep their backends).
-    src = (REPO / "lib/esp_sdr/src/esp_sdr_calstore.c").read_text()
+    src = (REPO / "lib/zsdr/src/zsdr_calstore.c").read_text()
     assert "multiapp_drive" not in src and "multiapp/multiapp.h" not in src
     assert "STORE_BEGIN" not in src and "STORE_END" not in src
     # Every settings write of the library is one of two, and each takes the store's own lock.
     writers = set(re.findall(r"\b(settings_(?:save_one|delete|save))\(", src))
     assert writers == {"settings_save_one", "settings_delete"}
-    for name in ("esp_sdr_cal_save", "esp_sdr_cal_clear"):
+    for name in ("zsdr_cal_save", "zsdr_cal_clear"):
         assert "k_mutex_lock(&cal_lock" in body(src, rf"^int {name}\(")
 
 
@@ -534,7 +534,7 @@ def test_stages_need_the_unload_and_the_shell_has_the_subcommand():
 
 # ---- the 802.15.4 driver's stage tx_gen: a stage of a module, not of the app ----
 
-DRIVER_C = (REPO / "lib/ieee802154/ieee154_esp_sdr.c").read_text()
+DRIVER_C = (REPO / "lib/ieee802154/ieee154_zsdr.c").read_text()
 
 
 def function_body(text, signature):
@@ -548,12 +548,12 @@ def test_the_drivers_stage_is_the_modules_and_its_holder_idles_before_it_lets_th
     assert "MULTIAPP_STAGE_DEFINE_INTERNAL(tx_gen, ieee154_dsp_tx_gen_fn_t, tx_gen);" in DRIVER_C
     ring = function_body(DRIVER_C, "static void ring_thread_fn")
     give = ring.index("tx_gen_give()")
-    assert ring.index("ack_prefix()") < ring.index("esp_sdr_ring_run(") < give
+    assert ring.index("ack_prefix()") < ring.index("zsdr_ring_run(") < give
     assert give < ring.index("k_mutex_unlock(&radio->radio_lock)", give)
     tx = function_body(DRIVER_C, "static int sdr154_tx")
     assert (tx.index("radio_take(radio)") < tx.index("tx_gen_take()") < tx.index("tx_gen_give()")
             < tx.index("radio_give(radio)"))
-    bench = function_body(DRIVER_C, "int ieee154_esp_sdr_bench(")
+    bench = function_body(DRIVER_C, "int ieee154_zsdr_bench(")
     assert bench.index("radio_take(radio)") < bench.index("tx_gen_take()") < bench.index("tx_gen_give()")
     # ack_prefix() is the ring thread's sync and nobody else's.
     assert DRIVER_C.count("ack_prefix();") == 1
@@ -561,7 +561,7 @@ def test_the_drivers_stage_is_the_modules_and_its_holder_idles_before_it_lets_th
     # The ring's burst is armed with the trampoline, never with a kernel's own address: a burst armed
     # by the PHY thread as a run ends must not call freed code.
     assert DRIVER_C.count("TX_GEN_BURST,") == 2
-    assert "esp_sdr_ring_burst_arm(" in DRIVER_C and ", tx_gen," not in DRIVER_C
+    assert "zsdr_ring_burst_arm(" in DRIVER_C and ", tx_gen," not in DRIVER_C
     burst = function_body(DRIVER_C, "static __maybe_unused void tx_gen_burst")
     assert "tx_gen_cur(" in burst
     # Give puts the built-in function back before it idles, so a stray call finds a function that
@@ -601,7 +601,7 @@ def test_wpan_stops_the_radio_before_the_host_drops_the_drivers_kernels():
 
 STAGE_OWNERS = {
     # stage: (the extension multiapp_kernel(... APP <it>) names, the source that defines the stage)
-    "tx_gen": ("ieee154", "lib/ieee802154/ieee154_esp_sdr.c"),
+    "tx_gen": ("ieee154", "lib/ieee802154/ieee154_zsdr.c"),
     "ring_sink": ("rfprobe", "tests/bench/rfprobe/src/main.c"),
     "hello_op": ("hello", "apps/multiapp/ext/hello.c"),
 }

@@ -11,7 +11,7 @@
  * GFSK_REF_TUNABLE) run here. Do not optimise it.
  *
  * 1 Msym/s GFSK demodulator (Bluetooth BR and LE) for the 4 MS/s planar int16 stream of the
- * ring receiver (ESP_SDR_RING_DECIM_BOX4 with shift_fs4: the sums of 4; full scale 8192 per
+ * ring receiver (ZSDR_RING_DECIM_BOX4 with shift_fs4: the sums of 4; full scale 8192 per
  * axis). The wanted channel sits at DC in that stream, the LO 4 MHz below it (until 2026-11-12
  * at +1 MHz: the aliases of the bands 3 and 5 MHz off then missed the sums' nulls, 1 dB). If the
  * hardware turns out to mirror the spectrum (the deviation inverted), pass the q array as @p i

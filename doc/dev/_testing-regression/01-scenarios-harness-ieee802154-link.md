@@ -12,25 +12,25 @@ of images; `vrt_49_2` is one board and the host:
 | [`tests/regression/stream_gapless`](#stream_gapless) | C6, C5 | a tone streamed between the C6 and the C5 through a coax link, both ways, with no gap in the recording |
 | [`tests/regression/vrt_49_2`](#vrt_49_2) | S31 CoreBoard, the host | `apps/vrt_49_2` over Ethernet, RF off: `vrt_udp` receive and `vrt_tx` and the SoapySDR module's TX stream clean at 20 MS/s, the one-socket receive/transmit/receive cycles, busy both ways, the module's probe and its one device with two streams; receive at 80 MS/s (4+4 bit items) with `vrt_udp` and the module, rate switches 20 <-> 80, on the SMP image (the one core image has no 80 MS/s mode: the scenario asserts its refusal) |
 
-- Each has three ids: `regression.esp_sdr.<test>.c6` and `.s3` only build the two images
+- Each has three ids: `regression.zsdr.<test>.c6` and `.s3` only build the two images
   (`build_only`).
-- `regression.esp_sdr.<test>` runs `pytest/` on both boards (`required_devices` and
+- `regression.zsdr.<test>` runs `pytest/` on both boards (`required_devices` and
   `required_applications`).
 - `stream_gapless` has the C6 and two C5 images: `.c5`, the receive paced by the CPU through the
   IQ estimator, and `.c5_diag`, from the diagnostic-bus ring.
-- It has a scenario for each: `regression.esp_sdr.stream_gapless.c6_c5` and `.c6_c5_diag`.
+- It has a scenario for each: `regression.zsdr.stream_gapless.c6_c5` and `.c6_c5_diag`.
 
 ### Running
 
 Run them with both boards attached:
 
 ```
-esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir>
+zsdr/scripts/run-regression-tests.sh -O <output dir>
 ```
 
 - For each scenario the script builds the two images (the scenario id builds none of its own),
   puts them on the boards and runs the tests, a few minutes in all.
-- `-s regression.esp_sdr.lo_tuning` picks one.
+- `-s regression.zsdr.lo_tuning` picks one.
 - A relative `-O` is relative to the repository root.
 - What is specific to a desk is in `tests/regression/hardware-map.yaml`: change the serial
   numbers for another desk. The radio levels of `lo_tuning` are the exception
@@ -48,7 +48,7 @@ Four pieces make twister cope with these two boards.
   the port of that id.
 - Twister's own `west flash` (esptool) cannot reset an S3 whose app owns the USB OTG port.
 - Both boards flash at once.
-- Afterwards `/tmp/esp-sdr-tty/<id>` points at the board's port, found by serial number alone.
+- Afterwards `/tmp/zsdr-tty/<id>` points at the board's port, found by serial number alone.
 - The map names the S3's port by this link, because its `/dev/serial/by-id` name carries the USB
   product string of whichever scenario's image is on it.
 
@@ -107,7 +107,7 @@ for all tests, and the flashing counts against the timeout.
 
 #### Other desks: DevKitC and chip antenna
 
-- `regression.esp_sdr.ieee802154_link.devkit` runs the same tests with an ESP32-S3-DevKitC
+- `regression.zsdr.ieee802154_link.devkit` runs the same tests with an ESP32-S3-DevKitC
   (N16R8) in place of the XIAO S3 (`.s3_devkit` builds its image, `tests/bench/wpan/boards/` gives it
   the 8 MB PSRAM overlay) and the C6 on its chip antenna (`.c6_chip`).
 - The XIAO C6's RF switch is driven only by the board's `board.c` with
@@ -123,8 +123,8 @@ for all tests, and the flashing counts against the timeout.
 - The DevKitC has its own entry in `hardware-map.yaml`. To run only this scenario:
 
 ```
-esp-sdr-zephyr/scripts/run-regression-tests.sh -O <output dir> \
-    -s regression.esp_sdr.ieee802154_link.devkit
+zsdr/scripts/run-regression-tests.sh -O <output dir> \
+    -s regression.zsdr.ieee802154_link.devkit
 ```
 
 #### Sniffer case
@@ -148,7 +148,7 @@ frames the sender had sent that never arrived:
 
 - the Wi-Fi MAC interrupt inside the ring
   ([Gapless receive](../../samples/rings-s3.md#interrupts-inside-the-ring));
-- the sample ring generation race (`lib/ieee802154/ieee154_esp_sdr.c`).
+- the sample ring generation race (`lib/ieee802154/ieee154_zsdr.c`).
 
 #### interop.py by hand
 

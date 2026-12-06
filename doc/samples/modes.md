@@ -61,7 +61,7 @@ Stream rates per chip (M):
 
 ## Details
 
-- Snapshots hold at most 16380 samples. The C6 takes them at 80 MS/s only. The triggered snapshots are enabled with `ESDR_MODE_TRIGGER`.
+- Snapshots hold at most 16380 samples. The C6 takes them at 80 MS/s only. The triggered snapshots are enabled with `ZSDR_MODE_TRIGGER`.
 - Streams per chip: the S3's dump-engine ring, the C6's gapless ring, the C5's diagnostic-bus ring, and on the S31 the dump ring, the diag16 ring and `wide4`. The rate of each ring is in the table of [Gapless receive](rings.md#per-chip), and the best per board in [Sample rates per board](rates.md).
 - Decimation is described in [Paced streams](paced.md#boxcar-decimation-and-rates) for the paced case.
 - Burst gating is also in [Burst gating and detection](../modem/burst-gating.md).

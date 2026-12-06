@@ -39,7 +39,7 @@ enum {
 #define LE_BASECLK 12500U /* 1.25 ms in 100 ns units */
 
 /* The whitening sequence (127 bits, upstream's whitening[]) twice, packed LSB first. */
-static const uint8_t wseq[18] ESP_SDR_DATA(TABLE, wseq) = {
+static const uint8_t wseq[18] ZSDR_DATA(TABLE, wseq) = {
 	0xaf, 0x42, 0x7b, 0x4e, 0xcd, 0x60, 0xeb, 0x62, 0x22,
 	0x90, 0x2c, 0xef, 0xf0, 0xc7, 0x8d, 0xd2, 0x57, 0xa1,
 };
@@ -48,7 +48,7 @@ static const uint8_t wseq[18] ESP_SDR_DATA(TABLE, wseq) = {
 #define R2(n) n, n + 2 * 64, n + 1 * 64, n + 3 * 64
 #define R4(n) R2(n), R2(n + 2 * 16), R2(n + 1 * 16), R2(n + 3 * 16)
 #define R6(n) R4(n), R4(n + 2 * 4), R4(n + 1 * 4), R4(n + 3 * 4)
-static const uint8_t rev8[256] ESP_SDR_DATA(TABLE, rev8) = {R6(0), R6(2), R6(1), R6(3)};
+static const uint8_t rev8[256] ZSDR_DATA(TABLE, rev8) = {R6(0), R6(2), R6(1), R6(3)};
 
 /* The 8 whitening bits starting at sequence position p (0..126), bit 0 first on air. */
 static inline uint8_t wmask(unsigned int position)
@@ -612,7 +612,7 @@ static inline __attribute__((always_inline)) size_t gap_in_stride(const struct g
 }
 
 /* Index of the first symbol after a gap in syms[first..count), or count. */
-ESP_SDR_CODE(CHUNK, find_gap)
+ZSDR_CODE(CHUNK, find_gap)
 static size_t find_gap(const struct gfsk_sym *syms, size_t i, size_t count)
 {
 	size_t k = i;
@@ -857,7 +857,7 @@ static size_t pm_scan(struct ubt_promisc *promisc, const struct gfsk_sym *syms, 
 	return count;
 }
 
-ESP_SDR_CODE(EVENT, pm_adopt)
+ZSDR_CODE(EVENT, pm_adopt)
 static void pm_adopt(struct ubt_promisc *promisc)
 {
 	promisc->aa = promisc->cand_aa;
@@ -876,7 +876,7 @@ void ubt_promisc_start_aa(struct ubt_promisc *promisc, uint16_t mhz, uint32_t ac
 	pm_adopt(promisc);
 }
 
-ESP_SDR_CODE(EVENT, pm_le_emit)
+ZSDR_CODE(EVENT, pm_le_emit)
 static void pm_le_emit(void *ctx, const usb_pkt_rx *pkt)
 {
 	struct ubt_promisc *promisc = ctx;
@@ -907,7 +907,7 @@ void ubt_promisc_set_time(struct ubt_promisc *promisc, ubt_promisc_time_fn time,
 	promisc->time_ctx = ctx;
 }
 
-ESP_SDR_CODE(CHUNK, ubt_promisc_feed)
+ZSDR_CODE(CHUNK, ubt_promisc_feed)
 size_t ubt_promisc_feed(struct ubt_promisc *promisc, const struct gfsk_sym *syms, size_t count)
 {
 	size_t i = 0;

@@ -39,7 +39,7 @@ This page lists the flash offsets and partitions the guide pages leave out: wher
 | P4 stock file system (BadgeVMS) | 0x410000 to 0xfc0000 | | same run |
 | P4 MicroPython `/FLASH:` volume | 0x800000 | lies inside the stock file system | same run |
 | P4 sectors BadgeVMS rewrites | 0x413000 and 0x415000 | two 4 KiB sectors on the test badge | same run |
-| C6 image | 0x0 | `esp-sdr-osmosdr-serial-*`, also the range the P4 checks at boot | same run |
+| C6 image | 0x0 | `zsdr-osmosdr-serial-*`, also the range the P4 checks at boot | same run |
 
 The P4's flash is 16 MB and the C6's 8 MB. The rows above were read on one badge with its stock image, with esptool v5.6.0 (run of 2026-11-29, release v0.3.1). The durations of the steps are in [WHY2025 badge: MicroPython from the release](../apps/why2025.md).
 

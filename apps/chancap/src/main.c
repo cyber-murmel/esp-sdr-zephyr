@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Channelized burst capture over USB: the library's capture pipeline (esp_sdr_chancap.h),
+ * Channelized burst capture over USB: the library's capture pipeline (zsdr_chancap.h),
  * every capture as VITA 49.2 on its channel's stream over a vendor bulk endpoint, next to
  * the CDC-ACM shell and DFU. The ring owns CPU 1; the channelizer, USB and the shell share
  * CPU 0.
@@ -11,8 +11,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_rx.h>
 
 #include "app.h"
 #include "app_cpu.h"
@@ -48,31 +48,31 @@ int cc_start(void)
 {
 	int ret;
 
-	if (esp_sdr_chancap_active()) {
+	if (zsdr_chancap_active()) {
 		return -EBUSY;
 	}
-	ret = esp_sdr_rx_set_gain(settings.rx_gain < 0 ? ESP_SDR_RX_GAIN_AUTO : settings.rx_gain);
+	ret = zsdr_rx_set_gain(settings.rx_gain < 0 ? ZSDR_RX_GAIN_AUTO : settings.rx_gain);
 	if (ret != 0) {
 		LOG_WRN("rx gain %d: %d", settings.rx_gain, ret);
 	}
 	if (settings.rx_bw_mhz >= 0) {
 		uint32_t bw_min, bw_max;
 
-		esp_sdr_rx_bandwidth_range(&bw_min, &bw_max);
-		ret = esp_sdr_rx_set_bandwidth(settings.rx_bw_mhz == 0 ? bw_max
+		zsdr_rx_bandwidth_range(&bw_min, &bw_max);
+		ret = zsdr_rx_set_bandwidth(settings.rx_bw_mhz == 0 ? bw_max
 								      : (uint32_t)settings.rx_bw_mhz);
 	} else {
-		ret = esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO);
+		ret = zsdr_rx_set_lpf(ZSDR_RX_LPF_AUTO);
 	}
 	if (ret != 0) {
 		LOG_WRN("rx bandwidth %d MHz: %d", settings.rx_bw_mhz, ret);
 	}
-	return esp_sdr_chancap_start(&settings.cfg);
+	return zsdr_chancap_start(&settings.cfg);
 }
 
 void cc_stop(void)
 {
-	esp_sdr_chancap_stop();
+	zsdr_chancap_stop();
 }
 
 /* Before a DFU download: the ring would keep CPU 1 from taking the flash stall request. */
@@ -92,7 +92,7 @@ int main(void)
 		LOG_ERR("usb init failed");
 	}
 	(void)vrt_cc_init();
-	ret = esp_sdr_init();
+	ret = zsdr_init();
 	if (ret != 0) {
 		LOG_ERR("radio init: %d", ret);
 		return 0;

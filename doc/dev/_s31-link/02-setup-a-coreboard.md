@@ -100,7 +100,7 @@ flowchart LR
   it free.
 - Do not connect J2 3V3 (pins 35, 36) or 5V (pins 39, 40), the console pins 3 and 4, or the strap
   pins 5, 6, 23 and 24.
-- **Conflict.** The default pads of `esp_sdr_diag16` and the planned C5 link use the same J2
+- **Conflict.** The default pads of `zsdr_diag16` and the planned C5 link use the same J2
   pins, so neither can run with this link on the same pair of boards.
   The diag16 pads include GPIO38, 39, 40, 42, 43, 44, 47 and 48; the C5 plan uses J2 pins 14 to 24. The diag16 notes also record that lines on GPIO45 and 46 came out mixed with others
   at 40 MS/s; whether that matters at the 20 to 25 MHz of MII is not known.

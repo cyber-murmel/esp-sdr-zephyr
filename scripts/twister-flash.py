@@ -27,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-LINK_DIR = Path("/tmp/esp-sdr-tty")
+LINK_DIR = Path("/tmp/zsdr-tty")
 
 
 def signed_image(build_dir):

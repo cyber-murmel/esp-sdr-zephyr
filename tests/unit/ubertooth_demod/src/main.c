@@ -549,7 +549,7 @@ ZTEST(ubertooth_demod, test_rssi_average)
 	ubt_rssi_iir_update(&r, 2794, &b);
 }
 
-/* The clip guard's cases moved to tests/unit/gain_guard with it (lib/esp_sdr). */
+/* The clip guard's cases moved to tests/unit/gain_guard with it (lib/zsdr). */
 
 /* ---- RX_SYMBOLS blocks ------------------------------------------------------------------ */
 

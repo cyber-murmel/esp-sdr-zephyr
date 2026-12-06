@@ -3,18 +3,18 @@
 cmake_minimum_required(VERSION 3.20.0)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(esp_sdr_pcap)
+project(zsdr_pcap_app)
 
 # USB: the CDC-ACM shell and DFU (app_usb.h); this app's vendor interface registers next to them.
-include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
+include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/common.cmake)
 # The radio over SDIO, the gapless stream's channelizer and the CPU clock, as the bridge has them.
-include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_sdio_host.cmake)
-include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/esdr/esdr_pfbq.cmake)
-include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/app_clock.cmake)
+include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_sdio_host.cmake)
+include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/zsdr/zsdr_pfbq.cmake)
+include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/app_clock.cmake)
 
 target_include_directories(app PRIVATE src ../../include ../../lib/bluetooth_le)
-# This app's placement rules (place.h, esp_sdr_place.h).
-target_compile_definitions(app PRIVATE ESP_SDR_PLACE_SCOPE=pcap)
+# This app's placement rules (place.h, zsdr_place.h).
+target_compile_definitions(app PRIVATE ZSDR_PLACE_SCOPE=pcap)
 target_sources(app PRIVATE
   src/main.c
   src/radio.c

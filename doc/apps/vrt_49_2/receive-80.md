@@ -24,7 +24,7 @@ The window of the 4 bits (`lsb`, bits `[lsb+3:lsb]` of the receiver's 10) is cho
 (`vrt_lsb_policy()` in `vrt_pkt.h`, user decision 2026-12-01): with the automatic gain (AGC, the default) it is the
 fixed `CONFIG_APP_VRT_RX80_LSB_AGC` (5: 16 steps of 32 counts, -256 to 224), no estimate; with a fixed gain the library's
 estimate from a snapshot at the start (the lowest window that holds 99.9 % of the magnitudes) plus one step, capped at 6
-(`esp_sdr_diag16_cfg.lsb_margin`); `vrt lsb auto|2..6` pins a value (a ring at 80 MS/s starts again at once, the pin stays until
+(`zsdr_diag16_cfg.lsb_margin`); `vrt lsb auto|2..6` pins a value (a ring at 80 MS/s starts again at once, the pin stays until
 `vrt lsb auto`) and wins over both. Why: a value beyond the window wraps to a small one of the other sign, it does not
 saturate, so a window that is too small spoils the samples that matter and one that is too large only costs resolution;
 the 2.4 GHz band is bursty, the AGC holds the level where it is (measured spread of I/Q 35 to 40 counts with the AGC,
@@ -54,7 +54,7 @@ module's probe (`CAM_PROBE`, 0x00910000: dry run, validation acknowledge, errors
 A ring start finds the clean edge of the GPIO synchroniser first and may be refused (-EIO) on some boots: the radio
 thread tries again `CONFIG_APP_VRT_RX80_TRIES` times and then reports it, see `vrt status` on [Shell on the UART](shell.md) and
 `vrt_cmd_context_failed()`. Time of a start, from the request of the ring to its first node, measured on cb1 (SMP,
-24 boots, `vrt status`, and the `esp_sdr_diag16_api` test): the edge test takes 27 ms when the first edge it tries
+24 boots, `vrt status`, and the `zsdr_diag16_api` test): the edge test takes 27 ms when the first edge it tries
 is the clean one (3 windows, 14 of the 24 boots; the library tries the one that was clean last first), 135 ms when it is
 the other (5 windows, 9 boots: a boot has no edge to remember), once 686 ms (7 windows); the check of the run against the engine
 adds 27 to 37 ms with the AGC. So the first node comes some 55 to 65 ms after the request, 160 to 170 ms with the second
@@ -65,13 +65,13 @@ edge; a restart that keeps the edge (a setting changed) 54 to 100 ms.
 Every 80 MS/s run is checked against the engine before a sample goes to the host (`CONFIG_APP_VRT_RX80_VERIFY`, on in
 this image). The library's start takes the synchroniser edge by its windows, and where there is a bank checks the
 run itself once more; this layout has no bank, so the app does it: the radio thread's first node asks the thread
-`vrt_vfy` (`rx_verify.c`: stack and 36 KB of scratch in PSRAM, CPU 0), which calls `esp_sdr_diag16_ring_verify()`: a
+`vrt_vfy` (`rx_verify.c`: stack and 36 KB of scratch in PSRAM, CPU 0), which calls `zsdr_diag16_ring_verify()`: a
 snapshot of the dump engine beside the ring, taken with the MAC held still (`rxs_hold()`: the engine owns TCM group 1 for
 some 20 us, where the frames' headers and the cells are, and no DMA may read it then), looked for in the ring's stream bit
 for bit, as the library's own check does (up to 3 tries compare, up to 10 with the ones the timing spoils). The first nodes
 of the run are dropped meanwhile, so nothing of a wrong run is sent. A run that is not the engine's (on marginal boots
 an edge that the windows took had 402 of 768 samples wrong) ends there: it counts as a refused start, the other edge is
-tried first (`esp_sdr_diag16_edge_first()`), and the retries and the give-up are those of any refusal (see Start and the synchroniser edge); the
+tried first (`zsdr_diag16_edge_first()`), and the retries and the give-up are those of any refusal (see Start and the synchroniser edge); the
 context that reports a give-up is the only mark a host sees, nothing is added to VITA 49.2. A run that cannot be checked
 (every try spoilt, the snapshot one byte throughout, no answer in 1.11 s) goes on, with a warning in the log and
 `SKIPPED` in `vrt status`: 1.11 s is the worst case of the library's tries (3 that compare, at up to 300 ms, and 7

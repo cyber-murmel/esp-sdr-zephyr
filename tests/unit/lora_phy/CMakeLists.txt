@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # Unit test of lib/lora/lora_phy.c on native_sim: the module has no Zephyr dependencies, so it
-# is compiled directly as an extra source instead of through the ESP_SDR_LORA Kconfig library.
+# is compiled directly as an extra source instead of through the ZSDR_LORA Kconfig library.
 # The recordings of tests/host/data/lora (.npz) are converted to raw int8 files in the build
 # directory at configure time (gen_vectors.py data, standard library only).
 

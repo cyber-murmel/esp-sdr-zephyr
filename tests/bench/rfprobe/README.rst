@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_rfprobe:
+.. _zsdr_rfprobe:
 
 #######
 rfprobe
@@ -57,20 +57,20 @@ Build and flash
 .. code-block:: console
 
    # ESP32-C6: console on USB-Serial-JTAG
-   west build -d build/rfprobe-c6 -b xiao_esp32c6/esp32c6/hpcore esp-sdr-zephyr/tests/bench/rfprobe
+   west build -d build/rfprobe-c6 -b xiao_esp32c6/esp32c6/hpcore zsdr/tests/bench/rfprobe
    west flash -d build/rfprobe-c6
 
-   # ESP32-C5 (Waveshare ESP32-C5-Zero): console on USB-Serial-JTAG, with ESP_SDR_DIAG and
-   # ESP_SDR_REPLAY (boards/waveshare_esp32c5_zero_hpcore.conf)
-   west build -d build/rfprobe-c5 -b waveshare_esp32c5_zero/esp32c5/hpcore esp-sdr-zephyr/tests/bench/rfprobe
+   # ESP32-C5 (Waveshare ESP32-C5-Zero): console on USB-Serial-JTAG, with ZSDR_DIAG and
+   # ZSDR_REPLAY (boards/waveshare_esp32c5_zero_hpcore.conf)
+   west build -d build/rfprobe-c5 -b waveshare_esp32c5_zero/esp32c5/hpcore zsdr/tests/bench/rfprobe
    west flash -d build/rfprobe-c5
 
    # ESP32-S3: CDC-ACM shell and DFU through MCUboot, like the other S3 apps
-   west build -d build/rfprobe-s3 --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/tests/bench/rfprobe
+   west build -d build/rfprobe-s3 --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/tests/bench/rfprobe
    west flash -d build/rfprobe-s3    # first install; later: west dfu -d build/rfprobe-s3
 
    # ESP32-S31 (the CoreBoard's shell is on USB-Serial-JTAG, the VIEWE board's on its UART): MCUboot, too
-   west build -d build/rfprobe-s31 --sysbuild -b esp32s31_function_coreboard/esp32s31/hpcore esp-sdr-zephyr/tests/bench/rfprobe
+   west build -d build/rfprobe-s31 --sysbuild -b esp32s31_function_coreboard/esp32s31/hpcore zsdr/tests/bench/rfprobe
    west flash -d build/rfprobe-s31
 
 ESP32-S31
@@ -85,7 +85,7 @@ v0.4.0-rc1, run ``probe cal`` again. The layout, the key and the reset are in th
 ESP32-S3
 ========
 
-- The S3 build runs on one core without PSRAM; its USB product string is ``ESP-SDR probe``.
+- The S3 build runs on one core without PSRAM; its USB product string is ``zsdr probe``.
 - A generic ESP32-S3 board takes the same build with ``-b esp32s3_devkitc/esp32s3/procpu``.
 - The board's first install goes through esptool on the USB-Serial-JTAG port
   (`Build and flash <../../../doc/apps/build-and-flash.md>`__, "Recovery with esptool").
@@ -109,7 +109,7 @@ Host tool
 .. code-block:: console
 
    C6=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<MAC>-if00
-   S3=/dev/serial/by-id/usb-Zephyr_Project_ESP-SDR_probe_<serial>-if00
+   S3=/dev/serial/by-id/usb-Zephyr_Project_zsdr_probe_<serial>-if00
 
    # tones at LO pairs: each LO, and 10 MHz apart both ways round
    tools/rfprobe.py sweep --tx $S3 --rx $C6 --range 1800:2800:10 --out sweep.jsonl
@@ -146,7 +146,7 @@ Tuning, filters and gain
    * - Command
      - Effect
    * - ``probe f <MHz>``
-     - tune through the library's plan; prints the return of ``esp_sdr_set_freq()``
+     - tune through the library's plan; prints the return of ``zsdr_set_freq()``
    * - ``probe raw <PLL MHz> [kHz]``
      - program the PLL directly and stop retuning around captures and transmissions
    * - ``probe lpf <rx> [txa [txb]]``

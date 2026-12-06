@@ -67,8 +67,8 @@ Source: https://github.com/bitluni/CH570Composite (one commit, a PAL text termin
 **Verdict.** Mostly no. It does not touch the CH570 radio. Its techniques (a timer PWM DAC fed by
 DMA, a two-line ping-pong buffer, per-line sync templates) exist here already or are better here.
 The `no-tree-loop-distribute-patterns` pragma is already used in the repo
-(`lib/ieee802154/ieee154_esp_sdr.c`, `apps/ubertooth/CMakeLists.txt`,
-`apps/micropython/cmod/esdr_gl.c`).
+(`lib/ieee802154/ieee154_zsdr.c`, `apps/ubertooth/CMakeLists.txt`,
+`apps/micropython/cmod/zsdr_gl.c`).
 
 **One idea to keep.** The output is pulse-width coded, so every sample has exactly one pulse. Pad
 rise and fall mismatch then becomes a constant DC offset, not data-dependent noise, which is what

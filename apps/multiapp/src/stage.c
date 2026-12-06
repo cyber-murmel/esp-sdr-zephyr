@@ -37,7 +37,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include <multiapp/stage.h>
 
@@ -82,9 +82,9 @@ static struct slot slots[STAGES_MAX];
  * The kernels' bookkeeping, and the kernel being installed and the one it replaces, which the
  * shell's small stack has no room for: PSRAM, cold.
  */
-static ESP_SDR_DATA(BULK, kernels) struct multiapp_kernel kernels[STAGES_MAX];
-static ESP_SDR_DATA(BULK, newk) struct multiapp_kernel newk;
-static ESP_SDR_DATA(BULK, oldk) struct multiapp_kernel oldk;
+static ZSDR_DATA(BULK, kernels) struct multiapp_kernel kernels[STAGES_MAX];
+static ZSDR_DATA(BULK, newk) struct multiapp_kernel newk;
+static ZSDR_DATA(BULK, oldk) struct multiapp_kernel oldk;
 
 #define KERNEL(s) (&kernels[(s) - slots])
 /* The shell's side: one load, swap or listing at a time; the registry changes under it too. */
@@ -361,7 +361,7 @@ int multiapp_stage_install(const char *stage, const char *name, const uint8_t *f
 	} else if (slot->st->internal && !kernel_in_internal_ram(k)) {
 		LOG_ERR("%s: stage %s runs from internal RAM (interrupts off, or at a ring's rate) and "
 			"this kernel's function is not: build it INTERNAL, with its code placed by "
-			"ESP_SDR_CODE() (multiapp_kernel(... INTERNAL))", k->name, slot->st->name);
+			"ZSDR_CODE() (multiapp_kernel(... INTERNAL))", k->name, slot->st->name);
 		ret = -ENOEXEC;
 	} else {
 		ret = stage_request(slot, k->fn, timeout_ms, res);

@@ -19,9 +19,9 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_diag16.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_diag16.h>
+#include <zsdr/zsdr_rx.h>
 
 #include "mode.h"
 #include "sum_pie.h"
@@ -30,11 +30,11 @@
 
 LOG_MODULE_DECLARE(vrt, LOG_LEVEL_INF);
 
-extern bool esp_sdr_ready;
+extern bool zsdr_ready;
 
-BUILD_ASSERT(ESP_SDR_DIAG16_PAYLOAD % 4U == 0U, "whole words in a node");
+BUILD_ASSERT(ZSDR_DIAG16_PAYLOAD % 4U == 0U, "whole words in a node");
 
-/* 160 MHz over an even whole number: what esp_sdr_diag16_run() takes at 8+8 bit, as a list for the table and for the check of
+/* 160 MHz over an even whole number: what zsdr_diag16_run() takes at 8+8 bit, as a list for the table and for the check of
  * CONFIG_APP_VRT_RATE_HZ below. */
 #define RATES_8_8(X)                                                                                                   \
 	X(40000000U) X(20000000U) X(16000000U) X(10000000U) X(8000000U) X(5000000U) X(4000000U) X(3200000U)           \
@@ -71,7 +71,7 @@ static struct {
 	uint8_t epoch;
 } want = {
 	.freq_hz = 2412000000ULL,
-	.gain = ESP_SDR_RX_GAIN_AUTO,
+	.gain = ZSDR_RX_GAIN_AUTO,
 	.rate_hz = CONFIG_APP_VRT_RATE_HZ,
 };
 static struct {
@@ -125,11 +125,11 @@ static atomic_val_t refused_gen = -1, failed_gen = -1;
 #define CELL_STRIDE 1472U
 BUILD_ASSERT(CELL_STRIDE % 16U == 0U, "PIE loads 16 byte blocks of a cell (sum_pie.S)");
 BUILD_ASSERT(IS_POWER_OF_TWO(CONFIG_APP_VRT_CELLS), "the cell counters wrap at 2^32");
-/* the receive mode's data (esp_sdr_place.h, RXMODE): group 1 in this layout, made afresh at each start */
-static uint8_t cell_mem[CONFIG_APP_VRT_CELLS][CELL_STRIDE] __aligned(64) ESP_SDR_DATA_F(RXMODE, cell_mem, NOINIT);
-static struct vrt_cell_meta cell_meta[CONFIG_APP_VRT_CELLS] ESP_SDR_DATA_F(RXMODE, cell_meta, NOINIT);
-ESP_SDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096);
-static struct k_thread radio_thread ESP_SDR_DATA_F2(RXMODE, radio_thread, NOINIT, ATOMIC);
+/* the receive mode's data (zsdr_place.h, RXMODE): group 1 in this layout, made afresh at each start */
+static uint8_t cell_mem[CONFIG_APP_VRT_CELLS][CELL_STRIDE] __aligned(64) ZSDR_DATA_F(RXMODE, cell_mem, NOINIT);
+static struct vrt_cell_meta cell_meta[CONFIG_APP_VRT_CELLS] ZSDR_DATA_F(RXMODE, cell_meta, NOINIT);
+ZSDR_STACK_DEFINE_C(RXMODE, radio_stack, 4096);
+static struct k_thread radio_thread ZSDR_DATA_F2(RXMODE, radio_thread, NOINIT, ATOMIC);
 struct vrt_cells cells;
 
 static uint64_t boot_index(uint32_t rate)
@@ -167,7 +167,7 @@ bool radio_freq_ok(uint64_t freq_hz)
 
 bool radio_agc(void)
 {
-	return want.gain == ESP_SDR_RX_GAIN_AUTO;
+	return want.gain == ZSDR_RX_GAIN_AUTO;
 }
 
 int radio_gain_max(void)
@@ -179,7 +179,7 @@ static void replan(void)
 {
 	atomic_inc(&want_gen);
 	atomic_inc(&change_count);
-	esp_sdr_diag16_stop();
+	zsdr_diag16_stop();
 	k_sem_give(&kick);
 }
 
@@ -210,7 +210,7 @@ int radio_set_gain(int gain)
 	k_spinlock_key_t key;
 	bool same;
 
-	if (gain != ESP_SDR_RX_GAIN_AUTO && (gain < 0 || gain > gain_max)) {
+	if (gain != ZSDR_RX_GAIN_AUTO && (gain < 0 || gain > gain_max)) {
 		return -EINVAL;
 	}
 	key = k_spin_lock(&lock);
@@ -273,7 +273,7 @@ uint64_t radio_center_hz(uint64_t want_hz)
 	uint64_t freq_hz = tuned.want_hz == want_hz ? tuned.plan_hz : 0U;
 
 	k_spin_unlock(&lock, key);
-	return freq_hz != 0U ? (uint64_t)((int64_t)freq_hz + esp_sdr_get_lo_residual_hz()) : 0U;
+	return freq_hz != 0U ? (uint64_t)((int64_t)freq_hz + zsdr_get_lo_residual_hz()) : 0U;
 }
 
 uint32_t radio_ring_skips(void)
@@ -307,8 +307,8 @@ static void radio_bandwidth(uint32_t rate_hz)
 {
 	uint32_t min_mhz, max_mhz;
 
-	esp_sdr_rx_bandwidth_range(&min_mhz, &max_mhz);
-	(void)esp_sdr_rx_set_bandwidth(CLAMP(MAX(rate_hz / 1000000U, BW_MIN_MHZ), min_mhz, max_mhz));
+	zsdr_rx_bandwidth_range(&min_mhz, &max_mhz);
+	(void)zsdr_rx_set_bandwidth(CLAMP(MAX(rate_hz / 1000000U, BW_MIN_MHZ), min_mhz, max_mhz));
 }
 
 static int radio_apply(const struct radio_state *state)
@@ -319,7 +319,7 @@ static int radio_apply(const struct radio_state *state)
 		int32_t khz = (rest + (rest < 0 ? -500 : 500)) / 1000;
 		k_spinlock_key_t key;
 
-		tune_ret = esp_sdr_set_lo(mhz, khz);
+		tune_ret = zsdr_set_lo(mhz, khz);
 		if (tune_ret != 0) {
 			LOG_ERR("%u MHz: %d, no stream", mhz, tune_ret);
 		}
@@ -330,7 +330,7 @@ static int radio_apply(const struct radio_state *state)
 		k_spin_unlock(&lock, key);
 	}
 	if (!have.valid || state->gain != have.gain) {
-		(void)esp_sdr_rx_set_gain(state->gain);
+		(void)zsdr_rx_set_gain(state->gain);
 	}
 	if (!have.valid || state->rate_hz != have.rate_hz) {
 		radio_bandwidth(state->rate_hz);
@@ -359,12 +359,12 @@ static bool radio_rate_is_80(void)
 static atomic_t force_edge;
 /* `vrt lsb N`: the window pinned by hand (0: none, the policy of vrt_lsb_policy() decides) */
 static atomic_t lsb_pin;
-BUILD_ASSERT(VRT_LSB_MIN == ESP_SDR_DIAG16_LSB_MIN && VRT_LSB_MAX == ESP_SDR_DIAG16_LSB_MAX &&
-	     VRT_LSB_AUTO == ESP_SDR_DIAG16_LSB_AUTO, "the windows of vrt_pkt.h are the library's");
+BUILD_ASSERT(VRT_LSB_MIN == ZSDR_DIAG16_LSB_MIN && VRT_LSB_MAX == ZSDR_DIAG16_LSB_MAX &&
+	     VRT_LSB_AUTO == ZSDR_DIAG16_LSB_AUTO, "the windows of vrt_pkt.h are the library's");
 
 void radio_force_edge(unsigned int edge)
 {
-	if (edge <= ESP_SDR_DIAG16_SYNC_POS && (unsigned int)atomic_set(&force_edge, (atomic_val_t)edge) != edge && radio_rate_is_80()) {
+	if (edge <= ZSDR_DIAG16_SYNC_POS && (unsigned int)atomic_set(&force_edge, (atomic_val_t)edge) != edge && radio_rate_is_80()) {
 		/* a ring that runs at 80 MS/s starts again now, with it; at another rate the next 80 MS/s start takes it */
 		replan();
 	}
@@ -407,7 +407,7 @@ static uint32_t isqrt32(uint32_t value)
  * (-8 and 7), in the window's steps, and the same times 2^lsb in the receiver's 10 bit counts. A window that is too
  * low shows as many samples at the ends (a value beyond wraps, so the spread of a window that is too small is not
  * the signal's), one that is too high as a small spread. From the data of the run itself: it takes no burst and
- * owns no memory (esp_sdr_diag16_ring_burst() cannot run on this thread, whose stack is in group 1).
+ * owns no memory (zsdr_diag16_ring_burst() cannot run on this thread, whose stack is in group 1).
  */
 static atomic_t level_on;
 
@@ -417,9 +417,9 @@ int radio_level_log(bool enabled)
 	return 0;
 }
 
-static void level_study(const struct esp_sdr_diag16_mode *mode, const uint8_t *node, size_t count)
+static void level_study(const struct zsdr_diag16_mode *mode, const uint8_t *node, size_t count)
 {
-	struct radio_level level = {.gain = esp_sdr_rx_get_gain(), .lsb = mode->lsb};
+	struct radio_level level = {.gain = zsdr_rx_get_gain(), .lsb = mode->lsb};
 	uint32_t hist[2][16] = {0};
 	int64_t sum[2], squares[2];
 
@@ -476,8 +476,8 @@ static const char *lsb_src_name(enum vrt_lsb_src src)
 /* The first node of a start came: the refusals before it are over, and what the library found is the run's. */
 static void start_flowing(const uint8_t *node)
 {
-	struct esp_sdr_diag16_mode mode = {0};
-	const bool wide = esp_sdr_diag16_mode_get(&mode);
+	struct zsdr_diag16_mode mode = {0};
+	const bool wide = zsdr_diag16_mode_get(&mode);
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
 	st.flowing = true;
@@ -492,16 +492,16 @@ static void start_flowing(const uint8_t *node)
 			lsb_src_name(st.lsb_src), k_cyc_to_us_floor32(k_cycle_get_32() - run_t0));
 	}
 	if (wide && mode.sync_edge != 0U && atomic_get(&level_on) != 0) {
-		level_study(&mode, node, ESP_SDR_DIAG16_PAYLOAD);
+		level_study(&mode, node, ZSDR_DIAG16_PAYLOAD);
 	}
 }
 
 static void ring_sink(void *user, uint8_t *node, uint64_t index)
 {
 	ARG_UNUSED(user);
-	/* esp_sdr_diag16_run() clears a stop requested just before it starts: this ends that run. */
+	/* zsdr_diag16_run() clears a stop requested just before it starts: this ends that run. */
 	if (atomic_get(&want_gen) != run_gen) {
-		esp_sdr_diag16_stop();
+		zsdr_diag16_stop();
 	}
 	if (run_first) {
 		if (run_wide) {
@@ -513,7 +513,7 @@ static void ring_sink(void *user, uint8_t *node, uint64_t index)
 			case VFY_WAIT:
 				return;
 			case VFY_STOP:
-				esp_sdr_diag16_stop();
+				zsdr_diag16_stop();
 				return;
 			default:
 				break;
@@ -526,18 +526,18 @@ static void ring_sink(void *user, uint8_t *node, uint64_t index)
 		vrt_cells_start(&cells, rxs_payload_bytes(), run_rate, run_freq, (int)run_gain_idx, run_epoch,
 				rx_cells_sum_wanted(), atomic_get(&sub_epoch) == last_run_epoch);
 		last_run_epoch = atomic_get(&sub_epoch);
-		start_flowing(node + ESP_SDR_DIAG16_HOLE);
+		start_flowing(node + ZSDR_DIAG16_HOLE);
 	}
 	uint32_t start_cycles = k_cycle_get_32();
 
 	nodes++;
 	/* index counts bytes, two to a sample (one at 80 MS/s); the time axis is the sample index */
-	if (vrt_cells_push(&cells, node + ESP_SDR_DIAG16_HOLE, ESP_SDR_DIAG16_PAYLOAD,
+	if (vrt_cells_push(&cells, node + ZSDR_DIAG16_HOLE, ZSDR_DIAG16_PAYLOAD,
 			   index_base + (index >> run_shift)) != 0) {
 		return;
 	}
 	/* copy first, ask after: a consumer held off long enough has copied what the DMA wrote */
-	if (!esp_sdr_diag16_node_valid(index)) {
+	if (!zsdr_diag16_node_valid(index)) {
 		vrt_cells_abort(&cells);
 		return;
 	}
@@ -601,14 +601,14 @@ static void run_begin_status(uint32_t rate_hz, bool wide, enum vrt_lsb_src lsb_s
 	st.flowing = false;
 	st.rate_hz = rate_hz;
 	st.wide4 = wide;
-	st.md = (struct esp_sdr_diag16_mode){0};
+	st.md = (struct zsdr_diag16_mode){0};
 	st.lsb_src = lsb_src;
 	/* the level of an earlier start is not this one's (`vrt level` fills it at the first node, 80 MS/s only) */
 	st.lvl = (struct radio_level){0};
 	k_spin_unlock(&lock, key);
 }
 
-static void run_end_status(int ret, bool flowed, const struct esp_sdr_diag16_mode *mode, uint32_t start_cycles)
+static void run_end_status(int ret, bool flowed, const struct zsdr_diag16_mode *mode, uint32_t start_cycles)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
@@ -621,8 +621,8 @@ static void run_end_status(int ret, bool flowed, const struct esp_sdr_diag16_mod
 	k_spin_unlock(&lock, key);
 }
 
-static void run_log_outcome(uint32_t rate_hz, const struct esp_sdr_diag16_cfg *cfg,
-			    const struct esp_sdr_diag16_stats *stats, int ret, bool flowed, bool verify_refused,
+static void run_log_outcome(uint32_t rate_hz, const struct zsdr_diag16_cfg *cfg,
+			    const struct zsdr_diag16_stats *stats, int ret, bool flowed, bool verify_refused,
 			    unsigned int wrong_edge)
 {
 	uint32_t skipped = 0U;
@@ -639,7 +639,7 @@ static void run_log_outcome(uint32_t rate_hz, const struct esp_sdr_diag16_cfg *c
 	} else if (verify_refused) {
 		/* the line of the check's own says what it found (rx_verify.c); this one says what is done about it */
 		LOG_WRN("ring: %u S/s start %u refused: the live ring is not the engine's; the %s edge is tried first", rate_hz,
-			st.tries, wrong_edge == ESP_SDR_DIAG16_SYNC_POS ? "falling" : "rising");
+			st.tries, wrong_edge == ZSDR_DIAG16_SYNC_POS ? "falling" : "rising");
 	} else if (fail_log_due(&skipped)) {
 		/* a refused start is tried again: its lines are not repeated at every try (the counts are in the status) */
 		LOG_ERR("ring: %u S/s refused (%d), windows %u clean %u dirty %u lost %u, %u more refusals not logged",
@@ -669,15 +669,15 @@ static void run_note_settings(const struct radio_state *state, bool wide)
 static int stream_run(const struct radio_state *state, bool *flowed)
 {
 	const bool wide = state->rate_hz == VRT_RATE_4BIT_HZ;
-	struct esp_sdr_diag16_cfg cfg = {
+	struct zsdr_diag16_cfg cfg = {
 		.rate_hz = state->rate_hz,
 		.wake_nodes = WAKE_NODES,
 		/* Only a fixed gain has the one setting of the DC DACs to find; the 4+4 bit mode has no DC servo. */
-		.dc_correct = !wide && state->gain != ESP_SDR_RX_GAIN_AUTO,
+		.dc_correct = !wide && state->gain != ZSDR_RX_GAIN_AUTO,
 		.phase_required = true,
 		.sink = ring_sink,
 		.wide4 = wide,
-		.lsb = ESP_SDR_DIAG16_LSB_AUTO,
+		.lsb = ZSDR_DIAG16_LSB_AUTO,
 	};
 	enum vrt_lsb_src lsb_src = VRT_LSB_FROM_LEVEL;
 #if defined(CONFIG_APP_VRT_RX80)
@@ -691,13 +691,13 @@ static int stream_run(const struct radio_state *state, bool *flowed)
 		int lsb;
 		unsigned int margin;
 
-		lsb_src = vrt_lsb_policy(state->gain == ESP_SDR_RX_GAIN_AUTO, (int)atomic_get(&lsb_pin),
+		lsb_src = vrt_lsb_policy(state->gain == ZSDR_RX_GAIN_AUTO, (int)atomic_get(&lsb_pin),
 					 CONFIG_APP_VRT_RX80_LSB_AGC, &lsb, &margin);
 		cfg.lsb = (int8_t)lsb;
 		cfg.lsb_margin = (uint8_t)margin;
 	}
 #endif
-	struct esp_sdr_diag16_stats stats = {0};
+	struct zsdr_diag16_stats stats = {0};
 	unsigned int wrong_edge = 0U;
 	bool verify_refused = false;
 	uint32_t start_cycles;
@@ -712,14 +712,14 @@ static int stream_run(const struct radio_state *state, bool *flowed)
 		(void)atomic_dec(&fake_refuse);
 		ret = -EIO;
 	} else {
-		ret = esp_sdr_diag16_run(&cfg, &stats);
+		ret = zsdr_diag16_run(&cfg, &stats);
 	}
 	/* the check of the run (80 MS/s) is over with it, and its verdict, if it was wrong, makes the start a refused one */
 	vfy_settle();
 	if (wide && vfy_take_wrong(&wrong_edge)) {
 		/* the next start tries the other edge first: the one that ran is the one the library remembers as clean */
-		esp_sdr_diag16_edge_first(wrong_edge == ESP_SDR_DIAG16_SYNC_POS ? ESP_SDR_DIAG16_SYNC_NEG :
-					  ESP_SDR_DIAG16_SYNC_POS);
+		zsdr_diag16_edge_first(wrong_edge == ZSDR_DIAG16_SYNC_POS ? ZSDR_DIAG16_SYNC_NEG :
+					  ZSDR_DIAG16_SYNC_POS);
 		if (ret == 0) {
 			ret = -EIO;
 		}
@@ -742,10 +742,10 @@ static int stream_run(const struct radio_state *state, bool *flowed)
 /* The receive mode's start: the cells afresh (the transmit run left the group as it liked), the thread. */
 int radio_threads_start(void)
 {
-	if (!esp_sdr_ready) {
+	if (!zsdr_ready) {
 		return -EAGAIN;
 	}
-	gain_max = esp_sdr_rx_gain_max();
+	gain_max = zsdr_rx_gain_max();
 	(void)vfy_init();
 	vrt_cells_init(&cells, &cell_mem[0][0], cell_meta, CONFIG_APP_VRT_CELLS, CELL_STRIDE);
 	memset(&radio_thread, 0, sizeof(radio_thread));
@@ -930,7 +930,7 @@ void radio_start_print(const struct shell *sh)
 		shell_print(sh, "  ring: not started yet");
 		return;
 	}
-	edge = start.md.sync_edge == ESP_SDR_DIAG16_SYNC_NEG ? "falling" : start.md.sync_edge == ESP_SDR_DIAG16_SYNC_POS ? "rising" : "none";
+	edge = start.md.sync_edge == ZSDR_DIAG16_SYNC_NEG ? "falling" : start.md.sync_edge == ZSDR_DIAG16_SYNC_POS ? "rising" : "none";
 	shell_print(sh, "  ring: %s, %u S/s, %s", start.wide4 ? "4+4 bit items, one byte a sample" : "8+8 bit items",
 		    start.rate_hz, start.failed ? "NOT RUNNING: the start gave up, until a setting, the subscriber or the mode changes" :
 		    start.flowing ? "running" : "starting");
@@ -955,7 +955,7 @@ void radio_start_print(const struct shell *sh)
 		case VFY_WRONG:
 			shell_print(sh, "  ring 4+4 check of the run against the engine: verified NO, %u of %u samples wrong at best (%u "
 					"tries compared, %u skipped): that start was refused, the other edge is tried first", verify->bad,
-				    ESP_SDR_DIAG16_VERIFY_REF, verify->tried, verify->skipped);
+				    ZSDR_DIAG16_VERIFY_REF, verify->tried, verify->skipped);
 			break;
 		case VFY_SKIPPED:
 			shell_print(sh, "  ring 4+4 check of the run against the engine: SKIPPED, no verdict (result %d, %u tries compared, %u "
@@ -979,7 +979,7 @@ void radio_start_print(const struct shell *sh)
 	}
 	if (start.force_edge != 0U) {
 		shell_print(sh, "  ring 4+4: the %s edge is FORCED (vrt edge, a diagnosis): the start does not test it",
-			    start.force_edge == ESP_SDR_DIAG16_SYNC_NEG ? "falling" : "rising");
+			    start.force_edge == ZSDR_DIAG16_SYNC_NEG ? "falling" : "rising");
 	}
 	if (start.lvl.valid) {
 		shell_print(sh, "  level of the last start's first node: gain %d, lsb %u, in 1/100 of a window step: I mean %d sd %u, Q "

@@ -18,7 +18,7 @@
 
 /**
  * The tone, k cycles of a complex exponential per 351 samples (1 to 175), amplitude amp in DAC counts (1 to
- * 511, as esp_sdr_replay_word()). Two tables: ready words, and 8+8 bit samples of amp / 4 (at
+ * 511, as zsdr_replay_word()). Two tables: ready words, and 8+8 bit samples of amp / 4 (at
  * least 1) byte steps, the DAC words of which are 4 x I and 4 x Q. Sample i of the stream is entry
  * i mod 351: phase continuous across any gap.
  */

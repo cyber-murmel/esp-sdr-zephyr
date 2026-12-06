@@ -3,8 +3,8 @@
 
 from amaranth.sim import Simulator
 
-from esdr_fpga.link import CAPS_LINK, FIFO_WORDS, LINK_REGS, OP_LINK, LinkCore
-from esdr_fpga.regs import ID
+from zsdr_fpga.link import CAPS_LINK, FIFO_WORDS, LINK_REGS, OP_LINK, LinkCore
+from zsdr_fpga.regs import ID
 from spimaster import SPIMaster
 
 CLK = 30e6

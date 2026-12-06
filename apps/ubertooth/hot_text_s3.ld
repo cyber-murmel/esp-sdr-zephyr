@@ -1,8 +1,8 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * CPU 0's hot flash code in the BLE modes: the list of lib/esp_sdr's hot block
- * (CONFIG_ESP_SDR_HOT_TEXT, esp_sdr_hot_text() in CMakeLists.txt), one block at a fixed
+ * CPU 0's hot flash code in the BLE modes: the list of lib/zsdr's hot block
+ * (CONFIG_ZSDR_HOT_TEXT, zsdr_hot_text() in CMakeLists.txt), one block at a fixed
  * instruction cache position ahead of the flash text's catch-all.
  *
  * The S3's instruction cache is 16 KB, 8 ways of 2 KB with 32 byte lines. Where its lines fall
@@ -19,7 +19,7 @@
  * functions, 96 % of the flash samples, 11841 B with their literals, which the linker pools at the
  * block's start. The USB device stack (DWC2 driver, usbd control path, net_buf, sys_heap), the mode
  * loop (le_run()), acquire(), find_gap() and the CRC. scripts/place/hot_text.py makes the list
- * from "prof dump" captures (CONFIG_ESP_SDR_CPU_PROF). A function renamed falls back to the
+ * from "prof dump" captures (CONFIG_ZSDR_CPU_PROF). A function renamed falls back to the
  * catch-all.
  */
 

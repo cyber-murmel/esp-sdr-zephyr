@@ -3,12 +3,12 @@
 cmake_minimum_required(VERSION 3.20.0)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(esp_sdr_ubertooth)
+project(zsdr_ubertooth)
 
-include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
+include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/common.cmake)
 
 # The vendored Ubertooth whitening and CRC (bluetooth_le.h, GPL-2.0-or-later).
-target_include_directories(app PRIVATE ${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/bluetooth_le)
+target_include_directories(app PRIVATE ${ZEPHYR_ZSDR_MODULE_DIR}/lib/bluetooth_le)
 target_sources(app PRIVATE
   src/gfsk_demod.c
   src/gfsk_mod.c
@@ -40,7 +40,7 @@ target_sources(app PRIVATE
   src/ubt_tx.c
   src/ubt_tx_run.c
   src/ubt_usb.c
-  ${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/bluetooth_le/bluetooth_le.c
+  ${ZEPHYR_ZSDR_MODULE_DIR}/lib/bluetooth_le/bluetooth_le.c
   src/ubt_pack.c)
 
 # Per-sample loops of the DSP.
@@ -72,9 +72,9 @@ set_source_files_properties(${ESP_DSP_FFT} PROPERTIES
   COMPILE_DEFINITIONS CONFIG_IDF_TARGET_ESP32S3=1
   INCLUDE_DIRECTORIES "${ESP_DSP_DIR}/modules/fft/include")
 
-# CPU 0's hot flash code as one block at a fixed instruction cache position (CONFIG_ESP_SDR_HOT_TEXT,
-# lib/esp_sdr/place.cmake): the list of hot_text_s3.ld.
-esp_sdr_hot_text(hot_text_s3.ld)
+# CPU 0's hot flash code as one block at a fixed instruction cache position (CONFIG_ZSDR_HOT_TEXT,
+# lib/zsdr/place.cmake): the list of hot_text_s3.ld.
+zsdr_hot_text(hot_text_s3.ld)
 
 # The app's placement rules (place.h) apply to its own sources.
-target_compile_definitions(app PRIVATE ESP_SDR_PLACE_SCOPE=ubertooth)
+target_compile_definitions(app PRIVATE ZSDR_PLACE_SCOPE=ubertooth)

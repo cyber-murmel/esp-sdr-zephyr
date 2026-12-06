@@ -8,7 +8,7 @@
 
 Open problems, none fixed:
 
-- `esdr.init()` during a capture never returns ([esdr.init() during a capture](#esdrinit-during-a-capture)).
+- `zsdr.init()` during a capture never returns ([zsdr.init() during a capture](#zsdrinit-during-a-capture)).
 - The port's `os.rename()` cannot work ([os.rename()](#osrename)).
 - Long prints lose their middle ([Long prints](#long-prints)).
 - USB has stopped answering twice, unexplained ([USB that stops answering](#usb-that-stops-answering)).
@@ -53,7 +53,7 @@ On the ESP32-S31-Function-CoreBoard-1 the chip has one core, 16 MB of octal PSRA
 #### No alias
 
 - Code runs where llext writes it: one heap of 2368 KiB in PSRAM (`.ext_ram_noinit`, not zeroed at boot).
-- This Chip's `EXT_RAM_NOINIT_ATTR` is internal RAM, so `esp_sdr_place.h` names the section.
+- This Chip's `EXT_RAM_NOINIT_ATTR` is internal RAM, so `zsdr_place.h` names the section.
 - `sync_text()` writes the data cache back, invalidates both instruction caches (`Cache_*_Addr()` with this Chip's cache map) and runs `fence.i`.
 - PMA marks PSRAM executable and PMP's entries are unlocked, so the code runs from PSRAM and internal RAM alike.
 
@@ -71,7 +71,7 @@ The libc uses thread-local storage, and llext relocates no TLS access: `CONFIG_C
 #### osmosdr
 
 - It is built from its own sources as `INTERNAL BANK2`, so its 104 KB of USB batches, which carry 40 MB/s, are internal RAM, and in TCM group 3 (the bank, 0x2F060000 up to the ROM boot stack at 0x2F07AFB0) as the loader's `bank2_heap` (`src/bank2.h`).
-- The boot of an app that does not capture lends the group out, and `esp_sdr_bank2_reserve()` keeps the capture, loop transmit, ring and transmit paths off it (-EBUSY). The radio module stays in the module heap.
+- The boot of an app that does not capture lends the group out, and `zsdr_bank2_reserve()` keeps the capture, loop transmit, ring and transmit paths off it (-EBUSY). The radio module stays in the module heap.
 - `ext/usbd_prelude.h` gives it the loader's USB device where it brings up its own, and `CONFIG_APP_USB_MSG_HOOK` passes it the device's messages (a suspend stops the stream).
 - Its crystal calibration lives in Zephyr settings on ZMS in a partition of its own, `calibration` (`cal_partition`, 16 KiB, four erase sectors, at 0x7e0000 in `lib/app_common/dts/partitions_s31.dtsi`; chosen as `zephyr,settings-partition` in `socs/esp32s31_hpcore.overlay`).
 - The FAT volume is not involved: the device never writes it, GET_CAL never reads it, and SET_CAL on the USB thread writes the partition, which the host cannot see ([The calibration partition](../multiapp-internals-swapping.md#the-calibration-partition)). `ext.h` registers the settings handlers as the extension loads.
@@ -99,7 +99,7 @@ Against the standalone builds on the same board (2026-11-13 and 14), all measure
 | rfprobe, snapshots at the six rates | duration 1.000 of the rate's | 1.000 |
 | rfprobe, ring at 20 and 40 MS/s, 3 s | 0 gaps | 0 gaps |
 
-- The overflows at the stop were `esdr_usb`'s: it cancelled its transfers before it turned the device off, which then streamed on into nothing.
+- The overflows at the stop were `zsdr_usb`'s: it cancelled its transfers before it turned the device off, which then streamed on into nothing.
 - It turns the device off first now: three 10 s runs at 20 MS/s each way, alternating, counted 2 overflows at every stop before and none after (2026-11-15).
 
 #### More osmosdr runs
@@ -111,4 +111,4 @@ osmosdr under multiapp also (M):
 - kept a stored calibration across a reboot;
 - streamed through 360 random retunes and a 3 s host stall without a fault, and through SoapySDR.
 
-Its vendor interface is number 3 there (0 standalone); `esdr_usb` and the SoapySDR module find it by its class.
+Its vendor interface is number 3 there (0 standalone); `zsdr_usb` and the SoapySDR module find it by its class.

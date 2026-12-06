@@ -7,8 +7,8 @@
  * below (ofdm_fhdr.fec).
  */
 
-#ifndef ESDR_LINK_OFDM_FRAME_H
-#define ESDR_LINK_OFDM_FRAME_H
+#ifndef ZSDR_LINK_OFDM_FRAME_H
+#define ZSDR_LINK_OFDM_FRAME_H
 
 #include <stddef.h>
 #include <stdint.h>

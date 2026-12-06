@@ -17,7 +17,7 @@
 
 #include <zephyr/kernel.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "mode.h"
 #include "net.h"
@@ -28,7 +28,7 @@
 BUILD_ASSERT(VRT_CMD_MAX_BYTES == VRT_DISP_MSG_MAX, "the dispatcher queues what the command parser takes");
 
 /* Cold, one thread (the control thread) at a time: PSRAM, made at boot (rx_ctl_init()) */
-static struct vrt_cmd cmdst ESP_SDR_DATA_F(BULK, cmdst, NOINIT);
+static struct vrt_cmd cmdst ZSDR_DATA_F(BULK, cmdst, NOINIT);
 
 static void o_get(void *ctx, struct vrt_cmd_radio *radio)
 {

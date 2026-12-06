@@ -13,9 +13,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_tx.h>
-#include <esp_sdr/esp_sdr_xtensa.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_tx.h>
+#include <zsdr/zsdr_xtensa.h>
 
 #include "gfsk_mod.h"
 #include "ubt_mode.h"
@@ -42,7 +42,7 @@ struct tx_ctx {
 static int tx_gain_for(const struct ubt_dev *dev)
 {
 	int gain = (int)dev->pa_level * 17 / 7;
-	int max = esp_sdr_tx_gain_max();
+	int max = zsdr_tx_gain_max();
 
 	return gain > max ? max : gain;
 }
@@ -62,7 +62,7 @@ static struct tx_ctx *tx_begin(struct ubt_dev *dev)
 	}
 	memset(tx_state, 0, sizeof(*tx_state));
 	gfsk_lut_init(&tx_state->lut, TX_AMP, false);
-	if (esp_sdr_tx_set_gain(tx_gain_for(dev)) != 0) {
+	if (zsdr_tx_set_gain(tx_gain_for(dev)) != 0) {
 		LOG_WRN("tx gain %d refused", tx_gain_for(dev));
 	}
 	return tx_state;
@@ -89,7 +89,7 @@ static uint32_t tx_prepare(struct tx_ctx *tx_state)
 	if (IS_ENABLED(CONFIG_APP_UBERTOOTH_GFSK_REPLAY) && gfsk_rows_init(&tx_state->rows, &tx_state->tab, &tx_state->lut)) {
 		gfsk_mod_use_rows(&tx_state->mod, &tx_state->rows);
 	}
-	ret = esp_sdr_set_freq((uint32_t)tx_state->pkt.channel_mhz - GFSK_MOD_LO_OFFSET_MHZ);
+	ret = zsdr_set_freq((uint32_t)tx_state->pkt.channel_mhz - GFSK_MOD_LO_OFFSET_MHZ);
 	if (ret != 0) {
 		LOG_WRN("tune to %u MHz failed (%d)", tx_state->pkt.channel_mhz, ret);
 		return 0;
@@ -132,7 +132,7 @@ void ubt_btle_slave_run(struct ubt_dev *dev)
 	dev->plat->led(2, true);
 	/* Spam advertising packets, as upstream does. */
 	while (dev->requested_mode == MODE_BT_SLAVE_LE) {
-		ret = esp_sdr_tx_dac_play_gen(gfsk_mod_gen_cb, &tx_state->mod, total);
+		ret = zsdr_tx_dac_play_gen(gfsk_mod_gen_cb, &tx_state->mod, total);
 		if (ret != 0) {
 			LOG_WRN("advertising playback: %d", ret);
 		}
@@ -159,26 +159,26 @@ void ubt_tx_test_run(struct ubt_dev *dev)
 		return;
 	}
 	total = tx_prepare(tx_state);
-	if (total == 0U || esp_sdr_tx_loop_begin(ESP_SDR_RATE_40MSPS) != 0) {
+	if (total == 0U || zsdr_tx_loop_begin(ZSDR_RATE_40MSPS) != 0) {
 		LOG_WRN("tx test did not start");
 		dev->requested_mode = MODE_IDLE;
 		tx_end();
 		return;
 	}
-	buf = esp_sdr_tx_loop_buf(0, &words);
+	buf = zsdr_tx_loop_buf(0, &words);
 	if (buf == NULL || words < total) {
-		esp_sdr_tx_loop_end();
+		zsdr_tx_loop_end();
 		dev->requested_mode = MODE_IDLE;
 		tx_end();
 		return;
 	}
 	gfsk_mod_gen(&tx_state->mod, buf, 0, total);
-	if (esp_sdr_tx_loop_start(0, total) == 0) {
+	if (zsdr_tx_loop_start(0, total) == 0) {
 		dev->plat->led(2, true);
 		idle_wait(dev, MODE_TX_TEST, INT32_MAX / 2);
 	}
-	esp_sdr_tx_loop_halt();
-	esp_sdr_tx_loop_end();
+	zsdr_tx_loop_halt();
+	zsdr_tx_loop_end();
 	dev->plat->led(2, false);
 	tx_end();
 }
@@ -203,7 +203,7 @@ void ubt_tx_generic_run(struct ubt_dev *dev)
 		total = tx_prepare(tx_state);
 		if (total != 0U) {
 			dev->plat->led(2, true);
-			(void)esp_sdr_tx_dac_play_gen(gfsk_mod_gen_cb, &tx_state->mod, total);
+			(void)zsdr_tx_dac_play_gen(gfsk_mod_gen_cb, &tx_state->mod, total);
 			dev->plat->led(2, false);
 		}
 	}
@@ -233,11 +233,11 @@ static uint32_t bench_block(const struct gfsk_mod *mod, uint32_t *dst, bool vec)
 		/* As the DAC filler: interrupts off, the vector unit on (it takes the vector copy). */
 		if (vec) {
 			key = arch_irq_lock();
-			esp_sdr_pie_enable();
+			zsdr_pie_enable();
 		}
-		start_cycles = esp_sdr_ccount();
+		start_cycles = zsdr_ccount();
 		gfsk_mod_gen(mod, dst, BENCH_AT, BENCH_SAMPLES);
-		end_cycles = esp_sdr_ccount();
+		end_cycles = zsdr_ccount();
 		if (vec) {
 			arch_irq_unlock(key);
 		}

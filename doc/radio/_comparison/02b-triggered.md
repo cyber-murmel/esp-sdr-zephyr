@@ -1,6 +1,6 @@
 :::{tab-item} Triggered snapshot
 
-A {term}`triggered snapshot` is cut from a ring around a trigger (`ESDR_MODE_TRIGGER`).
+A {term}`triggered snapshot` is cut from a ring around a trigger (`ZSDR_MODE_TRIGGER`).
 
 | Chip | Receive rates | Receive format | Transmit counterpart rates | Transmit format | Switching and condition |
 |---|---|---|---|---|---|
@@ -16,7 +16,7 @@ A {term}`triggered snapshot` is cut from a ring around a trigger (`ESDR_MODE_TRI
 (cmp-acq-trig-esp32-c6)=
 **ESP32-C6**
 
-- Receive: `esp_sdr_trig`: 80 MS/s, 16320 samples a snapshot / 52 a second over SDIO to the P4, so 0.85 MS/s (D) [Snapshots](../../samples/snapshots.md#triggered-snapshots). The ceiling is about 3.9 MS/s from the 4 ms dead time (D) [Sample rates per board](../../samples/rates.md#derived-values).
+- Receive: `zsdr_trig`: 80 MS/s, 16320 samples a snapshot / 52 a second over SDIO to the P4, so 0.85 MS/s (D) [Snapshots](../../samples/snapshots.md#triggered-snapshots). The ceiling is about 3.9 MS/s from the 4 ms dead time (D) [Sample rates per board](../../samples/rates.md#derived-values).
 - Receive: the C6 does not limit the P4's 5.6 a second, see the next entry.
 
 (cmp-acq-trig-esp32-c6-p4)=

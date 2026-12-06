@@ -1,0 +1,13 @@
+common:
+  tags:
+    - zsdr
+  build_only: true
+
+tests:
+  # Build only: that the Wi-Fi shared path (ZSDR_WIFI_SHARED with ZSDR_ARB, no llext) still
+  # compiles and links. The coexbench app was its only user.
+  integration.zsdr.wifi_shared.s3:
+    platform_allow:
+      - xiao_esp32s3/esp32s3/procpu
+    integration_platforms:
+      - xiao_esp32s3/esp32s3/procpu

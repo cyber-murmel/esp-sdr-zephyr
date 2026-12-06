@@ -26,11 +26,11 @@
  * through a symbol, a12..a15 scratch (a13 the bit after the decision).
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "gfsk_demod_off.h"
 
-	ESP_SDR_ASM_SECTION(SAMPLE, gfsk_slice)
+	ZSDR_ASM_SECTION(SAMPLE, gfsk_slice)
 	.align	4
 	.global	gfsk_slice_fast
 	.type	gfsk_slice_fast, @function

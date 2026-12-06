@@ -4,7 +4,7 @@
  * The survey path of apps/pcap for Bluetooth LE, end to end on native_sim: the golden packets
  * of tests/unit/ubertooth_le (le_vectors.h) GFSK modulated (BT 0.5, h 0.5) at 80 MS/s and put
  * off the centre at a bin of the 40-channel bank, noise added, quantized to int8 with the
- * shift the C6 picks, channelized by the fixed-point bank (esdr_pfbq.h, the C kernels) as the
+ * shift the C6 picks, channelized by the fixed-point bank (zsdr_pfbq.h, the C kernels) as the
  * firmware runs it, one bin collected into a burst and decoded by dec_ble.c at 4 MS/s. Checks
  * the bins' orientation (channel k above the centre for k up to M / 2), the scale and the
  * decoder on the bank's filtered output.
@@ -15,11 +15,11 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 #include <test_rng.h>
 
 #include "decode.h"
-#include <esp_sdr/esdr_pfbq.h>
+#include <zsdr/zsdr_pfbq.h>
 
 /* struct le_vec and le_vecs[]: the golden packets. */
 #include "le_vectors.h"
@@ -40,7 +40,7 @@ static float ph[PAIRS_MAX];
 static uint8_t qmem[200U * 1024U] __aligned(16);
 static int16_t biq[2U * BURST_MAX_SAMPLES];
 static uint8_t scratch[160U * 1024U];
-static struct esdr_pfbq pq;
+static struct zsdr_pfbq pq;
 static struct burst bb;
 static unsigned int want_k;
 static struct dec_ble_pkt got[4];
@@ -51,7 +51,7 @@ static uint32_t modulate(const uint8_t *air, unsigned int len)
 {
 	uint32_t nbits = 8U * len, n = LEAD + nbits * SPS + TAIL;
 	static float nrz[PAIRS_MAX];
-	double sigma = sqrt(log(2.0)) / (ESP_SDR_TAU * 0.5) * SPS, phase = 0.0;
+	double sigma = sqrt(log(2.0)) / (ZSDR_TAU * 0.5) * SPS, phase = 0.0;
 	int half = (int)(3.0 * sigma);
 
 	for (uint32_t i = 0; i < n; i++) {
@@ -75,7 +75,7 @@ static uint32_t modulate(const uint8_t *air, unsigned int len)
 			}
 			s += g;
 		}
-		phase += ESP_SDR_TAU / 4.0 * a / s / SPS;
+		phase += ZSDR_TAU / 4.0 * a / s / SPS;
 		ph[i] = (float)phase;
 	}
 	return n;
@@ -90,7 +90,7 @@ static void quantize(uint32_t n, double offset_hz, double amp, double noise)
 {
 	for (uint32_t i = 0; i < n; i++) {
 		bool on = i >= LEAD && i < n - TAIL;
-		double a = (double)ph[i] + ESP_SDR_TAU * offset_hz / FS * i;
+		double a = (double)ph[i] + ZSDR_TAU * offset_hz / FS * i;
 		double vi = (on ? amp * cos(a) : 0.0) + noise * test_rng_gauss();
 		double vq = (on ? amp * sin(a) : 0.0) + noise * test_rng_gauss();
 
@@ -128,7 +128,7 @@ static void emit(const struct dec_ble_pkt *p, void *user)
 /* Vector @p v at bin @p k (offset k spacings, k > M / 2 below), decoded from that bin. */
 static void run(const struct le_vec *v, unsigned int k, double amp, double noise)
 {
-	struct esdr_pfbq_cfg cfg = {.channels = M, .quads = 1, .gain = GAIN};
+	struct zsdr_pfbq_cfg cfg = {.channels = M, .quads = 1, .gain = GAIN};
 	int off = k <= M / 2U ? (int)k : (int)k - (int)M;
 	uint32_t n = modulate(v->air, v->air_len);
 	const struct dec_ble_cfg bc = {
@@ -139,7 +139,7 @@ static void run(const struct le_vec *v, unsigned int k, double amp, double noise
 	};
 
 	quantize(n, off * FS / M, amp, noise);
-	zassert_ok(esdr_pfbq_init(&pq, &cfg, qmem, sizeof(qmem)));
+	zassert_ok(zsdr_pfbq_init(&pq, &cfg, qmem, sizeof(qmem)));
 	memset(&bb, 0, sizeof(bb));
 	want_k = k;
 	bb.chan = (uint16_t)k;
@@ -149,10 +149,10 @@ static void run(const struct le_vec *v, unsigned int k, double amp, double noise
 	bb.freq_hz = (uint64_t)v->mhz * 1000000U;
 	bb.iq = biq;
 	for (uint32_t o = 0; o < n; o += PUSH) {
-		zassert_true(esdr_pfbq_push(&pq, o, &items[2U * o], MIN(PUSH, n - o), 2, 0, 0, quad_cb,
+		zassert_true(zsdr_pfbq_push(&pq, o, &items[2U * o], MIN(PUSH, n - o), 2, 0, 0, quad_cb,
 					    NULL) >= 0);
 	}
-	(void)esdr_pfbq_flush(&pq, quad_cb, NULL);
+	(void)zsdr_pfbq_flush(&pq, quad_cb, NULL);
 	bb.loud_from = LEAD / D;
 	bb.loud_to = (n - TAIL) / D;
 	ngot = 0;
@@ -192,7 +192,7 @@ ZTEST(pcap_chain, test_wrong_bin_finds_nothing)
 	want_k = 0;
 	{
 		const struct le_vec *v = &le_vecs[0];
-		struct esdr_pfbq_cfg cfg = {.channels = M, .quads = 1, .gain = GAIN};
+		struct zsdr_pfbq_cfg cfg = {.channels = M, .quads = 1, .gain = GAIN};
 		uint32_t n = modulate(v->air, v->air_len);
 		const struct dec_ble_cfg bc = {
 			.aa = {{.aa = v->aa, .crc_init = v->crc_init}},
@@ -201,7 +201,7 @@ ZTEST(pcap_chain, test_wrong_bin_finds_nothing)
 		};
 
 		quantize(n, 5 * FS / M, 300.0, 2.0);
-		zassert_ok(esdr_pfbq_init(&pq, &cfg, qmem, sizeof(qmem)));
+		zassert_ok(zsdr_pfbq_init(&pq, &cfg, qmem, sizeof(qmem)));
 		memset(&bb, 0, sizeof(bb));
 		want_k = M - 5U;
 		bb.chan = (uint16_t)want_k;
@@ -210,10 +210,10 @@ ZTEST(pcap_chain, test_wrong_bin_finds_nothing)
 		bb.freq_hz = (uint64_t)v->mhz * 1000000U;
 		bb.iq = biq;
 		for (uint32_t o = 0; o < n; o += PUSH) {
-			(void)esdr_pfbq_push(&pq, o, &items[2U * o], MIN(PUSH, n - o), 2, 0, 0,
+			(void)zsdr_pfbq_push(&pq, o, &items[2U * o], MIN(PUSH, n - o), 2, 0, 0,
 					     quad_cb, NULL);
 		}
-		(void)esdr_pfbq_flush(&pq, quad_cb, NULL);
+		(void)zsdr_pfbq_flush(&pq, quad_cb, NULL);
 		ngot = 0;
 		zassert_true(dec_ble_run(&bb, &bc, scratch, sizeof(scratch), emit, NULL) >= 0);
 		zassert_equal(ngot, 0, "decoded from the mirror bin");

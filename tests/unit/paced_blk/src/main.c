@@ -1,14 +1,14 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The paced transmit's block fill (esp_sdr_paced_blk.c) against the per-word path it replaces,
- * copied here from esp_sdr_paced.c as the reference: the same DAC words for interpolation 1, 2, 4
+ * The paced transmit's block fill (zsdr_paced_blk.c) against the per-word path it replaces,
+ * copied here from zsdr_paced.c as the reference: the same DAC words for interpolation 1, 2, 4
  * and 8, filter designs and random coefficients, full-scale inputs (saturation), missing inputs,
  * blocks of random size and fill steps of random size between the pops, and the same counts of
  * samples and missing inputs at every point; a starved swap, stop and start again, rings of more
  * than two blocks (PBLOCKS) and block sizes that are not a multiple of 32 words (PWORDS 16, 40,
  * 128). The two sides run in turn on one thread here: the ordering between the cores is tested on
- * the board (tests/integration/esp_sdr_tx_paced_api).
+ * the board (tests/integration/zsdr_tx_paced_api).
  */
 #include <math.h>
 #include <stdlib.h>
@@ -16,10 +16,10 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/esp_sdr_tx.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/zsdr_tx.h>
 
-#include "esp_sdr_paced_blk.h"
+#include "zsdr_paced_blk.h"
 
 #define TAPS 8U
 #define N_IN 6000U
@@ -53,7 +53,7 @@ static bool src_input(void *user, int16_t *i, int16_t *q)
 	return true;
 }
 
-/* esp_sdr_paced.c: the Blackman-windowed sinc, the same design. */
+/* zsdr_paced.c: the Blackman-windowed sinc, the same design. */
 static void fir_design(int16_t coef[][TAPS], uint32_t l)
 {
 	uint32_t n = l * TAPS;
@@ -62,7 +62,7 @@ static void fir_design(int16_t coef[][TAPS], uint32_t l)
 	for (uint32_t k = 0; k < n; k++) {
 		double x = ((double)k - (double)(n - 1U) / 2.0) / (double)l;
 
-		h[k] = esp_sdr_sinc(x) * (double)esp_sdr_window(ESP_SDR_WINDOW_BLACKMAN, k, n - 1U);
+		h[k] = zsdr_sinc(x) * (double)zsdr_window(ZSDR_WINDOW_BLACKMAN, k, n - 1U);
 		sum += h[k];
 	}
 	for (uint32_t ph = 0; ph < l; ph++) {
@@ -72,7 +72,7 @@ static void fir_design(int16_t coef[][TAPS], uint32_t l)
 	}
 }
 
-/* The per-word path: its state and the body of esp_sdr_tx_paced_poll() after the store. */
+/* The per-word path: its state and the body of zsdr_tx_paced_poll() after the store. */
 struct ref {
 	uint32_t ph, l, pos, upper, next;
 	int16_t coef[PBLK_MAX_L][TAPS];
@@ -84,7 +84,7 @@ struct ref {
 
 static inline uint32_t iq10(int32_t i, int32_t q)
 {
-	return esp_sdr_tx_word((int16_t)CLAMP(i, -511, 511), (int16_t)CLAMP(q, -511, 511));
+	return zsdr_tx_word((int16_t)CLAMP(i, -511, 511), (int16_t)CLAMP(q, -511, 511));
 }
 
 static void ref_init(struct ref *r, uint32_t l, int16_t coef[][TAPS], struct src *src)
@@ -161,7 +161,7 @@ static void src_make(struct src *s, enum kind kind, uint32_t miss_every)
 }
 
 /* The block after the playing one. */
-static uint32_t next_block(const struct esp_sdr_paced_blk *b)
+static uint32_t next_block(const struct zsdr_paced_blk *b)
 {
 	return b->pb + 1U == PBLK_N ? 0U : b->pb + 1U;
 }
@@ -175,15 +175,15 @@ static void compare(uint32_t l, uint32_t words, int16_t coef[][TAPS], enum kind 
 		    uint32_t miss_every, uint32_t n_words)
 {
 	static struct src sa, sb;
-	static struct esp_sdr_paced_blk blk;
+	static struct zsdr_paced_blk blk;
 	struct ref ref;
 	uint32_t next;
 
 	src_make(&sa, kind, miss_every);
 	sb = sa;
 	ref_init(&ref, l, coef, &sa);
-	esp_sdr_paced_blk_init(&blk, l, words, coef, UPPER, src_input, &sb);
-	esp_sdr_paced_blk_prime(&blk);
+	zsdr_paced_blk_init(&blk, l, words, coef, UPPER, src_input, &sb);
+	zsdr_paced_blk_prime(&blk);
 	next = UPPER;
 	for (uint32_t k = 0; k < n_words; k++) {
 		uint64_t samples;
@@ -192,23 +192,23 @@ static void compare(uint32_t l, uint32_t words, int16_t coef[][TAPS], enum kind 
 		zassert_equal(next, want, "l %u words %u word %u: %08x, per-word path %08x", l, words,
 			      k, next, want);
 		if (blk.idx == blk.w) {
-			while (esp_sdr_paced_blk_work(&blk) && blk.state[next_block(&blk)] != PBLK_READY) {
-				esp_sdr_paced_blk_fill(&blk, 1U + rnd() % 9U);
+			while (zsdr_paced_blk_work(&blk) && blk.state[next_block(&blk)] != PBLK_READY) {
+				zsdr_paced_blk_fill(&blk, 1U + rnd() % 9U);
 			}
 		}
-		next = esp_sdr_paced_blk_pop(&blk);
+		next = zsdr_paced_blk_pop(&blk);
 		for (uint32_t m = rnd() % 4U; m > 0U; m--) {
-			if (esp_sdr_paced_blk_work(&blk)) {
-				esp_sdr_paced_blk_fill(&blk, 1U + rnd() % 9U);
+			if (zsdr_paced_blk_work(&blk)) {
+				zsdr_paced_blk_fill(&blk, 1U + rnd() % 9U);
 			}
 		}
 		/* The counts as played: the input count follows the pops, not the fill. */
 		if (rnd() % 64U == 0U) {
-			esp_sdr_paced_blk_stats(&blk, &samples, &events);
+			zsdr_paced_blk_stats(&blk, &samples, &events);
 			zassert_equal(samples, ref.samples, "samples %llu, %llu",
 				      (unsigned long long)samples, (unsigned long long)ref.samples);
 			zassert_equal(events, ref.events, "events %u, %u", events, ref.events);
-			zassert_equal(esp_sdr_paced_blk_played(&blk), ref.samples, "played");
+			zassert_equal(zsdr_paced_blk_played(&blk), ref.samples, "played");
 		}
 	}
 	zassert_equal(blk.starved, 0U, "starved");
@@ -262,55 +262,55 @@ ZTEST(paced_blk, test_random_coefficients)
 ZTEST(paced_blk, test_starved_replays)
 {
 	static struct src s;
-	static struct esp_sdr_paced_blk blk;
+	static struct zsdr_paced_blk blk;
 	int16_t coef[PBLK_MAX_L][TAPS];
 	uint32_t last, want, nxt;
 
 	fir_design(coef, 4);
 	rng_state = 5;
 	src_make(&s, NOISE, 0);
-	esp_sdr_paced_blk_init(&blk, 4, 16, coef, UPPER, src_input, &s);
-	esp_sdr_paced_blk_prime(&blk);
+	zsdr_paced_blk_init(&blk, 4, 16, coef, UPPER, src_input, &s);
+	zsdr_paced_blk_prime(&blk);
 	/* Blocks 0 and 1 are filled, nothing fills the rest: they play, then block 1 again. */
 	for (int k = 0; k < 32; k++) {
-		(void)esp_sdr_paced_blk_pop(&blk);
+		(void)zsdr_paced_blk_pop(&blk);
 	}
 	zassert_equal(blk.starved, 0U);
 	last = blk.pb;
 	for (int k = 0; k < 16; k++) {
-		zassert_equal(esp_sdr_paced_blk_pop(&blk), blk.words[last][k], "replay word %d", k);
+		zassert_equal(zsdr_paced_blk_pop(&blk), blk.words[last][k], "replay word %d", k);
 		zassert_equal(blk.starved, 1U);
 		zassert_equal(blk.pb, last);
 	}
 	/* The fill is back: the block after the replayed one plays next, the count stays. */
 	while (blk.state[next_block(&blk)] != PBLK_READY) {
-		esp_sdr_paced_blk_fill(&blk, 5U);
+		zsdr_paced_blk_fill(&blk, 5U);
 	}
 	nxt = next_block(&blk);
 	want = blk.words[nxt][0];
-	zassert_equal(esp_sdr_paced_blk_pop(&blk), want, "first word of the next block");
+	zassert_equal(zsdr_paced_blk_pop(&blk), want, "first word of the next block");
 	zassert_equal(blk.pb, nxt);
 	zassert_equal(blk.starved, 1U);
 	zassert_false(blk.replay);
 	/* The replay does not count its inputs twice: two blocks of 4 inputs, one more taken. */
-	zassert_equal(esp_sdr_paced_blk_played(&blk), 2U * 4U + 1U);
+	zassert_equal(zsdr_paced_blk_played(&blk), 2U * 4U + 1U);
 }
 
 /* A poll before the first sync: the idle word, every swap a starved one, nothing played. */
 ZTEST(paced_blk, test_unprimed_idles)
 {
 	static struct src s;
-	static struct esp_sdr_paced_blk blk;
+	static struct zsdr_paced_blk blk;
 	int16_t coef[PBLK_MAX_L][TAPS];
 
 	fir_design(coef, 2);
 	src_make(&s, SINE, 0);
-	esp_sdr_paced_blk_init(&blk, 2, 16, coef, UPPER, src_input, &s);
+	zsdr_paced_blk_init(&blk, 2, 16, coef, UPPER, src_input, &s);
 	for (int k = 0; k < 40; k++) {
-		zassert_equal(esp_sdr_paced_blk_pop(&blk), UPPER);
+		zassert_equal(zsdr_paced_blk_pop(&blk), UPPER);
 	}
 	zassert_equal(blk.starved, 3U);
-	zassert_equal(esp_sdr_paced_blk_played(&blk), 0U);
+	zassert_equal(zsdr_paced_blk_played(&blk), 0U);
 	zassert_equal(s.calls, 0U, "no input was taken");
 }
 
@@ -318,7 +318,7 @@ ZTEST(paced_blk, test_unprimed_idles)
 ZTEST(paced_blk, test_stop_and_start_again)
 {
 	static struct src sa, sb;
-	static struct esp_sdr_paced_blk blk;
+	static struct zsdr_paced_blk blk;
 	int16_t c8[PBLK_MAX_L][TAPS], c2[PBLK_MAX_L][TAPS];
 	uint64_t samples;
 	uint32_t events;
@@ -327,15 +327,15 @@ ZTEST(paced_blk, test_stop_and_start_again)
 	fir_design(c2, 2);
 	rng_state = 11;
 	src_make(&sa, NOISE, 3);
-	esp_sdr_paced_blk_init(&blk, 8, MIN(64U, PBLK_MAX_WORDS), c8, UPPER, src_input, &sa);
-	esp_sdr_paced_blk_prime(&blk);
+	zsdr_paced_blk_init(&blk, 8, MIN(64U, PBLK_MAX_WORDS), c8, UPPER, src_input, &sa);
+	zsdr_paced_blk_prime(&blk);
 	for (int k = 0; k < 150; k++) {
 		if (blk.idx == blk.w) {
 			while (blk.state[next_block(&blk)] != PBLK_READY) {
-				esp_sdr_paced_blk_fill(&blk, 7U);
+				zsdr_paced_blk_fill(&blk, 7U);
 			}
 		}
-		(void)esp_sdr_paced_blk_pop(&blk);
+		(void)zsdr_paced_blk_pop(&blk);
 	}
 	zassert_equal(blk.state[blk.pb], PBLK_PLAYING);
 	/* The second stream compares equal to the per-word path from its first word. */
@@ -343,8 +343,8 @@ ZTEST(paced_blk, test_stop_and_start_again)
 	compare(2, MIN(64U, PBLK_MAX_WORDS), c2, SINE, 0, 500U);
 	rng_state = 13;
 	src_make(&sb, SINE, 0);
-	esp_sdr_paced_blk_init(&blk, 2, MIN(64U, PBLK_MAX_WORDS), c2, UPPER, src_input, &sb);
-	esp_sdr_paced_blk_stats(&blk, &samples, &events);
+	zsdr_paced_blk_init(&blk, 2, MIN(64U, PBLK_MAX_WORDS), c2, UPPER, src_input, &sb);
+	zsdr_paced_blk_stats(&blk, &samples, &events);
 	zassert_equal(samples, 0U);
 	zassert_equal(events, 0U);
 	zassert_equal(blk.starved, 0U);

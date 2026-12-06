@@ -18,10 +18,10 @@
 #include <esp_psram.h>
 #endif
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/util/cycles.h>
-#if defined(CONFIG_ESP_SDR_S31_HDX)
-#include <esp_sdr/esp_sdr_hdx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/util/cycles.h>
+#if defined(CONFIG_ZSDR_S31_HDX)
+#include <zsdr/zsdr_hdx.h>
 #endif
 
 #include "tx_boot.h"
@@ -31,13 +31,13 @@ LOG_MODULE_DECLARE(vrt, LOG_LEVEL_INF);
 
 extern char _end[];
 extern char _heap_sentry[];
-extern char __esp_sdr_grp3_start[];
-extern char __esp_sdr_grp3_end[];
-#if defined(CONFIG_ESP_SDR_S31_TXMEM_PSRAM)
-extern char __esp_sdr_psram_start[];
-extern char __esp_sdr_psram_end[];
+extern char __zsdr_grp3_start[];
+extern char __zsdr_grp3_end[];
+#if defined(CONFIG_ZSDR_S31_TXMEM_PSRAM)
+extern char __zsdr_psram_start[];
+extern char __zsdr_psram_end[];
 #endif
-bool esp_sdr_s31_dump_ready(void);
+bool zsdr_s31_dump_ready(void);
 
 #define GRP3_ORG 0x2F060000UL
 #define GRP3_MAX 0x2F07AFB0UL
@@ -51,18 +51,18 @@ bool esp_sdr_s31_dump_ready(void);
 static uint32_t seed;
 static bool filled, with_stk;
 
-#if defined(CONFIG_ESP_SDR_S31_HDX)
+#if defined(CONFIG_ZSDR_S31_HDX)
 /*
- * The half duplex layout (CONFIG_ESP_SDR_S31_HDX): group 1 holds the receive mode's data and group 2 the
+ * The half duplex layout (CONFIG_ZSDR_S31_HDX): group 1 holds the receive mode's data and group 2 the
  * ring, so the canary of groups 1 and 2 is not this file's. It owns the free tail of group 3 and the stream's
  * stack; the foot of group 3 and the part of group 1 above the receive mode's data are the library's
- * (esp_sdr_hdx.h): its guard is armed and checked here too, so that `tx boot` shows all of it.
+ * (zsdr_hdx.h): its guard is armed and checked here too, so that `tx boot` shows all of it.
  */
 static bool in_rx_data(uintptr_t address)
 {
 	uintptr_t start, end;
 
-	esp_sdr_hdx_rx_range(&start, &end);
+	zsdr_hdx_rx_range(&start, &end);
 	return address >= start && address < end;
 }
 #else
@@ -101,18 +101,18 @@ static uint32_t psram_t0, psram_t1;
 
 static uint32_t psram_us(void)
 {
-	return (psram_t1 - psram_t0) / (ESP_SDR_CPU_HZ / 1000000U);
+	return (psram_t1 - psram_t0) / (ZSDR_CPU_HZ / 1000000U);
 }
 
 static int psram_mark0(void)
 {
-	psram_t0 = esp_sdr_cycles();
+	psram_t0 = zsdr_cycles();
 	return 0;
 }
 
 static int psram_mark1(void)
 {
-	psram_t1 = esp_sdr_cycles();
+	psram_t1 = zsdr_cycles();
 	return 0;
 }
 
@@ -149,8 +149,8 @@ void tx_mem_report(void)
 	if (mpll != 500000000U || apll != 125000000U) {
 		LOG_WRN("MPLL not 500 MHz or APLL not 125 MHz");
 	}
-#if defined(CONFIG_ESP_SDR_S31_TXMEM_PSRAM)
-	LOG_INF("PSRAM %uB: stacks, net mgmt queue", (unsigned int)(__esp_sdr_psram_end - __esp_sdr_psram_start));
+#if defined(CONFIG_ZSDR_S31_TXMEM_PSRAM)
+	LOG_INF("PSRAM %uB: stacks, net mgmt queue", (unsigned int)(__zsdr_psram_end - __zsdr_psram_start));
 #endif
 }
 
@@ -187,7 +187,7 @@ static uint32_t pat(uintptr_t address)
 
 static uintptr_t tail_start(void)
 {
-	return ROUND_UP((uintptr_t)__esp_sdr_grp3_end, 16U);
+	return ROUND_UP((uintptr_t)__zsdr_grp3_end, 16U);
 }
 
 static void stack_range(uintptr_t *address, uintptr_t *end)
@@ -210,8 +210,8 @@ void tx_canary_fill(bool with_stack)
 	uintptr_t start, end;
 
 	seed = k_cycle_get_32() | 1U;
-#if defined(CONFIG_ESP_SDR_S31_HDX)
-	esp_sdr_hdx_guard_arm();
+#if defined(CONFIG_ZSDR_S31_HDX)
+	zsdr_hdx_guard_arm();
 #else
 	fill_range(TX_GROUP1, TX_GROUP1 + 2U * TCM_GROUP_SIZE);
 #endif
@@ -250,9 +250,9 @@ unsigned int tx_canary_check(const struct shell *sh)
 		shell_error(sh, "canary: not filled");
 		return 1U;
 	}
-#if defined(CONFIG_ESP_SDR_S31_HDX)
+#if defined(CONFIG_ZSDR_S31_HDX)
 	/* groups 1 and 2 are the receive mode's and the ring's: only the library's guard of group 3's foot */
-	group1_changed = esp_sdr_hdx_guard_check("tx canary");
+	group1_changed = zsdr_hdx_guard_check("tx canary");
 	group2_changed = 0U;
 #else
 	group1_changed = check_range(sh, "group 1", TX_GROUP1, TX_GROUP2);
@@ -263,7 +263,7 @@ unsigned int tx_canary_check(const struct shell *sh)
 	if (with_stk) {
 		stk = check_range(sh, "stream stack", start, end);
 	}
-#if defined(CONFIG_ESP_SDR_S31_HDX)
+#if defined(CONFIG_ZSDR_S31_HDX)
 	shell_print(sh, "canary: group 3 foot %u, group 3 free tail %u (%u B), stream stack %s%u "
 		    "words changed (groups 1 and 2 are the receive mode's and the ring's): %s", group1_changed, group3_changed,
 		    (unsigned int)(GRP3_MAX - tail_start()), with_stk ? "" : "not checked ", with_stk ? stk : 0U,
@@ -321,18 +321,18 @@ int tx_boot_report(const struct shell *sh)
 
 	fails = 0U;
 	shell_print(sh, "tx boot: ownership register 0x%08x (7:0 group 0, 15:8 group 1, 23:16 group 2, "
-		    "31:24 group 3), dump_ready %d", (unsigned int)own, esp_sdr_s31_dump_ready());
+		    "31:24 group 3), dump_ready %d", (unsigned int)own, zsdr_s31_dump_ready());
 	shell_print(sh, "  image end %p (group %u), libc arena up to %p, group 3 noinit %p..%p (%u of %u B)",
-		    _end, GROUP_OF(_end), _heap_sentry, __esp_sdr_grp3_start, __esp_sdr_grp3_end,
-		    (unsigned int)(__esp_sdr_grp3_end - __esp_sdr_grp3_start),
+		    _end, GROUP_OF(_end), _heap_sentry, __zsdr_grp3_start, __zsdr_grp3_end,
+		    (unsigned int)(__zsdr_grp3_end - __zsdr_grp3_start),
 		    (unsigned int)(GRP3_MAX - GRP3_ORG));
 	shell_print(sh, "  k_malloc block %p (group %u), malloc block %p (group %u), last receive buffer "
 		    "0x%08lx (group %u)", kernel_block, GROUP_OF(kernel_block), libc_block, GROUP_OF(libc_block), (unsigned long)rx_address,
 		    GROUP_OF(rx_address));
 	check(sh, "image ends below group 1", (uintptr_t)_end <= TX_GROUP1);
 	check(sh, "libc arena ends below group 1", (uintptr_t)_heap_sentry <= TX_GROUP1);
-	check(sh, "group 3 section starts at 0x2f060000", (uintptr_t)__esp_sdr_grp3_start == GRP3_ORG);
-	check(sh, "group 3 section ends below the ROM boot stack", (uintptr_t)__esp_sdr_grp3_end <= GRP3_MAX);
+	check(sh, "group 3 section starts at 0x2f060000", (uintptr_t)__zsdr_grp3_start == GRP3_ORG);
+	check(sh, "group 3 section ends below the ROM boot stack", (uintptr_t)__zsdr_grp3_end <= GRP3_MAX);
 	check(sh, "kernel heap block is in group 3", kernel_block != NULL && GROUP_OF(kernel_block) == 3U);
 	check(sh, "libc heap block is in group 0", libc_block != NULL && GROUP_OF(libc_block) == 0U);
 	if (rx_address != 0U) {
@@ -376,7 +376,7 @@ int tx_boot_report(const struct shell *sh)
 	      (own & 0xff0000ffU) == 0U);
 	tx_canary_fill(false);
 	k_msleep(200);
-#if defined(CONFIG_ESP_SDR_S31_HDX)
+#if defined(CONFIG_ZSDR_S31_HDX)
 	check(sh, "canary of the group 3 foot and tail held for 200 ms", tx_canary_check(sh) == 0U);
 #else
 	check(sh, "canary of groups 1 and 2 and the group 3 tail held for 200 ms", tx_canary_check(sh) == 0U);

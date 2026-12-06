@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_capture:
+.. _zsdr_capture:
 
 #######
 capture
@@ -22,7 +22,7 @@ Overview
 ********
 
 The app captures snapshots of raw baseband I/Q samples from the Wi-Fi receiver of an ESP32 chip
-(see Hardware) with the ``esp-sdr`` module. For each step of a fixed survey it prints what
+(see Hardware) with the ``zsdr`` module. For each step of a fixed survey it prints what
 Output format lists.
 
 The survey covers:
@@ -77,11 +77,11 @@ Build and flash
 
 .. code-block:: console
 
-   west build -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/samples/capture
+   west build -b xiao_esp32s3/esp32s3/procpu zsdr/samples/capture
    west flash
 
    # ESP32-S31 (both boards): MCUboot, see below
-   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/samples/capture
+   west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild zsdr/samples/capture
    west flash
 
 The ESP32-S31 images boot through MCUboot, built by sysbuild, and ``west flash`` writes both
@@ -111,26 +111,26 @@ From a XIAO ESP32S3 without antenna: receiver noise shaped by the analog low-pas
 
 .. code-block:: console
 
-   esp-sdr rx: ready
-   esp-sdr rx: 2412 MHz, 80 MS/s, lpf -1, 4096 samples in 60 us
+   zsdr rx: ready
+   zsdr rx: 2412 MHz, 80 MS/s, lpf -1, 4096 samples in 60 us
      dc +3.7/+20.1, power -26.1 dBFS, peak 85, clipped 0
      |  ... .          ...:-+#%%%@@@@@@@@@@@@%%#=::....         .   ..| -77..-42 dBFS/bin
-   esp-sdr rx: 2437 MHz, 40 MS/s, lpf -1, 4096 samples in 102 us
+   zsdr rx: 2437 MHz, 40 MS/s, lpf -1, 4096 samples in 102 us
      dc +0.3/-3.5, power -26.5 dBFS, peak 81, clipped 0
      |      ....::--*+++*****++**@+*****+*++++*++**+*+++-::.... . .   | -76..-32 dBFS/bin
-   esp-sdr rx: 2462 MHz, 16 MS/s, lpf -1, 4096 samples in 256 us
+   zsdr rx: 2462 MHz, 16 MS/s, lpf -1, 4096 samples in 256 us
      dc -2.5/+8.0, power -26.1 dBFS, peak 70, clipped 0
      |+****+=+=*=:=-:-:-=--=-+# :++=+%@+==:--=:--:---::---=+=*++*+****| -53..-45 dBFS/bin
-   esp-sdr rx: 2412 MHz, 80 MS/s, lpf 0, 4096 samples in 51 us
+   zsdr rx: 2412 MHz, 80 MS/s, lpf 0, 4096 samples in 51 us
      dc +0.6/+21.6, power -20.6 dBFS, peak 162, clipped 0
      | ..= ::.:@::.:::-::.:::-:-:::---=::-::-::#:.:.::-.:::::..... .  | -48..-32 dBFS/bin
-   esp-sdr rx: 2412 MHz, 80 MS/s, lpf 60, 4096 samples in 51 us
+   zsdr rx: 2412 MHz, 80 MS/s, lpf 60, 4096 samples in 51 us
      dc +4.1/+25.1, power -27.7 dBFS, peak 67, clipped 0
      |     ..  ..     . ..  ..:+#%%%%%@%%%%%*:..... . .   .   ..   .. | -77..-41 dBFS/bin
-   esp-sdr rx: 1900 MHz, 80 MS/s, lpf -1, 4096 samples in 54 us
+   zsdr rx: 1900 MHz, 80 MS/s, lpf -1, 4096 samples in 54 us
      dc +252.3/-128.1, power -34.8 dBFS, peak 276, clipped 0
      |.... . .....  .....:.:+#%@%@@%%@@@@@%%%%#=-:... ....  .... .....| -77..-51 dBFS/bin
-   esp-sdr rx: survey done, 0 failed
+   zsdr rx: survey done, 0 failed
 
 Results
 *******

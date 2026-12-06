@@ -31,7 +31,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #define START_BYTE 0x1eU
 #define DUMP_BAUD  921600U
@@ -65,7 +65,7 @@ K_MSGQ_DEFINE(cmd_queue, CMD_MAX, CMD_QUEUE, 1);
  * A line of the screen and the one sent before, in PSRAM where the linker script has a section
  * for it (the S31's internal RAM is full; this thread only copies them).
  */
-static uint16_t row[WIDTH] ESP_SDR_DATA(BULK, row), last[WIDTH] ESP_SDR_DATA(BULK, last);
+static uint16_t row[WIDTH] ZSDR_DATA(BULK, row), last[WIDTH] ZSDR_DATA(BULK, last);
 
 static atomic_t frames, underruns;
 

@@ -75,7 +75,7 @@ As of the design note, no chip has a gapless 16-bit 40 MS/s input. The delay lin
 
 ### Compute budget per chip
 
-The inputs per chip, as of 2026-10-15 (sources: [Gapless receive](../samples/rings.md), [Chip notes](chips.md) and `include/esp_sdr/esp_sdr_ring.h`):
+The inputs per chip, as of 2026-10-15 (sources: [Gapless receive](../samples/rings.md), [Chip notes](chips.md) and `include/zsdr/zsdr_ring.h`):
 
 | Chip | Input | Cost against the budget |
 |---|---|---|
@@ -101,7 +101,7 @@ USB rules out a host-side channelizer. Against the rates in [Host transports](..
 ### Open questions of the note
 
 - **Hardware help.** Check whether the PHY's own energy detection or AGC state can serve as the wideband gate without touching samples. The decomp notes are the place to look.
-- **Capture boundaries in VRT.** Mark where one capture ends: a trailer bit, a capture sequence number in a context field, or the host inferring it from timestamp gaps. `vrt_rx.c` already sets the trailer's sample-loss bit on each burst's first packet, and `bursts()` in `apps/vrt_49_2/tools/esp_sdr_lab.py` merges packets into bursts by timestamp. Answered since: [chancap](../../apps/chancap/README.rst) marks first, last, truncated and chunk with trailer bits.
+- **Capture boundaries in VRT.** Mark where one capture ends: a trailer bit, a capture sequence number in a context field, or the host inferring it from timestamp gaps. `vrt_rx.c` already sets the trailer's sample-loss bit on each burst's first packet, and `bursts()` in `apps/vrt_49_2/tools/zsdr_lab.py` merges packets into bursts by timestamp. Answered since: [chancap](../../apps/chancap/README.rst) marks first, last, truncated and chunk with trailer bits.
 - **Mixed grids.** BLE and 802.15.4 together need two instances or a finer common grid (1 MHz). Decide once the single-grid version works.
 - **Existing pieces.** No channelizer or energy gate existed in the repo yet. The closest were the CSMA noise-floor calibration in `apps/link/src/mac.c` (one-shot, dB above a median floor) and the 802.15.4 driver's sink-to-thread hand-over.
 - **Next steps.** Benchmark a gate and an M = 32 channelizer on the C5 and the S3, prototype the host side in GNU Radio, then decide the split.

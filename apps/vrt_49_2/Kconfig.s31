@@ -17,8 +17,8 @@ config APP_VRT_RATE_HZ
 config APP_VRT_RX80
 	bool "Receive at 80 MS/s, 4+4 bit items"
 	default y
-	depends on ESP_SDR_DIAG16 && SOC_SERIES_ESP32S31 && ESP_SDR_S31_HDX
-	select ESP_SDR_DIAG16_WIDE4
+	depends on ZSDR_DIAG16 && SOC_SERIES_ESP32S31 && ZSDR_S31_HDX
+	select ZSDR_DIAG16_WIDE4
 	help
 	  Offers 80 MS/s as a receive rate: one byte a sample (I in the high nibble, Q in the low one, four of the
 	  ten bits), sent as VITA 49.2 4 bit items (payload format word 0xa00000c3, item sizes 3/3), and answers a
@@ -60,12 +60,12 @@ config APP_VRT_RX80_VERIFY
 	bool "Check every 80 MS/s start of the ring against a burst of the engine"
 	default y
 	depends on APP_VRT_RX80 && ESP_SPIRAM
-	select ESP_SDR_DIAG16_RING_BURST
+	select ZSDR_DIAG16_RING_BURST
 	help
 	  The half duplex layout has no capture bank, so the library's start of the ring takes a clean edge of the GPIO
 	  synchroniser by its windows alone: on marginal boots (about 6 of 90) that accepted an edge with 402 of 768
 	  samples wrong. With this, a thread of the application (its stack and scratch of 36 KB in PSRAM, on CPU 0)
-	  calls esp_sdr_diag16_ring_verify() at the first node of every 80 MS/s run, before a sample goes to the host: a burst
+	  calls zsdr_diag16_ring_verify() at the first node of every 80 MS/s run, before a sample goes to the host: a burst
 	  of the engine beside the ring, taken with the MAC held still (rxs_hold()), looked for in the stream bit for bit.
 	  A run that is not the engine's is stopped, counted as a refused start and started again with the other edge first
 	  (APP_VRT_RX80_TRIES applies); one that cannot be checked (the timing spoils every try) goes on, says so in the log
@@ -117,7 +117,7 @@ config APP_VRT_SENDER_CPU
 config APP_VRT_SUM_PIE
 	bool "The UDP checksum's payload sum with PIE in the sender on CPU 1"
 	default y
-	depends on ESP_SDR_TXS_PIE && APP_VRT_SENDER_CPU = 1 && SCHED_CPU_MASK
+	depends on ZSDR_TXS_PIE && APP_VRT_SENDER_CPU = 1 && SCHED_CPU_MASK
 	help
 	  At 40 MS/s CPU 0 spends about 16 points of its time on the sum of the payload for the IPv6 UDP checksum, which
 	  it makes while it copies the node into the cell. The S31's PIE vector unit exists on CPU 1 only (an illegal

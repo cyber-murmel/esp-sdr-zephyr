@@ -59,7 +59,7 @@
 
 ### The calibration partition
 
-- On the ESP32-S31 the crystal calibration (`esp_sdr/cal`, `lib/esp_sdr/src/esp_sdr_calstore.c`) is a
+- On the ESP32-S31 the crystal calibration (`esp_sdr/cal`, `lib/zsdr/src/zsdr_calstore.c`) is a
   Zephyr settings record on ZMS in `cal_partition`, so that nothing of the device writes the FAT
   volume. The table's 124 KiB of free flash between Espressif's `storage` (to 0x7e0000) and the
   coredump (0x7ff000) hold it: 16 KiB at 0x7e0000. MCUboot's slots and the FAT start (0x800000) did

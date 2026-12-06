@@ -1,7 +1,7 @@
 # Samples in and out
 
 <!-- nav-start -->
-Previous: [Coexistence](../radio/coexistence.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [The sample chain](chain.md)
+Previous: [Coexistence](../radio/coexistence.md) · Up: [zsdr](../index.rst) · Next: [The sample chain](chain.md)
 <!-- nav-end -->
 
 This part takes samples from the ADC and the DAC of [The radio](../radio/index.md) to a host and back. You learn which sample paths each chip offers and which link carries them. [Modulation and coding](../modem/index.md) starts from the complex baseband samples this part delivers.
@@ -55,5 +55,5 @@ transports
 ```
 
 <!-- nav-start -->
-Previous: [Coexistence](../radio/coexistence.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [The sample chain](chain.md)
+Previous: [Coexistence](../radio/coexistence.md) · Up: [zsdr](../index.rst) · Next: [The sample chain](chain.md)
 <!-- nav-end -->

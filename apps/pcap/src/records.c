@@ -256,7 +256,7 @@ int rec_comment(char *text, size_t cap, const struct rec_meta *meta)
 		return -EINVAL;
 	}
 
-	cur_str(&cursor, "esdr: ");
+	cur_str(&cursor, "zsdr: ");
 	cur_ufixed(&cursor, round_div(meta->freq_hz, 1000U), 3U);
 	cur_str(&cursor, " MHz, ch ");
 	cur_uint(&cursor, meta->channel, 1U);

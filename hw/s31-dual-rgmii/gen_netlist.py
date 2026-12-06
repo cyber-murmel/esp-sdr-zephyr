@@ -68,7 +68,7 @@ def module_pins():
 
 
 PARTS = {
-    ("esp-sdr", "ESP32-S31-WROOM-3"): ("ESP32-S31-WROOM-3 module, 99 pins", module_pins()),
+    ("zsdr", "ESP32-S31-WROOM-3"): ("ESP32-S31-WROOM-3 module, 99 pins", module_pins()),
     ("Device", "R"): ("Resistor", two_pin()),
     ("Device", "C"): ("Unpolarized capacitor", two_pin()),
     ("Device", "C_Polarized"): ("Polarized capacitor", two_pin("+", "-")),
@@ -94,8 +94,8 @@ PARTS = {
          "B8": ("SBU2", "passive"), "S1": ("SHIELD", "passive")}),
 }
 
-MODULE = ("esp-sdr", "ESP32-S31-WROOM-3")
-FP_MODULE = "esp-sdr:ESP32-S31-WROOM-3"
+MODULE = ("zsdr", "ESP32-S31-WROOM-3")
+FP_MODULE = "zsdr:ESP32-S31-WROOM-3"
 FP_R = "Resistor_SMD:R_0402_1005Metric"
 FP_C = "Capacitor_SMD:C_0402_1005Metric"
 FP_C0805 = "Capacitor_SMD:C_0805_2012Metric"

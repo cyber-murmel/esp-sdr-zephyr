@@ -166,7 +166,7 @@ VCO window comparator and two unknown status bits
 | Field | (unknown) | RFPLL_VCO_WINDOW | RFPLL_R12_B1 | RFPLL_R12_B0 |
 | Init | 0x0 | 0x0 | 0 | 0 |
 
-**RFPLL_VCO_WINDOW** After calibration: 0 = the VCO inside its tuning window; 1 = target below the window (code pinned at its maximum); 2 = target above it (code 0). Live for the current code: the S3 vendor's `rfpll_cap_correct()` moves the code in steps of 2, up while it reads 1 and down while it reads 2. `esp_sdr_set_freq()` and `esp_sdr_set_freq_offset()` return -ERANGE when it is not 0. Window (PLL): 2140 to 2884 MHz. (RO)
+**RFPLL_VCO_WINDOW** After calibration: 0 = the VCO inside its tuning window; 1 = target below the window (code pinned at its maximum); 2 = target above it (code 0). Live for the current code: the S3 vendor's `rfpll_cap_correct()` moves the code in steps of 2, up while it reads 1 and down while it reads 2. `zsdr_set_freq()` and `zsdr_set_freq_offset()` return -ERANGE when it is not 0. Window (PLL): 2140 to 2884 MHz. (RO)
 
 **RFPLL_R12_B1** Unknown; set from about 2700 MHz (PLL) up, on both chips. (RO)
 
@@ -174,7 +174,7 @@ VCO window comparator and two unknown status bits
 
 Evidence:
 
-- RFPLL_VCO_WINDOW: *measured* bench 2026-10-09; *working* `lib/esp_sdr/src/esp_sdr.c:78-97, 194-196, 213-215`; *decompile* S3 `phy_rfpll.o`
+- RFPLL_VCO_WINDOW: *measured* bench 2026-10-09; *working* `lib/zsdr/src/zsdr.c:78-97, 194-196, 213-215`; *decompile* S3 `phy_rfpll.o`
 - RFPLL_R12_B1: *measured* bench 2026-10-09
 - RFPLL_R12_B0: *measured* bench 2026-10-09
 
@@ -242,8 +242,8 @@ LO 5/6 divider select
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr.c:106-108`, `lib/esp_sdr/src/esp_sdr_rx.c:92-95` (when to clear and set)
-- `lib/esp_sdr/src/esp_sdr.c:65-76`, `modules/lib/esp-sdr/main/common/rx_lo.h:15-19` (divider band)
+- *working* `lib/zsdr/src/zsdr.c:106-108`, `lib/zsdr/src/zsdr_rx.c:92-95` (when to clear and set)
+- `lib/zsdr/src/zsdr.c:65-76`, `modules/lib/esp-sdr/main/common/rx_lo.h:15-19` (divider band)
 - *decompile*, objdump (no access in the C6 blobs)
 - `modules/lib/esp-sdr/docs/rx-controls.md:102-107` (qualified chips)
 - RFPLL_LO_DIV: *upstream* `modules/lib/esp-sdr/main/common/rx_lo.h:47-62`, external-tone tests `modules/lib/esp-sdr/docs/rx-controls.md:76-100`; *measured* on air for receive and transmit (bench 2026-10-09)

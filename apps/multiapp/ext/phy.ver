@@ -45,27 +45,27 @@
 		phy_chan_dump_cfg;
 		phy_chan_filt_set;
 
-		/* The radio arbiter (esp_sdr_arb.c): the wifi module's wrapped power calls... */
+		/* The radio arbiter (zsdr_arb.c): the wifi module's wrapped power calls... */
 		__wrap_esp_phy_enable;
 		__wrap_esp_phy_disable;
-		/* ...and what the sdr module, the wifi module and the apps call (esp_sdr_arb.h). */
-		esp_sdr_arb_claim;
-		esp_sdr_arb_gate;
-		esp_sdr_arb_get_stats;
-		esp_sdr_arb_holds;
-		esp_sdr_arb_now_us;
-		esp_sdr_arb_release;
-		esp_sdr_arb_reset_stats;
-		esp_sdr_arb_set_ops;
-		esp_sdr_arb_step;
-		esp_sdr_arb_set_stop_hook;
-		esp_sdr_arb_shutdown;
-		esp_sdr_arb_wifi_attach;
-		esp_sdr_arb_wifi_attached;
-		esp_sdr_arb_wifi_detach;
-		esp_sdr_arb_wifi_awake;
-		esp_sdr_arb_wifi_set_channel;
-		esp_sdr_arb_window_over;
+		/* ...and what the sdr module, the wifi module and the apps call (zsdr_arb.h). */
+		zsdr_arb_claim;
+		zsdr_arb_gate;
+		zsdr_arb_get_stats;
+		zsdr_arb_holds;
+		zsdr_arb_now_us;
+		zsdr_arb_release;
+		zsdr_arb_reset_stats;
+		zsdr_arb_set_ops;
+		zsdr_arb_step;
+		zsdr_arb_set_stop_hook;
+		zsdr_arb_shutdown;
+		zsdr_arb_wifi_attach;
+		zsdr_arb_wifi_attached;
+		zsdr_arb_wifi_detach;
+		zsdr_arb_wifi_awake;
+		zsdr_arb_wifi_set_channel;
+		zsdr_arb_window_over;
 
 		/* The host: the module's inverse (src/apps.c). */
 		multiapp_module_down;

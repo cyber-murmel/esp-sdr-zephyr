@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * "probe dma": the S3's two DMAs (esp_sdr_dma.h) as register writers and chain starters. GDMA
+ * "probe dma": the S3's two DMAs (zsdr_dma.h) as register writers and chain starters. GDMA
  * SRAM-to-SRAM rows, the GDMA into a register (refused), the peripheral backup DMA writing and
  * reading register blocks, its map mode, and the backup DMA starting a GDMA chain.
  */

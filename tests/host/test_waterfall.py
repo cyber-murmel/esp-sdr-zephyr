@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The waterfall widget (apps/micropython/modules/gnuradio/qtgui.py, _wfgrid.py, cmod/esdr_wf.c):
+"""The waterfall widget (apps/micropython/modules/gnuradio/qtgui.py, _wfgrid.py, cmod/zsdr_wf.c):
 the view and the grid's numbers, the C picture against a reference, and the unmodified exports of
 the receive apps on a fake radio, whose picture comes from that same C. Frequencies go through float32 where
 the board's would: CPython's doubles would hide its 256 Hz steps at 2.4 GHz."""
@@ -22,7 +22,7 @@ MODULES = REPO / "apps/micropython/modules"
 EGG = REPO / "apps/micropython/eggs/waterfall"
 CMOD = REPO / "apps/micropython/cmod"
 EGGS = REPO / "apps/micropython/eggs"
-OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "esdr", "framebuf", "lvgl", "waterfall",
+OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "zsdr", "framebuf", "lvgl", "waterfall",
        "spectrum", "constellation", "receiver", "dusk", "ltecal")
 
 grid = load("apps/micropython/modules/gnuradio/_wfgrid.py", "wfgrid_under_test")
@@ -134,7 +134,7 @@ def test_line_tables(w, bw):
 
 
 def test_lines_land_on_the_bins_psd_draws():
-    # esdr.psd gives column c the bins from c * n / w: the line of a bin's frequency must fall in
+    # zsdr.psd gives column c the bins from c * n / w: the line of a bin's frequency must fall in
     # the columns of that bin (the plain mapping is half a bin off, 1.41 columns here).
     n, w, bw, s = 256, 720, 256_000, 64_000
     hz = 2_440_000_000 - 2_440_000_000 % s
@@ -261,7 +261,7 @@ def test_settle_a_total_that_wrapped():
 
 
 class Src(ctypes.Structure):
-    """struct esdr_wf_src of apps/micropython/cmod/esdr_wf.h."""
+    """struct zsdr_wf_src of apps/micropython/cmod/zsdr_wf.h."""
     _fields_ = [("img", ctypes.c_void_p), ("col0", ctypes.c_void_p), ("marks", ctypes.c_void_p),
                 ("lines", ctypes.c_void_p), ("w", ctypes.c_int), ("rows", ctypes.c_int),
                 ("head", ctypes.c_int), ("nlines", ctypes.c_int), ("view", ctypes.c_int32),
@@ -278,7 +278,7 @@ def compose_c(lib, img, col0, marks, lines, w, rows, head, view, stride=None):
     keep = array.array("B", marks)
     src = Src(addr(img), addr(col0), addr(keep), addr(lines), w, rows, head, len(lines), view,
               FILL, COARSE, FINE)
-    lib.esdr_wf_compose(addr(dst), stride, ctypes.byref(src))
+    lib.zsdr_wf_compose(addr(dst), stride, ctypes.byref(src))
     return dst
 
 
@@ -362,22 +362,22 @@ def test_a_line_never_hides_a_signal():
 
 
 def test_every_table_and_build_has_the_helper():
-    for name in ("esdr_radio.c", "modesdr.c"):
+    for name in ("zsdr_mp_radio.c", "modzsdr.c"):
         text = (CMOD / name).read_text()
-        assert "esdr_fb_wf_compose_obj" in text.split("MP_ROM_QSTR(MP_QSTR_fb_wf_compose)")[0]
-        assert "MP_ROM_PTR(&esdr_fb_wf_compose_obj)" in text
+        assert "zsdr_fb_wf_compose_obj" in text.split("MP_ROM_QSTR(MP_QSTR_fb_wf_compose)")[0]
+        assert "MP_ROM_PTR(&zsdr_fb_wf_compose_obj)" in text
     cmake = (CMOD / "micropython.cmake").read_text()
-    assert cmake.count("/esdr_wf.c") == cmake.count("/esdr_gui.c") == 2
+    assert cmake.count("/zsdr_wf.c") == cmake.count("/zsdr_gui.c") == 2
 
 
 # -- the unmodified export on a fake radio
 
 
 class FakeRadio(types.ModuleType):
-    """esdr as a waterfall uses it. Every spectrum differs (a row number and the column), so a
+    """zsdr as a waterfall uses it. Every spectrum differs (a row number and the column), so a
     pixel says which row and which column it came from."""
 
-    # The S31's (esdr_rates.h): every rate of the choosers is one of them.
+    # The S31's (zsdr_rates.h): every rate of the choosers is one of them.
     RATES = (5000000, 2500000, 2000000, 1250000, 1000000, 625000, 500000, 400000, 312500, 250000,
              200000, 156250, 125000)
     BURST_RATES = (80000000, 40000000, 20000000)
@@ -385,7 +385,7 @@ class FakeRadio(types.ModuleType):
     FULL_SCALE = 16384
 
     def __init__(self, lib):
-        super().__init__("esdr")
+        super().__init__("zsdr")
         self.lib = lib
         self.seq = 0
         self.total = 0
@@ -448,7 +448,7 @@ class FakeRadio(types.ModuleType):
         src = Src(ctypes.addressof((ctypes.c_uint8 * len(img)).from_buffer(img)),
                   addr(col0), ctypes.addressof((ctypes.c_uint8 * len(marks)).from_buffer(marks)),
                   addr(lines), w, h, head, len(lines), view, fill, coarse, fine)
-        self.lib.esdr_wf_compose(ctypes.addressof(dst) + (y * stride + x) * 2, stride,
+        self.lib.zsdr_wf_compose(ctypes.addressof(dst) + (y * stride + x) * 2, stride,
                                  ctypes.byref(src))
 
 
@@ -541,7 +541,7 @@ def make_board(monkeypatch, clib):
 
     def make(egg="waterfall", radio_type=FakeRadio):
         radio = radio_type(clib)
-        monkeypatch.setitem(sys.modules, "esdr", radio)
+        monkeypatch.setitem(sys.modules, "zsdr", radio)
         monkeypatch.syspath_prepend(str(EGGS / egg))
         gui = importlib.import_module("gnuradio._gui")
         gui._headless = True
@@ -807,7 +807,7 @@ def test_a_hackrf_blocks_gains_stop_at_what_the_radio_has(board):
 
 
 def test_other_gain_names_and_a_plain_gain_set_the_one_gain(board):
-    # README: any gain name sets it, as the host plugin driver=esdr does.
+    # README: any gain name sets it, as the host plugin driver=zsdr does.
     src = hackrf_source(board)
     src.set_gain(0, "LNA", 16)
     src.set_gain(0, "VGA", 16)

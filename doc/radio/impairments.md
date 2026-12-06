@@ -18,24 +18,24 @@ On the S3's stream at 2430 MHz the DC spur stood at -60.9 dBFS at gain index 0 a
 
 - With a forced index up to 60 the DC stays within about 10 of 512 (M).
 - At 65 to 77 it reaches 20 to 50, and at 5500 MHz with index 77 it reaches 78 (M).
-- Under the AGC, `ESP_SDR_RX_GAIN_AUTO`, it measured +8 to +230 on I at 2412 MHz, varying from boot to boot (M).
+- Under the AGC, `ZSDR_RX_GAIN_AUTO`, it measured +8 to +230 on I at 2412 MHz, varying from boot to boot (M).
 - So force a gain for measurements.
 
 ### ESP32-S31
 
-- `esp_sdr_rx_dc_calibrate()` and the ring's `dc_correct` move the two baseband DC DACs, whose effect on I/Q is measured each time, down to about half an 8-bit step.
+- `zsdr_rx_dc_calibrate()` and the ring's `dc_correct` move the two baseband DC DACs, whose effect on I/Q is measured each time, down to about half an 8-bit step.
 - Any gain change, retune or ring start undoes it: the ring's phase check passes through gain 0.
 
 ### Servos
 
 The library and the apps take the DC off in several places:
 
-- **Paced streams, C6 and C5:** `CONFIG_ESP_SDR_RX_DC_REMOVE`, default y, makes `esp_sdr_rx_paced_start()` measure the receive chain's DC with the IQ estimator ([Paced streams](../samples/paced.md)) and take it off every sample. Without it the DC stands some 45 dB over the noise floor at the stream's center.
+- **Paced streams, C6 and C5:** `CONFIG_ZSDR_RX_DC_REMOVE`, default y, makes `zsdr_rx_paced_start()` measure the receive chain's DC with the IQ estimator ([Paced streams](../samples/paced.md)) and take it off every sample. Without it the DC stands some 45 dB over the noise floor at the stream's center.
 - **S31 rings:** the DC servo of the rings is in [Gapless receive](../samples/rings.md). [osmosdr](../../apps/osmosdr/doc/s31.rst) runs it at each start at a fixed gain (not under automatic gain), and [rfprobe](../../tests/bench/rfprobe/README.rst) has `probe dc`.
 - **Offset tuning:** the apps that need a clean channel keep the LO off it ([Tuning](tuning.md#lo-placement)).
 
 :::{dropdown} Servo limits
-The estimator takes 32768 inputs, 2.5 ms with the settling. The Kconfig help of the option is in `lib/esp_sdr/Kconfig`.
+The estimator takes 32768 inputs, 2.5 ms with the settling. The Kconfig help of the option is in `lib/zsdr/Kconfig`.
 :::
 
 ## LO leakage and image
@@ -77,7 +77,7 @@ The VIEWE board's panel is in the receiver's band. The board takes the pixel clo
 - At 200 MHz the line at 2200 MHz drops from -46 and -47 to -72 and -75 dBFS. At 250 MHz the line at 2250 MHz drops from -50.9 to -77.7 dBFS (M).
 - The line at 2400 MHz does not drop, and the clocks keep running in the blanking.
 - Near those lines the wait allows one snapshot a frame. Elsewhere snapshots run as before.
-- `esdr.panel_quiet(False)` turns the wait off until the next app.
+- `zsdr.panel_quiet(False)` turns the wait off until the next app.
 - `apps/osmosdr` on the ESP32-S31 has no panel running.
 
 The [bench log](../dev/gain-measurements.md#display-panel-and-psram-clock-viewe-board-dates-not-recorded) has the tables of the pixel clock source, the pad drive, the PSRAM clock and the blanking.

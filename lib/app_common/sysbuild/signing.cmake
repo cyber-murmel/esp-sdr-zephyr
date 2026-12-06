@@ -4,14 +4,14 @@
 # development key, and gives the image its version. include() it from sysbuild.cmake.
 # The key is never read here, and its content is never printed.
 
-if(SB_CONFIG_ESDR_SIGNING)
+if(SB_CONFIG_ZSDR_SIGNING)
   # A .config of an earlier configure keeps its key file over the default of this one, so the
   # environment and the build directory can disagree.
-  if(NOT "$ENV{ESDR_SIGNING_KEY}" STREQUAL ""
-     AND NOT "$ENV{ESDR_SIGNING_KEY}" STREQUAL "${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}")
+  if(NOT "$ENV{ZSDR_SIGNING_KEY}" STREQUAL ""
+     AND NOT "$ENV{ZSDR_SIGNING_KEY}" STREQUAL "${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}")
     message(FATAL_ERROR
-      "\nESDR_SIGNING_KEY is\n"
-      "  $ENV{ESDR_SIGNING_KEY}\n"
+      "\nZSDR_SIGNING_KEY is\n"
+      "  $ENV{ZSDR_SIGNING_KEY}\n"
       "but this build directory is set up for\n"
       "  ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
       "Remove the build directory (its .config remembers the old key).")
@@ -25,24 +25,24 @@ if(SB_CONFIG_ESDR_SIGNING)
       "* MCUboot is built with its PUBLIC development key                     *\n"
       "* ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
       "* Anybody can sign an image this bootloader boots.                     *\n"
-      "* For a product set ESDR_SIGNING_KEY to your own key file.             *\n"
+      "* For a product set ZSDR_SIGNING_KEY to your own key file.             *\n"
       "************************************************************************\n")
   elseif(NOT EXISTS "${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}")
     message(FATAL_ERROR
       "\nThe MCUboot signing key file does not exist:\n"
       "  ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
-      "ESDR_SIGNING_KEY names the key file. Make one (once, keep it safe, never commit it):\n"
-      "  mkdir -p ~/.config/esp-sdr/keys && chmod 700 ~/.config/esp-sdr/keys\n"
-      "  nix-shell -p mcuboot-imgtool --run 'imgtool keygen -k ~/.config/esp-sdr/keys/esdr-mcuboot-ed25519.pem -t ed25519'\n"
-      "and point ESDR_SIGNING_KEY at it. Unset, MCUboot is built with its public development key\n"
+      "ZSDR_SIGNING_KEY names the key file. Make one (once, keep it safe, never commit it):\n"
+      "  mkdir -p ~/.config/zsdr/keys && chmod 700 ~/.config/zsdr/keys\n"
+      "  nix-shell -p mcuboot-imgtool --run 'imgtool keygen -k ~/.config/zsdr/keys/zsdr-mcuboot-ed25519.pem -t ed25519'\n"
+      "and point ZSDR_SIGNING_KEY at it. Unset, MCUboot is built with its public development key\n"
       "(a bench build, anybody can sign for it).")
-  elseif("$ENV{ESDR_SIGNING_KEY}" STREQUAL "")
-    # Not the default of Kconfig.signing: a stale .config (made with ESDR_SIGNING_KEY) or a path
+  elseif("$ENV{ZSDR_SIGNING_KEY}" STREQUAL "")
+    # Not the default of Kconfig.signing: a stale .config (made with ZSDR_SIGNING_KEY) or a path
     # typed in. Not fatal, the key is a real one.
     message(WARNING
       "\nMCUboot is built with the key\n"
       "  ${SB_CONFIG_BOOT_SIGNATURE_KEY_FILE}\n"
-      "but ESDR_SIGNING_KEY is not set: this build directory remembers it from an earlier configure,\n"
+      "but ZSDR_SIGNING_KEY is not set: this build directory remembers it from an earlier configure,\n"
       "or the path was set by hand. Remove the build directory for MCUboot's public development key.")
   endif()
 

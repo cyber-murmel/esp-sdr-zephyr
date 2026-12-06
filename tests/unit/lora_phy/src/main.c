@@ -15,7 +15,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/lora_phy.h>
+#include <zsdr/lora_phy.h>
 #include <test_rng.h>
 
 #include "lora_dsp.h"
@@ -168,13 +168,13 @@ static size_t modulate(const struct mod *m, const uint16_t *syms, size_t ns, int
 				double tl = t - t0;
 
 				ph = ch[k].down ? -up_phase(tl, 0, N) : up_phase(tl, ch[k].val, N);
-				re = cos(ESP_SDR_TAU * ph);
-				im = sin(ESP_SDR_TAU * ph);
+				re = cos(ZSDR_TAU * ph);
+				im = sin(ZSDR_TAU * ph);
 				if (m->iq_inverted) {
 					im = -im;
 				}
-				cr = cos(ESP_SDR_TAU * m->cfo_hz * (double)n / fs_true);
-				ci = sin(ESP_SDR_TAU * m->cfo_hz * (double)n / fs_true);
+				cr = cos(ZSDR_TAU * m->cfo_hz * (double)n / fs_true);
+				ci = sin(ZSDR_TAU * m->cfo_hz * (double)n / fs_true);
 				{
 					double a = re * cr - im * ci, b = re * ci + im * cr;
 
@@ -1520,7 +1520,7 @@ ZTEST(lora_phy, test_window_across_the_chip_ring_wrap)
 /* dc_shift 14: a chunk of 2^8 samples has sums of 2^31 once times 256, and the update subtracts
  * chunk * estimate: after a step of the DC from -full scale to +full scale the difference is
  * about 2^32, beyond int32 (the update works in 64 bits). Only the scalar front end sees whole
- * chunks, so this runs in the variant without vector kernels (unit.esp_sdr.lora_phy.no_kern); with
+ * chunks, so this runs in the variant without vector kernels (unit.zsdr.lora_phy.no_kern); with
  * them the scalar code gets heads and tails under 24 samples and the test passes either way. The
  * estimate must move towards the new DC, not wrap away from it. */
 ZTEST(lora_phy, test_dc_shift_14)

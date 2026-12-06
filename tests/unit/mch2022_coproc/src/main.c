@@ -8,7 +8,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/mch2022_coproc.h>
+#include <zsdr/mch2022_coproc.h>
 
 #include "regmap.h"
 #include "reset_detect.h"
@@ -242,7 +242,7 @@ ZTEST(reset_stock, test_both_lines_up_do_nothing)
 	zassert_equal(run(seq, ARRAY_SIZE(seq), true), RESET_ACTION_NONE);
 }
 
-/* tests/integration/esdr_fpga/mch2022_pty.py opens with both low. */
+/* tests/integration/zsdr_fpga/mch2022_pty.py opens with both low. */
 ZTEST(reset_stock, test_both_lines_low_do_nothing)
 {
 	static const struct line_state seq[] = {{0, 0}, {0, 0}, {0, 0}};

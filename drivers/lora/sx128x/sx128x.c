@@ -20,7 +20,7 @@
 #include <zephyr/drivers/spi.h>
 #include <zephyr/sys/byteorder.h>
 
-#include <esp_sdr/lora_sx128x.h>
+#include <zsdr/lora_sx128x.h>
 
 #include "sx128x_regs.h"
 
@@ -1062,7 +1062,7 @@ static DEVICE_API(lora, sx128x_lora_api) = {
 	.test_cw = sx128x_lora_test_cw,
 };
 
-/* ---- Extensions (esp_sdr/lora_sx128x.h) ---- */
+/* ---- Extensions (zsdr/lora_sx128x.h) ---- */
 
 int sx128x_set_ext(const struct device *dev, const struct sx128x_ext *ext)
 {

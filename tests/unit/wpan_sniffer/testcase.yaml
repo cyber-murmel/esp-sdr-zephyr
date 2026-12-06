@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.wpan_sniffer:
+  unit.zsdr.wpan_sniffer:
     tags:
-      - esp-sdr
+      - zsdr
       - wpan
     platform_allow:
       - native_sim

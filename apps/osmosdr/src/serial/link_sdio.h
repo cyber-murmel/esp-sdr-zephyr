@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The SDIO slave of the ESP32-C6 as the link to the host (link_sdio.c): the same byte stream
- * as on a UART (esdr_proto.h, serial transport), the host's writes in, the replies and
+ * as on a UART (zsdr_proto.h, serial transport), the host's writes in, the replies and
  * receive blocks out by DMA from the caller's buffers.
  */
 

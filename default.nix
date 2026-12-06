@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
 # nix-build: every released image of apps/*/sample.yaml by board (result/<board>/<app>/, see
-# nix/collect.py) and the host tools (result/bin, the esdr SoapySDR module in result/lib).
+# nix/collect.py) and the host tools (result/bin, the zsdr SoapySDR module in result/lib).
 #
 # The firmware builds from this repo as it is on disk and the other west projects at the
 # revisions in west2nix.toml, fetched from their remotes, and their blobs. After
@@ -10,8 +10,8 @@
 #
 # Attributes: firmware, firmwareByBoard (one board's images in one result, as the release builds
 # them), gateware (the MCH2022 badge's FPGA bitstream), releaseExtras (the release's host tools
-# tarball for a Linux PC without Nix and the gateware's .bin files), tools, soapy-esdr, soapysdr
-# (with the esdr module), westWorkspace, ciDeps (what every image build shares, for CI's cache),
+# tarball for a Linux PC without Nix and the gateware's .bin files), tools, soapy-zsdr, soapysdr
+# (with the zsdr module), westWorkspace, ciDeps (what every image build shares, for CI's cache),
 # dev (the packages shell.nix has) and shell.
 
 let
@@ -103,7 +103,7 @@ let
       furo
       # nanopb's generator (Zephyr's esp-hosted-mcu driver, apps/c6_bootstrap).
       protobuf
-      # The MCH2022 badge's console bridge for twister (tests/integration/esdr_fpga/mch2022_pty.py).
+      # The MCH2022 badge's console bridge for twister (tests/integration/zsdr_fpga/mch2022_pty.py).
       pyusb
     ];
   };
@@ -118,21 +118,21 @@ let
       pyqt5
       # The host tools' serial ports.
       pyserial
-      # The host tools' USB devices (chancap_bridge.py, esdr_pcap.py).
+      # The host tools' USB devices (chancap_bridge.py, zsdr_pcap.py).
       pyusb
     ];
   };
 
-  # The SoapySDR module of apps/osmosdr ("driver=esdr").
-  soapy-esdr = pkgs.stdenv.mkDerivation {
-    pname = "soapy-esdr";
+  # The SoapySDR module of apps/osmosdr ("driver=zsdr").
+  soapy-zsdr = pkgs.stdenv.mkDerivation {
+    pname = "soapy-zsdr";
     inherit version;
     src = lib.fileset.toSource {
       root = ./.;
       fileset = lib.fileset.unions [
         ./apps/osmosdr/soapy
-        ./include/esp_sdr/esdr_proto.h
-        ./include/esp_sdr/esdr_link.h
+        ./include/zsdr/zsdr_proto.h
+        ./include/zsdr/zsdr_link.h
         # the transmit stream's core, shared with vrt_tx
         ./apps/vrt_49_2/tools/tx_core.h
         ./apps/vrt_49_2/tools/tx_pace.h
@@ -145,7 +145,7 @@ let
     buildInputs = [ pkgs.soapysdr pkgs.libusb1 ];
   };
 
-  soapyPlugins = [ pkgs.soapyremote soapy-esdr ];
+  soapyPlugins = [ pkgs.soapyremote soapy-zsdr ];
   soapyPluginPath = lib.makeSearchPath pkgs.soapysdr.passthru.searchPath soapyPlugins;
   # SoapySDRUtil and friends with the plugins.
   soapysdr = pkgs.soapysdr.override { extraPackages = soapyPlugins; };
@@ -153,8 +153,8 @@ let
   # Espressif's RISC-V binutils: their assembler knows the PIE vector instructions, the Zephyr
   # SDK's does not. Each PIE version encodes them differently, -march picks one: xespv2p1 for
   # the ESP32-P4 before v3 (the WHY2025 badge's), xespv2p2 for the ESP32-S31 (CPU1 only),
-  # xespv3p0 for the P4 v3. lib/esdr assembles the P4 channelizer's SIMD kernels with it
-  # (src/esdr_pfbq_pie.S); a build without it runs the C reference kernels, some 40 times slower.
+  # xespv3p0 for the P4 v3. lib/zsdr assembles the P4 channelizer's SIMD kernels with it
+  # (src/zsdr_pfbq_pie.S); a build without it runs the C reference kernels, some 40 times slower.
   riscv32-esp-binutils = pkgs.stdenv.mkDerivation rec {
     pname = "riscv32-esp-elf-binutils";
     version = "16.2.0_20261109";
@@ -269,7 +269,7 @@ let
   shell = pkgs.mkShell (env // {
     packages = dev;
     CCACHE_MAXSIZE = "4G";
-    # gqrx and GNU Radio find the esdr module too.
+    # gqrx and GNU Radio find the zsdr module too.
     SOAPY_SDR_PLUGIN_PATH = soapyPluginPath;
   });
 
@@ -281,17 +281,17 @@ let
   # The MCH2022 badge's FPGA bitstream from gateware/ (top.bin, nextpnr's report beside it); the
   # build fails when a clock misses its timing.
   gateware = pkgs.stdenvNoCC.mkDerivation {
-    name = "esp-sdr-gateware-${version}";
+    name = "zsdr-gateware-${version}";
     src = lib.fileset.toSource {
       root = ./gateware;
-      fileset = lib.fileset.difference ./gateware/esdr_fpga (pycFiles ./gateware/esdr_fpga);
+      fileset = lib.fileset.difference ./gateware/zsdr_fpga (pycFiles ./gateware/zsdr_fpga);
     };
     nativeBuildInputs = [ (pkgs.python3.withPackages (ps: [ ps.amaranth ])) ]
       ++ (with pkgs; [ yosys nextpnr icestorm ]);
     dontConfigure = true;
     buildPhase = ''
-      python3 -m esdr_fpga.build top --out $TMPDIR/gateware
-      python3 -m esdr_fpga.build link --out $TMPDIR/gateware
+      python3 -m zsdr_fpga.build top --out $TMPDIR/gateware
+      python3 -m zsdr_fpga.build link --out $TMPDIR/gateware
     '';
     installPhase = ''
       install -Dm644 -t $out $TMPDIR/gateware/top/top.bin $TMPDIR/gateware/top/top.tim.json
@@ -306,19 +306,19 @@ let
   };
   # The WHY2025 badge's P4 images that use its C6 as the radio carry the C6's default image
   # (osmosdr-serial, the one written at flash offset 0: its merged.bin) and write it to the C6 at
-  # boot when its MD5 differs (include/esp_sdr/esdr_c6_flash.h). One image of this evaluation embeds
+  # boot when its MD5 differs (include/zsdr/zsdr_c6_flash.h). One image of this evaluation embeds
   # another of it.
   c6Carriers = [ "micropython" "pcap" "osmosdr" ];
   imageArgs = img: img.extraArgs
     ++ lib.optional (img.board == "mch2022" && fpgaImages ? ${img.app})
-      "CONFIG_ESDR_FPGA_IMAGE=\"${gateware}/${fpgaImages.${img.app}}\""
+      "CONFIG_ZSDR_FPGA_IMAGE=\"${gateware}/${fpgaImages.${img.app}}\""
     ++ lib.optional (img.board == "why2025_badge" && img.chip == "esp32p4" && lib.elem img.name c6Carriers)
-      "CONFIG_ESDR_C6_IMAGE=\"${firmware.why2025_badge."osmosdr-serial"}/why2025_badge/osmosdr-serial/merged.bin\"";
+      "CONFIG_ZSDR_C6_IMAGE=\"${firmware.why2025_badge."osmosdr-serial"}/why2025_badge/osmosdr-serial/merged.bin\"";
   excludedApps = map (app: lib.fileset.maybeMissing (./apps + "/${app}")) excludeApps;
 
   # The images twister builds, from the sample.yaml files and the Kconfig files that say which
   # of them sign with the project's own key (nix/images.py).
-  imageList = builtins.fromJSON (builtins.readFile (pkgs.runCommand "esp-sdr-images.json" {
+  imageList = builtins.fromJSON (builtins.readFile (pkgs.runCommand "zsdr-images.json" {
     nativeBuildInputs = [ yamlPython ];
     samples = lib.fileset.toSource {
       root = ./.;
@@ -344,7 +344,7 @@ let
     let yml = "${fetchProject project}/zephyr/module.yml"; in
     lib.optional (builtins.pathExists yml) "${project.path or project.name}=${yml}"
   ) lock.manifest.projects;
-  blobList = builtins.fromJSON (builtins.readFile (pkgs.runCommand "esp-sdr-blobs.json" {
+  blobList = builtins.fromJSON (builtins.readFile (pkgs.runCommand "zsdr-blobs.json" {
     nativeBuildInputs = [ yamlPython ];
   } "python3 ${./nix/blobs.py} ${lib.escapeShellArgs moduleYmls} > $out"));
 
@@ -368,7 +368,7 @@ let
         ./dts
         ./include
         ./lib
-        # lib/esp_sdr/place.cmake runs place_report.py after each link, and the S31 apps
+        # lib/zsdr/place.cmake runs place_report.py after each link, and the S31 apps
         # (multiapp, vrt_49_2) check their memory layout with tcm_groups.py.
         ./scripts/place
         ./scripts/tcm_groups.py
@@ -394,7 +394,7 @@ let
   };
 
   westWorkspace = pkgs.stdenvNoCC.mkDerivation {
-    name = "esp-sdr-west-workspace-${version}";
+    name = "zsdr-west-workspace-${version}";
     src = firmwareSrc;
     # The hook's commits would start git gc in the background, which packs a project's loose
     # objects while the build phase's chmod -R walks them (failed so in CI).
@@ -462,14 +462,14 @@ let
   lvglArg = img: lib.optionalString (usesMicropython img) "\"-DZEPHYR_MODULES=$modules\"";
 
   # An image whose app opts into the project's own signing key (img.devKey, nix/images.py) builds
-  # with MCUboot's public development key: ESDR_SIGNING_KEY is not set here, as the release has no
+  # with MCUboot's public development key: ZSDR_SIGNING_KEY is not set here, as the release has no
   # private key. Anybody can sign what that bootloader boots, so release.py marks these for the
   # bench only (lib/app_common/sysbuild/Kconfig.signing). An app that does not opt in (apps/vrt_49_2)
   # is signed with the same key and is not marked.
   mkImage = img: pkgs.stdenvNoCC.mkDerivation (env // lib.optionalAttrs (usesMicropython img) {
     MICROPY_MPYCROSS = "${mpy-cross}/bin/mpy-cross";
   } // {
-    name = "esp-sdr-${img.board}-${img.name}-${version}";
+    name = "zsdr-${img.board}-${img.name}-${version}";
     # A host compiler for MicroPython images: LVGL's gen_json.py preprocesses lvgl.h with gcc and
     # writes an empty description without one, so the binding's callbacks lose their user_data.
     nativeBuildInputs = build ++ [ pkgs.gitMinimal ] ++ lib.optional (usesMicropython img) pkgs.gcc;
@@ -494,13 +494,13 @@ let
 
   # firmwareByBoard.<board>: <board>/<name>/ of each of its images, one derivation (release.yml).
   firmwareByBoard = lib.mapAttrs (board: images: pkgs.symlinkJoin {
-    name = "esp-sdr-${board}-${version}";
+    name = "zsdr-${board}-${version}";
     paths = lib.attrValues images;
   }) firmware;
 
   # What every image build shares, without an image: realising it fills the store that CI caches
   # (.github/workflows/nix.yml) for the release's per-board builds.
-  ciDeps = pkgs.writeText "esp-sdr-ci-deps-${version}" (lib.concatMapStringsSep "\n" toString
+  ciDeps = pkgs.writeText "zsdr-ci-deps-${version}" (lib.concatMapStringsSep "\n" toString
     (build ++ [ westWorkspace mpy-cross gateware yamlPython pkgs.gitMinimal pkgs.gcc ]));
 
   # Host tools
@@ -521,7 +521,7 @@ let
   # libvrt, which the VITA 49.2 tools compile in (their headers give the same command).
   libvrt = fetchProject (lib.findFirst (p: p.name == "libvrt") null lock.manifest.projects);
 
-  # The C programs of the host tools: esdr_usb (osmosdr's USB link), the link simulators, and the
+  # The C programs of the host tools: zsdr_usb (osmosdr's USB link), the link simulators, and the
   # VITA 49.2 tools of the Ethernet app (vrt_49_2): vrt_udp and vrt_fake (a stand-in board on
   # the loopback), vrt_tx and tx_fake (built by its Makefile) and udp_tx (rxbench).
   # `portable` makes the programs of the release's tools tarball, which runs on a Linux PC
@@ -531,7 +531,7 @@ let
   portableGlibc = "2.38";
   libusbStatic = pkgs.libusb1.override { withStatic = true; enableUdev = false; withDocs = false; };
   mkHostPrograms = { usb, usbLink, portable ? false }: pkgs.stdenv.mkDerivation ({
-    pname = "esp-sdr-host-programs" + lib.optionalString portable "-portable";
+    pname = "zsdr-host-programs" + lib.optionalString portable "-portable";
     inherit version;
     src = lib.fileset.toSource {
       root = ./.;
@@ -539,8 +539,8 @@ let
         (lib.fileset.unions ([ ./include ./apps/link/src
           # The sources the transmit tools share with the board.
           ./apps/vrt_49_2/src/tx_hold.h ./apps/vrt_49_2/src/tx_proto.h
-          ./apps/vrt_49_2/src/tx_tone_gen.h ./lib/esp_sdr/src/txs/txs_wire.c
-          ./lib/esp_sdr/src/txs/txs_wire.h ./tests/bench/rxbench/src/rxb_proto.h
+          ./apps/vrt_49_2/src/tx_tone_gen.h ./lib/zsdr/src/txs/txs_wire.c
+          ./lib/zsdr/src/txs/txs_wire.h ./tests/bench/rxbench/src/rxb_proto.h
           ./tests/bench/rxbench/src/rxb_seq.h ] ++ toolDirs))
         (lib.fileset.union (pycFiles ./apps) (pycFiles ./tests/bench));
     };
@@ -548,7 +548,7 @@ let
     buildPhase = ''
       runHook preBuild
       cc -O2 -Wall -Iinclude -I${lib.getDev usb}/include/libusb-1.0 \
-        apps/osmosdr/tools/esdr_usb.c ${usbLink} -lm -o esdr_usb
+        apps/osmosdr/tools/zsdr_usb.c ${usbLink} -lm -o zsdr_usb
       (cd apps/link
        cc -O2 -Wall -Isrc -I../../include src/qam.c src/rs.c src/hamming.c tools/qam_sim.c \
          -lm -o ../../qam_sim
@@ -598,15 +598,15 @@ let
     usbLink = "${libusbStatic}/lib/libusb-1.0.a -pthread";
     portable = true;
   };
-  hostPrograms = [ "esdr_usb" "qam_sim" "ofdm_sim" ]
+  hostPrograms = [ "zsdr_usb" "qam_sim" "ofdm_sim" ]
     ++ lib.optionals (withApp "vrt_49_2") [ "vrt_udp" "vrt_fake" "vrt_tx" "tx_fake" ]
     ++ lib.optional (withApp "rxbench") "udp_tx";
 
   # The apps' tools/*.py with GNU Radio's Python, the C programs above. The tools keep the tree's
-  # layout (libexec/esp-sdr/apps/<app>/tools/ and tests/bench/<app>/tools/), as some import their siblings and some another
+  # layout (libexec/zsdr/apps/<app>/tools/ and tests/bench/<app>/tools/), as some import their siblings and some another
   # app's tools; modules named _*.py only serve the tools next to them.
   host-tools = pkgs.stdenv.mkDerivation {
-    pname = "esp-sdr-host-tools";
+    pname = "zsdr-host-tools";
     inherit version;
     src = lib.fileset.toSource {
       root = ./.;
@@ -620,10 +620,10 @@ let
       for tool in apps/*/tools/*.py tests/bench/*/tools/*.py; do
         [ -e "$tool" ] || continue
         name=$(basename $tool)
-        install -Dm644 $tool $out/libexec/esp-sdr/$tool
+        install -Dm644 $tool $out/libexec/zsdr/$tool
         case $name in _*) continue ;; esac
         makeWrapper ${gnuradio.pythonEnv}/bin/python3 $out/bin/$name \
-          --add-flags $out/libexec/esp-sdr/$tool ${toolWrapperArgs}
+          --add-flags $out/libexec/zsdr/$tool ${toolWrapperArgs}
       done
       runHook postInstall
     '';
@@ -632,12 +632,12 @@ let
   # What the release attaches besides the images and the SoapySDR module (release.yml, "extras"):
   # the host tools for a Linux PC without Nix, and the MCH2022 badge's FPGA bitstreams. The files
   # carry the release's tag, which release.yml checks against VERSION: v<major>.<minor>.<patch>.
-  #   esp-sdr-tools-<tag>-x86_64-linux.tar.gz: bin/ the C programs (host-programs-portable),
+  #   zsdr-tools-<tag>-x86_64-linux.tar.gz: bin/ the C programs (host-programs-portable),
   #     apps/<app>/tools/ and tests/bench/<app>/tools/ the Python tools as plain files
   #     (host-tools' wrappers would pull GNU Radio's closure into the build), README.txt
   #     (nix/tools-readme.txt)
-  #   esp-sdr-gateware-<tag>-mch2022-top.bin: the DSP chain's bitstream (micropython)
-  #   esp-sdr-gateware-<tag>-mch2022-link.bin: the link bitstream (osmosdr, serial variant)
+  #   zsdr-gateware-<tag>-mch2022-top.bin: the DSP chain's bitstream (micropython)
+  #   zsdr-gateware-<tag>-mch2022-link.bin: the link bitstream (osmosdr, serial variant)
   pythonTools = lib.fileset.toSource {
     root = ./.;
     fileset = lib.fileset.intersection
@@ -645,8 +645,8 @@ let
                          (lib.fileset.fileFilter (f: f.hasExt "py") ./tests/bench))
       (lib.fileset.unions toolDirs);
   };
-  releaseExtras = pkgs.runCommand "esp-sdr-release-extras-${version}" { } ''
-    root=$TMPDIR/esp-sdr-tools-v${version}-x86_64-linux
+  releaseExtras = pkgs.runCommand "zsdr-release-extras-${version}" { } ''
+    root=$TMPDIR/zsdr-tools-v${version}-x86_64-linux
     mkdir -p $root/bin $out
     install -Dm755 -t $root/bin ${host-programs-portable}/bin/*
     (cd ${pythonTools}; for tool in apps/*/tools/*.py tests/bench/*/tools/*.py; do
@@ -657,13 +657,13 @@ let
     install -m644 ${./LICENSE} $root/LICENSE
     # The same bytes for the same input.
     tar --sort=name --mtime=@1 --owner=0 --group=0 --numeric-owner -C $TMPDIR \
-      -cf - esp-sdr-tools-v${version}-x86_64-linux | gzip -9n > $out/esp-sdr-tools-v${version}-x86_64-linux.tar.gz
-    install -m644 ${gateware}/top.bin $out/esp-sdr-gateware-v${version}-mch2022-top.bin
-    install -m644 ${gateware}/link.bin $out/esp-sdr-gateware-v${version}-mch2022-link.bin
+      -cf - zsdr-tools-v${version}-x86_64-linux | gzip -9n > $out/zsdr-tools-v${version}-x86_64-linux.tar.gz
+    install -m644 ${gateware}/top.bin $out/zsdr-gateware-v${version}-mch2022-top.bin
+    install -m644 ${gateware}/link.bin $out/zsdr-gateware-v${version}-mch2022-link.bin
   '';
 
   tools = pkgs.symlinkJoin {
-    name = "esp-sdr-tools-${version}";
+    name = "zsdr-tools-${version}";
     paths = [ host-tools soapysdr esptool pkgs.dfu-util ];
     nativeBuildInputs = [ pkgs.makeWrapper ];
     postBuild = ''
@@ -672,11 +672,11 @@ let
   };
 in
 pkgs.symlinkJoin {
-  name = "esp-sdr-zephyr-${version}";
+  name = "zsdr-${version}";
   paths = lib.concatMap lib.attrValues (lib.attrValues firmware) ++ [ tools ];
   passthru = {
     inherit pkgs dev shell firmware firmwareByBoard ciDeps gateware releaseExtras tools host-tools
-      host-programs-portable soapy-esdr soapysdr westWorkspace riscv32-esp-binutils;
+      host-programs-portable soapy-zsdr soapysdr westWorkspace riscv32-esp-binutils;
     west2nix = west2nix-update;
   };
 }

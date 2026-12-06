@@ -85,7 +85,7 @@ The same bench as T1 to T4, station in `MIN` modem sleep, `coex sdr` taking snap
 
 - After 924 time slots away on 2412 MHz the station was still associated on channel 11 at the same RSSI (-54 dBm). The restore (gain back to the AGC, filter codes, TX forcing off, `set_chanfreq()` to Wi-Fi's channel) is enough. The PHY power cycle option was not needed.
 - Traffic wakes the station between beacons (frames to fetch, replies to send), so with pings the SDR's time slots are shorter and Wi-Fi preempts more. The backstop covered every case.
-- **The spurious wake.** When the SDR gives the PHY up while Wi-Fi sleeps, the blob powers it up again about 330 us later for about 350 us. Whether the SDR's power calls set `phy_wifi_enable_set()` makes no difference. The first predictor took these as beacon wakes, so every other time slot was cut short by the real wake (the 49.8 % row). The predictor now learns only from wakes of at least `ESP_SDR_ARB_MIN_WAKE_US`, and the pairs are counted as short wakes.
+- **The spurious wake.** When the SDR gives the PHY up while Wi-Fi sleeps, the blob powers it up again about 330 us later for about 350 us. Whether the SDR's power calls set `phy_wifi_enable_set()` makes no difference. The first predictor took these as beacon wakes, so every other time slot was cut short by the real wake (the 49.8 % row). The predictor now learns only from wakes of at least `ZSDR_ARB_MIN_WAKE_US`, and the pairs are counted as short wakes.
 - The restore's retune takes about 3.5 ms, so the release starts at the deadline and the PHY is Wi-Fi's again a little after it. A miss counts a release later than the predicted wake: none in any run above.
 
 ## Shared phy and the espnow module, 2026-11-24
@@ -103,7 +103,7 @@ DevKitC, script `tmp/coex/t6soak.py`: 100 in-place cycles of `wifitest`, join, `
 
 - The former coexbench app was the bench for these measurements. Its ported commands are in `apps/multiapp/ext/coex.c`.
 - Other sources: `apps/multiapp/wifi.cmake`, `ext/phy.ver`, [multiapp internals](../apps/multiapp-internals.md).
-- `lib/esp_sdr/src/esp_sdr.c` `radio_up()`, [Transceiver](../radio/transceiver.md) for the front-end forcing and the regi2c locking, [Tuning](../radio/tuning.md) for the retune time, [Snapshots](../samples/snapshots.md) for the 139 ms glitch.
+- `lib/zsdr/src/zsdr.c` `radio_up()`, [Transceiver](../radio/transceiver.md) for the front-end forcing and the regi2c locking, [Tuning](../radio/tuning.md) for the retune time, [Snapshots](../samples/snapshots.md) for the 139 ms glitch.
 - Blob symbol tables: libespnow imports and sizes. The blobs import 11 (C6), 14 (S3) and 18 (C5) libphy symbols directly. No blob imports a supplicant symbol. libcoexist has `coex_schm_*`.
 - C6 `libnet80211` `wifi_rf_phy_disable()` calls the PHY off through `g_osi_funcs_p`, and `libpp` `pm.o` calls enable and disable on sleep and wake.
 - The hal fork's `esp_phy_enable/disable` use per-modem bit flags, not counts (`phy_init.c`, `phy_common.c`). Wi-Fi's disable powers the RF down under an SDR that called enable too, which is why the arbiter counts the clients itself.

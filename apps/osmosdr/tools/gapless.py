@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Analyse a file of gapless blocks (esdr_usb gapless -o FILE): the segments' axis, what was
+"""Analyse a file of gapless blocks (zsdr_usb gapless -o FILE): the segments' axis, what was
 kept, and with a carrier on air whether its phase holds across the gaps (which proves every
 segment's index on the 80 MS/s axis).
 
@@ -17,7 +17,7 @@ import sys
 
 import numpy as np
 
-from esdr_serial import BLK, BLOCK_BYTES, BLOCK_MAGIC  # block header: magic, flags, samples, index
+from zsdr_serial import BLK, BLOCK_BYTES, BLOCK_MAGIC  # block header: magic, flags, samples, index
 
 SEG_HDR = struct.Struct("<IHBBhbbB3x")      # delta, pairs, shift, flags, power, dc_i, dc_q, gain
 BLK_SEG = 0x0080

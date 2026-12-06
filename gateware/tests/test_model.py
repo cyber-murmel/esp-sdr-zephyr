@@ -7,7 +7,7 @@ import random
 
 import numpy as np
 
-from esdr_fpga import model
+from zsdr_fpga import model
 
 
 def test_fft_matches_numpy():

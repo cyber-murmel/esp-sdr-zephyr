@@ -11,7 +11,7 @@ kilobyte and a few seconds.
 `include/multiapp/stage.h`. A stage is one function pointer behind a name and a type:
 
 ```c
-MULTIAPP_STAGE_DEFINE(ring_sink, esp_sdr_diag16_sink_t, ring_sink);   /* name, type (a typedef), default */
+MULTIAPP_STAGE_DEFINE(ring_sink, zsdr_diag16_sink_t, ring_sink);   /* name, type (a typedef), default */
 ...
 cfg.sink = ring_sink_stage_sync();   /* the quiescent point: a pending swap lands here */
 run(&cfg);                           /* only that function is called, by any thread, until: */
@@ -39,8 +39,8 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
 - Why idle exists: `probe ring` runs on the shell's thread, and a swap is asked for on the shell's
   thread too. A stage that is quiescent only inside the app's own call could never ack a swap that the
   shell is waiting for.
-- Limit on the S31: the multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ESP_SDR_DIAG16_WIDE4` needs its start-up snapshots to land in a
-  group the ring is not in, and with `ESP_SDR_S31_GROUP2` (this loader: TCM group 2 is the diag16 ring, the DAC reader's
+- Limit on the S31: the multiapp has no 80 MS/s (4+4 bit) receive: `CONFIG_ZSDR_DIAG16_WIDE4` needs its start-up snapshots to land in a
+  group the ring is not in, and with `ZSDR_S31_GROUP2` (this loader: TCM group 2 is the diag16 ring, the DAC reader's
   bank and the snapshot bank) without the half duplex layout there is none, so Kconfig leaves it off. `rfprobe` and
   `osmosdr`, the apps that run the ring, take 8+8 bit up to 40 MS/s. The mode is `apps/vrt_49_2`'s
   ([rings](../../samples/rings-s31-diag.md#the-80-mss-mode)).
@@ -64,7 +64,7 @@ ring_sink_stage_idle();              /* nobody is inside the stage, nobody holds
 defines the function and exports one descriptor:
 
 ```c
-MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
+MULTIAPP_KERNEL_DEFINE(ring_sink, zsdr_diag16_sink_t, sink_scan16);
 ```
 
 - The descriptor `multiapp_kernel` is `{magic, stage name, type spelling, ABI hash, function}`. The
@@ -78,7 +78,7 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
   descriptor. An app rebuilt after a header changed refuses a kernel built before it, with both
   values in the log, and the other way round. The headers are configure dependencies, so both are
   rebuilt together. List every header that declares what is shared (rfprobe's list has
-  `esp_sdr_diag16.h` for the payload size). Standalone builds take no part.
+  `zsdr_diag16.h` for the payload size). Standalone builds take no part.
 - The file is `llext/files/<name>.llext` (build target `<name>_kernel`, part of `all`): the extension
   and the usual 32-byte trailer, with the loader's build id, the CRC-32 and, where an app has its
   stack size, the placement. Its magic is `MKT1`, not `MAP1`, so that a kernel never loads as an app
@@ -90,7 +90,7 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
   `exports.py --names` writes): a symbol the loader already exports (what the apps import) or a global
   symbol the extension `APP` names defines (the app, or the module that holds the stage). Anything
   else (another module's symbol, a static of the app, a libc function no app uses) stops the build
-  with a message that names the symbols. Weak relocations, loader objects (`ESP_SDR_HIGH_BUF_DEFINE()`
+  with a message that names the symbols. Weak relocations, loader objects (`ZSDR_HIGH_BUF_DEFINE()`
   and the like) and a missing descriptor stop it too.
 - The loader repeats the dependency half at run time (`kernel_check_deps()`). It refuses an extension
   in the kernel's `dependency[]` that is neither the running app nor the extension that holds the
@@ -98,7 +98,7 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
 - Why: llext resolves an import against every loaded extension, bumps its use count, and keeps only
   `LLEXT_MAX_DEPENDENCIES` of them, silently.
 - The descriptor is read before the constructors run, as it names the stage.
-- `INTERNAL`: its `ESP_SDR_CODE()`-placed code (IRAM) and its data and bss go to `module_heap`, the
+- `INTERNAL`: its `ZSDR_CODE()`-placed code (IRAM) and its data and bss go to `module_heap`, the
   region heap of the INTERNAL modules (S3: IRAM through the exec alias; S31: internal SRAM), the rest
   to PSRAM. Without it everything is in PSRAM. `sink_scan16` is INTERNAL (its sink runs at ring rate);
   of the two `hello_op` kernels one is of each kind. A stage whose function runs with interrupts off or
@@ -107,7 +107,7 @@ MULTIAPP_KERNEL_DEFINE(ring_sink, esp_sdr_diag16_sink_t, sink_scan16);
   `multiapp_stage_abi(<stage> HEADERS ... INTERNAL)`: `multiapp_kernel()` stops the build for such a
   stage without `INTERNAL`, and the loader refuses a kernel whose function is not in the kernel's
   `.module_fast` region (in `module_heap`, internal RAM): a trailer that says PSRAM, or code that
-  `ESP_SDR_CODE()` did not place, is in PSRAM whatever else the file says. `hello_op` takes either.
+  `ZSDR_CODE()` did not place, is in PSRAM whatever else the file says. `hello_op` takes either.
 - A kernel that needs something of the app makes it global there (`ring_dump` in rfprobe is global in
   the multiapp build only, `static` standalone). Its own functions stay `static`: llext exports every
   global of an extension to the ones loaded after it.
@@ -162,7 +162,7 @@ commands), `src/apps.c` (`multiapp_kernel_load()` and `_unload()`).
 
 ### A stage of a module: the 802.15.4 driver's `tx_gen`
 
-The ESP32-S3's second stage (`lib/ieee802154/ieee154_esp_sdr.c`, kernels in `tests/bench/wpan/kernels`) is
+The ESP32-S3's second stage (`lib/ieee802154/ieee154_zsdr.c`, kernels in `tests/bench/wpan/kernels`) is
 the driver's waveform generator, the function the ring's ACK burst and the DAC filler call to fill
 DAC words. It is defined in the `ieee154` module, not in the `wpan` app: the stage lives where the
 function pointer is used, whichever app drives the radio.
@@ -178,14 +178,14 @@ function pointer is used, whichever app drives the radio.
   `ieee154_dsp_tx_gen()` the kernels include) and `ieee154_phy.h` (`IEEE154_PHY_PSDU_MAX`, which sizes
   the state).
 - **The state goes through `user`.** The stage's type is `ieee154_dsp_tx_gen_fn_t` (the shape of
-  `esp_sdr_ring_gen_t` and `esp_sdr_tx_dac_gen_t`); the driver passes `&high->tx` as `user` in a
+  `zsdr_ring_gen_t` and `zsdr_tx_dac_gen_t`); the driver passes `&high->tx` as `user` in a
   multiapp build (`NULL` standalone, where the built-in function reads `high->tx` itself), so a kernel
   imports nothing in practice (the driver's own state is static). Were it to import a global of
   `ieee154`, the build check allows it (`APP ieee154`) and so does the loader: the module is the
   extension that holds the stage, which `kernel_check_deps()` takes besides the running app.
 - **The owner is whoever holds the radio.** Every thread that calls the generator holds `radio_lock`,
   so the stage has one owner at a time, handed on through that mutex.
-  - The ring thread syncs in `ack_prefix()` (each run's start) and idles when `esp_sdr_ring_run()`
+  - The ring thread syncs in `ack_prefix()` (each run's start) and idles when `zsdr_ring_run()`
     returns, before it unlocks.
   - The transmitting thread syncs after `radio_take()` and idles when the DAC has played the frame.
     The bench does the same.
@@ -208,8 +208,8 @@ function pointer is used, whichever app drives the radio.
     and the board reboots.
 - **Internal only.** `tx_gen` is declared `MULTIAPP_STAGE_DEFINE_INTERNAL()`: the generator runs with
   interrupts off, and a PSRAM kernel would stall whenever the flash is accessed.
-- **The oracle.** `wpan bench dma ack` ("%u words differ") is not in a multiapp build (`ESP_SDR_DMA`
-  depends on `!ESP_SDR_AS_EXTENSION`), so `wpan bench ack` prints "ack from the tx_gen stage: N words
+- **The oracle.** `wpan bench dma ack` ("%u words differ") is not in a multiapp build (`ZSDR_DMA`
+  depends on `!ZSDR_AS_EXTENSION`), so `wpan bench ack` prints "ack from the tx_gen stage: N words
   differ from the built-in generator" there: the stage's function builds the whole ACK into the
   bench's bank (the whole frame, then the ring's slice with the vector unit on, interrupts off) and the
   built-in one builds it into bank 1. `tx_gen_ref` (the same algorithm: `ieee154_dsp_tx_gen()`)

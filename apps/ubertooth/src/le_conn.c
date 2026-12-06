@@ -15,7 +15,7 @@
 
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "le_conn.h"
 
@@ -443,7 +443,7 @@ void le_conn_init(struct le_conn *conn, const struct le_conn_cfg *cfg)
 	conn->cur_mhz = conn->cfg.adv_mhz;
 }
 
-ESP_SDR_CODE(EVENT, le_conn_packet)
+ZSDR_CODE(EVENT, le_conn_packet)
 struct le_conn_action le_conn_packet(struct le_conn *conn, const struct le_conn_pkt *pkt, uint64_t now)
 {
 	struct le_conn_action action;
@@ -498,7 +498,7 @@ struct le_conn_action le_conn_packet(struct le_conn *conn, const struct le_conn_
 	return action;
 }
 
-ESP_SDR_CODE(CHUNK, le_conn_tick)
+ZSDR_CODE(CHUNK, le_conn_tick)
 struct le_conn_action le_conn_tick(struct le_conn *conn, uint64_t now)
 {
 	struct le_conn_action none;

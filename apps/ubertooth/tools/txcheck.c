@@ -85,7 +85,7 @@ static void print_error_vector(const struct txref_burst *ref_burst, long dev_hz,
 
 	txref_phase(ref_burst, (double)dev_hz, (double)if_hz, 0.5, total, phase);
 	for (unsigned int sample = ramp; sample < total - ramp; sample++) {
-		double angle = 2.0 * (ESP_SDR_TAU / 2.0) * phase[sample];
+		double angle = 2.0 * (ZSDR_TAU / 2.0) * phase[sample];
 		double err_i = txref_i(words[sample]) - GFSK_MOD_AMP * cos(angle),
 		       err_q = txref_q(words[sample]) - GFSK_MOD_AMP * sin(angle);
 		double radius = hypot(txref_i(words[sample]), txref_q(words[sample]));
@@ -295,11 +295,11 @@ static int cmd_tables(void)
 		"gfsk_mod.c gauss: integrated Gaussian pulse, BT 0.5, Q15, 3 symbols x 40 points",
 		values, 121, 13);
 	for (unsigned int i = 0; i <= 256U; i++) {
-		values[i] = lround(32768.0 * sin((ESP_SDR_TAU / 2.0) / 2 * i / 256.0));
+		values[i] = lround(32768.0 * sin((ZSDR_TAU / 2.0) / 2 * i / 256.0));
 	}
 	print_table("gfsk_mod.c qsin: 32768 sin(pi/2 i/256)", values, 257, 13);
 	for (unsigned int bin = 0; bin <= 128U; bin++) {
-		values[bin] = lround(32768.0 * 0.5 * (1.0 - cos(2.0 * (ESP_SDR_TAU / 2.0) * bin / 256.0)));
+		values[bin] = lround(32768.0 * 0.5 * (1.0 - cos(2.0 * (ZSDR_TAU / 2.0) * bin / 256.0)));
 	}
 	print_table("ubt_specan.c hann: periodic Hann, Q15, half", values, 129, 15);
 	for (unsigned int i = 0; i <= 32U; i++) {
@@ -312,8 +312,8 @@ static int cmd_tables(void)
 		for (unsigned int bit = 0; bit < 7U; bit++) {
 			reversed |= ((i >> bit) & 1U) << (6U - bit);
 		}
-		values[2U * i] = lround(32767.0 * cos(2.0 * (ESP_SDR_TAU / 2.0) * reversed / 256.0));
-		values[2U * i + 1U] = lround(32767.0 * sin(2.0 * (ESP_SDR_TAU / 2.0) * reversed / 256.0));
+		values[2U * i] = lround(32767.0 * cos(2.0 * (ZSDR_TAU / 2.0) * reversed / 256.0));
+		values[2U * i + 1U] = lround(32767.0 * sin(2.0 * (ZSDR_TAU / 2.0) * reversed / 256.0));
 	}
 	print_table("ubt_specan.c ubt_specan_w256 (esp-dsp layout: cos, sin, bit reversed)", values, 256,
 		    13);

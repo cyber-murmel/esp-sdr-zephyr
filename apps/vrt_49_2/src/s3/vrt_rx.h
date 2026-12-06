@@ -7,7 +7,7 @@
 
 #include <stdint.h>
 
-#include <esp_sdr/esp_sdr.h>
+#include <zsdr/zsdr.h>
 
 /* One captured burst, handed from the capture core to the stream core. */
 struct vrt_rx_burst {
@@ -16,9 +16,9 @@ struct vrt_rx_burst {
 	uint64_t timestamp_ns;
 	uint32_t freq_mhz;
 	uint32_t rate_hz;
-	int gain; /* ESP_SDR_RX_GAIN_AUTO or a fixed index */
+	int gain; /* ZSDR_RX_GAIN_AUTO or a fixed index */
 	int32_t full_scale; /* 512 raw (10-bit), 32768 decimated */
-	struct esp_sdr_iq16 iq[CONFIG_APP_RX_BURST_SAMPLES];
+	struct zsdr_iq16 iq[CONFIG_APP_RX_BURST_SAMPLES];
 };
 
 /* Smallest decimation: a decimated burst (16380 / m - 3 samples) must fit a burst. */

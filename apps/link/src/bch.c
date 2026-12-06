@@ -12,11 +12,11 @@
 
 #include "bch.h"
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
-/* Placed by category (esp_sdr_place.h), never inlined into a caller placed elsewhere. */
+/* Placed by category (zsdr_place.h), never inlined into a caller placed elsewhere. */
 #if defined(__ZEPHYR__)
-#define BCH_HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((noinline))
+#define BCH_HOT(cat, fn) ZSDR_CODE(cat, fn) __attribute__((noinline))
 #else
 #define BCH_HOT(cat, fn)
 #endif
@@ -164,7 +164,7 @@ static inline __attribute__((always_inline)) void tables_fill_sliced(struct bch_
 	}
 }
 
-ESP_SDR_CODE(COLD, bch_init)
+ZSDR_CODE(COLD, bch_init)
 int bch_init(struct bch_code *code, unsigned int field_degree, unsigned int max_errors)
 {
 	unsigned int field_order, parity_bits, parity_bytes, data_bytes_max, element = 1;
@@ -368,7 +368,7 @@ static inline __attribute__((always_inline)) void error_bits_flip(uint8_t *data,
 	}
 }
 
-ESP_SDR_CODE(CHUNK, bch_decode)
+ZSDR_CODE(CHUNK, bch_decode)
 int bch_decode(const struct bch_code *code, uint8_t *data, size_t data_bytes, uint8_t *parity)
 {
 	unsigned int max_errors = code->t, parity_bits = code->r;

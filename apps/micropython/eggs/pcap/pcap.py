@@ -3,14 +3,14 @@
 
 apps/pcap's channel mode on one channel at 2 MS/s: a power detector cuts bursts, and apps/pcap's
 decoders make Bluetooth LE packets, IEEE 802.15.4 frames and, from what neither claimed, records
-of the burst's modulation, symbol rate and bits (doc/modem/burst-gating.md). Where the esdr module has the
-engine (esdr.pcap_start(): the S3 in multiapp, esdr.PACKET_RATES, the ring's every 4th pair, two
+of the burst's modulation, symbol rate and bits (doc/modem/burst-gating.md). Where the zsdr module has the
+engine (zsdr.pcap_start(): the S3 in multiapp, zsdr.PACKET_RATES, the ring's every 4th pair, two
 of them averaged; the S31; the P4), a thread above MicroPython runs the detector where the
 samples land (the S3 and the S31: internal RAM, the thread on the other CPU; the P4: a ring in
-the heap the link fills, esdr.PCAP_RING_MIN) and a second one the decoders; each pass of the
-display loop takes their packets (esdr.pcap_take()). Elsewhere the radio receives into a ring in
-the heap (esdr.rx_start(wrap=True)) and each pass detects and decodes what came
-(esdr.pcap_feed()). The packets go into the table (pcap_view.py), newest first by default:
+the heap the link fills, zsdr.PCAP_RING_MIN) and a second one the decoders; each pass of the
+display loop takes their packets (zsdr.pcap_take()). Elsewhere the radio receives into a ring in
+the heap (zsdr.rx_start(wrap=True)) and each pass detects and decodes what came
+(zsdr.pcap_feed()). The packets go into the table (pcap_view.py), newest first by default:
 
   Ch      the channel: Bluetooth LE advertising 37, 38, 39 or 802.15.4 11 to 26
   Show    which packets: decoded ones with a good CRC, all, one protocol, the burst records,
@@ -19,7 +19,7 @@ the heap (esdr.rx_start(wrap=True)) and each pass detects and decodes what came
   Sort    newest, oldest, loudest, longest, most packets (per source when not grouped),
           source, type
   Gain    automatic or a fixed receive gain index
-  Save    the capture as pcapng on the SD card (/SD:/pcap/esdr-NNN.pcapng), apps/pcap's
+  Save    the capture as pcapng on the SD card (/SD:/pcap/zsdr-NNN.pcapng), apps/pcap's
           interfaces and records: Wireshark reads it as it reads apps/pcap's stream
   Hold    the table stops changing while the capture goes on
 
@@ -31,7 +31,7 @@ short display (the Communicator's) the table and the controls have a tab each.""
 import gc
 import time
 
-import esdr
+import zsdr
 from gnuradio import _gui, blocks, qtgui
 from PyQt5 import Qt
 
@@ -90,8 +90,8 @@ CHANNELS = _channels()
 def stream():
     """The rate to receive at and that stream's full scale: one of RATES (the lower first) the
     radio streams filtered, else one of its packet rates; None without either."""
-    pools = ((getattr(esdr, "RATES", ()), getattr(esdr, "FULL_SCALE", 16384)),
-             (getattr(esdr, "PACKET_RATES", ()), getattr(esdr, "PACKET_FULL_SCALE", 16384)))
+    pools = ((getattr(zsdr, "RATES", ()), getattr(zsdr, "FULL_SCALE", 16384)),
+             (getattr(zsdr, "PACKET_RATES", ()), getattr(zsdr, "PACKET_FULL_SCALE", 16384)))
     for rates, fs in pools:
         for r in RATES:
             if r in rates:
@@ -119,9 +119,9 @@ class Capture:
         self.ch = 0
         self.gain = "auto"
         self.freq = CHANNELS[0][1]
-        self.engine = ENGINE and hasattr(esdr, "pcap_start")
+        self.engine = ENGINE and hasattr(zsdr, "pcap_start")
         # Samples the engine's ring takes at least where it reads one (the P4), else none.
-        ring_min = getattr(esdr, "PCAP_RING_MIN", 0) if self.engine else RING_MIN
+        ring_min = getattr(zsdr, "PCAP_RING_MIN", 0) if self.engine else RING_MIN
         self.pkts = []
         self.count = 0
         self.trimmed = 0
@@ -147,7 +147,7 @@ class Capture:
             while True:
                 gc.collect()
                 try:
-                    self.state = esdr.pcap_new(self.freq, self.rate, shift=_shift(fs),
+                    self.state = zsdr.pcap_new(self.freq, self.rate, shift=_shift(fs),
                                                pool=pool)
                     break
                 except MemoryError:
@@ -157,7 +157,7 @@ class Capture:
             if not ring_min:
                 return
         else:
-            self.state = esdr.pcap_new(self.freq, self.rate, shift=_shift(fs))
+            self.state = zsdr.pcap_new(self.freq, self.rate, shift=_shift(fs))
         gc.collect()
         n = min(RING_ENGINE if self.engine else RING_MAX, int(gc.mem_free() * RING_SHARE) // 4)
         self.ring = None
@@ -174,11 +174,11 @@ class Capture:
         return -1 if self.gain == "auto" else int(self.gain)
 
     def start(self):
-        esdr.channel_bw(0)
-        esdr.tune(self.freq, offset=True)
-        esdr.rx_gain(self._gain_index())
-        esdr.rx_bandwidth(0)
-        esdr.pcap_tune(self.state, self.freq, 255 if self.gain == "auto" else int(self.gain))
+        zsdr.channel_bw(0)
+        zsdr.tune(self.freq, offset=True)
+        zsdr.rx_gain(self._gain_index())
+        zsdr.rx_bandwidth(0)
+        zsdr.pcap_tune(self.state, self.freq, 255 if self.gain == "auto" else int(self.gain))
         self.at0 += self.read + self.skew + 1
         self.read = 0
         self.skew = 0
@@ -188,22 +188,22 @@ class Capture:
             # Its stage (the P4: its ring) counts from 0 at every start.
             self.at0 = 0
             if self.ring is None:
-                esdr.pcap_start(self.state)
+                zsdr.pcap_start(self.state)
             else:
-                esdr.pcap_start(self.state, self.ring)
+                zsdr.pcap_start(self.state, self.ring)
             return
-        esdr.rx_start(self.rate, self.ring, 0, wrap=True)
-        self.gaps = esdr.rx_stats().get("gaps", 0)
+        zsdr.rx_start(self.rate, self.ring, 0, wrap=True)
+        self.gaps = zsdr.rx_stats().get("gaps", 0)
 
     def stop(self):
         if not self.running:
             return
         self.running = False
         if self.engine:
-            esdr.pcap_stop(self.state)
+            zsdr.pcap_stop(self.state)
         else:
-            esdr.rx_stop()
-        self._add(esdr.pcap_flush(self.state, ANALYSE))
+            zsdr.rx_stop()
+        self._add(zsdr.pcap_flush(self.state, ANALYSE))
 
     def retune(self, ch=None, gain=None):
         if ch is not None:
@@ -252,8 +252,8 @@ class Capture:
         if self.engine:
             return self._take(t0)
         cap = len(self.ring) // 4
-        total = esdr.rx_count()
-        gaps = esdr.rx_stats().get("gaps", 0)
+        total = zsdr.rx_count()
+        gaps = zsdr.rx_stats().get("gaps", 0)
         if gaps != self.gaps:
             # The radio lost input somewhere since: a gap for the detector.
             self.gaps = gaps
@@ -268,7 +268,7 @@ class Capture:
             m = min(total - self.read, cap - pos, FEED_SAMPLES)
             at = self.at0 + self.read + self.skew
             analyse = ANALYSE if total - self.read < cap * BEHIND else 0
-            raw = esdr.pcap_feed(self.state, self.ring, pos, m, at, analyse)
+            raw = zsdr.pcap_feed(self.state, self.ring, pos, m, at, analyse)
             self.read += m
             new += raw
         self._add(new)
@@ -278,11 +278,11 @@ class Capture:
         # The engine's decoders run on their own thread: their packets, TAKE at a time, made
         # Pkt objects in C where the module can (pcap_take_pkts: dissected, their attributes
         # in one allocation).
-        made = getattr(esdr, "pcap_take_pkts", None)
+        made = getattr(zsdr, "pcap_take_pkts", None)
         new = []
         while time.ticks_diff(time.ticks_ms(), t0) < TAKE_MS:
             if made is None:
-                got = esdr.pcap_take(self.state, TAKE)
+                got = zsdr.pcap_take(self.state, TAKE)
             else:
                 got = made(self.state, TAKE, pv.Pkt, self.count + len(new), self.run_t0,
                            self.at0, self.rate, self.freq)
@@ -305,7 +305,7 @@ class Capture:
         """The capture's share of the time since the app started (of one CPU: on the badge's P4
         the engine's threads run on the other, so it may pass 100 %), and what it lost: the ring
         overrun, or the engine a stage behind the radio or out of burst buffers."""
-        st = esdr.pcap_stats(self.state)
+        st = zsdr.pcap_stats(self.state)
         span = time.ticks_diff(time.ticks_ms(), self.t_start) * 1000
         busy = st["busy_us"] + st.get("det_us", 0) + st.get("dec_us", 0)
         lost = st.get("lapped", 0) + st.get("pool_full", 0) + st.get("ring_lost", 0) \
@@ -319,27 +319,27 @@ class Capture:
         board = os.uname().machine
         path = None
         for k in range(1000):
-            p = "/SD:/pcap/esdr-{:03d}.pcapng".format(k)
+            p = "/SD:/pcap/zsdr-{:03d}.pcapng".format(k)
             try:
                 os.stat(p)
             except OSError:
                 path = p
                 break
-        path = blocks.board_path(path or "/SD:/pcap/esdr-999.pcapng")
+        path = blocks.board_path(path or "/SD:/pcap/zsdr-999.pcapng")
         vol = blocks._volume_of(path)
         was = self.running
         self.stop()
-        esdr.claim(vol)
+        zsdr.claim(vol)
         try:
             blocks._makedirs(path)
             with open(path, "wb") as f:
-                blocks._write(f, esdr.pcapng_head(board, "Zephyr", "esp-sdr MicroPython Pcap"),
+                blocks._write(f, zsdr.pcapng_head(board, "Zephyr", "zsdr MicroPython Pcap"),
                               path)
                 for p in self.pkts:
                     t_ns = self.epoch_ns + int(p.t * 1e9)
-                    blocks._write(f, esdr.pcapng_epb(p.iface, t_ns, p.rec, p.comment), path)
+                    blocks._write(f, zsdr.pcapng_epb(p.iface, t_ns, p.rec, p.comment), path)
         finally:
-            esdr.release(vol)
+            zsdr.release(vol)
             if was:
                 self.start()
         return path
@@ -640,7 +640,7 @@ def _print_new(new):
 
 
 def main():
-    esdr.init()
+    zsdr.init()
     cap = Capture()
     view = View(cap)
     headless = _gui.headless()

@@ -1,6 +1,6 @@
 common:
   tags:
-    - esp-sdr
+    - zsdr
     - stream
   platform_allow:
     - native_sim
@@ -8,7 +8,7 @@ common:
   integration_platforms:
     - native_sim
 tests:
-  unit.esp_sdr.vrt_49_2: {}
-  unit.esp_sdr.vrt_49_2.asan:
+  unit.zsdr.vrt_49_2: {}
+  unit.zsdr.vrt_49_2.asan:
     extra_configs:
       - CONFIG_ASAN=y

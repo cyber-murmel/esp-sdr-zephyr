@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Write the list of an app's hot flash block (CONFIG_ESP_SDR_HOT_TEXT) from CPU profiles.
+"""Write the list of an app's hot flash block (CONFIG_ZSDR_HOT_TEXT) from CPU profiles.
 
     hot_text.py <build dir> <list file> <capture>... [--budget BYTES] [--threads PREFIX,...]
                 [--also NAME,...] [--dry-run]
 
 <build dir> is the app's build of the image the captures came from (the directory holding
 zephyr/zephyr.elf, zephyr/zephyr.map, zephyr/.config and compile_commands.json); <list file> is the
-file the app passes to esp_sdr_hot_text() (lib/esp_sdr/place.cmake). A capture is console output
-of "prof dump" (CONFIG_ESP_SDR_CPU_PROF) or of Zephyr's "perf printbuf" (prof_map.py reads both; a
+file the app passes to zsdr_hot_text() (lib/zsdr/place.cmake). A capture is console output
+of "prof dump" (CONFIG_ZSDR_CPU_PROF) or of Zephyr's "perf printbuf" (prof_map.py reads both; a
 perf sample counts for its program counter only); --threads keeps the samples of the threads whose
 names start with one of the prefixes (prof dumps).
 
 The flash functions the captures sampled are ranked by samples per byte, and the densest taken
 while their text and literals (their sizes in the linked map, after relaxation) fit the budget:
-CONFIG_ESP_SDR_HOT_TEXT_BUDGET of the build (or --budget) less what the rules already place in the
-block (ESP_SDR_HOTBLOCK, the .text.esp_sdr_hot.* input sections). Functions tagged COLD
-(esp_sdr_place.h) never go in. The list holds one statement per object, archive and member, in the
+CONFIG_ZSDR_HOT_TEXT_BUDGET of the build (or --budget) less what the rules already place in the
+block (ZSDR_HOTBLOCK, the .text.zsdr_hot.* input sections). Functions tagged COLD
+(zsdr_place.h) never go in. The list holds one statement per object, archive and member, in the
 order of each object's densest function; the file keeps its leading comment and gets the
 statements after it. --also counts the named functions wherever the profiled image ran them (IRAM,
 say), for a rule change that moves them to flash. --dry-run prints the statements instead.
@@ -34,7 +34,7 @@ import prof_map  # noqa: E402
 
 FLASH_TEXT = (0x42000000, 0x44000000)
 CODE = (0x40370000, 0x44000000)  # IRAM and flash text, for --also
-HOT_RULED = re.compile(r"^\.(text|literal)\.esp_sdr_hot\.")
+HOT_RULED = re.compile(r"^\.(text|literal)\.zsdr_hot\.")
 
 
 def map_sections(text, lo=FLASH_TEXT[0], hi=FLASH_TEXT[1]):
@@ -139,9 +139,9 @@ def main():
     args = ap.parse_args()
     build = Path(args.build)
 
-    budget = args.budget or config_value(build, "CONFIG_ESP_SDR_HOT_TEXT_BUDGET")
+    budget = args.budget or config_value(build, "CONFIG_ZSDR_HOT_TEXT_BUDGET")
     if budget is None:
-        sys.exit("no budget: CONFIG_ESP_SDR_HOT_TEXT_BUDGET is not in the build's .config")
+        sys.exit("no budget: CONFIG_ZSDR_HOT_TEXT_BUDGET is not in the build's .config")
     img = prof_map.Image(build / "zephyr" / "zephyr.elf")
     also = {n for n in args.also.split(",") if n}
     secs = map_sections((build / "zephyr" / "zephyr.map").read_text(errors="replace"),

@@ -17,7 +17,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 #include <test_rng.h>
 
 #include "decode.h"
@@ -161,7 +161,7 @@ static uint32_t gfsk(const uint8_t *air, uint32_t len, uint32_t sps, double *oi,
 {
 	const int taps = 3 * (int)sps + 1, half = 3 * (int)sps / 2;
 	const int n = 8 * (int)len * (int)sps;
-	const double sigma = sqrt(log(2.0)) / (ESP_SDR_TAU * BT);
+	const double sigma = sqrt(log(2.0)) / (ZSDR_TAU * BT);
 	double g[13], sum = 0.0, phase = 0.0;
 
 	for (int m = 0; m < taps; m++) {
@@ -183,7 +183,7 @@ static uint32_t gfsk(const uint8_t *air, uint32_t len, uint32_t sps, double *oi,
 				f += g[m] * (((air[bit / 8] >> (bit % 8)) & 1) != 0 ? 1.0 : -1.0);
 			}
 		}
-		phase += f / sum * (ESP_SDR_TAU / 2.0) * H / sps;
+		phase += f / sum * (ZSDR_TAU / 2.0) * H / sps;
 		oi[i] = cos(phase);
 		oq[i] = sin(phase);
 	}
@@ -227,7 +227,7 @@ static void capture(struct burst *b, const struct part *parts, size_t nparts, ui
 	}
 	test_rng_seed(seed);
 	for (uint32_t i = 0; i < n; i++) {
-		double ph = ESP_SDR_TAU * offset_hz / rate * i;
+		double ph = ZSDR_TAU * offset_hz / rate * i;
 		double c = cos(ph), s = sin(ph);
 		double re = sig_i[i] * c - sig_q[i] * s + sigma * test_rng_gauss();
 		double im = sig_i[i] * s + sig_q[i] * c + sigma * test_rng_gauss();
@@ -601,7 +601,7 @@ ZTEST(pcap_ble, test_noise_only)
 	/* A carrier 300 kHz off the centre. */
 	noise(&b, CAP_MAX, 4000000U, 100.0, RNG_SEED);
 	for (uint32_t i = 0; i < CAP_MAX; i++) {
-		double ph = ESP_SDR_TAU * 300e3 / 4e6 * i;
+		double ph = ZSDR_TAU * 300e3 / 4e6 * i;
 
 		iq[2U * i] = to16(iq[2U * i] + AMP * cos(ph));
 		iq[2U * i + 1U] = to16(iq[2U * i + 1U] + AMP * sin(ph));

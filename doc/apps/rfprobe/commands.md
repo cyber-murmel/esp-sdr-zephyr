@@ -8,7 +8,7 @@ Part of the reference of [rfprobe](../../../tests/bench/rfprobe/README.rst). Rea
 
 ## Tuning, filters and gain
 
-- `probe f <MHz>`: tunes through the library's plan and prints the return of `esp_sdr_set_freq()`. A return of -34 is -ERANGE: the VCO left its window.
+- `probe f <MHz>`: tunes through the library's plan and prints the return of `zsdr_set_freq()`. A return of -34 is -ERANGE: the VCO left its window.
 - `probe raw <PLL MHz> [kHz]`: programs the PLL directly and stops retuning around captures and transmissions. The LO divider stays as the last `probe f` left it (on below 2210 MHz: LO = PLL / 1.2).
 - `probe cbw <0..2>`: 0 is 20 MHz and 2 is 40 MHz, applied by retuning. The analog filters open to about +-18 MHz.
 

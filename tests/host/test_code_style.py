@@ -18,7 +18,7 @@ except ImportError:  # tool mode without pytest
     REPO = Path(__file__).resolve().parents[2]
 
 # Repo-relative files or directory prefixes. Each module conversion adds its paths here.
-CONVERTED = ["drivers/", "lib/app_common", "lib/boot_select", "lib/bluetooth_le", "lib/zigbee", "lib/lora", "lib/ieee802154", "lib/esdr", "lib/esp_sdr/src/esp_sdr.c", "lib/esp_sdr/src/esp_sdr_calstore.c", "lib/esp_sdr/src/esp_sdr_temp.c", "lib/esp_sdr/src/esp_sdr_lte.c", "lib/esp_sdr/src/esp_sdr_prof.c", "lib/esp_sdr/src/esp_sdr_rx.c", "lib/esp_sdr/src/esp_sdr_s31.c", "lib/esp_sdr/src/esp_sdr_gain_guard.c", "lib/esp_sdr/src/esp_sdr_hdx.c", "lib/esp_sdr/src/esp_sdr_replay.c", "lib/esp_sdr/src/esp_sdr_priv.h", "lib/esp_sdr/src/esp_sdr_trig.c", "lib/esp_sdr/src/esp_sdr_arb.c", "lib/esp_sdr/src/esp_sdr_arb_pred.h", "lib/esp_sdr/src/esp_sdr_mark.h", "lib/esp_sdr/src/esp_sdr_ring_geom.h", "lib/esp_sdr/src/esp_sdr_gapless_servo.h", "lib/esp_sdr/src/esp_sdr_sweep.h", "lib/esp_sdr/src/esdr_dma_ring.c", "lib/esp_sdr/src/esp_sdr_dma.c", "lib/esp_sdr/src/esp_sdr_chancap.c", "lib/esp_sdr/src/esp_sdr_chancap_dsp.h", "lib/esp_sdr/src/esp_sdr_diag.c", "lib/esp_sdr/src/esp_sdr_diag16.c", "lib/esp_sdr/src/esp_sdr_diag_dsp.h", "lib/esp_sdr/src/esp_sdr_gapless.c", "lib/esp_sdr/src/esp_sdr_gapless_sort.h", "lib/esp_sdr/src/esp_sdr_ring.c", "lib/esp_sdr/src/esp_sdr_ring_stage.c", "lib/esp_sdr/src/esp_sdr_dumpring.c", "lib/esp_sdr/src/esp_sdr_paced.c", "lib/esp_sdr/src/esp_sdr_paced_blk.c", "lib/esp_sdr/src/esp_sdr_paced_blk.h", "lib/esp_sdr/src/esp_sdr_tx.c", "lib/esp_sdr/src/esp_sdr_tx_dac.c", "lib/esp_sdr/src/txs/", "apps/c6_bootstrap", "apps/zstack", "apps/chancap", "apps/mch2022_coproc", "apps/lora", "apps/pcap", "apps/multiapp", "apps/link", "apps/vrt_49_2", "apps/osmosdr", "apps/ubertooth", "apps/micropython"]
+CONVERTED = ["drivers/", "lib/app_common", "lib/boot_select", "lib/bluetooth_le", "lib/zigbee", "lib/lora", "lib/ieee802154", "lib/zsdr", "lib/zsdr/src/zsdr.c", "lib/zsdr/src/zsdr_calstore.c", "lib/zsdr/src/zsdr_temp.c", "lib/zsdr/src/zsdr_lte.c", "lib/zsdr/src/zsdr_prof.c", "lib/zsdr/src/zsdr_rx.c", "lib/zsdr/src/zsdr_s31.c", "lib/zsdr/src/zsdr_gain_guard.c", "lib/zsdr/src/zsdr_hdx.c", "lib/zsdr/src/zsdr_replay.c", "lib/zsdr/src/zsdr_priv.h", "lib/zsdr/src/zsdr_trig.c", "lib/zsdr/src/zsdr_arb.c", "lib/zsdr/src/zsdr_arb_pred.h", "lib/zsdr/src/zsdr_mark.h", "lib/zsdr/src/zsdr_ring_geom.h", "lib/zsdr/src/zsdr_gapless_servo.h", "lib/zsdr/src/zsdr_sweep.h", "lib/zsdr/src/zsdr_dma_ring.c", "lib/zsdr/src/zsdr_dma.c", "lib/zsdr/src/zsdr_chancap.c", "lib/zsdr/src/zsdr_chancap_dsp.h", "lib/zsdr/src/zsdr_diag.c", "lib/zsdr/src/zsdr_diag16.c", "lib/zsdr/src/zsdr_diag_dsp.h", "lib/zsdr/src/zsdr_gapless.c", "lib/zsdr/src/zsdr_gapless_sort.h", "lib/zsdr/src/zsdr_ring.c", "lib/zsdr/src/zsdr_ring_stage.c", "lib/zsdr/src/zsdr_dumpring.c", "lib/zsdr/src/zsdr_paced.c", "lib/zsdr/src/zsdr_paced_blk.c", "lib/zsdr/src/zsdr_paced_blk.h", "lib/zsdr/src/zsdr_tx.c", "lib/zsdr/src/zsdr_tx_dac.c", "lib/zsdr/src/txs/", "apps/c6_bootstrap", "apps/zstack", "apps/chancap", "apps/mch2022_coproc", "apps/lora", "apps/pcap", "apps/multiapp", "apps/link", "apps/vrt_49_2", "apps/osmosdr", "apps/ubertooth", "apps/micropython"]
 
 SUFFIXES = (".c", ".h")
 # i, j, k: plain index counters; i, q: I/Q sample values. id is an English word, sh is Zephyr's shell handler
@@ -291,7 +291,7 @@ def test_do_while_counts_one_level():
 
 
 def test_macro_wrapped_definition_is_found():
-    text = "ESP_SDR_CODE(SAMPLE, fill) static ALWAYS_INLINE void fill(int count)\n{\n int n;\n}\n"
+    text = "ZSDR_CODE(SAMPLE, fill) static ALWAYS_INLINE void fill(int count)\n{\n int n;\n}\n"
     violations = check_text(text)
     assert len(violations) == 1 and ": fill: C1:" in violations[0]
 
@@ -407,7 +407,7 @@ def test_include_guard_and_plain_if_groups_stay_whole():
 
 
 def test_struct_after_macro_call_without_semicolon():
-    text = "ESP_SDR_THING(x)\nstruct holder {\n int n;\n};\n" + wrap("x();")
+    text = "ZSDR_THING(x)\nstruct holder {\n int n;\n};\n" + wrap("x();")
     assert rules(text) == []
 
 

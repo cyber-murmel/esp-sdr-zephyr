@@ -13,8 +13,8 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include <vrt/vrt_init.h>
 #include <vrt/vrt_read.h>
@@ -37,8 +37,8 @@ LOG_MODULE_DECLARE(stream, LOG_LEVEL_INF);
 #define CONTEXT_PERIOD_MS  1000
 #define SELFTEST_PACKETS   4
 
-static ESP_SDR_DATA_F(SCRATCH, packet, NOINIT) uint32_t packet[PACKET_WORDS];
-static ESP_SDR_DATA_F(SCRATCH, body, NOINIT) uint32_t body[SAMPLES_PER_PACKET];
+static ZSDR_DATA_F(SCRATCH, packet, NOINIT) uint32_t packet[PACKET_WORDS];
+static ZSDR_DATA_F(SCRATCH, body, NOINIT) uint32_t body[SAMPLES_PER_PACKET];
 static uint8_t data_count, context_count;
 static uint32_t context_freq_mhz, context_rate_hz, context_bits;
 /* Item size of the signal data, 8, 12 or 16 bits; set by a VITA command. */
@@ -69,7 +69,7 @@ static void init_header(struct vrt_packet *pkt, enum vrt_packet_type type, uint8
 /* Decode a few packets back with libvrt to check the encoder output. */
 static void selftest(int32_t words)
 {
-	static ESP_SDR_DATA_F(SCRATCH, copy, NOINIT) uint32_t copy[PACKET_WORDS];
+	static ZSDR_DATA_F(SCRATCH, copy, NOINIT) uint32_t copy[PACKET_WORDS];
 	struct vrt_packet parsed;
 	int32_t result;
 
@@ -168,7 +168,7 @@ void vrt_rx_burst(const struct vrt_rx_burst *burst)
 			break;
 		}
 		for (uint32_t j = 0; j < count; j++) {
-			const struct esp_sdr_iq16 *sample = &burst->iq[off + j];
+			const struct zsdr_iq16 *sample = &burst->iq[off + j];
 
 			clipped |= sample->i >= burst->full_scale - 1 || sample->i <= -burst->full_scale ||
 				   sample->q >= burst->full_scale - 1 || sample->q <= -burst->full_scale;

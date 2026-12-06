@@ -2,7 +2,7 @@
 """The stock Wi-Fi driver as a module (doc/apps/multiapp-internals.md): the boot runs wifitest, and
 the board finds the access points around it. Needs at least one in range.
 
-    west twister -T apps/multiapp -s sample.esp_sdr.multiapp.wifi.hil --device-testing \\
+    west twister -T apps/multiapp -s sample.zsdr.multiapp.wifi.hil --device-testing \\
         --hardware-map tests/regression/hardware-map.yaml \\
         --flash-command "$PWD/scripts/twister-flash.py"
 """

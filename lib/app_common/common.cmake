@@ -5,8 +5,8 @@
 # across resets (app_crash.h).
 
 include(${ZEPHYR_BASE}/samples/subsys/usb/common/common.cmake)
-# The placement rules (esp_sdr_place.h), also where the library is not built.
-include(${CMAKE_CURRENT_LIST_DIR}/../esp_sdr/place.cmake)
+# The placement rules (zsdr_place.h), also where the library is not built.
+include(${CMAKE_CURRENT_LIST_DIR}/../zsdr/place.cmake)
 
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_LIST_DIR}/include)
 target_sources(app PRIVATE

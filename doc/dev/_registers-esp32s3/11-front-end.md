@@ -24,10 +24,10 @@ while FE_BASE_INDEX reads 0; the code does not check it.
 
 Evidence:
 
-- `lib/esp_sdr/src/esp_sdr_priv.h:165-170` (slot 0)
+- `lib/zsdr/src/zsdr_priv.h:165-170` (slot 0)
 - FE_BASE_INDEX: *decompile*
 - FE_TX_GAIN_INDEX: *decompile* S3 `phy_test.o`, `phy_feature.o`
-- FE_FORCE_TXON: *measured* bench 2026-10-05; *working* `lib/esp_sdr/src/esp_sdr_tx.c:84-87`, `lib/esp_sdr/src/esp_sdr_rx.c:84-86`; *decompile* S3 `phy_test.o`, `phy_feature.o`
+- FE_FORCE_TXON: *measured* bench 2026-10-05; *working* `lib/zsdr/src/zsdr_tx.c:84-87`, `lib/zsdr/src/zsdr_rx.c:84-86`; *decompile* S3 `phy_test.o`, `phy_feature.o`
 
 #### Register FE_R100_REG (0x60006100)
 

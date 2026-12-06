@@ -7,11 +7,11 @@
  *
  * DAC conventions (derived from lib/ieee802154/ieee154_dsp.h and the
  * osmosdr transmit path):
- *  - Words are esp_sdr_tx_word() words at the 40 MS/s DAC rate: I in bits
+ *  - Words are zsdr_tx_word() words at the 40 MS/s DAC rate: I in bits
  *    9:0, Q in bits 19:10, 10 bit two's complement. 40 samples per symbol.
  *  - A baseband phase that grows (I + jQ turning counter clockwise) puts the
  *    carrier above the LO. The wanted channel f0 is therefore sent with the LO
- *    GFSK_MOD_IF_HZ below it (esp_sdr_set_freq(f0 - 4)), as the 802.15.4
+ *    GFSK_MOD_IF_HZ below it (zsdr_set_freq(f0 - 4)), as the 802.15.4
  *    driver does with LO_OFFSET_MHZ 4: the LO leakage then sits 4 MHz and the
  *    image 8 MHz away from the channel (osmosdr measured about 40 and 43 dB down).
  *    A 4 MHz IF is a whole number of periods (10 samples) per symbol period
@@ -19,7 +19,7 @@
  *  - The amplitude is a table property (gfsk_lut_init()), the envelope is
  *    constant: the analog TX compresses amplitude, so keep it moderate (the
  *    802.15.4 PHY uses 300 of 511) and set the output power with the TX gain
- *    step (esp_sdr_tx_set_gain()).
+ *    step (zsdr_tx_set_gain()).
  *
  * Design: the phase of symbol s at sample k is
  *   IF(40 s + k) + D sum_{j<s-1} b_j + D (b[s-1] A[k] + b[s] B[k] + b[s+1] C[k])
@@ -59,7 +59,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include <esp_sdr/esp_sdr_tx.h>
+#include <zsdr/zsdr_tx.h>
 
 /* Output rate and symbol timing. */
 #define GFSK_MOD_RATE_HZ 40000000U
@@ -69,7 +69,7 @@
 /* The IF of the existing TX paths: LO = channel - 4 MHz, carrier at +4 MHz in the DAC words. */
 #define GFSK_MOD_IF_HZ 4000000
 
-/* The LO sits this far below the channel: esp_sdr_set_freq(channel - GFSK_MOD_LO_OFFSET_MHZ). */
+/* The LO sits this far below the channel: zsdr_set_freq(channel - GFSK_MOD_LO_OFFSET_MHZ). */
 #define GFSK_MOD_LO_OFFSET_MHZ ((unsigned int)(GFSK_MOD_IF_HZ / 1000000))
 
 /* Default digital amplitude (of 511) and ramp. */
@@ -90,7 +90,7 @@
 /* DAC word of a sample within +-511. */
 static inline uint32_t gfsk_word(int32_t i, int32_t q)
 {
-	return esp_sdr_tx_word((int16_t)i, (int16_t)q);
+	return zsdr_tx_word((int16_t)i, (int16_t)q);
 }
 
 /* Sine table: one DAC word per phase step, amplitude baked in. */
@@ -216,13 +216,13 @@ static inline uint32_t gfsk_mod_data_start(const struct gfsk_mod *mod)
 }
 
 /*
- * DAC words for samples [index, index + count): an esp_sdr_tx_dac_gen_t body (the
+ * DAC words for samples [index, index + count): an zsdr_tx_dac_gen_t body (the
  * words are a pure function of the index, @p mod is not written). A burst is
- * zero (esp_sdr_tx_word(0, 0)) beyond its end, a loop or carrier wraps at the period.
+ * zero (zsdr_tx_word(0, 0)) beyond its end, a loop or carrier wraps at the period.
  */
 void gfsk_mod_gen(const struct gfsk_mod *mod, uint32_t *dst, uint64_t index, uint32_t count);
 
-/* gfsk_mod_gen() with the esp_sdr_tx_dac_gen_t signature; @p user is the struct gfsk_mod. */
+/* gfsk_mod_gen() with the zsdr_tx_dac_gen_t signature; @p user is the struct gfsk_mod. */
 void gfsk_mod_gen_cb(void *user, uint32_t *dst, uint64_t index, uint32_t count);
 
 /*

@@ -23,7 +23,7 @@ tools that the lints and the build report check.
 | [Smoke](testing-ci.md#smoke-tests) | `apps/*/sample.yaml`, `samples/*/sample.yaml` | build, and one board | every app builds; boot checks on the board |
 
 Integration suites run end to end under twister, except the S3 variant of
-`esp_sdr_rx_api` and `esp_sdr_chancap_api`; those two are
+`zsdr_rx_api` and `zsdr_chancap_api`; those two are
 deployed by hand ([ESP32-S3](testing-integration.md#esp32-s3)).
 
 The MCH2022 badge's FPGA gateware has simulations of its own, run with pytest in `gateware/`

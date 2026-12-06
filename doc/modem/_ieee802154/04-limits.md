@@ -3,7 +3,7 @@
 ### Not done
 
 - CCA and energy detection (CCA always reports clear).
-- Dropping frames for other addresses. Every frame with a good FCS goes up to L2, which filters it. With `CONFIG_ESP_SDR_IEEE802154_AUTO_ACK` the driver reports `IEEE802154_HW_FILTER`, but the addresses `filter()` sets decide only which frames get an ACK ([How it is built](#how-it-is-built)).
+- Dropping frames for other addresses. Every frame with a good FCS goes up to L2, which filters it. With `CONFIG_ZSDR_IEEE802154_AUTO_ACK` the driver reports `IEEE802154_HW_FILTER`, but the addresses `filter()` sets decide only which frames get an ACK ([How it is built](#how-it-is-built)).
 - RSSI.
 - A calibrated TX power: dBm is mapped onto the vendor ladder with +20 dBm assumed at the top.
 - The ESP32-C6 as a software radio. Its CPU-paced transmit stops at 250 kS/s, far below the 2 Mchip/s ([Paced streams](../../samples/paced.md)).
@@ -57,7 +57,7 @@ A reference radio is planned in [ZigBit reference](../../dev/zigbit.md).
 
 #### Zephyr L2 and OpenThread
 
-The L2 build compiles (CI builds it: `regression.esp_sdr.ieee802154_link.s3_l2`). It is untested on the air.
+The L2 build compiles (CI builds it: `regression.zsdr.ieee802154_link.s3_l2`). It is untested on the air.
 
 #### Sampling clock drift
 

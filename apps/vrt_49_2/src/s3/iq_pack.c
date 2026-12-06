@@ -3,7 +3,7 @@
  */
 
 #include <zephyr/sys/util.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "iq_pack.h"
 
@@ -26,8 +26,8 @@ static inline uint32_t item(int32_t value, int32_t shift, int32_t lim, uint32_t 
 	return (uint32_t)CLAMP(value, -lim, lim - 1) & mask;
 }
 
-ESP_SDR_CODE(SAMPLE, iq_pack)
-size_t iq_pack(const struct esp_sdr_iq16 *samples, size_t count, unsigned int bits, int32_t full_scale,
+ZSDR_CODE(SAMPLE, iq_pack)
+size_t iq_pack(const struct zsdr_iq16 *samples, size_t count, unsigned int bits, int32_t full_scale,
 	       uint32_t *words)
 {
 	int32_t lim = 1 << (bits - 1U);

@@ -102,7 +102,7 @@ def test_esptool_goes_on_for_the_esp32s3(tmp_path, cmd, monkeypatch):
 def test_esptool_looks_for_the_board_next(tmp_path, cmd, no_board, series):
     """An ESP32-S3 build, and a directory without MCUboot, with no board on USB: "no board", as before."""
     path = build(tmp_path, series) if series else tmp_path
-    with pytest.raises(Died, match="0 esp-sdr boards on USB"):
+    with pytest.raises(Died, match="0 zsdr boards on USB"):
         cmd.do_run(run_args(path), [])
 
 

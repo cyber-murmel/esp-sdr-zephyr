@@ -23,7 +23,7 @@
 #include <string.h>
 #include <time.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "ofdm.h"
 #include "ofdm_frame.h"
@@ -63,7 +63,7 @@ static double randn(void)
 {
 	double uniform_a = (rand() + 1.0) / ((double)RAND_MAX + 2.0), uniform_b = rand() / (double)RAND_MAX;
 
-	return sqrt(-2.0 * log(uniform_a)) * cos(ESP_SDR_TAU * uniform_b);
+	return sqrt(-2.0 * log(uniform_a)) * cos(ZSDR_TAU * uniform_b);
 }
 
 static unsigned int bit_at(const uint8_t *bytes, size_t i)
@@ -88,7 +88,7 @@ static int check_fft(void)
 		double sum_re = 0.0, sum_im = 0.0;
 
 		for (unsigned int sample = 0; sample < size; sample++) {
-			double angle = -ESP_SDR_TAU * (double)k * (double)sample / (double)size;
+			double angle = -ZSDR_TAU * (double)k * (double)sample / (double)size;
 
 			sum_re += input[sample].re * cos(angle) - input[sample].im * sin(angle);
 			sum_im += input[sample].re * sin(angle) + input[sample].im * cos(angle);
@@ -115,7 +115,7 @@ static void channel(size_t len, unsigned int off, double snr_db, double cfo_hz, 
 	enum { TAPS = 31 };
 	static const double taps_mp[3][2] = {{1.0, 0.0}, {0.25, -0.1}, {0.0, 0.08}};
 	static double rot_i[2 * WIN + TAPS], rot_q[2 * WIN + TAPS];
-	double lowpass[TAPS], power = 0.0, noise, phase_step = ESP_SDR_TAU * cfo_hz / FS, tap_sum = 0.0;
+	double lowpass[TAPS], power = 0.0, noise, phase_step = ZSDR_TAU * cfo_hz / FS, tap_sum = 0.0;
 	unsigned int nfull = rx_div * WIN + TAPS;
 	int ntaps = multipath ? 3 : 1;
 
@@ -124,8 +124,8 @@ static void channel(size_t len, unsigned int off, double snr_db, double cfo_hz, 
 		double offset = k - (TAPS - 1) / 2.0, cutoff = 0.45 / rx_div;
 
 		lowpass[k] = (offset == 0.0 ? 2.0 * cutoff
-				 : sin(ESP_SDR_TAU * cutoff * offset) / (ESP_SDR_TAU / 2.0 * offset)) *
-		       (0.5 - 0.5 * cos(ESP_SDR_TAU * k / (TAPS - 1)));
+				 : sin(ZSDR_TAU * cutoff * offset) / (ZSDR_TAU / 2.0 * offset)) *
+		       (0.5 - 0.5 * cos(ZSDR_TAU * k / (TAPS - 1)));
 		tap_sum += lowpass[k];
 	}
 	for (int k = 0; k < TAPS; k++) {
@@ -431,8 +431,8 @@ static void decode_split(const struct ofdm_cfg *config, enum ofdm_mod mod,
 	fork_phase = atan2f(wk2.trk.im, wk2.trk.re);
 	carried_phase = atan2f(ctx.w0.trk.im, ctx.w0.trk.re) +
 			atan2f(ctx.w0.rate.im, ctx.w0.rate.re);
-	delta = fabsf(remainderf(fork_phase - carried_phase, ESP_SDR_TAU_F)) *
-		(360.0f / ESP_SDR_TAU_F);
+	delta = fabsf(remainderf(fork_phase - carried_phase, ZSDR_TAU_F)) *
+		(360.0f / ZSDR_TAU_F);
 	acc->pe_sum += delta;
 	acc->pe_max = delta > acc->pe_max ? delta : acc->pe_max;
 	ofdm_rx_part(&ctx, &wk2, win, mod, mid, ctx.ndata, got + offset, &err);

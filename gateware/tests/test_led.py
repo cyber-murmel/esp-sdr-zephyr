@@ -5,10 +5,10 @@ worked out by hand here, not from the module's formulas."""
 import pytest
 from amaranth.sim import Simulator
 
-from esdr_fpga.core import Core
-from esdr_fpga.link import LINK_REGS, LinkCore
-from esdr_fpga.prims import LED_RUN, LedBus, LedFade, led_colour, led_setup
-from esdr_fpga.regs import REGS
+from zsdr_fpga.core import Core
+from zsdr_fpga.link import LINK_REGS, LinkCore
+from zsdr_fpga.prims import LED_RUN, LedBus, LedFade, led_colour, led_setup
+from zsdr_fpga.regs import REGS
 from spimaster import SPIMaster
 
 CR0, BR, ONR, OFR, BCRR, BCFR, PWRR, PWRG, PWRB = (0b1000, 0b1001, 0b1010, 0b1011, 0b0101, 0b0110,

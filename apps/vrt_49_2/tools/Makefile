@@ -10,12 +10,12 @@ CC ?= gcc
 WARN = -Wall -Wextra -Wshadow
 CFLAGS ?= -O2
 SRC = ../src
-TXS = ../../../lib/esp_sdr/src/txs
+TXS = ../../../lib/zsdr/src/txs
 INC = -I$(SRC) -I. -Istub -I$(TXS)
 HDRS = $(SRC)/tx_proto.h tx_pace.h tx_board.h tx_src.h tx_check.h
 RXHDRS = vrt_unpack.h
 
-# libvrt (west.yml), next to esp-sdr-zephyr in the west workspace
+# libvrt (west.yml), next to zsdr in the west workspace
 LIBVRT ?= ../../../../modules/lib/libvrt
 VRTSRC = $(wildcard $(LIBVRT)/src/vrt_*.c) $(LIBVRT)/src/timestamp_to_calendar.c
 VRTINC = -I$(LIBVRT)/include -I$(LIBVRT)/src

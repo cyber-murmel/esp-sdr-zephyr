@@ -28,7 +28,7 @@ SHIM = {
 #define LOG_ERR(...) do { fprintf(stderr, "ERR: " __VA_ARGS__); fputc('\\n', stderr); } while (0)
 #define LOG_WRN(...) do { fprintf(stderr, "WRN: " __VA_ARGS__); fputc('\\n', stderr); } while (0)
 """,
-    "esp_sdr/esp_sdr_place.h": "#pragma once\n#define ESP_SDR_DATA(cat, nm)\n",
+    "zsdr/zsdr_place.h": "#pragma once\n#define ZSDR_DATA(cat, nm)\n",
     "zephyr/llext/symbol.h": "#pragma once\n#define EXPORT_SYMBOL(x)\n",
     "zephyr/sys/util.h": "#pragma once\n#define BUILD_ASSERT(c, ...) _Static_assert(c, \"\" __VA_ARGS__)\n",
     "zephyr/kernel.h": r"""
@@ -703,7 +703,7 @@ static int scenario_stress(void)
 }
 
 /*
- * The 802.15.4 driver's pattern (lib/ieee802154/ieee154_esp_sdr.c, tx_gen): the stage is the module's, and
+ * The 802.15.4 driver's pattern (lib/ieee802154/ieee154_zsdr.c, tx_gen): the stage is the module's, and
  * the threads that call it follow one another through the radio's mutex. The ring thread syncs before
  * a run, calls the function through a trampoline of the module that reads what it synced, and idles
  * when the run ends, before it lets the radio go; a transmitting thread syncs and idles in its turn.

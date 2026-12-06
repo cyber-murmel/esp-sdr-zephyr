@@ -38,7 +38,7 @@ The zip has their ELF, map and RAM and ROM report files, and for the sysbuild im
 An image marked **bench only** is signed with MCUboot's public development key, because the project's own key stays with the maintainer. The mark shows in the list and again beside the flash button. No front runner of this release has it (the ESP32-S31 CoreBoard's `multiapp`, which does, is in its zip only). Such an image is never preselected. For a board that needs trust, build with your own key.
 
 :::{dropdown} Which images are signed with the development key
-- The CoreBoard's `multiapp` sysbuild signs with the project's own key (`lib/app_common/sysbuild/Kconfig.signing`), which stays with the maintainer. So the release builds it without `ESDR_SIGNING_KEY`, with MCUboot's development key, and anybody can sign an image that its MCUboot boots.
+- The CoreBoard's `multiapp` sysbuild signs with the project's own key (`lib/app_common/sysbuild/Kconfig.signing`), which stays with the maintainer. So the release builds it without `ZSDR_SIGNING_KEY`, with MCUboot's development key, and anybody can sign an image that its MCUboot boots.
 - The other ESP32-S31 images boot through MCUboot too and are signed with the same public development key, as decided for release v0.4.0-rc2. They are `vrt_49_2` and its variants, `osmosdr` and its variants, and the VIEWE board's `micropython`. The `osmosdr` variants include `osmosdr-loadlog` and `osmosdr-selftest`.
 - Their sysbuild does not use the project's own key, so they are not marked.
 :::
@@ -68,20 +68,20 @@ Any other host is refused, and owner, repository and tag may only have letters, 
 - File drop shows a download link, a file chooser and a drop zone. A file you give it is flashed only if its SHA-256 is the release's. Otherwise it is refused.
 - For an image from a GitHub release the page also checks the image header against the chip (magic byte and chip id) before it writes. Names from before the chip was part of the name get their chip from the board.
 - For a repository other than this project the page warns: flash the images only if you trust that repository. Nothing but the checksum ties them to the release page.
-- The esp-sdr app handover only runs for a port with the esp-sdr USB vendor ID. Other boards are reset into download mode, unless "Reset the board into download mode" is unticked.
+- The zsdr app handover only runs for a port with the zsdr USB vendor ID. Other boards are reset into download mode, unless "Reset the board into download mode" is unticked.
 - The hint for a board the page does not know says how to put it into download mode with its buttons.
 
 ### Release format
 
 A repository is flashable with this page when its releases follow these rules.
 
-1. Flash images are release assets named `<name>-<tag>-<board>-<chip>.bin`, or `.uf2` for the RP2040 (download only). Other assets are ignored. For example `esp-sdr-osmosdr-serial-v0.4.0-why2025_badge-esp32c6.bin`.
+1. Flash images are release assets named `<name>-<tag>-<board>-<chip>.bin`, or `.uf2` for the RP2040 (download only). Other assets are ignored. For example `zsdr-osmosdr-serial-v0.4.0-why2025_badge-esp32c6.bin`.
    - Each one is a whole image, written at 0x0.
    - `<chip>` is one of: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6, esp32c61, esp32h2, esp32p4, esp32s31, rp2040.
    - `<board>` has no dash. It is lower case letters, digits and underscores.
    - `<tag>` is the release's tag: `v` and a semantic version, optionally with a suffix such as `-rc1`.
    - `<name>` may contain dashes.
-2. Optional: `firmware.json`, `{"tag": ..., "images": [{"file", "name", "description", "rank", "devKey", "inMultiapp"}]}`. It gives descriptions, and which image is recommended (rank 0 or 1). Without it the first image per board and chip is recommended. The display name is `<name>` with the prefix that all the release's images share removed (`esp-sdr-`, or `myproj-`).
+2. Optional: `firmware.json`, `{"tag": ..., "images": [{"file", "name", "description", "rank", "devKey", "inMultiapp"}]}`. It gives descriptions, and which image is recommended (rank 0 or 1). Without it the first image per board and chip is recommended. The display name is `<name>` with the prefix that all the release's images share removed (`zsdr-`, or `myproj-`).
 3. Optional, needed to flash straight from the page: the branch `flasher-images`, which holds `<tag>/<file>` for each image and `<tag>/firmware.json`. Without it the page offers file drop.
 
 CI keeps the branch. A repository adopts the format with one call of the reusable workflow, which rebuilds the branch from its recent releases (`keep` of them, 8 by default) as a single commit:
@@ -91,7 +91,7 @@ jobs:
   flasher-images:
     permissions:
       contents: write
-    uses: cyber-murmel/esp-sdr-zephyr/.github/workflows/flasher-images.yml@main
+    uses: cyber-murmel/zsdr/.github/workflows/flasher-images.yml@main
     with:
       keep: 8
 ```
@@ -112,15 +112,15 @@ Run it after the release is created, and on `release` events for releases made b
 
 The ROM bootloader takes the image. By default the page resets the board into download mode itself. On some boards that reset makes the chip leave the bus and come back as a new port, which Web Serial cannot follow. Then put the board into download mode with its buttons, as its hint says, untick "Reset the board into download mode" and pick the port. That is BOOT held while pressing reset, or while plugging the board in.
 
-The one exception is an esp-sdr app on the ESP32-S3 (USB vendor 2fe3). The apps own the S3's USB port, where the buttons' download mode is a different port, so the page can ask the app instead.
+The one exception is an zsdr app on the ESP32-S3 (USB vendor 2fe3). The apps own the S3's USB port, where the buttons' download mode is a different port, so the page can ask the app instead.
 
 For that the page sends Ctrl-C.
 
-- A `>>>` means MicroPython (multiapp's autostart on the Communicator, or after `multiapp run micropython` on the XIAO ESP32S3). It gets `esdr.shell("download")`.
+- A `>>>` means MicroPython (multiapp's autostart on the Communicator, or after `multiapp run micropython` on the XIAO ESP32S3). It gets `zsdr.shell("download")`.
 - Otherwise the shell gets `download`. The shell and the REPL are told apart as `west dfu` tells them.
 - Both restart the S3 into the ROM's download mode on the USB-Serial-JTAG ([Handing the port over](build-and-flash.md#handing-the-port-over)). The chip comes up as a new port.
 - The page goes on with the new port when the browser may use it already. The first time, it asks for one more pick.
-- Only the S3's apps do this. For an image of another chip an esp-sdr app's port is refused, with a note. The note names the port the board's hint gives (the ESP32-S31 flashes through its USB-Serial-JTAG J1, not through J4).
+- Only the S3's apps do this. For an image of another chip an zsdr app's port is refused, with a note. The note names the port the board's hint gives (the ESP32-S31 flashes through its USB-Serial-JTAG J1, not through J4).
 - An app without the command (an older image) or one that does not leave its port is refused too: use the buttons.
 
 When the bootloader does not answer, the page's hints for the board say what to do by hand. The boards' own ways are in [Badges](build-and-flash.md#badges).

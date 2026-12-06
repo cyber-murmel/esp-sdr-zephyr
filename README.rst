@@ -1,9 +1,9 @@
 #################
-ESP-SDR on Zephyr
+zsdr on Zephyr
 #################
 
 .. image:: doc/logo/logo.svg
-   :alt: The ESP-SDR logo: the MicroPython snake on a chip, the Zephyr kite and the GNU Radio rings
+   :alt: The zsdr logo: the MicroPython snake on a chip, the Zephyr kite and the GNU Radio rings
    :width: 240
    :align: center
 
@@ -57,12 +57,12 @@ Getting started
 
 ::
 
-   west init -m https://github.com/cyber-murmel/esp-sdr-zephyr esp-sdr-ws
-   cd esp-sdr-ws
+   west init -m https://github.com/cyber-murmel/zsdr zsdr-ws
+   cd zsdr-ws
    west update
    west blobs fetch hal_espressif
-   west blobs fetch esp-sdr-zephyr
-   west build --pristine --sysbuild --board xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/multiapp
+   west blobs fetch zsdr
+   west build --pristine --sysbuild --board xiao_esp32s3/esp32s3/procpu zsdr/apps/multiapp
    west flash
    west dfu --storage
 
@@ -78,7 +78,7 @@ SoapySDR module of the same release.
 The library
 ***********
 
-``lib/esp_sdr`` gives raw I/Q access to the radio. This section sums it up; the guides
+``lib/zsdr`` gives raw I/Q access to the radio. This section sums it up; the guides
 (`Documentation`_) teach it part by part.
 
 Chips and rates
@@ -128,7 +128,7 @@ Capabilities
 - **Gapless receive:** rings that lose no samples; on the S3 also a grid of channels with one capture
   per packet. `Gapless receive <doc/samples/rings.md>`__, `Channelizer <doc/modem/channelizer.md>`__
 - **Transmit:** snapshot play, loop transmit and gapless streaming at 40 MS/s / n, with 18 power
-  steps. It needs ``CONFIG_ESP_SDR_TX``, PSRAM and the ``librftest.a`` blob.
+  steps. It needs ``CONFIG_ZSDR_TX``, PSRAM and the ``librftest.a`` blob.
   `Transmit <doc/samples/transmit.md>`__
 - **Paced transmit:** CPU-paced transmit on the C6, C5 and S31.
   `Paced streams <doc/samples/paced.md>`__
@@ -141,9 +141,9 @@ Enabling it
    CONFIG_NETWORKING=y
    CONFIG_WIFI=y
    CONFIG_ESP32_WIFI_STA_POWER_SAVE_NONE=y
-   CONFIG_ESP_SDR=y
+   CONFIG_ZSDR=y
 
-``esp_sdr_init()`` takes over the radio the Wi-Fi driver brought up; do not scan, connect or start
+``zsdr_init()`` takes over the radio the Wi-Fi driver brought up; do not scan, connect or start
 an access point while using it.
 
 Some sample paths run without the Wi-Fi driver.
@@ -201,12 +201,12 @@ Libraries
      - Kconfig
      - What
      - Guide
-   * - ``esp_sdr``
-     - ``CONFIG_ESP_SDR``
+   * - ``zsdr``
+     - ``CONFIG_ZSDR``
      - The library: raw I/Q receive and transmit
      - `The radio <doc/radio/index.md>`__, `Samples in and out <doc/samples/index.md>`__
    * - ``ieee802154``
-     - ``CONFIG_ESP_SDR_IEEE802154``
+     - ``CONFIG_ZSDR_IEEE802154``
      - Software O-QPSK PHY and Zephyr radio driver
      - `IEEE 802.15.4 <doc/modem/ieee802154.md>`__
    * - ``zigbee``
@@ -218,7 +218,7 @@ Libraries
 API headers
 ===========
 
-- ``include/esp_sdr/``: the API. The
+- ``include/zsdr/``: the API. The
   `API reference <https://zsdr.computer-in.love/doxygen/index.html>`__ lists its
   headers by group.
 - ``include/zigbee/``: the Zigbee stack's headers.

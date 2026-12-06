@@ -1,59 +1,59 @@
 sample:
-  name: ESP-SDR half duplex VITA 49.2 over Ethernet
+  name: zsdr half duplex VITA 49.2 over Ethernet
   description: >-
     The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q
     from the diag16 ring to a host (receive, up to 40 MS/s, or 80 MS/s with 4+4 bit items) and the DAC streamed by
     whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber
 common:
-  tags: esp-sdr
+  tags: zsdr
   # MCUboot and the image, flashed as merged.bin at 0 (sysbuild.conf, sysbuild.cmake); extra_args name the app's image
   sysbuild: true
 tests:
   # The ESP32-S3 variant (src/s3/, Kconfig.s3), once the stream app: MCUboot and the image over USB DFU. The
   # console is on USB CDC-ACM, which twister cannot reach over USB-Serial-JTAG: run it with
   # tools/vrt_rx.py instead (see doc/s3.rst).
-  sample.esp_sdr.vrt_49_2.s3:
+  sample.zsdr.vrt_49_2.s3:
     build_only: true
     platform_allow:
       - xiao_esp32s3/esp32s3/procpu
       - communicator_badge/esp32s3/procpu
     integration_platforms:
       - xiao_esp32s3/esp32s3/procpu
-  sample.esp_sdr.vrt_49_2:
+  sample.zsdr.vrt_49_2:
     build_only: true
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32s31_function_coreboard/esp32s31/hpcore
-  sample.esp_sdr.vrt_49_2.onecore:
+  sample.zsdr.vrt_49_2.onecore:
     build_only: true
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32s31_function_coreboard/esp32s31/hpcore
     extra_args: vrt_49_2_EXTRA_CONF_FILE=onecore.conf
-  sample.esp_sdr.vrt_49_2.product:
+  sample.zsdr.vrt_49_2.product:
     build_only: true
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32s31_function_coreboard/esp32s31/hpcore
     extra_args: vrt_49_2_EXTRA_CONF_FILE=product.conf
-  sample.esp_sdr.vrt_49_2.injector:
+  sample.zsdr.vrt_49_2.injector:
     build_only: true
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32s31_function_coreboard/esp32s31/hpcore
     extra_args: vrt_49_2_EXTRA_CONF_FILE=injector.conf
-  sample.esp_sdr.vrt_49_2.no_rx80:
+  sample.zsdr.vrt_49_2.no_rx80:
     build_only: true
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore
     integration_platforms:
       - esp32s31_function_coreboard/esp32s31/hpcore
     extra_args: vrt_49_2_CONFIG_APP_VRT_RX80=n
-  sample.esp_sdr.vrt_49_2.no_verify:
+  sample.zsdr.vrt_49_2.no_verify:
     build_only: true
     platform_allow:
       - esp32s31_function_coreboard/esp32s31/hpcore

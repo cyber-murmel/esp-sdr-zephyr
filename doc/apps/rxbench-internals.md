@@ -1,7 +1,7 @@
 # Receive bench internals
 
 <!-- nav-start -->
-Previous: [ESP-SDR receive bench](../../tests/bench/rxbench/README.rst) · Up: [Apps](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
+Previous: [zsdr receive bench](../../tests/bench/rxbench/README.rst) · Up: [Apps](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
 <!-- nav-end -->
 
 The buffer sizing, the SMP setting and the transmit memory layout of the [receive bench](../../tests/bench/rxbench/README.rst). Read it to change the buffer counts or to run the bench in the memory layout of an S31 transmit image. The measured rates are in the [receive bench measurements](../dev/rxbench-measurements.md).
@@ -30,7 +30,7 @@ The flash layout and MCUboot's trimmed configuration are `apps/multiapp`'s, and 
 
 ## Transmit memory layout
 
-`txmem.conf` (`-DEXTRA_CONF_FILE=txmem.conf`) builds the bench in the layout of an S31 transmit image (`CONFIG_ESP_SDR_S31_TXMEM`, `lib/esp_sdr/esp_sdr_txmem_s31.ld`):
+`txmem.conf` (`-DEXTRA_CONF_FILE=txmem.conf`) builds the bench in the layout of an S31 transmit image (`CONFIG_ZSDR_S31_TXMEM`, `lib/zsdr/zsdr_txmem_s31.ld`):
 
 - TCM groups 1 and 2 (0x2F020000 to 0x2F060000) are left to the DAC banks.
 - Text, data, bss and the libc heap are in group 0 (below 0x2F020000).
@@ -48,5 +48,5 @@ The 34 buffers are the MAC's 15 (16 descriptors), the app's ring (16) and 3 for 
 - [Flash layout](../dev/flash-layout.md): the partition table of the same S31 image.
 
 <!-- nav-start -->
-Previous: [ESP-SDR receive bench](../../tests/bench/rxbench/README.rst) · Up: [Apps](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
+Previous: [zsdr receive bench](../../tests/bench/rxbench/README.rst) · Up: [Apps](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
 <!-- nav-end -->

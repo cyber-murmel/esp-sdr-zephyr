@@ -16,7 +16,7 @@
 
 #include <zephyr/kernel.h>
 
-#include <esp_sdr/esp_sdr.h>
+#include <zsdr/zsdr.h>
 
 #include "qam.h"
 
@@ -37,12 +37,12 @@ struct mac_cfg {
 	uint32_t freq_mhz;
 	/* enum mac_phy; both ends alike, and for OFDM the same "ofdm set" settings. */
 	int phy;
-	/* Transmit power step, receive gain index (ESP_SDR_RX_GAIN_AUTO for AGC). */
+	/* Transmit power step, receive gain index (ZSDR_RX_GAIN_AUTO for AGC). */
 	int tx_gain;
 	int rx_gain;
-	/* TX low-pass codes (esp_sdr_tx_set_lpf(), -1 the PHY's). */
+	/* TX low-pass codes (zsdr_tx_set_lpf(), -1 the PHY's). */
 	int tx_lpf_a, tx_lpf_b;
-	/* PHY channel bandwidth flag (esp_sdr_set_channel_bw()). */
+	/* PHY channel bandwidth flag (zsdr_set_channel_bw()). */
 	int cbw;
 	/* Receive filter: two-sided MHz, 0 widest, -1 the PHY's own setting. */
 	int bw_mhz;
@@ -202,7 +202,7 @@ struct ofdm_ctx;
 struct ofdm_ctx *link_ofdm(void);
 
 /* Its transmit and receive rates. */
-enum esp_sdr_rate link_ofdm_tx_rate(void);
-enum esp_sdr_rate link_ofdm_rx_rate(void);
+enum zsdr_rate link_ofdm_tx_rate(void);
+enum zsdr_rate link_ofdm_rx_rate(void);
 
 #endif /* LINK_MAC_H_ */

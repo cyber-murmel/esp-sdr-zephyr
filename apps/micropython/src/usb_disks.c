@@ -136,9 +136,9 @@ static struct usb_disk disks[] = {
 };
 
 /* Sorted by id: LUN 0 FLASH, LUN 1 SD. */
-USBD_DEFINE_MSC_LUN(a_flash, "UFLASH", "ESP-SDR", "FLASH", "1.0");
+USBD_DEFINE_MSC_LUN(a_flash, "UFLASH", "zsdr", "FLASH", "1.0");
 #if HAS_SD
-USBD_DEFINE_MSC_LUN(b_sd, "USD", "ESP-SDR", "SD card", "1.0");
+USBD_DEFINE_MSC_LUN(b_sd, "USD", "zsdr", "SD card", "1.0");
 #endif
 
 static struct usb_disk *find(const char *mnt)

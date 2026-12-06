@@ -25,13 +25,13 @@ The limits in the README come from these runs: receive at 500 kS/s as 8-bit item
 
 ## RAM placement
 
-The three ring banks leave little internal RAM: sample blocks, filter buffers, the DAC stream's buffers and the thread stacks live in `ESP_SDR_HIGH_RAM`. [Code placement](../../dev/code-placement.md) and [Chip notes](../../dev/chips.md) describe it.
+The three ring banks leave little internal RAM: sample blocks, filter buffers, the DAC stream's buffers and the thread stacks live in `ZSDR_HIGH_RAM`. [Code placement](../../dev/code-placement.md) and [Chip notes](../../dev/chips.md) describe it.
 
 ## osmosdr on the ESP32-S31: copy or no copy
 
 By default `batch_send()` copies eight ring nodes (32 KiB) into one of three buffers per USB transfer. `CONFIG_APP_HS_ZEROCOPY=y` (west build `-- -DCONFIG_APP_HS_ZEROCOPY=y`) hands the ring's own slab of eight nodes to USB instead:
 
-- The ring's descriptors are re-pointed at one of three spare slabs (`esp_sdr_diag16_slab_detach()`), and the transfer's completion gives the memory back.
+- The ring's descriptors are re-pointed at one of three spare slabs (`zsdr_diag16_slab_detach()`), and the transfer's completion gives the memory back.
 - The RAM is the same either way: the three spares move from the app into the library.
 - A batch is dropped, with the overflow flag, when no spare is free, as with three transfers out today.
 - The library also drops a batch when the DMA was too close to the slab to prove the swap in time (`slab_close` and `slab_stale` in the `ring stopped` log).

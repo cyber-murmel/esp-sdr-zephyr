@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.ubertooth_specan:
+  unit.zsdr.ubertooth_specan:
     tags:
-      - esp-sdr
+      - zsdr
       - ubertooth
     platform_allow:
       - native_sim

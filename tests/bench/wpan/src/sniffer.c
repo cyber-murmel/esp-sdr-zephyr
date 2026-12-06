@@ -19,12 +19,12 @@
 #include "sniffer_line.h"
 #include "wpan.h"
 
-#if defined(CONFIG_ESP_SDR)
+#if defined(CONFIG_ZSDR)
 /* Internal RAM below the dump banks is tight on the S3: the categories' regions. */
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 #else
-#define ESP_SDR_STACK_DEFINE(nm, size)                    static K_KERNEL_STACK_DEFINE(nm, size)
-#define ESP_SDR_BUF_DEFINE(cat, type, nm, dims, align, f) static type nm dims __aligned(align)
+#define ZSDR_STACK_DEFINE(nm, size)                    static K_KERNEL_STACK_DEFINE(nm, size)
+#define ZSDR_BUF_DEFINE(cat, type, nm, dims, align, f) static type nm dims __aligned(align)
 #endif
 
 LOG_MODULE_REGISTER(wpan_sniffer, LOG_LEVEL_INF);
@@ -43,10 +43,10 @@ struct sniffer_msg {
 	uint8_t psdu[PSDU_MAX];
 };
 
-ESP_SDR_BUF_DEFINE(BULK, uint8_t, msgq_buf, [CONFIG_WPAN_SNIFFER_QUEUE * sizeof(struct sniffer_msg)],
+ZSDR_BUF_DEFINE(BULK, uint8_t, msgq_buf, [CONFIG_WPAN_SNIFFER_QUEUE * sizeof(struct sniffer_msg)],
 		   4, NONE);
 static struct k_msgq msgq;
-ESP_SDR_STACK_DEFINE(emit_stack, EMIT_STACK);
+ZSDR_STACK_DEFINE(emit_stack, EMIT_STACK);
 static struct k_thread emit_thread;
 
 /* The shell that ran `sniffer start`: the lines go out through it, so they never interleave

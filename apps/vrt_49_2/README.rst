@@ -1,4 +1,4 @@
-ESP-SDR half duplex VITA 49.2 over Ethernet
+zsdr half duplex VITA 49.2 over Ethernet
 ###########################################
 
 .. nav-start
@@ -54,7 +54,7 @@ Run this from the workspace root:
 
 .. code-block:: console
 
-    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/vrt_49_2
+    west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild zsdr/apps/vrt_49_2
     west flash
 
 The image boots through MCUboot and is signed with MCUboot's public development key.
@@ -89,7 +89,7 @@ Start a receiver on the host, with the board's address:
 - ``vrt_udp`` is the plain C receiver: it renews the subscription, fills gaps with zeros and counts losses.
 - The GNU Radio source and flowgraphs in ``gnuradio/`` (``vrt_pipe.py`` up to 40 MS/s, ``vrt_source.py`` up to about 10 MS/s).
 - The SoapySDR module of the `osmosdr <../osmosdr/README.rst>`__ app drives this image as one device.
-  gqrx and GNU Radio use it with the device string ``driver=esdr,vrt=<address>``.
+  gqrx and GNU Radio use it with the device string ``driver=zsdr,vrt=<address>``.
 
 For example, a 10 s capture at 40 MS/s into a file:
 

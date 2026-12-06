@@ -14,7 +14,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 #include <test_rng.h>
 
 #include "ofdm.h"
@@ -76,13 +76,13 @@ static void channel(const struct ofdm_ctx *c, size_t len, double snr_db, double 
 {
 	unsigned int rx_div = c->cfg.rx_div, nfull = rx_div * WIN + TAPS;
 	size_t off = test_rng_u32() % len;
-	double h[TAPS], hs = 0.0, p = 0.0, ns, w = ESP_SDR_TAU * cfo_hz / FS;
+	double h[TAPS], hs = 0.0, p = 0.0, ns, w = ZSDR_TAU * cfo_hz / FS;
 
 	for (int k = 0; k < TAPS; k++) {
 		double fc = 0.45 / rx_div;
 
-		h[k] = 2.0 * fc * esp_sdr_sinc(2.0 * fc * (k - (TAPS - 1) / 2.0)) *
-		       (double)esp_sdr_window(ESP_SDR_WINDOW_HANN, (uint32_t)k, TAPS - 1);
+		h[k] = 2.0 * fc * zsdr_sinc(2.0 * fc * (k - (TAPS - 1) / 2.0)) *
+		       (double)zsdr_window(ZSDR_WINDOW_HANN, (uint32_t)k, TAPS - 1);
 		hs += h[k];
 	}
 	for (unsigned int i = 0; i < nfull; i++) {
@@ -178,7 +178,7 @@ ZTEST(link_ofdm, test_fft_matches_dft)
 		struct ofdm_cf y = ctx2.w0.buf[ctx2.rev[k]];
 
 		for (unsigned int t = 0; t < n; t++) {
-			double a = -ESP_SDR_TAU * (double)((k * t) % n) / (double)n;
+			double a = -ZSDR_TAU * (double)((k * t) % n) / (double)n;
 
 			re += (double)x[t].re * cos(a) - (double)x[t].im * sin(a);
 			im += (double)x[t].re * sin(a) + (double)x[t].im * cos(a);

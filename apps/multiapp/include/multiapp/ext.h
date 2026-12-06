@@ -12,12 +12,12 @@
  * - .noinit and the PSRAM attributes join .bss: llext loads one NOBITS
  *   section, and the data heap is PSRAM anyway.
  * - K_MEM_SLAB_DEFINE(): initialized by a constructor instead of at boot.
- * - NET_BUF_POOL_DEFINE(), ESP_SDR_HIGH_BUF_DEFINE() and
- *   ESP_SDR_HIGH_STACK_DEFINE(): declared under a host name and described
+ * - NET_BUF_POOL_DEFINE(), ZSDR_HIGH_BUF_DEFINE() and
+ *   ZSDR_HIGH_STACK_DEFINE(): declared under a host name and described
  *   in .multiapp_host, from which exports.py defines them in the host
  *   (net_buf finds a pool by its index in a host section; internal RAM
  *   comes from the host's area).
- * - ESP_SDR_PSRAM_BUF_DEFINE(): the same for a buffer in PSRAM, whichever heap
+ * - ZSDR_PSRAM_BUF_DEFINE(): the same for a buffer in PSRAM, whichever heap
  *   holds the module's bss.
  * - Every constructor below has its destructor, which llext_teardown() runs when the host unloads
  *   the extension (doc/apps/multiapp-internals.md, "Unloading"): the shell root, the settings handler
@@ -86,16 +86,16 @@
 		__attribute__((section(".multiapp_host"), retain)) UTIL_CAT(multiapp_host_, _name) = { \
 		Z_MULTIAPP_HOST_NAME(_name), _kind, {__VA_ARGS__}}
 
-#define ESP_SDR_HIGH_BUF_DEFINE(type, name, dims, align)                                          \
+#define ZSDR_HIGH_BUF_DEFINE(type, name, dims, align)                                          \
 	extern type name dims __asm__(Z_MULTIAPP_HOST_NAME(name));                                \
 	Z_MULTIAPP_HOST_DESC(name, MULTIAPP_HOST_AREA, sizeof(name), align)
 
-#define ESP_SDR_HIGH_STACK_DEFINE(name, size)                                                     \
+#define ZSDR_HIGH_STACK_DEFINE(name, size)                                                     \
 	extern k_thread_stack_t name[K_KERNEL_STACK_LEN(size)]                                    \
 		__asm__(Z_MULTIAPP_HOST_NAME(name));                                               \
 	Z_MULTIAPP_HOST_DESC(name, MULTIAPP_HOST_AREA, sizeof(name), Z_KERNEL_STACK_OBJ_ALIGN)
 
-#define ESP_SDR_PSRAM_BUF_DEFINE(type, name, dims, align)                                         \
+#define ZSDR_PSRAM_BUF_DEFINE(type, name, dims, align)                                         \
 	extern type name dims __asm__(Z_MULTIAPP_HOST_NAME(name));                                \
 	Z_MULTIAPP_HOST_DESC(name, MULTIAPP_HOST_PSRAM, sizeof(name), align)
 
@@ -127,18 +127,18 @@
 
 #undef __noinit
 #define __noinit _SECTION_ATTR_IMPL(".bss.noinit", __COUNTER__)
-/* The extension's data heap is PSRAM: the high region is the host's (esp_sdr.h). */
-#define ESP_SDR_HIGH_RAM _SECTION_ATTR_IMPL(".bss.esp_sdr_high", __COUNTER__)
+/* The extension's data heap is PSRAM: the high region is the host's (zsdr.h). */
+#define ZSDR_HIGH_RAM _SECTION_ATTR_IMPL(".bss.zsdr_high", __COUNTER__)
 #undef EXT_RAM_BSS_ATTR
 #define EXT_RAM_BSS_ATTR _SECTION_ATTR_IMPL(".bss.ext_ram", __COUNTER__)
 #undef EXT_RAM_NOINIT_ATTR
 #define EXT_RAM_NOINIT_ATTR _SECTION_ATTR_IMPL(".bss.ext_ram_noinit", __COUNTER__)
 #if defined(CONFIG_SOC_SERIES_ESP32S31)
-/* The PSRAM sections by name (esp_sdr_place.h), where those attributes place nothing in PSRAM. */
-#undef ESP_SDR_PSRAM_FILE_ATTR
-#define ESP_SDR_PSRAM_FILE_ATTR _SECTION_ATTR_IMPL(".bss.ext_ram", __COUNTER__)
-#undef ESP_SDR_PSRAM_NOINIT_ATTR
-#define ESP_SDR_PSRAM_NOINIT_ATTR _SECTION_ATTR_IMPL(".bss.ext_ram_noinit", __COUNTER__)
+/* The PSRAM sections by name (zsdr_place.h), where those attributes place nothing in PSRAM. */
+#undef ZSDR_PSRAM_FILE_ATTR
+#define ZSDR_PSRAM_FILE_ATTR _SECTION_ATTR_IMPL(".bss.ext_ram", __COUNTER__)
+#undef ZSDR_PSRAM_NOINIT_ATTR
+#define ZSDR_PSRAM_NOINIT_ATTR _SECTION_ATTR_IMPL(".bss.ext_ram_noinit", __COUNTER__)
 #endif
 
 #if defined(CONFIG_SETTINGS)

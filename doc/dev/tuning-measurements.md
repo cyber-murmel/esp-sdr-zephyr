@@ -100,7 +100,7 @@ Wi-Fi bursts received with the LO off the channel grid (2433, 2444, 5190, 5200 M
 
 ## ESP32-C5 low-edge carrier, 2026-12-04
 
-Setup: board A, a carrier tuned with `esp_sdr_set_freq()`, received by an ESP32-C6.
+Setup: board A, a carrier tuned with `zsdr_set_freq()`, received by an ESP32-C6.
 
 - From 2150 to 2400 MHz the C6 saw the carrier 22 to 39 dB above the noise.
 - Below about 2250 MHz, spurs 7 to 19 MHz off are stronger than the tone.
@@ -109,7 +109,7 @@ Setup: board A, a carrier tuned with `esp_sdr_set_freq()`, received by an ESP32-
 
 ## Retune time, 2026-10-14
 
-Setup: `ubt tune <a> <b> 20` of the Ubertooth app on a XIAO ESP32-S3 (A4CB8FD1C700), timing `esp_sdr_set_freq()`.
+Setup: `ubt tune <a> <b> 20` of the Ubertooth app on a XIAO ESP32-S3 (A4CB8FD1C700), timing `zsdr_set_freq()`.
 
 | Frequencies | Min | Mean | Max |
 |---|---|---|---|

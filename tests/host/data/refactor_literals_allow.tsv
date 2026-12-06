@@ -8,18 +8,18 @@
 994da862	apps/link	"4096 %s: %u cycles"	The shared format of bench_reads(); it prints '4096 ram reads: N cycles' and '4096 high ram reads: N cycles' as before
 994da862	apps/link	"high ram reads"	The label bench_reads() inserts into its shared format, so the printed line is unchanged
 994da862	apps/link	"ram reads"	The label bench_reads() inserts into its shared format, so the printed line is unchanged
-994da862	apps/vrt_49_2	"=r"	Inline assembly of the local cycle counter readers (C5) replaced by esp_sdr_cycles(); not a message
-994da862	apps/vrt_49_2	"csrr %0, cycle"	Inline assembly of the local cycle counter readers (C5) replaced by esp_sdr_cycles(), the same csrr on the esp32s31 hpcore
-994da862	lib/lora	"=r"	Inline assembly of prof_now() (C5) replaced by esp_sdr_cycles(); not a message
-994da862	lib/lora	"rsr.ccount %0"	Inline assembly of prof_now() (C5) replaced by esp_sdr_cycles(), the same rsr.ccount on Xtensa
+994da862	apps/vrt_49_2	"=r"	Inline assembly of the local cycle counter readers (C5) replaced by zsdr_cycles(); not a message
+994da862	apps/vrt_49_2	"csrr %0, cycle"	Inline assembly of the local cycle counter readers (C5) replaced by zsdr_cycles(), the same csrr on the esp32s31 hpcore
+994da862	lib/lora	"=r"	Inline assembly of prof_now() (C5) replaced by zsdr_cycles(); not a message
+994da862	lib/lora	"rsr.ccount %0"	Inline assembly of prof_now() (C5) replaced by zsdr_cycles(), the same rsr.ccount on Xtensa
 994da862	apps/ubertooth	"  find: no AA %.4f, bad %.4f of %llu"	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
 994da862	apps/ubertooth	" | 2nd: no AA %.4f, bad %.4f of %llu"	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
 994da862	apps/ubertooth	"  find: "	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
 994da862	apps/ubertooth	" | 2nd: "	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
 994da862	apps/ubertooth	"%sno AA %.4f, bad %.4f of %llu"	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
 994da862	apps/ubertooth	#include <limits.h>	INT_MIN for CTRL_NOT_MINE in the control dispatcher; a system header, no behaviour
-994da862	apps/ubertooth	"rsr.ccount %0"	Inline asm of the local prof_now() (C5) replaced by esp_sdr_cycles(), the same rsr.ccount on Xtensa
-994da862	apps/ubertooth	"=a"	Inline asm of the local prof_now() (C5) replaced by esp_sdr_cycles(), the same rsr.ccount on Xtensa
+994da862	apps/ubertooth	"rsr.ccount %0"	Inline asm of the local prof_now() (C5) replaced by zsdr_cycles(), the same rsr.ccount on Xtensa
+994da862	apps/ubertooth	"=a"	Inline asm of the local prof_now() (C5) replaced by zsdr_cycles(), the same rsr.ccount on Xtensa
 994da862	apps/ubertooth	#include <zephyr/toolchain.h>	ubt_ctrl.c uses ALWAYS_INLINE (C2 helpers) and the host unit test build did not get the macro, so the header is included where it is used
 994da862	apps/link	#include <zephyr/toolchain.h>	rs.c uses ALWAYS_INLINE for its codec helpers (C5: the file's own RS_INLINE macro is gone); a system header, no behaviour
 602aa72029c6	apps/lora	"%02x"	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
@@ -57,7 +57,7 @@
 602aa72029c6	apps/lora	"restarts=%u interp=%u elapsed_us=%u simd=%u/%u"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
 602aa72029c6	apps/lora	"rx start failed: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
 602aa72029c6	apps/lora	"the live receiver runs: slora rx stop"	Shell help text or refusal message of the slora tx commands, used once
-602aa72029c6	apps/lora	"the ring is too small for the prebuffer: ESP_SDR_TX_DAC_RING_SAMPLES or ..._PREBUF_MS"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"the ring is too small for the prebuffer: ZSDR_TX_DAC_RING_SAMPLES or ..._PREBUF_MS"	Shell help text or refusal message of the slora tx commands, used once
 602aa72029c6	apps/lora	"the transmitter is busy"	Shell help text or refusal message of the slora tx commands, used once
 602aa72029c6	apps/lora	"the transmitter runs: wait for slora tx to end"	Shell help text or refusal message of the slora tx commands, used once
 602aa72029c6	apps/lora	"tx gain %d above the limit %d (CONFIG_APP_LORA_TX_GAIN_MAX)"	Error message of one shell command path, printed once with its own errno; no shared constant fits
@@ -70,19 +70,19 @@
 602aa72029c6	apps/lora	"tx: ch_khz=%u sf=%u bw=%u cr=%u pre=%u crc=1 sync=0x%02x inv=%u cfo=%d"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
 602aa72029c6	apps/lora	"tx: lo_mhz=%u if_hz=%d fs_hz=%u gain=%d gain_max=%d amp=%d amp_i16=%d "	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
 602aa72029c6	apps/lora	"wake_late_us_max=%u idle_us_max=%u switch_us_max=%u start_margin_us=%d"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
-602aa72029c6	apps/lora	#include "s3tx.h"	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
-602aa72029c6	apps/lora	#include <esp_sdr/esp_sdr_tx.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
-602aa72029c6	apps/lora	#include <esp_sdr/lora_tx.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	apps/lora	#include "s3tx.h"	header of the LoRa TX code: the zsdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	apps/lora	#include <zsdr/zsdr_tx.h>	header of the LoRa TX code: the zsdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	apps/lora	#include <zsdr/lora_tx.h>	header of the LoRa TX code: the zsdr header of the new LoRa transmitter API; no behaviour
 602aa72029c6	apps/lora	#include <stdbool.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
 602aa72029c6	apps/lora	#include <stdint.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
-602aa72029c6	include	#include <esp_sdr/lora_phy.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
-602aa72029c6	lib/esp_sdr	"%u), using the scalar one"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
-602aa72029c6	lib/esp_sdr	"ESP_SDR_TX_DAC_RING_BANK0: ESP_SDR_TX_DAC_RING_SAMPLES must be 16384"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
-602aa72029c6	lib/esp_sdr	"tx dac: vector interpolation mismatch (pattern %u, trial "	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
-602aa72029c6	lib/esp_sdr	"tx dac: vector interpolation self-test passed"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	include	#include <zsdr/lora_phy.h>	header of the LoRa TX code: the zsdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	lib/zsdr	"%u), using the scalar one"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	lib/zsdr	"ZSDR_TX_DAC_RING_BANK0: ZSDR_TX_DAC_RING_SAMPLES must be 16384"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	lib/zsdr	"tx dac: vector interpolation mismatch (pattern %u, trial "	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	lib/zsdr	"tx dac: vector interpolation self-test passed"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
 602aa72029c6	lib/lora	#include <errno.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
-602aa72029c6	lib/lora	#include <esp_sdr/esp_sdr_place.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
-602aa72029c6	lib/lora	#include <esp_sdr/lora_tx.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	lib/lora	#include <zsdr/zsdr_place.h>	header of the LoRa TX code: the zsdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	lib/lora	#include <zsdr/lora_tx.h>	header of the LoRa TX code: the zsdr header of the new LoRa transmitter API; no behaviour
 602aa72029c6	lib/lora	#include <math.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
 602aa72029c6	lib/lora	#include <stdlib.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
 602aa72029c6	lib/lora	#include <string.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
@@ -114,6 +114,6 @@
 602aa72029c6	apps/lora	"cal: store failed: %d (storage partition not ZMS? erase it, see doc)"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
 602aa72029c6	apps/lora	#include "cal.h"	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
 602aa72029c6	apps/lora	#include "cal_math.h"	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
-602aa72029c6	apps/lora	#include <esp_sdr/esp_sdr_cal.h>	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
+602aa72029c6	apps/lora	#include <zsdr/zsdr_cal.h>	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
 602aa72029c6	apps/lora	#include <stddef.h>	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
 602aa72029c6	apps/lora	"SXFEI seq=%ld hz=%d"	Output line parsed by the host tool lora_cap.py txcal (frequency error of the frame just received); the format is the contract, so it stays a literal

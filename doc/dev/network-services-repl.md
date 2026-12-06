@@ -9,7 +9,7 @@ Status: phase 4 is built and runs on the CoreBoard; phase 5 (SFTP) was dropped a
 ## Phase 4: the MicroPython REPL over SSH
 
 MicroPython is an app of the S31 loader (`apps/multiapp/micropython.cmake`, the same sources as the S3's), and a plain
-`ssh <host>` reaches its REPL while it runs. State: it builds (product and UART variant) and runs on the CoreBoard; the REPL, `esdr.shell()`,
+`ssh <host>` reaches its REPL while it runs. State: it builds (product and UART variant) and runs on the CoreBoard; the REPL, `zsdr.shell()`,
 the flash worker and the stack sizes below are measured there and covered by the HIL suite (marker `switches_app`). What is not
 checked is listed in [Not checked on a board](#not-checked-on-a-board-phase-4).
 
@@ -20,7 +20,7 @@ with the radio module `sdr` and `micropython.llext`, a file only (1.0 MB: no bui
 port as for the S3's MicroPython (`console_take()`), so the REPL is on the port; in the UART build (the scratch variant with the
 shell on UART0) the UART log backend is switched off at the same moment, so that the loader's log lines do not print into the REPL.
 The Zephyr shell stays reachable over SSH only: `ssh <host> shell` (exec "shell") and `ssh <host> '<command>'` are the Zephyr shell, and
-`multiapp run osmosdr` there (or any reset) goes back to the default app. `esdr.shell("...")` in the REPL runs a loader command too.
+`multiapp run osmosdr` there (or any reset) goes back to the default app. `zsdr.shell("...")` in the REPL runs a loader command too.
 
 What differs from the S3's build (`micropython.cmake`, `ext/mp/`):
 
@@ -29,24 +29,24 @@ What differs from the S3's build (`micropython.cmake`, `ext/mp/`):
 | thread | `src/boot.c`: a thread with a stack in the high region, USB started there | `ext/mp/mp_repl_s31.c`: a thread of priority 13 whose stack is 32 KB in PSRAM (`CONFIG_MULTIAPP_MICROPYTHON_STACK`, the extension's bss), its flash accesses on a worker with an internal stack |
 | USB | the app's own disks (`usb_disks.c`, profile 0xc) | the loader's drive (profile 0x4); no disks of the app |
 | setjmp | wrapped by `src/setjmp.S` (windowed ABI) | the C library's |
-| esp-dsp FFT, `esdr_scan_vec.S`, `esdr_scan_pie.c` | Xtensa assembly (PIE vector unit) | not built: `esdr_scan.c`, `esdr_gui.c` and `esdr_wf.c` use their portable code |
-| `esdr` module | `modesdr.c` with the ring, TX DAC, Pcap engine | the chip's list in `cmod/micropython.cmake`: `esdr_radio.c` and `esdr_local.c` (snapshots from the radio on the chip), `esdr_board.c`, `esdr_chan.c`, `esdr_fsk.c`, `esdr_link.c`, `esdr_lte.c`, `esdr_gui.c`, `esdr_scan.c`, `esdr_wf.c`, `esdr_pcap.c` and its decoders (no engine: the ring stage is not in the host), `esdr_cal.c` for the crystal requests |
+| esp-dsp FFT, `zsdr_scan_vec.S`, `zsdr_scan_pie.c` | Xtensa assembly (PIE vector unit) | not built: `zsdr_scan.c`, `zsdr_gui.c` and `zsdr_wf.c` use their portable code |
+| `zsdr` module | `modzsdr.c` with the ring, TX DAC, Pcap engine | the chip's list in `cmod/micropython.cmake`: `zsdr_mp_radio.c` and `zsdr_local.c` (snapshots from the radio on the chip), `zsdr_board.c`, `zsdr_chan.c`, `zsdr_fsk.c`, `zsdr_link.c`, `zsdr_mp_lte.c`, `zsdr_gui.c`, `zsdr_scan.c`, `zsdr_wf.c`, `zsdr_pcap.c` and its decoders (no engine: the ring stage is not in the host), `zsdr_req_cal.c` for the crystal requests |
 | exported symbols | `micropython.ver` | none (a RISC-V relocatable object: `-r`, the partial link of the other S31 extensions) |
 | display, LVGL, SD | on the XIAO and the Communicator | none: the headless manifest (`manifest_headless.py`, eggs: `datalink`) |
 
-`import esdr` exists: all of it compiles, links into the extension and every symbol it needs is in the loader or the `sdr` module (the
-loader's link would fail otherwise: `exports.py`). What the S31 loses against the S3's `esdr`: the buffered, gapless receive (the S31's
-local path needs `CONFIG_ESP_SDR_DUMPRING` and two CPUs, `esdr_local.c`: this loader has neither; osmosdr has the diagnostic-bus ring
-in the same `sdr` module, but MicroPython's `esdr` does not use it), the Pcap engine (needs the ring stage), the PIE FFT and frame
-passes (the portable code runs instead and is slower; the S31's PIE could do them, `lib/esp_sdr` has no such kernel for them yet), and
-the display apps. What is there: snapshots through the library, snapshot play (`CONFIG_ESP_SDR_REPLAY` is on in the loader), the packet
-modem, `esdr.shell()`. Of the radio parts only the crystal calibration requests run in the HIL suite on this loader; `esdr_local.c`'s snapshots
+`import zsdr` exists: all of it compiles, links into the extension and every symbol it needs is in the loader or the `sdr` module (the
+loader's link would fail otherwise: `exports.py`). What the S31 loses against the S3's `zsdr`: the buffered, gapless receive (the S31's
+local path needs `CONFIG_ZSDR_DUMPRING` and two CPUs, `zsdr_local.c`: this loader has neither; osmosdr has the diagnostic-bus ring
+in the same `sdr` module, but MicroPython's `zsdr` does not use it), the Pcap engine (needs the ring stage), the PIE FFT and frame
+passes (the portable code runs instead and is slower; the S31's PIE could do them, `lib/zsdr` has no such kernel for them yet), and
+the display apps. What is there: snapshots through the library, snapshot play (`CONFIG_ZSDR_REPLAY` is on in the loader), the packet
+modem, `zsdr.shell()`. Of the radio parts only the crystal calibration requests run in the HIL suite on this loader; `zsdr_local.c`'s snapshots
 ran standalone on the VIEWE board only.
 
 ### Memory
 
 - **GC heap in PSRAM**: `multiapp_psram_spare()`, the PSRAM above what the linker placed and the file buffer, as on the S3 (`mp_glue.c`
-  adds it with `gc_add()`; the 16 KiB token heap of `esdr_radio.c` is the extension's bss). 13.99 MB read with `gc.mem_free()` on the board (the first
+  adds it with `gc_add()`; the 16 KiB token heap of `zsdr_mp_radio.c` is the extension's bss). 13.99 MB read with `gc.mem_free()` on the board (the first
   build-time computation, 13,207,488 B, was 16 MiB less the image's 3,569,728 B: the loader's llext heaps, the network stacks and its own bss). No `k_heap` or `k_mem_slab` is
   in PSRAM (`tcm_groups.py --multiapp`, unchanged); the PSRAM is `gc_add()` memory only.
 - **The thread's stack is in PSRAM** (32 KB, `CONFIG_MULTIAPP_MICROPYTHON_STACK`, the extension's bss). An 8 KB internal stack from the arena
@@ -55,17 +55,17 @@ ran standalone on the VIEWE board only.
   flash driver turns the cache off, and its own stack goes with it). So:
   - everything MicroPython calls that can reach the flash runs on a worker, `mp_flash` (`ext/mp/mp_repl_s31.c`: a work queue, priority 13
     like MicroPython, an internal stack from the libc arena allocated at the first call, `CONFIG_MULTIAPP_MICROPYTHON_WORKER_STACK`, 2144 B);
-    MicroPython waits for it. Today that is `esdr.shell()`, which also answers `EBUSY` while a stream runs (the SSH rule,
+    MicroPython waits for it. Today that is `zsdr.shell()`, which also answers `EBUSY` while a stream runs (the SSH rule,
     `multiapp_shell_exec()` below) and `machine.reset()` (`sys_reboot()` is wrapped in the extension's link and runs on the worker). The
     VFS is not mounted on this loader (`_boot.py`). `zephyr.FlashArea` and `zephyr.DiskAccess` of the port (`flash_area_read/write/erase`,
-    `disk_access_read/write`) are wrapped too and raise `OSError: the host owns the flash and the volume (use esdr.shell())`: the loader, SSH and
+    `disk_access_read/write`) are wrapped too and raise `OSError: the host owns the flash and the volume (use zsdr.shell())`: the loader, SSH and
     MCUmgr share the volume by claims, so Python gets no direct access (`test_mp_flash_access_from_python_is_an_error_not_a_hang`). The crystal
-    calibration requests of `esdr.request()` (`GET_CAL`, `SET_CAL` with `CAL_*`: `esdr_cal.c`, which loads and saves the settings on the flash) run
-    on the worker too (`ESDR_FLASH_CALL`, `esdr_local.c`; `test_mp_calibration_request_runs_on_the_worker`), so `ltecal.py` works;
-  - **esdr.shell() through the loader.** The first version ran the commands on a Zephyr dummy shell compiled into the extension and crashed the
+    calibration requests of `zsdr.request()` (`GET_CAL`, `SET_CAL` with `CAL_*`: `zsdr_req_cal.c`, which loads and saves the settings on the flash) run
+    on the worker too (`ZSDR_FLASH_CALL`, `zsdr_local.c`; `test_mp_calibration_request_runs_on_the_worker`), so `ltecal.py` works;
+  - **zsdr.shell() through the loader.** The first version ran the commands on a Zephyr dummy shell compiled into the extension and crashed the
     board (`multiapp crash`: a load fault at 0x8 in `z_heap_alloc_helper` on thread `mp_flash`): the dummy shell's history is a `k_heap`, which the
     kernel initializes at boot for the loader's own objects only (`init_static_heaps()` walks the loader's iterable sections), so in an extension it
-    is an uninitialized heap. Now `esdr.shell()` calls the loader's `multiapp_shell_exec(cmd, out, ctx)` (`include/multiapp/multiapp.h`,
+    is an uninitialized heap. Now `zsdr.shell()` calls the loader's `multiapp_shell_exec(cmd, out, ctx)` (`include/multiapp/multiapp.h`,
     `src/console_mux.c`), which runs the command on the SSH exec path's shell instance (`ssh_sh`, no echo, no colours) on the worker and passes its
     output to a callback; an SSH session that has the shell makes it wait (up to 5 s, then `EBUSY`). The extension has no `shell_dummy.c` any more;
   - **a build check** (`exports.py`, next to the NOBITS check) fails when the extension's own objects hold kernel objects that need the loader's
@@ -80,17 +80,17 @@ ran standalone on the VIEWE board only.
   The arena is back to the rest of the loader: the check is the worker's stack plus the measured use of everything else.
   **Sizing rule (user, 2026-11-27):** a stack may be at most 90 % used at its measured peak. It applies to the worker's stack (peak over 0.9)
   and to the C callout margin below Python's recursion limit: `MICROPY_STACK_CHECK_MARGIN` = `CONFIG_MULTIAPP_MICROPYTHON_STACK_MARGIN` = the
-  deepest C use past the limit over 0.9. `esdr.stacks()` returns (Python stack, its peak, worker stack, its peak, libc arena free, libc arena allocated); `kernel thread stacks`
+  deepest C use past the limit over 0.9. `zsdr.stacks()` returns (Python stack, its peak, worker stack, its peak, libc arena free, libc arena allocated); `kernel thread stacks`
   on the Zephyr shell (`ssh <host> 'kernel thread stacks'`, `CONFIG_KERNEL_THREAD_SHELL_STACKS=y`) lists every thread's stack use,
-  `micropython` and `mp_flash` among them. **Measured on cb1 (2026-11-27):** with 32768 B for Python, `esdr.stacks()` after boot gave a Python peak of 5476 B; the pure
-  recursion reaches depth 61 (about 520 B per level) with a peak of 32024 B, 280 B past the limit (31744); `esdr.shell("multiapp info")` at depth 60
+  `micropython` and `mp_flash` among them. **Measured on cb1 (2026-11-27):** with 32768 B for Python, `zsdr.stacks()` after boot gave a Python peak of 5476 B; the pure
+  recursion reaches depth 61 (about 520 B per level) with a peak of 32024 B, 280 B past the limit (31744); `zsdr.shell("multiapp info")` at depth 60
   gave 31224 B, below the limit, so the 1024 B margin (280 / 0.9 = 311 B) holds and stays. The worker's peak was 936 B after `multiapp list` and
   1016 B after `multiapp info` at depth 60; `sshd_work`, which runs the same kind of commands, peaked at 1720 B (`ssh status`). The worker's size
   follows the peak over a set of commands. The read-only set (`multiapp list` and `info`, `kernel thread stacks` and `list`, `net iface`, `ipv6` and
-  `mem`, `ssh status`, `mcumgr status`, `help`, `kernel heap`) peaked at 1112 B on the board, which was 1248 B by the rule. But `esdr.shell()` exists for
+  `mem`, `ssh status`, `mcumgr status`, `help`, `kernel heap`) peaked at 1112 B on the board, which was 1248 B by the rule. But `zsdr.shell()` exists for
   commands that read the volume or write settings, whose FAT, ZMS and flash driver frames that set did not include, and the worker's stack comes
-  from the arena with no guard. The test (`test_mp_esdr_shell_plain_and_at_the_recursion_limit`) runs the read-only set plus `multiapp crash`, `ssh key add`, `key list`, `key remove` and `keys reload` of a throwaway key, `mcumgr arm` and `disarm`, `fs ls` and `fs statvfs` of `/FLASH:` and `settings list`, and asserts the 90 % rule over them. Measured on the board with a 4096 B stack, that set peaked at 1916 B (with the 1920 B size tried before, 4 bytes were left): 1916 / 0.9 = **2144 B**. The failure message prints the peaks. A job that takes the worker past 90 % logs `the flash worker's stack peaked at ...`
-  once. **Measuring the rest of the arena:** after the HIL run, `esdr.stacks()[5]` is the arena's allocated bytes; less the worker's stack
+  from the arena with no guard. The test (`test_mp_zsdr_shell_plain_and_at_the_recursion_limit`) runs the read-only set plus `multiapp crash`, `ssh key add`, `key list`, `key remove` and `keys reload` of a throwaway key, `mcumgr arm` and `disarm`, `fs ls` and `fs statvfs` of `/FLASH:` and `settings list`, and asserts the 90 % rule over them. Measured on the board with a 4096 B stack, that set peaked at 1916 B (with the 1920 B size tried before, 4 bytes were left): 1916 / 0.9 = **2144 B**. The failure message prints the peaks. A job that takes the worker past 90 % logs `the flash worker's stack peaked at ...`
+  once. **Measuring the rest of the arena:** after the HIL run, `zsdr.stacks()[5]` is the arena's allocated bytes; less the worker's stack
   (2144 B, once started) is what the rest of the loader takes after MicroPython started: set `CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE` from it
   (it is 0 today, so the build assumes 8192 B and says "assumed, not measured" in its message; one board reading after the HIL set gave 4 B besides the worker's stack, so 8192 B is a reserve). `tcm_groups.py --mp-ext` fails the build when the arena is
   smaller than the worker's stack plus `CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE`.
@@ -98,22 +98,22 @@ ran standalone on the VIEWE board only.
   without). On RISC-V Zephyr saves the FP state lazily at the first FP instruction of a thread (`arch/riscv/core/fpu.c` sets `K_FP_REGS`
   itself): no thread has to be created with `K_FP_REGS`; the flag the MicroPython thread passes is harmless. The cost is internal RAM:
   the arena fell by 4.6 KB, 28544 B to 23936 B at the time (the save area in every thread); 23808 B in the product build now.
-- **Extension**: `.text` 307 KB, `.rodata` 185 KB, `.bss` 317 KB (the esdr buffers, the FFT and snapshot arrays), all in the
+- **Extension**: `.text` 307 KB, `.rodata` 185 KB, `.bss` 317 KB (the zsdr buffers, the FFT and snapshot arrays), all in the
   extension heap in PSRAM; 1.0 MB file; `.module_fast` is 1.4 KB (the snapshot decoders), which a non-INTERNAL extension runs from PSRAM.
 - **The loader grew by 0.9 KB of internal RAM** (the symbols the extension imports: 256 B of IRAM, 640 B of bss, 40 B of data):
   libc arena 29440 B to 28544 B (UART variant 32000 to 30720; before FPU sharing), LP RAM unchanged (30116 of 32768 B, about 830 B left: nothing of
   MicroPython is there), module heap 6592 B free after `sdr` (the radio module is the only one MicroPython needs; MicroPython has no
   INTERNAL parts).
-- **Threads**: MicroPython's own at 13, esdr's radio worker and Scan worker at 12 (`mp_prelude.h`: `ESDR_WORKER_PRIO`,
-  `ESDR_SCAN_PRIO`; standalone the worker is cooperative 4), below the SSH server (10), the network threads and USB (8), and nothing of
+- **Threads**: MicroPython's own at 13, zsdr's radio worker and Scan worker at 12 (`mp_prelude.h`: `ZSDR_WORKER_PRIO`,
+  `ZSDR_SCAN_PRIO`; standalone the worker is cooperative 4), below the SSH server (10), the network threads and USB (8), and nothing of
   it near the stream: osmosdr is never loaded in the same boot. The radio worker's 2 KB stack is in the
   extension's bss (PSRAM): neither touches the flash (`MP_EXT_STACKS_OK` in `tcm_groups.py`; a new stack in the extension fails the check).
 
-- **Measuring the stacks.** `esdr.stacks()` after the REPL tests gives the normal peak of the Python thread and of the worker (run
-  `esdr.shell("multiapp info")` and a few more commands first). Python's own recursion stops by itself at stack minus the margin, so a
+- **Measuring the stacks.** `zsdr.stacks()` after the REPL tests gives the normal peak of the Python thread and of the worker (run
+  `zsdr.shell("multiapp info")` and a few more commands first). Python's own recursion stops by itself at stack minus the margin, so a
   recursion test says nothing about the size: it shows the depth Python reaches (a function that calls itself with a counter, inside
   `exec()`, counted up to the error; the stack over the depth is the cost per level), and the peak past the limit is the C callout margin:
-  `esdr.stacks()[1] - (32768 - margin)` after a deep recursion, over 0.9.
+  `zsdr.stacks()[1] - (32768 - margin)` after a deep recursion, over 0.9.
 - **The exec stall** (`multiapp info` over SSH stopped mid-output in the first minute of a MicroPython boot, intermittent, CPU idle):
   gone after MicroPython's input wait stopped waking every millisecond (`uart_core.c`: 1000 ms timeout and an event from every input byte);
   35 early execs and 4 switch cycles ran at about 540 ms on the board. The cause is **not proven**: the 1 ms wake-ups are the likely one.
@@ -130,12 +130,12 @@ ran standalone on the VIEWE board only.
 - **No `/FLASH:` in MicroPython on the CoreBoard.** The loader owns the FAT volume (the loader, SSH and MCUmgr share it by claims), so MicroPython has no
   file system of its own there: `_boot.py` mounts neither `/FLASH:` nor `/SD:` when the board's name is
   `esp32s31_function_coreboard`, whichever build it is in (a standalone `apps/micropython` build for that board, none exists today, would have no
-  volume either). Files are reached through `esdr.shell()` (loader commands) or MCUmgr.
+  volume either). Files are reached through `zsdr.shell()` (loader commands) or MCUmgr.
 
 ### Switching from and to osmosdr
 
 osmosdr has the `BANK2` flag: its code and data are in TCM group 3 (the loader's `bank2_heap`), the bank of the dump
-engine. MicroPython has not: group 3 is the bank in its boot, which `esdr_local.c` uses for snapshots. A switch that changes the
+engine. MicroPython has not: group 3 is the bank in its boot, which `zsdr_local.c` uses for snapshots. A switch that changes the
 flag is a reboot (`switch_ok()`), and so is every switch to or from a console app, so `multiapp run micropython` from osmosdr
 (over SSH exec or the CDC-ACM shell) stops the ring through the warm reset path (`reboot_s31.c`: the PARLIO/GDMA of the diagnostic bus
 are stopped before the reset), and the new boot starts without bank 2. Going back is the same.
@@ -177,13 +177,13 @@ app switch reboots the board): `multiapp run micropython` over an SSH exec; `mul
 `ssh -tt` reaches `>>>` and `print(1+1)` gives 2; Ctrl-C ends `while True: pass` with `KeyboardInterrupt`; Ctrl-D prints `soft reboot`
 and the session goes on with fresh state; `ssh <host> shell` is the Zephyr shell; the CDC-ACM port answers `print(3*11)` when no
 session is open and again after a session ended; then `multiapp run osmosdr` (a reset if that does not bring it back).
-The same marker covers `esdr.shell()` for plain commands and at the recursion limit (with the 90 % rule for the worker's stack),
+The same marker covers `zsdr.shell()` for plain commands and at the recursion limit (with the 90 % rule for the worker's stack),
 flash access from Python being an error and not a hang, a calibration request on the worker, piped input and a long paste.
 
 ### Not checked on a board (phase 4)
 
-The boot of `micropython.llext` (1.0 MB in the extension heap), the REPL on CDC-ACM and over SSH, Ctrl-C and Ctrl-D, the stack sizes, `esdr.shell()`
-and the flash guard are run and measured (above) or tests of the suite. Not checked: `import esdr` beyond the calibration requests (snapshots,
+The boot of `micropython.llext` (1.0 MB in the extension heap), the REPL on CDC-ACM and over SSH, Ctrl-C and Ctrl-D, the stack sizes, `zsdr.shell()`
+and the flash guard are run and measured (above) or tests of the suite. Not checked: `import zsdr` beyond the calibration requests (snapshots,
 the packet modem), the output throughput over the channel, two clients in a row beyond the suite's alternation of SSH and the local port,
 the CPU use of the REPL's wait with no stream running, and the UART variant's log switch-off on a board.
 

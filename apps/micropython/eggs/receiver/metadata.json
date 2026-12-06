@@ -2,6 +2,6 @@
   "name": "Receiver",
   "description": "Waterfall and spectrum on one tab, the radio's gain, AGC and the FFT size on the other, at 125 kS/s; its controls tune it.",
   "category": "receive",
-  "author": "esp-sdr",
+  "author": "zsdr",
   "revision": 7
 }

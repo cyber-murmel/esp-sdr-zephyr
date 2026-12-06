@@ -7,7 +7,7 @@ project(wpan)
 
 # The ESP32-S3 software radio: USB shell and DFU on the OTG port.
 if(CONFIG_USB_DEVICE_STACK_NEXT)
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/common.cmake)
 endif()
 
 target_sources(app PRIVATE src/main.c)

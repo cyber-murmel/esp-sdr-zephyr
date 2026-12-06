@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Unit test of the transmit stream's plain C parts (lib/esp_sdr/src/txs) on native_sim: position
+# Unit test of the transmit stream's plain C parts (lib/zsdr/src/txs) on native_sim: position
 # model, flip scheduler, expansion kernels, jitter cursor, credits, wire format, and an end to end
 # simulation (a model DAC, a model sender, the module in between), and the network run's control state
 # machine and the receive hook's filter (apps/vrt_49_2/src/tx_sess.c, tx_filter.h).
@@ -13,7 +13,7 @@ find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(txs_unit)
 
 if(NOT DEFINED TXS_DIR)
-  set(TXS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../lib/esp_sdr/src/txs)
+  set(TXS_DIR ${CMAKE_CURRENT_LIST_DIR}/../../../lib/zsdr/src/txs)
 endif()
 set(TX_APP ${CMAKE_CURRENT_LIST_DIR}/../../../apps/vrt_49_2/src)
 target_sources(app PRIVATE

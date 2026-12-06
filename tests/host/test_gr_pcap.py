@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""apps/pcap/tools/esdr_gr_pcap.py: every channel of a 20 MS/s stream through the Pcap app's
+"""apps/pcap/tools/zsdr_gr_pcap.py: every channel of a 20 MS/s stream through the Pcap app's
 capture core, as pcapng.
 
 A synthetic recording at 2409 MHz holds Bluetooth LE packets (the golden vectors of
@@ -21,9 +21,9 @@ import pytest
 
 from conftest import load
 from test_ble_pcap import VECS, gfsk
-from test_esdr_pcap import C, c_struct, layout, read_pcapng
+from test_zsdr_pcap import C, c_struct, layout, read_pcapng
 
-gp = load("apps/pcap/tools/esdr_gr_pcap.py")
+gp = load("apps/pcap/tools/zsdr_gr_pcap.py")
 
 CENTER = 2409000000
 RATE = 20000000
@@ -65,7 +65,7 @@ def built(tmp_path_factory):
 
 def wpan_psdu(lib, seq):
     """A data frame (PAN 0xabcd to the broadcast address) with its FCS."""
-    payload = bytes([0x41, 0x88, seq, 0xcd, 0xab, 0xff, 0xff, 0x34, 0x12]) + b"esdr gr pcap"
+    payload = bytes([0x41, 0x88, seq, 0xcd, 0xab, 0xff, 0xff, 0x34, 0x12]) + b"zsdr gr pcap"
     buf = ctypes.create_string_buffer(payload + bytes(2), len(payload) + 2)
     n = lib.ieee154_phy_append_fcs(buf, len(payload))
     return buf.raw[:n]
@@ -169,7 +169,7 @@ def check(data, want, freqs):
     lo = (h["freq_hz"] - h["bandwidth_hz"] / 2) / 1e6
     hi = (h["freq_hz"] + h["bandwidth_hz"] / 2) / 1e6
     assert 13.9 <= m <= 14.1 and 2402.5 <= lo <= 2403.5 and 2414.5 <= hi <= 2415.5, (m, lo, hi)
-    assert c.startswith(f"esdr: {h['freq_hz'] / 1e6:.3f} MHz, ch {h['channel']}/{len(freqs)} at "
+    assert c.startswith(f"zsdr: {h['freq_hz'] / 1e6:.3f} MHz, ch {h['channel']}/{len(freqs)} at "
                         "4.000 MS/s") and "wideband in" in c, c
     # No record for a decoded packet's signal, here or in a neighbouring channel.
     for m, h, c in bursts:

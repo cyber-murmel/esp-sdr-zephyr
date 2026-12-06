@@ -64,10 +64,10 @@
  * header of the sender's tools and the board's own wire parser):
  *   gcc -O2 -Wall -o vrt_sim vrt_sim.c -Imodules/lib/libvrt/include -Imodules/lib/libvrt/src \
  *       -IWS/apps/vrt_49_2/src -IWS/apps/vrt_49_2/tools -IWS/apps/vrt_49_2/tools/stub \
- *       -IWS/lib/esp_sdr/src/txs \
+ *       -IWS/lib/zsdr/src/txs \
  *       modules/lib/libvrt/src/vrt_*.c modules/lib/libvrt/src/timestamp_to_calendar.c \
- *       WS/lib/esp_sdr/src/txs/txs_wire.c -lm
- * (WS is the esp-sdr-zephyr checkout.)
+ *       WS/lib/zsdr/src/txs/txs_wire.c -lm
+ * (WS is the zsdr checkout.)
  */
 #define _GNU_SOURCE
 #include <arpa/inet.h>
@@ -782,7 +782,7 @@ static void handle_cmd(uint8_t *buf, size_t len, const struct sockaddr_storage *
 		schedule_restart();
 		if (silent_freq != 0 && freq_hz == silent_freq) {
 			/* -S F: accepted, but the board cannot tune it: it streams nothing and waits for the
-			 * next request (esp_sdr_set_freq failing with -ERANGE) */
+			 * next request (zsdr_set_freq failing with -ERANGE) */
 			running = false;
 			restart_at = -1;
 			fprintf(stderr, "vrt_sim: %llu accepted, no stream\n", (unsigned long long)freq_hz);

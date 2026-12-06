@@ -32,13 +32,13 @@
  *   shifted product) zipped together; |e| < 2^19, so the saturating subtraction is exact.
  *
  * The kernels clobber q0..q7, SAR and SAR_BYTE, which Zephyr does not save per thread: the
- * caller locks interrupts and enables the unit (esp_sdr_pie_enable()) first. In IRAM, as the
+ * caller locks interrupts and enables the unit (zsdr_pie_enable()) first. In IRAM, as the
  * demodulator's loops are.
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
-	ESP_SDR_ASM_SECTION(SAMPLE, gfsk_pie)
+	ZSDR_ASM_SECTION(SAMPLE, gfsk_pie)
 
 	.align	4
 	.global	gfsk_pie_u

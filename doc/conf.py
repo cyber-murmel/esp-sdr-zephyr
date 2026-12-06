@@ -11,8 +11,8 @@ import shutil
 import sys
 from pathlib import Path
 
-project = "esp-sdr-zephyr"
-author = "The esp-sdr-zephyr contributors"
+project = "zsdr"
+author = "The zsdr contributors"
 copyright = author
 
 extensions = ["myst_parser", "sphinx.ext.intersphinx", "sphinx_design", "sphinxcontrib.mermaid"]
@@ -69,7 +69,7 @@ html_extra_path += [str(LOGO_OUT / "root")]
 # other itself). Links to any other file of the repository go to GitHub. A link
 # with an #anchor from an RST page becomes a relative link to the built page, as :doc: takes no
 # anchor; a repository file outside the site goes to GitHub.
-GITHUB = "https://github.com/cyber-murmel/esp-sdr-zephyr/blob/main/"
+GITHUB = "https://github.com/cyber-murmel/zsdr/blob/main/"
 RST_LINK = re.compile(r"`([^`<]+?)\s*<([^>\s]+)>`__")
 MD_LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
 MD_FENCE = re.compile(r"^(```|~~~).*?^\1[^\n]*$", re.M | re.S)

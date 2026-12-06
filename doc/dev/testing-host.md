@@ -37,7 +37,7 @@ This page lists the Python tools that have host tests (pytest) and what each cov
 
 #### Pcap egg
 
-`test_pcap_egg.py` tests the packet capture: `cmod/esdr_pcap_core.c` with apps/pcap's decoders,
+`test_pcap_egg.py` tests the packet capture: `cmod/zsdr_pcap_core.c` with apps/pcap's decoders,
 built with the host compiler. It checks:
 
 - the channel mode and decoders on synthetic Bluetooth LE and 802.15.4 streams fed in pieces of
@@ -57,7 +57,7 @@ built with the host compiler. It checks:
 
 #### Scan egg
 
-`test_scan_core.py` tests the spectrum of a snapshot in fixed point: `cmod/esdr_scan.c`, built with
+`test_scan_core.py` tests the spectrum of a snapshot in fixed point: `cmod/zsdr_scan.c`, built with
 the host compiler both ways. It checks:
 
 - the int32 FFT against numpy;
@@ -84,9 +84,9 @@ the host compiler both ways. It checks:
 
 | Test | Subject | Checks |
 |---|---|---|
-| `test_ring_stage.py` | lib/esp_sdr's ring stage of the S3, on a buffer standing in for SRAM bank 2 | [Ring stage](#ring-stage) |
+| `test_ring_stage.py` | lib/zsdr's ring stage of the S3, on a buffer standing in for SRAM bank 2 | [Ring stage](#ring-stage) |
 | `test_ble_pcap.py` | chancap's BLE pcap tool | the ubertooth_le golden packets, GFSK modulated with noise and a carrier offset at 2 and 4 samples a symbol |
-| `test_esdr_pcap.py` | the pcap app's Wireshark extcap on a fake pyusb and badge | its interface, DLT and configuration output and options; a capture's vendor requests; the copy loop's resynchronisation and stop paths |
+| `test_zsdr_pcap.py` | the pcap app's Wireshark extcap on a fake pyusb and badge | its interface, DLT and configuration output and options; a capture's vendor requests; the copy loop's resynchronisation and stop paths |
 | | a stream from the image's pcapng writer and records, built with the host compiler | read back by a reader from the specification and, where it is installed, by tshark with the burst dissector (Lua) |
 | `test_gr_pcap.py` | the pcap app's wideband host tool | [Wideband pcap tool](#wideband-pcap-tool) |
 
@@ -119,8 +119,8 @@ and, where GNU Radio is installed, by the tool's own flowgraph. It checks:
 ### Running
 
 ```
-esp-sdr-zephyr/scripts/run-host-tests.sh              # all, then the coverage report
-esp-sdr-zephyr/scripts/run-host-tests.sh -k mkfat     # some (pytest arguments)
+zsdr/scripts/run-host-tests.sh              # all, then the coverage report
+zsdr/scripts/run-host-tests.sh -k mkfat     # some (pytest arguments)
 ```
 
 - pytest runs under coverage.py, in under a minute (most of it the Data link simulation).
@@ -129,7 +129,7 @@ esp-sdr-zephyr/scripts/run-host-tests.sh -k mkfat     # some (pytest arguments)
 - The tools are loaded by path (`tests/host/conftest.py`).
 - `test_exports.py` compiles a small shared library with the host compiler and is skipped without
   one. So are the C parts of `test_fsk.py` and `test_datalink.py`
-  (`apps/micropython/cmod/esdr_fsk.c`, through ctypes).
+  (`apps/micropython/cmod/zsdr_fsk.c`, through ctypes).
 - `tests/host/coveragerc` sets what counts: the build and CI tools under `apps/multiapp/`,
   `apps/micropython/tools/`, `scripts/` and `doc/registers/`, files no test imports included.
 - The bench tools under `apps/*/tools` and `tests/bench/*/tools` need boards and stay out.

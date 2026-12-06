@@ -6,4 +6,4 @@ set -eu
 cd "$(dirname "$0")/../.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-python3 doc/registers/svdmerge.py --out "$out" --official ../.cache/esp-sdr-zephyr/svd
+python3 doc/registers/svdmerge.py --out "$out" --official ../.cache/zsdr/svd

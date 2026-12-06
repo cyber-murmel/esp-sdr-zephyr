@@ -44,7 +44,7 @@ vrt_rx = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(vrt_rx)
 
 VID, PID = 0x2FE3, 0x0005
-PRODUCT = "ESP-SDR chancap"
+PRODUCT = "zsdr chancap"
 BLOCK = 4096
 STREAM_BASE = 0x5D5D0200
 FULL_SCALE = 32768.0

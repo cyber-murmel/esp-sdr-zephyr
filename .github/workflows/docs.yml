@@ -93,9 +93,9 @@ jobs:
           mkdir -p "$dir"
           if gh release download --repo "$GITHUB_REPOSITORY" --pattern firmware.json --dir "$dir"; then
             gh release download --repo "$GITHUB_REPOSITORY" --dir "$dir" \
-              --pattern 'esp-sdr-*.bin' --pattern 'esp-sdr-*.uf2'
+              --pattern 'zsdr-*.bin' --pattern 'zsdr-*.uf2'
             # The gateware bitstreams and the bootloaders are .bin files too, and no flash images.
-            rm -f "$dir"/esp-sdr-gateware-* "$dir"/esp-sdr-mcuboot-*
+            rm -f "$dir"/zsdr-gateware-* "$dir"/zsdr-mcuboot-*
             du -sh "$dir"
           else
             echo "::notice::the latest release has no firmware.json, the flasher has no images"

@@ -1,7 +1,7 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
 ##############
-esp-sdr-zephyr
+zsdr
 ##############
 
 A Zephyr module that turns the Wi-Fi radio of five ESP32 chips into a software defined radio: raw
@@ -19,7 +19,7 @@ Start here
      - Page
      - You get
    * - SDR user
-     - `ESP-SDR on Zephyr <../README.rst>`__
+     - `zsdr on Zephyr <../README.rst>`__
      - Safety, flashing, best rate per board
    * - SDR user
      - `The radio <radio/index.md>`__
@@ -54,7 +54,7 @@ Five parts, each building on the one before:
 
 The docs assume C, Zephyr (west, Kconfig, devicetree) and basic signal processing. Bench
 measurements back the claims. The Zigbee stack's API is documented by its headers in
-``include/zigbee/``. This project is not for productive use; see Safety in `ESP-SDR on Zephyr <../README.rst>`__.
+``include/zigbee/``. This project is not for productive use; see Safety in `zsdr on Zephyr <../README.rst>`__.
 
 API reference
 *************

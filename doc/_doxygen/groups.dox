@@ -11,8 +11,8 @@
  */
 
 /**
- * @defgroup esp_sdr ESP-SDR library
- * @brief Raw I/Q receive and transmit on the Wi-Fi radio (CONFIG_ESP_SDR).
+ * @defgroup zsdr zsdr library
+ * @brief Raw I/Q receive and transmit on the Wi-Fi radio (CONFIG_ZSDR).
  *
  * One user of the radio at a time; all calls may sleep. A group limited to some chips names
  * them in its brief. Which chip has which sample path:
@@ -20,175 +20,175 @@
  */
 
 /**
- * @defgroup esp_sdr_radio Radio
- * @ingroup esp_sdr
- * @brief Bring-up, tuning, front end turnaround and housekeeping (esp_sdr.h).
+ * @defgroup zsdr_radio Radio
+ * @ingroup zsdr
+ * @brief Bring-up, tuning, front end turnaround and housekeeping (zsdr.h).
  *
  * Guides: [Transceiver](../radio/transceiver.html), [Tuning](../radio/tuning.html).
  */
 
 /**
- * @defgroup esp_sdr_rx Receive
- * @ingroup esp_sdr
- * @brief Gain, analog low-pass filter, burst and decimated capture (esp_sdr_rx.h).
+ * @defgroup zsdr_rx Receive
+ * @ingroup zsdr
+ * @brief Gain, analog low-pass filter, burst and decimated capture (zsdr_rx.h).
  *
  * Guides: [Gain](../radio/gain.html), [Filters](../radio/filters.html),
  * [Snapshots](../samples/snapshots.html).
  */
 
 /**
- * @defgroup esp_sdr_gain_guard Clip guard
- * @ingroup esp_sdr
+ * @defgroup zsdr_gain_guard Clip guard
+ * @ingroup zsdr
  * @brief The receive gain down a level when packets reach full scale, up again after a quiet
- * hold (esp_sdr_gain_guard.h, CONFIG_ESP_SDR_GAIN_GUARD).
+ * hold (zsdr_gain_guard.h, CONFIG_ZSDR_GAIN_GUARD).
  *
  * Guide: [Gain](../radio/gain.html).
  */
 
 /**
- * @defgroup esp_sdr_tx Transmit
- * @ingroup esp_sdr
+ * @defgroup zsdr_tx Transmit
+ * @ingroup zsdr
  * @brief Power steps, one-shot and loop playback, sweeps and streaming, ESP32-S3; a carrier on the
- * ESP32-S31 (esp_sdr_tx.h, streaming with CONFIG_ESP_SDR_TX).
+ * ESP32-S31 (zsdr_tx.h, streaming with CONFIG_ZSDR_TX).
  *
  * Guides: [Transmit](../samples/transmit.html), [Gain](../radio/gain.html) for the power steps.
  */
 
 /**
- * @defgroup esp_sdr_cal Crystal calibration
- * @ingroup esp_sdr
- * @brief The crystal's error measured against an LTE cell and kept in flash (esp_sdr_cal.h;
- * CONFIG_ESP_SDR_LTE_CAL measures, CONFIG_ESP_SDR_CALSTORE stores).
+ * @defgroup zsdr_cal Crystal calibration
+ * @ingroup zsdr
+ * @brief The crystal's error measured against an LTE cell and kept in flash (zsdr_cal.h;
+ * CONFIG_ZSDR_LTE_CAL measures, CONFIG_ZSDR_CALSTORE stores).
  *
  * Guide: [Crystal calibration](../radio/crystal-calibration.html).
  */
 
 /**
- * @defgroup esp_sdr_lte LTE synchronization signals
- * @ingroup esp_sdr
+ * @defgroup zsdr_lte LTE synchronization signals
+ * @ingroup zsdr
  * @brief LTE downlink synchronization signals as a frequency reference, header only, plain C and
- * libm without Zephyr (esp_sdr_lte.h).
+ * libm without Zephyr (zsdr_lte.h).
  *
  * Guide: [Crystal calibration](../radio/crystal-calibration.html).
  */
 
 /**
- * @defgroup esp_sdr_arb Radio arbiter
- * @ingroup esp_sdr
- * @brief The SDR and Wi-Fi time-share the PHY, ESP32-S3 (esp_sdr_arb.h, CONFIG_ESP_SDR_ARB).
+ * @defgroup zsdr_arb Radio arbiter
+ * @ingroup zsdr
+ * @brief The SDR and Wi-Fi time-share the PHY, ESP32-S3 (zsdr_arb.h, CONFIG_ZSDR_ARB).
  *
  * Guide: [Coexistence](../radio/coexistence.html).
  */
 
 /**
- * @defgroup esp_sdr_trig Triggered snapshots
- * @ingroup esp_sdr
- * @brief The full 80 MS/s kept from before a burst, ESP32-C6 (esp_sdr_trig.h,
- * CONFIG_ESP_SDR_TRIG).
+ * @defgroup zsdr_trig Triggered snapshots
+ * @ingroup zsdr
+ * @brief The full 80 MS/s kept from before a burst, ESP32-C6 (zsdr_trig.h,
+ * CONFIG_ZSDR_TRIG).
  *
  * Guide: [Snapshots](../samples/snapshots.html).
  */
 
 /**
- * @defgroup esp_sdr_ring Continuous receive
- * @ingroup esp_sdr
- * @brief The gapless ring through three dump banks, ESP32-S3 (esp_sdr_ring.h).
+ * @defgroup zsdr_ring Continuous receive
+ * @ingroup zsdr
+ * @brief The gapless ring through three dump banks, ESP32-S3 (zsdr_ring.h).
  *
  * Guide: [Gapless receive](../samples/rings.html).
  */
 
 /**
- * @defgroup esp_sdr_gapless Gapless receive
- * @ingroup esp_sdr
+ * @defgroup zsdr_gapless Gapless receive
+ * @ingroup zsdr
  * @brief The whole 80 MS/s through a ring in SRAM blocks 1 and 2, burst-gated to the windows above
- * the noise, ESP32-C6 (esp_sdr_gapless.h, CONFIG_ESP_SDR_GAPLESS).
+ * the noise, ESP32-C6 (zsdr_gapless.h, CONFIG_ZSDR_GAPLESS).
  *
  * Guide: [Gapless receive](../samples/rings.html).
  */
 
 /**
- * @defgroup esp_sdr_diag Diagnostic-bus ring
- * @ingroup esp_sdr
+ * @defgroup zsdr_diag Diagnostic-bus ring
+ * @ingroup zsdr
  * @brief Gapless 40 MS/s receive through the modem diagnostic bus and PARLIO, ESP32-C5
- * (esp_sdr_diag.h, CONFIG_ESP_SDR_DIAG).
+ * (zsdr_diag.h, CONFIG_ZSDR_DIAG).
  *
  * Guide: [Gapless receive](../samples/rings.html).
  */
 
 /**
- * @defgroup esp_sdr_diag16 Diagnostic-bus ring on the ESP32-S31
- * @ingroup esp_sdr
+ * @defgroup zsdr_diag16 Diagnostic-bus ring on the ESP32-S31
+ * @ingroup zsdr
  * @brief Gapless 8+8 bit receive up to 40 MS/s through the modem diagnostic bus and PARLIO, a ring
- * with room for a block header (esp_sdr_diag16.h, CONFIG_ESP_SDR_DIAG16).
+ * with room for a block header (zsdr_diag16.h, CONFIG_ZSDR_DIAG16).
  *
  * Guide: [Gapless receive](../samples/rings.html).
  */
 
 /**
- * @defgroup esp_sdr_dumpring Dump-engine ring on the ESP32-S31
- * @ingroup esp_sdr
+ * @defgroup zsdr_dumpring Dump-engine ring on the ESP32-S31
+ * @ingroup zsdr
  * @brief Gapless 10+10 bit receive at 20 MS/s through the dump engine alone, turned between two TCM
- * groups, with no pads (esp_sdr_dumpring.h, CONFIG_ESP_SDR_DUMPRING).
+ * groups, with no pads (zsdr_dumpring.h, CONFIG_ZSDR_DUMPRING).
  *
  * Guide: [Gapless receive](../samples/rings.html).
  */
 
 /**
- * @defgroup esp_sdr_replay DAC-engine replay
- * @ingroup esp_sdr
+ * @defgroup zsdr_replay DAC-engine replay
+ * @ingroup zsdr
  * @brief Waveform loops through the modem DAC engine, ESP32-C5 (80 or 40 MS/s) and
- * ESP32-S31 (80, 40 or 20 MS/s) (esp_sdr_replay.h, CONFIG_ESP_SDR_REPLAY).
+ * ESP32-S31 (80, 40 or 20 MS/s) (zsdr_replay.h, CONFIG_ZSDR_REPLAY).
  *
  * Guide: [Transmit](../samples/transmit.html).
  */
 
 /**
- * @defgroup esp_sdr_paced CPU-paced streaming
- * @ingroup esp_sdr
+ * @defgroup zsdr_paced CPU-paced streaming
+ * @ingroup zsdr
  * @brief Continuous receive and transmit, one sample at a time from the caller's loop,
- * ESP32-C6 and ESP32-C5, transmit only on the ESP32-S31 (esp_sdr_paced.h,
- * CONFIG_ESP_SDR_PACED).
+ * ESP32-C6 and ESP32-C5, transmit only on the ESP32-S31 (zsdr_paced.h,
+ * CONFIG_ZSDR_PACED).
  *
  * Guide: [Paced streams](../samples/paced.html).
  */
 
 /**
- * @defgroup esp_sdr_chancap Channelized burst capture
- * @ingroup esp_sdr
+ * @defgroup zsdr_chancap Channelized burst capture
+ * @ingroup zsdr
  * @brief One I/Q capture per packet per channel of a uniform grid, from the ring on the
- * other CPU, ESP32-S3 (esp_sdr_chancap.h, CONFIG_ESP_SDR_CHANCAP).
+ * other CPU, ESP32-S3 (zsdr_chancap.h, CONFIG_ZSDR_CHANCAP).
  *
  * Guide: [Channelizer](../modem/channelizer.html).
  */
 
 /**
- * @defgroup esp_sdr_dsp Signal processing helpers
- * @ingroup esp_sdr
+ * @defgroup zsdr_dsp Signal processing helpers
+ * @ingroup zsdr
  * @brief The turn constant, windows, sinc, FFT and whole-cycle tones, header only and free of
- * Zephyr (esp_sdr_dsp.h).
+ * Zephyr (zsdr_dsp.h).
  */
 
 /**
- * @defgroup esp_sdr_place Code and data placement
- * @ingroup esp_sdr
+ * @defgroup zsdr_place Code and data placement
+ * @ingroup zsdr
  * @brief Usage categories for functions and buffers, placed in memory by rules for the SoC, the
- * board and the app (esp_sdr_place.h).
+ * board and the app (zsdr_place.h).
  *
  * Guide: [Code placement](../dev/code-placement.html).
  */
 
 /**
- * @defgroup esp_sdr_prof CPU profiler
- * @ingroup esp_sdr
+ * @defgroup zsdr_prof CPU profiler
+ * @ingroup zsdr
  * @brief The other CPU's program counter, sampled while the ring runs, ESP32-S3
- * (esp_sdr_prof.h, CONFIG_ESP_SDR_CPU_PROF).
+ * (zsdr_prof.h, CONFIG_ZSDR_CPU_PROF).
  *
  * Guide: [Code placement](../dev/code-placement.html).
  */
 
 /**
  * @defgroup ieee154 IEEE 802.15.4
- * @brief Software O-QPSK PHY and the esp_sdr radio driver (CONFIG_ESP_SDR_IEEE802154).
+ * @brief Software O-QPSK PHY and the zsdr radio driver (CONFIG_ZSDR_IEEE802154).
  *
  * Guide: [IEEE 802.15.4](../modem/ieee802154.html).
  */
@@ -200,7 +200,7 @@
  */
 
 /**
- * @defgroup ieee154_esp_sdr Radio driver diagnostics
+ * @defgroup ieee154_zsdr Radio driver diagnostics
  * @ingroup ieee154
- * @brief Counters, measurements and traces of the esp_sdr_154 device, ESP32-S3 (ieee154_esp_sdr.h).
+ * @brief Counters, measurements and traces of the zsdr_154 device, ESP32-S3 (ieee154_zsdr.h).
  */

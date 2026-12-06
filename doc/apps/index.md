@@ -1,7 +1,7 @@
 # Apps
 
 <!-- nav-start -->
-Previous: [Error correction](../modem/fec.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Building and flashing](build-and-flash.md)
+Previous: [Error correction](../modem/fec.md) · Up: [zsdr](../index.rst) · Next: [Building and flashing](build-and-flash.md)
 <!-- nav-end -->
 
 Part 4 turns the radio, the sample paths and the modems of the earlier parts into apps you build, flash and drive from a host. You learn which app fits a task and which chips run it. Each app is a Zephyr application in `apps/<name>`; several also run inside [multiapp](../../apps/multiapp/README.rst).
@@ -136,5 +136,5 @@ mch2022
 ```
 
 <!-- nav-start -->
-Previous: [Error correction](../modem/fec.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Building and flashing](build-and-flash.md)
+Previous: [Error correction](../modem/fec.md) · Up: [zsdr](../index.rst) · Next: [Building and flashing](build-and-flash.md)
 <!-- nav-end -->

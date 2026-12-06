@@ -519,12 +519,12 @@
     (comp
       (ref "U101")
       (value "ESP32-S31-WROOM-3")
-      (footprint "esp-sdr:ESP32-S31-WROOM-3")
+      (footprint "zsdr:ESP32-S31-WROOM-3")
       (fields
         (field (name "LCSC") "")
         (field (name "Note") "custom footprint: draw it from the datasheet land pattern"))
       (libsource
-        (lib "esp-sdr")
+        (lib "zsdr")
         (part "ESP32-S31-WROOM-3")
         (description "ESP32-S31-WROOM-3 module, 99 pins"))
       (sheetpath (names "/") (tstamps "/"))
@@ -547,12 +547,12 @@
     (comp
       (ref "U201")
       (value "ESP32-S31-WROOM-3")
-      (footprint "esp-sdr:ESP32-S31-WROOM-3")
+      (footprint "zsdr:ESP32-S31-WROOM-3")
       (fields
         (field (name "LCSC") "")
         (field (name "Note") "custom footprint: draw it from the datasheet land pattern"))
       (libsource
-        (lib "esp-sdr")
+        (lib "zsdr")
         (part "ESP32-S31-WROOM-3")
         (description "ESP32-S31-WROOM-3 module, 99 pins"))
       (sheetpath (names "/") (tstamps "/"))
@@ -681,7 +681,7 @@
         (pin (num "1") (name "1") (type "passive"))
         (pin (num "2") (name "2") (type "passive"))))
     (libpart
-      (lib "esp-sdr")
+      (lib "zsdr")
       (part "ESP32-S31-WROOM-3")
       (description "ESP32-S31-WROOM-3 module, 99 pins")
       (pins
@@ -792,7 +792,7 @@
     (library (logical "Diode") (uri "${KICAD8_SYMBOL_DIR}/Diode.kicad_sym"))
     (library (logical "Regulator_Linear") (uri "${KICAD8_SYMBOL_DIR}/Regulator_Linear.kicad_sym"))
     (library (logical "Switch") (uri "${KICAD8_SYMBOL_DIR}/Switch.kicad_sym"))
-    (library (logical "esp-sdr") (uri "${KICAD8_SYMBOL_DIR}/esp-sdr.kicad_sym")))
+    (library (logical "zsdr") (uri "${KICAD8_SYMBOL_DIR}/zsdr.kicad_sym")))
   (nets
     (net
       (code "1")

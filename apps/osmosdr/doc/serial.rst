@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_osmosdr_serial:
+.. _zsdr_osmosdr_serial:
 
 ##############
 osmosdr serial
@@ -21,7 +21,7 @@ Overview
 ********
 
 The app speaks the `osmosdr <../README.rst>`__ protocol
-(``include/esp_sdr/esdr_proto.h``) as frames on a byte stream, one direction at a time, as on
+(``include/zsdr/zsdr_proto.h``) as frames on a byte stream, one direction at a time, as on
 the S3. `Host transports <../../../doc/samples/transports.md>`__ describes the serial transport.
 
 The byte stream is USB-Serial-JTAG on the XIAO C6 and the C5, SDIO or UART on the WHY2025
@@ -52,7 +52,7 @@ and the power steps of each chip.
      - the whole 80 MHz, burst-gated to what the link carries (`Gapless 80 MS/s <../../../doc/apps/osmosdr/serial/receive-modes.md>`__)
    * - Snapshots at the native rates
      - all
-     - ``ESDR_REQ_CAPTURE_BURST``
+     - ``ZSDR_REQ_CAPTURE_BURST``
    * - Decimated snapshots
      - the MCH2022 badge's ESP32
      - 16 MS/s snapshots decimated to 2 MS/s down to 125 kS/s (`MCH2022 badge`_)
@@ -94,9 +94,9 @@ Build and flash
 
 .. code-block:: console
 
-   west build -b xiao_esp32c6/esp32c6/hpcore esp-sdr-zephyr/apps/osmosdr
-   west build -b waveshare_esp32c5_zero/esp32c5/hpcore esp-sdr-zephyr/apps/osmosdr
-   west build -b why2025_badge/esp32c6/hpcore esp-sdr-zephyr/apps/osmosdr
+   west build -b xiao_esp32c6/esp32c6/hpcore zsdr/apps/osmosdr
+   west build -b waveshare_esp32c5_zero/esp32c5/hpcore zsdr/apps/osmosdr
+   west build -b why2025_badge/esp32c6/hpcore zsdr/apps/osmosdr
    west flash --esp-device /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<mac>-if00
 
 The WHY2025 badge's C6 reaches its USB port only while the P4 hands it over: ``west dfu --c6``
@@ -124,7 +124,7 @@ The WHY2025 badge's C6 reaches its P4 over one of two links:
 
 On SDIO the receive rates are 2, 1 and 0.5 MS/s, then the paced rates, in 8-bit items above
 250 kS/s and gapless at the WHY badge's P4. The C6's SDIO slave is ``src/serial/link_sdio.c``,
-and the UART link is chosen with ``esdr,link-uart``.
+and the UART link is chosen with ``zsdr,link-uart``.
 `Host transports <../../../doc/samples/transports.md>`__ describes both links;
 `Paced streams <../../../doc/samples/paced.md>`__ how the receiver keeps up at 2 MS/s.
 
@@ -144,7 +144,7 @@ MCUboot:
 .. code-block:: console
 
    west build --sysbuild -b why2025_badge/esp32c6/hpcore -d build-c6 \
-       esp-sdr-zephyr/apps/osmosdr -- -DSB_EXTRA_CONF_FILE=c6apps/sysbuild.conf
+       zsdr/apps/osmosdr -- -DSB_EXTRA_CONF_FILE=c6apps/sysbuild.conf
    west dfu --c6 -d build-c6 --c6-time 120    # with apps/micropython on the P4
    west dfu --c6-run wpan --c6-time 300       # its console on J8 for 300 s
    west dfu --c6-run osmosdr           # back to the SDR
@@ -153,7 +153,7 @@ MCUboot:
   chip; a power-on or ``--c6-run osmosdr`` ends it.
 - MCUboot validates the image first (``lib/boot_select``): one that is missing or damaged boots
   this app instead.
-- While another app runs, the P4's ``esdr.init()`` still returns, and the P4 has no radio.
+- While another app runs, the P4's ``zsdr.init()`` still returns, and the P4 has no radio.
 
 Usage
 *****
@@ -161,13 +161,13 @@ Usage
 Host tool
 =========
 
-``tools/esdr_serial.py`` speaks the transport from Python:
+``tools/zsdr_serial.py`` speaks the transport from Python:
 
 .. code-block:: console
 
-   tools/esdr_serial.py <port> info
-   tools/esdr_serial.py <port> rx --rate 250000 --seconds 4 --out rx.npy
-   tools/esdr_serial.py <port> tx --rate 125000 --seconds 4 --tone 30000
+   tools/zsdr_serial.py <port> info
+   tools/zsdr_serial.py <port> rx --rate 250000 --seconds 4 --out rx.npy
+   tools/zsdr_serial.py <port> tx --rate 125000 --seconds 4 --tone 30000
 
 SoapySDR, GNU Radio, gqrx
 =========================
@@ -180,11 +180,11 @@ the device string.
 
 .. code-block:: console
 
-   SoapySDRUtil --probe="driver=esdr,port=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<mac>-if00"
-   gqrx        # device string: soapy=0,driver=esdr,port=/dev/serial/by-id/...
+   SoapySDRUtil --probe="driver=zsdr,port=/dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<mac>-if00"
+   gqrx        # device string: soapy=0,driver=zsdr,port=/dev/serial/by-id/...
 
 Behind a USB bridge add the line rate, as for the MCH2022 badge:
-``driver=esdr,port=/dev/serial/by-id/usb-Badge.team_MCH2022_badge_<serial>-if00,baud=2000000``.
+``driver=zsdr,port=/dev/serial/by-id/usb-Badge.team_MCH2022_badge_<serial>-if00,baud=2000000``.
 
 Receive modes
 =============
@@ -196,11 +196,11 @@ MCH2022 badge
 
 The badge's ESP32 (``mch2022/esp32/procpu``) has no paced receiver:
 
-- It streams 16 MS/s snapshots decimated by the library (``esp_sdr_rx_capture_decimated()``) at
+- It streams 16 MS/s snapshots decimated by the library (``zsdr_rx_capture_decimated()``) at
   2 MS/s to 125 kS/s, each about 1 ms contiguous.
-- The gap to the next snapshot moves the block index and flags the block ``ESDR_BLK_GAP``, as many
+- The gap to the next snapshot moves the block index and flags the block ``ZSDR_BLK_GAP``, as many
   snapshots as the link carries.
-- Snapshots at the native rates (``ESDR_REQ_CAPTURE_BURST``) are as on the others.
+- Snapshots at the native rates (``ZSDR_REQ_CAPTURE_BURST``) are as on the others.
 - No transmit. No console.
 
 The link is UART0, which the badge's RP2040 bridges to USB without flow control wires, in one of
@@ -211,7 +211,7 @@ Framed link
 -----------
 
 With `mch2022_coproc <../../mch2022_coproc/README.rst>`__ on the RP2040: the framed link
-(``esp_sdr/esdr_link.h``) on its USB interface 6. It runs through the FPGA if its link bitstream
+(``zsdr/zsdr_link.h``) on its USB interface 6. It runs through the FPGA if its link bitstream
 is loaded, as this image's is, else up to 5 Mbaud on the UART.
 
 .. list-table::
@@ -219,9 +219,9 @@ is loaded, as this image's is, else up to 5 Mbaud on the UART.
 
    * - Setting
      - SoapySDR
-     - ``tools/esdr_serial.py``
+     - ``tools/zsdr_serial.py``
    * - The badge
-     - ``driver=esdr,badge=<serial>`` (found by itself)
+     - ``driver=zsdr,badge=<serial>`` (found by itself)
      - ``usb`` or ``usb:<serial>`` as the port
    * - Stay on the UART
      - ``fast=0``
@@ -234,7 +234,7 @@ Plain transport
 ---------------
 
 With any image on the RP2040: the plain transport on its first USB serial port at 2 Mbaud
-(the stock image did not answer at 3 and 4): ``driver=esdr,port=<port>,baud=2000000``,
+(the stock image did not answer at 3 and 4): ``driver=zsdr,port=<port>,baud=2000000``,
 ``--baud 2000000 <port>``.
 
 Rates and reset
@@ -277,7 +277,7 @@ Limitations
 See also
 ********
 
-- `osmosdr <../README.rst>`__: the protocol, ``esdr_usb`` and the Soapy module.
+- `osmosdr <../README.rst>`__: the protocol, ``zsdr_usb`` and the Soapy module.
 - `micropython <../../micropython/README.rst>`__: the WHY2025 badge's P4 using this app as its radio.
 - `Paced streams <../../../doc/samples/paced.md>`__, `Gapless receive <../../../doc/samples/rings.md>`__
   and `Snapshots <../../../doc/samples/snapshots.md>`__: the receive and transmit paths.

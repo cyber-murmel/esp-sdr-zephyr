@@ -1,6 +1,6 @@
 ## MicroPython burst receiver
 
-The packet flowgraphs of [micropython](../../../apps/micropython/README.rst) receive GFSK bursts with `digital/_fsk.py`, in C in `cmod/esdr_fsk.c`. The receiver works in four steps:
+The packet flowgraphs of [micropython](../../../apps/micropython/README.rst) receive GFSK bursts with `digital/_fsk.py`, in C in `cmod/zsdr_fsk.c`. The receiver works in four steps:
 
 1. **Discriminator.** A discriminator and its sum over a symbol.
 2. **Access code search.** Per sampling phase, a search for the access code's last 32 bits against the mean of that phase's last 32 symbols.

@@ -4,7 +4,7 @@ no built-in copy, and it has the CDC-ACM port for its REPL. Everything here goes
 On a board with a display the launcher comes up first, and a GUI app must draw with the ring
 gapless.
 
-    west twister -T apps/multiapp -s sample.esp_sdr.multiapp.micropython.hil --device-testing \\
+    west twister -T apps/multiapp -s sample.zsdr.multiapp.micropython.hil --device-testing \\
         --hardware-map tests/regression/hardware-map.yaml \\
         --flash-command "$PWD/scripts/twister-flash.py"
 """
@@ -48,15 +48,15 @@ def do(dut: DeviceAdapter, line: str, timeout: float = 5.0) -> None:
 
 
 def shell_line(dut: DeviceAdapter, command: str, start: str) -> str:
-    """The line of a host's shell command that starts so, through esdr.shell()."""
-    expr = (f"[l for l in esdr.shell('{command}').split(chr(10)) if l.startswith('{start}')]")
+    """The line of a host's shell command that starts so, through zsdr.shell()."""
+    expr = (f"[l for l in zsdr.shell('{command}').split(chr(10)) if l.startswith('{start}')]")
     return answer(dut, expr)
 
 
 @pytest.fixture(scope="module")
 def repl(dut: DeviceAdapter) -> DeviceAdapter:
     prompt(dut)
-    do(dut, "import esdr, gc, os, time")
+    do(dut, "import zsdr, gc, os, time")
     return dut
 
 
@@ -94,8 +94,8 @@ def test_flash_volume(repl):
 
 
 def test_ring_is_gapless(repl):
-    do(repl, "esdr.init(); esdr.tune(2450000000); esdr.rx_start(250000)")
-    do(repl, "time.sleep(3); esdr.rx_stop(); esdr.rx_wait(2000); s = esdr.rx_stats()", 10.0)
+    do(repl, "zsdr.init(); zsdr.tune(2450000000); zsdr.rx_start(250000)")
+    do(repl, "time.sleep(3); zsdr.rx_stop(); zsdr.rx_wait(2000); s = zsdr.rx_stats()", 10.0)
     assert int(answer(repl, "s['samples']")) > 500000
     assert answer(repl, "s['gaps'], s['errors'], s['runs']") == "0 0 1"
 
@@ -106,24 +106,24 @@ def test_soft_reset_keeps_the_heap(repl):
     repl.write(b"\x04")
     time.sleep(3)
     prompt(repl)
-    do(repl, "import esdr, gc, os, time")
+    do(repl, "import zsdr, gc, os, time")
     assert int(answer(repl, "gc.mem_free() + gc.mem_alloc()")) == before
 
 
 def test_gui_app_draws_gapless(repl):
-    size = answer(repl, "getattr(esdr, 'display_size', lambda: (0, 0))()")
+    size = answer(repl, "getattr(zsdr, 'display_size', lambda: (0, 0))()")
     if size == "(0, 0)":
         pytest.skip("no display")
     repl.write(b"import launcher; launcher.run('spectrum')\r\n")
     time.sleep(12)
     prompt(repl)
-    do(repl, "import esdr; from gnuradio import _gui; s = esdr.rx_stats()")
+    do(repl, "import zsdr; from gnuradio import _gui; s = zsdr.rx_stats()")
     assert int(answer(repl, "min(_gui._frames.values())")) > 20
     assert answer(repl, "s['gaps'], s['errors'], s['runs']") == "0 0 1"
 
 
 def test_reset_was_clean(repl):
-    do(repl, "import esdr")
-    assert answer(repl, "esdr.crash()") == "None"
+    do(repl, "import zsdr")
+    assert answer(repl, "zsdr.crash()") == "None"
     assert "no fatal error" in answer(
-        repl, "[l for l in esdr.shell('multiapp crash').split(chr(10)) if 'fatal' in l]")
+        repl, "[l for l in zsdr.shell('multiapp crash').split(chr(10)) if 'fatal' in l]")

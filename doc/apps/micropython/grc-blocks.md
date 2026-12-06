@@ -1,7 +1,7 @@
 # GRC blocks and packet flowgraphs
 
 <!-- nav-start -->
-Previous: [Launcher and apps](launcher.md) · Up: [micropython reference](index.md) · Next: [The esdr module and bench scripts](esdr-module.md)
+Previous: [Launcher and apps](launcher.md) · Up: [micropython reference](index.md) · Next: [The zsdr module and bench scripts](zsdr-module.md)
 <!-- nav-end -->
 
 Which GNU Radio Companion blocks run on the board and how the packet flowgraphs work: the radio source and sink, signal and file blocks, Qt GUI sinks, widgets and the stand-ins. Read it before exporting a flowgraph. The [launcher](launcher.md) runs the export.
@@ -19,14 +19,14 @@ Not yet: other signal processing blocks (filters, demodulators, ...), the other 
 
 `soapy.source` (any `driver=`) is the board's receiver:
 
-- gapless at `esdr.RATES` (the S3: 500 kS/s and its halvings to 15.625 kS/s; offset
+- gapless at `zsdr.RATES` (the S3: 500 kS/s and its halvings to 15.625 kS/s; offset
   tuning);
 - or at the native 80, 40 or 16 MS/s in snapshots of 16380 samples, contiguous within a snapshot
   (wideband displays, short captures);
 - 40 and 80 MS/s open the analog filters to +-18 MHz; displays there stream gapless where
   the radio can (see [WHY2025 badge](boards-c5-badges.md#why2025-badge));
 - other rates are rounded to the nearest;
-- one RF gain index: any gain name sets it, as the host plugin `driver=esdr` does, except that
+- one RF gain index: any gain name sets it, as the host plugin `driver=zsdr` does, except that
   GRC's HackRF block's `AMP`, `LNA` and `VGA` add up, the amp counting 11.
 
 ### Radio sink
@@ -41,7 +41,7 @@ Not yet: other signal processing blocks (filters, demodulators, ...), the other 
   signal streams at up to 500 kS/s whatever the flowgraph's rate).
 - Rates divide 40 MS/s or are 80 MS/s (others are rounded).
 - One transmit gain step from 0 (weakest, the default) to 17, which any gain name sets (clamped,
-  as with `driver=esdr`).
+  as with `driver=zsdr`).
 - A center within 500 Hz of the frequency asked for.
 - Transmitting holds the radio: no receive flowgraph meanwhile.
 
@@ -160,7 +160,7 @@ runs in the Qt GUI loop (a Qt GUI export).
 
 ### Access codes and padding
 
-The receiver (`digital/_fsk.py`, in C in `cmod/esdr_fsk.c`) is described in
+The receiver (`digital/_fsk.py`, in C in `cmod/zsdr_fsk.c`) is described in
 [GFSK and Bluetooth LE](../../modem/gfsk.md). For flowgraph authors:
 
 - Put a preamble in the access code (`0101...`, 32 bits) and keep the code balanced (as many
@@ -170,5 +170,5 @@ The receiver (`digital/_fsk.py`, in C in `cmod/esdr_fsk.c`) is described in
   well (the board flushes the filter).
 
 <!-- nav-start -->
-Previous: [Launcher and apps](launcher.md) · Up: [micropython reference](index.md) · Next: [The esdr module and bench scripts](esdr-module.md)
+Previous: [Launcher and apps](launcher.md) · Up: [micropython reference](index.md) · Next: [The zsdr module and bench scripts](zsdr-module.md)
 <!-- nav-end -->

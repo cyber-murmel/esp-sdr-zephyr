@@ -8,24 +8,24 @@
 
 #include <zephyr/shell/shell.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_ring.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_ring.h>
 
 #include "sdr.h"
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
 	struct sdr_settings settings;
-	struct esdr_stats stats;
-	struct esp_sdr_stats ring_stats;
-	uint32_t late_hist[ESP_SDR_RING_LATE_BINS];
+	struct zsdr_proto_stats stats;
+	struct zsdr_stats ring_stats;
+	uint32_t late_hist[ZSDR_RING_LATE_BINS];
 	char lhs[160];
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	sdr_get_settings(&settings);
 	sdr_get_stats(&stats);
-	esp_sdr_get_stats(&ring_stats);
+	zsdr_get_stats(&ring_stats);
 	shell_print(sh, "mode %u, %u bit, %u Hz at %llu Hz, gain %u, digital %u dB, bw %u Hz, "
 		    "corr %d ppb, opt 0x%x",
 		    settings.mode, settings.bits, settings.rate_hz, (unsigned long long)settings.freq_hz, settings.rx_gain,
@@ -40,7 +40,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 		    stats.ring_abandoned, (unsigned long long)stats.rx_ring_lost_pairs, stats.ring_late_max,
 		    stats.ring_cycles_x100 / 100U, stats.ring_cycles_x100 % 100U, stats.ring_gain_refreshed);
 	sdr_get_late_hist(late_hist);
-	esp_sdr_ring_late_hist_str(late_hist, lhs, sizeof(lhs));
+	zsdr_ring_late_hist_str(late_hist, lhs, sizeof(lhs));
 	shell_print(sh, "ring switch lateness, pairs:units: %s", lhs);
 	shell_print(sh, "usb: %llu bytes in, %llu bytes out", (unsigned long long)stats.usb_in_bytes,
 		    (unsigned long long)stats.usb_out_bytes);
@@ -50,7 +50,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 {
 	unsigned int decim = argc > 1 ? strtoul(argv[1], NULL, 0) : 64U;
-	struct esp_sdr_ring_bench_result result;
+	struct zsdr_ring_bench_result result;
 
 	for (int variant = 0; variant < 3; variant++) {
 		int ret = sdr_bench(decim, variant == 1, variant == 2, &result);

@@ -84,7 +84,7 @@ The review fixes were the query-state answer in every mode, the strict drain and
 - Two `vrt_tx` runs of 20 s with a 10 s receive run after each: receive 0 lost, the transmit runs clean and with one late burst mid-run.
 - `hdx_cycle.py`, five cycles CLEAN (0 lost, the stream back 347 to 377 ms after the `TXGO`).
 - The two-socket cases were busy both ways again.
-- The Soapy module's open probe (`SoapySDRUtil --probe="driver=esdr,vrt=..."`, query-state alone, three attempts of 500 ms) was answered by the idle board, by one that another host receives from, and by one in another host's transmit run. The log said "esdr: vrt using IPv6", 4 state answers, 0 beyond the budget.
+- The Soapy module's open probe (`SoapySDRUtil --probe="driver=zsdr,vrt=..."`, query-state alone, three attempts of 500 ms) was answered by the idle board, by one that another host receives from, and by one in another host's transmit run. The log said "zsdr: vrt using IPv6", 4 state answers, 0 beyond the budget.
 - 43 canary checks and `vrt check` 0 words changed, `tx boot` PASS.
 - One core: `vrt_tx` with and without `--rf` is refused at once with code 8 ("the board refused TXGO (code 8)", no waiting for an arming).
 

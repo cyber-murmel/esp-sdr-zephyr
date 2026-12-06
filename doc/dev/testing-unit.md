@@ -17,14 +17,14 @@ Each table lists the ztest suites of one area and what they check.
 | Suite | Covers |
 |---|---|
 | `iq_pack` | the `vrt_49_2` S3 app's I/Q packing |
-| `vrt_49_2_s3` | the `vrt_49_2` S3 build (`src/s3/`): the replies and esp_sdr calls for command packets of the receive and transmit stream, the ignored input, and the receive stream's context and data packets, against golden bytes (`golden.h`) |
+| `vrt_49_2_s3` | the `vrt_49_2` S3 build (`src/s3/`): the replies and zsdr calls for command packets of the receive and transmit stream, the ignored input, and the receive stream's context and data packets, against golden bytes (`golden.h`) |
 | `diag_dsp` | the diagnostic-bus ring's box16 and CIC decimator, bit-exact against naive references |
-| `dsp` | the shared signal processing helpers of `esp_sdr_dsp.h`: windows, sinc, the Kaiser window's I0 and beta, the FFT against a direct DFT, whole-cycle tones |
+| `dsp` | the shared signal processing helpers of `zsdr_dsp.h`: windows, sinc, the Kaiser window's I0 and beta, the FFT against a direct DFT, whole-cycle tones |
 | `lte` | the LTE crystal calibration's estimator and temperature model (below) |
 | `chancap_dsp` | the channelized + burst-gated capture's filter bank, decimator bank and detector, against a direct floating point model: tones per channel, rejection, the decimator, the detector |
 | `gapless_sort` | the C6 gapless receiver's width sorting on synthetic 80 MS/s dump words: Wi-Fi-wide noise wide; Bluetooth LE, 802.15.4 and two tones at any spacing narrow; the DC taken out; the mean frequency |
 | `arb_pred` | the radio arbiter's wake predictor on synthetic Wi-Fi enable times: the period as a median (robust to an odd long awake phase), the phase, MAX modem and ESP-NOW patterns, a change of power save, staleness |
-| `esdr_seg` | the gapless block's segment codec against a model of the format, also under ASan |
+| `zsdr_seg` | the gapless block's segment codec against a model of the format, also under ASan |
 
 `lte` checks:
 
@@ -33,7 +33,7 @@ Each table lists the ztest suites of one area and what they check.
 - a 1 ms window, and a search window shorter than the capture;
 - noise rejected;
 - the ppb arithmetic;
-- the points and fit of `esp_sdr_cal.h`.
+- the points and fit of `zsdr_cal.h`.
 
 #### IEEE 802.15.4
 
@@ -67,9 +67,9 @@ With `LORA_MATRIX_DIR` set to a directory of the 18 capture matrix recordings (`
 
 | Suite | Covers |
 |---|---|
-| `esdr_pfb` | the P4's channelizer and burst detector of the gapless stream: the tests' float reference bank against numpy; M = 20 too (numpy reference regenerated with it) |
-| `esdr_pfbq` | the fixed-point bank and its PIE kernels against that reference; M = 20 too |
-| `esdr_link_host` | the P4 apps' host side of the serial transport to the C6: requests, replies and the splitter of the radio's stream |
+| `zsdr_pfb` | the P4's channelizer and burst detector of the gapless stream: the tests' float reference bank against numpy; M = 20 too (numpy reference regenerated with it) |
+| `zsdr_pfbq` | the fixed-point bank and its PIE kernels against that reference; M = 20 too |
+| `zsdr_link_host` | the P4 apps' host side of the serial transport to the C6: requests, replies and the splitter of the radio's stream |
 | `pcapng` | the pcap app's pcapng writer and records, byte for byte: blocks, the records, the comment |
 | `pcap_ble` | its Bluetooth LE decoder: the ubertooth_le golden packets GFSK modulated at 2 and 4 samples a symbol, LE 1M and 2M, offsets, bad CRCs, CONNECT_IND, an SNR sweep |
 | `pcap_wpan` | its 802.15.4 decoder and the PHY's receiver instances: frames through the fixed-point bank, from one bin and from two neighbours combined; the combination's signs; bad FCS; the channel mode's 2 MS/s from the C6's boxcar at three chip offsets |
@@ -80,7 +80,7 @@ With `LORA_MATRIX_DIR` set to a directory of the 18 capture matrix recordings (`
 
 | Suite | Covers |
 |---|---|
-| `esdr_dev` | the osmosdr protocol's request checks, GET_INFO reply and block header check |
+| `zsdr_dev` | the osmosdr protocol's request checks, GET_INFO reply and block header check |
 | `ubertooth_core` | the Ubertooth app's USB requests, clock and queue |
 | `ubertooth_tx` | its GFSK modulator and packet builders |
 | `ubertooth_specan` | its spectrum analyzer |
@@ -114,8 +114,8 @@ The Zigbee stack of `lib/zigbee` has five suites:
 ### Running
 
 ```
-esp-sdr-zephyr/scripts/run-unit-tests.sh
-esp-sdr-zephyr/scripts/run-unit-tests.sh -s unit.esp_sdr.link    # one test
+zsdr/scripts/run-unit-tests.sh
+zsdr/scripts/run-unit-tests.sh -s unit.zsdr.link    # one test
 ```
 
 - The script runs twister on `native_sim/native/64` with `NSI_OPT=-O2`.
@@ -130,7 +130,7 @@ esp-sdr-zephyr/scripts/run-unit-tests.sh -s unit.esp_sdr.link    # one test
 ### UBSan
 
 ```
-UBSAN=1 esp-sdr-zephyr/scripts/run-unit-tests.sh
+UBSAN=1 zsdr/scripts/run-unit-tests.sh
 ```
 
 - A second pass over every suite with `CONFIG_UBSAN=y` and `-fno-sanitize-recover=undefined`, so
@@ -142,9 +142,9 @@ UBSAN=1 esp-sdr-zephyr/scripts/run-unit-tests.sh
 ### Coverage
 
 ```
-NIX_HARDENING_ENABLE= esp-sdr-zephyr/scripts/run-unit-tests.sh \
+NIX_HARDENING_ENABLE= zsdr/scripts/run-unit-tests.sh \
   --coverage --coverage-basedir . --coverage-formats html
-esp-sdr-zephyr/scripts/coverage-summary.py esp-sdr-zephyr/twister-out/coverage_summary.json
+zsdr/scripts/coverage-summary.py zsdr/twister-out/coverage_summary.json
 ```
 
 #### Build
@@ -186,9 +186,9 @@ what tuning the PHY or a decimator needs.
 #### Running the tables
 
 ```
-esp-sdr-zephyr/scripts/unit-tables.sh          # both
-esp-sdr-zephyr/scripts/unit-tables.sh phy      # the PHY error rate table
-esp-sdr-zephyr/scripts/unit-tables.sh dsp      # the decimator table
+zsdr/scripts/unit-tables.sh          # both
+zsdr/scripts/unit-tables.sh phy      # the PHY error rate table
+zsdr/scripts/unit-tables.sh dsp      # the decimator table
 ```
 
 - The script runs the two tests with `IEEE154_TABLES=1` and prints their logs.

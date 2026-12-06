@@ -8,7 +8,7 @@ This page describes the two PHYs of the link app, single-carrier QAM and OFDM, a
 
 ## How the link works
 
-[link](../../apps/link/README.rst) is a packet radio link between two ESP32-S3 boards. It runs on the raw Wi-Fi I/Q paths of the `esp-sdr` module at the native 80 MS/s. Two PHYs share one MAC:
+[link](../../apps/link/README.rst) is a packet radio link between two ESP32-S3 boards. It runs on the raw Wi-Fi I/Q paths of the `zsdr` module at the native 80 MS/s. Two PHYs share one MAC:
 
 - single-carrier QAM (`src/qam.c`);
 - OFDM (`src/ofdm.c`, with its link frames in `src/ofdm_frame.c`);

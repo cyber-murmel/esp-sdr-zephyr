@@ -8,9 +8,9 @@ config APP_FREQ_MHZ
 config APP_RX_DIAG
 	bool "Receive through the modem diagnostic bus (ESP32-C5)"
 	depends on SOC_SERIES_ESP32C5
-	select ESP_SDR_DIAG
+	select ZSDR_DIAG
 	help
-	  Gapless 40 MS/s ring through the GPIO matrix and PARLIO (esp_sdr_diag.h), a boxcar
+	  Gapless 40 MS/s ring through the GPIO matrix and PARLIO (zsdr_diag.h), a boxcar
 	  of 16 and a CIC in the library down to the requested rate, instead of the IQ
 	  estimator polled by the CPU. Drives 8 pads as outputs while receiving; the nibble
 	  window is picked from the signal level when a stream starts.
@@ -58,7 +58,7 @@ configdefault HEAP_MEM_POOL_ADD_SIZE_ESP_WIFI
 	default 50176 if BOARD_WAVESHARE_ESP32C5_ZERO && ESP_WIFI_HEAP_SYSTEM
 
 # Block 3 holds the staging ring and the stream's blocks (40 KiB with the bounce buffers).
-configdefault ESP_SDR_GAPLESS_STAGE_KB
+configdefault ZSDR_GAPLESS_STAGE_KB
 	default 64
 
 config APP_LINK_FRAMED
@@ -66,17 +66,17 @@ config APP_LINK_FRAMED
 	depends on !APP_LINK_SDIO
 	select UART_USE_RUNTIME_CONFIGURE
 	help
-	  Understand the framed serial link (esp_sdr/esdr_link.h) as well: a host that says hello gets
+	  Understand the framed serial link (zsdr/zsdr_link.h) as well: a host that says hello gets
 	  frames, with checksums and flow control and blocks of the length they have, at the
-	  highest rate the UART takes; any other host goes on with esdr_proto.h's transport.
+	  highest rate the UART takes; any other host goes on with zsdr_proto.h's transport.
 
 config APP_LINK_FAST
 	bool
 	default y
-	depends on APP_LINK_FRAMED && ESDR_FPGA
+	depends on APP_LINK_FRAMED && ZSDR_FPGA
 	help
 	  A host that asks gets the framed link's blocks through the MCH2022 badge's FPGA, over SPI
-	  by DMA, if the image's bitstream (CONFIG_ESDR_FPGA_IMAGE) is the link variant.
+	  by DMA, if the image's bitstream (CONFIG_ZSDR_FPGA_IMAGE) is the link variant.
 
 config APP_FW_UPDATE
 	bool "Firmware update over the link"
@@ -86,7 +86,7 @@ config APP_FW_UPDATE
 	select CRC
 	select REBOOT
 	help
-	  ESDR_REQ_FW_BEGIN, _WRITE and _END: the host writes a new image to the OTA
+	  ZSDR_REQ_FW_BEGIN, _WRITE and _END: the host writes a new image to the OTA
 	  partition the ESP-IDF bootloader does not run, which then selects it
 	  (src/serial/fw_update.c). The way the ESP32-P4-Function-EV-Board's ESP32-C6 gets
 	  updates once its esp-hosted-mcu firmware installed this app.

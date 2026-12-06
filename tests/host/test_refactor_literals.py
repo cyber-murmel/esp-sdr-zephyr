@@ -4,7 +4,7 @@
 The files of a module (apps/<name>, lib/<name>, drivers/<name>, include/) that changed against a base are
 compared as sets: the string literals of the old text and of the new text, comments stripped first, and the #include
 lines. A moved literal passes; one added, dropped or edited fails, so a log line or a Kconfig, device tree or shell
-name cannot change under a rename. Added includes of <esp_sdr/util/...> are allowed, every other include change
+name cannot change under a rename. Added includes of <zsdr/util/...> are allowed, every other include change
 fails. Exceptions are listed with a reason in tests/host/data/refactor_literals_allow.tsv.
 
 Base: $CODE_STYLE_BASE, else `git merge-base HEAD main`, else origin/main. A $CODE_STYLE_BASE that names no commit
@@ -28,7 +28,7 @@ from test_code_style import CONVERTED, REPO, SUFFIXES
 
 ALLOW_FILE = REPO / "tests/host/data/refactor_literals_allow.tsv"
 MODULE_ROOTS = ("apps", "lib", "drivers")
-ALLOWED_NEW_INCLUDE = re.compile(r"#include <esp_sdr/util/[\w/]+\.h>")
+ALLOWED_NEW_INCLUDE = re.compile(r"#include <zsdr/util/[\w/]+\.h>")
 INCLUDE = re.compile(r"^[ \t]*#[ \t]*include[ \t]*(<[^>\n]*>|\"[^\"\n]*\")", re.M)
 
 
@@ -229,13 +229,13 @@ def test_a_literal_moved_out_of_a_comment_or_into_one_is_seen():
 
 def test_util_includes_may_be_added_but_not_dropped():
     old = '#include <zephyr/kernel.h>\n'
-    assert diff(old, old + '#include <esp_sdr/util/cycles.h>\n') == []
-    assert diff(old + '#include <esp_sdr/util/cycles.h>\n', old) == [("include", "#include <esp_sdr/util/cycles.h>", "-")]
+    assert diff(old, old + '#include <zsdr/util/cycles.h>\n') == []
+    assert diff(old + '#include <zsdr/util/cycles.h>\n', old) == [("include", "#include <zsdr/util/cycles.h>", "-")]
 
 
 def test_any_other_include_change_fails():
     old = '#include <zephyr/kernel.h>\n#include "a.h"\n'
-    assert diff(old, old + '#include <esp_sdr/esp_sdr.h>\n') == [("include", "#include <esp_sdr/esp_sdr.h>", "+")]
+    assert diff(old, old + '#include <zsdr/zsdr.h>\n') == [("include", "#include <zsdr/zsdr.h>", "+")]
     assert diff(old, '#include <zephyr/kernel.h>\n') == [("include", '#include "a.h"', "-")]
     assert diff(old, '#include <zephyr/kernel.h>\n#  include  "a.h"\n') == []
     assert diff(old, old.replace("a.h", "b.h")) == [("include", '#include "a.h"', "-"), ("include", '#include "b.h"', "+")]
@@ -243,10 +243,10 @@ def test_any_other_include_change_fails():
 
 def test_modules_are_found_by_path():
     assert module_of("apps/link/src/ofdm.c") == "apps/link"
-    assert module_of("lib/esp_sdr/src/x/y.c") == "lib/esp_sdr"
-    assert module_of("include/esp_sdr/util/cycles.h") == "include"
+    assert module_of("lib/zsdr/src/x/y.c") == "lib/zsdr"
+    assert module_of("include/zsdr/util/cycles.h") == "include"
     assert module_of("tests/host/x.c") is None and module_of("apps/x.c") is None
-    assert is_converted("apps/link") and is_converted("lib/esp_sdr") and is_converted("drivers/foo")
+    assert is_converted("apps/link") and is_converted("lib/zsdr") and is_converted("drivers/foo")
     assert is_converted("apps/ubertooth") and is_converted("apps/micropython")
     assert not is_converted("apps/not_converted")
 

@@ -22,7 +22,7 @@ esac
 
 args=()
 for t in "${tests[@]}"; do
-	args+=(-s "unit.esp_sdr.$t")
+	args+=(-s "unit.zsdr.$t")
 done
 
 out=$root/twister-out/tables
@@ -32,7 +32,7 @@ IEEE154_TABLES=1 "$root/scripts/run-unit-tests.sh" --clobber-output -O "$out" "$
 	>"$log" 2>&1 || status=$?
 
 for t in "${tests[@]}"; do
-	f=$(find "$out" -path "*unit.esp_sdr.$t/handler.log" | head -n 1)
+	f=$(find "$out" -path "*unit.zsdr.$t/handler.log" | head -n 1)
 	if [ -n "$f" ]; then
 		cat "$f"
 	fi

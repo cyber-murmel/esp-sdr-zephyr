@@ -4,7 +4,7 @@
  * The WHY2025 badge's ESP32-P4 as a burst sniffer (doc/apps/pcap-internals.md): its ESP32-C6 runs
  * apps/osmosdr (serial variant) over SDIO as the radio, this chip demodulates and decodes what it
  * receives and streams pcapng over USB (the shell on CDC-ACM, DFU, the stream on a vendor
- * bulk IN endpoint). Here: the settings and their requests (esdr_proto.h's to the radio,
+ * bulk IN endpoint). Here: the settings and their requests (zsdr_proto.h's to the radio,
  * pcap_proto.h's), the capture's start, stop and alternation (a control work queue), the time
  * base, the shell's commands, the counters.
  */
@@ -56,7 +56,7 @@ struct app_cfg app_cfg = {
 	/* Bluetooth LE advertising channel 37. */
 	.channel_hz = 2402000000ULL,
 	.channel_rate_hz = CHANNEL_RATE_HZ,
-	.rx_gain = ESDR_GAIN_AUTO,
+	.rx_gain = ZSDR_GAIN_AUTO,
 	.channels = 40,
 	.open_ratio = 4.0f,
 	.mask = {UINT32_MAX, UINT32_MAX, UINT32_MAX},
@@ -127,7 +127,7 @@ uint64_t timebase_ns(uint64_t axis_ns)
 
 static int radio_mode(uint16_t mode)
 {
-	return radio_request(ESDR_REQ_SET_MODE, mode, NULL, 0, NULL, 0);
+	return radio_request(ZSDR_REQ_SET_MODE, mode, NULL, 0, NULL, 0);
 }
 
 static int radio_freq(uint64_t freq_hz)
@@ -135,16 +135,16 @@ static int radio_freq(uint64_t freq_hz)
 	uint8_t freq_le[8];
 
 	sys_put_le64(freq_hz, freq_le);
-	return radio_request(ESDR_REQ_SET_FREQ, 0, freq_le, sizeof(freq_le), NULL, 0);
+	return radio_request(ZSDR_REQ_SET_FREQ, 0, freq_le, sizeof(freq_le), NULL, 0);
 }
 
 /* Where the radio is actually centred (its LO residual in), or @p dflt. */
 static uint64_t radio_centre(uint64_t dflt)
 {
-	struct esdr_state state;
-	int ret = radio_request(ESDR_REQ_GET_STATE, 0, NULL, 0, &state, sizeof(state));
+	struct zsdr_state state;
+	int ret = radio_request(ZSDR_REQ_GET_STATE, 0, NULL, 0, &state, sizeof(state));
 
-	return ret >= (int)ESDR_STATE_MIN_SIZE ? sys_le64_to_cpu(state.center_hz) : dflt;
+	return ret >= (int)ZSDR_STATE_MIN_SIZE ? sys_le64_to_cpu(state.center_hz) : dflt;
 }
 
 /* ---- the capture ---- */
@@ -156,7 +156,7 @@ static uint16_t cur_mode;
 
 static void stop_mode(void)
 {
-	(void)radio_mode(ESDR_MODE_OFF);
+	(void)radio_mode(ZSDR_MODE_OFF);
 	survey_stop();
 	radio_set_sink(NULL);
 }
@@ -164,8 +164,8 @@ static void stop_mode(void)
 /* The C6's rate in the survey. */
 static uint32_t survey_rate(void)
 {
-	return (app_cfg.mode_flags & PCAP_MODE_F_HALF) != 0U ? ESDR_GAPLESS_RATE_HZ / 2U
-							     : ESDR_GAPLESS_RATE_HZ;
+	return (app_cfg.mode_flags & PCAP_MODE_F_HALF) != 0U ? ZSDR_PROTO_GAPLESS_RATE_HZ / 2U
+							     : ZSDR_PROTO_GAPLESS_RATE_HZ;
 }
 
 /* The follow mode's channel while it stays on one, set before start_mode(). */
@@ -181,32 +181,32 @@ static int start_mode(uint16_t mode)
 	uint64_t centre;
 	int ret;
 
-	(void)radio_mode(ESDR_MODE_OFF);
+	(void)radio_mode(ZSDR_MODE_OFF);
 	if (mode == PCAP_MODE_CHANNEL) {
-		(void)radio_request(ESDR_REQ_SET_RX_GAIN,
-				    app_cfg.rx_gain == ESDR_GAIN_AUTO ? CHANNEL_GAIN : app_cfg.rx_gain,
+		(void)radio_request(ZSDR_REQ_SET_RX_GAIN,
+				    app_cfg.rx_gain == ZSDR_GAIN_AUTO ? CHANNEL_GAIN : app_cfg.rx_gain,
 				    NULL, 0, NULL, 0);
-		(void)radio_request(ESDR_REQ_SET_DIGITAL_GAIN, CHANNEL_DGAIN, NULL, 0, NULL, 0);
+		(void)radio_request(ZSDR_REQ_SET_DIGITAL_GAIN, CHANNEL_DGAIN, NULL, 0, NULL, 0);
 	} else {
 		/* Automatic in the survey: the C6's gapless gain servo keeps the peaks' headroom. */
-		(void)radio_request(ESDR_REQ_SET_RX_GAIN, app_cfg.rx_gain, NULL, 0, NULL, 0);
+		(void)radio_request(ZSDR_REQ_SET_RX_GAIN, app_cfg.rx_gain, NULL, 0, NULL, 0);
 	}
 	if (mode == PCAP_MODE_SURVEY) {
 		const bool half = (app_cfg.mode_flags & PCAP_MODE_F_HALF) != 0U;
-		struct esdr_gapless_cfg gapless = app_cfg.gapless;
+		struct zsdr_proto_gapless_cfg gapless = app_cfg.gapless;
 		uint16_t gapless_flags = sys_le16_to_cpu(gapless.flags) &
-					 ~(ESDR_GAPLESS_F_WIDE | ESDR_GAPLESS_F_HALF);
+					 ~(ZSDR_GAPLESS_F_WIDE | ZSDR_GAPLESS_F_HALF);
 
 		/* The C6 sorts by width at 80 MS/s only. */
 		if (half) {
-			gapless_flags |= ESDR_GAPLESS_F_HALF;
+			gapless_flags |= ZSDR_GAPLESS_F_HALF;
 		} else if ((app_cfg.mode_flags & PCAP_MODE_F_C6_WIDE) != 0U) {
-			gapless_flags |= ESDR_GAPLESS_F_WIDE;
+			gapless_flags |= ZSDR_GAPLESS_F_WIDE;
 		}
 		gapless.flags = sys_cpu_to_le16(gapless_flags);
 		ret = radio_freq(app_cfg.survey_hz);
 		if (ret == 0) {
-			ret = radio_request(ESDR_REQ_SET_GAPLESS, 0, &gapless, sizeof(gapless),
+			ret = radio_request(ZSDR_REQ_SET_GAPLESS, 0, &gapless, sizeof(gapless),
 					    NULL, 0);
 		}
 		if (ret < 0) {
@@ -218,7 +218,7 @@ static int start_mode(uint16_t mode)
 			return ret;
 		}
 		radio_set_sink(survey_block);
-		ret = radio_mode(ESDR_MODE_GAPLESS);
+		ret = radio_mode(ZSDR_MODE_GAPLESS);
 	} else {
 		uint64_t freq = following() ? follow_hz
 				: app_cfg.channel_hz != 0U ? app_cfg.channel_hz : app_cfg.survey_hz;
@@ -229,11 +229,11 @@ static int start_mode(uint16_t mode)
 		sys_put_le32(rate, rate_le);
 		ret = radio_freq(freq);
 		if (ret == 0) {
-			ret = radio_request(ESDR_REQ_SET_SAMPLE_RATE, 0, rate_le, sizeof(rate_le),
+			ret = radio_request(ZSDR_REQ_SET_SAMPLE_RATE, 0, rate_le, sizeof(rate_le),
 					    NULL, 0);
 		}
 		if (ret == 0) {
-			ret = radio_request(ESDR_REQ_SET_FORMAT, 8, NULL, 0, NULL, 0);
+			ret = radio_request(ZSDR_REQ_SET_FORMAT, 8, NULL, 0, NULL, 0);
 		}
 		if (ret < 0) {
 			return ret;
@@ -244,7 +244,7 @@ static int start_mode(uint16_t mode)
 			return ret;
 		}
 		radio_set_sink(survey_block);
-		ret = radio_mode(ESDR_MODE_RX);
+		ret = radio_mode(ZSDR_MODE_RX);
 	}
 	if (ret < 0) {
 		stop_mode();
@@ -440,7 +440,7 @@ void usb_pcap_in_done(uint8_t *data, size_t len, int err)
 
 static int set_channelizer(const uint8_t *data, size_t len)
 {
-	struct esdr_chan_cfg cfg;
+	struct zsdr_chan_cfg cfg;
 	uint16_t channel_count;
 
 	if (len != sizeof(cfg)) {
@@ -527,16 +527,16 @@ int usb_pcap_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_
 		return decoder_aa(value, sys_get_le32(data), sys_get_le32(data + 4));
 	case PCAP_REQ_SET_MODE:
 		return running ? -EBUSY : set_mode(data, len);
-	case ESDR_REQ_SET_CHANNELIZER:
+	case ZSDR_REQ_SET_CHANNELIZER:
 		return running ? -EBUSY : set_channelizer(data, len);
-	case ESDR_REQ_SET_GAPLESS:
+	case ZSDR_REQ_SET_GAPLESS:
 		/* Taken at the start, with the width sorting the mode asks for. */
 		if (len != sizeof(app_cfg.gapless)) {
 			return -EINVAL;
 		}
 		memcpy(&app_cfg.gapless, data, len);
 		return 0;
-	case ESDR_REQ_SET_FREQ:
+	case ZSDR_REQ_SET_FREQ:
 		if (len != 8U) {
 			return -EINVAL;
 		}
@@ -545,10 +545,10 @@ int usb_pcap_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_
 		}
 		app_cfg.survey_hz = sys_get_le64(data);
 		break;
-	case ESDR_REQ_SET_RX_GAIN:
+	case ZSDR_REQ_SET_RX_GAIN:
 		app_cfg.rx_gain = value;
 		break;
-	case ESDR_REQ_USB_TO_C6:
+	case ZSDR_REQ_USB_TO_C6:
 		return radio_usb_to_c6(value);
 	default:
 		break;
@@ -608,8 +608,8 @@ int usb_pcap_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
 		memcpy(buf, &stats, MIN(max, sizeof(stats)));
 		return (int)MIN(max, sizeof(stats));
 	}
-	if (req == ESDR_REQ_SET_CHANNELIZER) {
-		struct esdr_chan_stats chan_stats = {
+	if (req == ZSDR_REQ_SET_CHANNELIZER) {
+		struct zsdr_chan_stats chan_stats = {
 			.seg_blocks = app_stats.seg_blocks,
 			.seg_dropped = app_stats.seg_dropped,
 			.pairs = app_stats.pairs,
@@ -620,7 +620,7 @@ int usb_pcap_control_in(uint8_t req, uint16_t value, uint8_t *buf, size_t max)
 		memcpy(buf, &chan_stats, MIN(max, sizeof(chan_stats)));
 		return (int)MIN(max, sizeof(chan_stats));
 	}
-	return radio_request(req, value, NULL, 0, buf, (uint16_t)MIN(max, ESDR_SER_MAX_DATA));
+	return radio_request(req, value, NULL, 0, buf, (uint16_t)MIN(max, ZSDR_SER_MAX_DATA));
 }
 
 /* ---- shell ---- */
@@ -745,7 +745,7 @@ static int cmd_freq(const struct shell *sh, size_t argc, char **argv)
 static int cmd_gain(const struct shell *sh, size_t argc, char **argv)
 {
 	if (argc > 1) {
-		app_cfg.rx_gain = strcmp(argv[1], "auto") == 0 ? ESDR_GAIN_AUTO
+		app_cfg.rx_gain = strcmp(argv[1], "auto") == 0 ? ZSDR_GAIN_AUTO
 							       : (uint16_t)atoi(argv[1]);
 	}
 	shell_print(sh, "gain %u", app_cfg.rx_gain);

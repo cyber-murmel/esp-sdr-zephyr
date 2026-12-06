@@ -789,7 +789,7 @@ CLASSES = {
     "cdc_acm_0": {"in": [("int", 16, 16), ("bulk", 64, 512)], "out": 1},
     "cdc_ncm_0": {"in": [("int", 16, 16), ("bulk", 64, 512)], "out": 1},
     "dfu_dfu": {"in": [], "out": 0},
-    "esp_sdr_usb": {"in": [("bulk", 64, 512)], "out": 1},
+    "iq_osmosdr": {"in": [("bulk", 64, 512)], "out": 1},
     "msc_0": {"in": [("bulk", 64, 512)], "out": 1},
 }
 # The order they register in: the iterable section of the classes is sorted by name.
@@ -857,7 +857,7 @@ class Controller:
         if profile & NCM:
             classes.append("cdc_ncm_0")
         if profile & VENDOR:
-            classes.append("esp_sdr_usb")
+            classes.append("iq_osmosdr")
         if profile & MSC:
             classes.append("msc_0")
         classes.sort()
@@ -927,9 +927,9 @@ def test_osmosdr_keeps_its_stream_endpoint_and_the_drive_gets_the_next(harness):
     got = c.assign(profile)
     assert got[("cdc_acm_0", 0)] == (1, 16)      # notification: interrupt only
     assert got[("cdc_acm_0", 1)] == (2, 128)
-    assert got[("esp_sdr_usb", 0)] == (3, 288)   # the stream: at least 256 words
+    assert got[("iq_osmosdr", 0)] == (3, 288)   # the stream: at least 256 words
     assert got[("msc_0", 0)] == (4, 128)         # one 512-byte bulk packet
-    assert got[("esp_sdr_usb", 0)][1] >= 256
+    assert got[("iq_osmosdr", 0)][1] >= 256
 
 
 def test_a_boot_without_the_stream_gives_the_drive_the_third_endpoint(harness):
@@ -978,7 +978,7 @@ def test_vrt_49_2_has_no_endpoint_left_for_the_drive(harness):
 def test_s3_osmosdr_has_the_drive_as_its_fourth_endpoint(harness):
     got = s3().assign(effective(harness, S3_APPS["osmosdr"]))
     assert sorted(ep for ep, _ in got.values()) == [1, 2, 3, 4]
-    assert got[("esp_sdr_usb", 0)][0] == 3 and got[("msc_0", 0)][0] == 4
+    assert got[("iq_osmosdr", 0)][0] == 3 and got[("msc_0", 0)][0] == 4
 
 
 def test_micropython_keeps_the_profile_it_declares(harness):
@@ -1051,7 +1051,7 @@ def test_the_s31_host_keeps_the_calibration_in_that_partition_with_zms():
     lines = {l.split("=")[0]: l.split("=")[1] for l in conf.splitlines()
              if re.match(r"CONFIG_\w+=", l)}
     assert lines["CONFIG_SETTINGS_ZMS"] == "y" and lines["CONFIG_ZMS"] == "y"
-    assert lines["CONFIG_ESP_SDR_CALSTORE"] == "y"
+    assert lines["CONFIG_ZSDR_CALSTORE"] == "y"
     assert "CONFIG_SETTINGS_FILE" not in lines and "CONFIG_SETTINGS_FILE_PATH" not in lines
     overlay = (MULTIAPP / "socs/esp32s31_hpcore.overlay").read_text()
     assert re.search(r"zephyr,settings-partition = &cal_partition;", overlay)
@@ -1059,7 +1059,7 @@ def test_the_s31_host_keeps_the_calibration_in_that_partition_with_zms():
     for rel in ("src/drive.c", "src/apps.c", "src/apps.h"):
         text = (MULTIAPP / rel).read_text()
         assert "mounted_rw" not in text and "mount_rw" not in text and "SETTINGS_FILE" not in text, rel
-    store = (REPO / "lib/esp_sdr/src/esp_sdr_calstore.c").read_text()
+    store = (REPO / "lib/zsdr/src/zsdr_calstore.c").read_text()
     assert "multiapp" not in store.replace("apps/multiapp", "") and "STORE_BEGIN" not in store
 
 

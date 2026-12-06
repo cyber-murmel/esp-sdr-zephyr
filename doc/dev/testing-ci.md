@@ -12,20 +12,20 @@ This page covers the smoke tests, CI and the other tools that are not gates. Rea
 
 - Every app, sample and bench apps builds for its boards (`apps/*/sample.yaml`, `samples/*/sample.yaml`,
   `tests/bench/*/sample.yaml`); `apps/pcap` builds for both P4 boards.
-- `samples/capture` also boots on the S3 and the C6 and must print `esp-sdr rx: ready` (console
+- `samples/capture` also boots on the S3 and the C6 and must print `zsdr rx: ready` (console
   harness).
 - `apps/multiapp` boots into an app from its file on the FAT volume (pytest,
-  `sample.esp_sdr.multiapp.hil`, below).
+  `sample.zsdr.multiapp.hil`, below).
 
 ### multiapp desk checks
 
-Four `sample.esp_sdr.multiapp.*` scenarios check [multiapp](../../apps/multiapp/README.rst) on a
+Four `sample.zsdr.multiapp.*` scenarios check [multiapp](../../apps/multiapp/README.rst) on a
 board on the desk. They use `scripts/twister-flash.py` and `tests/regression/hardware-map.yaml`
 ([Twister harness](testing-regression.md#twister-harness)).
 
 #### hil
 
-`sample.esp_sdr.multiapp.hil` builds the multiapp loader with `hello` as its autostart app
+`sample.zsdr.multiapp.hil` builds the multiapp loader with `hello` as its autostart app
 (`apps/multiapp/hil.conf`).
 
 - `scripts/twister-flash.py` puts the image on the S3 with `west dfu` and, because the build has a
@@ -39,7 +39,7 @@ board on the desk. They use `scripts/twister-flash.py` and `tests/regression/har
 From the repository root, with the S3 attached:
 
 ```
-west twister -T apps/multiapp -s sample.esp_sdr.multiapp.hil --device-testing \
+west twister -T apps/multiapp -s sample.zsdr.multiapp.hil --device-testing \
     --hardware-map tests/regression/hardware-map.yaml \
     --flash-command "$PWD/scripts/twister-flash.py"
 ```
@@ -50,7 +50,7 @@ west twister -T apps/multiapp -s sample.esp_sdr.multiapp.hil --device-testing \
 
 #### `wifi.hil`
 
-`sample.esp_sdr.multiapp.wifi.hil` is the same with `wifitest` as the autostart app
+`sample.zsdr.multiapp.wifi.hil` is the same with `wifitest` as the autostart app
 (`apps/multiapp/hil-wifi.conf`, `pytest/test_wifi.py`).
 
 - The Wi-Fi module loads from its file, on the host's interface.
@@ -58,11 +58,11 @@ west twister -T apps/multiapp -s sample.esp_sdr.multiapp.hil --device-testing \
 
 #### micropython.hil
 
-`sample.esp_sdr.multiapp.micropython.hil` has `micropython` as the autostart app
+`sample.zsdr.multiapp.micropython.hil` has `micropython` as the autostart app
 (`apps/multiapp/hil-micropython.conf`, `pytest/test_micropython.py`).
 
 - It has no built-in copy, and it takes the CDC-ACM port for its REPL. So the test works through
-  that REPL and reaches the host's commands with `esdr.shell()`.
+  that REPL and reaches the host's commands with `zsdr.shell()`.
 - It boots from its file with only `phy` and `sdr` (the modules it loaded are checked), USB on
   CPU 0, a heap of the spare PSRAM.
 - A file is written and read back on `/FLASH:`.
@@ -73,7 +73,7 @@ west twister -T apps/multiapp -s sample.esp_sdr.multiapp.hil --device-testing \
 
 #### s31.hil
 
-`sample.esp_sdr.multiapp.s31.hil` is the ESP32-S31-Function-CoreBoard-1 in its own configuration,
+`sample.zsdr.multiapp.s31.hil` is the ESP32-S31-Function-CoreBoard-1 in its own configuration,
 booting into `osmosdr` (`pytest/test_multiapp_s31.py`). It checks that:
 
 - every file on the volume equals its built-in copy;
@@ -84,16 +84,16 @@ booting into `osmosdr` (`pytest/test_multiapp_s31.py`). It checks that:
   `mcumgr arm`, moves files of three sizes and refuses a path outside `/FLASH:/`;
 - the SSH server works (needs an OpenSSH client): the host key's fingerprint is the one clients see, logins with an
   ed25519 and an ECDSA P-256 key, exec output and status, the interactive shell, unknown and RSA keys and passwords refused,
-  fast session cycles, concurrent, killed and idle clients, the key file refused to change while `esdr_usb` streams (skipped
+  fast session cycles, concurrent, killed and idle clients, the key file refused to change while `zsdr_usb` streams (skipped
   without that tool), and the host key surviving a reboot;
 - MicroPython runs (marker `switches_app`, after all other tests, as the switch reboots the board): the REPL over SSH
-  and on the CDC-ACM port, Ctrl-C and Ctrl-D, `esdr.shell()` and the stack rule, flash access from Python refused, a
+  and on the CDC-ACM port, Ctrl-C and Ctrl-D, `zsdr.shell()` and the stack rule, flash access from Python refused, a
   calibration request, piped and pasted input; then the board returns to `osmosdr`.
 
 The whole file is 41 tests, all passing on the CoreBoard (2026-11-27). It needs the board's USB HS port J4 on the host through a cable
 with VBUS cut, the Ethernet port on a LAN with DHCP and the host on that LAN, and its hardware map
 entry (id `<USB serial>`, the board on this desk). The same command with
-`-s sample.esp_sdr.multiapp.s31.hil` runs it; it leaves the board as it should be.
+`-s sample.zsdr.multiapp.s31.hil` runs it; it leaves the board as it should be.
 
 ## Continuous integration <!-- term-ok -->
 
@@ -172,7 +172,7 @@ files are staged or pushed:
   runs this way.
 - `SKIP=<hook>[,<hook>] git commit` (or `git push`) skips some, for example offline.
 - `docs` fetches Zephyr's intersphinx inventory, and `svdmerge` downloads Espressif's SVDs into
-  `.cache/esp-sdr-zephyr/svd` in the west workspace the first time.
+  `.cache/zsdr/svd` in the west workspace the first time.
 
 ## Other tools
 
@@ -183,7 +183,7 @@ Measuring tools, not pass/fail gates; the sweep tables are under [Sweep tables](
 - `tests/bench/rfprobe` and its `tools/rfprobe.py`: LO pair sweeps with a tone between two boards, raw
   PLL sweeps, PLL register scans, analog register dumps and diffs, the receive noise floor.
 - `tests/bench/wpan/tools/interop.py` and `iq_dump.py`: two-board interop runs and raw captures.
-- The pcap bench check: `apps/pcap/tools/esdr_pcap.py -w` on the badge, then tshark, with 802.15.4 from
+- The pcap bench check: `apps/pcap/tools/zsdr_pcap.py -w` on the badge, then tshark, with 802.15.4 from
   `tests/bench/wpan` on an S3 (`wpan on`, `wpan set chan 25`, `wpan tx 400 20 20`). The test frames'
   bytes follow from their counter, so every wrong symbol shows.
 

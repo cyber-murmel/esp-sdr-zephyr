@@ -31,6 +31,6 @@ zephyr_udc0: &usb_otg {
 
 	cdc_acm_uart0: cdc_acm_uart0 {
 		compatible = "zephyr,cdc-acm-uart";
-		label = "ESP-SDR multiapp shell";
+		label = "zsdr multiapp shell";
 	};
 };

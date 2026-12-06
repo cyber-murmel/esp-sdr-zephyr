@@ -32,10 +32,10 @@
 #include <rom/cache.h>
 #include <soc/soc.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
-#if defined(CONFIG_ESP_SDR_IEEE802154)
-#include <esp_sdr/ieee154_esp_sdr.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
+#if defined(CONFIG_ZSDR_IEEE802154)
+#include <zsdr/ieee154_zsdr.h>
 #endif
 
 #include <multiapp/multiapp.h>
@@ -84,13 +84,13 @@ LOG_MODULE_REGISTER(multiapp, LOG_LEVEL_INF);
 
 /* No init: at boot, zeroing what llext zeroes as needed would cost every boot its time. */
 #if defined(CONFIG_HARVARD)
-static ESP_SDR_DATA_F(BULK, instr_heap, NOINIT) uint8_t
+static ZSDR_DATA_F(BULK, instr_heap, NOINIT) uint8_t
 	instr_heap[KB(CONFIG_MULTIAPP_INSTR_HEAP_KB)] __aligned(64);
-static ESP_SDR_DATA_F(BULK, data_heap, NOINIT) uint8_t
+static ZSDR_DATA_F(BULK, data_heap, NOINIT) uint8_t
 	data_heap[KB(CONFIG_MULTIAPP_DATA_HEAP_KB)] __aligned(64);
 #else
 /* Code and data share their addresses, so one heap holds both. */
-static ESP_SDR_DATA_F(BULK, ext_heap, NOINIT) uint8_t
+static ZSDR_DATA_F(BULK, ext_heap, NOINIT) uint8_t
 	ext_heap[KB(CONFIG_MULTIAPP_INSTR_HEAP_KB + CONFIG_MULTIAPP_DATA_HEAP_KB)] __aligned(64);
 #endif
 
@@ -99,15 +99,15 @@ static ESP_SDR_DATA_F(BULK, ext_heap, NOINIT) uint8_t
  * bus alias of its data bus address, as for PSRAM. The rest stays in the default heaps.
  */
 static uint8_t module_heap_mem[CONFIG_MULTIAPP_MODULE_HEAP_SIZE]
-	ESP_SDR_DATA_F(STATE, module_heap_mem, NOINIT) __aligned(16);
+	ZSDR_DATA_F(STATE, module_heap_mem, NOINIT) __aligned(16);
 static struct k_heap module_heap;
 /* What the high region has left: for the bss of the module that fills the ring's banks. */
 static uint8_t module_high_mem[CONFIG_MULTIAPP_MODULE_HIGH_HEAP_SIZE] __aligned(16)
-	ESP_SDR_DATA_F(STATE, module_high_mem, NOINIT);
+	ZSDR_DATA_F(STATE, module_high_mem, NOINIT);
 static struct k_heap module_high_heap;
 #if defined(MULTIAPP_BANK2)
 /*
- * Dump bank 2 (the capture bank, esp_sdr_bank_s3.ld) as a second internal heap, for a boot whose
+ * Dump bank 2 (the capture bank, zsdr_bank_s3.ld) as a second internal heap, for a boot whose
  * app asks (BANK2): a module that does not fit module_heap goes whole into it. Nothing else of
  * the image is there, and the SDR is told to stay off it (ext/sdr_up.c).
  */
@@ -156,10 +156,10 @@ static size_t module_count;
 /* PSRAM like the app's data on the S3 (place.h): internal RAM is kept for the dump banks. On the S31
  * the attribute places nothing in PSRAM, so the stack is internal, as the stream needs. */
 static Z_KERNEL_STACK_DEFINE_IN(app_stack, CONFIG_MULTIAPP_STACK_SIZE,
-				ESP_SDR_DATA_F(STACK, app_stack, NOINIT));
+				ZSDR_DATA_F(STACK, app_stack, NOINIT));
 static struct k_thread app_thread;
 
-static ESP_SDR_DATA(BULK, loader) struct llext_buf_loader loader;
+static ZSDR_DATA(BULK, loader) struct llext_buf_loader loader;
 static struct llext *loaded;
 static const struct multiapp_embedded *loaded_def;
 static const struct multiapp_info *loaded_info;
@@ -228,10 +228,10 @@ static uint32_t profile_of(const struct multiapp_embedded *app)
 
 /*
  * Internal RAM for one user per boot: the boot's app if it has buffers there
- * (ESP_SDR_HIGH_BUF_DEFINE(), exports.py), else the 802.15.4 driver.
+ * (ZSDR_HIGH_BUF_DEFINE(), exports.py), else the 802.15.4 driver.
  */
 uint8_t multiapp_area[CONFIG_MULTIAPP_AREA_SIZE] __aligned(16)
-	ESP_SDR_DATA_F(STATE, multiapp_area, NOINIT);
+	ZSDR_DATA_F(STATE, multiapp_area, NOINIT);
 static const struct multiapp_embedded *area_app;
 /* Whoever has loaded with buffers in the area (an AREA app, the wifi module): one per boot. */
 static const struct multiapp_embedded *area_owner;
@@ -277,8 +277,8 @@ bool multiapp_bank2_reserved(void)
 	return bank2_app != NULL;
 }
 
-#if defined(CONFIG_ESP_SDR_IEEE802154_HIGH_RAM_APP)
-void *ieee154_esp_sdr_high_ram(size_t size)
+#if defined(CONFIG_ZSDR_IEEE802154_HIGH_RAM_APP)
+void *ieee154_zsdr_high_ram(size_t size)
 {
 	if (area_app != NULL || area_owner != NULL || size > sizeof(multiapp_area)) {
 		return NULL;
@@ -364,8 +364,8 @@ void app_usb_classes(struct usbd_context *ctx)
 		CLASS_DROP_HS(ctx, "cdc_ncm_0");
 	}
 	if ((usb_profile & MULTIAPP_USB_VENDOR) == 0U) {
-		(void)usbd_unregister_class(ctx, "esp_sdr_usb", USBD_SPEED_FS, 1);
-		CLASS_DROP_HS(ctx, "esp_sdr_usb");
+		(void)usbd_unregister_class(ctx, "iq_osmosdr", USBD_SPEED_FS, 1);
+		CLASS_DROP_HS(ctx, "iq_osmosdr");
 	}
 	if (IS_ENABLED(CONFIG_USBD_MSC_CLASS)) {
 		if ((usb_profile & MULTIAPP_USB_MSC) == 0U) {

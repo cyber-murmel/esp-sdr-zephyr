@@ -3,13 +3,13 @@
 app is a folder whose __init__.py runs it when imported (tools/mkegg.py writes one that runs
 the GRC export next to it) and whose metadata.json says what it is: name, description,
 category (the menu's section), author, revision; "hidden": true keeps it out of the menu, and
-so does "needs" (esdr functions) naming one the board's esdr module lacks. The
+so does "needs" (zsdr functions) naming one the board's zsdr module lacks. The
 apps come with the firmware (eggs/, frozen) or are folders in apps/ on /FLASH: or /SD:.
 
 Each app runs in a fresh interpreter, as badge.team's system.start() starts one after a
-reset: start() leaves the app's folder in esdr.next_app() and soft-resets, main.py runs it,
+reset: start() leaves the app's folder in zsdr.next_app() and soft-resets, main.py runs it,
 and when it ends a soft reset brings the menu back. Holding the knob ends an app and comes
-back here (esdr.home() tells that Ctrl-C from the console's, which ends it in the REPL, as
+back here (zsdr.home() tells that Ctrl-C from the console's, which ends it in the REPL, as
 without the launcher).
 
 Without a display (gnuradio._gui.headless()) the menu is a list on the console and the board
@@ -22,21 +22,21 @@ import sys
 import time
 
 import dusk
-import esdr
+import zsdr
 
 # Where the apps are, in menu order, and what the menu calls the place.
 PLACES = ((".frozen/eggs", "bundled"), ("/FLASH:/apps", "FLASH"), ("/SD:/apps", "SD card"))
 # These sections come first; the others follow in alphabetical order, apps without one last.
 FIRST = ("receive", "transmit")
 
-# The display LVGL draws on (esdr.display_size(), absent on the C5); 320x240 without one.
-W, H = getattr(esdr, "display_size", lambda: (0, 0))()
+# The display LVGL draws on (zsdr.display_size(), absent on the C5); 320x240 without one.
+W, H = getattr(zsdr, "display_size", lambda: (0, 0))()
 if not W:
     W, H = 320, 240
 HEADER = 20
 FOOTER = 54
-# What a board has for going home (cmod/esdr_board.c).
-TOUCH = getattr(esdr, "has_touch", lambda: False)()
+# What a board has for going home (cmod/zsdr_board.c).
+TOUCH = getattr(zsdr, "has_touch", lambda: False)()
 HOME = "Hold the top left corner" if TOUCH else "Hold the knob"
 
 _group = None
@@ -50,7 +50,7 @@ def apps():
         for app, meta in _scan(where):
             if meta.get("hidden") is True:
                 continue
-            if not all(hasattr(esdr, f) for f in meta.get("needs", ())):
+            if not all(hasattr(zsdr, f) for f in meta.get("needs", ())):
                 continue
             entry = {"name": app, "description": "", "category": "", "author": "", "revision": 0}
             entry.update(meta)
@@ -90,14 +90,14 @@ def _reset(next_app):
     global _handoff
     import machine
 
-    esdr.next_app(next_app)
+    zsdr.next_app(next_app)
     _handoff = True
     machine.soft_reset()
 
 
 def main():
     """main.py: the app start() asked for, otherwise the menu."""
-    path = esdr.next_app()
+    path = zsdr.next_app()
     try:
         if path and path[0] != "?":
             _run(path)
@@ -107,7 +107,7 @@ def main():
         else:
             _menu(path[1:])
     except KeyboardInterrupt:
-        if not esdr.home():
+        if not zsdr.home():
             _banner("Ctrl-C: the REPL is on USB. {} to restart.".format(HOME))
             raise
     home(path.lstrip("?"))
@@ -349,7 +349,7 @@ def _menu(focus):
                 start(chosen[0]["path"])
             time.sleep_ms(10)
         except KeyboardInterrupt:
-            if not esdr.home():
+            if not zsdr.home():
                 raise
 
 

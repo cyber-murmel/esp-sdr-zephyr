@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_usb_bulk_iq:
+.. _zsdr_usb_bulk_iq:
 
 ###########
 usb_bulk_iq
@@ -14,7 +14,7 @@ Previous: `lora internals <../../doc/apps/lora-internals.md>`__ · Up: `Apps <..
 
 App type: radio interface (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
 
-The ESP32-S3 receives I/Q with the esp_sdr ring and streams it to the host over a vendor USB bulk
+The ESP32-S3 receives I/Q with the zsdr ring and streams it to the host over a vendor USB bulk
 IN endpoint. Read it to copy the smallest receive stream to a host. You need a XIAO ESP32S3 or a
 Hackaday Communicator with its OTG port cabled to the host.
 
@@ -23,7 +23,7 @@ Overview
 
 ``tools/iq_read.py`` reads the stream and prints the byte rate.
 
-- **Receive**: ``esp_sdr_ring_run()`` from ``esp_sdr_ring.h``, the gapless 16 MS/s ring. It is
+- **Receive**: ``zsdr_ring_run()`` from ``zsdr_ring.h``, the gapless 16 MS/s ring. It is
   decimated by ``CONFIG_USB_IQ_DECIM`` (default 128, 125 kS/s). It runs on a thread pinned to CPU 1
   and calls ``sink()`` with int16 I/Q, full scale 16384.
 - **Hand-over**: ``sink()`` copies the samples into 4 KiB blocks and wakes a thread on CPU 0.
@@ -49,9 +49,9 @@ Build and flash
 
 .. code-block:: console
 
-   west build -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/samples/usb_bulk_iq
+   west build -b xiao_esp32s3/esp32s3/procpu zsdr/samples/usb_bulk_iq
    west flash
-   python3 esp-sdr-zephyr/samples/usb_bulk_iq/tools/iq_read.py --seconds 5 --out iq.bin
+   python3 zsdr/samples/usb_bulk_iq/tools/iq_read.py --seconds 5 --out iq.bin
 
 The host tool needs pyusb (``python3-usb``, in the nix shell) and permission to open ``2fe3:0006``.
 The udev rules of `Build and flash <../../doc/apps/build-and-flash.md>`__, "USB IDs and host

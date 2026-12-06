@@ -143,8 +143,8 @@ jobs:
           mkdir extras
           cp extras-result/* extras/
           ls -l extras
-          for f in "esp-sdr-tools-$TAG-x86_64-linux.tar.gz" "esp-sdr-gateware-$TAG-mch2022-top.bin" \
-                   "esp-sdr-gateware-$TAG-mch2022-link.bin"; do
+          for f in "zsdr-tools-$TAG-x86_64-linux.tar.gz" "zsdr-gateware-$TAG-mch2022-top.bin" \
+                   "zsdr-gateware-$TAG-mch2022-link.bin"; do
             test -s "extras/$f"
           done
 
@@ -177,8 +177,8 @@ jobs:
           sudo apt-get install -y --no-install-recommends libsoapysdr-dev libusb-1.0-0-dev
           cmake -S apps/osmosdr/soapy -B build-soapy -DCMAKE_BUILD_TYPE=Release
           cmake --build build-soapy
-          plugin=libEsdrSupport-$TAG-ubuntu24.04-x86_64.so
-          cp build-soapy/libEsdrSupport.so "$plugin"
+          plugin=libZsdrSupport-$TAG-ubuntu24.04-x86_64.so
+          cp build-soapy/libZsdrSupport.so "$plugin"
           abi=$(sed -n 's/^#define SOAPY_SDR_ABI_VERSION "\(.*\)"/\1/p' /usr/include/SoapySDR/Version.h)
           echo "PLUGIN=$plugin" >> "$GITHUB_ENV"
           echo "SOAPY_ABI=$abi" >> "$GITHUB_ENV"
@@ -192,7 +192,7 @@ jobs:
         run: |
           python3 doc/registers/svdmerge.py --out svd
           for chip in esp32s3 esp32c6; do
-            cp "svd/$chip-esp-sdr.svd" "$chip-esp-sdr-$TAG.svd"
+            cp "svd/$chip-zsdr.svd" "$chip-zsdr-$TAG.svd"
           done
 
       - name: Download the firmware
@@ -231,7 +231,7 @@ jobs:
             notes.md
             firmware.json
             ${{ env.PLUGIN }}
-            *-esp-sdr-*.svd
+            *-zsdr-*.svd
             extras/*
 
       - name: Release
@@ -240,7 +240,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" assets/*.bin assets/*.uf2 assets/*.zip firmware.json \
-            "$PLUGIN" ./*-esp-sdr-"$TAG".svd extras/* \
+            "$PLUGIN" ./*-zsdr-"$TAG".svd extras/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "$TAG" --notes-file notes.md --generate-notes --verify-tag \
             $(case "$TAG" in *-*) echo --prerelease ;; esac)

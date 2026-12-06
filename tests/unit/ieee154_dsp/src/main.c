@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of the esp_sdr 802.15.4 driver's signal processing
+ * Unit test of the zsdr 802.15.4 driver's signal processing
  * (lib/ieee802154/ieee154_dsp.h) end to end: frame -> DAC words at 40 MS/s
  * -> channel (resampling to 16 MS/s, delay, CFO, DC, noise, 10-bit receive
  * words) -> -fs/4 mix and decimation (the burst FIR, the ring's boxcar of
@@ -19,7 +19,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/ieee154_phy.h>
+#include <zsdr/ieee154_phy.h>
 #include <multiapp/stage.h>
 #include <test_rng.h>
 #include <ieee154_dsp.h>
@@ -57,21 +57,21 @@ static uint32_t rx_word(double i, double q)
 
 	ri = ri > 511 ? 511 : (ri < -512 ? -512 : ri);
 	rq = rq > 511 ? 511 : (rq < -512 ? -512 : rq);
-	/* Receive words: I in bits 19:10, Q in bits 9:0 (esp_sdr_rx_i/q). */
+	/* Receive words: I in bits 19:10, Q in bits 9:0 (zsdr_rx_i/q). */
 	return (((uint32_t)ri & 0x3ffU) << 10) | ((uint32_t)rq & 0x3ffU);
 }
 
-/* The ring's ESP_SDR_RING_DECIM_BOX4 (esp_sdr_ring.c), grid aligned. */
+/* The ring's ZSDR_RING_DECIM_BOX4 (zsdr_ring.c), grid aligned. */
 static size_t box4(const uint32_t *w, size_t n, int16_t *out)
 {
 	size_t outs = n / 4U;
 
 	for (size_t k = 0; k < outs; k++) {
 		const uint32_t *x = &w[4 * k];
-		int32_t ai = esp_sdr_rx_i(x[0]) + esp_sdr_rx_q(x[1]) - esp_sdr_rx_i(x[2]) -
-			     esp_sdr_rx_q(x[3]);
-		int32_t aq = esp_sdr_rx_q(x[0]) - esp_sdr_rx_i(x[1]) - esp_sdr_rx_q(x[2]) +
-			     esp_sdr_rx_i(x[3]);
+		int32_t ai = zsdr_rx_i(x[0]) + zsdr_rx_q(x[1]) - zsdr_rx_i(x[2]) -
+			     zsdr_rx_q(x[3]);
+		int32_t aq = zsdr_rx_q(x[0]) - zsdr_rx_i(x[1]) - zsdr_rx_q(x[2]) +
+			     zsdr_rx_i(x[3]);
 
 		out[2 * k] = (int16_t)(ai * 4);
 		out[2 * k + 1] = (int16_t)(aq * 4);
@@ -85,8 +85,8 @@ static size_t pick4(const uint32_t *w, size_t n, int16_t *out)
 	size_t outs = n / 4U;
 
 	for (size_t k = 0; k < outs; k++) {
-		out[2 * k] = (int16_t)(esp_sdr_rx_i(w[4 * k]) * 16);
-		out[2 * k + 1] = (int16_t)(esp_sdr_rx_q(w[4 * k]) * 16);
+		out[2 * k] = (int16_t)(zsdr_rx_i(w[4 * k]) * 16);
+		out[2 * k + 1] = (int16_t)(zsdr_rx_q(w[4 * k]) * 16);
 	}
 	return outs;
 }
@@ -108,7 +108,7 @@ static double run(int dec, double snr_db, double cfo_hz, int frames)
 		int plen = 3 + (int)(test_rng_u32() % 123);
 		uint64_t n40;
 		size_t lead = 200 + test_rng_u32() % 64, n16, nout;
-		double ph = test_rng_uniform() * ESP_SDR_TAU;
+		double ph = test_rng_uniform() * ZSDR_TAU;
 
 		for (int i = 0; i < plen; i++) {
 			psdu[i] = (uint8_t)test_rng_u32();
@@ -136,7 +136,7 @@ static double run(int dec, double snr_db, double cfo_hz, int frames)
 					     s10(dac[a + 1] >> 10) * fr;
 				}
 			}
-			th = ph + ESP_SDR_TAU * cfo_hz * (double)m / 16e6;
+			th = ph + ZSDR_TAU * cfo_hz * (double)m / 16e6;
 			ri = vi * cos(th) - vq * sin(th) + sigma * test_rng_gauss() + 20;
 			rq = vi * sin(th) + vq * cos(th) + sigma * test_rng_gauss() - 15;
 			words[m] = rx_word(ri, rq);
@@ -269,9 +269,9 @@ ZTEST(ieee154_dsp, test_cfo_estimator_accuracy)
 			vi = s10(dac[a]) * (1 - fr) + s10(dac[a + 1]) * fr;
 			vq = s10(dac[a] >> 10) * (1 - fr) + s10(dac[a + 1] >> 10) * fr;
 			/* Sender's carrier feedthrough: 20 % at the channel centre (+4 MHz). */
-			vi += 0.2 * AMP * cos(ESP_SDR_TAU * 4e6 * (double)m / 16e6 + 0.3);
-			vq += 0.2 * AMP * sin(ESP_SDR_TAU * 4e6 * (double)m / 16e6 + 0.3);
-			th = ESP_SDR_TAU * offs[o] * (double)m / 16e6;
+			vi += 0.2 * AMP * cos(ZSDR_TAU * 4e6 * (double)m / 16e6 + 0.3);
+			vq += 0.2 * AMP * sin(ZSDR_TAU * 4e6 * (double)m / 16e6 + 0.3);
+			th = ZSDR_TAU * offs[o] * (double)m / 16e6;
 			words[m] = rx_word(vi * cos(th) - vq * sin(th) + sigma * test_rng_gauss(),
 					   vi * sin(th) + vq * cos(th) + sigma * test_rng_gauss());
 		}
@@ -304,7 +304,7 @@ static size_t mix_decimate_ref(const uint32_t *w, size_t n, int16_t *out, int32_
 		int32_t ai = 0, aq = 0;
 
 		for (size_t t = 0; t < IEEE154_DSP_NTAPS; t++) {
-			int32_t i = esp_sdr_rx_i(x[t]), q = esp_sdr_rx_q(x[t]);
+			int32_t i = zsdr_rx_i(x[t]), q = zsdr_rx_q(x[t]);
 
 			switch (t & 3U) {
 			case 0:
@@ -553,7 +553,7 @@ ZTEST(ieee154_dsp, test_golden_words_ack)
 /* ------------------------------------------------- the hot-swap kernels */
 
 /*
- * tests/bench/wpan/kernels, linked in: the driver's stage tx_gen (lib/ieee802154/ieee154_esp_sdr.c) can run
+ * tests/bench/wpan/kernels, linked in: the driver's stage tx_gen (lib/ieee802154/ieee154_zsdr.c) can run
  * tx_gen_ref in place of its built-in generator, and tx_gen_alt, which is wrong on purpose. Both are
  * called through the descriptors they export, as the host does.
  */

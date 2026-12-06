@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-mainmenu "ESP-SDR link"
+mainmenu "zsdr link"
 
 config APP_FREQ_MHZ
 	int "Carrier frequency in MHz"
@@ -31,7 +31,7 @@ config APP_SPS
 	  agree.
 
 config APP_CBW
-	int "PHY channel bandwidth flag (esp_sdr_set_channel_bw())"
+	int "PHY channel bandwidth flag (zsdr_set_channel_bw())"
 	range 0 2
 	default 2
 	help
@@ -76,7 +76,7 @@ config APP_TURN_US
 	range 0 3000
 	default 3000
 	help
-	  esp_sdr_set_turnaround(). Each frame and each ACK switches twice,
+	  zsdr_set_turnaround(). Each frame and each ACK switches twice,
 	  so this bounds the frame rate of the stop and wait link.
 
 config APP_TURN_RETUNE

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of the S3 ring's geometry (esp_sdr_ring_geom.h): for every unit length the API
+ * Unit test of the S3 ring's geometry (zsdr_ring_geom.h): for every unit length the API
  * allows (a multiple of 64 from 1024 to 12288) and several lateness limits, the windows hold
  * the lateness, do not overlap and fit the ring; 0 is the old formula; the histogram bins.
  */
@@ -10,13 +10,13 @@
 
 #include <zephyr/ztest.h>
 
-#include "esp_sdr_ring_geom.h"
+#include "zsdr_ring_geom.h"
 
 static const uint32_t lates[] = {0, 64, 100, 256, 512, 896, 1000, 2000};
 
 ZTEST(ring_geom, test_invariants)
 {
-	for (uint32_t unit = ESP_SDR_RING_UNIT_MIN; unit <= ESP_SDR_RING_UNIT_DEFAULT; unit += 64U) {
+	for (uint32_t unit = ZSDR_RING_UNIT_MIN; unit <= ZSDR_RING_UNIT_DEFAULT; unit += 64U) {
 		for (size_t i = 0; i < ARRAY_SIZE(lates); i++) {
 			struct geom g, old;
 
@@ -73,7 +73,7 @@ ZTEST(ring_geom, test_bad)
 	zassert_equal(geom_init(&g, 12288U + 64U, 0), -EINVAL);
 	zassert_equal(geom_init(&g, 4096U, 63U), -EINVAL);
 	zassert_equal(geom_init(&g, 0, 0), 0);
-	zassert_equal(g.thr, ESP_SDR_RING_UNIT_DEFAULT);
+	zassert_equal(g.thr, ZSDR_RING_UNIT_DEFAULT);
 	zassert_equal(g.sg, 3072U);
 	zassert_equal(g.eg, 4096U);
 	zassert_equal(g.late, 2000U);
@@ -81,26 +81,26 @@ ZTEST(ring_geom, test_bad)
 
 ZTEST(ring_geom, test_hist_bins)
 {
-	zassert_equal(esp_sdr_ring_late_bin(0), 0U);
-	zassert_equal(esp_sdr_ring_late_bin(1), 1U);
-	zassert_equal(esp_sdr_ring_late_bin(2), 2U);
-	zassert_equal(esp_sdr_ring_late_bin(3), 2U);
-	zassert_equal(esp_sdr_ring_late_bin(4), 3U);
-	zassert_equal(esp_sdr_ring_late_bin(137), 8U);
-	zassert_equal(esp_sdr_ring_late_bin(2000), 11U);
-	zassert_equal(esp_sdr_ring_late_bin(2048), 12U);
-	zassert_equal(esp_sdr_ring_late_bin(0xffffffffU), 12U);
+	zassert_equal(zsdr_ring_late_bin(0), 0U);
+	zassert_equal(zsdr_ring_late_bin(1), 1U);
+	zassert_equal(zsdr_ring_late_bin(2), 2U);
+	zassert_equal(zsdr_ring_late_bin(3), 2U);
+	zassert_equal(zsdr_ring_late_bin(4), 3U);
+	zassert_equal(zsdr_ring_late_bin(137), 8U);
+	zassert_equal(zsdr_ring_late_bin(2000), 11U);
+	zassert_equal(zsdr_ring_late_bin(2048), 12U);
+	zassert_equal(zsdr_ring_late_bin(0xffffffffU), 12U);
 }
 
 ZTEST(ring_geom, test_hist_str)
 {
-	uint32_t h[ESP_SDR_RING_LATE_BINS] = {5, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3};
+	uint32_t h[ZSDR_RING_LATE_BINS] = {5, 0, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 3};
 	char b[64];
 
-	esp_sdr_ring_late_hist_str(h, b, sizeof(b));
+	zsdr_ring_late_hist_str(h, b, sizeof(b));
 	zassert_str_equal(b, "0:5 2-3:2 128-255:1 2048+:3");
 	memset(h, 0, sizeof(h));
-	esp_sdr_ring_late_hist_str(h, b, sizeof(b));
+	zsdr_ring_late_hist_str(h, b, sizeof(b));
 	zassert_str_equal(b, "-");
 }
 

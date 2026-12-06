@@ -3,7 +3,7 @@
 cmake_minimum_required(VERSION 3.20.0)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(esp_sdr_c6_bootstrap)
+project(zsdr_c6_bootstrap)
 
 # The ESP32-C6 image to install: zephyr/zephyr.bin of a build for the C6 with
 # CONFIG_ESP_IDF_BOOTLOADER (apps/osmosdr (serial variant) for esp32p4_function_ev_board/esp32c6/hpcore).

@@ -68,8 +68,8 @@ def test_fields_registers_and_peripherals():
     assert "DBG" in regs
     names = [p.findtext("name") for p in root.iter("peripheral")]
     assert names == ["MODEM", "RADIO"]
-    assert root.findtext("version") == "1.0+esp-sdr"
-    assert "esp-sdr-zephyr" in root.findtext("description")
+    assert root.findtext("version") == "1.0+zsdr"
+    assert "zsdr" in root.findtext("description")
 
 
 @pytest.mark.parametrize("body", [

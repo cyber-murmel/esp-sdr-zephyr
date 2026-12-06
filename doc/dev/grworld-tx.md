@@ -4,13 +4,13 @@
 Previous: [S31 to host at 80 MS/s through a Colorlight 5A-75B](s31-fpga-bridge.md) · Up: [Reference](index.md) · Next: [Glossary](../glossary.md)
 <!-- nav-end -->
 
-Status: plan, not built. This page plans a browser transmit path for the ESP32-S31 through a GNU Radio World flowgraph, a GRWire daemon and the esdr SoapySDR module. Read it to see the five steps and the state of each part.
+Status: plan, not built. This page plans a browser transmit path for the ESP32-S31 through a GNU Radio World flowgraph, a GRWire daemon and the zsdr SoapySDR module. Read it to see the five steps and the state of each part.
 
 ## Overview
 
 This page plans a browser transmit path for the ESP32-S31: a flowgraph in
 [GNU Radio World](https://gnuradioworld.com) sends I/Q over a WebSocket to a GRWire daemon on a host,
-the daemon passes it through the esdr SoapySDR module, and the module feeds the board's network
+the daemon passes it through the zsdr SoapySDR module, and the module feeds the board's network
 transmit stream over Ethernet. The site is served from GitHub Pages.
 
 Plan only, nothing built. The state of each part is from the tree and the upstream repository
@@ -19,7 +19,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 ## Answer
 
 - **Path.** Browser (GNU Radio World fork) → WebSocket `grwire.v1` → GRWire daemon (fork) on a host →
-  SoapySDR module `esdr` → UDP to [vrt_49_2](../../apps/vrt_49_2/README.rst) on the S31.
+  SoapySDR module `zsdr` → UDP to [vrt_49_2](../../apps/vrt_49_2/README.rst) on the S31.
 - **Forks.** `cyber-murmel/gnuradio-world`, which holds both the browser app and the daemon
   (`grwire/`). The site is served at `cyber-murmel.github.io/gnuradio-world/`.
 - **Five steps:** finish Soapy transmit, arm and retune over the network, transmit in GRWire, a
@@ -50,14 +50,14 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
   `tx arm <minutes>` on the board's UART; the band is 2400 to 2483.5 MHz. The arming ends on a
   takeover, a new subscriber, VRTX or 5 s of silence, not at the end of a burst
   ([Transmit stream](txs.md)).
-- **Soapy module.** On main, `apps/osmosdr/soapy/SoapyEsdr.cpp` receives only over `vrt=`. A
+- **Soapy module.** On main, `apps/osmosdr/soapy/SoapyZsdr.cpp` receives only over `vrt=`. A
   transmit link (`VrtTx`, built on `apps/vrt_49_2/tools/tx_core.h`, with `writeStream`,
   `readStreamStatus` and loopback cases) exists uncommitted in the `s31-soapytx` worktree, with
   review fixes half done. This plan takes that work over.
 - **GRWire.** `Session::open` refuses any direction but `rx`, the `Radio` trait has only `read`,
   and the binary frame header already reserves `kind = 2` for `tx_iq`. `seify` has a <!-- term-ok -->
   `TxStreamer` for the Soapy backend (Complex32 only); the device string is
-  `driver=soapy,soapy_driver=esdr,vrt=<address>`.
+  `driver=soapy,soapy_driver=zsdr,vrt=<address>`.
 - **Browser.** Transmit exists only for WebUSB HackRF and Pluto sinks (`blocks/src/hackrf_sink.cpp`,
   `runner/src/hackrf_worker.js`).
 - **Hosting.** Upstream deploys to Cloudflare Pages and sets COOP and COEP through a `_headers`
@@ -71,8 +71,8 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 2. Build the module and run `make -C tests/host/vrt_49_2 OUT=<dir> test` and the transmit cases of
    `apps/osmosdr/soapy/tests/loopback_test.sh` (bursts, short writes, quick restart,
    deactivation). Fix what fails, including the open 40 MS/s retries.
-3. Let `findEsdr` also list VRT devices from an environment variable
-   (`ESDR_VRT=<address>[,<address>...]`), so `seify` enumeration shows the boards.
+3. Let `findZsdr` also list VRT devices from an environment variable
+   (`ZSDR_VRT=<address>[,<address>...]`), so `seify` enumeration shows the boards.
 4. Review, a board test at 20 MS/s iq8, merge.
 
 ## Step 2: arm and retune over the network
@@ -137,7 +137,7 @@ as read on 2026-11-27; rates are arithmetic unless marked as measured.
 - GRWire: `cargo test` with new tests (transmit refused without `--allow-tx`, credit flow,
   interpolator against a reference, the fake transmit sink).
 - End to end without a board: a browser flowgraph from a local build → GRWire sink → daemon →
-  esdr Soapy → `tx_fake`; sample counts match and no underruns.
+  zsdr Soapy → `tx_fake`; sample counts match and no underruns.
 - On a board: arm from the browser, a 2.44 GHz tone received by a second board running
   `vrt_49_2` (receive) or seen on the bench scope; the refusals checked (no key, wrong key, repeated request, out of
   band).

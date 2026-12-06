@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_pcap:
+.. _zsdr_pcap:
 
 ####
 pcap
@@ -30,7 +30,7 @@ Overview
 - The modes survey the band, stream one channel gapless, or follow 802.15.4 (`Modes`_).
 - USB carries the pcapng stream on a vendor bulk IN endpoint at high speed and the shell on
   CDC-ACM. DFU goes into MCUboot's secondary slot (``west dfu``).
-- The USB IDs are VID 0x2fe3, PID 0x0005, product "ESP-SDR pcap".
+- The USB IDs are VID 0x2fe3, PID 0x0005, product "zsdr pcap".
 - The P4 runs both cores: the channelizer has CPU 1, the reader, USB and the decoders CPU 0. The
   channelizer used half of CPU 1 (M). A second generic analysis worker there takes the rest and
   analyzes twice the bursts (M).
@@ -47,12 +47,12 @@ The radio
 
 - The C6 runs `osmosdr serial <../osmosdr/doc/serial.rst>`__ over SDIO, its default build on
   the badge (gapless receive in it).
-- Its width sorting (``ESDR_GAPLESS_F_WIDE``, the ``--c6-wide`` option) lets the C6 send a short
+- Its width sorting (``ZSDR_GAPLESS_F_WIDE``, the ``--c6-wide`` option) lets the C6 send a short
   record in place of a wide signal's samples.
-- The image carries that C6 image (``CONFIG_ESDR_C6_IMAGE``).
+- The image carries that C6 image (``CONFIG_ZSDR_C6_IMAGE``).
 - ``radio_init`` checks the C6's flash by MD5 and writes the image on a mismatch before it starts
   the C6 (`WHY2025 badge <../../doc/apps/why2025.md>`__).
-- ``CONFIG_ESDR_C6_UPDATE_AT_BOOT=n`` leaves a C6 with an image of its own alone.
+- ``CONFIG_ZSDR_C6_UPDATE_AT_BOOT=n`` leaves a C6 with an image of its own alone.
 - Width sorting is off by default: at the desk it found few wide windows and cost the C6 5 to
   12 % of its CPU (M).
 
@@ -64,7 +64,7 @@ P4: the two apps update each other over DFU and keep its FAT volume.
 
 .. code-block:: console
 
-   west build --sysbuild -b why2025_badge/esp32p4/hpcore esp-sdr-zephyr/apps/pcap
+   west build --sysbuild -b why2025_badge/esp32p4/hpcore zsdr/apps/pcap
    west dfu -d build --serial <badge serial>
 
 - From MicroPython or this app, ``west dfu`` downloads into the secondary slot and confirms the
@@ -108,7 +108,7 @@ Survey
 ------
 
 - The C6's gapless 80 MS/s receive, burst-gated to the 10 us windows that stand out, goes through the
-  P4's fixed-point polyphase filterbank (``include/esp_sdr/esdr_pfbq.h``, PIE SIMD) at M = 40.
+  P4's fixed-point polyphase filterbank (``include/zsdr/zsdr_pfbq.h``, PIE SIMD) at M = 40.
 - That makes 2 MHz channels at 4 MS/s, the widest of the decoded protocols, with a burst detector
   per channel.
 - The survey finds and describes bursts across the band, and decodes the short packets that
@@ -142,7 +142,7 @@ At 40 MS/s (``--survey-rate 40``, ``pcap rate 40``, ``PCAP_MODE_F_HALF``):
 Channel
 -------
 
-- The C6's paced receive streams one channel gapless at 2 MS/s (``ESDR_MODE_RX``, 8-bit items,
+- The C6's paced receive streams one channel gapless at 2 MS/s (``ZSDR_MODE_RX``, 8-bit items,
   the LO on the channel, the DC taken out on the C6).
 - A burst detector runs over that stream.
 - It gets complete Bluetooth LE 1M packets of an advertising channel (2402, 2426 or 2480 MHz).

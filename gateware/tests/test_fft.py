@@ -3,8 +3,8 @@ import random
 
 from amaranth.sim import Simulator
 
-from esdr_fpga import model
-from esdr_fpga.fft import FFT
+from zsdr_fpga import model
+from zsdr_fpga.fft import FFT
 
 
 def run_fft(re, im):

@@ -20,10 +20,10 @@ time of writing.
 ## Summary
 
 - **The repo already uses most of the classic toolbox.** It has SWAR (box16 on the C5), a
-  magic-multiply bit spread (`iq8_low()`, `esp_sdr_gapless.c:561`), saturation tables (`sat_lut`),
-  mirrored FIR history so a window never wraps (`txp`, `esp_sdr_paced.c`), sentinel words with
-  binary search (`esp_sdr_mark.h`), 128-bit sentinel fills (`fill_sentinels()`, <!-- term-ok -->
-  `esp_sdr_ring.c:160`), precomputed GFSK phase-step rows per 3-bit history (`gfsk_mod.c`),
+  magic-multiply bit spread (`iq8_low()`, `zsdr_gapless.c:561`), saturation tables (`sat_lut`),
+  mirrored FIR history so a window never wraps (`txp`, `zsdr_paced.c`), sentinel words with
+  binary search (`zsdr_mark.h`), 128-bit sentinel fills (`fill_sentinels()`, <!-- term-ok -->
+  `zsdr_ring.c:160`), precomputed GFSK phase-step rows per 3-bit history (`gfsk_mod.c`),
   half-sine slot templates for 802.15.4 (`ieee154_dsp.h`) and zero-overhead loops. The gains left
   are in a few places.
 - **Three tricks are worth doing:**
@@ -46,15 +46,15 @@ time of writing.
 
 | # | Hot loop | Where | Today | Trick | Gain (estimate) | Risk | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | S3 ACK and burst waveform build, CPU 1 between ring polls | `ieee154_dsp_tx_gen()` (`lib/ieee802154/ieee154_dsp.h:109`), `GEN_SLICE` (`esp_sdr_ring.c:1202`) | about 85 cycles a 20-word slot, 25k cycles (105 us) for the ACK's variable part ([IEEE 802.15.4](../modem/ieee802154.md)) | chip shift register, template offset table, 128-bit copy | 3 to 4x on the build: 6 to 8k cycles instead of 25k; frees CPU 1 for box4 at short units | low: bit-exact against today's words | done: 24.6k to 11.9k cycles |
+| 1 | S3 ACK and burst waveform build, CPU 1 between ring polls | `ieee154_dsp_tx_gen()` (`lib/ieee802154/ieee154_dsp.h:109`), `GEN_SLICE` (`zsdr_ring.c:1202`) | about 85 cycles a 20-word slot, 25k cycles (105 us) for the ACK's variable part ([IEEE 802.15.4](../modem/ieee802154.md)) | chip shift register, template offset table, 128-bit copy | 3 to 4x on the build: 6 to 8k cycles instead of 25k; frees CPU 1 for box4 at short units | low: bit-exact against today's words | done: 24.6k to 11.9k cycles |
 | 2 | GFSK modulator (Ubertooth TX, BLE advertising) | `emit_symbol()` (`apps/ubertooth/src/gfsk_mod.c:317`), `gen_steady()` (`gfsk_mod.c:344`) | 6.7 cycles a sample, a static count; 40 MS/s needs 267 MHz (`gfsk_mod.h:45`) | whole-symbol rows: 8 histories x 4 start phases x 40 words (h = 0.5), copied | 4 to 6x; first block in about 0.1 ms instead of 0.46 | low to medium: 5 KB of RAM per deviation, tight on the S3 | done: 7.9 to 1.5 cycles a sample |
-| 3 | C6 gapless markers | `fill_marks()` (`esp_sdr_gapless.c:357`), `prepare()` (`:400`), guards (`:47` to `:49`) | 1536 words a unit, about 2000 cycles, 9 % of the CPU ([Rings](../samples/rings.md)) | size `LATE_LIMIT` and the guards to the measured lateness (about 30 in IRAM) | about 1300 cycles a unit; per-unit cap about +15 to 20 % | low to medium: a late switch becomes a ring error and a restart | deferred: needs the C6 badge |
-| 4 | C6 gapless copy into staging | `copy_words()` (`esp_sdr_gapless.c:1039`) | 2.5 cycles a word (3.6 on the badge), unrolled by 8 | unroll by 32, or a computed entry into one unrolled block | 2.5 down to about 2.15 cycles a word, cap +10 to 15 % | low: about 300 B more IRAM | deferred: needs the C6 badge |
-| 5 | S3 ring sentinels | `geom_init()` (`esp_sdr_ring.c:74`) | `late` 896 (1024-pair units) up to 2000; 2944 to 7168 sentinel words a unit; measured worst 60 to 137 pairs late | `late` near 256 | about 0.3 to 0.6 cycles a pair of the 15 | low to medium: same failure mode as 3 | measured (S3): no gain, default kept |
-| 6 | S31 paced TX | `esp_sdr_tx_paced_poll()` (`esp_sdr_paced.c:434`) | about 220 cycles a write at x8; DAC writes capped at 1 MHz ([Paced](../samples/paced.md)) | interpolate a block ahead into TCM so the timed loop only stores | DAC rate toward the 2 MS/s store-only ceiling; 250 kS/s x 8 becomes possible | medium: one block of latency; needs a fill-in schedule | done: measured on the S31 CoreBoard, see below |
-| 7 | C6 packer, shift 0 and 1 | `pack_run()` (`esp_sdr_gapless.c:571`), `sat_lut` (`:532`) | 9 to 13 cycles a sample, a 2 KB table in block 0 | branchless SWAR clamp instead of the table | same speed; frees 2 KB of block 0 | low | deferred: needs the C6 badge |
+| 3 | C6 gapless markers | `fill_marks()` (`zsdr_gapless.c:357`), `prepare()` (`:400`), guards (`:47` to `:49`) | 1536 words a unit, about 2000 cycles, 9 % of the CPU ([Rings](../samples/rings.md)) | size `LATE_LIMIT` and the guards to the measured lateness (about 30 in IRAM) | about 1300 cycles a unit; per-unit cap about +15 to 20 % | low to medium: a late switch becomes a ring error and a restart | deferred: needs the C6 badge |
+| 4 | C6 gapless copy into staging | `copy_words()` (`zsdr_gapless.c:1039`) | 2.5 cycles a word (3.6 on the badge), unrolled by 8 | unroll by 32, or a computed entry into one unrolled block | 2.5 down to about 2.15 cycles a word, cap +10 to 15 % | low: about 300 B more IRAM | deferred: needs the C6 badge |
+| 5 | S3 ring sentinels | `geom_init()` (`zsdr_ring.c:74`) | `late` 896 (1024-pair units) up to 2000; 2944 to 7168 sentinel words a unit; measured worst 60 to 137 pairs late | `late` near 256 | about 0.3 to 0.6 cycles a pair of the 15 | low to medium: same failure mode as 3 | measured (S3): no gain, default kept |
+| 6 | S31 paced TX | `zsdr_tx_paced_poll()` (`zsdr_paced.c:434`) | about 220 cycles a write at x8; DAC writes capped at 1 MHz ([Paced](../samples/paced.md)) | interpolate a block ahead into TCM so the timed loop only stores | DAC rate toward the 2 MS/s store-only ceiling; 250 kS/s x 8 becomes possible | medium: one block of latency; needs a fill-in schedule | done: measured on the S31 CoreBoard, see below |
+| 7 | C6 packer, shift 0 and 1 | `pack_run()` (`zsdr_gapless.c:571`), `sat_lut` (`:532`) | 9 to 13 cycles a sample, a 2 KB table in block 0 | branchless SWAR clamp instead of the table | same speed; frees 2 KB of block 0 | low | deferred: needs the C6 badge |
 | 8 | Ubertooth GFSK demodulator | `apps/ubertooth/src/gfsk_groups.S`, `gfsk_slice.S` | 53 of 60 cycles a sample open ([GFSK](../modem/gfsk.md)) | per-mode kernel variants (static, not self-modifying) | 1 to 2 cycles a sample | costs IRAM the S3 does not have (1.4 KB left); skip | deferred: skip for now, with the board |
-| 9 | Paced RX fill (C6, C5) | `esp_sdr_rx_paced_fill_iq8()` (`esp_sdr_paced.c:214`) | 59 of 80 cycles a sample at 2 MS/s, three register reads a sample | read Q once and fix the I/Q skew on the host with a fractional delay | maybe 59 to about 45, so 2.5 to 3+ MS/s | high: the skew must be constant and corrected exactly, or the image rises | deferred: needs the C6 or C5 |
+| 9 | Paced RX fill (C6, C5) | `zsdr_rx_paced_fill_iq8()` (`zsdr_paced.c:214`) | 59 of 80 cycles a sample at 2 MS/s, three register reads a sample | read Q once and fix the I/Q skew on the host with a fractional delay | maybe 59 to about 45, so 2.5 to 3+ MS/s | high: the skew must be constant and corrected exactly, or the image rises | deferred: needs the C6 or C5 |
 
 Items 1, 2, 5 and 6 are done (see the status of each section below). Items 3, 4, 7, 8 and 9 are
 deferred with the board they need.
@@ -62,7 +62,7 @@ deferred with the board they need.
 ## 1. ACK and burst slots on the S3 ring CPU
 
 **Today.** The ring (CPU 1) builds the burst waveform between its polls, 400 words a slice (a
-comment gives "about 1700 cycles with slot copies", `esp_sdr_ring.c:1201`), about 4.25 cycles a
+comment gives "about 1700 cycles with slot copies", `zsdr_ring.c:1201`), about 4.25 cycles a
 word. For each slot `ieee154_dsp_tx_gen()` calls `ieee154_dsp_chip()` (a bounds check, a divide by
 32 and a variable shift, `ieee154_dsp.h:96`), indexes the template as `tmpl[s & 1][cur][prv]` and
 copies 20 words in scalar groups of 4 (`ieee154_dsp.h:122`).
@@ -80,7 +80,7 @@ copies 20 words in scalar groups of 4 (`ieee154_dsp.h:122`).
   cycles a slot instead of 85 (estimate)**.
 
 **Why it matters.** The build runs on the same CPU as box4, so cutting it by 3 to 4x removes one
-of the loads that stop box4 at 1024-pair units. Profile with `esp_sdr_prof` first to see how much
+of the loads that stop box4 at 1024-pair units. Profile with `zsdr_prof` first to see how much
 of the unit-boundary overrun is the build (**check**).
 
 **Test.** The words must equal today's, for every `index` and `n` chunking. The unit test of
@@ -145,7 +145,7 @@ Bluetooth adapter sees the advertising from both paths.
 
 Both rings re-mark a window ahead of every unit switch. The window must cover the worst lateness.
 
-- **C6.** `START_GUARD 512`, `END_GUARD 1024`, `LATE_LIMIT 400` (`esp_sdr_gapless.c:47`). The
+- **C6.** `START_GUARD 512`, `END_GUARD 1024`, `LATE_LIMIT 400` (`zsdr_gapless.c:47`). The
   source comment says the switch comes within 30 samples with the run in IRAM (`:43`). A
   `LATE_LIMIT` of 96 allows `START_GUARD` 192 and `END_GUARD` 320: the build assertion at `:57`
   needs `END_GUARD > 2 x LATE_LIMIT + 64`, so the 256 an earlier estimate used does not pass.
@@ -153,27 +153,27 @@ Both rings re-mark a window ahead of every unit switch. The window must cover th
   **(estimate)**. The copy gets about 10000 cycles a unit today (4000 samples x 2.5), so that is
   **about 500 more samples a unit (estimate)**.
 - **S3.** `geom_init()` derives `late = MIN(2000, sg - 128)`, 896 at 1024-pair units, and
-  `eg = MIN(4096, 2 x late + 128)` (`esp_sdr_ring.c:85`). Measured worst is 60 to 137 pairs
+  `eg = MIN(4096, 2 x late + 128)` (`zsdr_ring.c:85`). Measured worst is 60 to 137 pairs
   ([Rings](../samples/rings.md)). With `late` 256 and `eg` 640, sentinels fall from 2944 (1024
   pairs) or 7168 (3072 pairs) words a unit to about 1000 only if `sg` shrinks with `late`. `sg`
   comes from the unit length (`MIN(3072, unit)`), so `geom_init()` has to change as well
   (**check**). At 0.25 to 0.5 cycles a word that saves **about 0.3 to 0.6 cycles a pair**.
 - **Risk.** A switch later than the guard makes `find_first()` return `NOT_FOUND`: a ring error
   and a restart, not silent corruption. So shrink in steps and log the lateness first. The stats
-  have `late_max` (`esp_sdr_ring.c:1529`) but no histogram. Keep a Kconfig option for the old
+  have `late_max` (`zsdr_ring.c:1529`) but no histogram. Keep a Kconfig option for the old
   values. Wi-Fi MAC interrupts and flash cache misses were the past causes of lateness; both are
   excluded on these paths.
 
 **Status.** S3 (item 5): measured, no gain, default kept. The lateness histogram showed a worst
 switch of 439 pairs under osmosdr on the XIAO (104 in another run) and 65 to 69 under wpan on the
 DevKitC over about a million units, so the 137 measured earlier is not the worst case. With
-`CONFIG_ESP_SDR_RING_LATE_PAIRS=768` there was no LATE error, and cycles a pair did not change
+`CONFIG_ZSDR_RING_LATE_PAIRS=768` there was no LATE error, and cycles a pair did not change
 (osmosdr 14.28 and 13.32, wpan 8.65, the same as with the default). The histogram and the option
 stay; the default formula stays.
 
 ## 4. C6 copy: a deeper unroll
 
-`copy_words()` is unrolled by 8 (`esp_sdr_gapless.c:1039`). The rv32imac core has no
+`copy_words()` is unrolled by 8 (`zsdr_gapless.c:1039`). The rv32imac core has no
 post-increment or hardware loops, so each pass pays 2 pointer adds, a count add and a branch: 4
 cycles over 8 words, the 0.5 above the 2-cycle load and store floor.
 
@@ -191,7 +191,7 @@ cycles over 8 words, the 0.5 above the 2-cycle load and store floor.
 
 The timed loop should only store a ready value.
 
-- Before: `esp_sdr_tx_paced_poll()` did the input callback, the history update and a 2 x 8-tap FIR
+- Before: `zsdr_tx_paced_poll()` did the input callback, the history update and a 2 x 8-tap FIR
   between stores: about 220 cycles a write on the S31, where the DAC register store alone costs
   48 ([Paced](../samples/paced.md)). A loop that only stores prepacked words reaches 2 MS/s exactly.
 - First attempt (one core): two blocks of 128 DAC words, a fill step in the gap before the next
@@ -201,7 +201,7 @@ The timed loop should only store a ready value.
   store, poll and pop leave about 55, less than one word's fill, so one core cannot do it (a fill
   threshold of 100 cycles meant the fill never ran). At 1 MHz or less it worked (late 0, worst
   lateness 76 to 111 cycles) but no better than the per-word path (worst 27). Dropped.
-- Now (`CONFIG_ESP_SDR_PACED_TX_BLOCK`, SMP, off by default; `esp_sdr_paced_blk.c`): the same fill
+- Now (`CONFIG_ZSDR_PACED_TX_BLOCK`, SMP, off by default; `zsdr_paced_blk.c`): the same fill
   on the other core, in a thread that spins and does no kernel call, into a ring of 4 blocks of 128
   words; the poll stores, pops and swaps only. A block not ready at the swap is played again and
   counted (`starved`). Block states are the only shared words (acquire and release); internal RAM
@@ -212,13 +212,13 @@ The timed loop should only store a ready value.
   compares and the packing. On the fill core it has the slot to itself.
 - Tests: `tests/unit/paced_blk` (native_sim, bit exact against a copy of the per-word path for x1,
   x2, x4 and x8 with missing inputs, saturation, random block sizes and fill steps, a starved swap,
-  stop and start, rings of 2 and 4 blocks) and `tests/integration/esp_sdr_tx_paced_api` (scenario
+  stop and start, rings of 2 and 4 blocks) and `tests/integration/zsdr_tx_paced_api` (scenario
   `.s31.smp`).
 - On the C6 and C5, paced TX is limited by the host link (USB-Serial-JTAG delivers about
   239 kS/s, [Transports](../samples/transports.md)), not the CPU. There this only helps on-chip
   sources (tones, beacons, precomputed packets); the option does not exist there (one core).
 
-**Status.** Measured on the S31 CoreBoard (`tests/integration/esp_sdr_tx_paced_api`, `.s31.smp`, CPU 0
+**Status.** Measured on the S31 CoreBoard (`tests/integration/zsdr_tx_paced_api`, `.s31.smp`, CPU 0
 stores, CPU 1 fills): 250 kS/s x8 (2 MHz of writes) late 0, late_max 34 cycles, starved 0; 500 kS/s x4
 30; 400 kS/s x4 30; 125 kS/s x8 34; 625 kS/s x4 (2.5 MHz) late_max 59; the 3.2 MHz rows come late, as
 expected. The one-core and `.s31.smp_word` runs match main (late_max 24 to 40; 250 kS/s x1 73 with SMP
@@ -252,7 +252,7 @@ trick. It does not fit here.
 
 ## 9. Paced RX fill
 
-`esp_sdr_rx_paced_fill_iq8()` reads three registers a sample. Reading Q once and removing the
+`zsdr_rx_paced_fill_iq8()` reads three registers a sample. Reading Q once and removing the
 fixed I/Q skew on the host with a fractional delay could bring 59 cycles to about 45. The skew
 must be constant and corrected exactly or the image rises, so the risk is high. Deferred: needs
 the C6 or C5 and a measurement of the skew first.

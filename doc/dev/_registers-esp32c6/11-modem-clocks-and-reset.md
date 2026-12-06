@@ -25,7 +25,7 @@ besides: see DUMP_DAC_TRIG_REG.
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:21-27, 82-87`
+- *working* `lib/zsdr/src/zsdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:21-27, 82-87`
 
 #### Register MODEM_SYSCON_CLK_CONF_POWER_ST_REG (0x600a980c)
 
@@ -40,7 +40,7 @@ clock writes (see MODEM_SYSCON_CLK_CONF_REG).
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:151`
+- *working* `lib/zsdr/src/zsdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:151`
 
 #### Register MODEM_SYSCON_MODEM_RST_CONF_REG (0x600a9810)
 
@@ -59,7 +59,7 @@ Wi-Fi driver starts, through `modem_syscon_ll_reset_all()` and
 
 Evidence:
 
-- *measured* bench 2026-10-09 (symptoms in [Chip notes](../chips.md#modem-state-survives-a-chip-reset)); *working* `lib/esp_sdr/src/esp_sdr.c:29-48`; `modules/hal/espressif/components/hal/esp32c6/include/hal/modem_syscon_ll.h:325-329`, `modules/hal/espressif/components/esp_system/port/soc/esp32c6/system_internal.c:45-46`
+- *measured* bench 2026-10-09 (symptoms in [Chip notes](../chips.md#modem-state-survives-a-chip-reset)); *working* `lib/zsdr/src/zsdr.c:29-48`; `modules/hal/espressif/components/hal/esp32c6/include/hal/modem_syscon_ll.h:325-329`, `modules/hal/espressif/components/esp_system/port/soc/esp32c6/system_internal.c:45-46`
 
 #### Register MODEM_SYSCON_CLK_CONF1_REG (0x600a9814)
 
@@ -74,7 +74,7 @@ of the three clock writes (see MODEM_SYSCON_CLK_CONF_REG).
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:281`
+- *working* `lib/zsdr/src/zsdr_rx.c:255-257`; *measured* bench 2026-10-11 (loop transmit); *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:35-36`; `modules/hal/espressif/components/soc/esp32c6/include/modem/modem_syscon_reg.h:281`
 
 #### Register MODEM_SYSCON_WIFI_BB_CFG_REG (0x600a981c)
 
@@ -121,7 +121,7 @@ for why).
 
 Evidence:
 
-- *measured* bench 2026-10-09 (symptoms in [Chip notes](../chips.md#modem-state-survives-a-chip-reset)); *working* `lib/esp_sdr/src/esp_sdr.c:29-48`; `modules/hal/espressif/components/hal/esp32c6/include/hal/modem_lpcon_ll.h:266-270`, `modules/hal/espressif/components/esp_system/port/soc/esp32c6/system_internal.c:45-46`
+- *measured* bench 2026-10-09 (symptoms in [Chip notes](../chips.md#modem-state-survives-a-chip-reset)); *working* `lib/zsdr/src/zsdr.c:29-48`; `modules/hal/espressif/components/hal/esp32c6/include/hal/modem_lpcon_ll.h:266-270`, `modules/hal/espressif/components/esp_system/port/soc/esp32c6/system_internal.c:45-46`
 
 <!-- svd:end -->
 
@@ -161,7 +161,7 @@ Dump gate in bit 0
 
 Evidence:
 
-- BTBB_DUMP_GATE: *working* `lib/esp_sdr/src/esp_sdr_rx.c:261`; *decompile* C6 `librftest.a` `mac_common.o`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:40`, `modules/lib/esp-sdr/docs/esp32h2.md:20`
+- BTBB_DUMP_GATE: *working* `lib/zsdr/src/zsdr_rx.c:261`; *decompile* C6 `librftest.a` `mac_common.o`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:40`, `modules/lib/esp-sdr/docs/esp32h2.md:20`
 
 #### Register BTBB_R8A0_REG (0x600a28a0)
 
@@ -222,8 +222,8 @@ front-end setup.
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_priv.h:111-113`; *decompile* C6 `librftest.a` `phy_test.o` (`force_rx_gain`); *upstream* `modules/lib/esp-sdr/main/common/burst_gain.h:11-12, 36`
-- `lib/esp_sdr/src/esp_sdr_rx.c:164-166` (front-end rerun)
+- *working* `lib/zsdr/src/zsdr_priv.h:111-113`; *decompile* C6 `librftest.a` `phy_test.o` (`force_rx_gain`); *upstream* `modules/lib/esp-sdr/main/common/burst_gain.h:11-12, 36`
+- `lib/zsdr/src/zsdr_rx.c:164-166` (front-end rerun)
 
 #### Register AGC_R30_REG (0x600a7030)
 

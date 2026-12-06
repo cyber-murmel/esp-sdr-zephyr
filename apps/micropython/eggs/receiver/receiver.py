@@ -6,7 +6,7 @@
 #
 # GNU Radio Python Flow Graph
 # Title: Receiver
-# Author: esp-sdr
+# Author: zsdr
 # Description: Waterfall and spectrum on one tab, the radio's gain, AGC and the FFT size on the other, at 125 kS/s; its controls tune it.
 # GNU Radio version: 3.10.12.0
 

@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_osmosdr:
+.. _zsdr_osmosdr:
 
 #######
 osmosdr
@@ -21,7 +21,7 @@ Overview
 ********
 
 Vendor control requests set the radio, bulk endpoints carry the samples, one direction at a time.
-The protocol is in ``src/esdr_proto.h``, shared with the host tool ``tools/esdr_usb.c``. Its
+The protocol is in ``src/zsdr_proto.h``, shared with the host tool ``tools/zsdr_usb.c``. Its
 requests are listed on the `Protocol <../../doc/apps/osmosdr/protocol.md>`__ page.
 `osmosdr serial <doc/serial.rst>`__, `osmosdr on the ESP32-S31 <../osmosdr/doc/s31.rst>`__
 and `osmosdr on the ESP32-P4 <../osmosdr/doc/p4.rst>`__ speak it too.
@@ -69,7 +69,7 @@ Build and flash
 
 .. code-block:: console
 
-   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/osmosdr
+   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/osmosdr
    west flash
 
 - The app uses the same USB IDs as the other apps. Hosts find it by its vendor interface and the
@@ -87,20 +87,20 @@ Host tool
 
 .. code-block:: console
 
-   cc -O2 -Iesp-sdr-zephyr/include \
-      esp-sdr-zephyr/apps/osmosdr/tools/esdr_usb.c \
-      -lusb-1.0 -lm -o esdr_usb
-   ./esdr_usb -s <serial> info
-   ./esdr_usb -s <serial> test-in        # USB throughput in; test-out for out
-   ./esdr_usb -s <serial> rx -f 2450e6 -r 250e3 -g 32 -b 16 -t 10 -o rx.cs16
-   ./esdr_usb -s <serial> tx -f 2450e6 -r 250e3 -G 4 -T 50e3 -a 0.3 -t 10
-   ./esdr_usb -s <serial> trig -f 2440e6 -g 30 -R 8 -t 10 -o snaps.cs8   # a radio with
-                                       # ESDR_MODE_TRIGGER: 80 MS/s around each burst
+   cc -O2 -Izsdr/include \
+      zsdr/apps/osmosdr/tools/zsdr_usb.c \
+      -lusb-1.0 -lm -o zsdr_usb
+   ./zsdr_usb -s <serial> info
+   ./zsdr_usb -s <serial> test-in        # USB throughput in; test-out for out
+   ./zsdr_usb -s <serial> rx -f 2450e6 -r 250e3 -g 32 -b 16 -t 10 -o rx.cs16
+   ./zsdr_usb -s <serial> tx -f 2450e6 -r 250e3 -G 4 -T 50e3 -a 0.3 -t 10
+   ./zsdr_usb -s <serial> trig -f 2440e6 -g 30 -R 8 -t 10 -o snaps.cs8   # a radio with
+                                       # ZSDR_MODE_TRIGGER: 80 MS/s around each burst
 
 SoapySDR, GNU Radio, gqrx
 =========================
 
-``soapy/`` holds a SoapySDR module (``driver=esdr``) over the same protocol:
+``soapy/`` holds a SoapySDR module (``driver=zsdr``) over the same protocol:
 
 - receive and transmit, half duplex: activating one direction stops the other;
 - CS8, CS16 and CF32;
@@ -111,15 +111,15 @@ gr-osmosdr reaches it through its ``soapy`` backend, which is how GNU Radio and 
 
 .. code-block:: console
 
-   cmake -S esp-sdr-zephyr/apps/osmosdr/soapy -B build-soapy && cmake --build build-soapy
+   cmake -S zsdr/apps/osmosdr/soapy -B build-soapy && cmake --build build-soapy
    export SOAPY_SDR_PLUGIN_PATH=$PWD/build-soapy
-   SoapySDRUtil --find="driver=esdr"
-   gqrx        # device string: soapy=0,driver=esdr  (add ,serial=<serial> for one board)
+   SoapySDRUtil --find="driver=zsdr"
+   gqrx        # device string: soapy=0,driver=zsdr  (add ,serial=<serial> for one board)
 
 ``port=/dev/...`` in the device string selects the serial link instead, for the ESP32-C6's
 `osmosdr serial <doc/serial.rst>`__ app.
 
-In GNU Radio use ``osmosdr.source(args="numchan=1 soapy=0,driver=esdr")``. Use the same string
+In GNU Radio use ``osmosdr.source(args="numchan=1 soapy=0,driver=zsdr")``. Use the same string
 for ``osmosdr.sink(...)``. Ask for one of the receive rates, 500 kS/s down to 15.625 kS/s. Other
 requests get the nearest one, which ``getSampleRate()`` reports. Changing a setting while
 streaming restarts the device's stream: expect a few ms of zeros.
@@ -137,7 +137,7 @@ The development shell has gqrx and the module (``SOAPY_SDR_PLUGIN_PATH`` is set)
 
    nix-shell shell.nix --run gqrx
 
-Elsewhere build the module (above) or ``nix-build -A soapy-esdr``, against the SoapySDR gqrx uses, and
+Elsewhere build the module (above) or ``nix-build -A soapy-zsdr``, against the SoapySDR gqrx uses, and
 set ``SOAPY_SDR_PLUGIN_PATH`` to its directory.
 
 For an Ethernet board, give gqrx the ``vrt=<address>`` device string. The input rate, the
@@ -167,16 +167,16 @@ explains the triggered snapshots.
 Spectrum viewer
 ===============
 
-``tools/esdr_scope.py`` is a small standalone GNU Radio + PyQt5 app: one window, a frequency
+``tools/zsdr_scope.py`` is a small standalone GNU Radio + PyQt5 app: one window, a frequency
 spectrum above a waterfall, with on-screen frequency, sample rate, gain and ppm correction
 controls. It talks to the board through the SoapySDR module above (build that first).
 
 .. code-block:: console
 
-   esp-sdr-zephyr/apps/osmosdr/tools/esdr_scope.sh --serial <serial> \
+   zsdr/apps/osmosdr/tools/zsdr_scope.sh --serial <serial> \
        --freq 2450e6 --rate 250e3 --gain 32 --corr -7.5
 
-``esdr_scope.sh`` runs the script with GNU Radio's own Python, where PyQt5 and ``gnuradio.qtgui``
+``zsdr_scope.sh`` runs the script with GNU Radio's own Python, where PyQt5 and ``gnuradio.qtgui``
 live, and the Qt platform plugin path. Both are found from the ``gnuradio-companion`` wrapper
 nixpkgs builds, so the project's ``shell.nix`` needs no changes.
 

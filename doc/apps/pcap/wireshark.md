@@ -8,7 +8,7 @@ Capture the pcap app's stream in Wireshark, or write it to a file without Wiresh
 
 ## Goal
 
-`tools/esdr_pcap.py` is a Wireshark extcap and a standalone tool (pyusb). It reads the app's pcapng stream from USB. The dissector `tools/esdr_burst.lua` shows the burst records in Wireshark.
+`tools/zsdr_pcap.py` is a Wireshark extcap and a standalone tool (pyusb). It reads the app's pcapng stream from USB. The dissector `tools/zsdr_burst.lua` shows the burst records in Wireshark.
 
 ## Before you start
 
@@ -21,11 +21,11 @@ Capture the pcap app's stream in Wireshark, or write it to a file without Wiresh
 1. Link the tool into the extcap folder and the dissector into the Lua plugins folder:
 
    ```console
-   ln -s $PWD/esp-sdr-zephyr/apps/pcap/tools/esdr_pcap.py ~/.local/lib/wireshark/extcap/
-   ln -s $PWD/esp-sdr-zephyr/apps/pcap/tools/esdr_burst.lua ~/.local/lib/wireshark/plugins/
+   ln -s $PWD/zsdr/apps/pcap/tools/zsdr_pcap.py ~/.local/lib/wireshark/extcap/
+   ln -s $PWD/zsdr/apps/pcap/tools/zsdr_burst.lua ~/.local/lib/wireshark/plugins/
    ```
 
-2. Every badge is then an interface `esdr-pcap-<serial>`.
+2. Every badge is then an interface `zsdr-pcap-<serial>`.
 3. Open the interface's dialog and set the options. They are the mode, the frequencies, the gain and the survey's rate.
 4. The same dialog sets the channelizer, the C6's gapless threshold and windows, the width sorting and the decoders. The gain is automatic by default: the C6's gain servo in the survey, gain 60 on the channel.
 5. Start the capture. The extcap sends the options as requests, then copies bulk IN in whole pcapng blocks, resynchronising after a torn read, until Wireshark stops it.
@@ -33,14 +33,14 @@ Capture the pcap app's stream in Wireshark, or write it to a file without Wiresh
 Without Wireshark, the same tool writes a file or feeds Wireshark through a pipe:
 
 ```console
-esdr_pcap.py --list
-esdr_pcap.py -w capture.pcapng --mode channel --channel-freq 2402
-esdr_pcap.py -w - | wireshark -k -i -
+zsdr_pcap.py --list
+zsdr_pcap.py -w capture.pcapng --mode channel --channel-freq 2402
+zsdr_pcap.py -w - | wireshark -k -i -
 ```
 
 ## Check
 
-The dissector shows a burst record as `esdr_burst.*` fields. It reads a record by its header length, so later versions with more fields still parse.
+The dissector shows a burst record as `zsdr_burst.*` fields. It reads a record by its header length, so later versions with more fields still parse.
 
 ## Further reading
 

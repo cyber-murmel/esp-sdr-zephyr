@@ -14,8 +14,8 @@
  *
  * Who does what: the shell thread starts a run, the flip thread (CPU 1) plays it, the control
  * thread (the main thread, which runs tx_stream_ctl_run() for good) turns the chain on at the start
- * of an RF run and off at its end, in that order on the same thread (esp_sdr_replay_start() leaves
- * esp_sdr_lock owned by the caller until esp_sdr_replay_stop()), and prints the report. The engine (DAC_TRIG) is turned off by whoever
+ * of an RF run and off at its end, in that order on the same thread (zsdr_replay_start() leaves
+ * zsdr_lock owned by the caller until zsdr_replay_stop()), and prints the report. The engine (DAC_TRIG) is turned off by whoever
  * ends the run first: the flip thread at its end, whatever the reason, or the deadman.
  */
 
@@ -33,10 +33,10 @@
 
 #include <soc/hp_system_reg.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/esp_sdr_replay.h>
-#include <esp_sdr/util/cycles.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/zsdr_replay.h>
+#include <zsdr/util/cycles.h>
 
 #include "tx_inject.h"
 #include "tx_stream.h"
@@ -45,11 +45,11 @@
 #include "txs_jit.h"
 #include "txs_pos.h"
 
-/* The library's engine calls (lib/esp_sdr/src/esp_sdr_priv.h) and the PIE's enable */
-extern bool esp_sdr_ready;
-int esp_sdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *t0);
-void esp_sdr_s31_dac_stop(void);
-#if defined(CONFIG_ESP_SDR_TXS_PIE)
+/* The library's engine calls (lib/zsdr/src/zsdr_priv.h) and the PIE's enable */
+extern bool zsdr_ready;
+int zsdr_s31_dac_start(unsigned int rate_code, uint32_t ctrl, uint32_t *t0);
+void zsdr_s31_dac_stop(void);
+#if defined(CONFIG_ZSDR_TXS_PIE)
 uint32_t txs_pie_enable(void);
 #endif
 
@@ -62,7 +62,7 @@ uint32_t txs_pie_enable(void);
 #define RATE_40   1U
 #define RATE_20   3U
 
-#define US(x)       ((uint32_t)(x) * (ESP_SDR_CPU_HZ / 1000000U))
+#define US(x)       ((uint32_t)(x) * (ZSDR_CPU_HZ / 1000000U))
 #define CHUNK       702U /* most words a fill step handles: a whole packet; the clock cuts it short near the flip */
 #define CAL_N       128U /* words of the calibration calls (a per word share with the call overhead in it) */
 #define VER_N       16U /* words of the read back a turn: it must not push the lock lead */
@@ -141,9 +141,9 @@ static struct {
 	atomic_t head, tail;
 	/* the stats copy for CPU 0 (a sequence lock) */
 	atomic_t pub_seq;
-} st ESP_SDR_DATA_F(STATE, st, NOINIT);
+} st ZSDR_DATA_F(STATE, st, NOINIT);
 
-static struct k_thread tx_thread ESP_SDR_DATA_F(STATE, tx_thread, NOINIT);
+static struct k_thread tx_thread ZSDR_DATA_F(STATE, tx_thread, NOINIT);
 
 /* `st` is in group 3 (place.h), where nothing is zeroed at boot: before the kernel starts any thread */
 static int st_zero(void)
@@ -155,19 +155,19 @@ static int st_zero(void)
 }
 SYS_INIT(st_zero, POST_KERNEL, 0);
 /* the copy for CPU 0's readers (about 600 B): in group 3, group 0 is full; start and the end of a run write it whole */
-static struct tx_stats pub_stats ESP_SDR_DATA_F(SCRATCH, pub_stats, NOINIT);
+static struct tx_stats pub_stats ZSDR_DATA_F(SCRATCH, pub_stats, NOINIT);
 
 static K_THREAD_STACK_DEFINE(tx_stack, 3072);
-static struct k_sem ctl_wake ESP_SDR_DATA_F(SCRATCH, ctl_wake, NOINIT);
-static struct k_sem ctl_ack ESP_SDR_DATA_F(SCRATCH, ctl_ack, NOINIT);
+static struct k_sem ctl_wake ZSDR_DATA_F(SCRATCH, ctl_wake, NOINIT);
+static struct k_sem ctl_ack ZSDR_DATA_F(SCRATCH, ctl_ack, NOINIT);
 static k_tid_t ctl_tid;
 static atomic_t ctl_ready;
 static atomic_t ctl_req;
-static const struct esp_sdr_replay_cfg *ctl_rc;
+static const struct zsdr_replay_cfg *ctl_rc;
 static int ctl_ret;
 static const struct device *const dm = DEVICE_DT_GET(DT_CHILD(DT_NODELABEL(timer1), counter));
 /* calibration source: 8+8 bit pattern, 2 mod 4 start used, and the reference output */
-static uint8_t cal_src[4U * CAL_N + 64U] __aligned(4) ESP_SDR_DATA_F(SCRATCH, cal_src, NOINIT);
+static uint8_t cal_src[4U * CAL_N + 64U] __aligned(4) ZSDR_DATA_F(SCRATCH, cal_src, NOINIT);
 
 static ALWAYS_INLINE uint32_t *word_ptr(uint64_t idx)
 {
@@ -192,7 +192,7 @@ static ALWAYS_INLINE void tx_engine_off(void)
 
 /* Per packet, from the receive interrupt: IRAM (place.h). The count of producers inside lets the end of
  * a run wait for the one that passed the state check before it flushes the ring (tx_fin()). */
-ESP_SDR_CODE(EVENT, tx_stream_put) bool tx_stream_put(struct net_buf *buf, uint16_t off, uint16_t len)
+ZSDR_CODE(EVENT, tx_stream_put) bool tx_stream_put(struct net_buf *buf, uint16_t off, uint16_t len)
 {
 	bool accepted = false;
 
@@ -211,7 +211,7 @@ ESP_SDR_CODE(EVENT, tx_stream_put) bool tx_stream_put(struct net_buf *buf, uint1
 	return accepted;
 }
 
-ESP_SDR_CODE(EVENT, tx_stream_inflight_add) void tx_stream_inflight_add(int delta)
+ZSDR_CODE(EVENT, tx_stream_inflight_add) void tx_stream_inflight_add(int delta)
 {
 	atomic_add(&st.inflight, delta);
 }
@@ -239,13 +239,13 @@ bool tx_stream_status_raw(uint8_t out[TXS_STATUS_BYTES])
 	}
 	/* the writer on CPU 1 is inside its 16 stores for a few hundred cycles each 90 us: wait it out (a few
 	 * tries are not enough: 1 to 2 % of the reads failed that way) */
-	const uint32_t start_cycles = esp_sdr_cycles();
+	const uint32_t start_cycles = zsdr_cycles();
 
 	do {
 		if (txs_snap_read_raw(&st.snap, out)) {
 			return true;
 		}
-	} while ((uint32_t)(esp_sdr_cycles() - start_cycles) < US(10));
+	} while ((uint32_t)(zsdr_cycles() - start_cycles) < US(10));
 	return false;
 }
 
@@ -266,14 +266,14 @@ const struct txs_wire_cfg *tx_stream_wire(void)
 
 /* ---- the flip thread ---- */
 
-static ESP_SDR_CODE(PACED_CHUNK, tx_release) void tx_release(struct net_buf *buffer)
+static ZSDR_CODE(PACED_CHUNK, tx_release) void tx_release(struct net_buf *buffer)
 {
 	net_buf_unref(buffer);
 	atomic_dec(&st.inflight);
 }
 
 /* One packet from the ring, parsed, to the pending list. */
-static ESP_SDR_CODE(PACED_CHUNK, tx_pull) __noinline void tx_pull(void)
+static ZSDR_CODE(PACED_CHUNK, tx_pull) __noinline void tx_pull(void)
 {
 	struct ring_item item;
 	struct txs_wire_pkt wire_packet;
@@ -296,7 +296,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_pull) __noinline void tx_pull(void)
 		return;
 	}
 	st.pend[st.npend] = (struct pend){.buf = item.buf, .src = wire_packet.payload, .idx = wire_packet.index, .n = wire_packet.words,
-					  .t_taken = esp_sdr_cycles()};
+					  .t_taken = zsdr_cycles()};
 	st.npend++;
 	atomic_set(&st.tail, tail + 1);
 	st.ls.pk_taken++;
@@ -305,7 +305,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_pull) __noinline void tx_pull(void)
 /* Out of the list first, then released: an abort in between leaks one buffer, never releases one
  * that is still listed (tx_flush() would release it again).
  */
-static ESP_SDR_CODE(PACED_CHUNK, tx_drop) void tx_drop(uint32_t i)
+static ZSDR_CODE(PACED_CHUNK, tx_drop) void tx_drop(uint32_t i)
 {
 	struct net_buf *buffer = st.pend[i].buf;
 
@@ -320,7 +320,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_drop) void tx_drop(uint32_t i)
 /* The first packet that is not waiting gets a step: up to a chunk, as far as the clock allows (timed;
  * before the engine starts there is no clock: up to a chunk). One copy, called from the loop and from
  * the start (tx_prestart()). */
-static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(const struct txs_kern *k,
+static ZSDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(const struct txs_kern *k,
 									    bool timed)
 {
 	const uint32_t bps = st.cfg.fmt == TXS_FMT_IQ8 ? 2U : 4U;
@@ -336,17 +336,17 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(cons
 		return;
 	}
 	pending = &st.pend[i];
-	t_a = esp_sdr_cycles();
+	t_a = zsdr_cycles();
 	end = timed ? txs_flip_fit(&st.f, &st.p, st.j.cursor, pending->idx, pending->idx + MIN(pending->n, CHUNK))
 		    : pending->idx + MIN(pending->n, CHUNK);
-	t_b = esp_sdr_cycles();
+	t_b = zsdr_cycles();
 	st.ls.c_fit += t_b - t_a;
 	if (end <= pending->idx) {
 		return;
 	}
 	step = (uint32_t)(end - pending->idx);
 	txs_jit_packet(&st.j, pending->idx, step, &plan);
-	st.ls.c_jit += esp_sdr_cycles() - t_b;
+	st.ls.c_jit += zsdr_cycles() - t_b;
 	used = plan.used;
 	switch (plan.verdict) {
 	case TXS_PK_PLACE:
@@ -356,16 +356,16 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(cons
 			st.ls.align_gap = plan.zero.hi - plan.zero.lo;
 		}
 		if (plan.zero.hi > plan.zero.lo) {
-			const uint32_t zero_stamp = esp_sdr_cycles();
+			const uint32_t zero_stamp = zsdr_cycles();
 
 			k->zero(word_ptr(plan.zero.lo), (uint32_t)(plan.zero.hi - plan.zero.lo));
 			st.ls.zero_words += plan.zero.hi - plan.zero.lo;
-			st.ls.c_zero += esp_sdr_cycles() - zero_stamp;
+			st.ls.c_zero += zsdr_cycles() - zero_stamp;
 		}
 		if (plan.put.hi > plan.put.lo) {
 			const uint32_t words = (uint32_t)(plan.put.hi - plan.put.lo);
 			const uint8_t *src = pending->src + (size_t)(plan.put.lo - pending->idx) * bps;
-			const uint32_t start_cycles = esp_sdr_cycles();
+			const uint32_t start_cycles = zsdr_cycles();
 			uint32_t elapsed_cycles;
 
 			if (st.cfg.fmt == TXS_FMT_IQ8) {
@@ -373,7 +373,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(cons
 			} else {
 				k->word32(word_ptr(plan.put.lo), src, words);
 			}
-			elapsed_cycles = esp_sdr_cycles() - start_cycles;
+			elapsed_cycles = zsdr_cycles() - start_cycles;
 			st.ls.kern_cyc += elapsed_cycles;
 			st.ls.kern_words += words;
 			st.ls.worst_kern_call = MAX(st.ls.worst_kern_call, elapsed_cycles);
@@ -405,7 +405,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(cons
 }
 
 /* The credit record for the sender: small, every depth / rate / 4. */
-static ESP_SDR_CODE(PACED_CHUNK, tx_status) void tx_status(void)
+static ZSDR_CODE(PACED_CHUNK, tx_status) void tx_status(void)
 {
 	txs_status_make(&st.ls.status, st.wcfg.stream_id, st.p.idx, &st.j, &st.f, st.depth);
 	txs_snap_write(&st.snap, &st.ls.status);
@@ -419,7 +419,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_status) void tx_status(void)
 }
 
 /* The whole statistics for the shell, about once a millisecond. */
-static ESP_SDR_CODE(PACED_CHUNK, tx_publish) void tx_publish(void)
+static ZSDR_CODE(PACED_CHUNK, tx_publish) void tx_publish(void)
 {
 	{
 		struct tx_stats *stats = &st.ls;
@@ -475,7 +475,7 @@ static __noinline void tx_verify_note(uint64_t idx, uint32_t got, uint32_t want)
 /* The window words just written, read back against the tone: whatever is not zero must be right. Only in
  * the turns the poll has nothing else for (the window is full) and the ring is empty: a packet waits for one
  * step of VER_N words at most. */
-static ESP_SDR_CODE(PACED_CHUNK, tx_verify_step) void tx_verify_step(uint64_t *vpos)
+static ZSDR_CODE(PACED_CHUNK, tx_verify_step) void tx_verify_step(uint64_t *vpos)
 {
 	/* only what the cursor has written or zeroed */
 	const uint64_t high_water = MIN(st.j.hi, st.j.cursor);
@@ -500,7 +500,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_verify_step) void tx_verify_step(uint64_t *v
 }
 
 /* Lock, spin to the due time less the write latency, write the ownership, account. */
-static ESP_SDR_CODE(PACED_CHUNK, tx_flip) void tx_flip(void)
+static ZSDR_CODE(PACED_CHUNK, tx_flip) void tx_flip(void)
 {
 	const uint32_t group = txs_group_of(st.f.next);
 	const uint32_t due = txs_pos_counter_at(&st.p, st.f.next);
@@ -509,24 +509,24 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_flip) void tx_flip(void)
 	uint32_t write_start_cycles, write_end_cycles, play_ctr, write_cycles;
 	uint64_t play;
 
-	const uint32_t t_entry = esp_sdr_cycles();
+	const uint32_t t_entry = zsdr_cycles();
 	const uint32_t open_at = aim - US(LOCK_US);
 	uint32_t t_open, t_lock;
 
 	/* open until the last stretch, then locked to the write */
-	while ((int32_t)(esp_sdr_cycles() - open_at) < 0) {
+	while ((int32_t)(zsdr_cycles() - open_at) < 0) {
 	}
-	t_open = esp_sdr_cycles();
+	t_open = zsdr_cycles();
 	key = arch_irq_lock();
-	t_lock = esp_sdr_cycles();
-	while ((int32_t)(esp_sdr_cycles() - aim) < 0) {
+	t_lock = zsdr_cycles();
+	while ((int32_t)(zsdr_cycles() - aim) < 0) {
 	}
-	write_start_cycles = esp_sdr_cycles();
+	write_start_cycles = zsdr_cycles();
 	if (atomic_get(&st.dead) == 0) {
 		sys_write32(own_val(group), OWN_REG);
 		__asm__ volatile("fence" ::: "memory");
 	}
-	write_end_cycles = esp_sdr_cycles();
+	write_end_cycles = zsdr_cycles();
 	play_ctr = write_start_cycles + st.f.cfg.write_lat;
 	txs_pos_update(&st.p, play_ctr);
 	play = txs_pos_word_after(&st.p);
@@ -563,7 +563,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_flip) void tx_flip(void)
 }
 
 /* Calibrate the kernel (golden check, cycles a word) before the engine starts. Scratch: group 1. */
-static ESP_SDR_CODE(PACED_CHUNK, tx_calibrate) __noinline int tx_calibrate(const struct txs_kern *k,
+static ZSDR_CODE(PACED_CHUNK, tx_calibrate) __noinline int tx_calibrate(const struct txs_kern *k,
 									  uint32_t *cost, uint32_t *zcost)
 {
 	uint32_t *dst = (uint32_t *)TX_GROUP1, *ref = dst + 2U * CAL_N;
@@ -593,7 +593,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_calibrate) __noinline int tx_calibrate(const
 			}
 		}
 		for (uint32_t rep = 0; rep < CAL_REPS + 1U; rep++) {
-			const uint32_t start_cycles = esp_sdr_cycles();
+			const uint32_t start_cycles = zsdr_cycles();
 			uint32_t elapsed_cycles;
 
 			if (st.cfg.fmt == TXS_FMT_IQ8) {
@@ -601,18 +601,18 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_calibrate) __noinline int tx_calibrate(const
 			} else {
 				k->word32(dst, src, CAL_N);
 			}
-			elapsed_cycles = esp_sdr_cycles() - start_cycles;
+			elapsed_cycles = zsdr_cycles() - start_cycles;
 			if (rep != 0U) {
 				worst = MAX(worst, elapsed_cycles);
 			}
 		}
 	}
 	for (uint32_t rep = 0; rep < CAL_REPS + 1U; rep++) {
-		const uint32_t start_cycles = esp_sdr_cycles();
+		const uint32_t start_cycles = zsdr_cycles();
 		uint32_t elapsed_cycles;
 
 		k->zero(dst, CAL_N);
-		elapsed_cycles = esp_sdr_cycles() - start_cycles;
+		elapsed_cycles = zsdr_cycles() - start_cycles;
 		if (rep != 0U) {
 			zworst = MAX(zworst, elapsed_cycles);
 		}
@@ -630,19 +630,19 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_calibrate) __noinline int tx_calibrate(const
  * there, so nothing changes. The mean is what the flip aims by (the effect comes about that long after
  * the write starts).
  */
-static ESP_SDR_CODE(PACED_CHUNK, tx_cal_write) __noinline void tx_cal_write(void)
+static ZSDR_CODE(PACED_CHUNK, tx_cal_write) __noinline void tx_cal_write(void)
 {
 	const uint32_t value = sys_read32(OWN_REG);
 	const unsigned int key = arch_irq_lock();
 	uint32_t sum = 0U, min_cycles = UINT32_MAX, max_cycles = 0U;
 
 	for (uint32_t i = 0; i < 64U; i++) {
-		const uint32_t stamp_cycles = esp_sdr_cycles();
+		const uint32_t stamp_cycles = zsdr_cycles();
 		uint32_t elapsed_cycles;
 
 		sys_write32(value, OWN_REG);
 		__asm__ volatile("fence" ::: "memory");
-		elapsed_cycles = esp_sdr_cycles() - stamp_cycles;
+		elapsed_cycles = zsdr_cycles() - stamp_cycles;
 		sum += elapsed_cycles;
 		min_cycles = MIN(min_cycles, elapsed_cycles);
 		max_cycles = MAX(max_cycles, elapsed_cycles);
@@ -653,7 +653,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_cal_write) __noinline void tx_cal_write(void
 	st.ls.cal_max = max_cycles;
 }
 
-static ESP_SDR_CODE(PACED_CHUNK, tx_have_work) __noinline bool tx_have_work(void)
+static ZSDR_CODE(PACED_CHUNK, tx_have_work) __noinline bool tx_have_work(void)
 {
 	for (uint32_t i = 0; i < st.npend; i++) {
 		if (!st.pend[i].wait) {
@@ -663,7 +663,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_have_work) __noinline bool tx_have_work(void
 	return false;
 }
 
-static ESP_SDR_CODE(PACED_CHUNK, tx_ring_waiting) __noinline bool tx_ring_waiting(void)
+static ZSDR_CODE(PACED_CHUNK, tx_ring_waiting) __noinline bool tx_ring_waiting(void)
 {
 	return st.npend < PEND && atomic_get(&st.tail) != atomic_get(&st.head);
 }
@@ -671,7 +671,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_ring_waiting) __noinline bool tx_ring_waitin
 /* A window closes short: what was there? Packet words waiting for it (the fill was too slow: the
  * oldest one's age in cycles), a packet in the ring not taken yet, or nothing (lost, or not sent).
  */
-static ESP_SDR_CODE(PACED_CHUNK, tx_classify_close) void tx_classify_close(void)
+static ZSDR_CODE(PACED_CHUNK, tx_classify_close) void tx_classify_close(void)
 {
 	const uint64_t cur = st.j.cursor, high_water = st.j.hi;
 	uint32_t age = 0U;
@@ -685,7 +685,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_classify_close) void tx_classify_close(void)
 
 		if (pending->n != 0U && pending->idx < high_water && pending->idx + pending->n > cur) {
 			pend = true;
-			age = MAX(age, esp_sdr_cycles() - pending->t_taken);
+			age = MAX(age, zsdr_cycles() - pending->t_taken);
 		}
 	}
 	if (pend) {
@@ -704,12 +704,12 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_classify_close) void tx_classify_close(void)
  * index is the window's first word. In flash: nothing here is on a deadline. */
 static __noinline int tx_prestart(const struct txs_kern *k)
 {
-	const uint32_t begin = esp_sdr_cycles();
+	const uint32_t begin = zsdr_cycles();
 	uint32_t t_first = 0U, next_st = begin;
 	bool first = false;
 
 	for (;;) {
-		const uint32_t now = esp_sdr_cycles();
+		const uint32_t now = zsdr_cycles();
 
 		if (atomic_get(&st.dead) != 0 || atomic_get(&st.abort_pre) != 0) {
 			return -ECANCELED;
@@ -733,7 +733,7 @@ static __noinline int tx_prestart(const struct txs_kern *k)
 			tx_pull();
 			if (!first && st.ls.pk_taken != 0U) {
 				first = true;
-				t_first = esp_sdr_cycles();
+				t_first = zsdr_cycles();
 			}
 		}
 	}
@@ -752,7 +752,7 @@ static ALWAYS_INLINE bool tx_loop_prepare(const struct txs_kern **kernel, uint32
 
 	st.ls.cpu_start = _current_cpu->id;
 	st.ls.pass_cyc = TXS_GROUP_WORDS * cpw;
-#if defined(CONFIG_ESP_SDR_TXS_PIE)
+#if defined(CONFIG_ZSDR_TXS_PIE)
 	if (k == &txs_kern_pie) {
 		(void)txs_pie_enable();
 	}
@@ -806,12 +806,12 @@ static ALWAYS_INLINE bool tx_loop_prepare(const struct txs_kern **kernel, uint32
 		const unsigned int key = arch_irq_lock();
 
 		sys_write32(0, DAC_TRIG);
-		*start_cycles = esp_sdr_cycles();
+		*start_cycles = zsdr_cycles();
 		sys_write32(ctrl, DAC_TRIG);
 		arch_irq_unlock(key);
 		ret = 0;
 	} else {
-		ret = esp_sdr_s31_dac_start(st.cfg.msps == 40U ? RATE_40 : RATE_20, ctrl, start_cycles);
+		ret = zsdr_s31_dac_start(st.cfg.msps == 40U ? RATE_40 : RATE_20, ctrl, start_cycles);
 	}
 	if (ret != 0) {
 		st.ls.ret = ret;
@@ -827,7 +827,7 @@ static ALWAYS_INLINE void tx_loop_account(uint32_t cpu_prev, uint32_t sys_prev)
 {
 	const uint32_t sys = k_cycle_get_32();
 
-	st.ls.cpu_cyc += esp_sdr_cycles() - cpu_prev;
+	st.ls.cpu_cyc += zsdr_cycles() - cpu_prev;
 	st.ls.sys_cyc += sys - sys_prev;
 }
 
@@ -854,7 +854,7 @@ static ALWAYS_INLINE bool tx_loop_publish(uint32_t now, uint32_t st_cyc, uint32_
 	if ((int32_t)(now - *next_st) >= 0) {
 		tx_status();
 		*next_st = now + st_cyc;
-		st.ls.c_pub += esp_sdr_cycles() - now;
+		st.ls.c_pub += zsdr_cycles() - now;
 		published = true;
 	}
 	if ((int32_t)(now - *next_pub) >= 0) {
@@ -875,27 +875,27 @@ static ALWAYS_INLINE bool tx_loop_publish(uint32_t now, uint32_t st_cyc, uint32_
 /* A fill step when there is work, else a pull; the kind of the turn for the flip record. */
 static ALWAYS_INLINE uint32_t tx_op_fill(const struct txs_kern *k)
 {
-	const uint32_t stamp_cycles = esp_sdr_cycles();
+	const uint32_t stamp_cycles = zsdr_cycles();
 
 	if (tx_have_work()) {
 		uint32_t elapsed_cycles;
 
 		tx_fill_step(k, true);
-		elapsed_cycles = esp_sdr_cycles() - stamp_cycles;
+		elapsed_cycles = zsdr_cycles() - stamp_cycles;
 		st.ls.fill_cyc += elapsed_cycles;
 		st.ls.steps++;
 		st.ls.worst_step = MAX(st.ls.worst_step, elapsed_cycles);
 		return 1U;
 	}
 	tx_pull();
-	st.ls.c_pull += esp_sdr_cycles() - stamp_cycles;
+	st.ls.c_pull += zsdr_cycles() - stamp_cycles;
 	return 5U;
 }
 
 static ALWAYS_INLINE uint32_t tx_op_zero(const struct txs_kern *k)
 {
 	struct txs_span span;
-	const uint32_t zero_stamp = esp_sdr_cycles();
+	const uint32_t zero_stamp = zsdr_cycles();
 
 	tx_classify_close();
 	txs_jit_close(&st.j, st.f.mode == TXS_DRAIN, &span);
@@ -903,18 +903,18 @@ static ALWAYS_INLINE uint32_t tx_op_zero(const struct txs_kern *k)
 		k->zero(word_ptr(span.lo), (uint32_t)(span.hi - span.lo));
 		st.ls.zero_words += span.hi - span.lo;
 	}
-	st.ls.c_zero += esp_sdr_cycles() - zero_stamp;
+	st.ls.c_zero += zsdr_cycles() - zero_stamp;
 	return 2U;
 }
 
 /* Nothing to place: pull a waiting packet, else read back a bank step (verify). 4U: nothing done. */
 static ALWAYS_INLINE uint32_t tx_op_idle(uint64_t *vpos)
 {
-	const uint32_t pull_stamp = esp_sdr_cycles();
+	const uint32_t pull_stamp = zsdr_cycles();
 
 	if (tx_ring_waiting()) {
 		tx_pull();
-		st.ls.c_pull += esp_sdr_cycles() - pull_stamp;
+		st.ls.c_pull += zsdr_cycles() - pull_stamp;
 		return 5U;
 	}
 	if (!st.cfg.verify || (st.f.mode == TXS_DRAIN && st.f.drain_left == 0U)) {
@@ -931,9 +931,9 @@ static ALWAYS_INLINE uint32_t tx_op_idle(uint64_t *vpos)
 	return 4U;
 }
 
-static ESP_SDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
+static ZSDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
 {
-	const uint32_t cpw = ESP_SDR_CPU_HZ / (st.cfg.msps * 1000000U);
+	const uint32_t cpw = ZSDR_CPU_HZ / (st.cfg.msps * 1000000U);
 	const uint32_t ctrl = TRIG_RUN | TRIG_LOOP | TXS_GROUP_WORDS;
 	const uint32_t st_cyc = st.depth * cpw / 4U;
 	const struct txs_kern *k = st.cfg.kern;
@@ -949,7 +949,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
 	next_pub = next_st = start_cycles;
 	atomic_set(&st.ready, 1);
 	for (;;) {
-		const uint32_t now = esp_sdr_cycles();
+		const uint32_t now = zsdr_cycles();
 		enum txs_op operation;
 		uint32_t kind;
 		bool published = false;
@@ -962,17 +962,17 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
 		published = tx_loop_publish(now, st_cyc, &next_st, &next_pub, &cpu_prev, &sys_prev);
 		if (published) {
 			/* the publishes took time: the poll must not run on the position from before them */
-			txs_pos_update(&st.p, esp_sdr_cycles());
+			txs_pos_update(&st.p, zsdr_cycles());
 		}
 		if (!stopping && (st.f.flips >= st.total_flips || atomic_get(&st.abort_pre) != 0)) {
 			txs_flip_stop(&st.f, TXS_STOP_DRAIN);
 			stopping = true;
 		}
 		{
-			const uint32_t poll_stamp = esp_sdr_cycles();
+			const uint32_t poll_stamp = zsdr_cycles();
 
 			operation = txs_flip_poll(&st.f, &st.p, st.j.cursor);
-			st.ls.c_poll += esp_sdr_cycles() - poll_stamp;
+			st.ls.c_poll += zsdr_cycles() - poll_stamp;
 		}
 		st.ls.loops++;
 		kind = 4U;
@@ -998,7 +998,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
 			goto out;
 		}
 		st.last_kind = kind | (published ? 0x100U : 0U);
-		st.last_end = esp_sdr_cycles();
+		st.last_end = zsdr_cycles();
 		st.last_cyc = st.last_end - now;
 	}
 out:
@@ -1037,7 +1037,7 @@ static void tx_entry(void *p1, void *p2, void *p3)
 }
 
 /* Engine off from the interrupt: the groups go back to the CPU. */
-static ESP_SDR_CODE(PACED_EVENT, tx_deadman) void tx_deadman(const struct device *dev, void *user)
+static ZSDR_CODE(PACED_EVENT, tx_deadman) void tx_deadman(const struct device *dev, void *user)
 {
 	const uint32_t count = (uint32_t)atomic_get(&st.flips_pub);
 
@@ -1071,14 +1071,14 @@ static ESP_SDR_CODE(PACED_EVENT, tx_deadman) void tx_deadman(const struct device
 }
 
 /* static, in group 3: the 600 B are not group 0's */
-static struct tx_stats fin ESP_SDR_DATA_F(SCRATCH, fin, NOINIT);
+static struct tx_stats fin ZSDR_DATA_F(SCRATCH, fin, NOINIT);
 
 static void tx_chain_off(void)
 {
 	if (st.cfg.rf) {
-		esp_sdr_replay_stop();
+		zsdr_replay_stop();
 	} else {
-		esp_sdr_s31_dac_stop();
+		zsdr_s31_dac_stop();
 	}
 }
 
@@ -1197,7 +1197,7 @@ void tx_stream_ctl_run(void)
 		k_sem_take(&ctl_wake, K_FOREVER);
 		result = atomic_set(&ctl_req, 0);
 		if ((result & CTL_START) != 0) {
-			ctl_ret = esp_sdr_replay_start(ctl_rc);
+			ctl_ret = zsdr_replay_start(ctl_rc);
 			k_sem_give(&ctl_ack);
 		}
 		if ((result & CTL_OFF) != 0) {
@@ -1266,8 +1266,8 @@ static void tx_state_reset(const struct tx_cfg *cfg, tx_done_t done)
 int tx_stream_start(const struct tx_cfg *cfg, tx_done_t done)
 {
 	struct counter_top_cfg top = {.callback = tx_deadman};
-	const struct esp_sdr_replay_cfg replay_config = {
-		.rate = cfg->msps == 40U ? ESP_SDR_RATE_40MSPS : ESP_SDR_RATE_20MSPS,
+	const struct zsdr_replay_cfg replay_config = {
+		.rate = cfg->msps == 40U ? ZSDR_RATE_40MSPS : ZSDR_RATE_20MSPS,
 		.count = TXS_GROUP_WORDS, .passes = 0, .power = 0,
 	};
 	k_tid_t thread;
@@ -1277,7 +1277,7 @@ int tx_stream_start(const struct tx_cfg *cfg, tx_done_t done)
 	if ((cfg->msps != 20U && cfg->msps != 40U) || cfg->seconds == 0U || cfg->kern == NULL) {
 		return -EINVAL;
 	}
-	if (!esp_sdr_ready) {
+	if (!zsdr_ready) {
 		return -EAGAIN;
 	}
 	if (!device_is_ready(dm) || arch_num_cpus() < 2U) {

@@ -5,7 +5,7 @@
 #include <zephyr/dt-bindings/pinctrl/rpi-pico-rp2040-pinctrl.h>
 
 &pinctrl {
-	/* To the ESP32: its console and the esp-sdr link, some Mbaud. */
+	/* To the ESP32: its console and the zsdr link, some Mbaud. */
 	uart0_default: uart0_default {
 		group1 {
 			pinmux = <UART0_TX_P0>;

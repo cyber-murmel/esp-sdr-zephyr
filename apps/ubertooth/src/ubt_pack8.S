@@ -17,9 +17,9 @@
  * bytes of the 16 lanes by ee.vunzip.8. The loads run one block ahead of the samples taken.
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
-	ESP_SDR_ASM_SECTION(PACED_SAMPLE, ubt_pack8)
+	ZSDR_ASM_SECTION(PACED_SAMPLE, ubt_pack8)
 	.align	4
 	.global	ubt_pack8
 	.type	ubt_pack8, @function

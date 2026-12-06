@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.arb_pred:
+  unit.zsdr.arb_pred:
     tags:
-      - esp-sdr
+      - zsdr
       - coexistence
     platform_allow:
       - native_sim

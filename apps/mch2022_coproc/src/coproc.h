@@ -14,7 +14,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/net_buf.h>
 
-#include <esp_sdr/mch2022_coproc.h>
+#include <zsdr/mch2022_coproc.h>
 
 #define PORT_ESP32 COPROC_UART_ESP32
 #define PORT_FPGA  COPROC_UART_FPGA

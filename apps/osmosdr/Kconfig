@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-mainmenu "ESP-SDR osmosdr"
+mainmenu "zsdr osmosdr"
 
 # One app, one variant per SoC series. The symbols of a variant are in its Kconfig.<variant>, which
 # apps/multiapp/appconfig.py reads for the multiapp extension of the same variant.
@@ -45,7 +45,7 @@ endif # OSMOSDR_USB_HS
 
 if OSMOSDR_BRIDGE
 
-rsource "../../lib/esdr/Kconfig.c6"
+rsource "../../lib/zsdr/Kconfig.c6"
 
 endif # OSMOSDR_BRIDGE
 

@@ -1,7 +1,7 @@
 # Reference
 
 <!-- nav-start -->
-Previous: [MCH2022 badge](../apps/mch2022.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Testing](testing.md)
+Previous: [MCH2022 badge](../apps/mch2022.md) · Up: [zsdr](../index.rst) · Next: [Testing](testing.md)
 <!-- nav-end -->
 
 This is the fifth and last part of the docs. It holds what you look up while working on the first four: chip quirks, code placement, bench logs, the test tiers and the register pages.
@@ -81,7 +81,7 @@ Do not mix the two: "measured" on a register page is a confidence level, "measur
 - [Hot loops](hot-loops.md): where retro and demoscene tricks could still speed up a hot loop, ranked, with locations and status.
 - [Ideas from elsewhere](ideas-from-elsewhere.md): what was taken or left from six outside projects (cnlohr, bitluni, WCH).
 - [S31 to host at 80 MS/s](s31-fpga-bridge.md): a plan (not built) for a Colorlight 5A-75B bridge. It taps the S31's diag bus at 80 MS/s and sends it over gigabit Ethernet.
-- [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the browser app through a GRWire daemon and the esdr Soapy module to an S31. The browser app is served from GitHub Pages.
+- [Transmit from GNU Radio World](grworld-tx.md): a plan (not built) for transmitting from the browser app through a GRWire daemon and the zsdr Soapy module to an S31. The browser app is served from GitHub Pages.
 
 ```{toctree}
 :maxdepth: 1
@@ -126,5 +126,5 @@ grworld-tx
 ```
 
 <!-- nav-start -->
-Previous: [MCH2022 badge](../apps/mch2022.md) · Up: [esp-sdr-zephyr](../index.rst) · Next: [Testing](testing.md)
+Previous: [MCH2022 badge](../apps/mch2022.md) · Up: [zsdr](../index.rst) · Next: [Testing](testing.md)
 <!-- nav-end -->

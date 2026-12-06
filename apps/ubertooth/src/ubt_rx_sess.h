@@ -36,7 +36,7 @@
 #define UBT_RX_GAIN 60
 
 /*
- * ubt_rx_gain for the BLE modes' clip guard (esp_sdr_gain_guard.h) from UBT_RX_GAIN; BR keeps
+ * ubt_rx_gain for the BLE modes' clip guard (zsdr_gain_guard.h) from UBT_RX_GAIN; BR keeps
  * that.
  */
 #define UBT_RX_GAIN_GUARD (-2)
@@ -45,7 +45,7 @@
  * The modes' gain (shell "ubt rx gain"): UBT_RX_GAIN (the default), another fixed index (a
  * connection within a metre or so clips at 60: some 40 for it), UBT_RX_GAIN_GUARD (experimental:
  * on the bench it stepped back up between the host's bursts of traffic and stepped down again on
- * the next), or ESP_SDR_RX_GAIN_AUTO (the hardware AGC, which idles above 60 and costs packets).
+ * the next), or ZSDR_RX_GAIN_AUTO (the hardware AGC, which idles above 60 and costs packets).
  */
 extern int ubt_rx_gain;
 

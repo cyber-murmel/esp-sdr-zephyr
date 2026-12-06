@@ -27,10 +27,10 @@ out = {}
 
 def stop():
     if time.ticks_diff(time.ticks_ms(), t0) > SECS * 1000:
-        import esdr
+        import zsdr
 
         out["link"] = dict(tb._link.stats) if tb._link else None
-        out["rx"] = esdr.rx_stats()
+        out["rx"] = zsdr.rx_stats()
         _gui.quit()
 
 

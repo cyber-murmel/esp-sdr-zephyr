@@ -80,14 +80,14 @@ jobs:
             platforms: -p native_sim -p native_sim/native/64
             toolchains: ""
             twister-args: >-
-              --coverage --coverage-basedir esp-sdr-zephyr
+              --coverage --coverage-basedir zsdr
               --coverage-formats html,xml
             coverage: true
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          path: esp-sdr-zephyr
+          path: zsdr
           persist-credentials: false
 
       - name: Set up Python
@@ -97,7 +97,7 @@ jobs:
 
       # The workspace, the SDK, ccache and the blobs, from the caches where they hold.
       - name: Zephyr workspace
-        uses: ./esp-sdr-zephyr/.github/actions/zephyr-setup
+        uses: ./zsdr/.github/actions/zephyr-setup
         with:
           toolchains: ${{ matrix.toolchains }}
           ccache-key: ${{ matrix.name }}
@@ -107,7 +107,7 @@ jobs:
       - name: Build mpy-cross
         run: make -C modules/micropython/mpy-cross USER_C_MODULES= FROZEN_MANIFEST=
 
-      # Espressif's assembler for the PIE kernels (vrt_49_2's CONFIG_ESP_SDR_TXS_PIE on the
+      # Espressif's assembler for the PIE kernels (vrt_49_2's CONFIG_ZSDR_TXS_PIE on the
       # ESP32-S31): the release default.nix pins (riscv32-esp-binutils), checked against its hash.
       # Only as and the per-PIE-version assemblers it runs (hard links into the inner bin/).
       - name: Espressif assembler (cache)
@@ -144,7 +144,7 @@ jobs:
           key: esp-as-16.2.0_20261109
 
       # NSI_OPT=-O2 as in scripts/run-unit-tests.sh; only native_sim reads it. The ESP32-S31
-      # CoreBoard's sysbuild signs with the project's own key when ESDR_SIGNING_KEY names one
+      # CoreBoard's sysbuild signs with the project's own key when ZSDR_SIGNING_KEY names one
       # (lib/app_common/sysbuild), which a runner does not have: it builds with MCUboot's public
       # development key, which is enough for a build that is not flashed (the configure step warns
       # about it, doc/dev/network-services.md, "The signing key").
@@ -152,7 +152,7 @@ jobs:
         env:
           NSI_OPT: -O2
         run: |
-          west twister -T esp-sdr-zephyr/apps -T esp-sdr-zephyr/samples -T esp-sdr-zephyr/tests \
+          west twister -T zsdr/apps -T zsdr/samples -T zsdr/tests \
             ${{ matrix.platforms }} ${{ matrix.twister-args }} \
             -v --inline-logs
 
@@ -162,7 +162,7 @@ jobs:
         env:
           NSI_OPT: -O2
         run: |
-          west twister -T esp-sdr-zephyr/tests/unit -p native_sim/native/64 \
+          west twister -T zsdr/tests/unit -p native_sim/native/64 \
             -x=CONFIG_UBSAN=y -x=EXTRA_CFLAGS=-fno-sanitize-recover=undefined \
             --outdir twister-out-ubsan -v --inline-logs
 
@@ -188,7 +188,7 @@ jobs:
       - name: Coverage summary
         if: always() && matrix.coverage
         run: |
-          python3 esp-sdr-zephyr/scripts/coverage-summary.py twister-out/coverage_summary.json \
+          python3 zsdr/scripts/coverage-summary.py twister-out/coverage_summary.json \
             >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload coverage report
@@ -247,7 +247,7 @@ jobs:
           path: host-coverage/
           if-no-files-found: ignore
 
-  # The host side of apps/osmosdr, as the release builds it, and its host tool esdr_usb, as
+  # The host side of apps/osmosdr, as the release builds it, and its host tool zsdr_usb, as
   # default.nix does; then the module's loopback tests (the VRT link against vrt_sim, the transmit
   # stream against tx_fake, nothing leaves the runner) and the transmit tools' own tests. The
   # build takes about a minute, the loopback suite about 11 minutes (most of it fixed waits and
@@ -269,10 +269,10 @@ jobs:
           cmake -S apps/osmosdr/soapy -B build-soapy -DCMAKE_BUILD_TYPE=Release
           cmake --build build-soapy
 
-      - name: Build esdr_usb
+      - name: Build zsdr_usb
         run: |
           cc -O2 -Wall -Iinclude $(pkg-config --cflags libusb-1.0) \
-            apps/osmosdr/tools/esdr_usb.c $(pkg-config --libs libusb-1.0) -lm -o esdr_usb
+            apps/osmosdr/tools/zsdr_usb.c $(pkg-config --libs libusb-1.0) -lm -o zsdr_usb
 
       # vrt_sim, the stand-in for the vrt_49_2 board, compiles libvrt's codec in: the revision
       # west.yml pins (a commit hash), fetched by it.
@@ -296,8 +296,8 @@ jobs:
           # vrt_sim has the half duplex image's transmit side too (-H): the sender's board model and wire parser
           gcc -O2 -Wall -o build-tx/vrt_sim apps/osmosdr/soapy/tests/vrt_sim.c \
             -Ilibvrt/include -Ilibvrt/src -Iapps/vrt_49_2/src -Iapps/vrt_49_2/tools \
-            -Iapps/vrt_49_2/tools/stub -Ilib/esp_sdr/src/txs libvrt/src/vrt_*.c \
-            libvrt/src/timestamp_to_calendar.c lib/esp_sdr/src/txs/txs_wire.c -lm
+            -Iapps/vrt_49_2/tools/stub -Ilib/zsdr/src/txs libvrt/src/vrt_*.c \
+            libvrt/src/timestamp_to_calendar.c lib/zsdr/src/txs/txs_wire.c -lm
 
       # MS40=info: the 40 MS/s cases (receive and transmit) and the one 20 MS/s transmit case at the
       # real board's credit depth run and are reported, but never fail the step: a shared runner

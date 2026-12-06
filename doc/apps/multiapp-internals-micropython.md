@@ -42,10 +42,10 @@ module's own build does not run.
   port's `zephyr_getchar.c` calls, on the CDC-ACM port's callback.
 - `multiapp run` always reboots into such an app, since it runs on the shell that has to go.
 
-### esdr.shell()
+### zsdr.shell()
 
 - On the S3, Zephyr's `shell_dummy.c` is built into the extension, its stack and buffers in PSRAM, so every
-  other boot pays nothing. (The S31's extension has none: `esdr.shell()` calls the loader's `multiapp_shell_exec()`,
+  other boot pays nothing. (The S31's extension has none: `zsdr.shell()` calls the loader's `multiapp_shell_exec()`,
   [MicroPython on the S31](multiapp-internals-micropython-measurements.md#micropython-on-the-s31).)
 - `west dfu` drives the loader's commands through it, as standalone.
 - It must not become a log backend (`CONFIG_SHELL_DUMMY_INIT_LOG_LEVEL_NONE`), since the loader's list
@@ -178,7 +178,7 @@ The `micropython` app, in PSRAM:
 | Headless | 168558 bytes | 113 KB | 38 KB | 163 KB | 441656 bytes | 8.7 k | 181 |
 | With display and LVGL (the XIAO) | 586195 bytes | 236 KB | 122 KB | 164 KB | 1275216 bytes | 26.4 k | 220 |
 
-`esdr`'s FFT and monitor buffers are 128 KB of the headless bss. The symbols are imported from the
+`zsdr`'s FFT and monitor buffers are 128 KB of the headless bss. The symbols are imported from the
 loader and the modules.
 
 ### module_heap and the high region
@@ -200,7 +200,7 @@ loader and the modules.
 ### Bank 2 as a module heap
 
 - `BANK2` (an app flag next to `AREA` and `CONSOLE`, in the app table) gives the boot bank 2,
-  64 KiB at 0x3fcd0000 (`__esp_sdr_bank_start`, the bank; the ring's banks 0 and 1 are
+  64 KiB at 0x3fcd0000 (`__zsdr_bank_start`, the bank; the ring's banks 0 and 1 are
   below it). `heaps_init()` makes it a `k_heap` only in such a boot; other boots are as before.
 - Loading a module, llext first takes its regions from `module_heap`. On `-ENOMEM` (llext frees
   what it took) the module loads again, as a whole, with the bank-2 heap in `module_heap`'s place
@@ -208,18 +208,18 @@ loader and the modules.
   was). Whole modules, not regions, so a module's code and data stay together. In `coex`
   `phy` and `wifi` (33.4 KB) fill `module_heap` and `sdr` (9.6 KB) goes to bank 2, which has room
   for all three (65536 bytes).
-- The SDR then stays off the bank. `ext/sdr_up.c` calls `esp_sdr_bank2_reserve()` when the loader
+- The SDR then stays off the bank. `ext/sdr_up.c` calls `zsdr_bank2_reserve()` when the loader
   says so (`multiapp_bank2_reserved()`), and the library:
   - runs every ring on banks 0 and 1 (`spare_bank_app`, unit 0 becomes 2048 pairs; a longer unit
     is `-EINVAL`), whatever the caller's configuration;
-  - gives no snapshot buffer (`esp_sdr_ring_burst_buf()`), and `burst_arm()` refuses already;
-  - makes `esp_sdr_bank_usage()` fail with `-EBUSY`, which every user of the bank checks first:
-    `esp_sdr_rx_capture()`, `_capture_with()` and the other captures into it, transmit
-    (`esp_sdr_tx.c`, DAC), the trigger snapshot and loop transmit (not built here). `esp_sdr_init()`
+  - gives no snapshot buffer (`zsdr_ring_burst_buf()`), and `burst_arm()` refuses already;
+  - makes `zsdr_bank_usage()` fail with `-EBUSY`, which every user of the bank checks first:
+    `zsdr_rx_capture()`, `_capture_with()` and the other captures into it, transmit
+    (`zsdr_tx.c`, DAC), the trigger snapshot and loop transmit (not built here). `zsdr_init()`
     does not need the check.
-  - Not touched: the bank-1 capture (`esp_sdr_rx_capture_bank()`), which runs outside a ring.
+  - Not touched: the bank-1 capture (`zsdr_rx_capture_bank()`), which runs outside a ring.
   - The ring stage and chancap, which use bank 2 with `spare_bank_app`, are not built into
-    multiapp; `esp_sdr_stage_init()` has no refusal and must not be enabled with `BANK2`.
+    multiapp; `zsdr_stage_init()` has no refusal and must not be enabled with `BANK2`.
 - Nothing else is in the bank: MCUboot's segments load at 0x3fcb6900 and 0x3fce4f08, outside it
   and only at boot. The heap is not zeroed (llext zeroes its bss).
 - `multiapp run` reboots into an app with `BANK2` unless the boot already is one, as for the area.
@@ -236,8 +236,8 @@ download in `multiapp crash`. In bytes:
 | Stack | Peak of size | Note |
 | --- | --- | --- |
 | main | 1936 of 2432 | the PHY calibrates on it as its module loads |
-| `esdr_rx` | 1792 of 2560 | |
-| `esdr_tx` | 800 of 2048 | |
+| `zsdr_mp_rx` | 1792 of 2560 | |
+| `zsdr_mp_tx` | 800 of 2048 | |
 | the driver's event thread | 1152 of 1536 | |
 | network receive thread | 1680 of 2560 | in PSRAM |
 | USB thread | 1008 of 1280 | |

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The channel mode (apps/pcap/README.rst, "Modes"): the C6's paced receive (ESDR_MODE_RX, one
+ * The channel mode (apps/pcap/README.rst, "Modes"): the C6's paced receive (ZSDR_MODE_RX, one
  * channel without a gap at its rate, the LO on the channel, the DC taken out on the C6) cut into
  * bursts by a power detector: the power of blocks of NB_BLOCK samples against a floor learnt from
  * the quietest of the first blocks and following the quiet ones; a block above floor * ratio opens
@@ -18,7 +18,7 @@
 #include <zephyr/sys/util.h>
 
 #include "app.h"
-#include <esp_sdr/esdr_proto.h>
+#include <zsdr/zsdr_proto.h>
 
 LOG_MODULE_REGISTER(narrow, LOG_LEVEL_INF);
 
@@ -66,7 +66,7 @@ int narrow_start(uint64_t freq_hz, uint32_t rate_hz)
 	nb.freq_hz = freq_hz;
 	nb.rate_hz = rate_hz;
 	nb.ratio = app_cfg.open_ratio > 1.0f ? app_cfg.open_ratio : 4.0f;
-	nb.gain = app_cfg.rx_gain == ESDR_GAIN_AUTO ? ESDR_SEG_GAIN_AUTO : (uint8_t)app_cfg.rx_gain;
+	nb.gain = app_cfg.rx_gain == ZSDR_GAIN_AUTO ? ZSDR_SEG_GAIN_AUTO : (uint8_t)app_cfg.rx_gain;
 	LOG_INF("channel mode at %u kHz, %u S/s", (unsigned int)(freq_hz / 1000U), rate_hz);
 	return 0;
 }
@@ -249,15 +249,15 @@ static void block8(const uint8_t *items, uint64_t first_sample_index)
 
 void narrow_block(const uint8_t *blk)
 {
-	struct esdr_block_hdr hdr;
+	struct zsdr_block_hdr hdr;
 	const uint8_t *items = blk + sizeof(hdr);
 	uint32_t sample_count;
 
 	memcpy(&hdr, blk, sizeof(hdr));
 	hdr.flags = sys_le16_to_cpu(hdr.flags);
-	if (sys_le32_to_cpu(hdr.magic) != ESDR_BLOCK_MAGIC ||
-	    (hdr.flags & (ESDR_BLK_SEG | ESDR_BLK_CHAN | ESDR_BLK_TRIGGER | ESDR_BLK_BURST |
-			ESDR_BLK_TEST | ESDR_BLK_4BIT)) != 0U) {
+	if (sys_le32_to_cpu(hdr.magic) != ZSDR_BLOCK_MAGIC ||
+	    (hdr.flags & (ZSDR_BLK_SEG | ZSDR_BLK_CHAN | ZSDR_BLK_TRIGGER | ZSDR_BLK_BURST |
+			ZSDR_BLK_TEST | ZSDR_BLK_4BIT)) != 0U) {
 		app_stats.other_blocks++;
 		return;
 	}
@@ -268,7 +268,7 @@ void narrow_block(const uint8_t *blk)
 		nb.anchored = true;
 	}
 	/* A gap: what was open ends, the pre-roll and the detector's block start again. */
-	if ((hdr.flags & ESDR_BLK_GAP) != 0U || (nb.have_next && hdr.index != nb.next)) {
+	if ((hdr.flags & ZSDR_BLK_GAP) != 0U || (nb.have_next && hdr.index != nb.next)) {
 		app_stats.channel_gaps++;
 		close_burst(BURST_F_DROPPED);
 		nb.pre_n = 0;
@@ -276,8 +276,8 @@ void narrow_block(const uint8_t *blk)
 		nb.acc = 0.0f;
 		nb.skip = false;
 	}
-	if ((hdr.flags & ESDR_BLK_16BIT) != 0U) {
-		sample_count = MIN(sample_count, (ESDR_BLOCK_BYTES - sizeof(hdr)) / 4U);
+	if ((hdr.flags & ZSDR_BLK_16BIT) != 0U) {
+		sample_count = MIN(sample_count, (ZSDR_BLOCK_BYTES - sizeof(hdr)) / 4U);
 		for (uint32_t k = 0; k < sample_count; k++) {
 			int16_t i = (int16_t)sys_get_le16(items + 4U * k);
 			int16_t q = (int16_t)sys_get_le16(items + 4U * k + 2U);
@@ -289,7 +289,7 @@ void narrow_block(const uint8_t *blk)
 		 * radio's block before ends sample by sample, whole ones go at once. */
 		uint32_t k = 0;
 
-		sample_count = MIN(sample_count, (ESDR_BLOCK_BYTES - sizeof(hdr)) / 2U);
+		sample_count = MIN(sample_count, (ZSDR_BLOCK_BYTES - sizeof(hdr)) / 2U);
 		for (; k < sample_count && nb.in_block != 0U; k++) {
 			sample((int16_t)((int8_t)items[2U * k] * 128),
 			       (int16_t)((int8_t)items[2U * k + 1U] * 128), hdr.index + k);

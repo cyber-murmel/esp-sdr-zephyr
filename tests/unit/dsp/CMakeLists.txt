@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Unit test of include/esp_sdr/esp_sdr_dsp.h (windows, sinc, FFT, whole-cycle tones) on
+# Unit test of include/zsdr/zsdr_dsp.h (windows, sinc, FFT, whole-cycle tones) on
 # native_sim. Header-only.
 
 cmake_minimum_required(VERSION 3.20.0)

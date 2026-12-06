@@ -19,7 +19,7 @@ This page holds the addresses, bit fields, memory groups and bench dates behind 
 
 The S31 has a DAC reader at `0x2010900c`, the dump block's third word as the C5's trigger. No vendor code, ROM or upstream program writes it (upstream only clears bit 31 before receive), so all of this was measured on the VIEWE board.
 
-The tools were a scratch probe, rfprobe's `probe tx replay` and `tests/integration/esp_sdr_replay_api`, heard on the XIAO ESP32-S3 (`tmp/s31/tx/replay_s*.py` and `replay_lib*.py` in the workspace).
+The tools were a scratch probe, rfprobe's `probe tx replay` and `tests/integration/zsdr_replay_api`, heard on the XIAO ESP32-S3 (`tmp/s31/tx/replay_s*.py` and `replay_lib*.py` in the workspace).
 
 ### Fields
 
@@ -77,7 +77,7 @@ The IQ estimator of the C5 is the C6's, 0x24 lower. The paced table of [Paced st
 
 ## Front-end switch cost
 
-Measured on 2026-10-12 on the XIAO S3 against the C6, with `esp_sdr_tx_loop_begin()` and `_end()` and the 50 us settle: RX to TX 143 to 156 us, TX to RX 140 to 158 us. Per call, in cycles at 240 MHz:
+Measured on 2026-10-12 on the XIAO S3 against the C6, with `zsdr_tx_loop_begin()` and `_end()` and the 50 us settle: RX to TX 143 to 156 us, TX to RX 140 to 158 us. Per call, in cycles at 240 MHz:
 
 | RX to TX | Cycles | TX to RX | Cycles |
 |---|---|---|---|

@@ -13,21 +13,21 @@
 
 #include <zephyr/sys/util.h>
 
-extern uint8_t __esp_sdr_bank_start[], __esp_sdr_bank_end[];
+extern uint8_t __zsdr_bank_start[], __zsdr_bank_end[];
 
 #if defined(CONFIG_SOC_SERIES_ESP32S3)
 #define MULTIAPP_BANK2 1
-#define BANK2_START    __esp_sdr_bank_start
-#define BANK2_SIZE     ((size_t)(__esp_sdr_bank_end - __esp_sdr_bank_start))
+#define BANK2_START    __zsdr_bank_start
+#define BANK2_SIZE     ((size_t)(__zsdr_bank_end - __zsdr_bank_start))
 #elif defined(CONFIG_SOC_SERIES_ESP32S31)
 #define MULTIAPP_BANK2 1
 /*
  * The whole group up to the ROM boot stack (0x2F07AFB0, the ROM data is above it), not just the
  * engine's aperture (the bank proper, 0x1A010 bytes): the engine writes only the aperture, the rest
- * is memory like any, readable while the CPU is not parked (esp_sdr_s31.c group_take()).
+ * is memory like any, readable while the CPU is not parked (zsdr_s31.c group_take()).
  */
 #define BANK2_GUARD 1024U
-#define BANK2_START (__esp_sdr_bank_start + BANK2_GUARD)
+#define BANK2_START (__zsdr_bank_start + BANK2_GUARD)
 #define BANK2_SIZE  ((size_t)(0x2F07AFB0U - (uintptr_t)BANK2_START))
 #endif
 

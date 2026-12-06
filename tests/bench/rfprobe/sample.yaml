@@ -1,25 +1,25 @@
 sample:
-  name: ESP-SDR radio bench probe
+  name: zsdr radio bench probe
   description: >-
     Tune, loop a tone (S3), dump raw captures and analog I2C registers over the
     shell; tools/rfprobe.py does the analysis on the host
 common:
-  tags: esp-sdr
+  tags: zsdr
   build_only: true
 tests:
   # Both are driven from the host with tools/rfprobe.py (see README).
-  sample.esp_sdr.rfprobe.c6:
+  sample.zsdr.rfprobe.c6:
     platform_allow:
       - xiao_esp32c6/esp32c6/hpcore
       - why2025_badge/esp32c6/hpcore
     integration_platforms:
       - xiao_esp32c6/esp32c6/hpcore
-  sample.esp_sdr.rfprobe.c5:
+  sample.zsdr.rfprobe.c5:
     platform_allow:
       - waveshare_esp32c5_zero/esp32c5/hpcore
     integration_platforms:
       - waveshare_esp32c5_zero/esp32c5/hpcore
-  sample.esp_sdr.rfprobe.s31:
+  sample.zsdr.rfprobe.s31:
     # MCUboot and the image, flashed as merged.bin at 0 (Kconfig.sysbuild, sysbuild.cmake)
     sysbuild: true
     platform_allow:
@@ -27,7 +27,7 @@ tests:
       - ues31s043h800v480c_u/esp32s31/hpcore
     integration_platforms:
       - esp32s31_function_coreboard/esp32s31/hpcore
-  sample.esp_sdr.rfprobe.s3:
+  sample.zsdr.rfprobe.s3:
     sysbuild: true
     platform_allow:
       - xiao_esp32s3/esp32s3/procpu

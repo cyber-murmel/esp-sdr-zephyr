@@ -1,9 +1,9 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_rxbench:
+.. _zsdr_rxbench:
 
 #####################
-ESP-SDR receive bench
+zsdr receive bench
 #####################
 
 .. nav-start

@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * "prof": the receive ring's profile of the other CPU (esp_sdr_prof.h). "prof dump" prints the
+ * "prof": the receive ring's profile of the other CPU (zsdr_prof.h). "prof dump" prints the
  * samples in the layout of Zephyr's "perf printbuf" (subsys/profiling/perf), so that the tools
  * reading perf's captures read these too: "Perf buf length <n>" and n words of 16 hex digits, three
  * a sample, the frame count 2, the program counter and the thread's frame. That frame is the
@@ -16,7 +16,7 @@
 #include <zephyr/kernel.h>
 #include <zephyr/shell/shell.h>
 
-#include <esp_sdr/esp_sdr_prof.h>
+#include <zsdr/zsdr_prof.h>
 
 #include "app_shell.h"
 
@@ -44,7 +44,7 @@ static void thread_find(const struct k_thread *thread, void *user_data)
 }
 
 /* The threads of the samples, at most PROF_THREADS, with their entry functions and frames. */
-static size_t thread_table(const struct esp_sdr_prof_info *info, const struct esp_sdr_prof_rec *samples,
+static size_t thread_table(const struct zsdr_prof_info *info, const struct zsdr_prof_rec *samples,
 			   struct prof_thread *threads)
 {
 	size_t thread_count = 0;
@@ -79,8 +79,8 @@ static size_t thread_table(const struct esp_sdr_prof_info *info, const struct es
 }
 
 /* The cadence, from the samples' cycle counts in the order taken. */
-static void cadence(const struct shell *sh, const struct esp_sdr_prof_info *info,
-		    const struct esp_sdr_prof_rec *samples)
+static void cadence(const struct shell *sh, const struct zsdr_prof_info *info,
+		    const struct zsdr_prof_rec *samples)
 {
 	const uint32_t cyc_us = sys_clock_hw_cycles_per_sec() / 1000000U;
 	uint64_t span = 0;
@@ -103,12 +103,12 @@ static void cadence(const struct shell *sh, const struct esp_sdr_prof_info *info
 static void dump(const struct shell *sh)
 {
 	struct prof_thread threads[PROF_THREADS];
-	struct esp_sdr_prof_info info;
-	const struct esp_sdr_prof_rec *samples = esp_sdr_prof_samples();
+	struct zsdr_prof_info info;
+	const struct zsdr_prof_rec *samples = zsdr_prof_samples();
 	uint32_t isr = 0;
 	size_t thread_count;
 
-	esp_sdr_prof_info(&info);
+	zsdr_prof_info(&info);
 	thread_count = thread_table(&info, samples, threads);
 	for (uint32_t k = 0; k < info.n; k++) {
 		isr += samples[k].th & 1U;
@@ -148,7 +148,7 @@ static int cmd_start(const struct shell *sh, size_t argc, char **argv)
 	if (argc > 1 && app_shell_u32(sh, argv[1], 1000000U, &period_us) != 0) {
 		return -EINVAL;
 	}
-	if (esp_sdr_prof_start(period_us) != 0) {
+	if (zsdr_prof_start(period_us) != 0) {
 		shell_error(sh, "period 1 to 1000000 us");
 		return -EINVAL;
 	}
@@ -158,12 +158,12 @@ static int cmd_start(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_stop(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_prof_info info;
+	struct zsdr_prof_info info;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	esp_sdr_prof_stop();
-	esp_sdr_prof_info(&info);
+	zsdr_prof_stop();
+	zsdr_prof_info(&info);
 	shell_print(sh, "prof: %u samples", info.n);
 	return 0;
 }
@@ -172,7 +172,7 @@ static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
 {
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	esp_sdr_prof_stop();
+	zsdr_prof_stop();
 	dump(sh);
 	return 0;
 }
@@ -186,4 +186,4 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 		      cmd_dump, 1, 0),
 	SHELL_SUBCMD_SET_END);
 
-SHELL_CMD_REGISTER(prof, &sub_prof, "The ring's profile of the other CPU (esp_sdr_prof.h)", NULL);
+SHELL_CMD_REGISTER(prof, &sub_prof, "The ring's profile of the other CPU (zsdr_prof.h)", NULL);

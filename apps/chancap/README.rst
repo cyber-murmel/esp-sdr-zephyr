@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_chancap:
+.. _zsdr_chancap:
 
 #######
 chancap
@@ -23,7 +23,7 @@ Overview
 
 The receiver watches a grid of equally spaced channels: Bluetooth LE at 2 MHz, IEEE 802.15.4 at
 5 MHz, or any uniform grid inside 16 MHz. The design is in
-`Channelizer <../../doc/modem/channelizer.md>`__; the library module is ``esp_sdr_chancap.h``.
+`Channelizer <../../doc/modem/channelizer.md>`__; the library module is ``zsdr_chancap.h``.
 
 - **Receive**: the 16 MS/s ring runs on CPU 1. On CPU 0 a wideband gate, a filter bank or
   decimators and a detector per channel cut the packets out; captures live in a PSRAM slab.
@@ -40,7 +40,7 @@ Build and flash
 
 .. code-block:: console
 
-   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/chancap
+   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/chancap
    west flash
 
 - Later updates: ``west dfu -s <usb serial>`` (`Build and flash <../../doc/apps/build-and-flash.md>`__,

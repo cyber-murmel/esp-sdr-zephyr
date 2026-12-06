@@ -139,4 +139,4 @@ static const struct usbd_class_api iq_api = {
 };
 
 /* The name sample_usbd_init_device() registers the class under (usbd_register_all_classes()). */
-USBD_DEFINE_CLASS(esp_sdr_iq, &iq_api, NULL, NULL);
+USBD_DEFINE_CLASS(zsdr_iq, &iq_api, NULL, NULL);

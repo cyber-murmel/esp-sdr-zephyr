@@ -3,7 +3,7 @@
  *
  * The USB functions, all bulk pipes the bridge thread moves data on: the stock firmware's two CDC
  * ACM ports (its usb_descriptors.c, the endpoints too), its WebUSB consoles 4 and 5 with their class
- * requests (its webusb_task.c), and 6, new, with the requests of esp_sdr/mch2022_coproc.h. The CDC
+ * requests (its webusb_task.c), and 6, new, with the requests of zsdr/mch2022_coproc.h. The CDC
  * ports are here and not Zephyr's class because that one sends a packet per buffer and goes through
  * a thread for each: it missed the frame nearly every time, 69 kB/s where the UART brings 200.
  */
@@ -694,18 +694,18 @@ static const struct usbd_class_api vendor_api = {
  * The controller ends an OUT transfer at a short packet or a full buffer, and Linux's cdc-acm and
  * the WebUSB tools send no zero-length packet after a write of whole packets: their OUT buffers
  * are one packet each, or the end of such a write would wait in one for more to come. Interface 6's
- * host ends every write with a short packet (esp_sdr/mch2022_coproc.h), and gets larger ones.
+ * host ends every write with a short packet (zsdr/mch2022_coproc.h), and gets larger ones.
  */
 CDC_DEFINE(cdc_esp32, 1, 2, PORT_ESP32, "ESP32 console", 4, 1024, 8, BULK_MPS);
 CDC_DEFINE(cdc_fpga, 3, 4, PORT_FPGA, "FPGA console", 4, 1024, 8, BULK_MPS);
 VENDOR_DEFINE(webusb_esp32, KIND_WEBUSB, 5, PORT_ESP32, "WebUSB ESP32 console", 2, 512, 8, BULK_MPS);
 VENDOR_DEFINE(webusb_fpga, KIND_WEBUSB, 6, PORT_FPGA, "WebUSB FPGA console", 2, 512, 8, BULK_MPS);
-VENDOR_DEFINE(esdr_link, KIND_LINK, 7, -1, "ESDR link", 4, 2048, 2, 1024);
+VENDOR_DEFINE(zsdr_link, KIND_LINK, 7, -1, "ZSDR link", 4, 2048, 2, 1024);
 
 struct vendor_if *const vendor_cdc[PORT_COUNT] = {&cdc_esp32_if, &cdc_fpga_if};
 struct vendor_if *const vendor_webusb[PORT_COUNT] = {&webusb_esp32_if, &webusb_fpga_if};
-struct vendor_if *const vendor_link = &esdr_link_if;
+struct vendor_if *const vendor_link = &zsdr_link_if;
 
 const char *const vendor_class_names[VENDOR_CLASSES] = {
-	"cdc_esp32", "cdc_fpga", "webusb_esp32", "webusb_fpga", "esdr_link",
+	"cdc_esp32", "cdc_fpga", "webusb_esp32", "webusb_fpga", "zsdr_link",
 };

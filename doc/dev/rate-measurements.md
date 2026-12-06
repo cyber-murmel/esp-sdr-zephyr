@@ -73,7 +73,7 @@ This log holds the detail behind [Sample rates per board](../samples/rates.md): 
 
 ## Transmit per board
 
-- **XIAO ESP32S3:** loop transmit, 80 or 40 MS/s, gapless for periodic content (measured). `esp_sdr_tx_dac_play_gen()`, 40 MS/s, gapless; 500 kS/s generated on chip, gapless (measured). USB network (CDC-NCM): 8-bit 400 kS/s, 100 % on air (measured); osmosdr over USB full speed: 250 kS/s for 66 s without an underrun (measured).
+- **XIAO ESP32S3:** loop transmit, 80 or 40 MS/s, gapless for periodic content (measured). `zsdr_tx_dac_play_gen()`, 40 MS/s, gapless; 500 kS/s generated on chip, gapless (measured). USB network (CDC-NCM): 8-bit 400 kS/s, 100 % on air (measured); osmosdr over USB full speed: 250 kS/s for 66 s without an underrun (measured).
 - **XIAO ESP32C6:** no loop transmit, the library has no dump-engine loop transmit for the C6. Paced transmit, DAC up to 250 kS/s (stated). USB-Serial-JTAG: 125 kS/s is reliable, at 250 kS/s about 10 % arrives late (measured).
 - **ESP32-C5-Zero:** loop or repeat, 80 or 40 MS/s, about 80 MS/s measured as cycles (measured). Paced transmit: library poll up to 1.35 MS/s, tight loop 8 MS/s (stated); DAC 500 kS/s in osmosdr serial (stated). 125 kS/s is the reliable rate; USB OUT delivers about 239 kS/s when 250 kS/s is asked; 250 kS/s "keeps up" in one source and "starves" in another (measured, conflicting).
 - **S31 CoreBoard:** loop, 80, 40 or 20 MS/s, about 80 MS/s (measured). Paced transmit: 250 kS/s with interpolation 4 exact for 1 s; tight loop 2 MS/s exact, 5 MS/s with a few late writes (measured). Gigabit Ethernet: 20 MS/s clean, 40 MS/s marginal ([Transmit over Ethernet margin](#transmit-over-ethernet-margin)). No transmit app over USB high speed: [osmosdr](../../apps/osmosdr/doc/s31.rst) is receive only.
@@ -98,10 +98,10 @@ The transmit stream library is in [Transmit stream library](txs.md).
 
 Setups and chronology behind [Paced streams](../samples/paced.md).
 
-- **S31 setup:** the VIEWE board, with rfprobe and `tests/integration/esp_sdr_tx_paced_api`, heard on a XIAO ESP32-S3 a few cm away (`tmp/s31/tx/paced4.py` to `paced6.py` in the workspace). The panel run used MicroPython and `tmp/s31/tx/mp9.py`.
+- **S31 setup:** the VIEWE board, with rfprobe and `tests/integration/zsdr_tx_paced_api`, heard on a XIAO ESP32-S3 a few cm away (`tmp/s31/tx/paced4.py` to `paced6.py` in the workspace). The panel run used MicroPython and `tmp/s31/tx/mp9.py`.
 - **IRAM runs:** rfprobe's loops and input callback ran from flash and saw late writes now and then, up to 2255 cycles (7 us) with interrupts locked. The block path's first rfprobe run had the same (late_max 2170 to 2556) although its poll is in IRAM: the `tx dc` loop and `dc_input` were still in flash, the fill core's fetches sharing that cache.
 - `tx dc` now runs both from IRAM (`tx_dc_run`, `dc_input`); not yet re-measured. The same loop in IRAM shows none in 40 s.
-- **The 255 us glitch:** this is how the C6's paced receive behaved in the channel mode of pcap (`lib/esp_sdr/src/esp_sdr_paced.c`) before the block fill. Filled a quarter block a call, it was a glitch every 255 us.
+- **The 255 us glitch:** this is how the C6's paced receive behaved in the channel mode of pcap (`lib/zsdr/src/zsdr_paced.c`) before the block fill. Filled a quarter block a call, it was a glitch every 255 us.
 - It was found in raw samples dumped from the badge: 158 of the gaps between spikes were 255 us.
 - It broke one 802.15.4 symbol in about seventy (frames of the S3's software radio: 24 to 29 % decoded at any gain, the rest with one or two symbols wrong at a high LQI) and most Bluetooth LE packets.
 
@@ -129,29 +129,29 @@ The old table of this page held the tuning range; the figures are on [Tuning](..
 
 Each number lives on the pages below, with its date and setup; code paths name the header or source file that states a limit.
 
-- **ESP32-S3, tuning:** [Tuning](../radio/tuning.md) (VCO window and lock limits, bench 2026-10-09); [Crystal calibration](../radio/crystal-calibration.md) (about 1865 MHz); Scan in [micropython](../../apps/micropython/README.rst) (2026-11-10); `lo_tuning` in [Testing](testing.md); `include/esp_sdr/esp_sdr.h`, `lib/esp_sdr/src/esp_sdr.c`.
-- **ESP32-S3, capture:** [Snapshots](../samples/snapshots.md); [Gapless receive](../samples/rings.md); [capture](../../samples/capture/README.rst); [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst); [osmosdr](../../apps/osmosdr/README.rst); [chancap](../../apps/chancap/README.rst); [pcap internals](../apps/pcap-internals.md); `include/esp_sdr/esp_sdr_ring.h`.
-- **ESP32-S3, loop transmit:** [Transmit](../samples/transmit.md); [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst); [osmosdr](../../apps/osmosdr/README.rst); [IEEE 802.15.4](../modem/ieee802154.md); [Testing](testing.md); `include/esp_sdr/esp_sdr_tx.h`, `include/esp_sdr/esp_sdr_ring.h`.
+- **ESP32-S3, tuning:** [Tuning](../radio/tuning.md) (VCO window and lock limits, bench 2026-10-09); [Crystal calibration](../radio/crystal-calibration.md) (about 1865 MHz); Scan in [micropython](../../apps/micropython/README.rst) (2026-11-10); `lo_tuning` in [Testing](testing.md); `include/zsdr/zsdr.h`, `lib/zsdr/src/zsdr.c`.
+- **ESP32-S3, capture:** [Snapshots](../samples/snapshots.md); [Gapless receive](../samples/rings.md); [capture](../../samples/capture/README.rst); [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst); [osmosdr](../../apps/osmosdr/README.rst); [chancap](../../apps/chancap/README.rst); [pcap internals](../apps/pcap-internals.md); `include/zsdr/zsdr_ring.h`.
+- **ESP32-S3, loop transmit:** [Transmit](../samples/transmit.md); [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst); [osmosdr](../../apps/osmosdr/README.rst); [IEEE 802.15.4](../modem/ieee802154.md); [Testing](testing.md); `include/zsdr/zsdr_tx.h`, `include/zsdr/zsdr_ring.h`.
 - **ESP32-C6, tuning:** [Tuning](../radio/tuning.md) (bench 2026-10-09); [Crystal calibration](../radio/crystal-calibration.md); Scan in [micropython](../../apps/micropython/README.rst); [Paced streams](../samples/paced.md).
-- **ESP32-C6, capture:** [Snapshots](../samples/snapshots.md); [Paced streams](../samples/paced.md); [Gapless receive](../samples/rings.md); [Host transports](../samples/transports.md); [osmosdr serial](../../apps/osmosdr/doc/serial.rst); [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst); [Testing](testing.md); `include/esp_sdr/esp_sdr_paced.h`, `include/esp_sdr/esp_sdr_trig.h`.
-- **ESP32-C6, transmit:** [Paced streams](../samples/paced.md); [Host transports](../samples/transports.md); `include/esp_sdr/esp_sdr_tx.h`.
-- **ESP32-C5:** tuning in [Tuning](../radio/tuning.md) and [Paced streams](../samples/paced.md); capture in [Snapshots](../samples/snapshots.md), [Gapless receive](../samples/rings.md), [Testing](testing.md) and `include/esp_sdr/esp_sdr_diag.h`; transmit in [Transmit](../samples/transmit.md), [Paced streams](../samples/paced.md), [Host transports](../samples/transports.md), [Testing](testing.md) and [micropython](../../apps/micropython/README.rst).
-- **ESP32-S31:** tuning in [Tuning](../radio/tuning.md), Scan in [micropython](../../apps/micropython/README.rst), [osmosdr](../../apps/osmosdr/doc/s31.rst) and `lib/esp_sdr/src/esp_sdr_s31.c`; capture in [Snapshots](../samples/snapshots.md), [Gapless receive](../samples/rings.md), [Impairments](../radio/impairments.md) (one snapshot a frame near PSRAM-clock lines), `include/esp_sdr/esp_sdr_diag16.h` and `include/esp_sdr/esp_sdr_dumpring.h`; transmit in [Transmit](../samples/transmit.md), [Paced streams](../samples/paced.md), [Testing](testing.md), `include/esp_sdr/esp_sdr_replay.h` and `include/esp_sdr/esp_sdr_paced.h`.
-- **ESP32 (MCH2022 badge):** `lib/esp_sdr/src/esp_sdr.c`; [MCH2022 badge](../apps/mch2022.md) (snapshot times, stream rates); [osmosdr serial](../../apps/osmosdr/doc/serial.rst); [micropython](../../apps/micropython/README.rst); `lib/esp_sdr/Kconfig`.
+- **ESP32-C6, capture:** [Snapshots](../samples/snapshots.md); [Paced streams](../samples/paced.md); [Gapless receive](../samples/rings.md); [Host transports](../samples/transports.md); [osmosdr serial](../../apps/osmosdr/doc/serial.rst); [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst); [Testing](testing.md); `include/zsdr/zsdr_paced.h`, `include/zsdr/zsdr_trig.h`.
+- **ESP32-C6, transmit:** [Paced streams](../samples/paced.md); [Host transports](../samples/transports.md); `include/zsdr/zsdr_tx.h`.
+- **ESP32-C5:** tuning in [Tuning](../radio/tuning.md) and [Paced streams](../samples/paced.md); capture in [Snapshots](../samples/snapshots.md), [Gapless receive](../samples/rings.md), [Testing](testing.md) and `include/zsdr/zsdr_diag.h`; transmit in [Transmit](../samples/transmit.md), [Paced streams](../samples/paced.md), [Host transports](../samples/transports.md), [Testing](testing.md) and [micropython](../../apps/micropython/README.rst).
+- **ESP32-S31:** tuning in [Tuning](../radio/tuning.md), Scan in [micropython](../../apps/micropython/README.rst), [osmosdr](../../apps/osmosdr/doc/s31.rst) and `lib/zsdr/src/zsdr_s31.c`; capture in [Snapshots](../samples/snapshots.md), [Gapless receive](../samples/rings.md), [Impairments](../radio/impairments.md) (one snapshot a frame near PSRAM-clock lines), `include/zsdr/zsdr_diag16.h` and `include/zsdr/zsdr_dumpring.h`; transmit in [Transmit](../samples/transmit.md), [Paced streams](../samples/paced.md), [Testing](testing.md), `include/zsdr/zsdr_replay.h` and `include/zsdr/zsdr_paced.h`.
+- **ESP32 (MCH2022 badge):** `lib/zsdr/src/zsdr.c`; [MCH2022 badge](../apps/mch2022.md) (snapshot times, stream rates); [osmosdr serial](../../apps/osmosdr/doc/serial.rst); [micropython](../../apps/micropython/README.rst); `lib/zsdr/Kconfig`.
 - **ESP32-P4:** [osmosdr on the P4](../../apps/osmosdr/doc/p4.rst); [Host transports](../samples/transports.md); [pcap internals](../apps/pcap-internals.md); [micropython](../../apps/micropython/README.rst).
 
 ## Derived values
 
 - S3 Scan: 64 hops of 8192 samples in 0.54 s a sweep give 0.97 MS/s; in 0.65 s with the display, 0.81 MS/s.
 - S3 decimated snapshots: 200 kS/s times 30 % coverage gives 60 kS/s.
-- S3 `esp_sdr_tx_play_for()`: a 1.35 us hole is 108 samples at 80 MS/s, so 16380 / 16488 x 80 = 79.5 MS/s; at 40 MS/s it is 54 samples, 39.87 MS/s.
+- S3 `zsdr_tx_play_for()`: a 1.35 us hole is 108 samples at 80 MS/s, so 16380 / 16488 x 80 = 79.5 MS/s; at 40 MS/s it is 54 samples, 39.87 MS/s.
 - C6 snapshots: 52 x 16320 = 0.85 MS/s; ceiling 16320 / (4 ms + 0.205 ms), about 3.9 MS/s; through the bridge 5.6 x 16320 = 91 kS/s.
 - C6 gapless: the samples kept in a 20 s survey (21.3 M and 37.4 M at 80 MS/s, 42.0 M and 46.1 M at 40 MS/s) divided by 20 s. Reading the figures per survey matches the 2.2 M a second at 40 MS/s the P4 measured; the source does not confirm it.
 - C5 diagnostic-bus ring: 40 MS/s / 16 (box16) / 8 (CIC) = 312.5 kS/s.
 - C5 loop transmit restarted from the CPU: 16383 / (16383 + 37) x 80 = 79.8 MS/s.
 - S31 display stream: 0.42 x 20 = 8.4 MS/s and 0.49 x 20 = 9.8 MS/s.
 - S31 paced buffer: 26628 pairs / (0.1065 s + 0.036 s) = 187 kS/s.
-- ESP32: a snapshot cycle (capture, CIC, packing) takes 3025, 2436, 2138 and 1905 us at 2 MS/s, 1 MS/s, 500 kS/s and 125 kS/s; its outputs, 16380 / m - 3, are 2044, 1020, 508 and 124 samples (`include/esp_sdr/esp_sdr_rx.h`). Raw: 16380 / 3.025 ms = 5.41 MS/s.
+- ESP32: a snapshot cycle (capture, CIC, packing) takes 3025, 2436, 2138 and 1905 us at 2 MS/s, 1 MS/s, 500 kS/s and 125 kS/s; its outputs, 16380 / m - 3, are 2044, 1020, 508 and 124 samples (`include/zsdr/zsdr_rx.h`). Raw: 16380 / 3.025 ms = 5.41 MS/s.
 
 ## Conflicting figures
 
@@ -160,15 +160,15 @@ Each disagreement has one home, named here.
 - **C5 transmit at 250 kS/s:** home [Host-fed transmit](../samples/transports.md#host-fed-transmit). "Keeps up on the C5" against "starves on the C5 too". [Radio comparison](../radio/comparison.md) shows 125 kS/s as the reliable rate, on which both sources agree.
 - **MCH2022 triggered snapshot:** [Operating modes](../samples/modes.md) lists the ESP32 for triggered snapshots, but no other page describes a trigger on it.
 - **MCH2022 USB full speed:** 449.6 kS/s at 2 MS/s, some 900 kB/s, against about 700 kB/s of osmosdr serial's blocks for the fast line with the link bitstream ([MCH2022 badge](../apps/mch2022.md)).
-- **C6 paced receive ceiling:** about 4.7 MS/s gapless ("nothing else in the loop", `esp_sdr_paced.h`) against [Paced streams](../samples/paced.md), where 2.5 MS/s leaves 3 % late and 3.2 MS/s does not fit.
-- **S3 low LO edge:** home [Tuning](../radio/tuning.md#conflicting-figures): 1817 and 1828 MHz (`esp_sdr.h`), about 1865 MHz (crystal calibration), 1840 MHz (Scan grid).
+- **C6 paced receive ceiling:** about 4.7 MS/s gapless ("nothing else in the loop", `zsdr_paced.h`) against [Paced streams](../samples/paced.md), where 2.5 MS/s leaves 3 % late and 3.2 MS/s does not fit.
+- **S3 low LO edge:** home [Tuning](../radio/tuning.md#conflicting-figures): 1817 and 1828 MHz (`zsdr.h`), about 1865 MHz (crystal calibration), 1840 MHz (Scan grid).
 - **S3 high LO edge:** the S3 locks up to 2793 MHz, yet the C6 measurement had the S3 transmitter reach at least 2856 MHz. These may be different boards; the sources do not say.
 - **S31 high edge:** "some 2900" MHz stated, 2870 MHz reached by the VIEWE Scan.
 
 ## Not measured
 
 - The ESP32 chip's LO range, and the C5's edges (no sweep, no lock flag). The C5's 1900 MHz direct step ([capture](../../samples/capture/README.rst)) is not shown to receive.
-- The average of a pure snapshot cycle on every chip, of S3 `esp_sdr_tx_play()` and `esp_sdr_tx_sweep()`, and of a single S31 loop transmit pass. The restart hole was measured on the C5 only.
+- The average of a pure snapshot cycle on every chip, of S3 `zsdr_tx_play()` and `zsdr_tx_sweep()`, and of a single S31 loop transmit pass. The restart hole was measured on the C5 only.
 - The C6 snapshot ceiling (3.9 MS/s is derived); the 52 a second were limited by the traffic on air.
 
 ## Open measurements

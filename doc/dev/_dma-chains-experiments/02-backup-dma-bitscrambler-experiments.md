@@ -1,7 +1,7 @@
 ## The S3 backup DMA (register lists)
 
-Part of the same files (`esp_sdr_bkdma_*`, `include/esp_sdr/esp_sdr_dma.h:148` ff.,
-`lib/esp_sdr/src/esp_sdr_dma.c:386` ff., Kconfig `ESP_SDR_DMA`). The S3 has a second DMA that the
+Part of the same files (`zsdr_bkdma_*`, `include/zsdr/zsdr_dma.h:148` ff.,
+`lib/zsdr/src/zsdr_dma.c:386` ff., Kconfig `ZSDR_DMA`). The S3 has a second DMA that the
 GDMA layer does not use: the peripheral backup DMA (the "APB backup DMA"), which the ROM uses to
 save and restore peripheral registers around sleep. It copies a list of words between SRAM and the
 APB address space and, unlike the GDMA, writes registers.
@@ -37,16 +37,16 @@ peripheral, open at reset, the monitor `SENSITIVE_BACKUP_BUS_PMS_MONITOR_*` latc
 Measured to land on 2026-11-24: SRAM into `RTC_CNTL_STORE7`, into the MAC dump engine's
 `DUMP_CONFIG_REG` (0x60033d90) and into `GDMA_DATE_REG`.
 
-**The API** (S3 only, behind `CONFIG_ESP_SDR_DMA`, the GDMA backend untouched):
+**The API** (S3 only, behind `CONFIG_ZSDR_DMA`, the GDMA backend untouched):
 
 | Call | What it does |
 | --- | --- |
-| `esp_sdr_bkdma_claim()` / `_release()` | Clock on and reset released, `CONFIG` to its default; refuses a second user (`-EBUSY`). Release puts the clock and reset back as found |
-| `esp_sdr_bkdma_prepare(run, apb, mem, words, flags, map)` | Builds the run: the `CONFIG` word (ENA, `TO_MEM`, SIZE, map mode), the two addresses and the map words. `ESP_SDR_BKDMA_TO_MEM`, `ESP_SDR_BKDMA_MAP`; a `mem` in a bank is refused like the GDMA's unless `ESP_SDR_DMA_CPU_OWNS_BANKS` |
-| `esp_sdr_bkdma_start(run)` | Stores `APB_ADDR`, `MEM_ADDR`, map words and `CONFIG` only where they differ from the last run, then one store of `CONFIG | START`. A repeat of the same run is one store |
-| `esp_sdr_bkdma_done()` / `_wait(cycles)` | Poll `INT_RAW`, clear it; `-EIO` on `ERR` or `FLOW_ERR`, `-ETIMEDOUT` after the cycles; a failed wait resets the engine (`esp_sdr_bkdma_reset()`) |
-| `esp_sdr_bkdma_forget()` | The next start stores everything again (for measuring the saving) |
-| `esp_sdr_dma_arm()`, `_kick_cpu()` | The GDMA side of "kick": everything `esp_sdr_dma_start()` does except the two starts, and the two link words and their register addresses (`struct esp_sdr_dma_kick`) for a run to store |
+| `zsdr_bkdma_claim()` / `_release()` | Clock on and reset released, `CONFIG` to its default; refuses a second user (`-EBUSY`). Release puts the clock and reset back as found |
+| `zsdr_bkdma_prepare(run, apb, mem, words, flags, map)` | Builds the run: the `CONFIG` word (ENA, `TO_MEM`, SIZE, map mode), the two addresses and the map words. `ZSDR_BKDMA_TO_MEM`, `ZSDR_BKDMA_MAP`; a `mem` in a bank is refused like the GDMA's unless `ZSDR_DMA_CPU_OWNS_BANKS` |
+| `zsdr_bkdma_start(run)` | Stores `APB_ADDR`, `MEM_ADDR`, map words and `CONFIG` only where they differ from the last run, then one store of `CONFIG | START`. A repeat of the same run is one store |
+| `zsdr_bkdma_done()` / `_wait(cycles)` | Poll `INT_RAW`, clear it; `-EIO` on `ERR` or `FLOW_ERR`, `-ETIMEDOUT` after the cycles; a failed wait resets the engine (`zsdr_bkdma_reset()`) |
+| `zsdr_bkdma_forget()` | The next start stores everything again (for measuring the saving) |
+| `zsdr_dma_arm()`, `_kick_cpu()` | The GDMA side of "kick": everything `zsdr_dma_start()` does except the two starts, and the two link words and their register addresses (`struct zsdr_dma_kick`) for a run to store |
 
 The ROM entry `ets_backup_dma_copy()` and its lock hook `ets_apb_backup_init_lock_func`
 (`esp32s3.rom.ld:31`) are not used. Nothing else in our build uses the block: the hal's
@@ -98,8 +98,8 @@ SRAM list. Registers in different blocks need one run each.
 | `regs` 64, 128, 256, 384 words to SRAM, START to DONE (warm) | 1095, 1791, 3183, 4575 (10.9 a word beyond the first) |
 | `regs mac` 1 word into `DUMP_CONFIG_REG`: start call, START to DONE (cold; warm) | 1595, 2049; 688, 697 |
 | A warm start (one `CONFIG` store) is enough | yes: every warm row landed n of n, `ENA` and both addresses survive a run |
-| `kick`, 4092 B chain: `esp_sdr_dma_start()` | 474 in the call; GDMA EOF after 18999 (79 us) |
-| `kick`: the same two link words stored by the CPU (`esp_sdr_dma_arm()` before, `_kick_cpu()`) | 22 in the call; EOF after 18599 (77 us) |
+| `kick`, 4092 B chain: `zsdr_dma_start()` | 474 in the call; GDMA EOF after 18999 (79 us) |
+| `kick`: the same two link words stored by the CPU (`zsdr_dma_arm()` before, `_kick_cpu()`) | 22 in the call; EOF after 18599 (77 us) |
 | `kick`: two backup runs, `IN_LINK` then `OUT_LINK` | 127 in the calls; backup DONE after 320; EOF after 18904; data arrived |
 | `kick`: two backup runs, `OUT_LINK` first | 127; 320; 18649; data arrived |
 | `kick`: one map run (bits 0 and 24: `IN_LINK` 0x6003f320, `OUT_LINK` 0x6003f380) | 99; 150; 18726; data arrived |
@@ -114,7 +114,7 @@ Reading them:
 - Past the fixed cost a run moves a word in 11 to 14 cycles (68 to 87 MB/s), about what a CPU
   store to a GDMA register costs (11 cycles, from the `kick` row).
 - For a GDMA start the CPU's own two stores (22 cycles) beat any backup run. The saving in that
-  row is elsewhere: `esp_sdr_dma_start()` spends 474 cycles on work that `esp_sdr_dma_arm()` can do
+  row is elsewhere: `zsdr_dma_start()` spends 474 cycles on work that `zsdr_dma_arm()` can do
   ahead, leaving the 22-cycle kick.
 - Both orders of the link starts delivered the chain whole here (RX first stays the safe order).
 
@@ -124,13 +124,13 @@ free until it wants the result. The S3 has no ETM and no REGDMA, and nothing sta
 hardware event: the GDMA cannot write its own `START` (the register is out of its reach, above) and
 the backup DMA is started by a store to its `CONFIG`. So a run cannot be fired by the radio, a
 timer or a GPIO: something on a CPU has to do the one store, at the right time (CPU 1 already
-does, `wait_until_locked()` in `esp_sdr_tx_dac.c`). What the DMA saves is the work after that
+does, `wait_until_locked()` in `zsdr_tx_dac.c`). What the DMA saves is the work after that
 store: the several register writes of a step, and the GDMA setup (`kick`).
 
 The measured costs set where that pays. A run costs about 400 cycles before its first words land
 and 11 to 14 a word after that, while the CPU's own stores to GDMA registers cost about 11 each.
 So a step of a few register writes is cheaper from the CPU (pre-arm the chain with
-`esp_sdr_dma_arm()`, then `esp_sdr_dma_kick_cpu()`). The backup DMA pays for a long list (a
+`zsdr_dma_arm()`, then `zsdr_dma_kick_cpu()`). The backup DMA pays for a long list (a
 reconfiguration of dozens of registers, a snapshot of a register block into SRAM) that a CPU on
 a tight loop should not wait for, and it runs while the CPU does other work. For gapless dump
 and loop transmit on the S3 the per-step trigger therefore stays a few CPU stores on CPU 1, fired from
@@ -169,8 +169,8 @@ The movers run on their own once started. What has to be on time is the start an
 - **C5, C6, P4, S31:** ETM can start or stop GDMA channels and REGDMA lists from timer and GPIO
   events with no CPU. The task ids are in `soc_etm_source.h` per chip (table above).
 - **S3:** no ETM and no REGDMA. CPU 1 already starts transfers on a cycle with interrupts locked
-  (`wait_until_locked()` in `esp_sdr_tx_dac.c`, `burst_run()` in `esp_sdr_ring.c`). A shared
-  `esdr_seq` with "at cycle t, write register r" entries is the only sequencer the S3 needs; the
+  (`wait_until_locked()` in `zsdr_tx_dac.c`, `burst_run()` in `zsdr_ring.c`). A shared
+  `zsdr_seq` with "at cycle t, write register r" entries is the only sequencer the S3 needs; the
   [backup DMA](#the-s3-backup-dma-register-lists) can execute the register part of an entry (one
   store fires a prepared list), the "at cycle t" stays a CPU's.
 - Branching on a CRC or waiting on ring positions stays in the apps that need it until a second
@@ -180,8 +180,8 @@ The movers run on their own once started. What has to be on time is the start an
 
 | # | Experiment | Chip, board | Done when | Status |
 | --- | --- | --- | --- | --- |
-| 1 | `esdr_dma_ring` extracted from diag16 and diag, no behaviour change | S31, C5 | `tests/regression/stream_gapless` and osmosdr 300 s at 20 MS/s unchanged | deferred: needs S31 and C5 |
-| 2 | osmosdr with `esdr_dma_ring_swap()` instead of `memcpy()` (slabs of 8 nodes) | S31 | 40.157 MB/s for 300 s with no bad block; CPU time per second down by the copy's share (`esp_sdr_prof`) | deferred: needs the S31 |
+| 1 | `zsdr_dma_ring` extracted from diag16 and diag, no behaviour change | S31, C5 | `tests/regression/stream_gapless` and osmosdr 300 s at 20 MS/s unchanged | deferred: needs S31 and C5 |
+| 2 | osmosdr with `zsdr_dma_ring_swap()` instead of `memcpy()` (slabs of 8 nodes) | S31 | 40.157 MB/s for 300 s with no bad block; CPU time per second down by the copy's share (`zsdr_prof`) | deferred: needs the S31 |
 | 3 | C6 GDMA memory-to-memory: SRAM to SRAM throughput, and reading a block the engine just released while it writes the other | C6 (badge) | MB/s; data matches a CPU copy; markers unchanged | deferred: needs the C6 badge |
 | 4 | C6 gapless with the gather beside the CPU copy | C6 and P4 | longest whole burst over 50 us; an 802.15.4 ACK decoded whole on the P4 | deferred: needs the C6 badge and P4 |
 | 5 | S3 GDMA gather of the 802.15.4 ACK tail into bank 2 | S3 | bit-identical bank to the CPU's; CPU 0 cycles for the tail under 10k; ACK late count not worse | measured 2026-11-24: bit-exact, but 389 us against a 192 us turnaround: the CPU build stays (see [Decision](#decision)) |

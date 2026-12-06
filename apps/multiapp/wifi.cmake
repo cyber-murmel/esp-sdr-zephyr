@@ -192,7 +192,7 @@ multiapp_module(wifi INTERNAL DEVICES FILE_ONLY AREA REQUIRES phy
   # Its crypto library, which it does not build; what wifi_glue.c replaces; the radio without Wi-Fi,
   # which this replaces; what only sizes things the host has none of.
   KCONFIG_DROP "MBEDTLS.*" "PSA_.*" "TF_PSA.*" "APP_LINK_WITH_MBEDTLS" "CSPRNG_NEEDED"
-               "DYNAMIC_THREAD.*" "ESP_SDR_.*" "HEAP_MEM_POOL_ADD_SIZE_ESP_WIFI"
+               "DYNAMIC_THREAD.*" "ZSDR_.*" "HEAP_MEM_POOL_ADD_SIZE_ESP_WIFI"
                "NET_TCP_WORKQ_STACK_SIZE"
   KCONFIG_AFTER ${CMAKE_CURRENT_LIST_DIR}/ext/wifi_compat.h
   PRELUDE ${CMAKE_CURRENT_LIST_DIR}/ext/wifi_prelude.h

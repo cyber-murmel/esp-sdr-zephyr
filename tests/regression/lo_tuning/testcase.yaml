@@ -6,9 +6,9 @@ tests:
   # tests/regression/hardware-map.yaml (see doc/dev/testing.md). Twister flashes and
   # resets both, so the two per-board ids below exist only to be built
   # (build_only), and are referenced by id from the scenario id.
-  regression.esp_sdr.lo_tuning.c6:
+  regression.zsdr.lo_tuning.c6:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -16,9 +16,9 @@ tests:
       - why2025_badge/esp32c6/hpcore
     build_only: true
 
-  regression.esp_sdr.lo_tuning.s3:
+  regression.zsdr.lo_tuning.s3:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -27,9 +27,9 @@ tests:
     sysbuild: true
     build_only: true
 
-  regression.esp_sdr.lo_tuning:
+  regression.zsdr.lo_tuning:
     tags:
-      - esp-sdr
+      - zsdr
       - hardware
       - regression
     platform_allow:
@@ -46,7 +46,7 @@ tests:
       pytest_dut_scope: module
       required_devices:
         - platform: xiao_esp32s3/esp32s3/procpu
-          application: regression.esp_sdr.lo_tuning.s3
+          application: regression.zsdr.lo_tuning.s3
     build: false
     required_applications:
-      - application: regression.esp_sdr.lo_tuning.c6
+      - application: regression.zsdr.lo_tuning.c6

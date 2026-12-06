@@ -2,7 +2,7 @@
 """Checks of the soft LoRa receiver on a board (apps/lora, the XIAO ESP32S3), skipped without one.
 
 Set LORA_RX_PORT to the receiver's shell port (the CDC-ACM port of the app, for example
-/dev/serial/by-id/usb-Zephyr_Project_ESP-SDR_LoRa_*-if00). The app must be flashed with the
+/dev/serial/by-id/usb-Zephyr_Project_zsdr_LoRa_*-if00). The app must be flashed with the
 receiver (CONFIG_APP_LORA_RX) and idle. The vector kernels of lib/lora/lora_pie.S are compared with
 their C models there (`slora pietest`): every difference counts 0 and the verdict is PASS.
 """

@@ -15,7 +15,7 @@
 
 #include <esp_attr.h>
 
-#include <esp_sdr/esp_sdr.h>
+#include <zsdr/zsdr.h>
 
 #include <esp_phy_init.h>
 
@@ -254,6 +254,6 @@ SHELL_CMD_ARG_REGISTER(hello, &hello_cmds, "[n]: the loader check", cmd_hello, 1
 int main(void)
 {
 	printk("%s: constructed %d, code at %p, the radio is at %u MHz\n", greeting, constructed,
-	       (void *)main, esp_sdr_get_freq());
+	       (void *)main, zsdr_get_freq());
 	return twice(21);
 }

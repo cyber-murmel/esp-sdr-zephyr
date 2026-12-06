@@ -18,7 +18,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 #include <test_rng.h>
 
 #include "dec_util.h"
@@ -111,7 +111,7 @@ static void rng_start(uint64_t seed)
 /* A Gaussian filtered rectangular frequency pulse of one symbol, at t symbols from its centre. */
 static double gauss_pulse(double t, double bt)
 {
-	double s = sqrt(log(2.0)) / (ESP_SDR_TAU * bt) * sqrt(2.0);
+	double s = sqrt(log(2.0)) / (ZSDR_TAU * bt) * sqrt(2.0);
 
 	return 0.5 * (erf((t + 0.5) / s) - erf((t - 0.5) / s));
 }
@@ -182,7 +182,7 @@ static void make(struct burst *b, const struct sig *s, uint32_t rate, double snr
 					f += level[kk] * (next - u);
 					u = next;
 				}
-				phase += ESP_SDR_TAU * s->dev * f / s->baud;
+				phase += ZSDR_TAU * s->dev * f / s->baud;
 				break;
 			}
 			case K_GFSK: {
@@ -198,7 +198,7 @@ static void make(struct burst *b, const struct sig *s, uint32_t rate, double snr
 						g += level[j] * gauss_pulse(u - (j + 0.5), s->bt);
 					}
 					g *= (ts - u0) / (8.0 * s->baud);
-					phase += ESP_SDR_TAU * s->dev * g;
+					phase += ZSDR_TAU * s->dev * g;
 				}
 				break;
 			}
@@ -208,7 +208,7 @@ static void make(struct burst *b, const struct sig *s, uint32_t rate, double snr
 			case K_DBPSK:
 				if (k != ksym) {
 					/* A phase step of pi for a 1, from the second symbol on. */
-					phase += k > 0 && level[k] > 0.0 ? ESP_SDR_TAU / 2.0 : 0.0;
+					phase += k > 0 && level[k] > 0.0 ? ZSDR_TAU / 2.0 : 0.0;
 					ksym = k;
 				}
 				break;
@@ -219,8 +219,8 @@ static void make(struct burst *b, const struct sig *s, uint32_t rate, double snr
 				break;
 			}
 			prev = ts;
-			re = AMP * a * cos(phase + ESP_SDR_TAU * s->offset * t);
-			im = AMP * a * sin(phase + ESP_SDR_TAU * s->offset * t);
+			re = AMP * a * cos(phase + ZSDR_TAU * s->offset * t);
+			im = AMP * a * sin(phase + ZSDR_TAU * s->offset * t);
 		}
 		iq[2U * i] = to16(re + sigma / sqrt(2.0) * test_rng_gauss());
 		iq[2U * i + 1U] = to16(im + sigma / sqrt(2.0) * test_rng_gauss());
@@ -355,7 +355,7 @@ static double tone_amp(const int16_t *x, uint32_t n, double rate, double hz)
 	uint32_t from = n / 4U, to = n - n / 4U;
 
 	for (uint32_t k = from; k < to; k++) {
-		double ph = -ESP_SDR_TAU * hz * k / rate;
+		double ph = -ZSDR_TAU * hz * k / rate;
 
 		re += x[2U * k] * cos(ph) - x[2U * k + 1U] * sin(ph);
 		im += x[2U * k] * sin(ph) + x[2U * k + 1U] * cos(ph);
@@ -367,7 +367,7 @@ static double tone_amp(const int16_t *x, uint32_t n, double rate, double hz)
 static void tone(struct burst *b, uint32_t n, uint32_t rate, double hz, double amp)
 {
 	for (uint32_t k = 0; k < n; k++) {
-		double ph = ESP_SDR_TAU * hz * k / rate;
+		double ph = ZSDR_TAU * hz * k / rate;
 
 		iq[2U * k] = to16(amp * cos(ph));
 		iq[2U * k + 1U] = to16(amp * sin(ph));
@@ -444,7 +444,7 @@ ZTEST(pcap_generic, test_refine_mix)
 			re1 += out_iq[2U * (k + q)];
 			im1 += out_iq[2U * (k + q) + 1U];
 		}
-		f = atan2(im1 * re0 - re1 * im0, re1 * re0 + im1 * im0) / ESP_SDR_TAU;
+		f = atan2(im1 * re0 - re1 * im0, re1 * re0 + im1 * im0) / ZSDR_TAU;
 		f *= (double)v.rate_hz / q;
 		a = tone_amp(out_iq, v.n, v.rate_hz, 0.0);
 		printk("refine mix: %+.0f Hz, decim %2u: residual %+.3f Hz, amplitude %.1f dB\n",

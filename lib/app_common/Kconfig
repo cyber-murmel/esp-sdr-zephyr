@@ -98,13 +98,13 @@ config APP_USB_MSG_HOOK
 	  multiapp's extensions, which bring their USB up themselves standalone.
 
 config APP_PROF_SHELL
-	bool "Shell command prof (esp_sdr_prof.h)"
+	bool "Shell command prof (zsdr_prof.h)"
 	default y
-	depends on SHELL && ESP_SDR_CPU_PROF
+	depends on SHELL && ZSDR_CPU_PROF
 	select THREAD_MONITOR
 	help
 	  "prof start [period_us] | stop | dump": the ring's profile of the
-	  other CPU (CONFIG_ESP_SDR_CPU_PROF). The dump prints the samples in
+	  other CPU (CONFIG_ZSDR_CPU_PROF). The dump prints the samples in
 	  the layout of Zephyr's "perf printbuf", each under its thread's
 	  entry function (THREAD_MONITOR), with a table of the threads before
 	  them: scripts/place/prof_map.py, scripts/place/hot_text.py and

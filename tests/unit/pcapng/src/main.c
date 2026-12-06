@@ -533,7 +533,7 @@ ZTEST(pcapng, test_stream)
 		 .description = "Bluetooth LE", .tsresol = 9},
 		{.linktype = PCAP_LINKTYPE_IEEE802_15_4_TAP, .name = "wpan",
 		 .description = "IEEE 802.15.4", .tsresol = 9, .speed_bps = 250000},
-		{.linktype = PCAP_LINKTYPE_USER0, .name = "burst", .description = "esdr bursts",
+		{.linktype = PCAP_LINKTYPE_USER0, .name = "burst", .description = "zsdr bursts",
 		 .tsresol = 9, .hardware = "C6 gapless"},
 	};
 	static const uint8_t data[PCAP_IF_COUNT][5] = {
@@ -545,7 +545,7 @@ ZTEST(pcapng, test_stream)
 	const uint8_t *v;
 	int r;
 
-	r = pcapng_shb(s + n, sizeof(s) - n, "why2025_badge", "Zephyr", "esp-sdr pcap 1");
+	r = pcapng_shb(s + n, sizeof(s) - n, "why2025_badge", "Zephyr", "zsdr pcap 1");
 	zassert_true(r > 0, "shb %d", r);
 	n += (size_t)r;
 	for (uint32_t i = 0; i < PCAP_IF_COUNT; i++) {
@@ -559,7 +559,7 @@ ZTEST(pcapng, test_stream)
 			.timestamp = epoch + i,
 			.data = data[i],
 			.len = lens[i],
-			.comment = i == 0U ? "esdr: test" : NULL,
+			.comment = i == 0U ? "zsdr: test" : NULL,
 			.flags = i == 1U ? PCAPNG_EPB_FLAG_INBOUND : 0U,
 			.dropcount = i == 2U ? 3U : UINT64_MAX,
 		};
@@ -592,7 +592,7 @@ ZTEST(pcapng, test_stream)
 	zassert_equal(get_u64(b.body + 8), UINT64_MAX, "section length");
 	expect_str_opt(b.body + 16, b.len - 16U, PCAPNG_SHB_HARDWARE, "why2025_badge");
 	expect_str_opt(b.body + 16, b.len - 16U, PCAPNG_SHB_OS, "Zephyr");
-	expect_str_opt(b.body + 16, b.len - 16U, PCAPNG_SHB_USERAPPL, "esp-sdr pcap 1");
+	expect_str_opt(b.body + 16, b.len - 16U, PCAPNG_SHB_USERAPPL, "zsdr pcap 1");
 	zassert_is_null(find_opt(b.body + 16, b.len - 16U, PCAPNG_OPT_COMMENT, &len), "comment");
 
 	/* IDBs. */
@@ -641,7 +641,7 @@ ZTEST(pcapng, test_stream)
 		optlen = b.len - 20U - padded;
 		v = find_opt(opts, optlen, PCAPNG_OPT_COMMENT, &len);
 		if (i == 0U) {
-			expect_str_opt(opts, optlen, PCAPNG_OPT_COMMENT, "esdr: test");
+			expect_str_opt(opts, optlen, PCAPNG_OPT_COMMENT, "zsdr: test");
 		} else {
 			zassert_is_null(v, "EPB %u comment", i);
 		}
@@ -1023,7 +1023,7 @@ ZTEST(pcapng, test_rec_comment)
 	};
 	char s[4];
 
-	check_comment(&m, "esdr: 2426.000 MHz, ch 12/40 at 4.000 MS/s, LE 1M, offset +12.3 kHz, "
+	check_comment(&m, "zsdr: 2426.000 MHz, ch 12/40 at 4.000 MS/s, LE 1M, offset +12.3 kHz, "
 			  "power -42.1 dBFS, floor -78.0 dBFS, snr 35.9 dB, gain 30, 376 us");
 
 	/* Automatic gain, no PHY, a negative offset. */
@@ -1034,7 +1034,7 @@ ZTEST(pcapng, test_rec_comment)
 	m.power_dbfs_x10 = -600;
 	m.gain = REC_GAIN_AUTO;
 	m.duration_us = 1000;
-	check_comment(&m, "esdr: 2425.000 MHz, ch 11/40 at 4.000 MS/s, offset -12.3 kHz, "
+	check_comment(&m, "zsdr: 2425.000 MHz, ch 11/40 at 4.000 MS/s, offset -12.3 kHz, "
 			  "power -60.0 dBFS, floor -78.0 dBFS, snr 18.0 dB, gain auto, 1000 us");
 
 	/* Rounding half away from zero, zero offsets signed "+", a negative snr. */
@@ -1047,31 +1047,31 @@ ZTEST(pcapng, test_rec_comment)
 	m.gain = 0;
 	m.duration_us = 0;
 	m.phy = "O-QPSK";
-	check_comment(&m, "esdr: 2402.000 MHz, ch 0/0 at 2.000 MS/s, O-QPSK, offset +0.0 kHz, "
+	check_comment(&m, "zsdr: 2402.000 MHz, ch 0/0 at 2.000 MS/s, O-QPSK, offset +0.0 kHz, "
 			  "power -80.0 dBFS, floor -78.0 dBFS, snr -2.0 dB, gain 0, 0 us");
 	m.freq_hz = 2402000500ULL;
 	m.rate_hz = 1500;
 	m.offset_hz = -40;
 	m.power_dbfs_x10 = -5;
 	m.floor_dbfs_x10 = -1234;
-	check_comment(&m, "esdr: 2402.001 MHz, ch 0/0 at 0.002 MS/s, O-QPSK, offset +0.0 kHz, "
+	check_comment(&m, "zsdr: 2402.001 MHz, ch 0/0 at 0.002 MS/s, O-QPSK, offset +0.0 kHz, "
 			  "power -0.5 dBFS, floor -123.4 dBFS, snr 122.9 dB, gain 0, 0 us");
 	m.rate_hz = 0;
 	m.offset_hz = -50;
 	m.power_dbfs_x10 = 3;
-	check_comment(&m, "esdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset -0.1 kHz, "
+	check_comment(&m, "zsdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset -0.1 kHz, "
 			  "power 0.3 dBFS, floor -123.4 dBFS, snr 123.7 dB, gain 0, 0 us");
 	m.offset_hz = 49;
-	check_comment(&m, "esdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset +0.0 kHz, "
+	check_comment(&m, "zsdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset +0.0 kHz, "
 			  "power 0.3 dBFS, floor -123.4 dBFS, snr 123.7 dB, gain 0, 0 us");
 	m.offset_hz = 50;
-	check_comment(&m, "esdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset +0.1 kHz, "
+	check_comment(&m, "zsdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset +0.1 kHz, "
 			  "power 0.3 dBFS, floor -123.4 dBFS, snr 123.7 dB, gain 0, 0 us");
 	m.offset_hz = 12350;
-	check_comment(&m, "esdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset +12.4 kHz, "
+	check_comment(&m, "zsdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset +12.4 kHz, "
 			  "power 0.3 dBFS, floor -123.4 dBFS, snr 123.7 dB, gain 0, 0 us");
 	m.offset_hz = -12350;
-	check_comment(&m, "esdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset -12.4 kHz, "
+	check_comment(&m, "zsdr: 2402.001 MHz, ch 0/0 at 0.000 MS/s, O-QPSK, offset -12.4 kHz, "
 			  "power 0.3 dBFS, floor -123.4 dBFS, snr 123.7 dB, gain 0, 0 us");
 
 	/* The extremes with a 20-byte PHY name fit REC_COMMENT_MAX. */
@@ -1085,10 +1085,10 @@ ZTEST(pcapng, test_rec_comment)
 	m.rate_hz = UINT32_MAX;
 	m.duration_us = UINT32_MAX;
 	m.phy = "12345678901234567890";
-	check_comment(&m, "esdr: 18446744073709.552 MHz, ch 65535/65535 at 4294.967 MS/s, "
+	check_comment(&m, "zsdr: 18446744073709.552 MHz, ch 65535/65535 at 4294.967 MS/s, "
 			  "12345678901234567890, offset -2147483.6 kHz, power -3276.8 dBFS, "
 			  "floor 3276.7 dBFS, snr -6553.5 dB, gain auto, 4294967295 us");
-	zassert_true(strlen("esdr: 18446744073709.552 MHz, ch 65535/65535 at 4294.967 MS/s, "
+	zassert_true(strlen("zsdr: 18446744073709.552 MHz, ch 65535/65535 at 4294.967 MS/s, "
 			    "12345678901234567890, offset -2147483.6 kHz, power -3276.8 dBFS, "
 			    "floor 3276.7 dBFS, snr -6553.5 dB, gain auto, 4294967295 us") <
 		     REC_COMMENT_MAX, "REC_COMMENT_MAX too small");

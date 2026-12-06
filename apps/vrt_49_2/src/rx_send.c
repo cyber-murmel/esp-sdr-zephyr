@@ -3,7 +3,7 @@
  *
  * From the receive-only predecessor of this app (txpath.c, via the phase 0 spike): the sender is a thread that exists only while
  * the receive mode does, its header pool, the VITA command frames' slots and its stack are in TCM group 1
- * (the receive mode's data, esp_sdr_place.h RXMODE), and the benchmark is gone.
+ * (the receive mode's data, zsdr_place.h RXMODE), and the benchmark is gone.
  *
  * The sender. It takes the finished cells (vrt_cells.h) in order and makes one frame of each:
  * Ethernet, IP, UDP and VRT headers from a template in a small buffer of its own, the cell's
@@ -26,8 +26,8 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr_diag16.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_diag16.h>
+#include <zsdr/zsdr_place.h>
 
 #include "mode.h"
 #include "netframe.h"
@@ -61,9 +61,9 @@ static atomic_t sub_gen;
 static atomic_t mtu_cap = ATOMIC_INIT(CONFIG_APP_VRT_MTU_CAP);
 
 /* The sender's. */
-static struct nf_tmpl tmpl ESP_SDR_DATA_F(RXMODE, tmpl, NOINIT);
+static struct nf_tmpl tmpl ZSDR_DATA_F(RXMODE, tmpl, NOINIT);
 static bool active;
-static uint8_t hdr_pool[NHDR][HDR_SLOT] __aligned(64) ESP_SDR_DATA_F(RXMODE, hdr_pool, NOINIT);
+static uint8_t hdr_pool[NHDR][HDR_SLOT] __aligned(64) ZSDR_DATA_F(RXMODE, hdr_pool, NOINIT);
 static unsigned int hslot;
 static bool first_frame;
 
@@ -76,7 +76,7 @@ static inline unsigned int hdr_next(void)
 	return k;
 }
 static uint8_t vcount;
-static struct vrt_clock clk ESP_SDR_DATA_F(RXMODE, clk, NOINIT);
+static struct vrt_clock clk ZSDR_DATA_F(RXMODE, clk, NOINIT);
 static bool clk_valid;
 static uint32_t rd;
 static uint32_t flush_to;
@@ -91,7 +91,7 @@ static uint8_t ctx_count;
 /* the give-up of the ring (radio_failed()) the last failure context told, and when */
 static uint32_t fail_seq = UINT32_MAX;
 static int64_t fail_ms;
-static struct dwmac_tx_frame pending[BATCH] ESP_SDR_DATA_F(RXMODE, pending, NOINIT);
+static struct dwmac_tx_frame pending[BATCH] ZSDR_DATA_F(RXMODE, pending, NOINIT);
 static unsigned int npend;
 static atomic_t inflight, waiting;
 /*
@@ -107,8 +107,8 @@ static atomic_t hold, submitting;
 static struct rx_stats stats;
 
 static K_SEM_DEFINE(work, 0, 1);
-ESP_SDR_STACK_DEFINE_C(RXMODE, sender_stack, SENDER_STACK);
-static struct k_thread sender_thread ESP_SDR_DATA_F2(RXMODE, sender_thread, NOINIT, ATOMIC);
+ZSDR_STACK_DEFINE_C(RXMODE, sender_stack, SENDER_STACK);
+static struct k_thread sender_thread ZSDR_DATA_F2(RXMODE, sender_thread, NOINIT, ATOMIC);
 
 /* Frames made for one-off packets: context and acknowledges. */
 struct ctl_slot {
@@ -116,7 +116,7 @@ struct ctl_slot {
 	uint8_t hdr[HDR_SLOT] __aligned(8);
 	uint8_t body[320] __aligned(8);
 };
-static struct ctl_slot ctl_slots[4] ESP_SDR_DATA_F2(RXMODE, ctl_slots, NOINIT, ATOMIC);
+static struct ctl_slot ctl_slots[4] ZSDR_DATA_F2(RXMODE, ctl_slots, NOINIT, ATOMIC);
 
 unsigned int rxs_mtu(void)
 {
@@ -238,7 +238,7 @@ void rxs_get_stats(struct rx_stats *out)
 }
 
 /* One frame of the control path: the MAC copies nothing, so the buffers stay until it is done. */
-static ESP_SDR_CODE(PACED_CHUNK, ctl_done) void ctl_done(void *arg)
+static ZSDR_CODE(PACED_CHUNK, ctl_done) void ctl_done(void *arg)
 {
 	atomic_clear(&((struct ctl_slot *)arg)->busy);
 }
@@ -332,7 +332,7 @@ int rxs_hold(bool enabled)
 }
 
 /* The MAC sent a data frame: its cell is the consumer's again. */
-static ESP_SDR_CODE(PACED_CHUNK, data_done) void data_done(void *arg)
+static ZSDR_CODE(PACED_CHUNK, data_done) void data_done(void *arg)
 {
 	vrt_cells_done(&cells, (uint32_t)(uintptr_t)arg);
 	atomic_dec(&mac_inflight);
@@ -382,7 +382,7 @@ static void flush_check(void)
 }
 
 /* Make the frame of cell `rd`. */
-static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_frame *frame)
+static ZSDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_frame *frame)
 {
 	const struct vrt_cell_meta *meta = vrt_cell_meta(&cells, rd);
 	uint8_t *body = vrt_cell_ptr(&cells, rd);
@@ -510,7 +510,7 @@ static void send_failed_context(void)
 	fail_ms = k_uptime_get();
 }
 
-static ESP_SDR_CODE(PACED_CHUNK, send_data) void send_data(void)
+static ZSDR_CODE(PACED_CHUNK, send_data) void send_data(void)
 {
 	unsigned int count;
 

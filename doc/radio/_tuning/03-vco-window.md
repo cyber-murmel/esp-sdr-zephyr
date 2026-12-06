@@ -4,7 +4,7 @@ After each tune the library asks the VCO whether the requested frequency lies in
 
 The call returns 0 inside the window and `-ERANGE` outside it ([What the call returns](#what-the-call-returns)).
 
-- `esp_sdr_freq_window_checked()` tells whether a chip has this check. It is false on the ESP32, which returns 0 wherever the PLL ends up. The ESP32-C5 checks a table of measured windows instead, so it reports true ([ESP32-C5](#esp32-c5)).
+- `zsdr_freq_window_checked()` tells whether a chip has this check. It is false on the ESP32, which returns 0 wherever the PLL ends up. The ESP32-C5 checks a table of measured windows instead, so it reports true ([ESP32-C5](#esp32-c5)).
 - The limits are the same with and without the divider, so they are VCO limits. They are untested over temperature.
 
 Capacitor code against PLL frequency, with the window shaded, is in the [VCO bench](../../dev/tuning-measurements.md#vco-window-and-lock-limits-bench-2026-10-09).

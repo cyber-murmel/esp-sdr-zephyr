@@ -49,8 +49,8 @@ DN edges while D is high, DN edges) and into one `GPIO.in` snapshot per sample. 
 
 ## DMA benches (S3)
 
-`probe dma` (`src/dmabench.c`, `CONFIG_ESP_SDR_DMA`, on in the S3 build) measures the S3's two
-DMAs as the radio's register writers and chain starters (`esp_sdr_dma.h`, design and numbers in
+`probe dma` (`src/dmabench.c`, `CONFIG_ZSDR_DMA`, on in the S3 build) measures the S3's two
+DMAs as the radio's register writers and chain starters (`zsdr_dma.h`, design and numbers in
 [DMA chains](../../dev/dma-chains.md)). Nothing may capture, loop or ring while it runs: the
 SRAM rows use the bank. The register rows use RMT RAM (idle, clock on only during the row,
 saved and restored); only `regs mac` touches the radio (radio initialised once, dump engine
@@ -61,9 +61,9 @@ idle, value restored).
 | `probe dma sram` | GDMA SRAM to SRAM: 4092 B in one descriptor, 16 KiB in pieces of 4092 to 80 B (also with 16 byte bursts) against `memcpy`, and a CPU read loop during a chain |
 | `probe dma reg [mac]` | one GDMA write into `RTC_CNTL_STORE7` (`mac`: the MAC's `DUMP_CONFIG_REG`) with both PMS monitors armed: refused with `IN_DSCR_ERR`, kept to document it |
 | `probe dma regs [n]` | the backup DMA (peripheral register list engine at 0x6001A000) writes n words (default 1, 2, 4 up to 384) from SRAM into RMT RAM and reads them back: cycles of the start call, START to DONE (cold, warm), per word, words landed |
-| `probe dma regs mac` | one word into `DUMP_CONFIG_REG` through `esp_sdr_bkdma_*` |
+| `probe dma regs mac` | one word into `DUMP_CONFIG_REG` through `zsdr_bkdma_*` |
 | `probe dma map` | the backup DMA's map mode (`ADDR_MAP_MODE`, `REG_MAP0..3`) by experiment: which words landed where |
-| `probe dma kick` | the backup DMA stores a GDMA chain's link registers: CPU cycles of `esp_sdr_dma_start()` against one backup run, two runs (both orders) and one map run, to backup DONE and to GDMA EOF |
+| `probe dma kick` | the backup DMA stores a GDMA chain's link registers: CPU cycles of `zsdr_dma_start()` against one backup run, two runs (both orders) and one map run, to backup DONE and to GDMA EOF |
 
 ## Crystal calibration
 

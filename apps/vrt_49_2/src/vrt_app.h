@@ -17,8 +17,8 @@
 #include <zephyr/net/net_if.h>
 #include <zephyr/shell/shell.h>
 
-#include <esp_sdr/esp_sdr_diag16.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_diag16.h>
+#include <zsdr/zsdr_place.h>
 
 #include "peer.h"
 #include "sum_pie.h"
@@ -68,7 +68,7 @@ struct radio_level {
 
 /**
  * The check of an 80 MS/s run against a burst of the engine (rx_verify.c, CONFIG_APP_VRT_RX80_VERIFY): what the library's
- * start does where there is a capture bank and the half duplex layout has not (esp_sdr_diag16_ring_verify()).
+ * start does where there is a capture bank and the half duplex layout has not (zsdr_diag16_ring_verify()).
  */
 enum vfy_verdict {
 	/** none yet in this run (or the check is not built in, or the run is not 80 MS/s) */
@@ -111,8 +111,8 @@ struct radio_start {
 	/** The rate of the last start, and whether the 4+4 bit mode ran it (what the library found: the clean edge, lsb). */
 	uint32_t rate_hz;
 	bool wide4;
-	struct esp_sdr_diag16_mode md;
-	/** The edge `vrt edge` forces (ESP_SDR_DIAG16_SYNC_NEG or _POS), 0: the start looks for the clean one. */
+	struct zsdr_diag16_mode md;
+	/** The edge `vrt edge` forces (ZSDR_DIAG16_SYNC_NEG or _POS), 0: the start looks for the clean one. */
 	uint8_t force_edge;
 	/** The window of the last 80 MS/s start came from this (vrt_pkt.h), and the one `vrt lsb` pins (0: none). */
 	enum vrt_lsb_src lsb_src;
@@ -262,7 +262,7 @@ uint32_t rxs_payload_bytes(void);
 void rxs_kick(void);
 /**
  * The 80 MS/s check's burst takes group 1, which the MAC's DMA reads the frames from: true (0) once none is in the MAC and none will
- * go until rxs_hold(false), false (-EBUSY) when the MAC did not finish in time (nothing held then). For esp_sdr_diag16_ring_verify()'s hook.
+ * go until rxs_hold(false), false (-EBUSY) when the MAC did not finish in time (nothing held then). For zsdr_diag16_ring_verify()'s hook.
  */
 int rxs_hold(bool enabled);
 /** How long rxs_hold(true) waits for the MAC to finish before it says -EBUSY, in ms. */

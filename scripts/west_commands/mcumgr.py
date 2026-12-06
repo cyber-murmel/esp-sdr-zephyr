@@ -30,7 +30,7 @@ def load_lib():
 
 class Mcumgr(WestCommand):
     def __init__(self):
-        super().__init__("mcumgr", "MCUmgr (Simple Management Protocol) over UDP to an esp-sdr S31 board: upload, test, confirm, reset, files",
+        super().__init__("mcumgr", "MCUmgr (Simple Management Protocol) over UDP to an zsdr S31 board: upload, test, confirm, reset, files",
                          __doc__)
 
     def do_add_parser(self, parser_adder):
@@ -38,7 +38,7 @@ class Mcumgr(WestCommand):
                                     formatter_class=argparse.RawDescriptionHelpFormatter)
         p.add_argument("-t", "--host", "--target", dest="host", required=True,
                        help="the board: IPv4 or IPv6 literal (fe80::1%%eth0 for link-local) or name "
-                            "(esdr<mac>.local)")
+                            "(zsdr<mac>.local)")
         p.add_argument("-p", "--port", type=int, default=4996, help="UDP port (default 4996)")
         p.add_argument("--timeout", type=float, default=2.0, help="seconds per try (default 2)")
         p.add_argument("--payload", type=int, default=1444,

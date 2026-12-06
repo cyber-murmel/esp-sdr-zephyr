@@ -59,9 +59,9 @@ The S3's FE_TX_CTRL_REG also holds the transmit gain index and the base index, s
 
 The sources disagree on whether the C6 can receive below 80 MS/s.
 
-- The C6 register page says DUMP_CTRL_REG has no rate field, unlike the S3's. Receive runs at 80 MS/s only, and the rate list in `include/esp_sdr/esp_sdr.h` says the same.
-- The comment on `DUMP_CTRL_40MSPS` in `lib/esp_sdr/src/esp_sdr_priv.h` says the S3's rate bit 15 works on the C6 too. The ring index advanced 2003 samples in 8000 CPU cycles against 4005 without it (bench 2026-10-27), and bit 16 gave 1335 (26.7 MS/s).
-- The gapless ring's half rate uses bit 15 (`lib/esp_sdr/src/esp_sdr_gapless.c`). The C6 diagram marks the bit "(code; doc: 80 only)".
+- The C6 register page says DUMP_CTRL_REG has no rate field, unlike the S3's. Receive runs at 80 MS/s only, and the rate list in `include/zsdr/zsdr.h` says the same.
+- The comment on `DUMP_CTRL_40MSPS` in `lib/zsdr/src/zsdr_priv.h` says the S3's rate bit 15 works on the C6 too. The ring index advanced 2003 samples in 8000 CPU cycles against 4005 without it (bench 2026-10-27), and bit 16 gave 1335 (26.7 MS/s).
+- The gapless ring's half rate uses bit 15 (`lib/zsdr/src/zsdr_gapless.c`). The C6 diagram marks the bit "(code; doc: 80 only)".
 
 On the S3 the diagram abbreviates the bank field as `MAC_DUMP_USAGE`. The register page names it SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE.
 
@@ -83,7 +83,7 @@ Where the five diagrams differ:
 
 ## ESP32-S31 receiver enable
 
-`0x20104ddc` bit 4 (`MAC_RX_EN` in `lib/esp_sdr/src/esp_sdr_s31.c`) turns the receiver on. The vendor's `mac_init()` sets it, and the last thing it writes, `0x20104c5c`, takes the signal away again. The guide has the symptom and the fix: [ESP32-S31 receiver enable](../radio/transceiver.md#esp32-s31-receiver-enable).
+`0x20104ddc` bit 4 (`MAC_RX_EN` in `lib/zsdr/src/zsdr_s31.c`) turns the receiver on. The vendor's `mac_init()` sets it, and the last thing it writes, `0x20104c5c`, takes the signal away again. The guide has the symptom and the fix: [ESP32-S31 receiver enable](../radio/transceiver.md#esp32-s31-receiver-enable).
 
 ## Taught in
 

@@ -4,7 +4,7 @@ are on the XIAO ESP32-S3 (scripts/twister-flash.py), and the boot runs hello fro
 
 Run with the boards attached:
 
-    west twister -T apps/multiapp -s sample.esp_sdr.multiapp.hil --device-testing \\
+    west twister -T apps/multiapp -s sample.zsdr.multiapp.hil --device-testing \\
         --hardware-map tests/regression/hardware-map.yaml \\
         --flash-command "$PWD/scripts/twister-flash.py"
 """

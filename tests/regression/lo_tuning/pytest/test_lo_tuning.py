@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-Two-board regression test of the LO tuning (lib/esp_sdr/src/esp_sdr.c): a real
+Two-board regression test of the LO tuning (lib/zsdr/src/zsdr.c): a real
 xiao_esp32s3 transmits a tone, a real xiao_esp32c6 captures it and reports where it
 landed, at pairs of LO frequencies that overlap.
 
@@ -12,7 +12,7 @@ What it guards:
 - the 5/6 LO divider below 2210 MHz in both directions (transmit used to leave it
   off and go out at 6/5 of the frequency);
 - the switch between divider and direct tuning at 2209/2210 MHz;
-- esp_sdr_set_freq()'s -ERANGE: reported far outside the tuning range, and never
+- zsdr_set_freq()'s -ERANGE: reported far outside the tuning range, and never
   missing where the PLL does not lock (checked at the S3's window edges).
 
 Both boards run tests/bench/rfprobe: its `probe` shell tunes, loops the tone on the S3 and

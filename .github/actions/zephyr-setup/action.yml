@@ -34,7 +34,7 @@ runs:
     - name: Initialize the workspace
       shell: bash
       run: |
-        west init -l esp-sdr-zephyr
+        west init -l zsdr
         west update -o=--depth=1 -n
         sdk=$(cat "$(west list -f '{abspath}' zephyr)/SDK_VERSION")
         {
@@ -50,7 +50,7 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/pip
-        key: pip-${{ hashFiles('esp-sdr-zephyr/west.yml') }}
+        key: pip-${{ hashFiles('zsdr/west.yml') }}
         restore-keys: pip-
 
     - name: Install the Python packages
@@ -69,7 +69,7 @@ runs:
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ~/.cache/pip
-        key: pip-${{ hashFiles('esp-sdr-zephyr/west.yml') }}
+        key: pip-${{ hashFiles('zsdr/west.yml') }}
 
     - name: Restore the Zephyr SDK
       id: sdk
@@ -132,15 +132,15 @@ runs:
       with:
         path: |
           modules/hal/espressif/zephyr/blobs
-          esp-sdr-zephyr/zephyr/blobs/lib
-        key: blobs-${{ hashFiles('modules/hal/espressif/zephyr/module.yml', 'esp-sdr-zephyr/zephyr/module.yml') }}
+          zsdr/zephyr/blobs/lib
+        key: blobs-${{ hashFiles('modules/hal/espressif/zephyr/module.yml', 'zsdr/zephyr/module.yml') }}
 
     # Present blobs with the right checksum are skipped: after a restore nothing is downloaded.
     - name: Fetch the blobs
       shell: bash
       run: |
         west blobs fetch hal_espressif
-        west blobs fetch esp-sdr-zephyr
+        west blobs fetch zsdr
 
     - name: Save the blobs
       if: steps.blobs.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
@@ -148,5 +148,5 @@ runs:
       with:
         path: |
           modules/hal/espressif/zephyr/blobs
-          esp-sdr-zephyr/zephyr/blobs/lib
-        key: blobs-${{ hashFiles('modules/hal/espressif/zephyr/module.yml', 'esp-sdr-zephyr/zephyr/module.yml') }}
+          zsdr/zephyr/blobs/lib
+        key: blobs-${{ hashFiles('modules/hal/espressif/zephyr/module.yml', 'zsdr/zephyr/module.yml') }}

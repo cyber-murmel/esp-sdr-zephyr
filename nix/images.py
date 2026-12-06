@@ -6,18 +6,18 @@
 
 One image per test and allowed platform, as twister builds them. The name is the app directory
 plus the test id's components after the one that equals the directory, without chip tags, joined
-by "-" (image_name: sample.esp_sdr.osmosdr.s31.loadlog is osmosdr-loadlog); pytest harness tests
+by "-" (image_name: sample.zsdr.osmosdr.s31.loadlog is osmosdr-loadlog); pytest harness tests
 need a desk fixture and are left out.
 
 An image's description (firmware-<board>.json, the web flasher) is the sample.description of its
 sample.yaml, unless the app has a descriptions.yaml next to it: a mapping from scenario id to text,
 and the image takes the entry whose key is the longest dot-component prefix of its scenario id
-(sample.esp_sdr.osmosdr.s31 covers .s31.loadlog too). Twister's schema has no per-scenario
+(sample.zsdr.osmosdr.s31 covers .s31.loadlog too). Twister's schema has no per-scenario
 description, which is why those live in their own file.
 
 devKey marks an image that is for the bench only: its app opts into the project's own signing
 key (lib/app_common/sysbuild/Kconfig.signing, sourced by its Kconfig.sysbuild, which defaults on per
-board), and a release build has no such key (no ESDR_SIGNING_KEY), so MCUboot's public
+board), and a release build has no such key (no ZSDR_SIGNING_KEY), so MCUboot's public
 development key signs the image. An app that does not opt in is not marked, whatever key it is
 signed with (apps/vrt_49_2 gets ED25519 from lib/app_common/sysbuild/Kconfig.s31 and leaves the key at MCUboot's
 default, its public development key: by decision).
@@ -42,21 +42,21 @@ def as_list(value):
 SIGNING_KCONFIG = "../lib/app_common/sysbuild/Kconfig.signing"  # relative to apps/
 
 
-# What the defaults of ESDR_SIGNING may be: "default y", "default n" and "default y if BOARD = "a" ||
+# What the defaults of ZSDR_SIGNING may be: "default y", "default n" and "default y if BOARD = "a" ||
 # BOARD = "b"". Anything else (a != or a negation, an earlier "default n if", a condition on
 # something but the board) would be misread, so it stops the build of the image list.
 BOARD_CONDITION = re.compile(r'BOARD\s*=\s*"[^"]+"(?:\s*\|\|\s*BOARD\s*=\s*"[^"]+")*')
 
 
 def signing_boards(apps):
-    """The boards ESDR_SIGNING defaults to y for in Kconfig.signing: a set of names, or {"*"}."""
+    """The boards ZSDR_SIGNING defaults to y for in Kconfig.signing: a set of names, or {"*"}."""
     path = Path(apps) / SIGNING_KCONFIG
     if not path.exists():
         return set()
     # The config's own block: up to the next unindented line.
-    block = re.search(r"^config ESDR_SIGNING\n((?:[ \t].*\n|\n)*)", path.read_text(), re.M)
+    block = re.search(r"^config ZSDR_SIGNING\n((?:[ \t].*\n|\n)*)", path.read_text(), re.M)
     if not block:
-        sys.exit(f"{path}: no config ESDR_SIGNING, which nix/images.py reads")
+        sys.exit(f"{path}: no config ZSDR_SIGNING, which nix/images.py reads")
     first = path.read_text()[:block.start(1)].count("\n")
     boards = set()
     for number, line in enumerate(block.group(1).splitlines(), first + 1):
@@ -73,7 +73,7 @@ def signing_boards(apps):
             boards.update(re.findall(r'"([^"]+)"', m.group(2)))
         else:
             sys.exit(f"{path}:{number}: cannot read `{text}`: nix/images.py takes `default y`, "
-                     '`default n` and `default y if BOARD = "a" || BOARD = "b"` of ESDR_SIGNING')
+                     '`default n` and `default y if BOARD = "a" || BOARD = "b"` of ZSDR_SIGNING')
     return boards
 
 

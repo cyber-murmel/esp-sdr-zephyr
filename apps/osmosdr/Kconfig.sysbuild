@@ -5,7 +5,7 @@ rsource "../../lib/app_common/sysbuild/Kconfig.s31"
 
 source "share/sysbuild/Kconfig"
 
-config ESDR_C6_APPS
+config ZSDR_C6_APPS
 	bool "The ESP32-C6's other apps in the flash, this one the default"
 	depends on BOOTLOADER_MCUBOOT
 	help

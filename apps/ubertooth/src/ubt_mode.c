@@ -7,8 +7,8 @@
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include "app_cpu.h"
 #include "ubt_mode.h"
@@ -29,7 +29,7 @@ static K_SEM_DEFINE(kick_sem, 0, 1);
 /* Internal RAM below the ring banks is full: the stack lives in the high region. */
 static struct {
 	K_KERNEL_STACK_MEMBER(stack, THREAD_STACK);
-} mode_high ESP_SDR_DATA_F(STACK, mode_high, NOINIT);
+} mode_high ZSDR_DATA_F(STACK, mode_high, NOINIT);
 static struct k_thread thread;
 
 /* XMAS: the one LED blinks (upstream runs a light show on the three of an Ubertooth One). */

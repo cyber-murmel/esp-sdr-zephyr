@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of the diagnostic-bus ring's signal processing (lib/esp_sdr/src/esp_sdr_diag_dsp.h):
+ * Unit test of the diagnostic-bus ring's signal processing (lib/zsdr/src/zsdr_diag_dsp.h):
  * box16 and the third-order CIC against naive references, bit-exact, then a quantized tone for the
  * scaling. Runs on native_sim.
  */
@@ -13,7 +13,7 @@
 
 #include <test_rng.h>
 
-#include "esp_sdr_diag_dsp.h"
+#include "zsdr_diag_dsp.h"
 
 #define RNG_SEED 0x2545F4914F6CDD1DULL
 
@@ -155,7 +155,7 @@ ZTEST(diag_dsp, test_scale)
 	size_t cnt = 0;
 
 	for (size_t k = 0; k < n; k++) {
-		double ph = ESP_SDR_TAU * f / fs * (double)k;
+		double ph = ZSDR_TAU * f / fs * (double)k;
 		double di = ((int)(test_rng_u32() & 1023) - 512) / 1024.0;
 		double dq = ((int)(test_rng_u32() & 1023) - 512) / 1024.0;
 		int32_t i = (int32_t)floor(amp * cos(ph) / (1 << lsb) + 0.5 + di);

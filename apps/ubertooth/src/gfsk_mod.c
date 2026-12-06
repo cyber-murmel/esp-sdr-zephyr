@@ -229,7 +229,7 @@ static uint32_t ones_before(const struct gfsk_burst *burst, uint32_t word_index)
 }
 
 /* Symbol i outside the bits of a burst, or the wrap of a loop. */
-ESP_SDR_CODE(PACED_SAMPLE, sym_edge)
+ZSDR_CODE(PACED_SAMPLE, sym_edge)
 static int sym_edge(const struct gfsk_mod *mod, int32_t i)
 {
 	const struct gfsk_burst *burst = &mod->b;
@@ -261,7 +261,7 @@ static inline int sym_at(const struct gfsk_mod *mod, int32_t i)
 }
 
 /* Sum of the symbols before x. */
-ESP_SDR_CODE(PACED_SAMPLE, sym_sum)
+ZSDR_CODE(PACED_SAMPLE, sym_sum)
 static int32_t sym_sum(const struct gfsk_mod *mod, int32_t sym_index)
 {
 	const struct gfsk_burst *burst = &mod->b;
@@ -556,7 +556,7 @@ static inline __attribute__((always_inline)) const int16_t *bits_row(const struc
 }
 
 /* Words for samples [pos, pos + n) of a burst, loop or carrier, pos + n <= total. */
-ESP_SDR_CODE(PACED_CHUNK, gen_range)
+ZSDR_CODE(PACED_CHUNK, gen_range)
 static void gen_range(const struct gfsk_mod *mod, uint32_t *dst, uint32_t pos, uint32_t count)
 {
 	const struct gfsk_tab *tab = mod->tab;
@@ -670,7 +670,7 @@ void gfsk_mod_gen(const struct gfsk_mod *mod, uint32_t *dst, uint64_t index, uin
 	gen_range(mod, dst, (uint32_t)index, count);
 }
 
-ESP_SDR_CODE(PACED_CHUNK, gfsk_mod_gen_cb)
+ZSDR_CODE(PACED_CHUNK, gfsk_mod_gen_cb)
 void gfsk_mod_gen_cb(void *user, uint32_t *dst, uint64_t index, uint32_t count)
 {
 	gfsk_mod_gen(user, dst, index, count);

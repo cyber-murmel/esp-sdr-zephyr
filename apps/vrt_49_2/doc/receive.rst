@@ -223,7 +223,7 @@ up. Check the stacks with ``kernel stacks`` on the board (not in the product ima
         copy 4080 B a node            1472 B a cell      template header + cell     one descriptor a frame
 
 1. The ring's sink copies a node into the cells (``vrt_cells.c``), checks it was not overwritten
-   (``esp_sdr_diag16_node_valid``) and wakes the sender. If the cells are full the whole node is
+   (``zsdr_diag16_node_valid``) and wakes the sender. If the cells are full the whole node is
    dropped, counted, and the next packet carries the sample loss.
 2. The sender thread takes finished cells in order and per packet: copies the 62 or 82 byte header
    template, writes the VRT header, the IPv4 header checksum (IPv6: the UDP checksum over the

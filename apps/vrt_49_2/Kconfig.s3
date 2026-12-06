@@ -9,7 +9,7 @@ config APP_FREQ_MHZ
 	default 2412
 
 config APP_RX_RATE
-	int "Capture rate (enum esp_sdr_rate index)"
+	int "Capture rate (enum zsdr_rate index)"
 	range 0 6
 	default 6
 	help
@@ -32,7 +32,7 @@ config APP_RX_BURSTS
 	default 3
 	help
 	  Each holds APP_RX_BURST_SAMPLES * 4 bytes, in the internal SRAM
-	  above the capture bank (ESP_SDR_HIGH_RAM).
+	  above the capture bank (ZSDR_HIGH_RAM).
 
 config APP_NET_CPU
 	int "CPU for the network and USB threads (-1: not pinned)"
@@ -77,11 +77,11 @@ config APP_RX_UDP_PORT
 config APP_TX
 	bool "Transmit VITA 49.2 signal data from the host"
 	default y
-	depends on ESP_SDR_TX
+	depends on ZSDR_TX
 	help
 	  Signal data and the transmitter's command packets on UDP; samples
-	  go to the esp_sdr_tx stream, which plays them through the DAC
-	  (CONFIG_ESP_SDR_TX: PSRAM and the RF test library). The receiver's
+	  go to the zsdr_tx stream, which plays them through the DAC
+	  (CONFIG_ZSDR_TX: PSRAM and the RF test library). The receiver's
 	  command packets are served without it.
 
 config APP_TX_UDP_PORT

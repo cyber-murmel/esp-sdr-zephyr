@@ -13,8 +13,8 @@ Status: roadmap with two built pieces, the S3 gather and the S3 backup DMA's reg
   CPUs while it runs, and has no descriptors. Lists cannot replace it. They can only work around
   it: before loop transmit, after capture, and on the links to the host.
 - **GDMA rings are already in the sample path on two chips.** The C5 diagnostic ring (AHB GDMA, 16
-  nodes of 3584 B, `lib/esp_sdr/src/esp_sdr_diag.c:46`) and the S31 diag16 ring (AXI GDMA, 4096 B
-  nodes with a header hole, `include/esp_sdr/esp_sdr_diag16.h:48`) share one pattern: a circular
+  nodes of 3584 B, `lib/zsdr/src/zsdr_diag.c:46`) and the S31 diag16 ring (AXI GDMA, 4096 B
+  nodes with a header hole, `include/zsdr/zsdr_diag16.h:48`) share one pattern: a circular
   list, length write-back and an interrupt that walks the list. The C6's SDIO link already sends a
   queue of descriptors over the caller's buffers with no copy
   (`apps/osmosdr/src/serial/link_sdio.c`, SDIO-slave DMA through `sdio_slave_ll_*`, not a GDMA).
@@ -31,10 +31,10 @@ Status: roadmap with two built pieces, the S3 gather and the S3 backup DMA's reg
 | # | Lever | Chip | Gain (estimate) | Status |
 | --- | --- | --- | --- | --- |
 | 1 | GDMA gather of kept windows into staging | C6 | whole bursts from about 50 us to the staging limit | deferred: needs the C6 badge |
-| 2 | Hand ring nodes to USB by re-linking | S31 | no 32 KiB copy per batch | built 2026-11-24 (`CONFIG_APP_HS_ZEROCOPY`, `esdr_dma_ring`, `esp_sdr_diag16_slab_detach()`), measured 2026-11-24/25 on the CoreBoard at 20 MS/s: 86 % of the CPU free against 80 % with the copy; 300 s runs with 0 or 1 dropped batch (all three spares out), no rejected swap; off by default |
+| 2 | Hand ring nodes to USB by re-linking | S31 | no 32 KiB copy per batch | built 2026-11-24 (`CONFIG_APP_HS_ZEROCOPY`, `zsdr_dma_ring`, `zsdr_diag16_slab_detach()`), measured 2026-11-24/25 on the CoreBoard at 20 MS/s: 86 % of the CPU free against 80 % with the copy; 300 s runs with 0 or 1 dropped batch (all three spares out), no rejected swap; off by default |
 | 3 | TX waveforms as a gather of slots | S3 | 25k down to 3 to 6k cycles for the ACK tail (the CPU build is now 11.9k) | measured: the gather loses on latency (389 us against 192 us), the CPU build stays |
 | 4 | REGDMA register lists for paced TX and RX | C6, C5, S31 | lifts the C6's 250 kS/s TX ceiling | S31 measured 2026-11-25: no gain (a REGDMA write node costs 146 cycles, a CPU store 48 to 52; no GDMA reaches the TX register), see [the S31 results](#s31-measured-2026-11-25-no-dma-route-to-the-tx-register); C6 and C5 deferred: need the C6 (first), then the C5 |
-| 5 | Backup DMA register lists (bank switch, dump trigger, GDMA start) fired by one CPU store | S3 | CPU work of a dump or loop transmit step down to one store plus the wait | built (`esp_sdr_bkdma_*`), measured 2026-11-24: 12 to 15 cycles a word, about 400 cycles a run, starts a GDMA chain; pays for longer lists, not for two words (see [the section](dma-chains-experiments.md#the-s3-backup-dma-register-lists)); the S3 has no REGDMA, this is its stand-in |
+| 5 | Backup DMA register lists (bank switch, dump trigger, GDMA start) fired by one CPU store | S3 | CPU work of a dump or loop transmit step down to one store plus the wait | built (`zsdr_bkdma_*`), measured 2026-11-24: 12 to 15 cycles a word, about 400 cycles a run, starts a GDMA chain; pays for longer lists, not for two words (see [the section](dma-chains-experiments.md#the-s3-backup-dma-register-lists)); the S3 has no REGDMA, this is its stand-in |
 | 6 | BitScrambler repack of 8+8 bit I/Q to DAC words, through a GDMA loopback | S31 | the expansion of the transmit stream off the CPU (PIE does it at about 2 cycles a sample on CPU 1) | measured 2026-11-25 on the CoreBoard: AHB/UHCI loopback 0 wrong words, 13.6 cycles a sample (about 23 MS/s), so 20 MS/s but not 40; the AXI path fails; no driver, probe only, see [the section](dma-chains-experiments.md#the-s31-bitscrambler-repack) |
 
 Lever 3 has a decision gate: the gather goes into the tree only if it beats the CPU build of the
@@ -45,17 +45,17 @@ documented and the CPU build stays.
 
 | Chip | Path | What moves the samples | CPU work on each sample | What limits it | Lever |
 | --- | --- | --- | --- | --- | --- |
-| S3 | Ring, 16 MS/s into 3 banks (`esp_sdr_ring.c`) | Dump engine, circular, banks switched by CPU 1 | FIR or box4 reads the bank in place; chancap's raw sink unpacks to int16 | CPU 1 filter budget, unit overhead | none for the data |
-| S3 | TX stream and generator (`esp_sdr_tx_dac.c`) | Dump engine plays bank 0 or 1; CPU flips banks on a cycle (`LOOP_LEAD`, `LOOP_STEP` at line 290) | Interpolation or the generator fills the idle bank | Fill time | none for interpolation; gather for precomputed waveforms |
-| S3 | Snapshot from a ring run (`burst_run()`, `esp_sdr_ring.c:1285`) and the 802.15.4 ACK | Dump engine plays bank 2 | `ieee154_dsp.h` copies 20-word slots: about 85 cycles a slot, 105 us for the part after slot 416 ([IEEE 802.15.4](../modem/ieee802154.md)) | CPU 0 time before the verdict | **3** |
-| C6 | Gapless 80 MS/s (`esp_sdr_gapless.c`) | Dump engine, circular over blocks 1 and 2, units of 12288 samples (154 us) | Kept windows copied raw into staging at 2.5 to 3.6 cycles a sample, then packed to int8 (9 to 20 cycles) | About 4000 samples a unit can be copied before the block is reused ([Rings](../samples/rings.md), "What limits a snapshot") | **1** |
-| C6 | Triggered snapshots (`esp_sdr_trig.c`) | Dump engine ring in block 2, stopped on a trigger | Read after the stop, packed | 4 ms dead time | gather into SDIO blocks **(minor)** |
-| C6, C5 | Paced RX (`esp_sdr_paced.c`) | CPU reads the IQ estimator sums every sample | 59 of 80 cycles a sample at 2 MS/s ([Paced](../samples/paced.md)) | CPU | **4** |
+| S3 | Ring, 16 MS/s into 3 banks (`zsdr_ring.c`) | Dump engine, circular, banks switched by CPU 1 | FIR or box4 reads the bank in place; chancap's raw sink unpacks to int16 | CPU 1 filter budget, unit overhead | none for the data |
+| S3 | TX stream and generator (`zsdr_tx_dac.c`) | Dump engine plays bank 0 or 1; CPU flips banks on a cycle (`LOOP_LEAD`, `LOOP_STEP` at line 290) | Interpolation or the generator fills the idle bank | Fill time | none for interpolation; gather for precomputed waveforms |
+| S3 | Snapshot from a ring run (`burst_run()`, `zsdr_ring.c:1285`) and the 802.15.4 ACK | Dump engine plays bank 2 | `ieee154_dsp.h` copies 20-word slots: about 85 cycles a slot, 105 us for the part after slot 416 ([IEEE 802.15.4](../modem/ieee802154.md)) | CPU 0 time before the verdict | **3** |
+| C6 | Gapless 80 MS/s (`zsdr_gapless.c`) | Dump engine, circular over blocks 1 and 2, units of 12288 samples (154 us) | Kept windows copied raw into staging at 2.5 to 3.6 cycles a sample, then packed to int8 (9 to 20 cycles) | About 4000 samples a unit can be copied before the block is reused ([Rings](../samples/rings.md), "What limits a snapshot") | **1** |
+| C6 | Triggered snapshots (`zsdr_trig.c`) | Dump engine ring in block 2, stopped on a trigger | Read after the stop, packed | 4 ms dead time | gather into SDIO blocks **(minor)** |
+| C6, C5 | Paced RX (`zsdr_paced.c`) | CPU reads the IQ estimator sums every sample | 59 of 80 cycles a sample at 2 MS/s ([Paced](../samples/paced.md)) | CPU | **4** |
 | C6, C5, S31 | Paced TX | CPU stores the TX DC value register every sample | 15 to 48 cycles a store plus the FIR; the C6 stops at 250 kS/s | CPU; "ETM has no task that writes a register value" (`doc/samples/paced.md:138`) | **4** |
-| C5 | Diag ring (`esp_sdr_diag.c`) | Diag bus, PARLIO RX, AHB GDMA ring of 16 x 3584 B | box16 and CIC at 4.1 to 4.4 cycles a byte (budget 6.0) | CPU decimation, USB-Serial-JTAG | already a ring; move it into the common layer |
-| C5 | Loop transmit (`esp_sdr_replay.c`) | Dump engine plays block 1, REPEAT and LOOP in hardware | none while it plays | 16383 words; block 1 is lost to the CPU | none |
-| S31 | diag16 (`esp_sdr_diag16.c`) | Diag bus, PARLIO RX, AXI GDMA ring, 128 KiB of 4096 B nodes with a header hole (`lib/esp_sdr/Kconfig:237`) | osmosdr `memcpy()`s 8 nodes (32 KiB) per transfer into `in_buf` (`apps/osmosdr/src/hs/main.c:140`) | CPU copy at 40 MB/s; overrun safety | **2** |
-| S31 | Dump ring (`esp_sdr_dumpring.c`) | Dump engine over TCM groups; turns park the other core | PIE copies 4 words a load | Turns (up to 21 us) | none (engine) |
+| C5 | Diag ring (`zsdr_diag.c`) | Diag bus, PARLIO RX, AHB GDMA ring of 16 x 3584 B | box16 and CIC at 4.1 to 4.4 cycles a byte (budget 6.0) | CPU decimation, USB-Serial-JTAG | already a ring; move it into the common layer |
+| C5 | Loop transmit (`zsdr_replay.c`) | Dump engine plays block 1, REPEAT and LOOP in hardware | none while it plays | 16383 words; block 1 is lost to the CPU | none |
+| S31 | diag16 (`zsdr_diag16.c`) | Diag bus, PARLIO RX, AXI GDMA ring, 128 KiB of 4096 B nodes with a header hole (`lib/zsdr/Kconfig:237`) | osmosdr `memcpy()`s 8 nodes (32 KiB) per transfer into `in_buf` (`apps/osmosdr/src/hs/main.c:140`) | CPU copy at 40 MB/s; overrun safety | **2** |
+| S31 | Dump ring (`zsdr_dumpring.c`) | Dump engine over TCM groups; turns park the other core | PIE copies 4 words a load | Turns (up to 21 us) | none (engine) |
 | C6 to P4 | SDIO (`link_sdio.c`) | SDIO device-side DMA over a queue of descriptors on the caller's buffers | none: blocks go out as they are | About 13 MB/s within a transfer | already zero-copy |
 | P4 | Bridge (`osmosdr` on the P4) | SDIO host, then bulk IN | Blocks pass as they are (a 16-block pool) | C6 | none needed |
 
@@ -65,14 +65,14 @@ documented and the CPU build stays.
 
 **Today.** Each unit, the CPU reads the estimator's 10 us windows, decides which to keep (with one
 window before and one after) and copies them raw from the block the engine has just left into
-staging (`copy_words()`, `esp_sdr_gapless.c:1037`). Each block stays readable for about one unit
+staging (`copy_words()`, `zsdr_gapless.c:1037`). Each block stays readable for about one unit
 (154 us), so whatever the CPU cannot copy in that time is lost. That cap is about 4000 samples a
 unit, so bursts arrive whole only up to about 50 us, and no 802.15.4 frame (an ACK lasts 352 us)
 arrives whole.
 
-**Staging size.** The staging ring defaults to 48 KiB (`lib/esp_sdr/Kconfig:183`, range 8 to 96),
+**Staging size.** The staging ring defaults to 48 KiB (`lib/zsdr/Kconfig:183`, range 8 to 96),
 that is 12288 samples or 154 us at 80 MS/s. The upper halves of blocks 1 and 2 add 2 x 64 KiB once
-their canaries hold (`esp_sdr_gapless.c:149`). In all that is 176 KiB, 45056 samples, 563 us at
+their canaries hold (`zsdr_gapless.c:149`). In all that is 176 KiB, 45056 samples, 563 us at
 80 MS/s **(estimate from the Kconfig default)**. That holds a whole ACK (28160 samples). The page
 [Rings](../samples/rings.md) still quotes the older 64 KiB ring (205 us) and 196 KB in all.
 
@@ -113,7 +113,7 @@ their canaries hold (`esp_sdr_gapless.c:149`). In all that is 176 KiB, 45056 sam
 the header left as a hole. `batch_send()` copies 8 nodes (32 KiB) into one of 3 `in_buf`s and
 submits that to USB (`apps/osmosdr/src/hs/main.c:140`, `IN_FLIGHT_MAX` 3), because the ring never
 waits and the GDMA would overwrite a node USB is still reading. At 40 MB/s the copy is the app's
-main CPU cost (**check** with `esp_sdr_prof`).
+main CPU cost (**check** with `zsdr_prof`).
 
 **With re-linking.**
 
@@ -125,7 +125,7 @@ main CPU cost (**check** with `esp_sdr_prof`).
 - **It is safe without stopping the ring.** The re-pointed descriptors belong to nodes the DMA has
   just finished. It reaches them again only after a wrap, 24 nodes and about 2.4 ms at 40 MB/s
   later. A fence (`barrier_dmem_fence_full()`) before returning the owner bit is enough. The
-  owner check is off, so the check that matters is the existing `esp_sdr_diag16_node_valid()`
+  owner check is off, so the check that matters is the existing `zsdr_diag16_node_valid()`
   margin, done before the swap instead of after the copy.
 - **A batch must be contiguous for one USB transfer.** After a swap it no longer is. Either submit
   8 transfers of one node (the DWC2 driver queues them; **check** the per-transfer cost at high
@@ -244,23 +244,23 @@ in the transmit stream library page. The repack of 8+8 bit samples that feeds it
 
 ## The common layer
 
-One small library, `lib/esp_sdr/src/esp_sdr_dma.c` with `include/esp_sdr/esp_sdr_dma.h`, over the
+One small library, `lib/zsdr/src/zsdr_dma.c` with `include/zsdr/zsdr_dma.h`, over the
 hal's LL calls (`ahb_dma_ll.h`, `axi_dma_ll.h`, and `gdma_ll.h` for the S3 and C6), in IRAM, with
 no interrupts required on the paced paths. Only the S3 backend is planned next.
 
 | Piece | What it does | Replaces |
 | --- | --- | --- |
-| `esdr_dma_ring` | A circular descriptor list over N nodes with an optional header hole. A completion walk from the last node seen uses the length write-back, so merged interrupts lose nothing. Gives a produced count and a node-valid check | The duplicate ring code in `esp_sdr_diag.c` and `esp_sdr_diag16.c` |
-| `esdr_dma_ring_swap(ring, node, spare)` | Re-points a finished node's descriptor at a spare buffer and returns the old one, with the margin check and a fence | `memcpy()` in osmosdr `batch_send()` |
-| `esdr_dma_gather(ch, dst, dst_len, src[], len[], n)` | Memory-to-memory: a chain over scattered sources and one over a contiguous destination. Returns when started; `esdr_dma_wait()` or EOF | The C6 staging copy, the S3 slot copies |
-| `esdr_dma_chain` | A queue of descriptors over caller buffers, sent as one chain when idle and retired on EOF | The send queue of `link_sdio.c` (keep its LL calls, share the queue logic) |
-| `esdr_regdma_list` (experimental) | Builds write and backup nodes for one register, at a pace | The paced TX and RX loops, if the spike works (on the S31 the write lands but a node costs 146 cycles against a CPU store's 48 to 52: no gain there) |
+| `zsdr_dma_ring` | A circular descriptor list over N nodes with an optional header hole. A completion walk from the last node seen uses the length write-back, so merged interrupts lose nothing. Gives a produced count and a node-valid check | The duplicate ring code in `zsdr_diag.c` and `zsdr_diag16.c` |
+| `zsdr_dma_ring_swap(ring, node, spare)` | Re-points a finished node's descriptor at a spare buffer and returns the old one, with the margin check and a fence | `memcpy()` in osmosdr `batch_send()` |
+| `zsdr_dma_gather(ch, dst, dst_len, src[], len[], n)` | Memory-to-memory: a chain over scattered sources and one over a contiguous destination. Returns when started; `zsdr_dma_gather_wait()` or EOF | The C6 staging copy, the S3 slot copies |
+| `zsdr_dma_chain` | A queue of descriptors over caller buffers, sent as one chain when idle and retired on EOF | The send queue of `link_sdio.c` (keep its LL calls, share the queue logic) |
+| `zsdr_regdma_list` (experimental) | Builds write and backup nodes for one register, at a pace | The paced TX and RX loops, if the spike works (on the S31 the write lands but a node costs 146 cycles against a CPU store's 48 to 52: no gain there) |
 | Backends | S3 and C6 `gdma_ll`; C5 AHB GDMA; S31 and P4 AXI GDMA (and AHB GDMA for peripherals on the AHB) | |
 
 Rules it enforces:
 
 - Descriptors and buffers live outside any bank or group the dump engine can own. The linker
-  snippets `esp_sdr_bank_*.ld` already check images; the descriptor sections join that check.
+  snippets `zsdr_bank_*.ld` already check images; the descriptor sections join that check.
 - No GDMA touches a bank while the engine owns it. The layer refuses a source or destination
   inside an owned bank, as the CPU code already avoids it.
 - One channel claim per app. The S31's "every run resets the whole AXI GDMA group" (it kills the

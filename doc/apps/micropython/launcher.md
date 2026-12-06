@@ -26,7 +26,7 @@ An app is laid out as in the [badge.team hatchery](https://badge.team/docs/hatch
   "name": "Waterfall",
   "description": "A gapless waterfall of 250 kHz.",
   "category": "receive",
-  "author": "esp-sdr",
+  "author": "zsdr",
   "revision": 1
 }
 ```
@@ -35,7 +35,7 @@ An app is laid out as in the [badge.team hatchery](https://badge.team/docs/hatch
 | --- | --- |
 | `category` | the menu's section (`receive` and `transmit` come first) |
 | `"hidden": true` | keeps the app out of the menu |
-| `"needs"` | an `esdr` function; without it in the board's module the app stays out of the menu |
+| `"needs"` | an `zsdr` function; without it in the board's module the app stays out of the menu |
 
 Bursts needs `trig_start`.
 
@@ -77,15 +77,15 @@ The bundled apps are:
 - **Bursts**, on the WHY2025 and MCH2022 badges: 80 MHz in channels, not a GRC export.
 
 :::{dropdown} Bursts channels
-The gapless stream in 40 channels with a burst detector each (`esdr.chan_power()` and `esdr.chan_bursts()`) where the radio streams it. Else, or by its chooser, 64 channels of triggered snapshots (`esdr.trig_get()` and `esdr.channelize()`).
+The gapless stream in 40 channels with a burst detector each (`zsdr.chan_power()` and `zsdr.chan_bursts()`) where the radio streams it. Else, or by its chooser, 64 channels of triggered snapshots (`zsdr.trig_get()` and `zsdr.channelize()`).
 :::
 
 :::{dropdown} App lifecycle
-Each app runs in a fresh interpreter. The launcher keeps the choice across a soft reset (`esdr.next_app()`), `main.py` runs the app, and when the app ends another soft reset brings the menu back with the app selected.
+Each app runs in a fresh interpreter. The launcher keeps the choice across a soft reset (`zsdr.next_app()`), `main.py` runs the app, and when the app ends another soft reset brings the menu back with the app selected.
 
-That soft reset also resets the radio. Every stream stops and its settings (frequency, gain, filter, channel bandwidth) go back to those `esdr.init()` found, so no app inherits another's (`esp_sdr_reset_settings()`).
+That soft reset also resets the radio. Every stream stops and its settings (frequency, gain, filter, channel bandwidth) go back to those `zsdr.init()` found, so no app inherits another's (`zsdr_reset_settings()`).
 
-On the WHY2025 badge the C6 gets `ESDR_REQ_RESET`, and `esdr.radio_state()` shows what it holds.
+On the WHY2025 badge the C6 gets `ZSDR_REQ_RESET`, and `zsdr.radio_state()` shows what it holds.
 :::
 
 ## Without a display
@@ -110,14 +110,14 @@ The app appears in the menu under its category, starts with the knob and returns
 
 ## Troubleshooting
 
-- **The app is not in the menu.** Its `metadata.json` has `"hidden": true`. Or the function its `"needs"` key names is missing from this board's `esdr` module.
+- **The app is not in the menu.** Its `metadata.json` has `"hidden": true`. Or the function its `"needs"` key names is missing from this board's `zsdr` module.
 - **An app that fails shows its error.** The error stays until the knob is pressed. The traceback is on the console.
 
 ## Further reading
 
 - **Go deeper:** [Bundled apps: Data link and Pcap](apps-datalink-pcap.md): two bundled apps in detail.
 - **Go deeper:** [Bundled apps: Scan](apps-scan.md): the panorama app.
-- **Look up:** [The esdr module and bench scripts](esdr-module.md): the calls the apps use.
+- **Look up:** [The zsdr module and bench scripts](zsdr-module.md): the calls the apps use.
 
 <!-- nav-start -->
 Previous: [micropython reference](index.md) · Up: [micropython reference](index.md) · Next: [GRC blocks and packet flowgraphs](grc-blocks.md)

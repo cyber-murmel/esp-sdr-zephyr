@@ -39,7 +39,7 @@ board without it).
 
 Build the tools::
 
-   L=modules/lib/libvrt; T=esp-sdr-zephyr/apps/vrt_49_2/tools
+   L=modules/lib/libvrt; T=zsdr/apps/vrt_49_2/tools
    nix-shell -p gcc --run "gcc -O2 -Wall -pthread -o build-clanker/host/vrt_udp $T/vrt_udp.c -I$L/include -I$L/src $L/src/vrt_*.c $L/src/timestamp_to_calendar.c"
 
 At 80 MB/s raise ``net.core.rmem_max`` (``sysctl``, root) or the kernel drops datagrams; vrt_udp

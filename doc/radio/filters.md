@@ -12,9 +12,9 @@ This page covers the analog low-pass filters on both paths and the one digital d
 
 The filter has one capacitor code per branch, I/Q. A larger code is narrower. Code 0 is the widest setting, not a bypass.
 
-- `esp_sdr_rx_set_lpf()` takes a raw code from 0, the widest, to `ESP_SDR_RX_LPF_MAX`. That is 63, and 127 on the ESP32, whose codes have seven bits.
-- `ESP_SDR_RX_LPF_AUTO`, -1, restores the PHY's calibrated setting.
-- `esp_sdr_rx_set_bandwidth()` picks a code for a two-sided bandwidth in MHz. 0 selects the widest setting, and a bandwidth outside the characterized range returns `-EINVAL`.
+- `zsdr_rx_set_lpf()` takes a raw code from 0, the widest, to `ZSDR_RX_LPF_MAX`. That is 63, and 127 on the ESP32, whose codes have seven bits.
+- `ZSDR_RX_LPF_AUTO`, -1, restores the PHY's calibrated setting.
+- `zsdr_rx_set_bandwidth()` picks a code for a two-sided bandwidth in MHz. 0 selects the widest setting, and a bandwidth outside the characterized range returns `-EINVAL`.
 - `probe lpf <rx> [txa [txb]]` in [rfprobe](../../tests/bench/rfprobe/README.rst) sets the codes on the bench: -1 the PHY's, 0 the widest.
 - An access to the analog block costs tens of microseconds. So the library writes the codes at front-end setup and on a change, not around every capture ([Analog I2C](../dev/analog-i2c.md#cost)).
 - [The S3 register page](../dev/registers-esp32s3.md#register-bbtop_r4-bbtop_r5-0x674-0x675) holds the vendor's scaling from a bandwidth to a code.
@@ -27,7 +27,7 @@ The codes sit in the analog block BBTOP.
 
 ### Code against bandwidth
 
-The figure shows the two-sided bandwidth each code gives, one panel per chip with the others in gray. These are the curves `esp_sdr_rx_set_bandwidth()` interpolates in. They come from upstream's table in `modules/lib/esp-sdr/main/common/rx_bandwidth.h`: approximate full -3 dB widths from median noise spectra (S).
+The figure shows the two-sided bandwidth each code gives, one panel per chip with the others in gray. These are the curves `zsdr_rx_set_bandwidth()` interpolates in. They come from upstream's table in `modules/lib/esp-sdr/main/common/rx_bandwidth.h`: approximate full -3 dB widths from median noise spectra (S).
 
 ![Six panels of the receive low-pass code against the two-sided bandwidth in MHz, one panel per chip with the other chips in gray. The ESP32-S3 falls from 69 MHz at code 0 to 13 MHz at code 60.](filters-rx-codes.svg)
 
@@ -37,7 +37,7 @@ The figure shows the two-sided bandwidth each code gives, one panel per chip wit
 - ESP32-C6 and ESP32-C5: the survey of [capture](../../samples/capture/README.rst) clamps to their range ([ESP32-C6 registers](../dev/registers-esp32c6.md#register-bbtop_r4-bbtop_r5-0x674-0x675)).
 - ESP32: seven-bit codes. Code 0 is wider than the measured span, so the widest point is code 8.
 - ESP32-C5: the range spans two PHY channel modes, mode 0 and mode 1, the PHY's wide path.
-- On the C5, above 23 MHz or for the widest setting, `esp_sdr_rx_set_bandwidth()` selects mode 1 with a full channel setup, as upstream does (`lib/esp_sdr/src/esp_sdr_rx.c`).
+- On the C5, above 23 MHz or for the widest setting, `zsdr_rx_set_bandwidth()` selects mode 1 with a full channel setup, as upstream does (`lib/zsdr/src/zsdr_rx.c`).
 
 ### Attenuation
 
@@ -65,7 +65,7 @@ The bias block is analog block 0x6a.
 
 ## Channel bandwidth mode
 
-The PHY's channel bandwidth mode selects the analog filters too. `esp_sdr_set_channel_bw()` sets it. It is the second argument of the blob's `set_chanfreq()`.
+The PHY's channel bandwidth mode selects the analog filters too. `zsdr_set_channel_bw()` sets it. It is the second argument of the blob's `set_chanfreq()`.
 
 - The library passes it to the PHY's channel setup. 0, the default, is the 20 MHz configuration the receiver was characterized with.
 - Above 2 the call returns `-EINVAL`.
@@ -90,7 +90,7 @@ An earlier run used the 40 MHz mode: the survey's edges, the advertising channel
 
 ## Decimation filter at 40 MS/s
 
-On the S3, `ESP_SDR_RATE_40MSPS` captures go through the radio's digital decimation filter ([Transceiver](transceiver.md#digital-edge)):
+On the S3, `ZSDR_RATE_40MSPS` captures go through the radio's digital decimation filter ([Transceiver](transceiver.md#digital-edge)):
 
 - The MER is the same as at 80 MS/s, with half the samples to process (M).
 - The filter spreads each symbol by about +-8 samples (M). The OFDM receiver's fine timing handles that ([QAM and OFDM](../modem/qam-ofdm.md)).
@@ -103,10 +103,10 @@ DUMP_CTRL_REG bit 15 turns the decimation filter on.
 
 The S3's transmit path has two code pairs the vendor PHY calibrates, A and B. As on the receive side, larger is narrower (D: inferred from the vendor's transmit setup).
 
-- `esp_sdr_tx_set_lpf(code_a, code_b)` (experimental) takes 0 to `ESP_SDR_RX_LPF_MAX`, or `ESP_SDR_RX_LPF_AUTO` for the PHY's code per sample. It writes them at once and keeps them across retunes.
+- `zsdr_tx_set_lpf(code_a, code_b)` (experimental) takes 0 to `ZSDR_RX_LPF_MAX`, or `ZSDR_RX_LPF_AUTO` for the PHY's code per sample. It writes them at once and keeps them across retunes.
 - `probe lpf <rx> [txa [txb]]` sets them on the bench.
 - [The S3 register page](../dev/registers-esp32s3.md#register-bbtop_r12-bbtop_r13-0x6712-0x6713) says what pair A's codes measured to.
-- On the C6 the same registers are probably the transmit pairs, but `esp_sdr_tx_set_lpf()` returns `-ENOTSUP` there.
+- On the C6 the same registers are probably the transmit pairs, but `zsdr_tx_set_lpf()` returns `-ENOTSUP` there.
 
 :::{dropdown} Transmit code registers
 Pair A is `0x67:12` and `0x67:13`. Pair B is `0x67:14` and `0x67:15`.
@@ -124,7 +124,7 @@ A complex stream shows a band as wide as its rate ([The radio](index.md)). What 
 At 8 MS/s with the LO 2 MHz off, the line at 2400 MHz showed at 2408 and at 2392 as strong as at 2400. The level was -45 dBFS over a floor of -83 (M, [log](../dev/gain-measurements.md#esp32-s31-display-snapshots-bench-date-not-recorded)). The images lie 6 MHz from the LO, inside the filter's narrowest setting. So the MicroPython app's snapshots run at 20 MS/s, the LO 5 MHz below the center, the filter at 13 MHz:
 
 - The filter is what keeps out the band's image, 20 MHz off: a bandwidth set wider lets it in.
-- The app's own decimator, `stream_decimate()` in `cmod/esdr_local.c`, leaves the noise floor flat within 2 dB over the band's middle 3/4 and 3 to 5 dB down at its edges (M).
+- The app's own decimator, `stream_decimate()` in `cmod/zsdr_local.c`, leaves the noise floor flat within 2 dB over the band's middle 3/4 and 3 to 5 dB down at its edges (M).
 - A signal exactly at the center goes with the snapshot's mean.
 
 The app's settings are in [micropython](../../apps/micropython/README.rst).

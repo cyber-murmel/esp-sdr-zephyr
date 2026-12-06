@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.dma_ring:
+  unit.zsdr.dma_ring:
     tags:
-      - esp-sdr
+      - zsdr
       - dma
     platform_allow:
       - native_sim

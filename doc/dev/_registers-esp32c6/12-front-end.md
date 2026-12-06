@@ -159,7 +159,7 @@ TX DC value
 The C6 `set_txdc_dig(i, q)`, the only code that writes the register, writes only
 FE_TXDC_I and FE_TXDC_Q; the identical C61 function writes 0x600a0c08, the register
 upstream's first C5 code drove CPU-paced I/Q through (`TXDC_REG`, `emit_iq()`).
-The library's paced transmit (`esp_sdr_paced.c`, `TXDC_REG`) writes it CPU-paced
+The library's paced transmit (`zsdr_paced.c`, `TXDC_REG`) writes it CPU-paced
 after the vendor CW and `ram_stop_tx_tone()`, keeping bits 31:20.
 
 Evidence:
@@ -205,7 +205,7 @@ Modes 0 to 3 gave the same sums in FE_IQE_POW_REG and FE_IQE_POW_I_REG.
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_priv.h:119-121`, `lib/esp_sdr/src/esp_sdr_paced.c`; *measured* bench 2026-10-19 (modes)
+- *working* `lib/zsdr/src/zsdr_priv.h:119-121`, `lib/zsdr/src/zsdr_paced.c`; *measured* bench 2026-10-19 (modes)
 
 #### Register FE_IQE_CTRL1_REG (0x600a0474)
 
@@ -228,7 +228,7 @@ can be read while it counts. Restarting is enable, then enable with start.
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_priv.h:122-129`, `lib/esp_sdr/src/esp_sdr_paced.c`
+- *working* `lib/zsdr/src/zsdr_priv.h:122-129`, `lib/zsdr/src/zsdr_paced.c`
 
 #### Register FE_IQE_SUM_I_REG (0x600a0488)
 
@@ -243,7 +243,7 @@ receive's boxcar decimator.
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_paced.c`
+- *working* `lib/zsdr/src/zsdr_paced.c`
 
 #### Register FE_IQE_SUM_Q_REG (0x600a048c)
 
@@ -255,7 +255,7 @@ IQ estimator: sum of Q since the run started, times 64 (signed)
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_paced.c`
+- *working* `lib/zsdr/src/zsdr_paced.c`
 
 #### Register FE_IQE_POW_REG (0x600a0490)
 
@@ -276,7 +276,7 @@ out with FE_IQE_SUM_I_REG and FE_IQE_SUM_Q_REG. Whether it saturates or wraps pa
 
 Evidence:
 
-- *measured* bench 2026-10-20 (simultaneous dump and estimator); *working* `lib/esp_sdr/src/esp_sdr_trig.c`
+- *measured* bench 2026-10-20 (simultaneous dump and estimator); *working* `lib/zsdr/src/zsdr_trig.c`
 
 #### Register FE_IQE_POW_I_REG (0x600a0494)
 

@@ -6,7 +6,7 @@ Built and run on the CoreBoard (cb1, cb2). Shared fragments in `lib/app_common/n
   clocks), the PHY's `default-speeds` deleted for 1000BASE-T. Same content as the board overlay of
   `apps/vrt_49_2`, which stays as it is. multiapp's board overlay `#include`s it.
 - `net.conf`: DHCPv4 and IPv6 (link-local, SLAAC, ND), UDP and TCP, the net shell, no static
-  address, hostname `esdr` with the whole MAC appended in hex (`esdr0123456789ab`), the mDNS responder. Buffers
+  address, hostname `zsdr` with the whole MAC appended in hex (`zsdr0123456789ab`), the mDNS responder. Buffers
   for a control plane: 6 RX and 4 TX packets, 7 RX and 3 TX buffers of 1536 bytes (64 byte
   aligned for the MAC's DMA), 4 RX and 4 TX descriptors, 4 contexts, 3 connections (phase 2 raises them to 8 contexts and 10 connections, phase 3 to 10 and 12, below). The network
   threads and the TCP worker run preemptible at priority 10 and the MAC's refill thread at 9:
@@ -18,7 +18,7 @@ Built and run on the CoreBoard (cb1, cb2). Shared fragments in `lib/app_common/n
   line). `socs/esp32s31_hpcore.conf` sets `NETWORKING=n`, `net.conf` turns it on after it: a build
   without sysbuild has no network stack. The S3 targets keep `prj.conf`'s `NETWORKING=y`.
 - `apps/multiapp/net_psram_s31.ld` (a `RAM_SECTIONS` snippet, the technique of
-  `lib/esp_sdr/esp_sdr_txmem_s31.ld`) puts the network management and RX stacks, the TCP work queue
+  `lib/zsdr/zsdr_txmem_s31.ld`) puts the network management and RX stacks, the TCP work queue
   and sockets service stacks, the log and esp_timer stacks and the two DNS message data pools into
   PSRAM (PSRAM is accessible only after `PRE_KERNEL_1` priority 40).
 - `apps/multiapp/multiapp_lpram_s31.ld` puts cold stacks and buffers in LP RAM (below).
@@ -30,7 +30,7 @@ Built and run on the CoreBoard (cb1, cb2). Shared fragments in `lib/app_common/n
 - The EMAC's DMA does not reach PSRAM. TX buffers in PSRAM: every send fails. RX buffers in PSRAM:
   pings of 500 bytes and more are lost. With both internal: ping 56 to 1400 bytes without loss,
   1 Gbit link, SLAAC works. So the network data buffers and the MAC's descriptors stay internal
-  (no option for PSRAM; `ESP_SDR_S31_TXMEM_NETTX_PSRAM` is documented as broken).
+  (no option for PSRAM; `ZSDR_S31_TXMEM_NETTX_PSRAM` is documented as broken).
   Correction (2026-12-04): the DMA does reach PSRAM. The failures came from the Zephyr driver's fixed
   bursts without a BLEN bit (single-beat AXI reads, every frame over the 256 byte TX FIFO underflowed).
   With mixed bursts, as ESP-IDF sets them, transmit buffers in PSRAM work (help of that option);
@@ -51,7 +51,7 @@ threads run through flash operations, and it is accessible from reset. It is slo
 with the app's stack, the USB device thread and the UDC thread there lost samples (osmosdr at
 20 MS/s: ring stopped, 1466 device overflows), so those stay internal. The linker's region check
 bounds the section, and ASSERTs check the main stack and the heap are in it. The "no atomics in LP
-RAM" rule of `esp_sdr_place.h` is an assumption of that header (commit 716790e), not a measurement;
+RAM" rule of `zsdr_place.h` is an assumption of that header (commit 716790e), not a measurement;
 nothing placed here has an atomic.
 In this first fit the module heap was 117760 B (osmosdr's measured use, 116292 B, plus a 1.4 KB margin) and the image
 ended 512 B below the ring. Phase 2 moved osmosdr out of it: the module heap is 16384 B now ([Memory: the group 3 heap](#memory-the-group-3-heap)).
@@ -84,7 +84,7 @@ ended 512 B below the ring. Phase 2 moved osmosdr out of it: the module heap is 
   is there. They cost 5.7 KB of internal RAM (the 4 KB cache, the FATFS object, the thread's 1152 byte stack).
 - Board gate (cb1): osmosdr at 20 MS/s for 300 s with the network up, 0 gaps; a warm reboot in
   the middle of a stream boots MCUboot fine. Also on the board: DHCPv4 binds, SLAAC, mDNS resolves
-  `esdr<mac>.local`, pings 56 to 1400 B over IPv4 and IPv6 without loss. A UART capture on the host
+  `zsdr<mac>.local`, pings 56 to 1400 B over IPv4 and IPv6 without loss. A UART capture on the host
   during a stream shows about 21 gaps/s: a measurement artefact of the capture, not of the image.
 - Priorities: the stream runs on the app thread (0) and the USB device and UDC threads (8). The
   network threads and the TCP worker are at 10, the MAC's refill thread at 9; the system work queue is

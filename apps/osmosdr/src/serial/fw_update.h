@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Firmware update over the link (fw_update.c): ESDR_REQ_FW_BEGIN, _WRITE and _END.
+ * Firmware update over the link (fw_update.c): ZSDR_REQ_FW_BEGIN, _WRITE and _END.
  */
 
 #ifndef FW_UPDATE_H_

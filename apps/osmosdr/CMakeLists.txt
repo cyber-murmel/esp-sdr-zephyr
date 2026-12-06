@@ -20,7 +20,7 @@ if(osmosdr_board MATCHES "^(esp32s31_function_coreboard|ues31s043h800v480c_u)(/|
 endif()
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(esp_sdr_osmosdr)
+project(zsdr_osmosdr)
 
 # The sources of the variant the SoC selects (Kconfig, OSMOSDR_VARIANT).
 include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)

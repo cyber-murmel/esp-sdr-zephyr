@@ -2,11 +2,11 @@
 
 Per frame:
 
-1. The window (Q15, from `esp_sdr_window()`) and a halving.
+1. The window (Q15, from `zsdr_window()`) and a halving.
 2. A radix-2 FFT that halves every stage.
 3. `L = 256 log2 |X|^2` plus 512 per halving plus an offset that puts a full-scale tone at 0 dB.
 4. The average `s += F(L - s)`, from a table that makes it the linear exponential average of
-   `esdr.psd()`.
+   `zsdr.psd()`.
 5. Every few frames, the columns (the max of their bins, with a start bin and step for zoom),
    scaled into a waterfall line and the trace's rows.
 
@@ -74,7 +74,7 @@ and IQ8 and no block formats.
 
 - The LED fades on the UP5K's hard PWM (`SB_LEDDA_IP`), which the driver sets up over one register
   at boot.
-- Colour and brightness come from `CONFIG_ESDR_FPGA_LED_RED`, `_GREEN` and `_BLUE`.
+- Colour and brightness come from `CONFIG_ZSDR_FPGA_LED_RED`, `_GREEN` and `_BLUE`.
 - They stay out of the bitstream on purpose: this close to full, new constants alone moved the
   clock from 32.1 to 28.75 MHz, which fails, and the seed moves it as far (29.2 to 32.25 MHz).
 
@@ -83,14 +83,14 @@ and IQ8 and no block formats.
 ```sh
 nix-shell shell.nix
 cd gateware
-python3 -m esdr_fpga.build top --out <dir>     # bitstream <dir>/top/top.bin, utilisation, fmax
+python3 -m zsdr_fpga.build top --out <dir>     # bitstream <dir>/top/top.bin, utilisation, fmax
 python3 -m pytest tests                       # simulations against model.py
-python3 -m esdr_fpga.regs > ../include/esp_sdr/esdr_fpga_regs.h
+python3 -m zsdr_fpga.regs > ../include/zsdr/zsdr_fpga_regs.h
 ```
 
 #### Loading the bitstream
 
-- `CONFIG_ESDR_FPGA_IMAGE` embeds a bitstream; the driver loads it at boot (38 ms).
+- `CONFIG_ZSDR_FPGA_IMAGE` embeds a bitstream; the driver loads it at boot (38 ms).
 - Zephyr's `lattice,ice40-fpga` driver configures the FPGA at 25 MHz, the configuration port's
   limit in the data sheet; frames run at 40 MHz.
 - The image goes over SPI3 with SS low.
@@ -110,8 +110,8 @@ python3 -m esdr_fpga.regs > ../include/esp_sdr/esdr_fpga_regs.h
 
 #### Integration test
 
-`tests/integration/esdr_fpga` checks loading, the link, the panel and the DSP on the badge, with the
-bitstream from `ESDR_FPGA_IMAGE`. How it is deployed is in [Testing](../../dev/testing.md).
+`tests/integration/zsdr_fpga` checks loading, the link, the panel and the DSP on the badge, with the
+bitstream from `ZSDR_FPGA_IMAGE`. How it is deployed is in [Testing](../../dev/testing.md).
 
 ## Links to the host
 
@@ -124,13 +124,13 @@ compares the serial links of all boards.
 
 `apps/osmosdr (serial variant)`'s plain transport on the UART sends blocks of 4096 bytes whatever they hold,
 has no checksum and resynchronises on a magic number. On the badge's UART, without flow control
-wires, `esp_sdr/esdr_link.h` replaces it. A frame says what it is and how many came before it, and
+wires, `zsdr/zsdr_link.h` replaces it. A frame says what it is and how many came before it, and
 a lost byte costs that frame, not the stream.
 
 #### Frames
 
 - Type, flags, sequence number, payload, CRC-32, the whole COBS encoded and ended by a zero.
-- Requests and replies carry `esdr_proto.h`'s frames as they are, so the handlers did not change.
+- Requests and replies carry `zsdr_proto.h`'s frames as they are, so the handlers did not change.
 - A block goes by its length.
 
 #### Who speaks what
@@ -151,7 +151,7 @@ a lost byte costs that frame, not the stream.
 
 #### Rate
 
-- `ESDR_REQ_SET_LINK_BAUD` changes the rate, in the old rate's reply; both ends move and the host
+- `ZSDR_REQ_SET_LINK_BAUD` changes the rate, in the old rate's reply; both ends move and the host
   says hello again.
 - A host that finds no answer at 2 Mbaud (its predecessor went away at 5) resets the ESP32 over USB
   and starts anew.
@@ -159,9 +159,9 @@ a lost byte costs that frame, not the stream.
 
 #### The hosts
 
-- `FramedLink` in `apps/osmosdr/soapy/SoapyEsdr.cpp` finds the badge by itself and gives its callers
+- `FramedLink` in `apps/osmosdr/soapy/SoapyZsdr.cpp` finds the badge by itself and gives its callers
   the padded blocks they expect.
-- `EsdrFramed` in `apps/osmosdr/tools/esdr_serial.py` is the other.
+- `ZsdrFramed` in `apps/osmosdr/tools/zsdr_serial.py` is the other.
 - Both run over libusb on interface 6.
 
 #### UART or FPGA
@@ -187,9 +187,9 @@ ESP32 --SPI3 DMA, 40 MHz--> FPGA 32 KiB FIFO --15 Mbaud--> RP2040 PIO --DMA--> 3
 
 #### FPGA side
 
-- `gateware/esdr_fpga/link.py` is a bitstream of its own (`link.bin`): 599 of 5280 cells, 44.87 MHz
+- `gateware/zsdr_fpga/link.py` is a bitstream of its own (`link.bin`): 599 of 5280 cells, 44.87 MHz
   against the 30 asked for.
-- SPI frames with opcode 0x20 (`ESDR_LINK_FPGA_OP`) go into a FIFO in one SPRAM block.
+- SPI frames with opcode 0x20 (`ZSDR_LINK_FPGA_OP`) go into a FIFO in one SPRAM block.
 - They go out at 30 MHz / 2 = 15 Mbaud, 8N1, on pin 9.
 - A low ready line on pin 6 holds it back at the next frame's end.
 - Bit 1 of register CAPS says the bitstream has all this; registers count what is free, sent, lost

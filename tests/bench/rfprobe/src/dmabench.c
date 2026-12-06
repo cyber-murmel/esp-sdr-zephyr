@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * "probe dma" (ESP32-S3): what the two DMAs of esp_sdr_dma.h can do for a radio that wants to be
+ * "probe dma" (ESP32-S3): what the two DMAs of zsdr_dma.h can do for a radio that wants to be
  * coordinated by DMA, with as little CPU as possible. Results and reasoning: doc/dev/dma-chains.md.
  *
  *   sram            GDMA SRAM to SRAM, descriptor chains against memcpy
@@ -34,13 +34,13 @@
 #include <soc/sensitive_reg.h>
 #include <soc/system_reg.h>
 
-#include <esp_sdr/esp_sdr_dma.h>
-#include <esp_sdr/esp_sdr_xtensa.h>
-#if defined(CONFIG_ESP_SDR_RING)
-#include <esp_sdr/esp_sdr_ring.h>
+#include <zsdr/zsdr_dma.h>
+#include <zsdr/zsdr_xtensa.h>
+#if defined(CONFIG_ZSDR_RING)
+#include <zsdr/zsdr_ring.h>
 #endif
-#if defined(CONFIG_ESP_SDR_ARB)
-#include <esp_sdr/esp_sdr_arb.h>
+#if defined(CONFIG_ZSDR_ARB)
+#include <zsdr/zsdr_arb.h>
 #endif
 
 #include "dmabench.h"
@@ -51,12 +51,12 @@
 #define WAIT_US 5000U
 #define BK_TIMEOUT_US 1000U
 
-/* The Wi-Fi MAC's dump engine (esp_sdr_priv.h): DUMP_CONFIG_REG is rewritten whole by every arm. */
+/* The Wi-Fi MAC's dump engine (zsdr_priv.h): DUMP_CONFIG_REG is rewritten whole by every arm. */
 #define MAC_DUMP_CTRL_REG   0x60033d5cU
 #define MAC_DUMP_CTRL_RUN   BIT(31)
 #define MAC_DUMP_CONFIG_REG 0x60033d90U
 
-extern bool esp_sdr_ready;
+extern bool zsdr_ready;
 
 /* 8 channels of 48 words (SOC_RMT_MEM_WORDS_PER_CHANNEL). */
 #define RMT_WORDS 384U
@@ -81,45 +81,45 @@ static uint32_t mbps_x100(uint32_t bytes, uint32_t cyc)
 #define CANARY       0xc0ffee11U
 #define CANARY_WORDS 16U
 
-static struct esp_sdr_dma_desc dma_tx[DMA_TX_DESCS], dma_rx[DMA_RX_DESCS];
+static struct zsdr_dma_desc dma_tx[DMA_TX_DESCS], dma_rx[DMA_RX_DESCS];
 /*
  * Buffers of a chain and the canaries behind them: the first two quarters of the capture bank
  * (the image has no room for 32 KiB; the CPUs own the bank while nothing captures or loops).
  */
-extern uint32_t __esp_sdr_bank_start[];
-#define buf_src (__esp_sdr_bank_start)
-#define buf_dst (__esp_sdr_bank_start + (DMA_BYTES / 4U + CANARY_WORDS))
+extern uint32_t __zsdr_bank_start[];
+#define buf_src (__zsdr_bank_start)
+#define buf_dst (__zsdr_bank_start + (DMA_BYTES / 4U + CANARY_WORDS))
 /* The register rows' word lists follow: pattern, read back, the RMT RAM's saved words. */
-#define LIST_BASE (__esp_sdr_bank_start + 2U * (DMA_BYTES / 4U + CANARY_WORDS))
+#define LIST_BASE (__zsdr_bank_start + 2U * (DMA_BYTES / 4U + CANARY_WORDS))
 #define pat (LIST_BASE)
 #define back (LIST_BASE + RMT_WORDS)
 #define rmt_saved (LIST_BASE + 2U * RMT_WORDS)
-#define BANK_OK ESP_SDR_DMA_CPU_OWNS_BANKS
+#define BANK_OK ZSDR_DMA_CPU_OWNS_BANKS
 static char dma_dbg[300];
 
-static int gdma_open(const struct shell *sh, struct esp_sdr_dma *h)
+static int gdma_open(const struct shell *sh, struct zsdr_dma *h)
 {
-	int ret = esp_sdr_dma_claim(h);
+	int ret = zsdr_dma_claim(h);
 
 	if (ret != 0) {
 		shell_error(sh, "dma: no gdma channel (%d)", ret);
 		return ret;
 	}
 	shell_print(sh, "gdma channel pair %u, descriptors %u B each, cpu %u MHz", h->ch,
-		    U(sizeof(struct esp_sdr_dma_desc)), U(cyc_us()));
+		    U(sizeof(struct zsdr_dma_desc)), U(cyc_us()));
 	return 0;
 }
 
 /* One chain: best of 4 runs; setup is the CPU time to write the lists. */
-static void dma_row(const struct shell *sh, struct esp_sdr_dma *h, uint32_t bytes, uint32_t piece,
+static void dma_row(const struct shell *sh, struct zsdr_dma *h, uint32_t bytes, uint32_t piece,
 		    bool burst)
 {
-	struct esp_sdr_dma_job job = {.tx = dma_tx, .tx_max = DMA_TX_DESCS, .rx = dma_rx,
+	struct zsdr_dma_job job = {.tx = dma_tx, .tx_max = DMA_TX_DESCS, .rx = dma_rx,
 				      .rx_max = DMA_RX_DESCS};
 	uint32_t setup = 0, best = UINT32_MAX, t0, bad = 0;
 	int ret = 0;
 
-	esp_sdr_dma_burst(h, burst);
+	zsdr_dma_burst(h, burst);
 	for (uint32_t k = 0; k < CANARY_WORDS; k++) {
 		buf_dst[bytes / 4U + k] = CANARY;
 		buf_src[bytes / 4U + k] = CANARY;
@@ -128,16 +128,16 @@ static void dma_row(const struct shell *sh, struct esp_sdr_dma *h, uint32_t byte
 		unsigned int key = arch_irq_lock();
 
 		memset(buf_dst, 0, bytes);
-		t0 = esp_sdr_ccount();
-		ret = esp_sdr_dma_copy_build(&job, buf_dst, buf_src, bytes, piece, BANK_OK);
-		setup = esp_sdr_ccount() - t0;
+		t0 = zsdr_ccount();
+		ret = zsdr_dma_copy_build(&job, buf_dst, buf_src, bytes, piece, BANK_OK);
+		setup = zsdr_ccount() - t0;
 		if (ret == 0) {
-			t0 = esp_sdr_ccount();
-			ret = esp_sdr_dma_start(h, &job);
+			t0 = zsdr_ccount();
+			ret = zsdr_dma_start(h, &job);
 			if (ret == 0) {
-				ret = esp_sdr_dma_wait(h, WAIT_US);
+				ret = zsdr_dma_wait(h, WAIT_US);
 			}
-			best = MIN(best, esp_sdr_ccount() - t0);
+			best = MIN(best, zsdr_ccount() - t0);
 		}
 		arch_irq_unlock(key);
 		if (ret != 0) {
@@ -147,7 +147,7 @@ static void dma_row(const struct shell *sh, struct esp_sdr_dma *h, uint32_t byte
 	if (ret != 0) {
 		shell_print(sh, "dma sram %5u B in %3u x %4u B%s: error %d", U(bytes), U(job.ntx),
 			    U(piece), burst ? " burst" : "", ret);
-		shell_print(sh, "  %s", esp_sdr_dma_debug(h, dma_dbg, sizeof(dma_dbg)));
+		shell_print(sh, "  %s", zsdr_dma_debug(h, dma_dbg, sizeof(dma_dbg)));
 		return;
 	}
 	for (uint32_t k = 0; k < CANARY_WORDS; k++) {
@@ -162,16 +162,16 @@ static void dma_row(const struct shell *sh, struct esp_sdr_dma *h, uint32_t byte
 }
 
 /* A loop of reads, alone and while a 1600 B chain runs: whether it slowed down. */
-static void dma_overlap(const struct shell *sh, struct esp_sdr_dma *h)
+static void dma_overlap(const struct shell *sh, struct zsdr_dma *h)
 {
-	struct esp_sdr_dma_job job = {.tx = dma_tx, .tx_max = DMA_TX_DESCS, .rx = dma_rx,
+	struct zsdr_dma_job job = {.tx = dma_tx, .tx_max = DMA_TX_DESCS, .rx = dma_rx,
 				      .rx_max = DMA_RX_DESCS};
 	/* Image data (the descriptors') and the destination buffer. */
 	const volatile uint32_t *where[2] = {(const volatile uint32_t *)dma_tx, buf_dst + 2048U};
 	static const char *const name[2] = {"image", "destination"};
 	enum { READS = 1024 };
 
-	if (esp_sdr_dma_copy_build(&job, buf_dst, buf_src, DMA_BYTES, 1600U, BANK_OK) != 0) {
+	if (zsdr_dma_copy_build(&job, buf_dst, buf_src, DMA_BYTES, 1600U, BANK_OK) != 0) {
 		return;
 	}
 	for (int w = 0; w < 2; w++) {
@@ -179,19 +179,19 @@ static void dma_overlap(const struct shell *sh, struct esp_sdr_dma *h)
 		unsigned int key = arch_irq_lock();
 		bool done;
 
-		t0 = esp_sdr_ccount();
+		t0 = zsdr_ccount();
 		for (int k = 0; k < READS; k++) {
 			sum += where[w][k];
 		}
-		alone = esp_sdr_ccount() - t0;
-		(void)esp_sdr_dma_start(h, &job);
-		t0 = esp_sdr_ccount();
+		alone = zsdr_ccount() - t0;
+		(void)zsdr_dma_start(h, &job);
+		t0 = zsdr_ccount();
 		for (int k = 0; k < READS; k++) {
 			sum += where[w][k];
 		}
-		during = esp_sdr_ccount() - t0;
-		done = esp_sdr_dma_done(h);
-		(void)esp_sdr_dma_wait(h, WAIT_US);
+		during = zsdr_ccount() - t0;
+		done = zsdr_dma_done(h);
+		(void)zsdr_dma_wait(h, WAIT_US);
 		arch_irq_unlock(key);
 		shell_print(sh, "dma overlap, cpu reads %u words of %s: alone %u cyc, with the"
 			    " chain %u cyc (chain %s)%s", U(READS), name[w], U(alone), U(during),
@@ -203,7 +203,7 @@ static void dma_overlap(const struct shell *sh, struct esp_sdr_dma *h)
 static int bench_sram(const struct shell *sh)
 {
 	static const uint16_t pieces[] = {4092U, 1600U, 400U, 160U, 80U};
-	struct esp_sdr_dma h;
+	struct zsdr_dma h;
 	uint32_t x = 1U, t0, cpu = UINT32_MAX;
 	int ret = gdma_open(sh, &h);
 
@@ -227,16 +227,16 @@ static int bench_sram(const struct shell *sh)
 	for (int i = 0; i < 4; i++) {
 		unsigned int key = arch_irq_lock();
 
-		t0 = esp_sdr_ccount();
+		t0 = zsdr_ccount();
 		memcpy(buf_dst, buf_src, DMA_BYTES);
-		cpu = MIN(cpu, esp_sdr_ccount() - t0);
+		cpu = MIN(cpu, zsdr_ccount() - t0);
 		arch_irq_unlock(key);
 	}
 	shell_print(sh, "cpu memcpy %u B: %u cyc, %u.%02u MB/s", U(DMA_BYTES), U(cpu),
 		    U(mbps_x100(DMA_BYTES, cpu) / 100U), U(mbps_x100(DMA_BYTES, cpu) % 100U));
-	esp_sdr_dma_burst(&h, false);
+	zsdr_dma_burst(&h, false);
 	dma_overlap(sh, &h);
-	esp_sdr_dma_release(&h);
+	zsdr_dma_release(&h);
 	return 0;
 }
 
@@ -245,18 +245,18 @@ static int bench_sram(const struct shell *sh)
 /* The radio's clock on and the dump engine idle, as the earlier wpan bench required. */
 static int mac_prep(const struct shell *sh)
 {
-#if defined(CONFIG_ESP_SDR_RING)
-	if (esp_sdr_ring_active() || esp_sdr_ring_burst_busy()) {
+#if defined(CONFIG_ZSDR_RING)
+	if (zsdr_ring_active() || zsdr_ring_burst_busy()) {
 		shell_error(sh, "dma mac: ring or burst running");
 		return -EBUSY;
 	}
 #endif
-	if (!esp_sdr_ready) {
+	if (!zsdr_ready) {
 		shell_error(sh, "dma mac: radio never initialised");
 		return -EBUSY;
 	}
-#if defined(CONFIG_ESP_SDR_ARB)
-	if (!esp_sdr_arb_wifi_attached())
+#if defined(CONFIG_ZSDR_ARB)
+	if (!zsdr_arb_wifi_attached())
 #endif
 	{
 		PERIPH_RCC_ATOMIC() {
@@ -340,9 +340,9 @@ static int bench_reg(const struct shell *sh, bool mac)
 	const char *name = mac ? "DUMP_CONFIG_REG" : "RTC_CNTL_STORE7";
 	volatile uint32_t *reg = (volatile uint32_t *)(mac ? MAC_DUMP_CONFIG_REG : RTC_CNTL_STORE7_REG);
 	static uint32_t val;
-	struct esp_sdr_dma_job job = {.tx = dma_tx, .tx_max = DMA_TX_DESCS, .rx = dma_rx,
+	struct zsdr_dma_job job = {.tx = dma_tx, .tx_max = DMA_TX_DESCS, .rx = dma_rx,
 				      .rx_max = DMA_RX_DESCS};
-	struct esp_sdr_dma h;
+	struct zsdr_dma h;
 	uint32_t old, after, expect, zero, zero2, mon_dma, mon_bk;
 	int ret = mac ? mac_prep(sh) : 0;
 
@@ -360,12 +360,12 @@ static int bench_reg(const struct shell *sh, bool mac)
 			  SENSITIVE_DMA_APBPERI_PMS_MONITOR_VIOLATE_EN,
 			  SENSITIVE_DMA_APBPERI_PMS_MONITOR_VIOLATE_CLR);
 	mon_bk = backup_mon_arm();
-	ret = esp_sdr_dma_copy_build(&job, (void *)reg, &val, sizeof(val), sizeof(val), 0U);
+	ret = zsdr_dma_copy_build(&job, (void *)reg, &val, sizeof(val), sizeof(val), 0U);
 	if (ret == 0) {
-		ret = esp_sdr_dma_start(&h, &job);
+		ret = zsdr_dma_start(&h, &job);
 	}
 	if (ret == 0) {
-		ret = esp_sdr_dma_wait(&h, WAIT_US);
+		ret = zsdr_dma_wait(&h, WAIT_US);
 	}
 	after = *reg;
 	*reg = old;
@@ -377,7 +377,7 @@ static int bench_reg(const struct shell *sh, bool mac)
 	backup_mon_print(sh, mon_bk);
 	REG_WRITE(SENSITIVE_DMA_APBPERI_PMS_MONITOR_1_REG, mon_dma);
 	REG_WRITE(SENSITIVE_BACKUP_BUS_PMS_MONITOR_1_REG, mon_bk);
-	shell_print(sh, "  %s", esp_sdr_dma_debug(&h, dma_dbg, sizeof(dma_dbg)));
+	shell_print(sh, "  %s", zsdr_dma_debug(&h, dma_dbg, sizeof(dma_dbg)));
 	shell_print(sh, "  rx desc 0x%08x 0x%08x 0x%08x, tx desc 0x%08x 0x%08x 0x%08x",
 		    U(dma_rx[0].w[0]), U(dma_rx[0].w[1]), U(dma_rx[0].w[2]), U(dma_tx[0].w[0]),
 		    U(dma_tx[0].w[1]), U(dma_tx[0].w[2]));
@@ -385,7 +385,7 @@ static int bench_reg(const struct shell *sh, bool mac)
 		    " gdma write to %s: ret %d, reads 0x%08x (before it 0x%08x, wanted 0x%08x): %s",
 		    expect != zero ? "yes" : "NO", U(zero), U(val), U(expect), name, ret, U(after),
 		    U(zero2), U(expect), after == expect && after != zero2 ? "landed" : "did not land");
-	esp_sdr_dma_release(&h);
+	zsdr_dma_release(&h);
 	return ret;
 }
 
@@ -451,30 +451,30 @@ static uint32_t poll_done(uint32_t t0)
 	uint32_t t = 0;
 
 	do {
-		t = esp_sdr_ccount() - t0;
-	} while (!esp_sdr_bkdma_done() && t < k_us_to_cyc_ceil32(BK_TIMEOUT_US));
+		t = zsdr_ccount() - t0;
+	} while (!zsdr_bkdma_done() && t < k_us_to_cyc_ceil32(BK_TIMEOUT_US));
 	return t;
 }
 
 /* One pass: the run started (cold: every register stored again), start call and to-done cycles. */
-static int bk_pass(const struct esp_sdr_bkdma_run *r, bool cold, uint32_t *start, uint32_t *total)
+static int bk_pass(const struct zsdr_bkdma_run *r, bool cold, uint32_t *start, uint32_t *total)
 {
 	unsigned int key = arch_irq_lock();
 	uint32_t t0, t1;
 	int ret;
 
 	if (cold) {
-		esp_sdr_bkdma_forget();
+		zsdr_bkdma_forget();
 	}
 	/* Drain the CPU's own peripheral stores first, so they are not timed. */
 	barrier_dmem_fence_full();
-	t0 = esp_sdr_ccount();
-	esp_sdr_bkdma_start(r);
-	t1 = esp_sdr_ccount();
+	t0 = zsdr_ccount();
+	zsdr_bkdma_start(r);
+	t1 = zsdr_ccount();
 	*total = poll_done(t0);
 	*start = t1 - t0;
 	arch_irq_unlock(key);
-	ret = esp_sdr_bkdma_wait(k_us_to_cyc_ceil32(BK_TIMEOUT_US));
+	ret = zsdr_bkdma_wait(k_us_to_cyc_ceil32(BK_TIMEOUT_US));
 	return ret;
 }
 
@@ -483,13 +483,13 @@ static uint32_t slope_w[2], base1[2];
 /* n words to the block and back, each cold (first run) and warm (the same run again). */
 static void regs_row(const struct shell *sh, uint32_t n)
 {
-	struct esp_sdr_bkdma_run wr, rd;
+	struct zsdr_bkdma_run wr, rd;
 	uint32_t start, total, landed;
 	int ret;
 
 	pat_fill(n);
-	if (esp_sdr_bkdma_prepare(&wr, RMT_RAM, pat, n, BANK_OK, NULL) != 0 ||
-	    esp_sdr_bkdma_prepare(&rd, RMT_RAM, back, n, ESP_SDR_BKDMA_TO_MEM | BANK_OK, NULL) != 0) {
+	if (zsdr_bkdma_prepare(&wr, RMT_RAM, pat, n, BANK_OK, NULL) != 0 ||
+	    zsdr_bkdma_prepare(&rd, RMT_RAM, back, n, ZSDR_BKDMA_TO_MEM | BANK_OK, NULL) != 0) {
 		shell_error(sh, "dma regs: bad size %u", U(n));
 		return;
 	}
@@ -545,14 +545,14 @@ static int regs_mac(const struct shell *sh)
 {
 	static uint32_t val = 0x000d2141U;
 	volatile uint32_t *reg = (volatile uint32_t *)MAC_DUMP_CONFIG_REG;
-	struct esp_sdr_bkdma_run r;
+	struct zsdr_bkdma_run r;
 	uint32_t old, zero, expect, start, total, after, mon;
 	int ret = mac_prep(sh);
 
 	if (ret != 0) {
 		return ret;
 	}
-	ret = esp_sdr_bkdma_prepare(&r, MAC_DUMP_CONFIG_REG, &val, 1U, 0U, NULL);
+	ret = zsdr_bkdma_prepare(&r, MAC_DUMP_CONFIG_REG, &val, 1U, 0U, NULL);
 	if (ret != 0) {
 		return ret;
 	}
@@ -580,7 +580,7 @@ static int bench_regs(const struct shell *sh, size_t argc, char **argv)
 	static const uint16_t sweep[] = {1, 2, 4, 8, 16, 32, 64, 128, 256, 384};
 	struct rmt_blk blk;
 	uint32_t mon, probe;
-	int ret = esp_sdr_bkdma_claim();
+	int ret = zsdr_bkdma_claim();
 
 	if (ret != 0) {
 		shell_error(sh, "dma regs: backup dma busy (%d)", ret);
@@ -591,7 +591,7 @@ static int bench_regs(const struct shell *sh, size_t argc, char **argv)
 		    U(REG_READ(PERI_BACKUP_DATE_REG)));
 	if (argc > 2 && strcmp(argv[2], "mac") == 0) {
 		ret = regs_mac(sh);
-		esp_sdr_bkdma_release();
+		zsdr_bkdma_release();
 		return ret;
 	}
 	rmt_open(&blk);
@@ -615,7 +615,7 @@ static int bench_regs(const struct shell *sh, size_t argc, char **argv)
 		REG_WRITE(SENSITIVE_BACKUP_BUS_PMS_MONITOR_1_REG, mon);
 	}
 	rmt_close(&blk);
-	esp_sdr_bkdma_release();
+	zsdr_bkdma_release();
 	return 0;
 }
 
@@ -647,12 +647,12 @@ static const struct map_try map_tries[] = {
 
 static void map_row(const struct shell *sh, const struct map_try *t)
 {
-	struct esp_sdr_bkdma_run r;
+	struct zsdr_bkdma_run r;
 	uint32_t start, total, shown = 0U, hits = 0U;
 	int ret;
 
 	/* A stuck engine from the row before. */
-	esp_sdr_bkdma_reset();
+	zsdr_bkdma_reset();
 	for (uint32_t k = 0; k < MAP_SRAM; k++) {
 		pat[k] = 0xb0000000U | k;
 		back[k] = 0U;
@@ -663,8 +663,8 @@ static void map_row(const struct shell *sh, const struct map_try *t)
 			rmt_ram()[i] = 0xc0000000U | i;
 		}
 	}
-	ret = esp_sdr_bkdma_prepare(&r, RMT_RAM + 4U * t->apb_words, t->to_mem ? back : pat, t->size,
-				    ESP_SDR_BKDMA_MAP | BANK_OK | (t->to_mem ? ESP_SDR_BKDMA_TO_MEM : 0U),
+	ret = zsdr_bkdma_prepare(&r, RMT_RAM + 4U * t->apb_words, t->to_mem ? back : pat, t->size,
+				    ZSDR_BKDMA_MAP | BANK_OK | (t->to_mem ? ZSDR_BKDMA_TO_MEM : 0U),
 				    t->m);
 	if (ret == 0) {
 		ret = bk_pass(&r, true, &start, &total);
@@ -704,7 +704,7 @@ static int bench_map(const struct shell *sh)
 {
 	struct rmt_blk blk;
 	uint32_t mon;
-	int ret = esp_sdr_bkdma_claim();
+	int ret = zsdr_bkdma_claim();
 
 	if (ret != 0) {
 		shell_error(sh, "dma map: backup dma busy (%d)", ret);
@@ -718,21 +718,21 @@ static int bench_map(const struct shell *sh)
 	backup_mon_print(sh, mon);
 	REG_WRITE(SENSITIVE_BACKUP_BUS_PMS_MONITOR_1_REG, mon);
 	rmt_close(&blk);
-	esp_sdr_bkdma_release();
+	zsdr_bkdma_release();
 	return 0;
 }
 
 /* ---- the backup DMA starts a GDMA chain ---- */
 
-#define KICK_BYTES ESP_SDR_DMA_PIECE_MAX
+#define KICK_BYTES ZSDR_DMA_PIECE_MAX
 
-static struct esp_sdr_dma_desc kick_tx[1], kick_rx[DIV_ROUND_UP(KICK_BYTES, ESP_SDR_DMA_PIECE_MAX)];
-static struct esp_sdr_dma_kick kk;
+static struct zsdr_dma_desc kick_tx[1], kick_rx[DIV_ROUND_UP(KICK_BYTES, ZSDR_DMA_PIECE_MAX)];
+static struct zsdr_dma_kick kk;
 
 enum { K_CPU_START, K_CPU_STORES, K_TWO_IN_OUT, K_TWO_OUT_IN, K_MAP, K_N };
 
 static const char *const kick_name[K_N] = {
-	"cpu esp_sdr_dma_start", "cpu two stores", "backup, two runs in then out",
+	"cpu zsdr_dma_start", "cpu two stores", "backup, two runs in then out",
 	"backup, two runs out then in", "backup, one map run (in, out)",
 };
 
@@ -750,20 +750,20 @@ static void kick_stamp(struct kick_res *r, uint32_t call, uint32_t bk, uint32_t 
 }
 
 /* Poll the GDMA's success EOF, cycles since t0. */
-static uint32_t poll_eof(struct esp_sdr_dma *h, uint32_t t0)
+static uint32_t poll_eof(struct zsdr_dma *h, uint32_t t0)
 {
 	uint32_t t;
 
 	do {
-		t = esp_sdr_ccount() - t0;
-	} while (!esp_sdr_dma_done(h) && t < k_us_to_cyc_ceil32(WAIT_US));
+		t = zsdr_ccount() - t0;
+	} while (!zsdr_dma_done(h) && t < k_us_to_cyc_ceil32(WAIT_US));
 	return t;
 }
 
-static void kick_one(struct esp_sdr_dma *h, struct esp_sdr_dma_job *job, int mode,
+static void kick_one(struct zsdr_dma *h, struct zsdr_dma_job *job, int mode,
 		     struct kick_res *res)
 {
-	struct esp_sdr_bkdma_run run[2] = {0};
+	struct zsdr_bkdma_run run[2] = {0};
 	const uint32_t lim = k_us_to_cyc_ceil32(BK_TIMEOUT_US);
 	uint32_t t0, t1, tb, te, call;
 	int ret = 0;
@@ -774,15 +774,15 @@ static void kick_one(struct esp_sdr_dma *h, struct esp_sdr_dma_job *job, int mod
 
 		/* Drain the CPU's own peripheral stores first, so they are not timed. */
 		barrier_dmem_fence_full();
-		t0 = esp_sdr_ccount();
-		ret = esp_sdr_dma_start(h, job);
-		call = esp_sdr_ccount() - t0;
+		t0 = zsdr_ccount();
+		ret = zsdr_dma_start(h, job);
+		call = zsdr_ccount() - t0;
 		te = poll_eof(h, t0);
 		arch_irq_unlock(key);
 		kick_stamp(res, call, 0U, te);
 		goto out;
 	}
-	ret = esp_sdr_dma_arm(h, job, &kk);
+	ret = zsdr_dma_arm(h, job, &kk);
 	if (ret != 0) {
 		res->bad = ret;
 		return;
@@ -792,9 +792,9 @@ static void kick_one(struct esp_sdr_dma *h, struct esp_sdr_dma_job *job, int mod
 
 		/* Drain the CPU's own peripheral stores first, so they are not timed. */
 		barrier_dmem_fence_full();
-		t0 = esp_sdr_ccount();
-		esp_sdr_dma_kick_cpu(&kk);
-		call = esp_sdr_ccount() - t0;
+		t0 = zsdr_ccount();
+		zsdr_dma_kick_cpu(&kk);
+		call = zsdr_ccount() - t0;
 		te = poll_eof(h, t0);
 		arch_irq_unlock(key);
 		kick_stamp(res, call, 0U, te);
@@ -810,13 +810,13 @@ static void kick_one(struct esp_sdr_dma *h, struct esp_sdr_dma_job *job, int mod
 		}
 		map[0] = 1U;
 		map[d / 32U] |= BIT(d % 32U);
-		ret = esp_sdr_bkdma_prepare(&run[0], kk.reg[0], kk.val, 2U, ESP_SDR_BKDMA_MAP, map);
+		ret = zsdr_bkdma_prepare(&run[0], kk.reg[0], kk.val, 2U, ZSDR_BKDMA_MAP, map);
 	} else {
 		const int a = mode == K_TWO_IN_OUT ? 0 : 1;
 
-		ret = esp_sdr_bkdma_prepare(&run[0], kk.reg[a], &kk.val[a], 1U, 0U, NULL);
+		ret = zsdr_bkdma_prepare(&run[0], kk.reg[a], &kk.val[a], 1U, 0U, NULL);
 		if (ret == 0) {
-			ret = esp_sdr_bkdma_prepare(&run[1], kk.reg[1 - a], &kk.val[1 - a], 1U, 0U,
+			ret = zsdr_bkdma_prepare(&run[1], kk.reg[1 - a], &kk.val[1 - a], 1U, 0U,
 						    NULL);
 		}
 	}
@@ -829,57 +829,57 @@ static void kick_one(struct esp_sdr_dma *h, struct esp_sdr_dma_job *job, int mod
 
 		/* Drain the CPU's own peripheral stores first, so they are not timed. */
 		barrier_dmem_fence_full();
-		t0 = esp_sdr_ccount();
-		esp_sdr_bkdma_start(&run[0]);
-		call = esp_sdr_ccount() - t0;
+		t0 = zsdr_ccount();
+		zsdr_bkdma_start(&run[0]);
+		call = zsdr_ccount() - t0;
 		tb = poll_done(t0);
 		if (mode != K_MAP) {
-			ret = esp_sdr_bkdma_wait(lim);
-			t1 = esp_sdr_ccount();
-			esp_sdr_bkdma_start(&run[1]);
-			call += esp_sdr_ccount() - t1;
+			ret = zsdr_bkdma_wait(lim);
+			t1 = zsdr_ccount();
+			zsdr_bkdma_start(&run[1]);
+			call += zsdr_ccount() - t1;
 			tb = poll_done(t0);
 		}
 		te = poll_eof(h, t0);
 		arch_irq_unlock(key);
 	}
-	ret = esp_sdr_bkdma_wait(lim) != 0 ? -EIO : ret;
+	ret = zsdr_bkdma_wait(lim) != 0 ? -EIO : ret;
 	kick_stamp(res, call, tb, te);
 out:
 	if (ret == 0) {
-		ret = esp_sdr_dma_wait(h, WAIT_US);
+		ret = zsdr_dma_wait(h, WAIT_US);
 	}
 	if (ret == 0 && memcmp(buf_dst, buf_src, KICK_BYTES) != 0) {
 		ret = -EBADMSG;
 	}
 	if (ret != 0) {
 		res->bad = ret;
-		(void)esp_sdr_dma_wait(h, 1U);
+		(void)zsdr_dma_wait(h, 1U);
 	}
 }
 
 static int bench_kick(const struct shell *sh)
 {
-	struct esp_sdr_dma_job job = {.tx = kick_tx, .tx_max = ARRAY_SIZE(kick_tx), .rx = kick_rx,
+	struct zsdr_dma_job job = {.tx = kick_tx, .tx_max = ARRAY_SIZE(kick_tx), .rx = kick_rx,
 				      .rx_max = ARRAY_SIZE(kick_rx)};
-	struct esp_sdr_dma h;
+	struct zsdr_dma h;
 	uint32_t x = 7U;
 	int ret = gdma_open(sh, &h);
 
 	if (ret != 0) {
 		return ret;
 	}
-	ret = esp_sdr_bkdma_claim();
+	ret = zsdr_bkdma_claim();
 	if (ret != 0) {
 		shell_error(sh, "dma kick: backup dma busy (%d)", ret);
-		esp_sdr_dma_release(&h);
+		zsdr_dma_release(&h);
 		return ret;
 	}
 	for (uint32_t k = 0; k < KICK_BYTES / 4U; k++) {
 		x = x * 1664525U + 1013904223U;
 		buf_src[k] = x;
 	}
-	ret = esp_sdr_dma_copy_build(&job, buf_dst, buf_src, KICK_BYTES, KICK_BYTES, BANK_OK);
+	ret = zsdr_dma_copy_build(&job, buf_dst, buf_src, KICK_BYTES, KICK_BYTES, BANK_OK);
 	if (ret != 0) {
 		shell_error(sh, "dma kick: build %d", ret);
 		goto out;
@@ -897,7 +897,7 @@ static int bench_kick(const struct shell *sh)
 		if (res.bad != 0) {
 			shell_print(sh, "dma kick %s: FAILED %d (errno: %d timeout, %d bad data), gdma:",
 				    kick_name[mode], res.bad, ETIMEDOUT, EBADMSG);
-			shell_print(sh, "  %s", esp_sdr_dma_debug(&h, dma_dbg, sizeof(dma_dbg)));
+			shell_print(sh, "  %s", zsdr_dma_debug(&h, dma_dbg, sizeof(dma_dbg)));
 			continue;
 		}
 		shell_print(sh, "dma kick %s: cpu in start call(s) %u cyc, START to backup DONE %u cyc,"
@@ -906,8 +906,8 @@ static int bench_kick(const struct shell *sh)
 			    U(res.eof), U(res.eof / cyc_us()));
 	}
 out:
-	esp_sdr_bkdma_release();
-	esp_sdr_dma_release(&h);
+	zsdr_bkdma_release();
+	zsdr_dma_release(&h);
 	return ret;
 }
 

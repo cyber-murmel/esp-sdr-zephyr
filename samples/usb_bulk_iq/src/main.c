@@ -1,13 +1,13 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Receive I/Q with the esp_sdr ring and stream it to the host over a vendor bulk IN endpoint
+ * Receive I/Q with the zsdr ring and stream it to the host over a vendor bulk IN endpoint
  * (usb_iq.c). The stream is the raw int16 I/Q pairs, little endian, interleaved
  * (I0 Q0 I1 Q1 ...), full scale 16384, in blocks of USB_IQ_BLOCK bytes; the host reads it with
  * tools/iq_read.py.
  *
  * Three threads, on two CPUs:
- * - ring (CPU 1): esp_sdr_ring_run() masks that CPU's interrupts and calls sink() with decimated
+ * - ring (CPU 1): zsdr_ring_run() masks that CPU's interrupts and calls sink() with decimated
  *   samples; sink() only copies them into a block.
  * - usb (CPU 0): queues the finished blocks on the endpoint, as the host takes them.
  * - main (CPU 0): starts the radio and USB, and prints the rate once a second.
@@ -21,10 +21,10 @@
 #include <zephyr/sys/atomic.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/esp_sdr_ring.h>
-#include <esp_sdr/esp_sdr_rx.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/zsdr_ring.h>
+#include <zsdr/zsdr_rx.h>
 
 #include "app_cpu.h"
 #include "sample_usbd.h"
@@ -37,9 +37,9 @@
 BUILD_ASSERT(IS_POWER_OF_TWO(CONFIG_USB_IQ_DECIM), "CONFIG_USB_IQ_DECIM must be a power of two");
 
 /* The blocks, in internal RAM (the USB controller reads them by DMA). */
-ESP_SDR_BUF_DEFINE(STATE, uint8_t, blocks, [BLOCKS][USB_IQ_BLOCK], 16, NOINIT);
+ZSDR_BUF_DEFINE(STATE, uint8_t, blocks, [BLOCKS][USB_IQ_BLOCK], 16, NOINIT);
 /* 2560: apps/osmosdr measured an 1808 byte peak on this path. */
-ESP_SDR_STACK_DEFINE(ring_stack, 2560);
+ZSDR_STACK_DEFINE(ring_stack, 2560);
 K_THREAD_STACK_DEFINE(usb_stack, 1024);
 static struct k_thread ring_thread, usb_thread;
 
@@ -60,7 +60,7 @@ static K_SEM_DEFINE(link_up, 0, 1);
  * Called by the ring with n pairs (interrupts masked, never block). In IRAM: a cache miss here
  * would cost the ring samples.
  */
-ESP_SDR_CODE(PACED_CHUNK, sink)
+ZSDR_CODE(PACED_CHUNK, sink)
 static void sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
 {
 	ARG_UNUSED(user);
@@ -127,18 +127,18 @@ void usb_iq_link(bool up)
 	if (up) {
 		k_sem_give(&link_up);
 	} else {
-		/* Ends esp_sdr_ring_run() in the ring thread. */
-		esp_sdr_ring_stop();
+		/* Ends zsdr_ring_run() in the ring thread. */
+		zsdr_ring_stop();
 	}
 }
 
 static void ring_fn(void *a, void *b, void *c)
 {
-	static const struct esp_sdr_ring_cfg cfg = {
+	static const struct zsdr_ring_cfg cfg = {
 		.decim = CONFIG_USB_IQ_DECIM,
 		.sink = sink,
 	};
-	struct esp_sdr_ring_stats st;
+	struct zsdr_ring_stats st;
 
 	ARG_UNUSED(a);
 	ARG_UNUSED(b);
@@ -151,9 +151,9 @@ static void ring_fn(void *a, void *b, void *c)
 		/* The partly filled block of an earlier stream is dropped; see the counters above. */
 		fill_pairs = 0;
 		printf("usb_bulk_iq: streaming\n");
-		/* Returns 0 after esp_sdr_ring_stop(), -EIO if the ring itself failed. */
+		/* Returns 0 after zsdr_ring_stop(), -EIO if the ring itself failed. */
 		st.status = 0;
-		ret = esp_sdr_ring_run(&cfg, &st);
+		ret = zsdr_ring_run(&cfg, &st);
 		printf("usb_bulk_iq: stopped (%d), ring status %d\n", ret, (int)st.status);
 		if (ret == -EINVAL) {
 			/* A configuration error: trying again cannot help. */
@@ -170,7 +170,7 @@ static void ring_fn(void *a, void *b, void *c)
 
 int main(void)
 {
-	uint32_t rate_hz = ESP_SDR_RING_RATE_HZ / CONFIG_USB_IQ_DECIM;
+	uint32_t rate_hz = ZSDR_RING_RATE_HZ / CONFIG_USB_IQ_DECIM;
 	uint32_t last_done = 0;
 	struct usbd_context *usbd;
 	int ret;
@@ -182,12 +182,12 @@ int main(void)
 		printf("usb_bulk_iq: USB device failed\n");
 		return 0;
 	}
-	ret = esp_sdr_init();
+	ret = zsdr_init();
 	if (ret == 0) {
-		ret = esp_sdr_set_freq(CONFIG_USB_IQ_FREQ_MHZ);
+		ret = zsdr_set_freq(CONFIG_USB_IQ_FREQ_MHZ);
 	}
 	if (ret == 0) {
-		ret = esp_sdr_rx_set_gain(ESP_SDR_RX_GAIN_AUTO);
+		ret = zsdr_rx_set_gain(ZSDR_RX_GAIN_AUTO);
 	}
 	if (ret != 0) {
 		printf("usb_bulk_iq: radio setup failed: %d\n", ret);
@@ -205,7 +205,7 @@ int main(void)
 	k_thread_cpu_pin(&usb_thread, 0);
 	k_thread_start(&ring_thread);
 	k_thread_start(&usb_thread);
-	printf("usb_bulk_iq: ready, %u MHz, %u kS/s\n", esp_sdr_get_freq(), rate_hz / 1000U);
+	printf("usb_bulk_iq: ready, %u MHz, %u kS/s\n", zsdr_get_freq(), rate_hz / 1000U);
 
 	for (;;) {
 		uint32_t now;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# The esdr module's VRT link against vrt_sim on 127.0.0.1 / ::1 (nothing leaves the machine).
-# Usage: loopback_test.sh <vrt_sim> <soapy_capture> <dir with libEsdrSupport.so> [<soapy_tx> <tx_fake> [<soapy_hdx>]]
+# The zsdr module's VRT link against vrt_sim on 127.0.0.1 / ::1 (nothing leaves the machine).
+# Usage: loopback_test.sh <vrt_sim> <soapy_capture> <dir with libZsdrSupport.so> [<soapy_tx> <tx_fake> [<soapy_hdx>]]
 # With soapy_tx and tx_fake (apps/vrt_49_2/tools) the transmit stream is tested too (no RF, nothing leaves the machine);
 # with soapy_hdx also the half duplex image (vrt_sim -H, apps/vrt_49_2): one device that receives and transmits, one
 # application at a time.
@@ -46,7 +46,7 @@ run() {
 	"$SIM" -p "$port" "${sim[@]}" 2>"$simlog" &
 	local sp=$!
 	sleep 0.3
-	out=$("$CAP" "driver=esdr,vrt=${VRTHOST:-127.0.0.1},vrt_port=$port${DEVX:-}" "$@" 2>&1)
+	out=$("$CAP" "driver=zsdr,vrt=${VRTHOST:-127.0.0.1},vrt_port=$port${DEVX:-}" "$@" 2>&1)
 	kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
 }
 # expect <regex>: the module's output of the last run must match
@@ -520,7 +520,7 @@ trun() {
 	"$FAKE" -p "$port" -d $((port + 1)) -t "${FAKET:-40}" "${fargs[@]}" 2>"$simlog" &
 	local fp=$!
 	sleep 0.3
-	out=$(timeout 60 "$STX" "driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))$dev" "${targs[@]}" 2>&1)
+	out=$(timeout 60 "$STX" "driver=zsdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))$dev" "${targs[@]}" 2>&1)
 	# the fake ends by itself when the subscriber leaves (its summary line); one that never had a subscriber is killed
 	for _ in $(seq 1 "${FAKEWAIT:-20}"); do kill -0 "$fp" 2>/dev/null || break; sleep 0.1; done
 	kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null; fakerc=$?
@@ -566,7 +566,7 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 			elif [ "$fmt" = CS8 ]; then hot_on; trun "tx-$fmt-$rate" -B -- "" -- -r ${rate}e6 -t 3 -F $fmt
 			else trun "tx-$fmt-$rate" -B $DEEP -- "$NOWIRE" -- -r ${rate}e6 -t 3 -F $fmt; fi
 			expect "TX channels 1, RX channels 0"
-			expect 'hardware ESP-SDR transmit-only \(DAC stream over UDP\), full duplex 0'
+			expect 'hardware zsdr transmit-only \(DAC stream over UDP\), full duplex 0'
 			expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
 			expect 'sensor vrt_tx_resyncs = 0'
 			expect 'sensor vrt_tx_clipped = 0'
@@ -715,12 +715,12 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	sp=$!
 	sleep 0.3
 	cur=tx-receive-only
-	out=$(timeout 40 "$STX" "driver=esdr,vrt=127.0.0.1,vrt_port=$port" -t 1 2>&1)
+	out=$(timeout 40 "$STX" "driver=zsdr,vrt=127.0.0.1,vrt_port=$port" -t 1 2>&1)
 	kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
 	skip=0
 	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
 		expect 'TX channels 0, RX channels 1'
-		expect 'hardware ESP-SDR receive-only \(VITA 49.2 over UDP\), full duplex 0'
+		expect 'hardware zsdr receive-only \(VITA 49.2 over UDP\), full duplex 0'
 		expect 'this board runs the receive-only image: it receives only'
 	fi
 	# receive from the transmit image: refused with the reason
@@ -729,14 +729,14 @@ if [ -n "$STX" ] && [ -n "$FAKE" ]; then
 	fp=$!
 	sleep 0.3
 	cur=tx-image-rx
-	out=$("$CAP" "driver=esdr,vrt=127.0.0.1,vrt_port=$port" -r 20e6 -t 1 2>&1)
+	out=$("$CAP" "driver=zsdr,vrt=127.0.0.1,vrt_port=$port" -r 20e6 -t 1 2>&1)
 	kill "$fp" 2>/dev/null; wait "$fp" 2>/dev/null
 	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
 		expect 'runs the transmit-only image: it does not receive'
 	fi
 	# nobody there
 	cur=tx-nobody
-	out=$(timeout 40 "$STX" "driver=esdr,vrt=127.0.0.1,vrt_port=29998" -t 1 2>&1)
+	out=$(timeout 40 "$STX" "driver=zsdr,vrt=127.0.0.1,vrt_port=29998" -t 1 2>&1)
 	if [ -z "${ONLY:-}" ] || [ "$ONLY" = "$cur" ]; then
 		expect 'no answer from'
 	fi
@@ -757,7 +757,7 @@ hrun() {
 	"$SIM" -p "$port" -H $((port + 1)) -t "${SIMT:-60}" "${sargs[@]}" 2>"$simlog" &
 	local sp=$!
 	sleep 0.3
-	out=$(timeout 90 "$bin" "driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))$dev" "$@" 2>&1)
+	out=$(timeout 90 "$bin" "driver=zsdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))$dev" "$@" 2>&1)
 	kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
 }
 # one run of the sim's transmit side, clean: its line says so
@@ -768,7 +768,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	hrun hdx-detect $DEEPSIM -- "$STX" "$NOWIRE" -r 20e6 -t 2
 	expect 'vrt using IPv4; 127\.0\.0\.1:[0-9]+ is the half duplex image \(apps/vrt_49_2\)'
 	expect 'TX channels 1, RX channels 1'
-	expect 'hardware ESP-SDR vrt_49_2 \(half duplex VITA 49.2 over UDP\), full duplex 0'
+	expect 'hardware zsdr vrt_49_2 \(half duplex VITA 49.2 over UDP\), full duplex 0'
 	expect "tx: [0-9]+ samples in [0-9.]+ s, timeouts [0-9]+, $TXCLEAN"
 	sim "$HDXRUN"
 	sim 'nonzero words, 0 gaps, 0 dups, 0 slips'
@@ -786,7 +786,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	# after it, the first samples flagged END_BURST (the gap); the other order: the receive stream is activated while the
 	# transmit stream is active and starts when it is deactivated. Both runs reach the board clean.
 	hrun hdx-roundtrip $DEEPSIM -- "$HDX" "$NOWIRE" -r 20e6 -s 1 -t 1 -Q
-	expect 'hdx: TX channels 1, RX channels 1, hardware ESP-SDR vrt_49_2 .*, full duplex 0'
+	expect 'hdx: TX channels 1, RX channels 1, hardware zsdr vrt_49_2 .*, full duplex 0'
 	expect 'hdx: phase 1: RX alone: [1-9][0-9]* samples, timeouts 0, END_BURST 0'
 	expect 'hdx: phase 2: TX wrote 19999980 samples; RX meanwhile: 0 samples, timeouts [0-9]+ \(END_BURST acks: 1\)'
 	expect 'hdx: phase 2: RX frequency set during TX: took 0\.0[0-9] s'
@@ -844,7 +844,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 		"$SIM" -p "$port" -H $((port + 1)) -t 60 2>"$simlog" &
 		local sp=$!
 		sleep 0.3
-		local d="driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))"
+		local d="driver=zsdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))"
 		o1=$(timeout 60 "$HDX" "$d" -r 20e6 -O "$mode" 2>&1)
 		out=$(timeout 60 "$CAP" "$d" -r 20e6 -t 1 2>&1)
 		kill "$sp" 2>/dev/null; wait "$sp" 2>/dev/null
@@ -884,7 +884,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 		"$SIM" -p "$port" -H $((port + 1)) -t 60 ${HSIM:-} 2>"$simlog" &
 		local sp=$!
 		sleep 0.3
-		local d="driver=esdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))"
+		local d="driver=zsdr,vrt=127.0.0.1,vrt_port=$port,vrt_dport=$((port + 1))"
 		eval "timeout 60 \"$a\" \"$d$adev\" $AARGS" >"$ao" 2>&1 &
 		local ap=$!
 		sleep "$wait"
@@ -910,7 +910,7 @@ if [ -n "$STX" ] && [ -n "$HDX" ]; then
 	# TXGO of a host that is not the subscriber), and both directions are refused as busy
 	hrun hdx-held -b -- "$STX" "" -r 20e6 -t 1
 	expect 'TX channels 1, RX channels 1'
-	expect 'hardware ESP-SDR vrt_49_2'
+	expect 'hardware zsdr vrt_49_2'
 	expect 'activateStream failed after [0-9.]+ s: -16'
 	expect 'busy: another application has the board'
 	hrun hdx-held-rx -b -- "$CAP" "" -r 20e6 -t 1

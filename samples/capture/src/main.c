@@ -14,9 +14,9 @@
 #include <zephyr/kernel.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/zsdr_place.h>
 
 #define SAMPLES   4096U
 #define NFFT      256U
@@ -26,24 +26,24 @@
 
 struct survey_step {
 	uint32_t mhz;
-	enum esp_sdr_rate rate;
+	enum zsdr_rate rate;
 	uint32_t bandwidth_mhz; /* 0: PHY-calibrated filter */
 };
 
 static const struct survey_step survey[] = {
-	{.mhz = 2412, .rate = ESP_SDR_RATE_80MSPS},
-	{.mhz = 2437, .rate = ESP_SDR_RATE_40MSPS},
-	{.mhz = 2462, .rate = ESP_SDR_RATE_16MSPS},
-	{.mhz = 2412, .rate = ESP_SDR_RATE_80MSPS, .bandwidth_mhz = 69},
-	{.mhz = 2412, .rate = ESP_SDR_RATE_80MSPS, .bandwidth_mhz = 13},
-	{.mhz = 1900, .rate = ESP_SDR_RATE_80MSPS},
+	{.mhz = 2412, .rate = ZSDR_RATE_80MSPS},
+	{.mhz = 2437, .rate = ZSDR_RATE_40MSPS},
+	{.mhz = 2462, .rate = ZSDR_RATE_16MSPS},
+	{.mhz = 2412, .rate = ZSDR_RATE_80MSPS, .bandwidth_mhz = 69},
+	{.mhz = 2412, .rate = ZSDR_RATE_80MSPS, .bandwidth_mhz = 13},
+	{.mhz = 1900, .rate = ZSDR_RATE_80MSPS},
 };
 
 /* The FFT's work arrays and its window, in the DRAM image (place.h). */
-static ESP_SDR_DATA(SCRATCH, re) float re[NFFT];
-static ESP_SDR_DATA(SCRATCH, im) float im[NFFT];
-static ESP_SDR_DATA(TABLE, window) float window[NFFT];
-static ESP_SDR_DATA(SCRATCH, psd) float psd[NFFT];
+static ZSDR_DATA(SCRATCH, re) float re[NFFT];
+static ZSDR_DATA(SCRATCH, im) float im[NFFT];
+static ZSDR_DATA(TABLE, window) float window[NFFT];
+static ZSDR_DATA(SCRATCH, psd) float psd[NFFT];
 static float column_db[COLUMNS];
 static float tw_cos[NFFT / 2], tw_sin[NFFT / 2];
 /* NFFT * sum(window^2): bins then sum to the mean power. */
@@ -55,7 +55,7 @@ static float to_db(float power)
 }
 
 /* Welch average of Hann-windowed segments, per-bin power relative to full scale. */
-static void spectrum(const struct esp_sdr_rx_burst *b, float dc_i, float dc_q)
+static void spectrum(const struct zsdr_rx_burst *b, float dc_i, float dc_q)
 {
 	static const char ramp[] = " .:-=+*#%@";
 	unsigned int segments = b->count / NFFT;
@@ -69,10 +69,10 @@ static void spectrum(const struct esp_sdr_rx_burst *b, float dc_i, float dc_q)
 		const uint32_t *w = &b->words[s * NFFT];
 
 		for (unsigned int k = 0; k < NFFT; k++) {
-			re[k] = ((float)esp_sdr_rx_i(w[k]) - dc_i) * window[k] / FULLSCALE;
-			im[k] = ((float)esp_sdr_rx_q(w[k]) - dc_q) * window[k] / FULLSCALE;
+			re[k] = ((float)zsdr_rx_i(w[k]) - dc_i) * window[k] / FULLSCALE;
+			im[k] = ((float)zsdr_rx_q(w[k]) - dc_q) * window[k] / FULLSCALE;
 		}
-		esp_sdr_fft(re, im, NFFT, tw_cos, tw_sin, NFFT);
+		zsdr_fft(re, im, NFFT, tw_cos, tw_sin, NFFT);
 		for (unsigned int k = 0; k < NFFT; k++) {
 			psd[k] += (re[k] * re[k] + im[k] * im[k]) / (window_gain * (float)segments);
 		}
@@ -102,44 +102,44 @@ static void spectrum(const struct esp_sdr_rx_burst *b, float dc_i, float dc_q)
 
 static int capture_step(const struct survey_step *step)
 {
-	struct esp_sdr_rx_burst b;
+	struct zsdr_rx_burst b;
 	float sum_i = 0.0f, sum_q = 0.0f, power = 0.0f;
 	unsigned int clipped = 0, peak = 0;
-	uint32_t rate = esp_sdr_rx_rate_hz(step->rate);
+	uint32_t rate = zsdr_rx_rate_hz(step->rate);
 	int ret;
 
 	/* The C6 dump engine only runs at 80 MS/s. */
 	if (rate == 0U) {
-		printf("esp-sdr rx: %u MHz, rate %d not supported, skipped\n", step->mhz,
+		printf("zsdr rx: %u MHz, rate %d not supported, skipped\n", step->mhz,
 		       (int)step->rate);
 		return 0;
 	}
-	ret = esp_sdr_set_freq(step->mhz);
+	ret = zsdr_set_freq(step->mhz);
 	/* The S31 and the C5 have no divided LO: their PLL does not come down this far. */
 	if (ret == -ERANGE && (IS_ENABLED(CONFIG_SOC_SERIES_ESP32S31) ||
 			       IS_ENABLED(CONFIG_SOC_SERIES_ESP32C5)) && step->mhz < 2200U) {
-		printf("esp-sdr rx: %u MHz out of this chip's reach, skipped\n", step->mhz);
+		printf("zsdr rx: %u MHz out of this chip's reach, skipped\n", step->mhz);
 		return 0;
 	}
 	if (ret == 0 && step->bandwidth_mhz) {
 		uint32_t min, max;
 
 		/* The analog filter range differs between chips. */
-		esp_sdr_rx_bandwidth_range(&min, &max);
-		ret = esp_sdr_rx_set_bandwidth(CLAMP(step->bandwidth_mhz, min, max));
+		zsdr_rx_bandwidth_range(&min, &max);
+		ret = zsdr_rx_set_bandwidth(CLAMP(step->bandwidth_mhz, min, max));
 	} else if (ret == 0) {
-		ret = esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO);
+		ret = zsdr_rx_set_lpf(ZSDR_RX_LPF_AUTO);
 	}
 	if (ret == 0) {
-		ret = esp_sdr_rx_capture(step->rate, SAMPLES, &b);
+		ret = zsdr_rx_capture(step->rate, SAMPLES, &b);
 	}
 	if (ret != 0) {
-		printf("esp-sdr rx: %u MHz capture failed (%d)\n", step->mhz, ret);
+		printf("zsdr rx: %u MHz capture failed (%d)\n", step->mhz, ret);
 		return ret;
 	}
 
 	for (size_t j = 0; j < b.count; j++) {
-		int i = esp_sdr_rx_i(b.words[j]), q = esp_sdr_rx_q(b.words[j]);
+		int i = zsdr_rx_i(b.words[j]), q = zsdr_rx_q(b.words[j]);
 
 		sum_i += (float)i;
 		sum_q += (float)q;
@@ -149,16 +149,16 @@ static int capture_step(const struct survey_step *step)
 	sum_i /= (float)b.count;
 	sum_q /= (float)b.count;
 	for (size_t j = 0; j < b.count; j++) {
-		float i = (float)esp_sdr_rx_i(b.words[j]) - sum_i;
-		float q = (float)esp_sdr_rx_q(b.words[j]) - sum_q;
+		float i = (float)zsdr_rx_i(b.words[j]) - sum_i;
+		float q = (float)zsdr_rx_q(b.words[j]) - sum_q;
 
 		power += (i * i + q * q) / (FULLSCALE * FULLSCALE);
 	}
 	power /= (float)b.count;
 
 	/* elapsed_us includes arming and polling, a few us on top of count / rate. */
-	printf("esp-sdr rx: %u MHz, %u MS/s, lpf %d, %u samples in %u us\n", step->mhz,
-	       rate / 1000000U, esp_sdr_rx_get_lpf(), (unsigned int)b.count, b.elapsed_us);
+	printf("zsdr rx: %u MHz, %u MS/s, lpf %d, %u samples in %u us\n", step->mhz,
+	       rate / 1000000U, zsdr_rx_get_lpf(), (unsigned int)b.count, b.elapsed_us);
 	printf("  dc %+.1f/%+.1f, power %.1f dBFS, peak %u, clipped %u\n", (double)sum_i,
 	       (double)sum_q, (double)to_db(power), peak, clipped);
 	spectrum(&b, sum_i, sum_q);
@@ -185,24 +185,24 @@ int multiapp_app_stop(void)
 #define CAPTURE_QUIT() false
 #endif
 
-ESP_SDR_CODE(COLD, main)
+ZSDR_CODE(COLD, main)
 int main(void)
 {
 	int ret;
 
 	printk("capture %s\n", APP_VERSION_STRING);
 	for (unsigned int k = 0; k < NFFT; k++) {
-		window[k] = esp_sdr_window(ESP_SDR_WINDOW_HANN, k, NFFT);
+		window[k] = zsdr_window(ZSDR_WINDOW_HANN, k, NFFT);
 		window_gain += (float)NFFT * window[k] * window[k];
 	}
-	esp_sdr_fft_twiddles(tw_cos, tw_sin, NFFT);
+	zsdr_fft_twiddles(tw_cos, tw_sin, NFFT);
 
-	ret = esp_sdr_init();
+	ret = zsdr_init();
 	if (ret != 0) {
-		printf("esp-sdr rx: init failed (%d)\n", ret);
+		printf("zsdr rx: init failed (%d)\n", ret);
 		return 0;
 	}
-	printf("esp-sdr rx: ready\n");
+	printf("zsdr rx: ready\n");
 
 	for (;;) {
 		unsigned int failed = 0;
@@ -213,7 +213,7 @@ int main(void)
 			}
 			failed += capture_step(&survey[s]) != 0;
 		}
-		printf("esp-sdr rx: survey done, %u failed\n", failed);
+		printf("zsdr rx: survey done, %u failed\n", failed);
 #if defined(MULTIAPP_NAME)
 		if (k_sem_take(&quit_sem, K_SECONDS(10)) == 0 || CAPTURE_QUIT()) {
 			return 0;

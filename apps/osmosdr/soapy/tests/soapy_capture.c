@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /*
- * soapy_capture: a SoapySDR C API client to test the esdr module against tests/vrt_sim.c.
+ * soapy_capture: a SoapySDR C API client to test the zsdr module against tests/vrt_sim.c.
  *
  *   soapy_capture <device args> [-r rate] [-f Hz] [-g gain|auto] [-t seconds] [-F format CS8|CS16|CF32]
  *                 [-c cycles] [-U] [-R rate2] [-E rate3] [-T Hz2] [-X Hz -Y ms] [-J rate -Y ms] [-s] [-P] [-N]

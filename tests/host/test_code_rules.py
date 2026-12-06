@@ -2,7 +2,7 @@
 """Code style rules C4 to C7 of the converted C modules (doc/dev/code-style.md) that a scan can decide:
 
 - C4: no commented-out code (comment lines that read as C statements);
-- C5: no private copy of a helper that include/esp_sdr/ owns (ALWAYS_INLINE, HOT, GL_HOT, LORA_HOT, a cycle
+- C5: no private copy of a helper that include/zsdr/ owns (ALWAYS_INLINE, HOT, GL_HOT, LORA_HOT, a cycle
   counter reader in inline assembly);
 - C6: a callee of a hot function in the same translation unit is ALWAYS_INLINE or hot itself;
 - C7: no #if on CONFIG_SOC_* inside a function body.
@@ -22,8 +22,8 @@ from test_code_style import CONVERTED, REPO, SUFFIXES, files_under
 
 ALLOW_FILE = REPO / "tests/host/data/code_rules_allow.tsv"
 
-# What the shared headers own: include/esp_sdr/util/ (ALWAYS_INLINE, esp_sdr_cycles()) and include/esp_sdr/esp_sdr_place.h
-# (ESP_SDR_HOT, ESP_SDR_HOT_WITH). A file-level wrapper of them (a #define of a name with the word HOT) is banned unless
+# What the shared headers own: include/zsdr/util/ (ALWAYS_INLINE, zsdr_cycles()) and include/zsdr/zsdr_place.h
+# (ZSDR_HOT, ZSDR_HOT_WITH). A file-level wrapper of them (a #define of a name with the word HOT) is banned unless
 # the allowlist says what it adds.
 CYCLE_READER = re.compile(
     r"\brsr[ \t.][^\"\n]*\bccount\b|\brsr\b[^\"\n]*,[ \t]*234\b|\brdcycle\b"
@@ -31,10 +31,10 @@ CYCLE_READER = re.compile(
     re.I)
 DEFINE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)(\([^)\n]*\))?[ \t]*((?:\\\n|[^\n])*)", re.M)
 
-# Categories of ESP_SDR_CODE() (esp_sdr_place.h). The hot ones are per sample or chunk, paced or not, and per event.
+# Categories of ZSDR_CODE() (zsdr_place.h). The hot ones are per sample or chunk, paced or not, and per event.
 CATEGORIES = {"PACED_SAMPLE", "PACED_CHUNK", "PACED_EVENT", "SAMPLE", "CHUNK", "EVENT", "COLD", "NOCACHE"}
 HOT_CATEGORIES = {"PACED_SAMPLE", "PACED_CHUNK", "PACED_EVENT", "SAMPLE", "CHUNK", "EVENT"}
-TAGS = {"ESP_SDR_CODE", "ESP_SDR_HOT", "ESP_SDR_HOT_WITH"}
+TAGS = {"ZSDR_CODE", "ZSDR_HOT", "ZSDR_HOT_WITH"}
 TAG_USE = re.compile(r"\b([A-Z][A-Z0-9_]*)\b(?:[ \t\n]*\([ \t\n]*(\w+))?")
 ALWAYS_INLINE_TAG = re.compile(r"\bALWAYS_INLINE\b|__attribute__\s*\(\(\s*(?:[^()]*,\s*)?(?:__)?always_inline(?:__)?\b")
 CALL = re.compile(r"(?<![\w.>])([A-Za-z_]\w*)\s*\(")
@@ -160,7 +160,7 @@ def c5_findings(text, path):
     for match in DEFINE.finditer(code):
         if is_wrapper_name(match.group(1)) or re.search(r"\balways_inline\b", match.group(3)):
             found.append((line_of(code, match.start()), match.group(1), "C5",
-                          f"defines its own {match.group(1)}: use ESP_SDR_HOT or ESP_SDR_HOT_WITH (esp_sdr_place.h), "
+                          f"defines its own {match.group(1)}: use ZSDR_HOT or ZSDR_HOT_WITH (zsdr_place.h), "
                           "ALWAYS_INLINE (zephyr/toolchain.h)"))
     spans = None
     for number, line in enumerate(code.split("\n"), 1):
@@ -170,14 +170,14 @@ def c5_findings(text, path):
             inner = [span for span in spans if span[0] <= number <= span[1]]
             symbol = min(inner, key=lambda span: span[1] - span[0])[2] if inner else "file"
             found.append((number, symbol, "C5", f"reads a cycle counter itself ({match.group(0).strip()}), "
-                          "use esp_sdr_cycles() from esp_sdr/util/cycles.h"))
+                          "use zsdr_cycles() from zsdr/util/cycles.h"))
     return found
 
 
 # C6: callees of hot functions.
 
 def categories(header, macros):
-    """The ESP_SDR_CODE() categories a function header names, through ESP_SDR_CODE, ESP_SDR_HOT, ESP_SDR_HOT_WITH and
+    """The ZSDR_CODE() categories a function header names, through ZSDR_CODE, ZSDR_HOT, ZSDR_HOT_WITH and
     the #define wrappers of the unit (a wrapper with a category in its body fixes it, else its first argument is it)."""
     found = set()
     for match in TAG_USE.finditer(header):
@@ -404,10 +404,10 @@ def banned(text):
 def test_own_macros_are_found():
     assert banned("#define ALWAYS_INLINE inline\n") == ["ALWAYS_INLINE"]
     assert banned("#  define HOT(fn) x\n#define GL_HOT(c, f) y\n#define LORA_HOT 1\n") == ["HOT", "GL_HOT", "LORA_HOT"]
-    assert banned("#define OFDM_HOT(c, f) ESP_SDR_CODE(c, f)\n#define APP_HOT_WITH(f) x\n#define MY_ALWAYS_INLINE 1\n") \
+    assert banned("#define OFDM_HOT(c, f) ZSDR_CODE(c, f)\n#define APP_HOT_WITH(f) x\n#define MY_ALWAYS_INLINE 1\n") \
         == ["OFDM_HOT", "APP_HOT_WITH", "MY_ALWAYS_INLINE"]
     assert banned("#define RS_INLINE static inline __attribute__((always_inline))\n") == ["RS_INLINE"]
-    assert banned("#define MY_SHOT 1\n#define ESP_SDR_INLINE 2\nint HOT_COUNT;\n/* #define HOT 1 */\n") == []
+    assert banned("#define MY_SHOT 1\n#define ZSDR_INLINE 2\nint HOT_COUNT;\n/* #define HOT 1 */\n") == []
 
 
 def test_own_cycle_readers_are_found_by_the_name_of_the_reader():
@@ -418,7 +418,7 @@ def test_own_cycle_readers_are_found_by_the_name_of_the_reader():
                 '__asm__ volatile("csrr %0, 0xc00" : "=r"(c));', '__asm__ volatile("csrrs %0, 0xc00, x0" : "=r"(c));',
                 '__asm__ volatile("rdcycle %0" : "=r"(c));'):
         assert banned(wrap(asm, "now", "static uint32_t")) == ["now"], asm
-    assert banned('__asm__ volatile("csrr %0, mstatus" : "=r"(c));\nx = esp_sdr_cycles();\n// rsr.ccount\n') == []
+    assert banned('__asm__ volatile("csrr %0, mstatus" : "=r"(c));\nx = zsdr_cycles();\n// rsr.ccount\n') == []
     assert banned("x = esp_cpu_get_cycle_count();") == []
 
 
@@ -441,35 +441,35 @@ def test_hot_function_may_call_inline_and_hot_callees():
     text = ("static ALWAYS_INLINE int step(int count) { return count + 1; }\n"
             "static inline __attribute__((always_inline)) int more(int count) { return count; }\n"
             "static __attribute__((noinline, always_inline)) int most(int count) { return count; }\n"
-            "ESP_SDR_CODE(SAMPLE, side) static int side(int count) { return count; }\n"
-            "ESP_SDR_HOT(PACED_CHUNK, other) static int other(int count) { return count; }\n"
-            "ESP_SDR_CODE(EVENT, rare) static int rare(int count) { return count; }\n"
-            "ESP_SDR_CODE(PACED_SAMPLE, run)\nstatic int run(int count)\n{\n"
+            "ZSDR_CODE(SAMPLE, side) static int side(int count) { return count; }\n"
+            "ZSDR_HOT(PACED_CHUNK, other) static int other(int count) { return count; }\n"
+            "ZSDR_CODE(EVENT, rare) static int rare(int count) { return count; }\n"
+            "ZSDR_CODE(PACED_SAMPLE, run)\nstatic int run(int count)\n{\n"
             " return step(count) + more(count) + most(count) + side(count) + other(count) + rare(count);\n}\n")
     assert c6(text) == []
 
 
 def test_every_hot_category_makes_a_function_hot_and_the_others_do_not():
     for category in ("PACED_SAMPLE", "PACED_CHUNK", "PACED_EVENT", "SAMPLE", "CHUNK", "EVENT"):
-        for tag in (f"ESP_SDR_CODE({category}, run)", f"ESP_SDR_HOT({category}, run)", f"ESP_SDR_HOT_WITH({category}, run, hot)"):
+        for tag in (f"ZSDR_CODE({category}, run)", f"ZSDR_HOT({category}, run)", f"ZSDR_HOT_WITH({category}, run, hot)"):
             assert c6(hot_run(tag)) == ["run>plain"], tag
     for category in ("COLD", "NOCACHE"):
-        for tag in (f"ESP_SDR_CODE({category}, run)", f"ESP_SDR_HOT_WITH({category}, run, hot)"):
+        for tag in (f"ZSDR_CODE({category}, run)", f"ZSDR_HOT_WITH({category}, run, hot)"):
             assert c6(hot_run(tag)) == [], tag
     assert c6(hot_run("")) == []
 
 
 def test_a_hot_word_in_a_name_is_not_a_hot_category():
     assert c6(hot_run("MY_HOT(COLD, run)")) == []
-    assert c6(hot_run("ESP_SDR_CODE(COLD, run) __attribute__((hot))")) == []
-    cold_callee = "ESP_SDR_CODE(COLD, plain)\nstatic int plain(int count) { return count; }\n"
-    assert c6(cold_callee + hot_run("ESP_SDR_CODE(SAMPLE, run)").split("\n", 1)[1]) == ["run>plain"]
+    assert c6(hot_run("ZSDR_CODE(COLD, run) __attribute__((hot))")) == []
+    cold_callee = "ZSDR_CODE(COLD, plain)\nstatic int plain(int count) { return count; }\n"
+    assert c6(cold_callee + hot_run("ZSDR_CODE(SAMPLE, run)").split("\n", 1)[1]) == ["run>plain"]
 
 
 def test_file_wrappers_name_their_category_by_argument_or_in_their_body():
-    wrappers = ("#define OFDM_HOT(cat, fn) ESP_SDR_CODE(cat, fn) __attribute__((noinline))\n"
-                "#define LORA_HOT(fn) ESP_SDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)\n"
-                "#define SLOW_HOT(fn) ESP_SDR_CODE(COLD, fn)\n")
+    wrappers = ("#define OFDM_HOT(cat, fn) ZSDR_CODE(cat, fn) __attribute__((noinline))\n"
+                "#define LORA_HOT(fn) ZSDR_HOT_WITH(PACED_SAMPLE, fn, noinline, noclone)\n"
+                "#define SLOW_HOT(fn) ZSDR_CODE(COLD, fn)\n")
     assert c6(wrappers + hot_run("OFDM_HOT(EVENT, run)")) == ["run>plain"]
     assert c6(wrappers + hot_run("OFDM_HOT(COLD, run)")) == []
     assert c6(wrappers + hot_run("LORA_HOT(run)")) == ["run>plain"]
@@ -480,7 +480,7 @@ def test_file_wrappers_name_their_category_by_argument_or_in_their_body():
 
 def test_a_macro_that_stands_for_always_inline_counts():
     alias = "#define MY_INLINE static ALWAYS_INLINE\n#define LAZY_INLINE static inline\n"
-    body = "int plain(int count) { return count; }\n" + hot_run("ESP_SDR_CODE(SAMPLE, run)").split("\n", 1)[1]
+    body = "int plain(int count) { return count; }\n" + hot_run("ZSDR_CODE(SAMPLE, run)").split("\n", 1)[1]
     assert c6(alias + "MY_INLINE " + body) == []
     assert c6(alias + "LAZY_INLINE " + body) == ["run>plain"]
 
@@ -488,23 +488,23 @@ def test_a_macro_that_stands_for_always_inline_counts():
 def test_only_always_inline_by_name_or_attribute_is_inline_enough():
     for header in ("static inline", "static FUNC_NO_INLINE", "static RS_INLINE", "static __attribute__((noinline))",
                    "static inline __attribute__((hot))", "static always_inline_not"):
-        text = f"{header} int plain(int count) {{ return count; }}\n" + hot_run("ESP_SDR_CODE(SAMPLE, run)").split("\n", 1)[1]
+        text = f"{header} int plain(int count) {{ return count; }}\n" + hot_run("ZSDR_CODE(SAMPLE, run)").split("\n", 1)[1]
         assert c6(text) == ["run>plain"], header
     for header in ("static ALWAYS_INLINE", "static inline __attribute__((always_inline))",
                    "static __attribute__((__always_inline__)) inline", "static __attribute__((hot, always_inline))"):
-        text = f"{header} int plain(int count) {{ return count; }}\n" + hot_run("ESP_SDR_CODE(SAMPLE, run)").split("\n", 1)[1]
+        text = f"{header} int plain(int count) {{ return count; }}\n" + hot_run("ZSDR_CODE(SAMPLE, run)").split("\n", 1)[1]
         assert c6(text) == [], header
 
 
 def test_other_calls_in_hot_functions_are_ignored():
-    text = ("ESP_SDR_CODE(CHUNK, run) static void run(void)\n{\n memcpy(a, b, 4); K_SPINLOCK(&lock) { x = FIELD_GET(m, v); }\n"
+    text = ("ZSDR_CODE(CHUNK, run) static void run(void)\n{\n memcpy(a, b, 4); K_SPINLOCK(&lock) { x = FIELD_GET(m, v); }\n"
             " if (ready()) { return; } while (check(1)) { } cb->fn(1); st.fn(2);\n}\n")
     assert c6(text) == []
 
 
 def test_cold_functions_may_call_anything():
     text = ("static int plain(int count) { return count; }\n"
-            "ESP_SDR_CODE(COLD, init) static int init(void)\n{\n return plain(1);\n}\n"
+            "ZSDR_CODE(COLD, init) static int init(void)\n{\n return plain(1);\n}\n"
             "static int other(void)\n{\n return plain(2);\n}\n")
     assert c6(text) == []
 
@@ -513,9 +513,9 @@ def test_calls_through_macros_of_the_same_file_are_followed():
     text = ("static uint32_t now(void) { return 1; }\nstatic int plain(int count) { return count; }\n"
             "#define STAMP(v) uint32_t v = now()\n#define ADD(field, t0) (total.field += now() - (t0))\n"
             "#define TWICE(v) STAMP(v); ADD(x, v)\n#define LOOP(v) LOOP(v) plain(1)\n"
-            "ESP_SDR_CODE(SAMPLE, run) static void run(void)\n{\n STAMP(t0);\n ADD(sum, t0);\n}\n"
-            "ESP_SDR_CODE(SAMPLE, nested) static void nested(void)\n{\n TWICE(t1);\n}\n"
-            "ESP_SDR_CODE(SAMPLE, loops) static void loops(void)\n{\n LOOP(t2);\n}\n")
+            "ZSDR_CODE(SAMPLE, run) static void run(void)\n{\n STAMP(t0);\n ADD(sum, t0);\n}\n"
+            "ZSDR_CODE(SAMPLE, nested) static void nested(void)\n{\n TWICE(t1);\n}\n"
+            "ZSDR_CODE(SAMPLE, loops) static void loops(void)\n{\n LOOP(t2);\n}\n")
     assert c6(text) == ["run>now", "nested>now", "loops>plain"]
     assert c6(text.replace("static uint32_t now(void)", "static ALWAYS_INLINE uint32_t now(void)")) == ["loops>plain"]
 
@@ -524,29 +524,29 @@ def test_macros_of_other_files_and_object_like_macros_are_not_followed(tmp_path)
     (tmp_path / "other.h").write_text("#define STAMP(v) uint32_t v = now()\nstatic uint32_t now(void) { return 1; }\n")
     source = tmp_path / "run.c"
     source.write_text('#include "other.h"\n#define OBJECT now()\n'
-                      "ESP_SDR_CODE(SAMPLE, run) static void run(void)\n{\n STAMP(t0);\n x = OBJECT;\n}\n")
+                      "ZSDR_CODE(SAMPLE, run) static void run(void)\n{\n STAMP(t0);\n x = OBJECT;\n}\n")
     assert c6_findings(source, {}, {}) == []
 
 
 def test_each_arm_of_a_callee_is_judged():
     text = ("#ifdef A\nstatic ALWAYS_INLINE int step(int count) { return count; }\n#else\n"
             "static int step(int count) { return count; }\n#endif\n"
-            "ESP_SDR_CODE(SAMPLE, run) static int run(int count)\n{\n return step(count);\n}\n")
+            "ZSDR_CODE(SAMPLE, run) static int run(int count)\n{\n return step(count);\n}\n")
     assert c6(text) == ["run>step"]
 
 
 def test_recursion_is_ignored():
-    assert c6("ESP_SDR_CODE(SAMPLE, run) static int run(int count)\n{\n return count ? run(count - 1) : 0;\n}\n") == []
+    assert c6("ZSDR_CODE(SAMPLE, run) static int run(int count)\n{\n return count ? run(count - 1) : 0;\n}\n") == []
 
 
 def test_headers_of_the_same_directory_belong_to_the_unit(tmp_path):
     (tmp_path / "helper.h").write_text("static int plain(int count) { return count; }\n"
                                        "static ALWAYS_INLINE int step(int count) { return count; }\n"
-                                       "#define HELP_HOT(fn) ESP_SDR_CODE(CHUNK, fn)\n"
+                                       "#define HELP_HOT(fn) ZSDR_CODE(CHUNK, fn)\n"
                                        "HELP_HOT(hot_one) static int hot_one(void) { return 1; }\n")
     source = tmp_path / "run.c"
     source.write_text('#include "helper.h"\n#include "missing.h"\n#include <zephyr/kernel.h>\n'
-                      "ESP_SDR_CODE(SAMPLE, run) static int run(int count)\n{\n return plain(count) + step(count) + hot_one();\n}\n")
+                      "ZSDR_CODE(SAMPLE, run) static int run(int count)\n{\n return plain(count) + step(count) + hot_one();\n}\n")
     found = c6_findings(source, {}, {})
     assert [(pair, detail.split(" (")[0]) for _, pair, _, detail in found] == [("run>plain", "run calls plain")]
     assert "helper.h:1" in found[0][3]
@@ -565,7 +565,7 @@ def test_chip_selection_in_a_function_body_is_found():
 
 def test_chip_selection_outside_functions_and_other_conditions_pass():
     assert c7("#ifdef CONFIG_SOC_ESP32S3\n#define A 1\n#endif\n" + wrap("x();")) == []
-    assert c7(wrap("#if defined(CONFIG_ESP_SDR_HAS_X)\n x();\n#endif\n#ifdef CONFIG_SOC\n#endif")) == []
+    assert c7(wrap("#if defined(CONFIG_ZSDR_HAS_X)\n x();\n#endif\n#ifdef CONFIG_SOC\n#endif")) == []
     assert c7(wrap("/* #if CONFIG_SOC_X */ x();\n// #ifdef CONFIG_SOC_Y")) == []
     assert c7(wrap("#else\n x();\n#endif /* CONFIG_SOC_X */")) == []
 

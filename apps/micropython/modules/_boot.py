@@ -33,11 +33,11 @@ if "esp32s31_function_coreboard" not in sys.implementation._machine:
 # board's first start; soft resets keep it.
 try:
     import rfswitch
-    import esdr
+    import zsdr
 
-    if esdr.first_start():
+    if zsdr.first_start():
         print("rfswitch: dut {} load {}".format(*rfswitch.boot()))
-    del rfswitch, esdr
+    del rfswitch, zsdr
 except ImportError:
     pass
 

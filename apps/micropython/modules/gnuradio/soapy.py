@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""soapy.source for the board's own radio, set up as the host plugin "driver=esdr" is
+"""soapy.source for the board's own radio, set up as the host plugin "driver=zsdr" is
 (apps/osmosdr/soapy): one RF gain index (any gain name sets it, clamped, except that a HackRF
 block's AMP, LNA and VGA add up), the continuous rates
 16 MS/s / 64 .. 1024 with offset tuning, and the native rates 80, 40 and 16 MS/s in bursts
-(esdr.BURST_RATES: contiguous within 16380 samples, enough for displays and short captures).
-Where the radio streams without a gap (esdr.gapless_start(): the WHY2025 badge's C6, gapless
+(zsdr.BURST_RATES: contiguous within 16380 samples, enough for displays and short captures).
+Where the radio streams without a gap (zsdr.gapless_start(): the WHY2025 badge's C6, gapless
 by default), displays at 80 and 40 MS/s take that instead: the 10 us windows
 that stand out, as many as the link budget holds, through the channelizer, whose bursts the
 spectrum sinks draw at their channels over quiet noise (qtgui.py). Any driver string is
@@ -13,7 +13,7 @@ a change restarts it at once."""
 
 import errno
 
-import esdr
+import zsdr
 from gnuradio import gr
 
 _TYPES = {"fc32": gr.sizeof_gr_complex, "cs16": 2 * gr.sizeof_short}
@@ -22,18 +22,18 @@ _TYPES = {"fc32": gr.sizeof_gr_complex, "cs16": 2 * gr.sizeof_short}
 def _driver(device):
     args = dict(kv.split("=", 1) for kv in device.replace(" ", "").split(",") if "=" in kv)
     drv = args.get("driver", "")
-    if drv != "esdr":
+    if drv != "zsdr":
         print("soapy: driver={} runs on the board's radio".format(drv or "?"))
 
 
 def _snap_rate(rate):
-    rates = esdr.RATES + esdr.BURST_RATES
+    rates = zsdr.RATES + zsdr.BURST_RATES
     best = min(rates, key=lambda r: abs(r - rate))
     if abs(best - rate) > 0.5:
         print("soapy: sample rate {} -> {} (rates: {})".format(rate, best, rates))
     if _gapless(best):
         print("soapy: {} S/s gapless, the windows that stand out".format(best))
-    elif best in esdr.BURST_RATES:
+    elif best in zsdr.BURST_RATES:
         print("soapy: {} S/s in bursts of {} samples".format(best, _BURST))
     return best
 
@@ -52,7 +52,7 @@ _GAPLESS_BUDGET = 2000000
 _GAPLESS_RATIO = 1.25
 # Channels of 1 MHz: spectrum rows of 125 kHz bins.
 _GAPLESS_CHANNEL_HZ = 1000000
-_gapless_ok = [hasattr(esdr, "gapless_start")]
+_gapless_ok = [hasattr(zsdr, "gapless_start")]
 
 # The rate the board's one radio was last set to, which may not be the one asked for.
 _radio_rate = [None]
@@ -65,7 +65,7 @@ def radio_rate():
 
 def _gapless(rate):
     # The radio's gapless rate, or half of it: 40 MHz around the centre.
-    full = getattr(esdr, "GAPLESS_RATE", 0)
+    full = getattr(zsdr, "GAPLESS_RATE", 0)
     return _gapless_ok[0] and full > 0 and rate in (full, full // 2)
 
 
@@ -83,7 +83,7 @@ class source(gr.basic_block):
         self.in_itemsize = 0
         self.out_itemsize = _TYPES[type]
         # 1 MS/s where the radio has it (as RATES[1] was, top rate / 2), else its second.
-        self._rate = 1000000 if 1000000 in esdr.RATES else esdr.RATES[1]
+        self._rate = 1000000 if 1000000 in zsdr.RATES else zsdr.RATES[1]
         self._freq = 2.45e9
         self._gain = 40
         self._hackrf = {}
@@ -97,7 +97,7 @@ class source(gr.basic_block):
         self._gapless = False
         # A packet flowgraph's receive tuning correction (Hz, gnuradio/_link.py's AFC).
         self._afc = 0.0
-        esdr.init()
+        zsdr.init()
         # The radio's crystal calibration kept on this chip (ltecal.py): to the radio again
         # after its restart or ours; nothing to do without one, or on a radio without the
         # request (an older image).
@@ -109,10 +109,10 @@ class source(gr.basic_block):
 
     def _halt(self):
         if self._gapless:
-            esdr.gapless_stop()
+            zsdr.gapless_stop()
             self._gapless = False
         else:
-            esdr.rx_stop()
+            zsdr.rx_stop()
 
     def _changed(self):
         # Only a display-only stream restarts at once; a capture keeps its settings; a packet
@@ -157,7 +157,7 @@ class source(gr.basic_block):
             value = sum(self._hackrf.values())
         else:
             self._hackrf.clear()
-        self._gain = int(max(0, min(esdr.rx_gain_max(), float(value))))
+        self._gain = int(max(0, min(zsdr.rx_gain_max(), float(value))))
         # An export sets the mode, then the gain: under AGC the value waits for its turn.
         if not self._auto:
             self._changed()
@@ -188,13 +188,13 @@ class source(gr.basic_block):
     # -- runtime, called by gr.top_block --
     def _run_gapless(self):
         """The whole band without a gap into the monitor; False if the radio has no such mode."""
-        esdr.channel_bw(2)
-        self._centre = esdr.tune(self._freq, offset=False)
-        esdr.rx_gain(-1 if self._auto else self._gain)
+        zsdr.channel_bw(2)
+        self._centre = zsdr.tune(self._freq, offset=False)
+        zsdr.rx_gain(-1 if self._auto else self._gain)
         try:
-            esdr.gapless_start(ratio=_GAPLESS_RATIO, budget=_GAPLESS_BUDGET,
+            zsdr.gapless_start(ratio=_GAPLESS_RATIO, budget=_GAPLESS_BUDGET,
                                gain_servo=self._auto, channels=self._rate // _GAPLESS_CHANNEL_HZ,
-                               half=self._rate != esdr.GAPLESS_RATE)
+                               half=self._rate != zsdr.GAPLESS_RATE)
         except OSError as e:
             if e.errno != errno.EOPNOTSUPP:
                 raise
@@ -207,35 +207,35 @@ class source(gr.basic_block):
     def _run(self, count):
         if _gapless(self._rate) and self._buf is None and not count and self._run_gapless():
             return
-        burst = self._rate in esdr.BURST_RATES
+        burst = self._rate in zsdr.BURST_RATES
         # 40 MHz mode: the analog filters pass +-18 MHz, for wide bursts or a wide bandwidth.
-        esdr.channel_bw(2 if (burst and self._rate >= 40e6) or self._bw > 20e6 else 0)
+        zsdr.channel_bw(2 if (burst and self._rate >= 40e6) or self._bw > 20e6 else 0)
         # Bursts are not mixed down: the LO sits at the centre.
-        self._centre = esdr.tune(self._freq, offset=not burst)
-        esdr.rx_gain(-1 if self._auto else self._gain)
-        esdr.rx_bandwidth(self._bw)
-        esdr.rx_start(self._rate, self._buf, count, monitor=self._monitor)
+        self._centre = zsdr.tune(self._freq, offset=not burst)
+        zsdr.rx_gain(-1 if self._auto else self._gain)
+        zsdr.rx_bandwidth(self._bw)
+        zsdr.rx_start(self._rate, self._buf, count, monitor=self._monitor)
 
     def _rx_ring(self, ring):
         """A packet flowgraph's receiver (gnuradio/_link.py): into the ring, endlessly."""
-        esdr.channel_bw(2 if self._bw > 20e6 else 0)
-        self._centre = esdr.tune(self._freq + self._afc, offset=True)
-        esdr.rx_gain(-1 if self._auto else self._gain)
-        esdr.rx_bandwidth(self._bw)
-        esdr.rx_start(self._rate, ring, 0, wrap=True)
+        zsdr.channel_bw(2 if self._bw > 20e6 else 0)
+        self._centre = zsdr.tune(self._freq + self._afc, offset=True)
+        zsdr.rx_gain(-1 if self._auto else self._gain)
+        zsdr.rx_bandwidth(self._bw)
+        zsdr.rx_start(self._rate, ring, 0, wrap=True)
 
     def _rx_fsk(self, state, slow=1):
         """As _rx_ring(), with the radio engine running the FSK receiver state on the samples
-        (esdr.fsk_frames() collects its frames), at 1/slow of the rate."""
-        esdr.channel_bw(2 if self._bw > 20e6 else 0)
-        self._centre = esdr.tune(self._freq + self._afc, offset=True)
-        esdr.rx_gain(-1 if self._auto else self._gain)
-        esdr.rx_bandwidth(self._bw)
-        esdr.rx_start(self._rate, None, 0, fsk=state, slow=slow)
+        (zsdr.fsk_frames() collects its frames), at 1/slow of the rate."""
+        zsdr.channel_bw(2 if self._bw > 20e6 else 0)
+        self._centre = zsdr.tune(self._freq + self._afc, offset=True)
+        zsdr.rx_gain(-1 if self._auto else self._gain)
+        zsdr.rx_bandwidth(self._bw)
+        zsdr.rx_start(self._rate, None, 0, fsk=state, slow=slow)
 
     def _start(self, tb):
         count = tb._items
-        if self._rate in esdr.BURST_RATES and count > _BURST:
+        if self._rate in zsdr.BURST_RATES and count > _BURST:
             print("soapy: {} samples at {} S/s: {} bursts, not contiguous".format(
                 count, self._rate, (count + _BURST - 1) // _BURST))
         self._buf = None
@@ -250,16 +250,16 @@ class source(gr.basic_block):
         self._halt()
 
     def _wait(self, tb):
-        esdr.rx_wait()
+        zsdr.rx_wait()
         self._live = False
 
     def _captured(self):
-        self._n = esdr.rx_stats()["samples"]
+        self._n = zsdr.rx_stats()["samples"]
         buf, self._buf = self._buf, None
         return buf, self._n
 
     def stats(self):
-        return esdr.gapless_stats() if self._gapless else esdr.rx_stats()
+        return zsdr.gapless_stats() if self._gapless else zsdr.rx_stats()
 
 
 def _alloc(count):
@@ -283,13 +283,13 @@ def _alloc(count):
 # ---- transmit ----
 
 _DAC_HZ = 40000000
-# Streaming is gapless (esdr.tx_stats() restarts 0) up to this input rate: above it the DAC
+# Streaming is gapless (zsdr.tx_stats() restarts 0) up to this input rate: above it the DAC
 # backend's block fill takes longer than a block plays. Periodic signals loop at the DAC rate.
-# A radio behind a link (the WHY2025 badge's ESP32-C6) plays bursts at up to esdr.TX_RATE_MAX,
-# streams gaplessly up to esdr.TX_STREAM_MAX and has no DAC loops (no esdr.tx_loop).
-_TX_RATE_MAX_OK = getattr(esdr, "TX_RATE_MAX", 500000)
-_TX_STREAM_OK = getattr(esdr, "TX_STREAM_MAX", _TX_RATE_MAX_OK)
-_LOOPS = hasattr(esdr, "tx_loop")
+# A radio behind a link (the WHY2025 badge's ESP32-C6) plays bursts at up to zsdr.TX_RATE_MAX,
+# streams gaplessly up to zsdr.TX_STREAM_MAX and has no DAC loops (no zsdr.tx_loop).
+_TX_RATE_MAX_OK = getattr(zsdr, "TX_RATE_MAX", 500000)
+_TX_STREAM_OK = getattr(zsdr, "TX_STREAM_MAX", _TX_RATE_MAX_OK)
+_LOOPS = hasattr(zsdr, "tx_loop")
 # A loop is at most this many DAC samples (one bank).
 _LOOP_MAX = 16380
 _LOOP_MIN = 256
@@ -317,8 +317,8 @@ def _snap_tx_rate(rate):
 
 
 class sink(gr.basic_block):
-    """soapy.sink for the board's own radio, as the host plugin "driver=esdr": one transmit
-    gain step 0 (weakest, the default) to esdr.tx_gain_max() that any gain name sets (clamped),
+    """soapy.sink for the board's own radio, as the host plugin "driver=zsdr": one transmit
+    gain step 0 (weakest, the default) to zsdr.tx_gain_max() that any gain name sets (clamped),
     a centre within 500 Hz of the frequency asked for. Transmitting holds the radio: no receive
     flowgraph meanwhile. Settings changed while transmitting restart the transmission.
 
@@ -350,7 +350,7 @@ class sink(gr.basic_block):
         self._link = None
         self.centre = None
         self.mode = None
-        esdr.init()
+        zsdr.init()
 
     # -- settings --
     def set_sample_rate(self, channel, rate):
@@ -369,9 +369,9 @@ class sink(gr.basic_block):
 
     def set_gain(self, channel, name_or_gain, gain=None):
         value = float(name_or_gain if gain is None else gain)
-        step = int(max(0, min(esdr.tx_gain_max(), value)))
+        step = int(max(0, min(zsdr.tx_gain_max(), value)))
         if step != value:
-            print("soapy: transmit gain {} -> step {} (0 .. {})".format(value, step, esdr.tx_gain_max()))
+            print("soapy: transmit gain {} -> step {} (0 .. {})".format(value, step, zsdr.tx_gain_max()))
         self._gain = step
         self._restart()
 
@@ -411,7 +411,7 @@ class sink(gr.basic_block):
         c = cycles * self._rate / fs
         if abs(c) >= 0.5:
             return None
-        k, n = esdr.tx_period(c)
+        k, n = zsdr.tx_period(c)
         if abs(c - k / n) * fs > 1.0:
             return None
         return (wave, c, amp, dci, dcq)
@@ -455,17 +455,17 @@ class sink(gr.basic_block):
         self.mode = mode
         # The 40 MHz mode opens the analog filters to +-18 MHz: for loops (any tone in the DAC's
         # band) or when the flowgraph asks for more than 20 MHz.
-        esdr.channel_bw(2 if mode == "loop" or self._bw > 20e6 else 0)
+        zsdr.channel_bw(2 if mode == "loop" or self._bw > 20e6 else 0)
         if mode == "loop":
             self._loop = self._dac_fs()
-            self.centre = esdr.tx_loop(self._loop, self._freq, self._gain, **kw)
+            self.centre = zsdr.tx_loop(self._loop, self._freq, self._gain, **kw)
         else:
             self._loop = 0
             count = tb._items
             if count and self._stream_rate != self._rate:
                 # head counts samples at the flowgraph's rate.
                 count = max(1, count * self._stream_rate // self._rate)
-            self.centre = esdr.tx_start(int(self._stream_rate), self._freq, self._gain, count=count, **kw)
+            self.centre = zsdr.tx_start(int(self._stream_rate), self._freq, self._gain, count=count, **kw)
 
     def _start(self, tb):
         self._tb = tb
@@ -480,16 +480,16 @@ class sink(gr.basic_block):
     def _burst(self, buf):
         """A packet flowgraph's burst (gnuradio/_link.py): buf played once, at the settings of
         the moment."""
-        esdr.channel_bw(2 if self._bw > 20e6 else 0)
+        zsdr.channel_bw(2 if self._bw > 20e6 else 0)
         self.mode = "burst"
-        self.centre = esdr.tx_start(int(self._rate), self._freq, self._gain, buf=buf)
+        self.centre = zsdr.tx_start(int(self._rate), self._freq, self._gain, buf=buf)
 
     def _restart(self):
         # A packet flowgraph's next burst takes the new settings.
         if self._link is not None:
             return
-        if self._tb is not None and self._tb._running and esdr.tx_busy():
-            esdr.tx_stop()
+        if self._tb is not None and self._tb._running and zsdr.tx_busy():
+            zsdr.tx_stop()
             self._run()
 
     def _live(self):
@@ -497,7 +497,7 @@ class sink(gr.basic_block):
         args = tb._source._tx_args()
         scale = tb._tx_scale()
         if "gen" not in args:
-            esdr.tx_scale(scale)
+            zsdr.tx_scale(scale)
             return
         if self._loop:
             g = self._loop_gen(args["gen"](scale), self._loop)
@@ -505,7 +505,7 @@ class sink(gr.basic_block):
                 # No longer loops exactly (a tone moved below the loop's resolution): stream it.
                 self._restart()
                 return
-            esdr.tx_gen(*g)
+            zsdr.tx_gen(*g)
         else:
             wave, cycles, amp, dci, dcq = args["gen"](scale)
             c = cycles * self._rate / self._stream_rate
@@ -513,10 +513,10 @@ class sink(gr.basic_block):
                 # Out of the streaming rate's band, or now loops exactly: start over.
                 self._restart()
                 return
-            esdr.tx_gen(wave, c, amp, dci, dcq)
+            zsdr.tx_gen(wave, c, amp, dci, dcq)
 
     def _stop(self, tb):
         pass
 
     def stats(self):
-        return esdr.tx_stats()
+        return zsdr.tx_stats()

@@ -16,7 +16,7 @@ options:
     id: {id}
     title: Test tone
     description: A tone for the tests
-    author: esp-sdr
+    author: zsdr
 blocks: []
 """
 
@@ -63,7 +63,7 @@ def test_new_app(env, run_main, capsys):
     assert (egg / "tone.py").read_text() == "# export 1\n"
     assert "from .tone import main" in (egg / "__init__.py").read_text()
     assert meta(env) == {"name": "Test tone", "description": "A tone for the tests",
-                         "category": "transmit", "author": "esp-sdr", "revision": 1}
+                         "category": "transmit", "author": "zsdr", "revision": 1}
     assert "revision 1" in capsys.readouterr().out
 
 

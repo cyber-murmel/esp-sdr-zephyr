@@ -29,7 +29,7 @@
 #define BURST_F_TRANSIENT 0x0004U
 /* A neighbouring channel was open at the same time. */
 #define BURST_F_NEIGHBOUR 0x0008U
-/* The C6 dropped windows before this burst (ESDR_SEG_DROPPED). */
+/* The C6 dropped windows before this burst (ZSDR_SEG_DROPPED). */
 #define BURST_F_DROPPED   0x0010U
 /* Samples at the receiver's full scale. */
 #define BURST_F_CLIPPED   0x0020U
@@ -50,7 +50,7 @@ struct burst {
 	uint64_t freq_hz;
 	/*
 	 * The first sample's frame index on the channel's absolute grid (its pair index is
-	 * m0 * D, D = channels / 2, on the C6's axis: 80 MS/s, or 40 with ESDR_GAPLESS_F_HALF): the
+	 * m0 * D, D = channels / 2, on the C6's axis: 80 MS/s, or 40 with ZSDR_GAPLESS_F_HALF): the
 	 * decoders and the combination of two neighbours go by it.
 	 */
 	uint64_t m0;
@@ -61,7 +61,7 @@ struct burst {
 	float floor, power;
 	/* BURST_F_* */
 	uint16_t flags;
-	/* Receive gain index of the segment that opened it (ESDR_SEG_GAIN_AUTO: automatic). */
+	/* Receive gain index of the segment that opened it (ZSDR_SEG_GAIN_AUTO: automatic). */
 	uint8_t gain;
 	/* Reference count, the decoder thread's (a burst held for its neighbour). */
 	uint8_t ref;

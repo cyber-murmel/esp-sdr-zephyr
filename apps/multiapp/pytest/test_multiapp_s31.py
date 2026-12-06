@@ -6,7 +6,7 @@
 Run with the board's USB HS port J4 on the PC through a cable with VBUS cut
 (apps/osmosdr/doc/s31.rst):
 
-    west twister -T apps/multiapp -s sample.esp_sdr.multiapp.s31.hil --device-testing \\
+    west twister -T apps/multiapp -s sample.zsdr.multiapp.s31.hil --device-testing \\
         --hardware-map tests/regression/hardware-map.yaml \\
         --flash-command "$PWD/scripts/twister-flash.py"
 """
@@ -178,7 +178,7 @@ KEYGEN = shutil.which("ssh-keygen")
 needs_ssh = pytest.mark.skipif(SSH is None or KEYGEN is None, reason="no OpenSSH client (nix-shell -p openssh)")
 SSH_OPTS = ["-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR",
             "-o", "ConnectTimeout=40", "-o", "IdentitiesOnly=yes"]
-TEST_COMMENT = "hil@esp-sdr-test"
+TEST_COMMENT = "hil@zsdr-test"
 KEY_TYPES = {"ed25519": [], "ecdsa": ["-b", "256"]}   # the types the board takes
 KEYGEN_ARGS = {**KEY_TYPES, "rsa": ["-b", "3072"]}   # and one it does not
 
@@ -273,7 +273,7 @@ def test_keys(dut: DeviceAdapter, shell: Shell, host_fingerprint):
     """One key pair of each type made here, their public lines added on the board's shell; removed at the end."""
     if SSH is None or KEYGEN is None:
         pytest.skip("no OpenSSH client")
-    d = tempfile.mkdtemp(prefix="esdr-ssh-")
+    d = tempfile.mkdtemp(prefix="zsdr-ssh-")
     keys = {}
     # leftovers of a run that died: the lines with this comment
     shell.exec_command(f"ssh key remove {TEST_COMMENT}", timeout=30)
@@ -316,7 +316,7 @@ def test_ssh_exec_returns_the_output_and_the_status(test_keys, board_ip):
     rc, out, err = _ssh(board_ip, test_keys["ed25519"], remote=["multiapp list"])
     assert rc == 0 and re.search(r"osmosdr\s+\d+ bytes", out), (rc, out, err)
     # a prompt or an echo of the command is not output of the command
-    assert "esdr:~$" not in out and "multiapp list" not in out, out
+    assert "zsdr:~$" not in out and "multiapp list" not in out, out
     rc, out, err = _ssh(board_ip, test_keys["ed25519"], remote=["no_such_command"])
     assert rc != 0 and rc != 255, (rc, out, err)
 
@@ -341,7 +341,7 @@ def test_ssh_interactive_shell(test_keys, board_ip):
     # interactive Zephyr shell, where the commands are typed; -T: there is no terminal here.
     for remote, extra in ((["shell"], []), ([], ["-T"])):
         rc, out, err = _ssh(board_ip, test_keys["ed25519"], remote=remote, extra=extra, lines=["kernel version"], wait=2)
-        assert "Zephyr version" in out and "esdr:~$" in out, (remote, rc, out, err)
+        assert "Zephyr version" in out and "zsdr:~$" in out, (remote, rc, out, err)
 
 
 @needs_ssh
@@ -404,14 +404,14 @@ def test_ssh_fast_exec_cycles_all_succeed(shell: Shell, test_keys, board_ip, tmp
     # in the listen backlog) and the board must not crash: the session shell used to be made again while its thread
     # still lived (a fatal error in z_swap).
     key = tmp_path / "cycle"
-    _keygen(key, "ecdsa", "esdr-test-cycle")
+    _keygen(key, "ecdsa", "zsdr-test-cycle")
     line = open(str(key) + ".pub").read().strip()
-    _ssh(board_ip, test_keys["ed25519"], remote=["ssh key remove esdr-test-cycle"])   # leftovers: may find none
+    _ssh(board_ip, test_keys["ed25519"], remote=["ssh key remove zsdr-test-cycle"])   # leftovers: may find none
     steps = (
         (test_keys["ed25519"], f"ssh key add {line}", "key added"),
         (key, "kernel version", "Zephyr version"),
         (test_keys["ed25519"], "multiapp list", "osmosdr"),
-        (test_keys["ed25519"], "ssh key remove esdr-test-cycle", "1 key removed"),
+        (test_keys["ed25519"], "ssh key remove zsdr-test-cycle", "1 key removed"),
     )
     for i in range(20):
         for used, command, expected in steps:
@@ -468,32 +468,32 @@ def test_ssh_idle_connection_does_not_block_a_login(test_keys, board_ip):
     assert waited < 30 + 15, f"the login took {waited:.0f} s"
 
 
-def _esdr_usb():
+def _zsdr_usb():
     for parent in Path(__file__).resolve().parents:
-        tool = parent / "build-clanker" / "host" / "esdr_usb"
+        tool = parent / "build-clanker" / "host" / "zsdr_usb"
         if tool.exists():
             return tool
     return None
 
 
 @needs_ssh
-@pytest.mark.skipif(_esdr_usb() is None, reason="no build-clanker/host/esdr_usb")
+@pytest.mark.skipif(_zsdr_usb() is None, reason="no build-clanker/host/zsdr_usb")
 def test_ssh_key_file_changes_are_refused_while_a_stream_runs(test_keys, board_ip):
-    # Reading or writing the key file stops the flash cache: refused while osmosdr streams (ESDR_USB_SERIAL
+    # Reading or writing the key file stops the flash cache: refused while osmosdr streams (ZSDR_USB_SERIAL
     # names the board when several are on the PC). Logins and the other commands go on.
-    cmd = [str(_esdr_usb())]
-    if os.environ.get("ESDR_USB_SERIAL"):
-        cmd += ["-s", os.environ["ESDR_USB_SERIAL"]]
+    cmd = [str(_zsdr_usb())]
+    if os.environ.get("ZSDR_USB_SERIAL"):
+        cmd += ["-s", os.environ["ZSDR_USB_SERIAL"]]
     cmd += ["rx", "-t", "25", "-r", "20000000", "-f", "2412000000"]
     stream = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         time.sleep(8)
         assert stream.poll() is None, "the stream did not start"
-        for command in ("ssh keys reload", "ssh key remove esdr-test-nothing"):
+        for command in ("ssh keys reload", "ssh key remove zsdr-test-nothing"):
             rc, out, err = _ssh(board_ip, test_keys["ed25519"], remote=[command])
             assert rc != 0 and "refused" in out + err, (command, rc, out, err)
         rc, out, err = _ssh(board_ip, test_keys["ed25519"], remote=["ssh key list"])
-        assert rc == 0 and "hil@esp-sdr-test" in out, ("key list during the stream", rc, out, err)    # RAM only
+        assert rc == 0 and "hil@zsdr-test" in out, ("key list during the stream", rc, out, err)    # RAM only
     finally:
         # a program that is killed does not stop its stream cleanly: the board must notice that nobody reads
         stream.terminate()
@@ -691,7 +691,7 @@ def test_mp_ssh_ctrl_d_soft_resets(micropython, board_ip):
 def test_mp_ssh_shell_is_still_the_zephyr_shell(micropython, board_ip):
     # `ssh <host> shell` while MicroPython runs: the Zephyr shell, never the REPL
     rc, out, err = _ssh(board_ip, micropython, remote=["shell"], lines=["kernel version"], wait=2)
-    assert "Zephyr version" in out and "esdr:~$" in out and ">>>" not in out, (rc, out, err)
+    assert "Zephyr version" in out and "zsdr:~$" in out and ">>>" not in out, (rc, out, err)
 
 
 @pytest.mark.switches_app
@@ -725,21 +725,21 @@ def test_mp_ssh_then_local_console_alternate(dut: DeviceAdapter, micropython, bo
 
 @pytest.mark.switches_app
 @needs_ssh
-def test_mp_esdr_shell_plain_and_at_the_recursion_limit(micropython, board_ip, tmp_path):
-    # esdr.shell() runs a host command on the flash worker (the REPL thread's stack is in PSRAM and may not touch the
+def test_mp_zsdr_shell_plain_and_at_the_recursion_limit(micropython, board_ip, tmp_path):
+    # zsdr.shell() runs a host command on the flash worker (the REPL thread's stack is in PSRAM and may not touch the
     # flash): once on the plain REPL, once from the deepest recursion Python allows. Then the stacks' peaks.
     r = Repl(board_ip, micropython)
     try:
         r.expect(MP_PROMPT, 60)
-        r.send("import esdr\r")
+        r.send("import zsdr\r")
         r.expect(MP_PROMPT, 30)
-        r.send("print('V', 'Zephyr version' in esdr.shell('kernel version'))\r")
+        r.send("print('V', 'Zephyr version' in zsdr.shell('kernel version'))\r")
         r.expect(r"V True", 30)
         r.expect(MP_PROMPT, 30)
-        r.send("print('L', 'osmosdr' in esdr.shell('multiapp list'))\r")
+        r.send("print('L', 'osmosdr' in zsdr.shell('multiapp list'))\r")
         r.expect(r"L True", 30)
         r.expect(MP_PROMPT, 30)
-        code = ("exec(\"def e(n): return esdr.shell('multiapp list') if n < 1 else e(n - 1)\\n"
+        code = ("exec(\"def e(n): return zsdr.shell('multiapp list') if n < 1 else e(n - 1)\\n"
                 "k = 0\\n"
                 "while True:\\n"
                 " try:\\n"
@@ -752,7 +752,7 @@ def test_mp_esdr_shell_plain_and_at_the_recursion_limit(micropython, board_ip, t
         out = r.expect(r"D \d+ (True|False)", 120)
         assert out.rstrip().endswith("True"), out
         r.expect(MP_PROMPT, 30)
-        # a set of host commands through esdr.shell(): the worker's peak over all of them (the stack is sized from it).
+        # a set of host commands through zsdr.shell(): the worker's peak over all of them (the stack is sized from it).
         # Read-only ones, and the ones that run the flash path on the worker's stack: key table writes (FAT, ZMS), a reload of the
         # key file, the crash record, MCUmgr's gate, a file system listing.
         key = str(tmp_path / "id_workerkey")
@@ -762,10 +762,10 @@ def test_mp_esdr_shell_plain_and_at_the_recursion_limit(micropython, board_ip, t
                 "mcumgr status", "help", "kernel threads", "multiapp crash", f'ssh key add "{line}"',
                 "ssh key list", "ssh key remove hil@mp-worker", "ssh keys reload", "mcumgr arm 1", "mcumgr disarm",
                 "fs ls /FLASH:", "fs statvfs /FLASH:", "settings list"]
-        r.send(_exec_line("for c in %r:\n try:\n  esdr.shell(c)\n except OSError:\n  pass\nprint('C'+' done')" % cmds) + "\r")
+        r.send(_exec_line("for c in %r:\n try:\n  zsdr.shell(c)\n except OSError:\n  pass\nprint('C'+' done')" % cmds) + "\r")
         r.expect(r"C done\r?\n", 180)
         r.expect(MP_PROMPT, 30)
-        r.send("print('S', esdr.stacks())\r")
+        r.send("print('S', zsdr.stacks())\r")
         out = r.expect(r"S \((\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\)", 30)
         py_size, py_peak, w_size, w_peak, arena_free, arena_used = map(
             int, re.search(r"\((\d+), (\d+), (\d+), (\d+), (\d+), (\d+)\)", out).groups())
@@ -806,13 +806,13 @@ def test_mp_flash_access_from_python_is_an_error_not_a_hang(micropython, board_i
 @pytest.mark.switches_app
 @needs_ssh
 def test_mp_calibration_request_runs_on_the_worker(micropython, board_ip):
-    # esdr.request(GET_CAL) reads the settings on the flash: on the worker, not refused (the REPL thread's stack is in PSRAM)
+    # zsdr.request(GET_CAL) reads the settings on the flash: on the worker, not refused (the REPL thread's stack is in PSRAM)
     r = Repl(board_ip, micropython)
     try:
         r.expect(MP_PROMPT, 60)
-        r.send("import esdr\r")
+        r.send("import zsdr\r")
         r.expect(MP_PROMPT, 30)
-        r.send(_exec_line("esdr.init()\nb = esdr.request(0x19, 0, None, 512)\nprint('G'+'ET', len(b))") + "\r")
+        r.send(_exec_line("zsdr.init()\nb = zsdr.request(0x19, 0, None, 512)\nprint('G'+'ET', len(b))") + "\r")
         r.expect(r"GET [1-9]\d*\r?\n", 60)
         r.expect(MP_PROMPT, 10)
     finally:

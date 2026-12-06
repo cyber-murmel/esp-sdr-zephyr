@@ -6,13 +6,13 @@
  */
 
 #include <zephyr/kernel.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include "app.h"
 #include "dec_util.h"
 
 static int16_t mem[CONFIG_APP_PCAP_BURSTS][2U * BURST_MAX_SAMPLES] __aligned(16)
-	ESP_SDR_DATA(BULK, mem);
+	ZSDR_DATA(BULK, mem);
 static struct burst bursts[CONFIG_APP_PCAP_BURSTS];
 K_MSGQ_DEFINE(free_q, sizeof(struct burst *), CONFIG_APP_PCAP_BURSTS, 4);
 

@@ -1,4 +1,4 @@
-# Transmit stream library (lib/esp_sdr/src/txs)
+# Transmit stream library (lib/zsdr/src/txs)
 
 <!-- nav-start -->
 Previous: [wpan sniffer measurements](wpan-sniffer-measurements.md) · Up: [Reference](index.md) · Next: [Transmit stream: the library](txs-library.md)
@@ -18,7 +18,7 @@ The page has these subpages:
 
 - [Transmit stream: the library](txs-library.md): the headers, threading, placement and the cycle notes.
 - [Transmit stream: board findings](txs-board-findings.md): what the board showed, the dump engine and its groups, the end of a run.
-- [Transmit stream: network protocol and Soapy](txs-network.md): the network protocol and the esdr module's transmit stream.
+- [Transmit stream: network protocol and Soapy](txs-network.md): the network protocol and the zsdr module's transmit stream.
 - [Transmit stream: the board side](txs-board-side.md): the app side in apps/vrt_49_2.
 
 ```{toctree}

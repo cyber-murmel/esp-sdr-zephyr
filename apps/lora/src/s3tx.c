@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * The S3 as a LoRa transmitter: lib/lora's waveform generator (lora_tx_render()) feeds the esp-sdr
+ * The S3 as a LoRa transmitter: lib/lora's waveform generator (lora_tx_render()) feeds the zsdr
  * gapless ring at 5 MS/s (40 MS/s / 8, interpolated to the DAC). One frame is one transmission:
  * the stream starts, the ring is primed with zeros, the frame follows, then zeros, and the stream
  * stops, so the radio is back to receive between frames.
@@ -24,11 +24,11 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/esp_sdr_tx.h>
-#include <esp_sdr/lora_tx.h>
-#include <esp_sdr/util/cycles.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/zsdr_tx.h>
+#include <zsdr/lora_tx.h>
+#include <zsdr/util/cycles.h>
 
 #include "app_shell.h"
 #include "s3tx.h"
@@ -43,15 +43,15 @@
 /* The player starts once the ring holds its prebuffer: write that and a chunk of zeros first, so
  * the frame does not start while the transmitter ramps up.
  */
-#define TX_LEAD_SAMPLES (TX_RATE_KHZ * (CONFIG_ESP_SDR_TX_DAC_PREBUF_MS + 1U) + TX_CHUNK_SAMPLES)
+#define TX_LEAD_SAMPLES (TX_RATE_KHZ * (CONFIG_ZSDR_TX_DAC_PREBUF_MS + 1U) + TX_CHUNK_SAMPLES)
 /* Zeros after the frame, 1 ms. */
 #define TX_TAIL_SAMPLES TX_RATE_KHZ
 /* Input queued ahead of the air at most: half the ring, so a late renderer never laps it. A small ring
  * cannot spare that: the DAC's filler reads up to one block (16380 outputs, 2048 inputs at x8)
  * ahead of the air, and the queue must not lap it, so then the ring less two blocks and a chunk.
  */
-#define TX_RING_HALF (CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES / 2U)
-#define TX_RING_LESS_FILL (CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES - 2U * 2048U - TX_CHUNK_SAMPLES)
+#define TX_RING_HALF (CONFIG_ZSDR_TX_DAC_RING_SAMPLES / 2U)
+#define TX_RING_LESS_FILL (CONFIG_ZSDR_TX_DAC_RING_SAMPLES - 2U * 2048U - TX_CHUNK_SAMPLES)
 #define TX_QUEUE_MAX_SAMPLES MAX(TX_RING_HALF, TX_RING_LESS_FILL)
 /* No progress for this long: the player does not run. */
 #define TX_STALL_MS 2000
@@ -67,18 +67,18 @@
 #define PAYLOAD_SHELL_MAX 120U
 #define PAYLOAD_MAX 255U
 
-#define PRERENDER_SAMPLES (CONFIG_APP_LORA_TX_PRERENDER_KB * 1024U / sizeof(struct esp_sdr_iq16))
+#define PRERENDER_SAMPLES (CONFIG_APP_LORA_TX_PRERENDER_KB * 1024U / sizeof(struct zsdr_iq16))
 
 BUILD_ASSERT(TX_LEAD_SAMPLES < TX_QUEUE_MAX_SAMPLES,
-	     "the ring is too small for the prebuffer: ESP_SDR_TX_DAC_RING_SAMPLES or ..._PREBUF_MS");
+	     "the ring is too small for the prebuffer: ZSDR_TX_DAC_RING_SAMPLES or ..._PREBUF_MS");
 BUILD_ASSERT(CONFIG_APP_LORA_TX_GAIN_MAX >= 0, "gain limit");
 
 /* The generator's state (5.2 kB, read at every sample but small enough for the data cache), the
  * chunk and the pre-rendered frame are in the PSRAM: internal RAM has no room beside the receiver.
  */
-ESP_SDR_BUF_DEFINE(BULK, struct lora_tx_state, tx_state, [1], 16, NOINIT);
-ESP_SDR_BUF_DEFINE(BULK, struct esp_sdr_iq16, tx_chunk, [TX_CHUNK_SAMPLES], 16, NOINIT);
-ESP_SDR_BUF_DEFINE(BULK, struct esp_sdr_iq16, tx_frame_buf, [MAX(PRERENDER_SAMPLES, 1U)], 16,
+ZSDR_BUF_DEFINE(BULK, struct lora_tx_state, tx_state, [1], 16, NOINIT);
+ZSDR_BUF_DEFINE(BULK, struct zsdr_iq16, tx_chunk, [TX_CHUNK_SAMPLES], 16, NOINIT);
+ZSDR_BUF_DEFINE(BULK, struct zsdr_iq16, tx_frame_buf, [MAX(PRERENDER_SAMPLES, 1U)], 16,
 		   NOINIT);
 
 /* What `slora tx cfg` and `opt` set. */
@@ -223,13 +223,13 @@ static int s3tx_apply_gain(const struct shell *sh)
 			    CONFIG_APP_LORA_TX_GAIN_MAX);
 		return -EPERM;
 	}
-	ret = esp_sdr_tx_set_gain(s3tx.gain);
+	ret = zsdr_tx_set_gain(s3tx.gain);
 	if (ret != 0) {
 		shell_error(sh, "tx gain %d refused: %d", s3tx.gain, ret);
 		return ret;
 	}
-	if (esp_sdr_tx_get_gain() != s3tx.gain) {
-		shell_error(sh, "tx gain reads back %d, not %d", esp_sdr_tx_get_gain(), s3tx.gain);
+	if (zsdr_tx_get_gain() != s3tx.gain) {
+		shell_error(sh, "tx gain reads back %d, not %d", zsdr_tx_get_gain(), s3tx.gain);
 		return -EIO;
 	}
 	return 0;
@@ -244,13 +244,13 @@ static int s3tx_start_stream(const struct shell *sh, const struct s3tx_plan *pla
 		return ret;
 	}
 	/* The receiver may have left a kHz offset on the LO; the whole MHz is the transmit LO. */
-	ret = esp_sdr_set_freq_offset(0);
+	ret = zsdr_set_freq_offset(0);
 	if (ret != 0 && ret != -ERANGE) {
 		shell_error(sh, "lo offset failed: %d", ret);
 		return ret;
 	}
 	s3tx_lo_residual_valid = false;
-	ret = esp_sdr_tx_start((uint64_t)plan->lo_mhz * 1000000U, TX_RATE_HZ);
+	ret = zsdr_tx_start((uint64_t)plan->lo_mhz * 1000000U, TX_RATE_HZ);
 	if (ret != 0) {
 		if (ret == -EBUSY) {
 			shell_error(sh, "tx start refused: the receiver or the player is busy");
@@ -259,9 +259,9 @@ static int s3tx_start_stream(const struct shell *sh, const struct s3tx_plan *pla
 		}
 		return ret;
 	}
-	if (esp_sdr_tx_get_gain() != s3tx.gain || esp_sdr_tx_get_gain() > CONFIG_APP_LORA_TX_GAIN_MAX) {
-		(void)esp_sdr_tx_stop();
-		shell_error(sh, "tx gain changed to %d at the start: stopped", esp_sdr_tx_get_gain());
+	if (zsdr_tx_get_gain() != s3tx.gain || zsdr_tx_get_gain() > CONFIG_APP_LORA_TX_GAIN_MAX) {
+		(void)zsdr_tx_stop();
+		shell_error(sh, "tx gain changed to %d at the start: stopped", zsdr_tx_get_gain());
 		return -EIO;
 	}
 	return 0;
@@ -270,18 +270,18 @@ static int s3tx_start_stream(const struct shell *sh, const struct s3tx_plan *pla
 /* ---- The ring ---- */
 
 /* One chunk into the ring once it has room; a player that does not run is an error. */
-static int s3tx_write_paced(const struct esp_sdr_iq16 *samples, size_t count)
+static int s3tx_write_paced(const struct zsdr_iq16 *samples, size_t count)
 {
 	int64_t stall_deadline_ms = k_uptime_get() + TX_STALL_MS;
 	int taken;
 
-	while (esp_sdr_tx_dac_queued() >= TX_QUEUE_MAX_SAMPLES) {
+	while (zsdr_tx_dac_queued() >= TX_QUEUE_MAX_SAMPLES) {
 		if (k_uptime_get() > stall_deadline_ms) {
 			return -ETIMEDOUT;
 		}
 		k_usleep(300);
 	}
-	taken = esp_sdr_tx_write(samples, count);
+	taken = zsdr_tx_write(samples, count);
 	return taken < 0 ? taken : 0;
 }
 
@@ -297,7 +297,7 @@ static int s3tx_write_zeros(size_t count)
 }
 
 /* The next samples of the frame: a slice of the pre-rendered one, or rendered into the chunk. */
-static size_t s3tx_next_chunk(struct s3tx_frame *frame, const struct esp_sdr_iq16 **chunk)
+static size_t s3tx_next_chunk(struct s3tx_frame *frame, const struct zsdr_iq16 **chunk)
 {
 	size_t room = MIN(frame->total_samples - frame->pos, (size_t)TX_CHUNK_SAMPLES);
 	size_t got;
@@ -315,10 +315,10 @@ static size_t s3tx_next_chunk(struct s3tx_frame *frame, const struct esp_sdr_iq1
 
 static void s3tx_collect_stats(const struct s3tx_frame *frame, struct s3tx_result *result)
 {
-	struct esp_sdr_tx_dac_stats dac;
+	struct zsdr_tx_dac_stats dac;
 
 	/* Before the stream runs dry: the zeros after the tail are not under-runs of the frame. */
-	esp_sdr_tx_dac_get_stats(&dac);
+	zsdr_tx_dac_get_stats(&dac);
 	result->samples = frame->total_samples;
 	/* Every restart also counts as an error: count it once. */
 	result->late = dac.underruns + dac.restarts;
@@ -332,7 +332,7 @@ static int s3tx_feed(struct s3tx_frame *frame, struct s3tx_result *result)
 	int ret = s3tx_write_zeros(TX_LEAD_SAMPLES);
 
 	while (ret == 0 && frame->pos < frame->total_samples) {
-		const struct esp_sdr_iq16 *chunk;
+		const struct zsdr_iq16 *chunk;
 		size_t chunk_samples = s3tx_next_chunk(frame, &chunk);
 
 		ret = chunk_samples == 0U ? -EIO : s3tx_write_paced(chunk, chunk_samples);
@@ -348,7 +348,7 @@ static int s3tx_wait_playout(const struct s3tx_frame *frame)
 {
 	int64_t deadline_ms = k_uptime_get() + frame->total_samples / TX_RATE_KHZ + TX_PLAYOUT_SLACK_MS;
 
-	while (esp_sdr_tx_dac_queued() > 0U) {
+	while (zsdr_tx_dac_queued() > 0U) {
 		if (k_uptime_get() > deadline_ms) {
 			return -ETIMEDOUT;
 		}
@@ -409,10 +409,10 @@ static int s3tx_transmit(const struct shell *sh, const uint8_t *payload, size_t 
 	}
 	if (ret == 0) {
 		/* After the player's retune (temperature model), before the stop hands the LO back. */
-		s3tx_lo_residual_hz = esp_sdr_get_lo_residual_hz();
+		s3tx_lo_residual_hz = zsdr_get_lo_residual_hz();
 		s3tx_lo_residual_valid = true;
 	}
-	(void)esp_sdr_tx_stop();
+	(void)zsdr_tx_stop();
 	return ret;
 }
 
@@ -557,7 +557,7 @@ static int cmd_show(const struct shell *sh, size_t argc, char **argv)
 			"prerender_samples=%u ring=%u valid=%u residual_hz=%s",
 		    U(plan.lo_mhz), (int)plan.if_hz, U(TX_RATE_HZ), s3tx.gain,
 		    CONFIG_APP_LORA_TX_GAIN_MAX, s3tx.dac_peak, s3tx.dac_peak * INT16_PER_DAC_STEP,
-		    U(PRERENDER_SAMPLES), U(CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES), ret == 0,
+		    U(PRERENDER_SAMPLES), U(CONFIG_ZSDR_TX_DAC_RING_SAMPLES), ret == 0,
 		    residual);
 	return 0;
 }
@@ -652,10 +652,10 @@ static int s3tx_bench_frame(const struct lora_tx_cfg *cfg, const uint8_t *payloa
 		return ret;
 	}
 	do {
-		uint32_t start_cycles = esp_sdr_cycles();
+		uint32_t start_cycles = zsdr_cycles();
 
 		rendered = lora_tx_render(&tx_state[0], tx_chunk, TX_CHUNK_SAMPLES);
-		*cycles += (uint32_t)(esp_sdr_cycles() - start_cycles);
+		*cycles += (uint32_t)(zsdr_cycles() - start_cycles);
 		*samples += rendered;
 	} while (rendered == TX_CHUNK_SAMPLES);
 	return 0;
@@ -698,11 +698,11 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 /* The DAC player's statistics of the last frame: why samples came late. */
 static int cmd_dac(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_tx_dac_stats dac;
+	struct zsdr_tx_dac_stats dac;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	esp_sdr_tx_dac_get_stats(&dac);
+	zsdr_tx_dac_get_stats(&dac);
 	shell_print(sh, "dac: played=%u dropped=%u underruns=%u overruns=%u switches=%u errors=%u "
 			"restarts=%u interp=%u elapsed_us=%u simd=%u/%u",
 		    U(dac.played), U(dac.dropped), U(dac.underruns), U(dac.overruns),

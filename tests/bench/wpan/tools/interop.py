@@ -3,7 +3,7 @@
 """Compare two wpan boards: frames each way, ACKs, I/Q convention.
 
 Both boards run tests/bench/wpan, for example the native ESP32-C6 radio
-(USB-Serial-JTAG console, opening it resets the chip) and the esp-sdr
+(USB-Serial-JTAG console, opening it resets the chip) and the zsdr
 software radio on an ESP32-S3 (CDC-ACM shell on the OTG port). The script
 starts the software radio itself (wpan on); by hand it stays off until then.
 
@@ -87,7 +87,7 @@ def main():
     ap.add_argument("--native", required=True,
                     help="native radio board: USB serial number or console port")
     ap.add_argument("--sdr", required=True,
-                    help="esp-sdr board: USB serial number or shell port")
+                    help="zsdr board: USB serial number or shell port")
     # Channel 26 from the C6 does not decode yet (doc/modem/ieee802154.md).
     ap.add_argument("--channels", default="11,15,20,25")
     ap.add_argument("--frames", type=int, default=200)

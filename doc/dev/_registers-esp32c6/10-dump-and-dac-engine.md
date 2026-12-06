@@ -94,8 +94,8 @@ No rate field, unlike the S3's: receive runs at 80 MS/s only.
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr_priv.h:78-82`, `lib/esp_sdr/src/esp_sdr_rx.c:302-310`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:43-46` (DUMP_RUN, DUMP_TRIGGER, DUMP_DONE, DUMP_COUNT)
-- DUMP_CIRCULAR: *measured* bench 2026-10-19 (sentinel fill, ring size and index); *working* `lib/esp_sdr/src/esp_sdr_trig.c`; *upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:104, 1499-1505`
+- *working* `lib/zsdr/src/zsdr_priv.h:78-82`, `lib/zsdr/src/zsdr_rx.c:302-310`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:43-46` (DUMP_RUN, DUMP_TRIGGER, DUMP_DONE, DUMP_COUNT)
+- DUMP_CIRCULAR: *measured* bench 2026-10-19 (sentinel fill, ring size and index); *working* `lib/zsdr/src/zsdr_trig.c`; *upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:104, 1499-1505`
 
 #### Register DUMP_MODE_REG (0x600a9008)
 
@@ -116,9 +116,9 @@ just before the stop.
 
 Evidence:
 
-- *measured* bench 2026-10-19; *working* `lib/esp_sdr/src/esp_sdr_trig.c`; *upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:96, 1507` (write index)
+- *measured* bench 2026-10-19; *working* `lib/zsdr/src/zsdr_trig.c`; *upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:96, 1507` (write index)
 - DUMP_B23_21: *measured* bench 2026-10-11; C5 and C61: *upstream* `modules/lib/esp-sdr/main/targets/esp32c5/chip.h:11`, `modules/lib/esp-sdr/main/targets/esp32c61/chip.h:20-21`
-- DUMP_SRC: *working* `lib/esp_sdr/src/esp_sdr_priv.h:83-85`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:6, 39`
+- DUMP_SRC: *working* `lib/zsdr/src/zsdr_priv.h:83-85`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:6, 39`
 
 #### Register DUMP_DAC_TRIG_REG (0x600a900c)
 
@@ -192,7 +192,7 @@ Lane selectors: the sources packed into a dump word
 
 Evidence:
 
-- DUMP_LANES: *working* `lib/esp_sdr/src/esp_sdr_rx.c:258`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:38`
+- DUMP_LANES: *working* `lib/zsdr/src/zsdr_rx.c:258`; *upstream* `modules/lib/esp-sdr/main/targets/esp32c6/chip.h:38`
 - DUMP_LANES: *decompile* C6 `librftest.a` `mac_common.o` (mode 8)
 
 #### Register DUMP_DIAG_SEL0_REG, DUMP_DIAG_SEL1_REG (0x600a9018, 0x600a901c)
@@ -247,17 +247,17 @@ behaviour:
   Wi-Fi fills blocks 0 and 1 (the C6 build of `tests/bench/rfprobe` has `_end` at
   0x408366b0 and its libc heap above that up to block 2), so with Wi-Fi only
   block 2 can be the engine's. Without the Wi-Fi driver (the PHY brought up
-  alone, `CONFIG_ESP_SDR_PHY_ONLY`) an image fits block 0 and block 1 works as
+  alone, `CONFIG_ZSDR_PHY_ONLY`) an image fits block 0 and block 1 works as
   a bank too (bit 9): upstream's rotation over blocks 1 and 2 then runs, the
   switch one write of this register between units.
 
 Evidence:
 
-- `lib/esp_sdr/src/esp_sdr_rx.c:246-278`, `lib/esp_sdr/src/esp_sdr.c:123-133` (save and restore)
-- *measured* bench 2026-10-08, `lib/esp_sdr/esp_sdr_bank_c6.ld:32-35` (whole block)
-- *working* `lib/esp_sdr/src/esp_sdr_rx.c:262-265, 274-277` (fence)
-- *measured* build 2026-10-11 (only block 2 with Wi-Fi); `modules/zephyr/soc/espressif/esp32c6/memory.h:29-40` (ROM .bss and .data); `lib/esp_sdr/esp_sdr_bank_c6.ld:47-48` (`_heap_sentry`, rfprobe heap)
-- *measured* bench 2026-10-21 (block 1 as a bank, a PHY-only image with `_end` at 0x40817620; the rotation 120 s without an error); `lib/esp_sdr/esp_sdr_bank_c6.ld`, `lib/esp_sdr/src/esp_sdr_gapless.c`
+- `lib/zsdr/src/zsdr_rx.c:246-278`, `lib/zsdr/src/zsdr.c:123-133` (save and restore)
+- *measured* bench 2026-10-08, `lib/zsdr/zsdr_bank_c6.ld:32-35` (whole block)
+- *working* `lib/zsdr/src/zsdr_rx.c:262-265, 274-277` (fence)
+- *measured* build 2026-10-11 (only block 2 with Wi-Fi); `modules/zephyr/soc/espressif/esp32c6/memory.h:29-40` (ROM .bss and .data); `lib/zsdr/zsdr_bank_c6.ld:47-48` (`_heap_sentry`, rfprobe heap)
+- *measured* bench 2026-10-21 (block 1 as a bank, a PHY-only image with `_end` at 0x40817620; the rotation 120 s without an error); `lib/zsdr/zsdr_bank_c6.ld`, `lib/zsdr/src/zsdr_gapless.c`
 - HP_SYSTEM_MAC_DUMP_ALLOC: `modules/hal/espressif/components/soc/esp32c6/register/soc/hp_system_reg.h:63-68`
 - HP_SYSTEM_SRAM_USAGE: `modules/hal/espressif/components/soc/esp32c6/register/soc/hp_system_reg.h:46-62`
 

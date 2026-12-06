@@ -5,7 +5,7 @@
 # unmodified as its DUT (APPLICATION_CONFIG_DIR is then this directory).
 
 if(CONFIG_VRT_49_2_S3)
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/common.cmake)
 
   target_sources(app PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/src/s3/main.c
@@ -18,9 +18,9 @@ if(CONFIG_VRT_49_2_S3)
   # Per-sample loops on the stream's critical path.
   set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/src/s3/iq_pack.c PROPERTIES COMPILE_OPTIONS -O3)
 elseif(CONFIG_VRT_49_2_S31)
-  include(${CMAKE_CURRENT_LIST_DIR}/../../lib/esp_sdr/place.cmake)
+  include(${CMAKE_CURRENT_LIST_DIR}/../../lib/zsdr/place.cmake)
 
-  set(txs_dir ${CMAKE_CURRENT_LIST_DIR}/../../lib/esp_sdr/src/txs)
+  set(txs_dir ${CMAKE_CURRENT_LIST_DIR}/../../lib/zsdr/src/txs)
   target_sources(app PRIVATE
     ${CMAKE_CURRENT_LIST_DIR}/src/main.c
     ${CMAKE_CURRENT_LIST_DIR}/src/mode.c
@@ -61,10 +61,10 @@ elseif(CONFIG_VRT_49_2_S31)
 
   # The PIE kernel: preprocessed by Zephyr's compiler (the placement macros), assembled by Espressif's
   # assembler (xespv2p2), the rest by Zephyr's.
-  if(CONFIG_APP_VRT_TX AND CONFIG_ESP_SDR_TXS_PIE)
+  if(CONFIG_APP_VRT_TX AND CONFIG_ZSDR_TXS_PIE)
     find_program(ESP_AS riscv32-esp-elf-as)
     if(NOT ESP_AS)
-      message(FATAL_ERROR "CONFIG_ESP_SDR_TXS_PIE needs riscv32-esp-elf-as (the dev shell has it)")
+      message(FATAL_ERROR "CONFIG_ZSDR_TXS_PIE needs riscv32-esp-elf-as (the dev shell has it)")
     endif()
     set(pie_s ${CMAKE_CURRENT_BINARY_DIR}/txs_pie.s)
     set(pie_o ${CMAKE_CURRENT_BINARY_DIR}/txs_pie.o)
@@ -73,7 +73,7 @@ elseif(CONFIG_VRT_49_2_S31)
               -I${ZEPHYR_BINARY_DIR}/include/generated -I${CMAKE_CURRENT_LIST_DIR}/../../include
               -o ${pie_s} ${txs_dir}/txs_pie.S
       COMMAND ${ESP_AS} -march=rv32imafc_zicsr_zifencei_xespv2p2 -mabi=ilp32f -o ${pie_o} ${pie_s}
-      DEPENDS ${txs_dir}/txs_pie.S ${ZEPHYR_BINARY_DIR}/include/generated/esp_sdr_place_rules.h
+      DEPENDS ${txs_dir}/txs_pie.S ${ZEPHYR_BINARY_DIR}/include/generated/zsdr_place_rules.h
       VERBATIM)
     target_sources(app PRIVATE ${pie_o} ${txs_dir}/txs_pie.c)
     set_source_files_properties(${pie_o} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
@@ -92,7 +92,7 @@ elseif(CONFIG_VRT_49_2_S31)
               -I${ZEPHYR_BINARY_DIR}/include/generated -I${CMAKE_CURRENT_LIST_DIR}/../../include
               -o ${sum_s} ${CMAKE_CURRENT_LIST_DIR}/src/sum_pie.S
       COMMAND ${ESP_AS} -march=rv32imafc_zicsr_zifencei_xespv2p2 -mabi=ilp32f -o ${sum_o} ${sum_s}
-      DEPENDS ${CMAKE_CURRENT_LIST_DIR}/src/sum_pie.S ${ZEPHYR_BINARY_DIR}/include/generated/esp_sdr_place_rules.h
+      DEPENDS ${CMAKE_CURRENT_LIST_DIR}/src/sum_pie.S ${ZEPHYR_BINARY_DIR}/include/generated/zsdr_place_rules.h
       VERBATIM)
     target_sources(app PRIVATE ${sum_o} ${CMAKE_CURRENT_LIST_DIR}/src/sum_pie.c)
     set_source_files_properties(${sum_o} PROPERTIES EXTERNAL_OBJECT TRUE GENERATED TRUE)
@@ -108,10 +108,10 @@ elseif(CONFIG_VRT_49_2_S31)
   # Everything that writes or owns memory stops before every software reset (lib/app_common/src/reboot_s31.c): the reset resets the CPUs
   # only, and MCUboot's second stage is loaded into TCM groups 1 to 3, where the receive ring, the DAC banks and the MAC's buffers
   # are. sys_arch_reboot() is wrapped at link time. Without it a reset during a run hangs in the ROM's load of MCUboot.
-  include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)
+  include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)
 
   # What is where, checked after every link: groups 1 and 2 hold only the receive mode's sections
-  # (.esp_sdr_hdx_rx, .esp_sdr_ring), PSRAM only where it is safe (a store fault at boot, or CPU 1 and the
+  # (.zsdr_hdx_rx, .zsdr_ring), PSRAM only where it is safe (a store fault at boot, or CPU 1 and the
   # interrupts reaching it, otherwise), the guard at group 3's foot (scripts/tcm_groups.py --hdx). A failure
   # fails the build.
   add_custom_target(hdx_layout_check ALL

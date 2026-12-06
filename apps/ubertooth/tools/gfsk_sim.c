@@ -46,7 +46,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #include "gfsk_ref.h"
 
@@ -98,9 +98,9 @@ static double randn(void)
 	uniform_a = rnd01();
 	uniform_b = rnd01();
 	radius = sqrt(-2.0 * log(uniform_a));
-	spare = radius * sin(ESP_SDR_TAU * uniform_b);
+	spare = radius * sin(ZSDR_TAU * uniform_b);
 	have = 1;
-	return radius * cos(ESP_SDR_TAU * uniform_b);
+	return radius * cos(ZSDR_TAU * uniform_b);
 }
 
 /* ---------------------------------------------------------------------------------------- */
@@ -174,7 +174,7 @@ static double gauss_taps[2 * GH + 1];
 
 static void gauss_init(double bandwidth_time)
 {
-	double sigma = sqrt(log(2.0)) / (ESP_SDR_TAU * bandwidth_time * 1.0e6) * FS16; /* in samples */
+	double sigma = sqrt(log(2.0)) / (ZSDR_TAU * bandwidth_time * 1.0e6) * FS16; /* in samples */
 	double sum = 0;
 
 	for (int j = -GH; j <= GH; j++) {
@@ -222,22 +222,22 @@ static void modulate(struct cf *dst, size_t len, const uint8_t *bits, uint32_t n
 				acc += gauss_taps[j + GH] * nrz[tap_sample];
 			}
 		}
-		phi += ESP_SDR_TAU * (mod_index * 1.0e6 / 2.0 * acc) / FS16;
+		phi += ZSDR_TAU * (mod_index * 1.0e6 / 2.0 * acc) / FS16;
 		if (ramp) {
 			double position = (double)sample;
 
 			if (position < start_sample - 16) {
 				env = 0;
 			} else if (position < start_sample) {
-				env = 0.5 - 0.5 * cos(ESP_SDR_TAU / 2.0 * (position - (start_sample - 16)) / 16.0);
+				env = 0.5 - 0.5 * cos(ZSDR_TAU / 2.0 * (position - (start_sample - 16)) / 16.0);
 			} else if (position > tend + 16) {
 				env = 0;
 			} else if (position > tend) {
-				env = 0.5 + 0.5 * cos(ESP_SDR_TAU / 2.0 * (position - tend) / 16.0);
+				env = 0.5 + 0.5 * cos(ZSDR_TAU / 2.0 * (position - tend) / 16.0);
 			}
 		}
 		if (env > 0) {
-			double ang = phi + ESP_SDR_TAU * f_hz * (double)(base + (int64_t)sample) / FS16 + phase0;
+			double ang = phi + ZSDR_TAU * f_hz * (double)(base + (int64_t)sample) / FS16 + phase0;
 
 			dst[sample].re += (float)(amp * env * cos(ang));
 			dst[sample].im += (float)(amp * env * sin(ang));
@@ -257,10 +257,10 @@ struct biquad {
 /* 4th order Butterworth low pass, two sections. */
 static void lpf_design(struct biquad sections[2], double cutoff_hz)
 {
-	double warp = tan(ESP_SDR_TAU / 2.0 * cutoff_hz / FS16);
+	double warp = tan(ZSDR_TAU / 2.0 * cutoff_hz / FS16);
 
 	for (int k = 0; k < 2; k++) {
-		double pole_angle = ESP_SDR_TAU / 2.0 * (2 * k + 1) / 8.0 + ESP_SDR_TAU / 4.0; /* pole angles */
+		double pole_angle = ZSDR_TAU / 2.0 * (2 * k + 1) / 8.0 + ZSDR_TAU / 4.0; /* pole angles */
 		double q = -1.0 / (2.0 * cos(pole_angle));
 		double norm = 1.0 + warp / q + warp * warp;
 
@@ -339,7 +339,7 @@ static void ref_demod(struct stream *stream, const struct params *params, const 
 		      size_t len)
 {
 	enum { RH = 40 };
-	double bandwidth_mhz = env_f("RBW", 0.6), sigma = sqrt(log(2.0)) / (ESP_SDR_TAU * bandwidth_mhz * 1e6) * FS16;
+	double bandwidth_mhz = env_f("RBW", 0.6), sigma = sqrt(log(2.0)) / (ZSDR_TAU * bandwidth_mhz * 1e6) * FS16;
 	double taps[2 * RH + 1], sum = 0;
 	double *derot_i = malloc(len * sizeof(double)), *derot_q = malloc(len * sizeof(double));
 	double *phase_step = calloc(len, sizeof(double));
@@ -350,7 +350,7 @@ static void ref_demod(struct stream *stream, const struct params *params, const 
 		sum += taps[j + RH];
 	}
 	for (size_t sample = 0; sample < len; sample++) {
-		double angle = -ESP_SDR_TAU * carrier_hz * (double)sample / FS16;
+		double angle = -ZSDR_TAU * carrier_hz * (double)sample / FS16;
 
 		derot_i[sample] = noisy_i[sample] * cos(angle) - noisy_q[sample] * sin(angle);
 		derot_q[sample] = noisy_i[sample] * sin(angle) + noisy_q[sample] * cos(angle);
@@ -403,7 +403,7 @@ static void ref4_demod(struct stream *stream, const struct params *params)
 	int cross = strcmp(env_s("REF4D", "arg"), "cross") == 0;
 	int round_t = strcmp(env_s("REF4T", "exact"), "round") == 0;
 	double bandwidth_mhz = env_f("REF4BW", env_f("RBW", 0.6)), off = env_f("REF4OFF", 0);
-	double sigma = sqrt(log(2.0)) / (ESP_SDR_TAU * bandwidth_mhz * 1e6) * 4.0e6, taps[2 * GT + 1], tsum = 0;
+	double sigma = sqrt(log(2.0)) / (ZSDR_TAU * bandwidth_mhz * 1e6) * 4.0e6, taps[2 * GT + 1], tsum = 0;
 	size_t sample_count = stream->n;
 	double *derot_i = malloc(sample_count * sizeof(double)), *derot_q = malloc(sample_count * sizeof(double));
 	double *filt_i = calloc(sample_count, sizeof(double)), *filt_q = calloc(sample_count, sizeof(double));
@@ -418,7 +418,7 @@ static void ref4_demod(struct stream *stream, const struct params *params)
 		tsum += taps[j + GT];
 	}
 	for (size_t k = 0; k < sample_count; k++) {
-		double angle = -ESP_SDR_TAU * carrier_hz * (double)k / 4.0e6;
+		double angle = -ZSDR_TAU * carrier_hz * (double)k / 4.0e6;
 
 		derot_i[k] = stream->i[k] * cos(angle) - stream->q[k] * sin(angle);
 		derot_q[k] = stream->i[k] * sin(angle) + stream->q[k] * cos(angle);
@@ -520,7 +520,7 @@ static void render_bursts(struct cf *signal, size_t len, const struct burst *bur
 
 		modulate(signal + start, end - start, burst->bits, burst->nsym, burst->t16 - (double)start, ts16,
 			 params->h, params->sigoff ? 0.0 : amp * (second ? pair_gain : 1.0),
-			 params->lo_off * 1.0e6 + cfo_burst, ESP_SDR_TAU * rnd01(), (int64_t)start, 1);
+			 params->lo_off * 1.0e6 + cfo_burst, ZSDR_TAU * rnd01(), (int64_t)start, 1);
 	}
 }
 
@@ -535,7 +535,7 @@ static void add_neighbour(struct cf *signal, size_t len, const struct params *pa
 	}
 	modulate(signal, len, random_bits, (uint32_t)nsym, 16.0 * rnd01(), 16.0, params->h,
 		 amp * pow(10.0, params->aci_db / 20.0), (params->lo_off + params->aci_off) * 1.0e6,
-		 ESP_SDR_TAU * rnd01(), 0, 0);
+		 ZSDR_TAU * rnd01(), 0, 0);
 	free(random_bits);
 }
 
@@ -551,9 +551,9 @@ static void add_wifi(struct cf *signal, size_t len, const struct params *params,
 	for (int j = 0; j <= WT; j++) {
 		double offset = j - WT / 2.0;
 		double tap = offset == 0 ? 2.0 * cutoff
-					 : sin(ESP_SDR_TAU * cutoff * offset) / (ESP_SDR_TAU / 2.0 * offset);
+					 : sin(ZSDR_TAU * cutoff * offset) / (ZSDR_TAU / 2.0 * offset);
 
-		taps[j] = tap * (0.54 - 0.46 * cos(ESP_SDR_TAU * j / WT));
+		taps[j] = tap * (0.54 - 0.46 * cos(ZSDR_TAU * j / WT));
 		sum += taps[j] * taps[j];
 	}
 	for (size_t index = 0; index < len + WT; index++) {
@@ -569,7 +569,7 @@ static void add_wifi(struct cf *signal, size_t len, const struct params *params,
 		}
 		/* complex noise: unit power per complex sample after normalisation */
 		gain = sqrt(power / (2.0 * sum));
-		angle = ESP_SDR_TAU * params->wfc * 1e6 * (double)index / FS16;
+		angle = ZSDR_TAU * params->wfc * 1e6 * (double)index / FS16;
 		signal[index].re += (float)(gain * (acc_i * cos(angle) - acc_q * sin(angle)));
 		signal[index].im += (float)(gain * (acc_i * sin(angle) + acc_q * cos(angle)));
 	}
@@ -1163,10 +1163,10 @@ static void decim_lowpass(struct params *params, const char *name)
 	params->decim_n = atoi(name + 2);
 	for (int k = 0; k < params->decim_n; k++) {
 		double offset = k - (params->decim_n - 1) / 2.0;
-		double window = params->decim_n > 1 ? 0.54 - 0.46 * cos(ESP_SDR_TAU * k / (params->decim_n - 1)) : 1;
+		double window = params->decim_n > 1 ? 0.54 - 0.46 * cos(ZSDR_TAU * k / (params->decim_n - 1)) : 1;
 
 		params->decim_h[k] = (offset == 0 ? 2.0 * cutoff
-						  : sin(ESP_SDR_TAU * cutoff * offset) / (ESP_SDR_TAU / 2.0 * offset)) * window;
+						  : sin(ZSDR_TAU * cutoff * offset) / (ZSDR_TAU / 2.0 * offset)) * window;
 	}
 }
 

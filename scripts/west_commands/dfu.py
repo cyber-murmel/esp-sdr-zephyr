@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""west dfu: update a running esp-sdr board over USB DFU and confirm the image.
+"""west dfu: update a running zsdr board over USB DFU and confirm the image.
 
 The apps in this repository expose DFU (runtime 2fe3:0005, or 1d50:6002 for
 the Ubertooth app, DFU mode 2fe3:ffff) and an MCUboot shell on their CDC-ACM port (MicroPython
-its REPL, which reaches the shell through esdr.shell()). This command detaches
+its REPL, which reaches the shell through zsdr.shell()). This command detaches
 the board into DFU mode, downloads the signed image into the secondary slot,
 waits until the board has left USB and come back running the new image (on
 trial), checks that its shell still answers after a settle time, and only
@@ -35,7 +35,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 
 
 def usb_boards():
-    """{serial: (port path, product id)} of the attached esp-sdr boards.
+    """{serial: (port path, product id)} of the attached zsdr boards.
 
     A board left in DFU mode has no serial number: it is keyed "dfu@<port>".
     """
@@ -73,13 +73,13 @@ def port_id(port):
 
 def shell_tty(serial):
     # The CDC-ACM interface is 0 in most apps, behind the vendor interface in others.
-    links = glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_ESP-SDR*_{serial}-if0[0-9]")
+    links = glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_zsdr*_{serial}-if0[0-9]")
     return links[0] if links else None
 
 
 class Shell:
     """The board's Zephyr shell on its CDC-ACM port, or MicroPython's REPL there (apps/micropython),
-    whose esdr.shell() runs the same commands: the running Python app is interrupted, and the
+    whose zsdr.shell() runs the same commands: the running Python app is interrupted, and the
     launcher starts again (a soft reset) when the shell is closed."""
 
     def __init__(self, path):
@@ -107,7 +107,7 @@ class Shell:
 
     def cmd(self, line, wait=1.0):
         if self.repl:
-            line = f"import esdr; print(esdr.shell({line!r}))"
+            line = f"import zsdr; print(zsdr.shell({line!r}))"
         self.s.write((line + "\r\n").encode())
         return self.read(wait)
 
@@ -127,7 +127,7 @@ class Shell:
 
 class Dfu(WestCommand):
     def __init__(self):
-        super().__init__("dfu", "update a running esp-sdr board over USB DFU",
+        super().__init__("dfu", "update a running zsdr board over USB DFU",
                          __doc__, accepts_unknown_args=False)
 
     def do_add_parser(self, parser_adder):
@@ -154,7 +154,7 @@ class Dfu(WestCommand):
                             "the P4 hands USB-C J8 to the C6's USB-Serial-JTAG for --c6-time "
                             "seconds and west flash writes it; on the "
                             "ESP32-P4-Function-EV-Board the image goes over SDIO "
-                            "(esdr.request, ESDR_REQ_FW_*)")
+                            "(zsdr.request, ZSDR_REQ_FW_*)")
         p.add_argument("--c6-time", type=int, default=30,
                        help="seconds the P4 leaves J8 to the C6 (default 30)")
         p.add_argument("--c6-run", choices=C6_APPS, metavar="APP",
@@ -286,7 +286,7 @@ class Dfu(WestCommand):
         """A C6 that the ESP-IDF bootloader starts (the EV board's): the image over SDIO.
 
         The REPL runs in raw mode: each chunk goes as one line of base64 to a helper that hands
-        it to esdr.request(ESDR_REQ_FW_WRITE); the C6 writes its other OTA partition, checks the
+        it to zsdr.request(ZSDR_REQ_FW_WRITE); the C6 writes its other OTA partition, checks the
         CRC and restarts into it.
         """
         import base64
@@ -321,16 +321,16 @@ class Dfu(WestCommand):
         sh.s.write(b"\r\x01")
         time.sleep(0.3)
         sh.s.read(65536)
-        raw("import esdr, struct, binascii\n"
+        raw("import zsdr, struct, binascii\n"
             "def w(o, d):\n"
-            " esdr.request(0x16, data=struct.pack('<I', o) + binascii.a2b_base64(d))\n")
-        raw(f"esdr.request(0x15, data=struct.pack('<I', {len(data)}))")
+            " zsdr.request(0x16, data=struct.pack('<I', o) + binascii.a2b_base64(d))\n")
+        raw(f"zsdr.request(0x15, data=struct.pack('<I', {len(data)}))")
         start = time.time()
         for off in range(0, len(data), chunk):
             raw(f"w({off},'{base64.b64encode(data[off:off + chunk]).decode()}')")
             if off // chunk % 200 == 0:
                 self.inf(f"{sn}: {off + chunk}/{len(data)}")
-        raw(f"esdr.request(0x17, data=struct.pack('<I', {binascii.crc32(data)}))")
+        raw(f"zsdr.request(0x17, data=struct.pack('<I', {binascii.crc32(data)}))")
         sh.s.write(b"\x02")
         sh.close()
         self.inf(f"{sn}: C6 written in {time.time() - start:.0f} s ({len(data)} bytes), "
@@ -346,13 +346,13 @@ class Dfu(WestCommand):
             sh.close()
             self.die(f"{sn}: no MicroPython REPL (--c6 needs apps/micropython on the P4)")
         # The answer spelled so that the echoed line does not contain it.
-        sh.s.write(b"import esdr; print('SD' + 'IO' if hasattr(esdr, 'request') and "
-                   b"not hasattr(esdr, 'usb_to_c6') else 'J' + '8')\r\n")
+        sh.s.write(b"import zsdr; print('SD' + 'IO' if hasattr(zsdr, 'request') and "
+                   b"not hasattr(zsdr, 'usb_to_c6') else 'J' + '8')\r\n")
         if "SDIO" in sh.read(1.0):
             self.c6_link_flash(args, sn, sh)
             return
         # The P4 leaves USB as it hands J8 over: no answer to wait for.
-        sh.s.write(f"import esdr; esdr.usb_to_c6({args.c6_time})\r\n".encode())
+        sh.s.write(f"import zsdr; zsdr.usb_to_c6({args.c6_time})\r\n".encode())
         time.sleep(0.5)
         try:
             sh.s.close()
@@ -404,7 +404,7 @@ class Dfu(WestCommand):
             hint = " (one board is in DFU mode: --dfu-board updates it)" if len(in_dfu) == 1 else ""
             self.die(f"{args.serial}: not on USB (found: {', '.join(boards) or 'none'}){hint}")
         if len(boards) != 1:
-            self.die(f"{len(boards)} esp-sdr boards on USB ({', '.join(boards) or 'none'}): "
+            self.die(f"{len(boards)} zsdr boards on USB ({', '.join(boards) or 'none'}): "
                      "pick one with --serial")
         sn = next(iter(boards))
         if sn.startswith("dfu@"):

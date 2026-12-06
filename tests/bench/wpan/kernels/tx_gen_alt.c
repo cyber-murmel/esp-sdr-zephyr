@@ -11,7 +11,7 @@
  * Built INTERNAL like tx_gen_ref (see there).
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include <multiapp/stage.h>
 
@@ -25,7 +25,7 @@ static inline __attribute__((always_inline)) uint32_t inverted(uint32_t state)
 	return state == 0U ? 0U : 3U - state;
 }
 
-ESP_SDR_CODE(PACED_SAMPLE, tx_gen_alt)
+ZSDR_CODE(PACED_SAMPLE, tx_gen_alt)
 static __attribute__((noclone, optimize("O3", "no-tree-loop-distribute-patterns",
 					"no-unswitch-loops"))) void
 tx_gen_alt(void *user, uint32_t *dst, uint64_t index, uint32_t n)

@@ -20,7 +20,7 @@ sets the pace) and multiply_const_cc scales them in the transmit engine.
 import gc
 import os
 
-import esdr
+import zsdr
 from gnuradio import gr
 
 # Sink chunks converted per file write (samples).
@@ -139,8 +139,8 @@ class file_sink(gr.basic_block):
         path = self.path
         vol = _volume_of(path)
         mv = memoryview(buf)
-        # The volume leaves the USB host while the board writes it (esdr.claim()).
-        esdr.claim(vol)
+        # The volume leaves the USB host while the board writes it (zsdr.claim()).
+        zsdr.claim(vol)
         try:
             _makedirs(path)
             with open(path, "ab" if self._append else "wb") as f:
@@ -148,13 +148,13 @@ class file_sink(gr.basic_block):
                     _write(f, mv[:4 * n], path)
                 else:
                     out = bytearray(8 * _CHUNK)
-                    scale = 1.0 / esdr.FULL_SCALE
+                    scale = 1.0 / zsdr.FULL_SCALE
                     for k in range(0, n, _CHUNK):
                         m = min(_CHUNK, n - k)
-                        esdr.sc16_to_fc32(mv[4 * k:4 * (k + m)], out, scale)
+                        zsdr.sc16_to_fc32(mv[4 * k:4 * (k + m)], out, scale)
                         _write(f, memoryview(out)[:8 * m], path)
         finally:
-            esdr.release(vol)
+            zsdr.release(vol)
         self.written = n
         if path != self._filename:
             print("file_sink: {} -> {}".format(self._filename, path))
@@ -232,7 +232,7 @@ class file_source(gr.tx_source):
                 if got <= 0:
                     break
                 if isz == gr.sizeof_gr_complex:
-                    esdr.fc32_to_sc16(raw[:got * isz], out[4 * k:4 * (k + got)], 32767.0)
+                    zsdr.fc32_to_sc16(raw[:got * isz], out[4 * k:4 * (k + got)], 32767.0)
                 else:
                     out[4 * k:4 * (k + got)] = raw[:got * isz]
                 k += got

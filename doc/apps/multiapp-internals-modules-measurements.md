@@ -40,7 +40,7 @@ Only the unload soak records its date. The entries run from the current design t
 
 ### osmosdr in modules
 
-`esdr_usb`, each test from a fresh boot:
+`zsdr_usb`, each test from a fresh boot:
 
 - `test-in` 893 kB/s.
 - Receive at 250 kS/s 8 bit and 125 kS/s 16 bit with 0 gaps and 0 overflows.
@@ -64,7 +64,7 @@ The Wi-Fi module on its own PHY, on a WPA2 access point on channel 6 at -44 dBm:
 - Leaving and rejoining works, and so does a reboot with the link up (reset reason 12).
 - 10 scans in a row found 13 to 16 access points.
 - Updating the image and the volume with the link up and pings running: both confirmed, reset reason 12, 119 of 120 pings answered over about the first 6 s of each.
-- `sample.esp_sdr.multiapp.wifi.hil` passes; it scans, since joining needs credentials.
+- `sample.zsdr.multiapp.wifi.hil` passes; it scans, since joining needs credentials.
 
 After an abrupt reset the access point still has the board associated:
 
@@ -109,7 +109,7 @@ Against the C6 (`interop.py`, 100 frames of 100 bytes), on channels 11, 15, 20 a
 
 ### osmosdr in the loader
 
-`esdr_usb`:
+`zsdr_usb`:
 
 - `test-in` 1154 kB/s.
 - Receive at 250 kS/s (8 and 16 bit) without overflow or gaps.
@@ -137,7 +137,7 @@ Against the C6 (`interop.py`, 100 frames of 100 bytes), on channels 11, 15, 20 a
 - Copying through the drive runs at about 63 kB/s (every 4 KiB page erased and rewritten). Files read back identical after a remount and run after ejecting.
 - `west dfu --esptool --storage` writes MCUboot, image and volume in 27 s.
 - A loader built with one Kconfig value changed refuses the old files.
-- The desk check `sample.esp_sdr.multiapp.hil` passes ([Testing](../dev/testing.md)).
+- The desk check `sample.zsdr.multiapp.hil` passes ([Testing](../dev/testing.md)).
 
 ## See also
 

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-mainmenu "ESP-SDR chancap"
+mainmenu "zsdr chancap"
 
 config APP_FIRST_FREQ_HZ
 	int "Centre of channel 0 in Hz at boot"

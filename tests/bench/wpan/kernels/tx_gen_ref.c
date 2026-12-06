@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * A hot-swap kernel for the stage tx_gen of the 802.15.4 driver (lib/ieee802154/ieee154_esp_sdr.c, the
+ * A hot-swap kernel for the stage tx_gen of the 802.15.4 driver (lib/ieee802154/ieee154_zsdr.c, the
  * ieee154 module of apps/multiapp): the ACK and frame waveform generator, the same algorithm as the
  * built-in one (ieee154_dsp_tx_gen(): the shift register of chips and the 128-bit slot copies where the
  * vector unit is on), so that it must produce the same DAC words: the oracle is
@@ -16,14 +16,14 @@
  * argument (so it needs no global of the ieee154 module), and the slot templates the state points at.
  */
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include <multiapp/stage.h>
 
 #include "ieee154_dsp.h"
 
 /* The attributes of the built-in one: no library calls from a function that runs with interrupts off. */
-ESP_SDR_CODE(PACED_SAMPLE, tx_gen_ref)
+ZSDR_CODE(PACED_SAMPLE, tx_gen_ref)
 static __attribute__((noclone, optimize("O3", "no-tree-loop-distribute-patterns",
 					"no-unswitch-loops"))) void
 tx_gen_ref(void *user, uint32_t *dst, uint64_t index, uint32_t n)

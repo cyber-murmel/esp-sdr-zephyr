@@ -1,6 +1,6 @@
-## Soapy (the esdr module's transmit stream)
+## Soapy (the zsdr module's transmit stream)
 
-`apps/osmosdr/soapy/SoapyEsdr.cpp`, class `VrtTx` (inside the `VrtLink`): `driver=esdr,vrt=<address>` against a
+`apps/osmosdr/soapy/SoapyZsdr.cpp`, class `VrtTx` (inside the `VrtLink`): `driver=zsdr,vrt=<address>` against a
 A transmit-only board (the older transmit image) is a SoapySDR device with one TX channel (a receive-only board keeps its one RX channel); `apps/vrt_49_2` has both.
 User documentation (device arguments, formats, the GNU Radio example, `SoapySDRUtil --probe`) is in
 `apps/osmosdr/README.rst`, "Transmit over Ethernet"; this section is how it uses the core.
@@ -18,7 +18,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   (it would have no receive channel). The cost: a transmit-only board opens about 1.5 s later; or, only when the query was not answered, the old way: after the cookie handshake a
   TXPG answered with a TXPO (up to 0.5 s more, then VRTX). Query only is the receive-only image (`setupStream(TX)` throws "receives
   only"), the transmit side only is the transmit-only image (`txOnly()`: 0 RX and 1 TX channel), both is the half duplex image (`hdx()`:
-  1 RX and 1 TX channel, hardware key "ESP-SDR vrt_49_2 (half duplex VITA 49.2 over UDP)", `getFullDuplex()` false). Neither is the
+  1 RX and 1 TX channel, hardware key "zsdr vrt_49_2 (half duplex VITA 49.2 over UDP)", `getFullDuplex()` false). Neither is the
   "no answer" error. RX on the transmit image is refused with the reason (`activateStream` returns `SOAPY_SDR_STREAM_ERROR`).
 - **Half duplex image in one device.** Receive and transmit stream share the `VrtLink`'s socket and subscription. The board stops
   receiving at the TXGO and goes back to it by itself when the run is over and the subscription is live, so the transmit stream
@@ -63,7 +63,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
     true until the first data or context packet; a VRTB while it is (the transmit activation failed busy, the board is another
     app's) sets `rxFail_ = -EBUSY` and `readStream()` returns `SOAPY_SDR_STREAM_ERROR` with the log line, instead of a timeout forever.
   - **Another app** (another socket: its VRTS gets VRTB, its TXGO TXAK code 6) is busy, in both directions, and pauses
-    nothing: `activateStream()` returns `-EBUSY` (`EsdrBusy` in the module; not a SoapySDR code) and the log says "busy: another
+    nothing: `activateStream()` returns `-EBUSY` (`ZsdrBusy` in the module; not a SoapySDR code) and the log says "busy: another
     application has the board". TXAK code 8 ("this image does not transmit": a one core or injector build) is its own message. <!-- term-ok -->
 - **Core.** `tx_core.h` is included as it is (the only change for C++ was `TX_STATIC_ASSERT` in `tx_hold.h`, which
   is `static_assert` in C++ and `_Static_assert` in C). While a stream is active the `VrtLink`'s receive thread passes every
@@ -111,7 +111,7 @@ User documentation (device arguments, formats, the GNU Radio example, `SoapySDRU
   (deactivate right after the last write): all 200,000 samples played; 3 bursts with a partial tail packet: 3 acks, clean. To try for 40 MS/s:
   `tx_rt=1`, a wired NIC, the governor on `performance`, a quiet host (none measured yet).
 - **Measured on the board, half duplex** (2026-11-29, s31-cb1 with `apps/vrt_49_2` (the default image), RF off, the same host and
-  link; logs in `build-clanker/host/vrt492/board/`). `SoapySDRUtil --probe`: hardware `ESP-SDR vrt_49_2 ...`, `Channels: 1 Rx, 1 Tx`,
+  link; logs in `build-clanker/host/vrt492/board/`). `SoapySDRUtil --probe`: hardware `zsdr vrt_49_2 ...`, `Channels: 1 Rx, 1 Tx`,
   TX range 2400 to 2483.5 MHz, rates 20 and 40 MS/s. `soapy_capture` RX 20 MS/s 10 s: 200,015,520 samples, 20.001 MS/s, 0 timeouts,
   0 END_BURST, 0 lost, 0 dropped by the board. `soapy_hdx` (one device, `-s 10 -t 10 -Q`): RX 10 s, then the transmit stream 10 s on the
   same device (199,999,800 samples, no underruns in the one run, 1 underrun and 1 resync in another: the usual 20 MS/s noise) with

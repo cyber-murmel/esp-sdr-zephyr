@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of lib/esp_sdr/src/esp_sdr_chancap_dsp.h: the polyphase filter bank and the DDC
+ * Unit test of lib/zsdr/src/zsdr_chancap_dsp.h: the polyphase filter bank and the DDC
  * against a direct floating point model (mix, FIR, decimate), tone placement and rejection per
  * channel, and the detector's floor, threshold and hang behaviour.
  */
@@ -10,7 +10,7 @@
 
 #include <zephyr/ztest.h>
 
-#include "esp_sdr_chancap_dsp.h"
+#include "zsdr_chancap_dsp.h"
 
 #define FS      16000000.0
 #define N_IN    4096U
@@ -21,7 +21,7 @@ static int16_t xi[N_IN], xq[N_IN];
 static void tone(double hz, double amp, double phase0)
 {
 	for (unsigned int n = 0; n < N_IN; n++) {
-		double ph = phase0 + ESP_SDR_TAU * hz * (double)n / FS;
+		double ph = phase0 + ZSDR_TAU * hz * (double)n / FS;
 
 		xi[n] = (int16_t)lround(amp * cos(ph));
 		xq[n] = (int16_t)lround(amp * sin(ph));
@@ -57,10 +57,10 @@ static void direct_channel(const struct chancap_pfb *p, unsigned int c, unsigned
 	double f = centre(p, c) * FS / (double)p->m, si = 0.0, sq = 0.0;
 	unsigned int n = j * p->d + p->m - 1U;
 
-	chancap_design_lowpass(h, p->l, 0.05f, esp_sdr_kaiser_beta(50.0f));
+	chancap_design_lowpass(h, p->l, 0.05f, zsdr_kaiser_beta(50.0f));
 	for (unsigned int t = 0; t < p->l; t++) {
 		unsigned int at = n - t;
-		double ph = -ESP_SDR_TAU * f * (double)at / FS;
+		double ph = -ZSDR_TAU * f * (double)at / FS;
 		double vi = xi[at] * cos(ph) - xq[at] * sin(ph);
 		double vq = xi[at] * sin(ph) + xq[at] * cos(ph);
 
@@ -113,7 +113,7 @@ ZTEST(chancap_dsp, test_design_dc_gain)
 	int16_t h[CHANCAP_L_MAX];
 	int32_t sum = 0;
 
-	chancap_design_lowpass(h, 64, 0.05f, esp_sdr_kaiser_beta(50.0f));
+	chancap_design_lowpass(h, 64, 0.05f, zsdr_kaiser_beta(50.0f));
 	for (unsigned int n = 0; n < 64; n++) {
 		sum += h[n];
 		/* The rounding fix-up lands on one of the two centre taps. */
@@ -177,8 +177,8 @@ static void check_tones(unsigned int m, unsigned int d, bool odd)
 			}
 		}
 		/* The offset tone sits at off in the channel's output. */
-		zassert_within(step * fout / ESP_SDR_TAU, off, 2000.0,
-			       "channel %u: %.0f Hz", c, step * fout / ESP_SDR_TAU);
+		zassert_within(step * fout / ZSDR_TAU, off, 2000.0,
+			       "channel %u: %.0f Hz", c, step * fout / ZSDR_TAU);
 	}
 	printk("pfb m %u d %u odd %d: every channel within 1 dB, others below -40 dB\n", m, d, odd);
 }
@@ -210,10 +210,10 @@ static void ddc_direct(const struct chancap_ddc *c, int num, unsigned int den, u
 	double f = (double)num / (double)den * FS, si = 0.0, sq = 0.0;
 	unsigned int n = j * c->d + c->d - 1U;
 
-	chancap_design_lowpass(h, CHANCAP_DDC_L, 0.075f, esp_sdr_kaiser_beta(40.0f));
+	chancap_design_lowpass(h, CHANCAP_DDC_L, 0.075f, zsdr_kaiser_beta(40.0f));
 	for (unsigned int t = 0; t < CHANCAP_DDC_L; t++) {
 		unsigned int at = n - t;
-		double ph = -ESP_SDR_TAU * f * (double)at / FS;
+		double ph = -ZSDR_TAU * f * (double)at / FS;
 		double vi = xi[at] * cos(ph) - xq[at] * sin(ph);
 		double vq = xi[at] * sin(ph) + xq[at] * cos(ph);
 
@@ -294,7 +294,7 @@ ZTEST(chancap_dsp, test_ddc_tone)
 	}
 	pw /= (double)(j1 - j0);
 	zassert_within(10.0 * log10(pw / ref), 0.0, 1.0, "%.1f dB", 10.0 * log10(pw / ref));
-	zassert_within(atan2(sn, cs) * 4e6 / ESP_SDR_TAU, 200000.0, 2000.0, "offset");
+	zassert_within(atan2(sn, cs) * 4e6 / ZSDR_TAU, 200000.0, 2000.0, "offset");
 	/* A tone on the neighbouring 802.15.4 channel (5 MHz away) is rejected. */
 	tone(200000.0, TONE_A, 0.0);
 	pw = 0.0;

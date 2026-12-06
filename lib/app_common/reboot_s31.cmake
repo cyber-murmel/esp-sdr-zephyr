@@ -6,12 +6,12 @@
 # loader up to 0x2F0785B0), where an image has its receive ring, the DAC banks, the MAC's buffers. So an image that
 # can reset by software (CONFIG_REBOOT: `kernel reboot`, sys_reboot(), and a fatal error with
 # CONFIG_RESET_ON_FATAL_ERROR, which selects it) must stop what runs first: sys_arch_reboot() is wrapped at link
-# time by src/reboot_s31.c, which stops the dump engine and the DAC reader (esp_sdr_s31_halt()), the diag16 ring and
+# time by src/reboot_s31.c, which stops the dump engine and the DAC reader (zsdr_s31_halt()), the diag16 ring and
 # the Ethernet MAC, as far as the image has them. Without a software reset there is nothing to wrap.
 if(CONFIG_SOC_SERIES_ESP32S31 AND CONFIG_REBOOT)
   set(reboot_c ${CMAKE_CURRENT_LIST_DIR}/src/reboot_s31.c)
   target_sources(app PRIVATE ${reboot_c})
-  if(CONFIG_ESP_SDR_DIAG16)
+  if(CONFIG_ZSDR_DIAG16)
     set(parlio_hal ${WEST_TOPDIR}/modules/hal/espressif/components/esp_hal_parlio)
     set_source_files_properties(${reboot_c} PROPERTIES INCLUDE_DIRECTORIES
       "${parlio_hal}/include;${parlio_hal}/${CONFIG_SOC_SERIES}/include")

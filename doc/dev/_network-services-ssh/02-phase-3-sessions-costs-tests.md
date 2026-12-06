@@ -2,7 +2,7 @@
 
 Zephyr's own SSH shell backend (`SHELL_BACKEND_SSH`) takes every channel for itself and refuses exec requests, so it is
 off (`CONFIG_SHELL_BACKEND_SSH=n`); `console_mux.c` is the server's channel callback and carries one more Zephyr shell
-instance (`ssh_sh`: transport over `ssh_channel_read`/`_write`, prompt `esdr:~$ `). A new session is served like this:
+instance (`ssh_sh`: transport over `ssh_channel_read`/`_write`, prompt `zsdr:~$ `). A new session is served like this:
 
 | client | request | served by |
 |---|---|---|
@@ -62,8 +62,8 @@ thread. The private scalar buffer is wiped on every path, and a REPL's `closed()
   text is copied out under the lock. `authorized_keys` lines with control bytes (a newline in an exec command, which would have been written as
   a second, unchecked line) are refused. The private host key scalar is wiped from RAM after it was imported and after it was saved.
   The registered console's callbacks are called under `cmux_lock()`. `ssh status` shows the unused stack of `sshd_work` after its commands.
-- *Stream rule over SSH:* HIL test `test_ssh_key_file_changes_are_refused_while_a_stream_runs` runs `build-clanker/host/esdr_usb ... rx` (20 MS/s) in the
-  background (skipped without the tool; `ESDR_USB_SERIAL` names the board). By hand: start that stream, then `ssh <host> 'ssh keys reload'` must say
+- *Stream rule over SSH:* HIL test `test_ssh_key_file_changes_are_refused_while_a_stream_runs` runs `build-clanker/host/zsdr_usb ... rx` (20 MS/s) in the
+  background (skipped without the tool; `ZSDR_USB_SERIAL` names the board). By hand: start that stream, then `ssh <host> 'ssh keys reload'` must say
   `refused`, `ssh key list` works, and after the stream ends the reload works.
 
 **Single core: SSH and the stream.** The board has one core (the SMP experiment, above, made it worse), so network work costs the USB stream
@@ -92,7 +92,7 @@ only relies on the probe timer finding `keep_alive` cleared, which it does.)
 
 **A killed host program.** A program that is killed or crashes does not stop the device's ring, which then runs with nobody reading it. Until
 this was fixed that left `multiapp_net_stream_busy()` true until a later client started and stopped a stream cleanly (measured on cb1: a
-SIGTERM to `esdr_usb` kept `ssh keys reload` refused for more than 50 s, and MCUmgr's image and file commands with it). Now a ring that
+SIGTERM to `zsdr_usb` kept `ssh keys reload` refused for more than 50 s, and MCUmgr's image and file commands with it). Now a ring that
 runs counts as a stream only while the host finishes IN transfers of the SDR's USB class (`multiapp_osmosdr_last_in_ms()`, noted in
 `usb_sdr_in_done()`; the rule is `stream_consumer_live()` in `src/streamgate.h`, tested on the host with wrap-around of the 32 bit uptime,
 a stale transfer of an earlier stream, a consumer that stops and a slow one). The window is 5 s: with no finished transfer for 5 s,
@@ -134,9 +134,9 @@ said "allowed" at moments of a live stream and a key file was read. Cause: `osmo
 which rounds an even millisecond up by one: a caller whose "now" was in that millisecond saw the transfer 1 ms in the future, its unsigned
 age wrapped and the consumer read as gone. Now the exact uptime is stored, and `stream_consumer_live()` takes a stamp slightly after "now" as
 age 0 (`test_streamgate.py`). A ring that is off between two runs of one stream had been guarded by a 3 s grace in a first version; the
-counters showed the ring-off branch never fired during live streams, so it was dropped. A ring that goes off and on between two looks of the predicate is a new stream: the library exposes no run counter (only `esp_sdr_diag16_active()`, a flag), so
+counters showed the ring-off branch never fired during live streams, so it was dropped. A ring that goes off and on between two looks of the predicate is a new stream: the library exposes no run counter (only `zsdr_diag16_active()`, a flag), so
 the loader stamps every control OUT of the host (`multiapp_osmosdr_last_ctl_ms()`: the SET_MODE that starts or restarts a stream, a retune) and treats one newer
-than the ring's first sighting as a new first sighting. A run counter in `lib/esp_sdr` would make this exact. `ssh status` prints the inputs of the last verdict
+than the ring's first sighting as a new first sighting. A run counter in `lib/zsdr` would make this exact. `ssh status` prints the inputs of the last verdict
 (ring running, last IN age, ring seen age) and how often each branch said no (no ring, no consumer), and the oldest IN age of a live stream.
 
 ### Costs and placement
@@ -179,7 +179,7 @@ an ed25519 and an ECDSA key made in a temp dir and added with `ssh key add`; `ss
 `'multiapp list'` over exec with their output and status, an unknown command's status; `ssh <host> 'mcumgr arm 1'` and an MCUmgr
 echo after it; the interactive shell by `ssh <host> shell` and by a plain `ssh -T <host>`; an unknown key of each type refused (RSA included), an RSA line refused by `ssh key add`, an over-long command answered on stderr, 20 rounds of fast
 exec sessions with key add and remove in which every command must succeed, followed by `multiapp crash`; three concurrent clients that must all be served; killed clients and an idle connection that must not wedge the shell
-or a login; the stream rule over SSH (it starts `esdr_usb` and skips without that tool);
+or a login; the stream rule over SSH (it starts `zsdr_usb` and skips without that tool);
 password login not offered; a subsystem refused; `ssh status` and an option line refused by `ssh key add`; the host key's
 fingerprint the same after `kernel reboot cold` over SSH (last). The keys are removed at the end (`ssh key remove <comment>`). The REPL path has its own tests ([Phase 4](../network-services-repl.md#phase-4-the-micropython-repl-over-ssh)).
 
@@ -187,13 +187,13 @@ fingerprint the same after `kernel reboot cold` over SSH (last). The keys are re
 
 ```
 # once, on the PC: a key for the board (ed25519 or ECDSA P-256; RSA is not taken)
-ssh-keygen -t ed25519 -f ~/.ssh/id_esdr
+ssh-keygen -t ed25519 -f ~/.ssh/id_zsdr
 # on the board's shell (CDC-ACM or UART): the host key's fingerprint, the key
 ssh hostkey                                        # note SHA256:...
-ssh key add "<contents of ~/.ssh/id_esdr.pub>"
+ssh key add "<contents of ~/.ssh/id_zsdr.pub>"
 # on the PC: the first contact shows the same fingerprint
-ssh -i ~/.ssh/id_esdr -o IdentitiesOnly=yes esdr0123456789ab.local            # or the address
-ssh -i ~/.ssh/id_esdr esdr0123456789ab.local 'mcumgr arm 10'                   # one command
+ssh -i ~/.ssh/id_zsdr -o IdentitiesOnly=yes zsdr0123456789ab.local            # or the address
+ssh -i ~/.ssh/id_zsdr zsdr0123456789ab.local 'mcumgr arm 10'                   # one command
 ```
 
 Not measured: the generation time of the ECDSA key ("well under a second"), the stack headroom of the session shell, the mbedTLS

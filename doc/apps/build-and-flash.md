@@ -21,7 +21,7 @@ A board runs your build, takes updates without a replug and can be recovered whe
 - Host udev rules match USB product IDs. A build with a new PID cannot be opened (or DFU-detached) until a rule covers it.
 - A shell port serves one process. A host tool holding it (such as a running `link_perf.py run`) makes another tool's open of the same board fail.
 
-Without root, the host needs udev rules for the board (USB vendor 2fe3), for example in `/etc/udev/rules.d/70-esp-sdr.rules`:
+Without root, the host needs udev rules for the board (USB vendor 2fe3), for example in `/etc/udev/rules.d/70-zsdr.rules`:
 
 ```
 SUBSYSTEM=="usb", ATTRS{idVendor}=="2fe3", MODE="660", GROUP="plugdev", TAG+="uaccess"
@@ -38,8 +38,8 @@ On NixOS the same lines go into `services.udev.extraRules = '' ... '';`. [vrt_49
 
 Steps for a XIAO ESP32S3 with [multiapp](../../apps/multiapp/README.rst); the README of each app has its own build directory and board target:
 
-1. Enter the dev shell: `nix-shell esp-sdr-zephyr/shell.nix`.
-2. Build with sysbuild: `west build -d build/multiapp --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/multiapp`.
+1. Enter the dev shell: `nix-shell zsdr/shell.nix`.
+2. Build with sysbuild: `west build -d build/multiapp --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/multiapp`.
 3. Flash the first install over USB-Serial-JTAG: `west flash -d build/multiapp`.
 4. Put the apps' files on the board with `west dfu --storage -d build/multiapp`.
 5. Update later over USB DFU: `west dfu -d build/multiapp` ([DFU updates](#dfu-updates)).
@@ -108,7 +108,7 @@ After an update, `west dfu` confirms the image only once the shell keeps answeri
 
 - From the stock image to MicroPython with the release images, with backups of both chips and the way back: [WHY2025 badge](why2025.md).
 - The ESP32-C6 (`why2025_badge/esp32c6/hpcore`) reaches USB-C port J8 only while the ESP32-P4 drives its GPIO2 high.
-- With `apps/micropython` on the P4, `west dfu --c6` hands the port over for a while (`esdr.usb_to_c6()`) and flashes the C6.
+- With `apps/micropython` on the P4, `west dfu --c6` hands the port over for a while (`zsdr.usb_to_c6()`) and flashes the C6.
 - Otherwise run a P4 image built with `CONFIG_WHY2025_BADGE_USB_TO_C6=y` and without esp-hosted (which resets the C6). Then flash the C6 over J8 with `west flash`.
 - The badge's other quirks (the P4's flash, the backlights, the LoRa module) are in [Chip notes](../dev/chips.md).
 

@@ -20,7 +20,7 @@
 #include <zephyr/sys/base64.h>
 #include <zephyr/sys/crc.h>
 
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr_place.h>
 
 #include <multiapp/multiapp.h>
 #include <multiapp/stage.h>
@@ -32,7 +32,7 @@ LOG_MODULE_DECLARE(multiapp, LOG_LEVEL_INF);
 #define KERNEL_BUF_SIZE KB(CONFIG_MULTIAPP_KERNEL_MAX_KB)
 
 /* The kernel's file as it arrives or is read: a PSRAM buffer (place.h), llext copies from it. */
-static ESP_SDR_DATA_F(BULK, kernel_buf, NOINIT) uint8_t kernel_buf[KERNEL_BUF_SIZE] __aligned(4);
+static ZSDR_DATA_F(BULK, kernel_buf, NOINIT) uint8_t kernel_buf[KERNEL_BUF_SIZE] __aligned(4);
 
 /* The upload in progress. */
 static struct {
@@ -46,8 +46,8 @@ static struct {
 
 /* One command at a time, and the result and view they print live here, not on the stack. */
 static K_MUTEX_DEFINE(cmd_lock);
-static ESP_SDR_DATA(BULK, res) struct multiapp_stage_result res;
-static ESP_SDR_DATA(BULK, view) struct multiapp_stage_view view;
+static ZSDR_DATA(BULK, res) struct multiapp_stage_result res;
+static ZSDR_DATA(BULK, view) struct multiapp_stage_view view;
 
 static const char *why(int err)
 {

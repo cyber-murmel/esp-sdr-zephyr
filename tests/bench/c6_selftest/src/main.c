@@ -43,26 +43,26 @@ int main(void)
 	unsigned int newest = 2;
 	int ret;
 
-	printk("esp-sdr c6 selftest: Zephyr %s started by the ESP-IDF bootloader\n",
+	printk("zsdr c6 selftest: Zephyr %s started by the ESP-IDF bootloader\n",
 	       KERNEL_VERSION_STRING);
 	for (unsigned int s = 0; s < 2U; s++) {
 		ret = flash_read(flash, OTADATA_OFFSET + s * SECTOR, &e[s], sizeof(e[s]));
 		if (ret != 0) {
-			printk("esp-sdr c6 selftest: otadata read %d\n", ret);
+			printk("zsdr c6 selftest: otadata read %d\n", ret);
 			return 0;
 		}
-		printk("esp-sdr c6 selftest: otadata %u seq %u %s\n", s, e[s].seq,
+		printk("zsdr c6 selftest: otadata %u seq %u %s\n", s, e[s].seq,
 		       ota_valid(&e[s]) ? "valid" : "invalid");
 		if (ota_valid(&e[s]) && (newest == 2U || e[s].seq > e[newest].seq)) {
 			newest = s;
 		}
 	}
 	if (newest == 2U) {
-		printk("esp-sdr c6 selftest: no otadata entry selects this image, staying\n");
+		printk("zsdr c6 selftest: no otadata entry selects this image, staying\n");
 		return 0;
 	}
 	ret = flash_erase(flash, OTADATA_OFFSET + newest * SECTOR, SECTOR);
-	printk("esp-sdr c6 selftest: erased otadata %u: %d, restarting\n", newest, ret);
+	printk("zsdr c6 selftest: erased otadata %u: %d, restarting\n", newest, ret);
 	k_msleep(100);
 	sys_reboot(SYS_REBOOT_COLD);
 	return 0;

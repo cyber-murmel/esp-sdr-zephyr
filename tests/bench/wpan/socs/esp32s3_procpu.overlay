@@ -2,5 +2,5 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-#define APP_SHELL_LABEL "ESP-SDR 802.15.4 shell"
+#define APP_SHELL_LABEL "zsdr 802.15.4 shell"
 #include "../../../../lib/app_common/dts/s3_cdc_shell.dtsi"

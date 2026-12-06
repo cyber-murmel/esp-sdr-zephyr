@@ -30,7 +30,7 @@ Before samples reach the antenna, the transmit chain must be on.
 
 ## Carrier
 
-On the ESP32-S31, `esp_sdr_tx_tone_start()` runs the vendor's carrier test without its Wi-Fi channel:
+On the ESP32-S31, `zsdr_tx_tone_start()` runs the vendor's carrier test without its Wi-Fi channel:
 
 - First the PHY bus goes into debug mode, the TX front end comes on and a TX gain is set.
 - Then the tone starts at the LO the library tunes.
@@ -52,11 +52,11 @@ The ESP32-S3 plays words out of its banks ([SRAM bank ownership](chain.md#sram-b
 
 ### Snapshot and loop
 
-- Snapshot play (`esp_sdr_tx_play()` and `esp_sdr_tx_sweep()`) plays prepared words from the bank.
+- Snapshot play (`zsdr_tx_play()` and `zsdr_tx_sweep()`) plays prepared words from the bank.
 - The sweep call synthesizes each segment of up to 16380 samples while the DAC is idle, so it pauses between segments.
 - The chirp's phase follows absolute time and stays unbroken across segments.
-- Loop transmit (`esp_sdr_tx_loop_*()`) wraps only while the trigger bit is held. Pulsing the bit plays one pass.
-- Retriggered snapshot play, `esp_sdr_tx_play_for()`, leaves a hole of about 1.35 us each time (M).
+- Loop transmit (`zsdr_tx_loop_*()`) wraps only while the trigger bit is held. Pulsing the bit plays one pass.
+- Retriggered snapshot play, `zsdr_tx_play_for()`, leaves a hole of about 1.35 us each time (M).
 
 :::{dropdown} Sweep accuracy
 Within a segment the amplitude is flat to 1e-5 and the phase within 4.3e-4 rad of the exact chirp, for any sweep the call accepts. The unit test is `tests/unit/tx_sweep`, in host float32.
@@ -70,7 +70,7 @@ Within a segment the amplitude is flat to 1e-5 and the phase within 4.3e-4 rad o
 
 ## Gapless streaming
 
-`CONFIG_ESP_SDR_TX` streams samples to the DAC gapless, at 40 MS/s / n. It needs `librftest.a` and PSRAM. [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) and [osmosdr](../../apps/osmosdr/README.rst) feed it from a host. Over USB full speed it reaches 400 kS/s of 8-bit items, 100 % on air (M, [Sample rates per board](rates.md)).
+`CONFIG_ZSDR_TX` streams samples to the DAC gapless, at 40 MS/s / n. It needs `librftest.a` and PSRAM. [vrt_49_2 on the ESP32-S3](../../apps/vrt_49_2/doc/s3.rst) and [osmosdr](../../apps/osmosdr/README.rst) feed it from a host. Over USB full speed it reaches 400 kS/s of 8-bit items, 100 % on air (M, [Sample rates per board](rates.md)).
 
 ### PSRAM ring and bank fill
 
@@ -80,7 +80,7 @@ Within a segment the amplitude is flat to 1e-5 and the phase within 4.3e-4 rad o
 - The DAC loops over the selected bank, so the output is gapless and locked to real time.
 
 :::{dropdown} Registers and files of the ring
-The ring is in `esp_sdr_tx_dac.c`. The loop holds `DAC_TRIG` bit 19 and uses `LOOP_LEAD`, `LOOP_STEP` and `LOOP_TAIL`.
+The ring is in `zsdr_tx_dac.c`. The loop holds `DAC_TRIG` bit 19 and uses `LOOP_LEAD`, `LOOP_STEP` and `LOOP_TAIL`.
 :::
 
 ### Interpolation
@@ -96,11 +96,11 @@ The ring is in `esp_sdr_tx_dac.c`. The loop holds `DAC_TRIG` bit 19 and uses `LO
 
 ### Generator mode
 
-`esp_sdr_tx_dac_play_gen()` is a generator mode of the DAC stream. The 802.15.4 driver transmits its frames with it ([IEEE 802.15.4](../modem/ieee802154.md)).
+`zsdr_tx_dac_play_gen()` is a generator mode of the DAC stream. The 802.15.4 driver transmits its frames with it ([IEEE 802.15.4](../modem/ieee802154.md)).
 
 ## Loop transmit on the C5 and S31
 
-The dump engine plays words out of memory once, a number of times or endlessly, while the CPU runs on. The library calls are `esp_sdr_replay_*()`, with `CONFIG_ESP_SDR_REPLAY`. The C6 has no loop transmit in the library.
+The dump engine plays words out of memory once, a number of times or endlessly, while the CPU runs on. The library calls are `zsdr_replay_*()`, with `CONFIG_ZSDR_REPLAY`. The C6 has no loop transmit in the library.
 
 The engine owns its memory while it plays ([SRAM bank ownership](chain.md#sram-bank-ownership)).
 
@@ -145,7 +145,7 @@ Addresses, dates and the log are in [Memory groups](../dev/transmit-registers.md
 
 #### Interpolation around the loop
 
-MicroPython's `esdr.tx_start(..., repeat=True)` loops a buffer through this engine ([micropython](../../apps/micropython/README.rst)):
+MicroPython's `zsdr.tx_start(..., repeat=True)` loops a buffer through this engine ([micropython](../../apps/micropython/README.rst)):
 
 - It plays out of the TCM group below the bank while the CPU runs on, until `tx_stop()` or `count` samples.
 - The buffer is interpolated around the loop by a windowed sinc.
@@ -162,10 +162,10 @@ MicroPython's `esdr.tx_start(..., repeat=True)` loops a buffer through this engi
 
 Receive and transmit share one physical RF front end and antenna pin.
 
-- `esp_sdr_lock` makes them mutually exclusive in time.
-- `esp_sdr_set_turnaround()` sets the settle delay, and an optional retune, when the direction switches.
+- `zsdr_lock` makes them mutually exclusive in time.
+- `zsdr_set_turnaround()` sets the settle delay, and an optional retune, when the direction switches.
 - The default switch with a retune takes about 3 ms (S), most of it the retune's settle. See [Tuning](../radio/tuning.md#retune-time).
-- Without a retune, 50 us of settle is enough for packet links: `esp_sdr_set_turnaround()` with 50 us and no retune.
+- Without a retune, 50 us of settle is enough for packet links: `zsdr_set_turnaround()` with 50 us and no retune.
 
 ### Front-end switch cost
 

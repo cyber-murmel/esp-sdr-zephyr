@@ -7,7 +7,7 @@
  *
  * Signal path of one LO placement:
  *  1. ubt_specan_dc(): offset of the capture (the LO leakage and the ADC offset sit at DC).
- *  2. ubt_specan_decode(): 256 capture words (esp_sdr_rx_i / esp_sdr_rx_q: I in bits 19:10,
+ *  2. ubt_specan_decode(): 256 capture words (zsdr_rx_i / zsdr_rx_q: I in bits 19:10,
  *     Q in bits 9:0, 10 bit signed, x = I + jQ, a carrier above the LO at positive
  *     frequency) to interleaved int16, offset removed, periodic Hann window, times
  *     2^in_shift.
@@ -45,7 +45,7 @@
 /* FFT size and capture rate: bins are 312.5 kHz = 5/16 MHz apart. */
 #define UBT_SPECAN_N          256U
 #define UBT_SPECAN_FS_HZ      80000000U
-/* Words of one burst capture (ESP_SDR_SAMPLES_MAX), and the frames of it that do not overlap. */
+/* Words of one burst capture (ZSDR_SAMPLES_MAX), and the frames of it that do not overlap. */
 #define UBT_SPECAN_CAPTURE    16380U
 #define UBT_SPECAN_FRAMES_MAX 63U
 /* Default input gain 2^4: 63 frames of a full scale tone use a quarter of the accumulator. */
@@ -221,7 +221,7 @@ void ubt_specan_pack_sweep(struct ubt_specan_packer *packer, uint16_t low, uint1
 
 /* Times in us for the sweep rate estimate. */
 struct ubt_specan_model {
-	/* Retune (esp_sdr_set_freq() with its settle) and one burst capture. */
+	/* Retune (zsdr_set_freq() with its settle) and one burst capture. */
 	uint32_t retune_us, capture_us;
 	/* Per frame: decode and window, FFT, power accumulation. */
 	uint32_t decode_us, fft_us, accum_us;

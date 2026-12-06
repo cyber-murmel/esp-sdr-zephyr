@@ -60,7 +60,7 @@ The P4's work memory comes from the Python heap, which is PSRAM, so a transform'
 
 ## Stack use of the calibration run, bench date not recorded
 
-The rfprobe shell thread, which calls `esp_sdr_lte_calibrate()`, peaks at 11.6 KiB of its 16 KiB on the S3. [Crystal calibration](../radio/crystal-calibration.md#the-calibration-run) gives about 9 KiB the caller's thread needs.
+The rfprobe shell thread, which calls `zsdr_lte_calibrate()`, peaks at 11.6 KiB of its 16 KiB on the S3. [Crystal calibration](../radio/crystal-calibration.md#the-calibration-run) gives about 9 KiB the caller's thread needs.
 
 ## Further reading
 

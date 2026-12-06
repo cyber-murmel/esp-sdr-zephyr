@@ -30,7 +30,7 @@ Only the XIAO's autostart carries a date (2026-11-10). The percentages are {term
 - The REPL answers 1.95 s after the reset, against 1.31 s standalone.
 - Since 2026-11-10 it boots to the launcher by itself (`CONFIG_MULTIAPP_AUTOSTART`, as the Communicator).
 - That was checked after `west dfu` with `--storage`, after `machine.reset()` and after a soft reset; Scan started from it (`launcher.run("scan")`) and ended by Ctrl-C back to it.
-- `esdr.shell("multiapp run <name>")` starts another app.
+- `zsdr.shell("multiapp run <name>")` starts another app.
 
 ### Python speed on the XIAO
 

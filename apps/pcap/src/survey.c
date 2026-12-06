@@ -3,7 +3,7 @@
  *
  * The stream thread and the survey (doc/modem/burst-gating.md, "Survey assembler"). The radio's blocks
  * come here: in the survey the C6's gapless segment blocks go through the fixed-point channelizer
- * and burst detector (include/esp_sdr/esdr_pfbq.h, PIE on the P4: this is the one thread that
+ * and burst detector (include/zsdr/zsdr_pfbq.h, PIE on the P4: this is the one thread that
  * uses it, pinned to its core), each channel's opening is assembled into a burst (burst.h) until it
  * closes, a signal that opens BURST_WIDE_MIN or more adjacent channels at once is kept as one
  * wideband burst without samples, and the C6's width records are joined into wideband runs; in the
@@ -21,8 +21,8 @@
 #include <zephyr/sys/util.h>
 
 #include "app.h"
-#include <esp_sdr/esdr_pfbq.h>
-#include <esp_sdr/esdr_seg.h>
+#include <zsdr/zsdr_pfbq.h>
+#include <zsdr/zsdr_seg.h>
 #include "radio.h"
 
 LOG_MODULE_REGISTER(survey, LOG_LEVEL_INF);
@@ -84,9 +84,9 @@ static struct {
 	/* What runs: 0, CMD_SURVEY or CMD_NARROW. */
 	int mode;
 
-	struct esdr_pfbq pfb;
-	struct esdr_detq det;
-	struct esdr_seg_track track;
+	struct zsdr_pfbq pfb;
+	struct zsdr_detq det;
+	struct zsdr_seg_track track;
 	uint16_t m;
 	/* The C6's rate: 80 MS/s over decim (1, or 2 at 40 MS/s). */
 	uint32_t decim;
@@ -98,7 +98,7 @@ static struct {
 	bool anchored;
 	uint8_t gain;
 	uint32_t decided;
-	struct chan_st ch[ESDR_PFB_M_MAX];
+	struct chan_st ch[ZSDR_PFB_M_MAX];
 	/* The wideband run in progress: its span in frequency order, first and last frame, power. */
 	struct {
 		bool on;
@@ -160,7 +160,7 @@ static void queue(struct chan_st *chan)
 	app_stats.bursts++;
 }
 
-static void open_burst(unsigned int k, const struct esdr_detq_ev *event)
+static void open_burst(unsigned int k, const struct zsdr_detq_ev *event)
 {
 	struct chan_st *chan = &sv.ch[k];
 	struct burst *burst = burst_get();
@@ -258,8 +258,8 @@ static bool append(struct chan_st *chan, const int16_t *iq_pairs, uint32_t sampl
 	return burst->n < BURST_MAX_SAMPLES;
 }
 
-/* A channel to send at a block's end (esdr_detq_cb): its frames into its burst. */
-static void det_cb(const struct esdr_detq *detq, const struct esdr_detq_ev *event, void *user)
+/* A channel to send at a block's end (zsdr_detq_cb): its frames into its burst. */
+static void det_cb(const struct zsdr_detq *detq, const struct zsdr_detq_ev *event, void *user)
 {
 	static int16_t take[2U * TAKE_MAX] __aligned(4);
 	struct chan_st *chan = &sv.ch[event->chan];
@@ -274,7 +274,7 @@ static void det_cb(const struct esdr_detq *detq, const struct esdr_detq_ev *even
 	if (chan->wide) {
 		return;
 	}
-	if ((event->flags & ESDR_DET_OPEN) != 0U) {
+	if ((event->flags & ZSDR_DET_OPEN) != 0U) {
 		queue(chan);
 		open_burst(event->chan, event);
 	} else if (chan->resume && chan->b == NULL && !chan->skip) {
@@ -282,26 +282,26 @@ static void det_cb(const struct esdr_detq *detq, const struct esdr_detq_ev *even
 	}
 	chan->resume = false;
 	if (chan->skip || chan->b == NULL) {
-		if ((event->flags & ESDR_DET_CLOSE) != 0U) {
+		if ((event->flags & ZSDR_DET_CLOSE) != 0U) {
 			chan->skip = false;
 		}
 		return;
 	}
 	before = chan->b->n;
 	while (pos < 4U * event->n) {
-		take_samples = esdr_detq_take(detq, event, &pos, take, TAKE_MAX, &first_frame,
+		take_samples = zsdr_detq_take(detq, event, &pos, take, TAKE_MAX, &first_frame,
 					      &take_flags);
 		if (take_samples == 0U) {
 			break;
 		}
-		if ((take_flags & ESDR_PFB_COMPLETE) == 0U) {
+		if ((take_flags & ZSDR_PFB_COMPLETE) == 0U) {
 			chan->b->flags |= BURST_F_TRANSIENT;
 		}
 		if (!append(chan, take, take_samples, first_frame)) {
 			/* Full: what it has goes, the rest of the opening is skipped. */
 			chan->b->flags |= BURST_F_TRUNCATED;
 			queue(chan);
-			chan->skip = (event->flags & ESDR_DET_CLOSE) == 0U;
+			chan->skip = (event->flags & ZSDR_DET_CLOSE) == 0U;
 			return;
 		}
 	}
@@ -314,7 +314,7 @@ static void det_cb(const struct esdr_detq *detq, const struct esdr_detq_ev *even
 	}
 	chan->b->power = MAX(chan->b->power, event->power);
 	chan->b->floor = event->floor;
-	if ((event->flags & ESDR_DET_CLOSE) != 0U) {
+	if ((event->flags & ZSDR_DET_CLOSE) != 0U) {
 		queue(chan);
 	}
 }
@@ -363,8 +363,8 @@ static void wide_emit(void)
 /* After a decided block: the longest run of open channels in frequency order. */
 static void wide_scan(uint64_t start)
 {
-	const uint8_t *open = esdr_detq_open(&sv.det);
-	const float *powers = esdr_detq_power(&sv.det), *floors = esdr_detq_floor(&sv.det);
+	const uint8_t *open = zsdr_detq_open(&sv.det);
+	const float *powers = zsdr_detq_power(&sv.det), *floors = zsdr_detq_floor(&sv.det);
 	unsigned int best_lo = 0, best_n = 0, run_lo = 0, run_n = 0;
 
 	for (unsigned int position = 0; position < sv.m; position++) {
@@ -422,8 +422,8 @@ static void quad_cb(uint64_t first_frame, const int16_t *iq_pairs, uint8_t valid
 	uint32_t decided;
 
 	ARG_UNUSED(user);
-	esdr_detq_quad(&sv.det, first_frame, iq_pairs, valid, complete, det_cb, NULL);
-	decided = esdr_detq_decided(&sv.det, &start);
+	zsdr_detq_quad(&sv.det, first_frame, iq_pairs, valid, complete, det_cb, NULL);
+	decided = zsdr_detq_decided(&sv.det, &start);
 	if (decided != sv.decided) {
 		sv.decided = decided;
 		wide_scan(start);
@@ -445,9 +445,9 @@ static void wr_flush(void)
 	app_stats.bursts_wide++;
 }
 
-static void wide_record(const struct esdr_seg *seg)
+static void wide_record(const struct zsdr_seg *seg)
 {
-	struct esdr_seg_wide rec;
+	struct zsdr_seg_wide rec;
 	float mag;
 
 	memcpy(&rec, seg->iq, sizeof(rec));
@@ -479,8 +479,8 @@ static void wide_record(const struct esdr_seg *seg)
  */
 static void hole(void)
 {
-	(void)esdr_pfbq_flush(&sv.pfb, quad_cb, NULL);
-	esdr_detq_flush(&sv.det, det_cb, NULL);
+	(void)zsdr_pfbq_flush(&sv.pfb, quad_cb, NULL);
+	zsdr_detq_flush(&sv.det, det_cb, NULL);
 	if (sv.wide.on) {
 		wide_emit();
 	}
@@ -495,7 +495,7 @@ static void hole(void)
 	}
 }
 
-static int seg_cb(const struct esdr_seg *seg, void *user)
+static int seg_cb(const struct zsdr_seg *seg, void *user)
 {
 	uint64_t gap;
 
@@ -505,30 +505,30 @@ static int seg_cb(const struct esdr_seg *seg, void *user)
 		timebase_anchor(seg->index * 25U * sv.decim / 2U);
 		sv.anchored = true;
 	}
-	if ((seg->flags & ESDR_SEG_WIDE) != 0U) {
-		if (seg->pairs == ESDR_SEG_WIDE_PAIRS) {
+	if ((seg->flags & ZSDR_SEG_WIDE) != 0U) {
+		if (seg->pairs == ZSDR_SEG_WIDE_PAIRS) {
 			wide_record(seg);
 		}
 		return 0;
 	}
 	app_stats.pairs += seg->pairs;
 	sv.gain = seg->gain;
-	if ((seg->flags & ESDR_SEG_DROPPED) != 0U) {
+	if ((seg->flags & ZSDR_SEG_DROPPED) != 0U) {
 		for (unsigned int k = 0; k < sv.m; k++) {
 			if (sv.ch[k].b != NULL) {
 				sv.ch[k].b->flags |= BURST_F_DROPPED;
 			}
 		}
 	}
-	gap = esdr_seg_track_gap(&sv.track, seg);
-	if (gap == ESDR_SEG_GAP_BACK) {
+	gap = zsdr_seg_track_gap(&sv.track, seg);
+	if (gap == ZSDR_SEG_GAP_BACK) {
 		/* A segment that goes back (a restart of the radio) starts the filterbank anew. */
 		hole();
-		esdr_pfbq_reset(&sv.pfb);
-	} else if (gap != ESDR_SEG_GAP_START && gap >= HOLE_PAIRS / sv.decim) {
+		zsdr_pfbq_reset(&sv.pfb);
+	} else if (gap != ZSDR_SEG_GAP_START && gap >= HOLE_PAIRS / sv.decim) {
 		hole();
 	}
-	(void)esdr_pfbq_push(&sv.pfb, seg->index, seg->iq, seg->pairs, seg->shift, seg->dc_i,
+	(void)zsdr_pfbq_push(&sv.pfb, seg->index, seg->iq, seg->pairs, seg->shift, seg->dc_i,
 			     seg->dc_q, quad_cb, NULL);
 	return 0;
 }
@@ -539,8 +539,8 @@ static int seg_cb(const struct esdr_seg *seg, void *user)
 struct bank {
 	uint16_t m;
 	uint32_t decim;
-	struct esdr_pfbq_cfg pc;
-	struct esdr_detq_cfg dc;
+	struct zsdr_pfbq_cfg pc;
+	struct zsdr_detq_cfg dc;
 	size_t pn, dn;
 };
 
@@ -551,17 +551,17 @@ struct bank {
  */
 static int bank_get(uint32_t in_rate_hz, struct bank *bank)
 {
-	bank->decim = in_rate_hz == ESDR_GAPLESS_RATE_HZ / 2U ? 2U : 1U;
+	bank->decim = in_rate_hz == ZSDR_PROTO_GAPLESS_RATE_HZ / 2U ? 2U : 1U;
 	bank->m = app_cfg.channels / bank->decim;
-	bank->pc = (struct esdr_pfbq_cfg){.channels = bank->m, .quads = ESDR_DETQ_QUADS(16U),
+	bank->pc = (struct zsdr_pfbq_cfg){.channels = bank->m, .quads = ZSDR_DETQ_QUADS(16U),
 				       .gain = CHAN_GAIN};
-	bank->dc = (struct esdr_detq_cfg){.channels = bank->m, .open_ratio = app_cfg.open_ratio};
-	if ((in_rate_hz != ESDR_GAPLESS_RATE_HZ && bank->decim == 1U) ||
+	bank->dc = (struct zsdr_detq_cfg){.channels = bank->m, .open_ratio = app_cfg.open_ratio};
+	if ((in_rate_hz != ZSDR_PROTO_GAPLESS_RATE_HZ && bank->decim == 1U) ||
 	    bank->m * bank->decim != app_cfg.channels) {
 		return -EINVAL;
 	}
-	bank->pn = esdr_pfbq_mem_size(&bank->pc);
-	bank->dn = esdr_detq_mem_size(&bank->dc);
+	bank->pn = zsdr_pfbq_mem_size(&bank->pc);
+	bank->dn = zsdr_detq_mem_size(&bank->dc);
 	if (bank->pn == 0U || bank->dn == 0U) {
 		return -EINVAL;
 	}
@@ -581,8 +581,8 @@ static int survey_setup(uint64_t centre_hz, uint32_t in_rate_hz)
 	int ret = bank_get(in_rate_hz, &bank);
 	const uint16_t channel_count = bank.m;
 	const uint32_t decim = bank.decim;
-	const struct esdr_pfbq_cfg pfbq_cfg = bank.pc;
-	const struct esdr_detq_cfg detq_cfg = bank.dc;
+	const struct zsdr_pfbq_cfg pfbq_cfg = bank.pc;
+	const struct zsdr_detq_cfg detq_cfg = bank.dc;
 	const size_t pfbq_bytes = bank.pn, detq_bytes = bank.dn;
 
 	if (ret != 0) {
@@ -590,12 +590,12 @@ static int survey_setup(uint64_t centre_hz, uint32_t in_rate_hz)
 			in_rate_hz / 1000000U, ret);
 		return ret;
 	}
-	if (esdr_pfbq_init(&sv.pfb, &pfbq_cfg, chan_mem, pfbq_bytes) != 0 ||
-	    esdr_detq_init(&sv.det, &detq_cfg, chan_mem + ROUND_UP(pfbq_bytes, 16U), detq_bytes) !=
+	if (zsdr_pfbq_init(&sv.pfb, &pfbq_cfg, chan_mem, pfbq_bytes) != 0 ||
+	    zsdr_detq_init(&sv.det, &detq_cfg, chan_mem + ROUND_UP(pfbq_bytes, 16U), detq_bytes) !=
 		    0) {
 		return -EINVAL;
 	}
-	esdr_seg_track_reset(&sv.track);
+	zsdr_seg_track_reset(&sv.track);
 	memset(sv.ch, 0, sizeof(sv.ch));
 	memset(&sv.wide, 0, sizeof(sv.wide));
 	sv.wr_on = false;
@@ -623,7 +623,7 @@ static int survey_setup(uint64_t centre_hz, uint32_t in_rate_hz)
 	sv.ratio = app_cfg.open_ratio > 1.0f ? app_cfg.open_ratio : 4.0f;
 	sv.anchored = false;
 	sv.decided = 0;
-	sv.gain = ESDR_SEG_GAIN_AUTO;
+	sv.gain = ZSDR_SEG_GAIN_AUTO;
 	LOG_INF("survey at %u kHz, %u MS/s: %u channels of %u kHz (%u + %u bytes)",
 		(unsigned int)(centre_hz / 1000U), in_rate_hz / 1000000U, sv.m,
 		sv.spacing_hz / 1000U, (unsigned int)pfbq_bytes, (unsigned int)detq_bytes);
@@ -633,8 +633,8 @@ static int survey_setup(uint64_t centre_hz, uint32_t in_rate_hz)
 /* The stream stopped or the survey ends: what waits goes out; @p cut: open bursts end here. */
 static void survey_flush(bool cut)
 {
-	(void)esdr_pfbq_flush(&sv.pfb, quad_cb, NULL);
-	esdr_detq_flush(&sv.det, det_cb, NULL);
+	(void)zsdr_pfbq_flush(&sv.pfb, quad_cb, NULL);
+	zsdr_detq_flush(&sv.det, det_cb, NULL);
 	wr_flush();
 	if (!cut) {
 		return;
@@ -694,14 +694,14 @@ static void stream_fn(void *p1, void *p2, void *p3)
 			continue;
 		}
 		if (sv.mode == CMD_SURVEY) {
-			uint64_t start_cycles = esdr_pfbq_cycles();
+			uint64_t start_cycles = zsdr_pfbq_cycles();
 
-			if (esdr_seg_parse(blk, ESDR_BLOCK_BYTES, seg_cb, NULL) < 0) {
+			if (zsdr_seg_parse(blk, ZSDR_BLOCK_BYTES, seg_cb, NULL) < 0) {
 				app_stats.other_blocks++;
 			} else {
 				app_stats.seg_blocks++;
 			}
-			app_stats.chan_cycles += esdr_pfbq_cycles() - start_cycles;
+			app_stats.chan_cycles += zsdr_pfbq_cycles() - start_cycles;
 		} else if (sv.mode == CMD_NARROW) {
 			narrow_block(blk);
 		}

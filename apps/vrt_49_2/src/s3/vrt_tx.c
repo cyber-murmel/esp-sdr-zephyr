@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * VITA 49.2 from the host over UDP: signal data placed by timestamp into the
- * esp_sdr_tx stream, and command packets that set the transmitter
+ * zsdr_tx stream, and command packets that set the transmitter
  * or (by stream ID) the receiver, answered with acknowledges. Without
  * CONFIG_APP_TX only the receiver's commands are served.
  */
@@ -17,9 +17,9 @@
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_tx.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_tx.h>
+#include <zsdr/zsdr_place.h>
 
 #include <vrt/vrt_init.h>
 #include <vrt/vrt_read.h>
@@ -42,9 +42,9 @@ LOG_MODULE_DECLARE(stream, LOG_LEVEL_INF);
 #define TX_RATE_MAX_HZ (TX_DAC_HZ / 2)
 #define STACK_SIZE     2304
 
-static ESP_SDR_DATA_F(SCRATCH, rx_buf, NOINIT) uint32_t rx_buf[RX_WORDS];
+static ZSDR_DATA_F(SCRATCH, rx_buf, NOINIT) uint32_t rx_buf[RX_WORDS];
 /* Room for a full datagram of 8-bit items, two samples per word. */
-static ESP_SDR_DATA_F(SCRATCH, samples, NOINIT) struct esp_sdr_iq16 samples[2 * RX_WORDS];
+static ZSDR_DATA_F(SCRATCH, samples, NOINIT) struct zsdr_iq16 samples[2 * RX_WORDS];
 /* Item size the host sends, 8, 12 or 16 bits; set by a VITA command. */
 static unsigned int tx_bits = 16;
 static struct vrt_packet pkt;
@@ -69,7 +69,7 @@ static struct k_thread tx_thread;
 
 static void restart(void)
 {
-	(void)esp_sdr_tx_stop();
+	(void)zsdr_tx_stop();
 	counted = false;
 	indexed = false;
 }
@@ -82,7 +82,7 @@ static void fill_hole(uint64_t count)
 	while (count > 0U) {
 		size_t chunk = (size_t)MIN(count, (uint64_t)ARRAY_SIZE(samples));
 
-		if (esp_sdr_tx_write(samples, chunk) < 0) {
+		if (zsdr_tx_write(samples, chunk) < 0) {
 			stats.errors++;
 		}
 		count -= chunk;
@@ -147,18 +147,18 @@ static void handle_data(void)
 		return;
 	}
 
-	if (!esp_sdr_tx_active()) {
-		if (esp_sdr_tx_start(tx_freq_hz, tx_rate_hz) != 0) {
+	if (!zsdr_tx_active()) {
+		if (zsdr_tx_start(tx_freq_hz, tx_rate_hz) != 0) {
 			stats.errors++;
 			return;
 		}
 	}
 
-	BUILD_ASSERT(sizeof(struct esp_sdr_iq16) == 2 * sizeof(int16_t));
+	BUILD_ASSERT(sizeof(struct zsdr_iq16) == 2 * sizeof(int16_t));
 	count = iq_unpack(pkt.body, (size_t)pkt.words_body, tx_bits, (int16_t *)samples,
 		      ARRAY_SIZE(samples));
 	skip = align_to_timestamp(count);
-	if (count > skip && esp_sdr_tx_write(samples + skip, count - skip) < 0) {
+	if (count > skip && zsdr_tx_write(samples + skip, count - skip) < 0) {
 		stats.errors++;
 	}
 }
@@ -182,7 +182,7 @@ static int payload_bits(const struct vrt_data_packet_payload_format *format)
  * so the instance, the host to answer and the transmit settings' pending change are shared.
  * The set calls count their failures themselves and return 0: the acknowledge does not tell.
  */
-static struct vrt_cmd cmdst ESP_SDR_DATA(BULK, cmdst);
+static struct vrt_cmd cmdst ZSDR_DATA(BULK, cmdst);
 static struct sockaddr_storage reply_to;
 static socklen_t reply_len;
 /* A transmit command's changes: the gain asked for (-1: none), and whether anything differs. */
@@ -211,8 +211,8 @@ static bool o_format_ok(void *ctx, const struct vrt_data_packet_payload_format *
 static bool o_freq_ok(void *ctx, uint64_t freq_hz)
 {
 	ARG_UNUSED(ctx);
-	return freq_hz % 1000000U == 0U && freq_hz / 1000000U >= ESP_SDR_FREQ_MIN_MHZ &&
-	       freq_hz / 1000000U <= ESP_SDR_FREQ_MAX_MHZ;
+	return freq_hz % 1000000U == 0U && freq_hz / 1000000U >= ZSDR_FREQ_MIN_MHZ &&
+	       freq_hz / 1000000U <= ZSDR_FREQ_MAX_MHZ;
 }
 
 /*
@@ -223,26 +223,26 @@ static bool o_freq_ok(void *ctx, uint64_t freq_hz)
 static void rx_get(void *ctx, struct vrt_cmd_radio *radio)
 {
 	ARG_UNUSED(ctx);
-	*radio = (struct vrt_cmd_radio){.freq_hz = (uint64_t)esp_sdr_get_freq() * 1000000U,
-				    .gain = esp_sdr_rx_get_gain(),
+	*radio = (struct vrt_cmd_radio){.freq_hz = (uint64_t)zsdr_get_freq() * 1000000U,
+				    .gain = zsdr_rx_get_gain(),
 				    .rate_hz = vrt_rx_get_rate(),
 				    .format_size = (uint8_t)(vrt_rx_get_bits() - 1U)};
 }
 
 static bool rx_rate_valid(void *ctx, double rate_hz)
 {
-	uint32_t sample_rate_hz = esp_sdr_rx_rate_hz(CONFIG_APP_RX_RATE);
+	uint32_t sample_rate_hz = zsdr_rx_rate_hz(CONFIG_APP_RX_RATE);
 
 	ARG_UNUSED(ctx);
 	return !(rate_hz < 1.0 || rate_hz > sample_rate_hz || rate_hz != floor(rate_hz) || sample_rate_hz % (uint32_t)rate_hz != 0U ||
 		 (sample_rate_hz / (uint32_t)rate_hz != 1U && (sample_rate_hz / (uint32_t)rate_hz < VRT_RX_DECIM_MIN ||
-					     sample_rate_hz / (uint32_t)rate_hz > ESP_SDR_RX_DECIM_MAX)));
+					     sample_rate_hz / (uint32_t)rate_hz > ZSDR_RX_DECIM_MAX)));
 }
 
 static int rx_gain_max(void *ctx)
 {
 	ARG_UNUSED(ctx);
-	return esp_sdr_rx_gain_max();
+	return zsdr_rx_gain_max();
 }
 
 static int rx_set_freq(void *ctx, uint64_t freq_hz)
@@ -250,7 +250,7 @@ static int rx_set_freq(void *ctx, uint64_t freq_hz)
 	uint32_t mhz = (uint32_t)(freq_hz / 1000000U);
 
 	ARG_UNUSED(ctx);
-	if (mhz != esp_sdr_get_freq() && esp_sdr_set_freq(mhz) != 0) {
+	if (mhz != zsdr_get_freq() && zsdr_set_freq(mhz) != 0) {
 		stats.errors++;
 	}
 	return 0;
@@ -259,7 +259,7 @@ static int rx_set_freq(void *ctx, uint64_t freq_hz)
 static int rx_set_gain(void *ctx, int gain)
 {
 	ARG_UNUSED(ctx);
-	if (esp_sdr_rx_set_gain(gain) != 0) {
+	if (zsdr_rx_set_gain(gain) != 0) {
 		stats.errors++;
 	}
 	return 0;
@@ -287,9 +287,9 @@ static int rx_set_format(void *ctx, const struct vrt_data_packet_payload_format 
 static void tx_get(void *ctx, struct vrt_cmd_radio *radio)
 {
 	ARG_UNUSED(ctx);
-	/* Gain stage 1 carries the transmit power step, see esp_sdr_tx_set_gain(). */
+	/* Gain stage 1 carries the transmit power step, see zsdr_tx_set_gain(). */
 	*radio = (struct vrt_cmd_radio){.freq_hz = tx_freq_hz,
-				    .gain = esp_sdr_tx_get_gain(),
+				    .gain = zsdr_tx_get_gain(),
 				    .rate_hz = tx_rate_hz,
 				    .format_size = (uint8_t)(tx_bits - 1U)};
 }
@@ -304,7 +304,7 @@ static bool tx_rate_valid(void *ctx, double rate_hz)
 static int tx_gain_max(void *ctx)
 {
 	ARG_UNUSED(ctx);
-	return esp_sdr_tx_gain_max();
+	return zsdr_tx_gain_max();
 }
 
 static int tx_set_freq(void *ctx, uint64_t freq_hz)
@@ -318,7 +318,7 @@ static int tx_set_freq(void *ctx, uint64_t freq_hz)
 static int tx_set_gain(void *ctx, int gain)
 {
 	ARG_UNUSED(ctx);
-	tx_changed |= gain != esp_sdr_tx_get_gain();
+	tx_changed |= gain != zsdr_tx_get_gain();
 	tx_gain_new = gain;
 	return 0;
 }
@@ -342,10 +342,10 @@ static int tx_set_format(void *ctx, const struct vrt_data_packet_payload_format 
 static void tx_applied(void *ctx)
 {
 	ARG_UNUSED(ctx);
-	if (esp_sdr_tx_set_gain(tx_gain_new >= 0 ? tx_gain_new : esp_sdr_tx_get_gain()) != 0) {
+	if (zsdr_tx_set_gain(tx_gain_new >= 0 ? tx_gain_new : zsdr_tx_get_gain()) != 0) {
 		stats.errors++;
 	}
-	if (tx_changed && esp_sdr_tx_active()) {
+	if (tx_changed && zsdr_tx_active()) {
 		restart();
 	}
 	tx_gain_new = -1;
@@ -404,7 +404,7 @@ static void handle_command(uint32_t *buf, size_t len, const struct sockaddr *fro
 }
 
 /* One received datagram of len bytes in buf, from the host that sent it (acknowledges go back). */
-ESP_SDR_CODE(CHUNK, vrt_tx_datagram)
+ZSDR_CODE(CHUNK, vrt_tx_datagram)
 void vrt_tx_datagram(uint32_t *buf, size_t len, const struct sockaddr *from, socklen_t from_len)
 {
 	int32_t words, result;
@@ -433,7 +433,7 @@ void vrt_tx_datagram(uint32_t *buf, size_t len, const struct sockaddr *from, soc
 	}
 }
 
-ESP_SDR_CODE(CHUNK, tx_loop)
+ZSDR_CODE(CHUNK, tx_loop)
 static void tx_loop(void *p1, void *p2, void *p3)
 {
 	struct sockaddr_in6 from;
@@ -449,7 +449,7 @@ static void tx_loop(void *p1, void *p2, void *p3)
 
 		if (len < 0) {
 			/* Receive timeout: stop after a pause in the sample stream. */
-			if (IS_ENABLED(CONFIG_APP_TX) && esp_sdr_tx_active() &&
+			if (IS_ENABLED(CONFIG_APP_TX) && zsdr_tx_active() &&
 			    k_uptime_get() - last_data_ms > IDLE_STOP_MS) {
 				restart();
 			}

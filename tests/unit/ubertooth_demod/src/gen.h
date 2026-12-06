@@ -17,7 +17,7 @@
 
 #include <test_rng.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 #define HI_SPS   16   /* generator samples per symbol (16 MS/s) */
 #define GAUSS_HW 32   /* half width of the Gaussian filter, generator samples (2 symbols) */
@@ -42,7 +42,7 @@ static void gauss_init(double bt)
 
 	for (int k = -GAUSS_HW; k <= GAUSS_HW; k++) {
 		double t = (double)k / HI_SPS;
-		double g = exp(-ESP_SDR_TAU * ESP_SDR_TAU / 2.0 * bt * bt * t * t / log(2.0));
+		double g = exp(-ZSDR_TAU * ZSDR_TAU / 2.0 * bt * bt * t * t / log(2.0));
 
 		gtaps[k + GAUSS_HW] = g;
 		sum += g;
@@ -86,7 +86,7 @@ static void gen(int16_t *i, int16_t *q, size_t n, const struct burst *b, size_t 
 					     (x->bits[(mm - m0) / HI_SPS] ? 1.0 : -1.0);
 				}
 			}
-			phase += ESP_SDR_TAU * (dev * f + x->cfo_hz) / FS_HI;
+			phase += ZSDR_TAU * (dev * f + x->cfo_hz) / FS_HI;
 			if (m % 4U == 0U && m >= m0 && m < m1) {
 				double vi = i[m / 4U] + amp * cos(phase);
 				double vq = q[m / 4U] + amp * sin(phase);

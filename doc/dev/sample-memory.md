@@ -12,14 +12,14 @@ The engine writes or reads one SRAM bank at a time (64 KiB on the S3), selected 
 
 ### ESP32-S3
 
-The engine's 64 KiB banks and the `ESP_SDR_HIGH_RAM` region sit at the top of internal DRAM, laid out by the linker snippets `lib/esp_sdr/esp_sdr_bank*.ld` (picked in `lib/esp_sdr/CMakeLists.txt`).
+The engine's 64 KiB banks and the `ZSDR_HIGH_RAM` region sit at the top of internal DRAM, laid out by the linker snippets `lib/zsdr/zsdr_bank*.ld` (picked in `lib/zsdr/CMakeLists.txt`).
 
 | Bank | Address | Use | Reserved by |
 |---|---|---|---|
-| 0 | 0x3fcb0000 | the ring (banks 0 to 2) | `ESP_SDR_RING` |
-| 1 | 0x3fcc0000 | second bank, for DAC and capture; the ring | `CONFIG_ESP_SDR_BANK1`, which `ESP_SDR_TX` and `ESP_SDR_RING` select |
+| 0 | 0x3fcb0000 | the ring (banks 0 to 2) | `ZSDR_RING` |
+| 1 | 0x3fcc0000 | second bank, for DAC and capture; the ring | `CONFIG_ZSDR_BANK1`, which `ZSDR_TX` and `ZSDR_RING` select |
 | 2 | 0x3fcd0000 | always used by the engine; the ring | always |
-| `ESP_SDR_HIGH_RAM` | bank 2's end up to `DRAM_USER_END` (0x3fce9704) | buffers placed there | `ESP_SDR_HIGH_RAM` |
+| `ZSDR_HIGH_RAM` | bank 2's end up to `DRAM_USER_END` (0x3fce9704) | buffers placed there | `ZSDR_HIGH_RAM` |
 
 - Each snippet lowers `_heap_sentry` to its lowest bank, so the libc heap stays below it.
 - Each snippet fails the link if the DRAM image grows into a bank.
@@ -41,13 +41,13 @@ The engine's 64 KiB banks and the `ESP_SDR_HIGH_RAM` region sit at the top of in
 
 ### ESP32-S31
 
-The S31's engine works in the TCM's 128 KiB groups. Group 2 is the one at 0x2F040000 (`lib/esp_sdr/Kconfig`, `ESP_SDR_S31_GROUP2`); group 3, the upper group, holds the ROM's data and the bank.
+The S31's engine works in the TCM's 128 KiB groups. Group 2 is the one at 0x2F040000 (`lib/zsdr/Kconfig`, `ZSDR_S31_GROUP2`); group 3, the upper group, holds the ROM's data and the bank.
 
 | Path | Group it takes | When | What it means for the CPU |
 |---|---|---|---|
 | Snapshots | the whole upper group (3), ROM data at the top included | while the engine writes | interrupts off, code and stack below the group, no ROM or PHY calls |
 | Dump-engine ring | group 2 for its units; group 3 only while it copies a unit out of group 2 | group 2 for the whole run but for the turns; group 3 during a turn, up to 21 us | in group 2 CPU reads give the engine's words and CPU writes are lost; the other core waits in its stall interrupt during a turn |
-| Loop transmit | the group at 0x2F040000 (`0x00ff0000` in `HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG`) | while it plays | the image must end below 0x2F040000 (`esp_sdr_bank_s31.ld` checks); a capture or the ring returns -EBUSY |
+| Loop transmit | the group at 0x2F040000 (`0x00ff0000` in `HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG`) | while it plays | the image must end below 0x2F040000 (`zsdr_bank_s31.ld` checks); a capture or the ring returns -EBUSY |
 | diag16 ring | shares the loop transmit's group | while it runs | as for loop transmit |
 | Ring stage of the Pcap engine | the bank (group 3), past the dump ring's words | during a dump-ring run | written from IRAM |
 
@@ -67,21 +67,21 @@ The S31's engine works in the TCM's 128 KiB groups. Group 2 is the one at 0x2F04
 
 | Word | Chip | Grade and source |
 |---|---|---|
-| Receive, in the bank | ESP32-S3 | *measured* `include/esp_sdr/esp_sdr_rx.h:209-225`, bench 2026-10-05; *upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:290, 857` |
-| Receive, in the bank | ESP32-C6 | the same helpers as on the S3 (`include/esp_sdr/esp_sdr_rx.h:209-225`); not checked against a tone, so the I/Q order is assumed |
-| Transmit, played by the DAC | ESP32-S3 | *measured* `include/esp_sdr/esp_sdr_tx.h:83-87` |
+| Receive, in the bank | ESP32-S3 | *measured* `include/zsdr/zsdr_rx.h:209-225`, bench 2026-10-05; *upstream* `modules/lib/esp-sdr/main/common/ring_capture.c:290, 857` |
+| Receive, in the bank | ESP32-C6 | the same helpers as on the S3 (`include/zsdr/zsdr_rx.h:209-225`); not checked against a tone, so the I/Q order is assumed |
+| Transmit, played by the DAC | ESP32-S3 | *measured* `include/zsdr/zsdr_tx.h:83-87` |
 | Transmit, played by the DAC | ESP32-C6 | *measured* bench 2026-10-11 (tone side and image) |
 
 - Receive, bits 31:20: on the S3 unused here, though upstream reads bits 27:20 as gain metadata (unverified); on the C6 not stated.
 - The orientation was found on the S3 by detuning only the receive LO against a known carrier: with I taken from the low field, a tone below the LO showed up above it.
-- Upstream's code comments call the low field I (`modules/lib/esp-sdr/main/targets/esp32s3/s3_unpack.S:7`, carried into `lib/esp_sdr/src/esp_sdr_ring_fir.S:12`).
+- Upstream's code comments call the low field I (`modules/lib/esp-sdr/main/targets/esp32s3/s3_unpack.S:7`, carried into `lib/zsdr/src/zsdr_ring_fir.S:12`).
 - Upstream's docs say the raw ring comes out spectrally inverted, so hosts conjugate (`modules/lib/esp-sdr/docs/iq-stream.md:32-35`): the same finding from the other side.
-- The ring keeps upstream's kernels, filters `j conj(z)` and swaps the outputs (`lib/esp_sdr/src/esp_sdr_ring.c:214-216`).
-- Packed form: IQ8 is bits 19:12 then 9:2 (I then Q; `include/esp_sdr/esp_sdr_rx.h:231-238`).
+- The ring keeps upstream's kernels, filters `j conj(z)` and swaps the outputs (`lib/zsdr/src/zsdr_ring.c:214-216`).
+- Packed form: IQ8 is bits 19:12 then 9:2 (I then Q; `include/zsdr/zsdr_rx.h:231-238`).
 
 ## PHY-only against the Wi-Fi driver on the S3
 
-*Measured* on an S3 board, the same builds with the Wi-Fi driver and without it (`CONFIG_ESP_SDR_PHY_ONLY`). No bench log is linked for this run.
+*Measured* on an S3 board, the same builds with the Wi-Fi driver and without it (`CONFIG_ZSDR_PHY_ONLY`). No bench log is linked for this run.
 
 | Measure | With the Wi-Fi driver | Without it |
 |---|---|---|

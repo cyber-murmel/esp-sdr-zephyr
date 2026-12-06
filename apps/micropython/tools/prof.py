@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Where CPU 0 spends its time, from the sampling profiler (CONFIG_APP_PROF, cmod/esdr_prof.c).
+"""Where CPU 0 spends its time, from the sampling profiler (CONFIG_APP_PROF, cmod/zsdr_mp_prof.c).
 
     prof.py -p PORT --elf zephyr.elf [--app NAME] [--seconds 20] [--top 40] [--save FILE]
             [--rom-ld DIR] [--callers 8]
     prof.py --elf zephyr.elf --load FILE [--top 40]
 
-Over the REPL on the console UART: esdr.prof_start(), then the app NAME as the launcher starts
+Over the REPL on the console UART: zsdr.prof_start(), then the app NAME as the launcher starts
 it (a soft reset; the samples are kept) or, without --app, whatever runs; after --seconds Ctrl-C
-ends the app, esdr.prof_stop() and prof_read() bring the samples back. They are counted by the
+ends the app, zsdr.prof_stop() and prof_read() bring the samples back. They are counted by the
 function each PC falls in (nm on the image, and the ROM's linker scripts in --rom-ld for ROM code)
 and printed with their share; for the --callers top ones, by the function their return address
 falls in, which for a leaf such as memcpy() is its caller. --save keeps the raw samples for
@@ -70,15 +70,15 @@ def prompt(s):
 def record(port, app, seconds):
     s = open_port(port)
     prompt(s)
-    repl(s, "import esdr")
-    repl(s, "esdr.prof_start()")
+    repl(s, "import zsdr")
+    repl(s, "zsdr.prof_start()")
     if app:
         repl(s, "import launcher")
         s.write("launcher.run({!r})\r".format(app).encode())
     print("prof.py: sampling for {} s".format(seconds), file=sys.stderr)
     time.sleep(seconds)
     prompt(s)
-    out = repl(s, "import esdr; print('PROF', esdr.prof_stop())")
+    out = repl(s, "import zsdr; print('PROF', zsdr.prof_stop())")
     m = re.search(r"PROF \((\d+), (\d+)\)", out)
     if not m:
         sys.exit("prof.py: no prof_stop() answer: " + out[-300:])
@@ -86,7 +86,7 @@ def record(port, app, seconds):
     repl(s, "import binascii")
     words = []
     for first in range(0, n, 1024):
-        out = repl(s, "print('B', binascii.b2a_base64(esdr.prof_read({}, 1024)))".format(first),
+        out = repl(s, "print('B', binascii.b2a_base64(zsdr.prof_read({}, 1024)))".format(first),
                    10)
         m = re.search(r"B b'([A-Za-z0-9+/=]*)\\n'", out)
         if not m:

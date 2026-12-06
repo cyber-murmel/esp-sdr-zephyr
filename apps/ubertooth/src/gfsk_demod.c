@@ -20,8 +20,8 @@
 #if defined(__ZEPHYR__) && defined(CONFIG_SOC_SERIES_ESP32S3)
 #include <zephyr/kernel.h>
 
-#include <esp_sdr/esp_sdr_xtensa.h>
-#include <esp_sdr/util/cycles.h>
+#include <zsdr/zsdr_xtensa.h>
+#include <zsdr/util/cycles.h>
 
 #define GFSK_PIE 1
 /* gfsk_pie.S */
@@ -45,7 +45,7 @@ void gfsk_pie_e(const int16_t *zi, const int16_t *zq, int32_t *e, uint32_t nvec)
 struct gfsk_prof gfsk_prof;
 static ALWAYS_INLINE uint32_t prof_now(void)
 {
-	return esp_sdr_cycles();
+	return zsdr_cycles();
 }
 #define PROF_T(v) uint32_t v = prof_now()
 #define PROF_ADD(field, t0) (gfsk_prof.field += prof_now() - (t0))
@@ -128,11 +128,11 @@ static struct {
 	int32_t e[ZP_LEN] __attribute__((aligned(16)));
 	uint32_t zb, ze;
 	bool e_ok;
-} zp ESP_SDR_DATA_F(STATE, zp, NOINIT);
+} zp ZSDR_DATA_F(STATE, zp, NOINIT);
 
 /* log2(1 + (m + 0.5) / 64) * 256 */
 /* gfsk_groups.S reads it too. */
-const uint8_t gfsk_log2_lut[64] ESP_SDR_DATA(TABLE, gfsk_log2_lut) = {
+const uint8_t gfsk_log2_lut[64] ZSDR_DATA(TABLE, gfsk_log2_lut) = {
 	3,   9,   14,  20,  25,  30,  36,  41,  46,  51,  56,  61,  66,  71,  75,  80,
 	85,  89,  94,  98,  103, 107, 111, 116, 120, 124, 128, 132, 136, 140, 144, 148,
 	152, 155, 159, 163, 167, 170, 174, 178, 181, 185, 188, 192, 195, 198, 202, 205,
@@ -309,7 +309,7 @@ static inline int32_t wsum(const struct gfsk_demod *demod, uint32_t end_index)
  * whatever the carrier offset, and their mean distance from it the distance to each level.
  */
 /* Once per burst: in flash (noinline keeps it out of the IRAM slicer). */
-ESP_SDR_CODE(EVENT, acquire)
+ZSDR_CODE(EVENT, acquire)
 static __attribute__((noinline)) void acquire(struct gfsk_demod *demod)
 {
 	uint32_t edge_group = demod->edge >> 2, burst_group, from, best_a = 0, best_start, settled_power, half;
@@ -530,7 +530,7 @@ struct in {
 };
 
 /* z of [zb, ze) in C: the direct form of the FIR on the int8 samples (flash: the fallback). */
-ESP_SDR_CODE(COLD, zp_fill_c)
+ZSDR_CODE(COLD, zp_fill_c)
 static __attribute__((noinline)) void zp_fill_c(const struct in *input, uint32_t block_begin, uint32_t block_end)
 {
 	const int8_t *in_i = input->i + (int32_t)(block_begin - input->base), *in_q = input->q + (int32_t)(block_begin - input->base);
@@ -559,7 +559,7 @@ static void zp_fill(const struct in *input, uint32_t low_index)
 		unsigned int key = arch_irq_lock();
 
 		/* The vector registers are not part of the thread context. */
-		esp_sdr_pie_enable();
+		zsdr_pie_enable();
 		gfsk_pie_u(in_i, zp.i, nblk);
 		gfsk_pie_u(in_q, zp.q, nblk);
 		gfsk_pie_z(zp.i, zp.q, nblk);
@@ -577,7 +577,7 @@ static void zp_fill(const struct in *input, uint32_t low_index)
 }
 
 /* The discriminator of the plane's samples in C (flash: the fallback). */
-ESP_SDR_CODE(COLD, zp_fill_e_c)
+ZSDR_CODE(COLD, zp_fill_e_c)
 static __attribute__((noinline)) void zp_fill_e_c(void)
 {
 	const int16_t *plane_i = &zp.i[ZP_HEAD], *plane_q = &zp.q[ZP_HEAD];
@@ -595,7 +595,7 @@ static void zp_fill_e(const struct in *input)
 	if (input->vec) {
 		unsigned int key = arch_irq_lock();
 
-		esp_sdr_pie_enable();
+		zsdr_pie_enable();
 		gfsk_pie_e(&zp.i[ZP_HEAD - 8U], &zp.q[ZP_HEAD - 8U], zp.e, (zp.ze - zp.zb) / 8U);
 		arch_irq_unlock(key);
 		zp.e_ok = true;
@@ -796,7 +796,7 @@ static inline __attribute__((always_inline)) bool squelch_hold(struct gfsk_demod
  * squelch hold); returns true when the squelch closes, lg then the end of the closing group. On
  * the S3 gfsk_groups.S runs it and this is the check's oracle (flash).
  */
-ESP_SDR_CODE(COLD, groups_c)
+ZSDR_CODE(COLD, groups_c)
 static __attribute__((noinline)) bool groups_c(struct gfsk_demod *demod)
 {
 	uint32_t last_group = demod->lg, sample_index = demod->f, savg = demod->savg, floor = demod->floor, sgate = demod->s_gate;
@@ -1053,10 +1053,10 @@ uint32_t gfsk_demod_fir_check(uint32_t seed)
 	uint32_t bad = 0;
 #ifdef GFSK_PIE
 	/* PSRAM: internal RAM is short, and the check is not timed. */
-	static ESP_SDR_DATA(BULK, xi) int8_t xi[16U + ZP_LEN + 16U] __attribute__((aligned(16)));
-	static ESP_SDR_DATA(BULK, xq) int8_t xq[16U + ZP_LEN + 16U] __attribute__((aligned(16)));
-	static ESP_SDR_DATA(BULK, ci) int16_t ci[ZP_LEN], cq[ZP_LEN];
-	static ESP_SDR_DATA(BULK, ce) int32_t ce[ZP_LEN];
+	static ZSDR_DATA(BULK, xi) int8_t xi[16U + ZP_LEN + 16U] __attribute__((aligned(16)));
+	static ZSDR_DATA(BULK, xq) int8_t xq[16U + ZP_LEN + 16U] __attribute__((aligned(16)));
+	static ZSDR_DATA(BULK, ci) int16_t ci[ZP_LEN], cq[ZP_LEN];
+	static ZSDR_DATA(BULK, ce) int32_t ce[ZP_LEN];
 	uint32_t rng_state = seed | 1U;
 
 	for (unsigned int round = 0; round < 8U; round++) {
@@ -1107,7 +1107,7 @@ uint32_t gfsk_demod_groups_check(uint32_t seed)
 	uint32_t bad = 0;
 #ifdef GFSK_PIE
 	/* PSRAM: internal RAM is short, and the check is not timed. */
-	static ESP_SDR_DATA(BULK, a) struct gfsk_demod a, b;
+	static ZSDR_DATA(BULK, a) struct gfsk_demod a, b;
 	/* Through a pointer: constant arguments make GCC clone it into IRAM. */
 	static bool (*volatile fc)(struct gfsk_demod *) = groups_c;
 	uint32_t rng_state = seed | 1U;
@@ -1169,8 +1169,8 @@ uint32_t gfsk_demod_slice_check(uint32_t seed)
 	uint32_t bad = 0;
 #ifdef GFSK_PIE
 	/* PSRAM: internal RAM is short, and the check is not timed. */
-	static ESP_SDR_DATA(BULK, a) struct gfsk_demod a, b;
-	static ESP_SDR_DATA(BULK, oa) struct gfsk_sym oa[24], ob[24];
+	static ZSDR_DATA(BULK, a) struct gfsk_demod a, b;
+	static ZSDR_DATA(BULK, oa) struct gfsk_sym oa[24], ob[24];
 	static void (*volatile fc)(struct gfsk_demod *, struct emit *, uint32_t, bool) = slice_c;
 	static void (*volatile fb)(struct gfsk_demod *, struct emit *, uint32_t, bool) = slice_batch;
 	uint32_t rng_state = seed | 1U;

@@ -62,7 +62,7 @@ def nobits_sections(path):
 BOOT_INIT_SECTION = re.compile(r"^\._(k_heap|k_mem_slab|net_buf_pool|static_thread_data)\.")
 # One such object is unused: every shell defines its history heap (Z_SHELL_HISTORY_DEFINE), with history on or off,
 # and only reaches it with CONFIG_SHELL_HISTORY (shell.h: .history is NULL otherwise). The S3's MicroPython extension
-# has a dummy shell for esdr.shell() and no history, so its heap is let through only while neither the host's
+# has a dummy shell for zsdr.shell() and no history, so its heap is let through only while neither the host's
 # configuration nor the extension's own (llext/<app>_kconfig.h) turns history on.
 SHELL_HISTORY_HEAP = re.compile(r"^\._k_heap\.static\.shell_\w+_history_heap_$")
 SHELL_HISTORY_ON = re.compile(r"^#define CONFIG_SHELL_HISTORY 1$", re.M)
@@ -279,8 +279,8 @@ def main():
             sys.exit(f"exports.py: {app} has buffers in the area ({', '.join(o[0] for o in objs)}) "
                      f"but does not own it (multiapp_extension(AREA); owners: "
                      f"{', '.join(args.area_owner) or 'none'}). A stack or buffer placed in the "
-                     "high region (ESP_SDR_PLACE_STACK, ESP_SDR_HIGH_BUF_DEFINE) lands there: pin "
-                     "it with ESP_SDR_PIN_DATA_<app>_<name> (apps/multiapp/place.h)")
+                     "high region (ZSDR_PLACE_STACK, ZSDR_HIGH_BUF_DEFINE) lands there: pin "
+                     "it with ZSDR_PIN_DATA_<app>_<name> (apps/multiapp/place.h)")
     # The objects are exported where they are defined.
     names = sorted(names - set(objects) - from_modules)
     if args.names:

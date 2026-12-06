@@ -2,10 +2,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The SX1280 as a reference 2.4 GHz LoRa transmitter, recorded by the S3's own Wi-Fi receiver:
- * the esp-sdr gapless ring at 4 MS/s (ring on CPU 1, staged in SRAM bank 2) and a copy of the
+ * the zsdr gapless ring at 4 MS/s (ring on CPU 1, staged in SRAM bank 2) and a copy of the
  * stage into a PSRAM buffer on CPU 0, which the host fetches over the CDC-ACM shell
  * (tools/lora_cap.py). The S3 transmits only with CONFIG_APP_LORA_TX (s3tx.c, `slora tx`, at the
- * weakest power step by default); without it nothing here enables the esp-sdr transmit path.
+ * weakest power step by default); without it nothing here enables the zsdr transmit path.
  */
 
 #include <errno.h>
@@ -26,17 +26,17 @@
 #include <zephyr/sys/sys_heap.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
-#include <esp_sdr/esp_sdr_ring.h>
-#include <esp_sdr/esp_sdr_ring_stage.h>
-#include <esp_sdr/esp_sdr_xtensa.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
+#include <zsdr/zsdr_ring.h>
+#include <zsdr/zsdr_ring_stage.h>
+#include <zsdr/zsdr_xtensa.h>
 #if IS_ENABLED(CONFIG_APP_LORA_RX)
-#include <esp_sdr/lora_phy.h>
-#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_KERN)
+#include <zsdr/lora_phy.h>
+#if IS_ENABLED(CONFIG_ZSDR_LORA_PIE_KERN)
 /* the kernels' prototypes and their C models */
 #define LORA_PHY_PIE_KERN 1
-#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT)
+#if IS_ENABLED(CONFIG_ZSDR_LORA_PIE_FFT)
 #define LORA_PHY_PIE_FFT 1
 #endif
 #include "lora_dsp.h"
@@ -59,7 +59,7 @@
 
 #if HAS_SX
 #include <zephyr/drivers/lora.h>
-#include <esp_sdr/lora_sx128x.h>
+#include <zsdr/lora_sx128x.h>
 
 #define LORA_NODE DT_ALIAS(lora0)
 /* The board's clamp (the external PA's rated input). */
@@ -67,12 +67,12 @@
 #endif
 
 /* The ring's output rate, and the LO's distance below the stream's centre (the fs/4 mix). */
-#define RING_RATE_HZ  (ESP_SDR_RING_RATE_HZ / ESP_SDR_RING_DECIM_BOX4)
+#define RING_RATE_HZ  (ZSDR_RING_RATE_HZ / ZSDR_RING_DECIM_BOX4)
 #define LO_BELOW_KHZ  4000U
-/* A staged run needs units of about 3000 pairs at most (esp_sdr_ring_cfg::spare_bank_app). */
+/* A staged run needs units of about 3000 pairs at most (zsdr_ring_cfg::spare_bank_app). */
 #define RING_UNIT_PAIRS 2048U
 /* Full scale of the ring's box4 output, the stage's words. */
-#define STAGE_FULL_SCALE ESP_SDR_RING_BOX4_FULL_SCALE
+#define STAGE_FULL_SCALE ZSDR_RING_BOX4_FULL_SCALE
 /* The raw 10 bit samples of a burst capture. */
 #define RAW_FULL_SCALE 512
 
@@ -86,7 +86,7 @@
 /* PSRAM of the transmitter: the gapless ring (4 bytes a sample) and the pre-rendered frame. */
 #define TX_PSRAM_KB                                                                                \
 	COND_CODE_1(CONFIG_APP_LORA_TX,                                                            \
-		    (CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES / 256 + CONFIG_APP_LORA_TX_PRERENDER_KB), (0))
+		    (CONFIG_ZSDR_TX_DAC_RING_SAMPLES / 256 + CONFIG_APP_LORA_TX_PRERENDER_KB), (0))
 #define DRAIN_CHUNK   2048U
 #define LEVEL_BURSTS  16U
 #define RING_RESTARTS 16U
@@ -100,13 +100,13 @@ BUILD_ASSERT(CONFIG_APP_CAP_KB + LIVE_PSRAM_KB + TX_PSRAM_KB + CONFIG_ESP_SPIRAM
 		     CONFIG_ESP_SPIRAM_SIZE / 1024 - 16,
 	     "capture buffer and PSRAM heap do not fit the PSRAM");
 /* `level` captures into it, 4 bytes a sample. */
-BUILD_ASSERT(CAP_BYTES >= 4U * ESP_SDR_SAMPLES_MAX, "capture buffer smaller than a level burst");
+BUILD_ASSERT(CAP_BYTES >= 4U * ZSDR_SAMPLES_MAX, "capture buffer smaller than a level burst");
 
 #if HAS_SX
 static const struct device *const lora = DEVICE_DT_GET(LORA_NODE);
 #endif
 
-ESP_SDR_BUF_DEFINE(BULK, uint8_t, cap_buf, [CAP_BYTES], 32, NONE);
+ZSDR_BUF_DEFINE(BULK, uint8_t, cap_buf, [CAP_BYTES], 32, NONE);
 
 /* ---- State ---- */
 
@@ -170,10 +170,10 @@ static size_t fmt_bytes(enum cap_fmt format)
 #define PIN_CPU(t, c) ((void)0)
 #endif
 
-ESP_SDR_STACK_DEFINE(ring_stack, 2048);
+ZSDR_STACK_DEFINE(ring_stack, 2048);
 static struct k_thread ring_thread;
 #if HAS_SX
-ESP_SDR_STACK_DEFINE(tx_stack, 2048);
+ZSDR_STACK_DEFINE(tx_stack, 2048);
 static struct k_thread tx_thread;
 #endif
 static K_SEM_DEFINE(ring_go, 0, 1);
@@ -195,7 +195,7 @@ static struct {
 	uint32_t runs, units, abandoned, lost_pairs, late_max, cycles_x100, stalls, irq_windows,
 		irq_lines;
 	uint64_t idle_cycles, idle_job_cycles, elapsed_us;
-	enum esp_sdr_ring_status status;
+	enum zsdr_ring_status status;
 } ring_tot;
 
 
@@ -209,11 +209,11 @@ static void ring_fn(void *p1, void *p2, void *p3)
 		k_sem_take(&ring_go, K_FOREVER);
 		memset(&ring_tot, 0, sizeof(ring_tot));
 		while (!atomic_get(&stop_req)) {
-			struct esp_sdr_ring_stats ring_stats = {0};
-			struct esp_sdr_ring_cfg cfg = {
-				.decim = ESP_SDR_RING_DECIM_BOX4,
+			struct zsdr_ring_stats ring_stats = {0};
+			struct zsdr_ring_cfg cfg = {
+				.decim = ZSDR_RING_DECIM_BOX4,
 				.shift_fs4 = true,
-				.sink = esp_sdr_stage_sink,
+				.sink = zsdr_stage_sink,
 				.subsample = !IS_ENABLED(CONFIG_APP_RING_SUMS),
 				.unit_pairs = RING_UNIT_PAIRS,
 				.spare_bank_app = true,
@@ -223,8 +223,8 @@ static void ring_fn(void *p1, void *p2, void *p3)
 			int ret;
 
 			/* Each run counts its output from 0 again: a hole in the stage. */
-			esp_sdr_stage_run_start();
-			ret = esp_sdr_ring_run(&cfg, &ring_stats);
+			zsdr_stage_run_start();
+			ret = zsdr_ring_run(&cfg, &ring_stats);
 			ring_tot.ret = ret;
 			ring_tot.runs++;
 			ring_tot.units += ring_stats.units;
@@ -238,10 +238,10 @@ static void ring_fn(void *p1, void *p2, void *p3)
 			ring_tot.idle_cycles += ring_stats.idle_cycles;
 			ring_tot.idle_job_cycles += ring_stats.idle_job_cycles;
 			ring_tot.elapsed_us += ring_stats.elapsed_us;
-			if (ring_stats.status != ESP_SDR_RING_OK) {
+			if (ring_stats.status != ZSDR_RING_OK) {
 				ring_tot.status = ring_stats.status;
 			}
-			/* -EIO (a late bank switch): start over. ESP_SDR_RING_WINDOW (return 0,
+			/* -EIO (a late bank switch): start over. ZSDR_RING_WINDOW (return 0,
 			 * only with the radio arbiter) and -EBUSY (the arbiter holds the radio,
 			 * or another run does) end the capture; cmd_cap says which.
 			 */
@@ -648,9 +648,9 @@ static int rx_set(const struct shell *sh, uint32_t centre_khz, int gain)
 	uint32_t lo_khz = centre_khz - LO_BELOW_KHZ;
 	int ret;
 
-	ret = esp_sdr_set_freq_offset((int32_t)(lo_khz % 1000U));
+	ret = zsdr_set_freq_offset((int32_t)(lo_khz % 1000U));
 	if (ret == 0 || ret == -ERANGE) {
-		ret = esp_sdr_set_freq(lo_khz / 1000U);
+		ret = zsdr_set_freq(lo_khz / 1000U);
 	}
 	if (ret == -ERANGE) {
 		shell_warn(sh, "tuned, but the PLL may not lock there");
@@ -658,10 +658,10 @@ static int rx_set(const struct shell *sh, uint32_t centre_khz, int gain)
 		shell_error(sh, "tune failed: %d (LO %u kHz)", ret, U(lo_khz));
 		return ret;
 	}
-	if (gain != ESP_SDR_RX_GAIN_AUTO) {
-		gain = MIN(gain, esp_sdr_rx_gain_max());
+	if (gain != ZSDR_RX_GAIN_AUTO) {
+		gain = MIN(gain, zsdr_rx_gain_max());
 	}
-	ret = esp_sdr_rx_set_gain(gain);
+	ret = zsdr_rx_set_gain(gain);
 	if (ret != 0) {
 		shell_error(sh, "gain failed: %d", ret);
 		return ret;
@@ -679,9 +679,9 @@ static int rx_up(const struct shell *sh)
 	if (rx.up) {
 		return 0;
 	}
-	ret = esp_sdr_init();
+	ret = zsdr_init();
 	if (ret != 0) {
-		shell_error(sh, "esp_sdr_init failed: %d", ret);
+		shell_error(sh, "zsdr_init failed: %d", ret);
 		return ret;
 	}
 	rx.up = true;
@@ -736,7 +736,7 @@ static int cmd_tune(const struct shell *sh, size_t argc, char **argv)
 		return -EINVAL;
 	}
 	if (argc > 2 && strcmp(argv[2], "auto") == 0) {
-		gain = ESP_SDR_RX_GAIN_AUTO;
+		gain = ZSDR_RX_GAIN_AUTO;
 	}
 	ret = rx_up(sh);
 	if (ret == 0) {
@@ -753,7 +753,7 @@ static void print_rx(const struct shell *sh)
 	shell_print(sh, "rx: up=%u centre_khz=%u lo_khz=%u gain=%d gain_max=%d fmt=%s rate=%u "
 			"cap_bytes=%u",
 		    rx.up, U(rx.centre_khz), U(rx.centre_khz - LO_BELOW_KHZ), rx.gain,
-		    rx.up ? esp_sdr_rx_gain_max() : -1, fmt_name[cap_fmt], U(cap_rate_hz()),
+		    rx.up ? zsdr_rx_gain_max() : -1, fmt_name[cap_fmt], U(cap_rate_hz()),
 		    U(CAP_BYTES));
 }
 
@@ -801,7 +801,7 @@ static int cmd_fmt(const struct shell *sh, size_t argc, char **argv)
 /* slora level: raw 10 bit samples at 16 MS/s over some milliseconds. */
 static int cmd_level(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_iq16 *raw_iq = (struct esp_sdr_iq16 *)(void *)cap_buf;
+	struct zsdr_iq16 *raw_iq = (struct zsdr_iq16 *)(void *)cap_buf;
 	uint64_t first_ns;
 	int64_t sum_i = 0, sum_q = 0;
 	uint64_t sum_sq = 0;
@@ -821,12 +821,12 @@ static int cmd_level(const struct shell *sh, size_t argc, char **argv)
 		return ret;
 	}
 	for (uint32_t burst = 0; burst < LEVEL_BURSTS; burst++) {
-		ret = esp_sdr_rx_capture_iq(ESP_SDR_RATE_16MSPS, ESP_SDR_SAMPLES_MAX, raw_iq, &first_ns);
+		ret = zsdr_rx_capture_iq(ZSDR_RATE_16MSPS, ZSDR_SAMPLES_MAX, raw_iq, &first_ns);
 		if (ret != 0) {
 			shell_error(sh, "capture failed: %d", ret);
 			return ret;
 		}
-		for (uint32_t k = 0; k < ESP_SDR_SAMPLES_MAX; k++) {
+		for (uint32_t k = 0; k < ZSDR_SAMPLES_MAX; k++) {
 			int32_t i = raw_iq[k].i, q = raw_iq[k].q;
 			uint32_t power_sq = (uint32_t)(i * i + q * q);
 
@@ -836,7 +836,7 @@ static int cmd_level(const struct shell *sh, size_t argc, char **argv)
 			peak_sq = MAX(peak_sq, power_sq);
 			max_abs = MAX(max_abs, (uint32_t)MAX(abs(i), abs(q)));
 		}
-		sample_count += ESP_SDR_SAMPLES_MAX;
+		sample_count += ZSDR_SAMPLES_MAX;
 	}
 	mean_i = (float)sum_i / (float)sample_count;
 	mean_q = (float)sum_q / (float)sample_count;
@@ -904,13 +904,13 @@ static void ring_stop_wait(void)
 
 	atomic_set(&stop_req, 1);
 	do {
-		esp_sdr_ring_stop();
+		zsdr_ring_stop();
 	} while (k_sem_take(&ring_done, K_MSEC(2)) != 0 && ++tries < 1000);
 }
 
 /* What one `slora cap` run keeps between the drain steps. */
 struct cap_run {
-	struct esp_sdr_stage_reader reader;
+	struct zsdr_stage_reader reader;
 	struct acc acc;
 	uint32_t want_samples, expect, lapped, bad, gaps, lost, first_gap;
 	int64_t last_progress_ms;
@@ -967,7 +967,7 @@ static int cap_ring_ended_ret(const struct shell *sh)
 		shell_error(sh, "ring refused: the radio is busy (arbiter or another run)");
 		return -EBUSY;
 	}
-	if (ring_tot.status == ESP_SDR_RING_WINDOW) {
+	if (ring_tot.status == ZSDR_RING_WINDOW) {
 		/* Not a failure of the ring: the radio window ended. */
 		shell_warn(sh, "radio window ended, capture is short");
 		return -ECANCELED;
@@ -980,10 +980,10 @@ static int cap_ring_ended_ret(const struct shell *sh)
 static void cap_trigger_send(struct cap_run *run)
 {
 #if HAS_SX
-	if (run->send && !run->triggered && esp_sdr_stage_written() >= run->trigger_at &&
-	    esp_sdr_stage_written() != 0U) {
+	if (run->send && !run->triggered && zsdr_stage_written() >= run->trigger_at &&
+	    zsdr_stage_written() != 0U) {
 		run->triggered = true;
-		run->sent_at = esp_sdr_stage_written();
+		run->sent_at = zsdr_stage_written();
 		k_sem_give(&tx_go);
 	}
 #else
@@ -1010,7 +1010,7 @@ static void cap_store_chunk(const struct shell *sh, struct cap_run *run, const u
 	} else {
 		store_s8(&run->acc, words, count);
 	}
-	if (!esp_sdr_stage_advance(&run->reader, count)) {
+	if (!zsdr_stage_advance(&run->reader, count)) {
 		run->bad++;
 	}
 }
@@ -1020,7 +1020,7 @@ static int cap_drain_step(const struct shell *sh, struct cap_run *run)
 {
 	const uint32_t *words;
 	uint64_t index;
-	uint32_t count = esp_sdr_stage_peek(&run->reader, &words, &index,
+	uint32_t count = zsdr_stage_peek(&run->reader, &words, &index,
 					    MIN(DRAIN_CHUNK, run->want_samples - run->acc.n));
 
 	if (count == 0U) {
@@ -1044,8 +1044,8 @@ static void cap_start_ring(struct cap_run *run)
 		shell_pinned = true;
 	}
 	cap.valid = false;
-	esp_sdr_stage_init(cap_half);
-	esp_sdr_stage_reader_init(&run->reader);
+	zsdr_stage_init(cap_half);
+	zsdr_stage_reader_init(&run->reader);
 	atomic_set(&stop_req, 0);
 	k_sem_reset(&ring_done);
 #if HAS_SX
@@ -1289,7 +1289,7 @@ static struct {
 static struct lora_phy live_phy;
 /* The internal pool is in the high SRAM above the capture bank (about 27 KiB are free there); the front end's
  * ring (4 KiB) is split over the high SRAM and the DRAM image, see live_fe_bi. */
-ESP_SDR_BUF_DEFINE(STATE, uint8_t, live_mem_int, [CONFIG_APP_LORA_RX_INT_KB * 1024U], 16, NOINIT);
+ZSDR_BUF_DEFINE(STATE, uint8_t, live_mem_int, [CONFIG_APP_LORA_RX_INT_KB * 1024U], 16, NOINIT);
 /* A second internal pool in the DRAM image (zeroed .bss, raw noinit is not allowed by the place lint): the space the
  * system heap gave up (CONFIG_HEAP_MEM_POOL_SIZE, peak use 2 KiB), below the ring banks. */
 #if CONFIG_APP_LORA_RX_DRAM_KB > 0
@@ -1297,11 +1297,11 @@ static uint8_t live_mem_dram[CONFIG_APP_LORA_RX_DRAM_KB * 1024U] __aligned(16);
 #else
 #define live_mem_dram ((uint8_t *)NULL)
 #endif
-ESP_SDR_BUF_DEFINE(BULK, uint8_t, live_mem_ps, [CONFIG_APP_LORA_RX_PSRAM_KB * 1024U], 16, NONE);
-ESP_SDR_BUF_DEFINE(BULK, uint8_t, live_q_buf, [LIVE_FRAMES * sizeof(struct live_frame)], 4, NONE);
+ZSDR_BUF_DEFINE(BULK, uint8_t, live_mem_ps, [CONFIG_APP_LORA_RX_PSRAM_KB * 1024U], 16, NONE);
+ZSDR_BUF_DEFINE(BULK, uint8_t, live_q_buf, [LIVE_FRAMES * sizeof(struct live_frame)], 4, NONE);
 static struct k_msgq live_q;
 /* lora_phy_feed() holds a frame (about 2 KiB) and the decoder's result on its stack. */
-ESP_SDR_STACK_DEFINE(live_stack, 5120);
+ZSDR_STACK_DEFINE(live_stack, 5120);
 static struct k_thread live_thread;
 static K_SEM_DEFINE(live_go, 0, 1);
 static K_SEM_DEFINE(live_done, 0, 1);
@@ -1318,7 +1318,7 @@ static K_SEM_DEFINE(live_ready, 0, 1);
  * ring (2 KiB) goes there, the other into the DRAM image (a few hundred bytes of the libc arena are free below the
  * ring banks with BENCH off, 4 KiB would not link; zeroed .bss, raw noinit is not allowed by the place lint). */
 static int16_t live_fe_bi[LIVE_FE_BUF] __aligned(16);
-ESP_SDR_BUF_DEFINE(STATE, int16_t, live_fe_bq, [LIVE_FE_BUF], 16, NOINIT);
+ZSDR_BUF_DEFINE(STATE, int16_t, live_fe_bq, [LIVE_FE_BUF], 16, NOINIT);
 
 static uint16_t live_fe_big = LIVE_FE_BIG; /* upper bound of the big ring, `slora fering` */
 
@@ -1527,7 +1527,7 @@ static void live_stream_restart(void)
 /* The next stage samples, waiting for them: their count, or -ECANCELED (stop, ring ended) or
  * -ETIMEDOUT.
  */
-static int live_wait_min(struct esp_sdr_stage_reader *reader, const uint32_t **words, uint64_t *index,
+static int live_wait_min(struct zsdr_stage_reader *reader, const uint32_t **words, uint64_t *index,
 			 uint32_t max, uint32_t min)
 {
 	int64_t start_ms = k_uptime_get();
@@ -1542,9 +1542,9 @@ static int live_wait_min(struct esp_sdr_stage_reader *reader, const uint32_t **w
 			live.ring_ended = 1;
 			return -ECANCELED;
 		}
-		got = esp_sdr_stage_peek(reader, words, index, max);
+		got = zsdr_stage_peek(reader, words, index, max);
 		/* A short piece is the end of the stage's buffer: the rest of the block is behind the wrap. */
-		if (got >= MAX(min, 1U) || (got != 0U && esp_sdr_stage_written() - reader->pos >= min)) {
+		if (got >= MAX(min, 1U) || (got != 0U && zsdr_stage_written() - reader->pos >= min)) {
 			return (int)got;
 		}
 		if (k_uptime_get() - start_ms > 500) {
@@ -1555,14 +1555,14 @@ static int live_wait_min(struct esp_sdr_stage_reader *reader, const uint32_t **w
 	}
 }
 
-static int live_wait(struct esp_sdr_stage_reader *reader, const uint32_t **words, uint64_t *index,
+static int live_wait(struct zsdr_stage_reader *reader, const uint32_t **words, uint64_t *index,
 		     uint32_t max)
 {
 	return live_wait_min(reader, words, index, max, 1U);
 }
 
 /* The input level over LIVE_RMS_MS: rms per component about the mean, in 0.1 LSB. */
-static int live_measure(struct esp_sdr_stage_reader *reader, uint32_t sample_rate_hz, double *rms)
+static int live_measure(struct zsdr_stage_reader *reader, uint32_t sample_rate_hz, double *rms)
 {
 	uint32_t want = sample_rate_hz / 1000U * LIVE_RMS_MS, sample_count = 0;
 	int64_t sum_i = 0, sum_q = 0;
@@ -1585,7 +1585,7 @@ static int live_measure(struct esp_sdr_stage_reader *reader, uint32_t sample_rat
 			sum_sq += (uint32_t)(i * i + q * q);
 		}
 		sample_count += (uint32_t)got;
-		(void)esp_sdr_stage_advance(reader, (uint32_t)got);
+		(void)zsdr_stage_advance(reader, (uint32_t)got);
 	}
 	mean_i = (double)sum_i / sample_count;
 	mean_q = (double)sum_q / sample_count;
@@ -1613,7 +1613,7 @@ static void live_feed_note(uint32_t elapsed_cycles)
  * badly sets `bad`, which the main loop handles when the work call returns.
  */
 static struct {
-	struct esp_sdr_stage_reader *rd;
+	struct zsdr_stage_reader *rd;
 	uint64_t *expect;
 	int32_t slack_min;
 	uint32_t calls, cyc;
@@ -1656,7 +1656,7 @@ static __noinline void live_ygap_note(uint32_t now)
 #define LIVE_FE_BLOCK 128U  /* a call of the job: about 3000 cycles at 2 MS/s */
 static struct lora_fe_ring live_fe;
 static struct {
-	struct esp_sdr_stage_reader rd;
+	struct zsdr_stage_reader rd;
 	volatile bool armed, paused;
 	volatile uint32_t busy; /* the job is inside its body (disarm waits for 0) */
 	volatile uint32_t gaps, lost, calls, full;
@@ -1680,7 +1680,7 @@ static __noinline void live_fe_lap_note(void)
 	const uint32_t gap_index = lfe.gaps;
 
 	if (gap_index < ARRAY_SIZE(lfe.gap_full_cyc)) {
-		const uint32_t now_cycles = esp_sdr_ccount();
+		const uint32_t now_cycles = zsdr_ccount();
 
 		lfe.gap_full = (uint8_t)((lfe.gap_full & ~(1U << gap_index)) | (lfe.in_full ? 1U << gap_index : 0U));
 		lfe.gap_full_cyc[gap_index] = lfe.in_full ? live_c16(now_cycles - lfe.full_t0) : 0U;
@@ -1691,7 +1691,7 @@ static __noinline void live_fe_lap_note(void)
 /* CPU 0: a drain of the FE ring happens now (a yield or the main loop) */
 static __noinline void live_drain_note(void)
 {
-	const uint32_t now_cycles = esp_sdr_ccount();
+	const uint32_t now_cycles = zsdr_ccount();
 
 	if (live_y.drain_seen && now_cycles - live_y.drain_last > live_y.drain_max) {
 		live_y.drain_max = now_cycles - live_y.drain_last;
@@ -1701,7 +1701,7 @@ static __noinline void live_drain_note(void)
 	live_y.drain_seen = true;
 }
 
-ESP_SDR_CODE(PACED_SAMPLE, live_fe_body) static bool live_fe_body(void)
+ZSDR_CODE(PACED_SAMPLE, live_fe_body) static bool live_fe_body(void)
 {
 	const uint32_t *words;
 	uint64_t index;
@@ -1716,7 +1716,7 @@ ESP_SDR_CODE(PACED_SAMPLE, live_fe_body) static bool live_fe_body(void)
 	if (lfe.paused) {
 		return false;
 	}
-	got = esp_sdr_stage_peek(&lfe.rd, &words, &index, LIVE_FE_BLOCK);
+	got = zsdr_stage_peek(&lfe.rd, &words, &index, LIVE_FE_BLOCK);
 	if (got >= 8U) {
 		got &= ~7U; /* whole blocks of the vector kernel */
 	}
@@ -1735,16 +1735,16 @@ ESP_SDR_CODE(PACED_SAMPLE, live_fe_body) static bool live_fe_body(void)
 	if (took == 0U) {
 		if (!lfe.in_full) {
 			lfe.in_full = true;
-			lfe.full_t0 = esp_sdr_ccount();
+			lfe.full_t0 = zsdr_ccount();
 		}
 		lfe.full++;
 		return false;
 	}
 	lfe.in_full = false;
-	lfe.prod_t = esp_sdr_ccount();
+	lfe.prod_t = zsdr_ccount();
 	lfe.calls++;
 	lfe.expect = index + took;
-	if (!esp_sdr_stage_advance(&lfe.rd, took)) {
+	if (!zsdr_stage_advance(&lfe.rd, took)) {
 		lfe.lost = 0U;
 		live_fe_lap_note();
 		lfe.gaps++;
@@ -1753,7 +1753,7 @@ ESP_SDR_CODE(PACED_SAMPLE, live_fe_body) static bool live_fe_body(void)
 	return true;
 }
 
-ESP_SDR_CODE(PACED_SAMPLE, live_fe_idle) static bool live_fe_idle(void *user)
+ZSDR_CODE(PACED_SAMPLE, live_fe_idle) static bool live_fe_idle(void *user)
 {
 	bool did = false;
 
@@ -1768,7 +1768,7 @@ ESP_SDR_CODE(PACED_SAMPLE, live_fe_idle) static bool live_fe_idle(void *user)
 	return did;
 }
 
-static void live_fe_arm(const struct esp_sdr_stage_reader *reader)
+static void live_fe_arm(const struct zsdr_stage_reader *reader)
 {
 	lfe.rd = *reader;
 	lfe.first = true;
@@ -1776,19 +1776,19 @@ static void live_fe_arm(const struct esp_sdr_stage_reader *reader)
 	lfe.paused = false;
 	lfe.gaps = lfe.lost = lfe.calls = lfe.full = 0;
 	lfe.in_full = false;
-	lfe.prod_t = esp_sdr_ccount();
+	lfe.prod_t = zsdr_ccount();
 	lfe.gap_full = 0;
 	memset(lfe.gap_full_cyc, 0, sizeof(lfe.gap_full_cyc));
 	memset(lfe.gap_since_prod, 0, sizeof(lfe.gap_since_prod));
 	lora_phy_fe_attach(&live_phy, &live_fe, live.pl.fe_bi, live.pl.fe_bq, live.pl.fe_cap);
 	lfe.epoch = live_fe.epoch;
 	lfe.armed = true;
-	esp_sdr_ring_set_idle(live_fe_idle, NULL);
+	zsdr_ring_set_idle(live_fe_idle, NULL);
 }
 
 static void live_fe_disarm(void)
 {
-	esp_sdr_ring_set_idle(NULL, NULL);
+	zsdr_ring_set_idle(NULL, NULL);
 	lfe.armed = false;
 	/* Dekker pair with live_fe_idle() (busy = 1; fence; load armed): after this fence either the job
 	 * sees armed == false, or this side sees its busy == 1 and waits for the body to end. */
@@ -1849,7 +1849,7 @@ struct trace_buf {
 	volatile uint32_t on;
 	struct trace_rec rec[TRACE_N];
 };
-ESP_SDR_BUF_DEFINE(BULK, struct trace_buf, trace_buf, [1], 8, NONE);
+ZSDR_BUF_DEFINE(BULK, struct trace_buf, trace_buf, [1], 8, NONE);
 #define trace_ring (trace_buf[0].rec)
 #define trace_wr   (trace_buf[0].wr)
 #define trace_on   (trace_buf[0].on)
@@ -1887,11 +1887,11 @@ static void live_gap_note(uint32_t lost)
 
 static inline void live_yield_body(void *ctx);
 
-ESP_SDR_CODE(PACED_SAMPLE, live_yield) static void live_yield(void *ctx)
+ZSDR_CODE(PACED_SAMPLE, live_yield) static void live_yield(void *ctx)
 {
-	live_ygap_note(esp_sdr_ccount());
+	live_ygap_note(zsdr_ccount());
 	live_yield_body(ctx);
-	live_y.ylast = esp_sdr_ccount(); /* the yield's own ingest is not counted */
+	live_y.ylast = zsdr_ccount(); /* the yield's own ingest is not counted */
 }
 
 static inline void live_yield_body(void *ctx)
@@ -1912,39 +1912,39 @@ static inline void live_yield_body(void *ctx)
 			return;
 		}
 		live_drain_note();
-		ingest_cycles = esp_sdr_ccount();
+		ingest_cycles = zsdr_ccount();
 		got = (uint32_t)lora_phy_pump_ingest(&live_phy, LIVE_FE_CHUNK);
-		ingest_cycles = esp_sdr_ccount() - ingest_cycles;
+		ingest_cycles = zsdr_ccount() - ingest_cycles;
 		live.ing_cyc += ingest_cycles;
 		live_y.cyc += ingest_cycles;
 		live.ings++;
 		live.samples += got * (live.cfg.fe_decim == 2U ? 2U : 1U);
 		return;
 	}
-	if (live_y.bad || (esp_sdr_stage_written() - live_y.rd->pos) < LIVE_BLOCK ||
+	if (live_y.bad || (zsdr_stage_written() - live_y.rd->pos) < LIVE_BLOCK ||
 	    lora_phy_slack(&live_phy) < live_y.slack_min) {
 		return;
 	}
-	got = esp_sdr_stage_peek(live_y.rd, &words, &index, LIVE_BLOCK);
+	got = zsdr_stage_peek(live_y.rd, &words, &index, LIVE_BLOCK);
 	if (got == 0U || index != *live_y.expect) {
 		return; /* a hole: the main loop sees it */
 	}
-	ingest_cycles = esp_sdr_ccount();
+	ingest_cycles = zsdr_ccount();
 	lora_phy_ingest(&live_phy, (const int16_t *)(const void *)words, got);
-	ingest_cycles = esp_sdr_ccount() - ingest_cycles;
+	ingest_cycles = zsdr_ccount() - ingest_cycles;
 	live.ing_cyc += ingest_cycles;
 	live_y.cyc += ingest_cycles;
 	live.ings++;
 	*live_y.expect = index + got;
 	live.samples += got;
-	if (!esp_sdr_stage_advance(live_y.rd, got)) {
+	if (!zsdr_stage_advance(live_y.rd, got)) {
 		live_y.bad = true;
 	}
 }
 
 /* The state of the receive loop that its steps share. */
 struct live_loop {
-	struct esp_sdr_stage_reader reader;
+	struct zsdr_stage_reader reader;
 	uint64_t expect;
 	uint32_t gaps_seen, loop_start_cycles;
 	/* A block, the backlog that still gets windows first, and the ring slack a window needs. */
@@ -1977,8 +1977,8 @@ static void live_reset_counters(void)
 
 static void live_start_ring(struct live_loop *loop)
 {
-	esp_sdr_stage_init(live.half);
-	esp_sdr_stage_reader_init(&loop->reader);
+	zsdr_stage_init(live.half);
+	zsdr_stage_reader_init(&loop->reader);
 	atomic_set(&stop_req, 0);
 	k_sem_reset(&ring_done);
 	k_sem_give(&ring_go);
@@ -2060,7 +2060,7 @@ static void live_loop_params(struct live_loop *loop)
 /* Wall time between two turns of the loop above 2 ms: something else had the CPU. */
 static void live_note_stall(struct live_loop *loop)
 {
-	const uint32_t now_cycles = esp_sdr_ccount();
+	const uint32_t now_cycles = zsdr_ccount();
 
 	if (now_cycles - loop->loop_start_cycles > 480000U) {
 		if (live.stalls < ARRAY_SIZE(live.stall_at)) {
@@ -2088,8 +2088,8 @@ static bool live_fetch_input(struct live_loop *loop, int *got, uint32_t *backlog
 			     const uint32_t **words, uint64_t *index)
 {
 	if (!loop->offload) {
-		*got = (int)esp_sdr_stage_peek(&loop->reader, words, index, loop->block_samples);
-		*backlog_samples = (uint32_t)(esp_sdr_stage_written() - loop->reader.pos);
+		*got = (int)zsdr_stage_peek(&loop->reader, words, index, loop->block_samples);
+		*backlog_samples = (uint32_t)(zsdr_stage_written() - loop->reader.pos);
 		return true;
 	}
 	if (lfe.gaps != loop->gaps_seen && lora_phy_fe_avail(&live_phy) == 0U) {
@@ -2100,7 +2100,7 @@ static bool live_fetch_input(struct live_loop *loop, int *got, uint32_t *backlog
 		return false;
 	}
 	*got = (int)MIN(lora_phy_fe_avail(&live_phy), loop->block_samples);
-	*backlog_samples = (uint32_t)(esp_sdr_stage_written() - lfe.rd.pos) +
+	*backlog_samples = (uint32_t)(zsdr_stage_written() - lfe.rd.pos) +
 			   (uint32_t)*got * loop->ring_per_input;
 	return true;
 }
@@ -2139,15 +2139,15 @@ static void live_work_account(uint32_t duration_cycles, int state_before, uint32
 /* Windows while the stage holds less than a part of it. */
 static void live_work_step(struct live_loop *loop)
 {
-	const uint32_t start_cycles = esp_sdr_ccount();
+	const uint32_t start_cycles = zsdr_ccount();
 	const int state_before = live_phy.state;
 	const uint32_t windows_before = live_phy.wcount;
 
 	live_y.cyc = 0;
-	live_y.ylast = esp_sdr_ccount();
+	live_y.ylast = zsdr_ccount();
 	loop->more = lora_phy_work(&live_phy);
-	live_ygap_note(esp_sdr_ccount());
-	live_work_account((uint32_t)(esp_sdr_ccount() - start_cycles), state_before, windows_before);
+	live_ygap_note(zsdr_ccount());
+	live_work_account((uint32_t)(zsdr_ccount() - start_cycles), state_before, windows_before);
 	if (live_y.bad) {
 		/* the sink wrote over what a yield ingested */
 		live_y.bad = false;
@@ -2181,7 +2181,7 @@ static int live_wait_input(struct live_loop *loop, int got, const uint32_t **wor
 static void live_ingest_step(struct live_loop *loop, const uint32_t *words, int got)
 {
 	const int16_t *samples = (const int16_t *)(const void *)words;
-	const uint32_t start_cycles = esp_sdr_ccount();
+	const uint32_t start_cycles = zsdr_ccount();
 	uint32_t duration_cycles;
 
 	if (loop->defer && loop->offload) {
@@ -2196,7 +2196,7 @@ static void live_ingest_step(struct live_loop *loop, const uint32_t *words, int 
 		lora_phy_feed(&live_phy, samples, (size_t)got);
 	}
 	loop->more = loop->defer ? true : loop->more;
-	duration_cycles = (uint32_t)(esp_sdr_ccount() - start_cycles);
+	duration_cycles = (uint32_t)(zsdr_ccount() - start_cycles);
 	live.ing_cyc += duration_cycles;
 	live.ings++;
 	if (duration_cycles > live.ing_max) {
@@ -2206,7 +2206,7 @@ static void live_ingest_step(struct live_loop *loop, const uint32_t *words, int 
 	live_feed_note(duration_cycles);
 	live.samples += (uint32_t)got * loop->ring_per_input;
 	live.lapped = loop->offload ? lfe.rd.lapped : loop->reader.lapped;
-	if (!loop->offload && !esp_sdr_stage_advance(&loop->reader, (uint32_t)got)) {
+	if (!loop->offload && !zsdr_stage_advance(&loop->reader, (uint32_t)got)) {
 		/* The sink wrote over what was fed: the last block was not clean. */
 		live_gap_note(0U);
 		live_resync(loop);
@@ -2217,7 +2217,7 @@ static void live_ingest_step(struct live_loop *loop, const uint32_t *words, int 
 static void live_receive_loop(struct live_loop *loop)
 {
 	live_loop_params(loop);
-	loop->loop_start_cycles = esp_sdr_ccount();
+	loop->loop_start_cycles = zsdr_ccount();
 	while (atomic_get(&live.stop) == 0) {
 		const uint32_t *words = NULL;
 		uint64_t index = 0;
@@ -2869,7 +2869,7 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 #define BENCH_NOISE_MS  100U
 #define BENCH_BLOCK     LIVE_BLOCK
 
-extern uint8_t __esp_sdr_bank_start[];
+extern uint8_t __zsdr_bank_start[];
 #define BENCH_BANK_SAMPLES 16384U /* the capture bank (SRAM bank 2): 64 KiB of int16 pairs */
 
 static uint32_t bench_rng = 0x12345678U;
@@ -2915,7 +2915,7 @@ struct bench_chirp {
 	double len;
 };
 
-ESP_SDR_BUF_DEFINE(BULK, uint16_t, bench_syms, [LORA_PHY_MAX_SYMBOLS], 4, NONE);
+ZSDR_BUF_DEFINE(BULK, uint16_t, bench_syms, [LORA_PHY_MAX_SYMBOLS], 4, NONE);
 
 /* Chirp k of the frame: 12 preamble upchirps, the two sync symbols, two downchirps and a quarter
  * (the SFD), the SF5 and SF6 gap, the symbols. */
@@ -3062,17 +3062,17 @@ static int bench_parse_args(const struct shell *sh, size_t argc, char **argv,
 static void bench_feed_block(const struct bench_opts *opts, const int16_t *samples,
 			     size_t block_samples, struct bench_result *result)
 {
-	const uint32_t start_cycles = esp_sdr_ccount();
+	const uint32_t start_cycles = zsdr_ccount();
 
 	if (opts->defer) {
 		lora_phy_ingest(&live_phy, samples, block_samples);
-		result->ingest_cycles += (uint32_t)(esp_sdr_ccount() - start_cycles);
+		result->ingest_cycles += (uint32_t)(zsdr_ccount() - start_cycles);
 		while (lora_phy_work(&live_phy)) {
 		}
 	} else {
 		lora_phy_feed(&live_phy, samples, block_samples);
 	}
-	result->cycles += (uint32_t)(esp_sdr_ccount() - start_cycles);
+	result->cycles += (uint32_t)(zsdr_ccount() - start_cycles);
 	result->samples += block_samples;
 }
 
@@ -3107,7 +3107,7 @@ static void bench_print_report(const struct shell *sh, const struct bench_opts *
 		    cfg->sf, U(cfg->bw_hz), U(cfg->fs_hz), cfg->fe_decim == 2U ? 2U : 0U,
 		    opts->frame ? "frame" : "noise", buffer_name,
 		    U(place->hot_b), U(place->ring_b), place->where, cfg->gain_q8, U((uint32_t)total),
-		    U((uint32_t)(sym * 100.0)), IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT));
+		    U((uint32_t)(sym * 100.0)), IS_ENABLED(CONFIG_ZSDR_LORA_PIE_FFT));
 	shell_print(sh, "bench: ingest_x100=%u (with --defer)",
 		    U((uint32_t)((double)result->ingest_cycles * 100.0 / (double)total)));
 	shell_print(sh, "bench: cyc_per_sample_x100=%u rt_pct_x10=%u budget_cyc_per_sample=%u "
@@ -3198,7 +3198,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	if (ret != 0) {
 		return ret;
 	}
-	samples = (int16_t *)(void *)__esp_sdr_bank_start;
+	samples = (int16_t *)(void *)__zsdr_bank_start;
 	max_samples = BENCH_BANK_SAMPLES;
 	count = bench_synth(cfg, samples, max_samples, cfg->cfo_prior_hz, opts.frame);
 	if (count == 0U && opts.frame) {
@@ -3228,7 +3228,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_KERN)
+#if IS_ENABLED(CONFIG_ZSDR_LORA_PIE_KERN)
 /*
  * The vector kernels of lib/lora/lora_pie.S against their C models (lora_pie_model.c, the very
  * arithmetic the host unit tests run): the same data into both, the results must be equal to the
@@ -3283,7 +3283,7 @@ struct pt_run {
 
 static void pt_init(struct pt_run *run)
 {
-	int16_t *bank = (int16_t *)(void *)__esp_sdr_bank_start;
+	int16_t *bank = (int16_t *)(void *)__zsdr_bank_start;
 
 	*run = (struct pt_run){
 		.bank = bank,
@@ -3307,10 +3307,10 @@ static void pt_rs(struct pt_run *run)
 
 			pt_fill(run->taps, 24, 16383, true);
 			key = lora_pie_begin();
-			start_cycles = esp_sdr_ccount();
+			start_cycles = zsdr_ccount();
 			lora_pie_rs(run->in_i + off, run->in_q + off, run->taps, vectors, run->out_i,
 				    run->out_q);
-			run->cyc_rs = esp_sdr_ccount() - start_cycles;
+			run->cyc_rs = zsdr_ccount() - start_cycles;
 			lora_pie_end(key);
 			lora_pie_rs_model(run->in_i + off, run->in_q + off, run->taps, vectors,
 					  run->model_i, run->model_q);
@@ -3337,11 +3337,11 @@ static void pt_rs_g_case(struct pt_run *run, uint32_t vectors, int rep)
 	model_job.oi = run->model_i;
 	model_job.oq = run->model_q;
 	key = lora_pie_begin();
-	start_cycles = esp_sdr_ccount();
+	start_cycles = zsdr_ccount();
 	lora_pie_rs_g(&job);
 	if (vectors == 2 || vectors == 3 || vectors == 4 || vectors == 8) {
 		run->cyc_rsg[vectors == 2 ? 0 : (vectors == 3 ? 1 : (vectors == 4 ? 2 : 3))] =
-			(esp_sdr_ccount() - start_cycles) * 10U / (job.n ? job.n : 1U);
+			(zsdr_ccount() - start_cycles) * 10U / (job.n ? job.n : 1U);
 	}
 	lora_pie_end(key);
 	lora_pie_rs_g_model(&model_job);
@@ -3377,10 +3377,10 @@ static void pt_wdot(struct pt_run *run)
 			memset(run->row, 0, 80);
 			pt_fill(run->row + 8, 9, 16383, true);
 			key = lora_pie_begin();
-			start_cycles = esp_sdr_ccount();
+			start_cycles = zsdr_ccount();
 			lora_pie_wdot(run->in_i + off, run->in_q + off, run->row, outputs, run->kern_out,
 				      run->kern_out + 512);
-			run->cyc_w = esp_sdr_ccount() - start_cycles;
+			run->cyc_w = zsdr_ccount() - start_cycles;
 			lora_pie_end(key);
 			lora_pie_wdot_model(run->in_i + off, run->in_q + off, run->row, outputs,
 					    run->model_out, run->model_out + 512);
@@ -3403,10 +3403,10 @@ static void pt_dechirp(struct pt_run *run)
 		pt_fill(run->dechirp_i, 1024, 8191, true);
 		pt_fill(run->dechirp_q, 1024, 8191, true);
 		key = lora_pie_begin();
-		start_cycles = esp_sdr_ccount();
+		start_cycles = zsdr_ccount();
 		lora_pie_dechirp(run->dechirp_i, run->dechirp_q, run->cos_table, run->sin_table,
 				 run->kern_out, 64U | direction);
-		run->cyc_d = esp_sdr_ccount() - start_cycles;
+		run->cyc_d = zsdr_ccount() - start_cycles;
 		lora_pie_dechirp(run->dechirp_i + 64, run->dechirp_q + 64, run->cos_table + 64,
 				 run->sin_table + 64, run->kern_out + 128, 512U | direction);
 		lora_pie_end(key);
@@ -3427,10 +3427,10 @@ static void pt_dechirp_u_case(struct pt_run *run, int off, uint32_t chip_count, 
 	pt_fill(run->dechirp_i, 1024, 32767, true);
 	pt_fill(run->dechirp_q, 1024, 32767, true);
 	key = lora_pie_begin();
-	start_cycles = esp_sdr_ccount();
+	start_cycles = zsdr_ccount();
 	lora_pie_dechirp_u(run->dechirp_i + off, run->dechirp_q + off, run->cos_table,
 			   run->sin_table, run->kern_out, chips);
-	run->cyc_du = esp_sdr_ccount() - start_cycles;
+	run->cyc_du = zsdr_ccount() - start_cycles;
 	lora_pie_end(key);
 	lora_pie_dechirp_u_model(run->dechirp_i + off, run->dechirp_q + off, run->cos_table,
 				 run->sin_table, run->model_out, chips);
@@ -3505,9 +3505,9 @@ static void pt_fe(struct pt_run *run)
 							     8U * phase_step, run->tab,
 							     run->fe_coef, mirror};
 			key = lora_pie_begin();
-			start_cycles = esp_sdr_ccount();
+			start_cycles = zsdr_ccount();
 			lora_pie_fe(&job);
-			run->cyc_fe = (esp_sdr_ccount() - start_cycles) * 8U / blocks;
+			run->cyc_fe = (zsdr_ccount() - start_cycles) * 8U / blocks;
 			lora_pie_end(key);
 			lora_pie_fe_model(&model_job);
 			run->bad_fe += pt_diff(run->hist_kern, run->hist_model, 2048);
@@ -3526,10 +3526,10 @@ static void pt_cp(struct pt_run *run)
 			memset(run->hist_kern, 0x5a, 2048 * 2);
 			memset(run->hist_model, 0x5a, 2048 * 2);
 			key = lora_pie_begin();
-			start_cycles = esp_sdr_ccount();
+			start_cycles = zsdr_ccount();
 			lora_pie_cp(run->in_i + 8U * off, run->in_q + 8U * off,
 				    run->hist_kern + 8U * off, run->hist_kern + 1024 + 8U * off, blocks);
-			run->cyc_cp = (esp_sdr_ccount() - start_cycles) * 8U / (blocks ? blocks : 1U);
+			run->cyc_cp = (zsdr_ccount() - start_cycles) * 8U / (blocks ? blocks : 1U);
 			lora_pie_end(key);
 			lora_pie_cp_model(run->in_i + 8U * off, run->in_q + 8U * off,
 					  run->hist_model + 8U * off, run->hist_model + 1024 + 8U * off,
@@ -3566,10 +3566,10 @@ static void pt_hb_case(struct pt_run *run, uint32_t blocks, uint32_t groups, int
 	model_job = (struct lora_pie_hb_job){input + 2 * off, blocks, model_even + 24, model_odd + 16,
 					     groups, model_even, model_odd, model_out + 8, taps};
 	key = lora_pie_begin();
-	start_cycles = esp_sdr_ccount();
+	start_cycles = zsdr_ccount();
 	lora_pie_hb(&job);
 	if (blocks == 16U && groups == 16U) {
-		run->cyc_hb = esp_sdr_ccount() - start_cycles;
+		run->cyc_hb = zsdr_ccount() - start_cycles;
 	}
 	lora_pie_end(key);
 	lora_pie_hb_model(&model_job);
@@ -3600,9 +3600,9 @@ static void pt_powsum(struct pt_run *run)
 
 		pt_fill(run->spectrum, 2 * bins, 2047, false);
 		key = lora_pie_begin();
-		start_cycles = esp_sdr_ccount();
+		start_cycles = zsdr_ccount();
 		sum = lora_pie_powsum(run->spectrum, bins);
-		run->cyc_ps = esp_sdr_ccount() - start_cycles;
+		run->cyc_ps = zsdr_ccount() - start_cycles;
 		lora_pie_end(key);
 		run->bad_ps += sum != lora_pie_powsum_model(run->spectrum, bins);
 	}
@@ -3711,36 +3711,36 @@ static void pt_peak_parts(struct pt_run *run, int16_t *spectrum, uint32_t bins)
 	(void)lora_pie_powsum(spectrum, bins);
 	(void)lora_pie_pkscanv(spectrum, bins, 1000000U);
 	(void)lora_pie_pkidx(spectrum, bins, 1000000U);
-	start_cycles = esp_sdr_ccount();
+	start_cycles = zsdr_ccount();
 	sum = lora_pie_powsum(spectrum, bins);
-	part_start_cycles = esp_sdr_ccount();
+	part_start_cycles = zsdr_ccount();
 	(void)lora_pie_pkscanv(spectrum, bins, sum);
-	run->cyc_pk_parts[1] = esp_sdr_ccount() - part_start_cycles;
-	part_start_cycles = esp_sdr_ccount();
+	run->cyc_pk_parts[1] = zsdr_ccount() - part_start_cycles;
+	part_start_cycles = zsdr_ccount();
 	(void)lora_pie_pkscan(spectrum, bins);
-	run->cyc_pk_parts[5] = esp_sdr_ccount() - part_start_cycles;
-	part_start_cycles = esp_sdr_ccount();
+	run->cyc_pk_parts[5] = zsdr_ccount() - part_start_cycles;
+	part_start_cycles = zsdr_ccount();
 	(void)lora_pie_pkidx(spectrum, bins, sum);
-	run->cyc_pk_parts[6] = esp_sdr_ccount() - part_start_cycles;
+	run->cyc_pk_parts[6] = zsdr_ccount() - part_start_cycles;
 	run->cyc_pk_parts[0] = part_start_cycles - start_cycles;
 	lora_pie_end(key);
-	start_cycles = esp_sdr_ccount();
+	start_cycles = zsdr_ccount();
 	for (int repeat = 0; repeat < 64; repeat++) {
 		key = lora_pie_begin();
 		lora_pie_end(key);
 	}
-	run->cyc_pk_parts[2] = (esp_sdr_ccount() - start_cycles) / 64U;
-	start_cycles = esp_sdr_ccount();
+	run->cyc_pk_parts[2] = (zsdr_ccount() - start_cycles) / 64U;
+	start_cycles = zsdr_ccount();
 	for (int repeat = 0; repeat < 64; repeat++) {
 		key = arch_irq_lock();
 		arch_irq_unlock(key);
 	}
-	run->cyc_pk_parts[3] = (esp_sdr_ccount() - start_cycles) / 64U;
-	start_cycles = esp_sdr_ccount();
+	run->cyc_pk_parts[3] = (zsdr_ccount() - start_cycles) / 64U;
+	start_cycles = zsdr_ccount();
 	for (int repeat = 0; repeat < 64; repeat++) {
-		esp_sdr_pie_enable();
+		zsdr_pie_enable();
 	}
-	run->cyc_pk_parts[4] = (esp_sdr_ccount() - start_cycles) / 64U;
+	run->cyc_pk_parts[4] = (zsdr_ccount() - start_cycles) / 64U;
 }
 
 /* the peak search of a window as the receiver has it compiled (lora_phy.c): cycles of a call
@@ -3768,7 +3768,7 @@ static void pt_peak_probe(struct pt_run *run)
 	}
 }
 
-#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT)
+#if IS_ENABLED(CONFIG_ZSDR_LORA_PIE_FFT)
 /* The window FFT's bias: zero mean noise through it 512 times (N 512); the mean of bin 0 (stored
  * first) and of the other bins, real and imaginary parts, in 1/100 LSB. */
 static void pt_fft_bias(const struct shell *sh, struct pt_run *run)
@@ -3837,7 +3837,7 @@ static int cmd_pietest(const struct shell *sh, size_t argc, char **argv)
 	pt_pkscanv(&run);
 	pt_peak_probe(&run);
 	pt_print_results(sh, &run);
-#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_FFT)
+#if IS_ENABLED(CONFIG_ZSDR_LORA_PIE_FFT)
 	pt_fft_bias(sh, &run);
 #endif
 	if (run.bad_rs + run.bad_rsn + run.bad_w + run.bad_d + run.bad_fe + run.bad_cp + run.bad_ps +
@@ -3967,7 +3967,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 #if IS_ENABLED(CONFIG_APP_LORA_BENCH)
 	SHELL_CMD_ARG(bench, NULL, "<sf> <bw> [--fs 2|4] [--frame]: cycles per sample by part",
 		      cmd_bench, 3, 3),
-#if IS_ENABLED(CONFIG_ESP_SDR_LORA_PIE_KERN)
+#if IS_ENABLED(CONFIG_ZSDR_LORA_PIE_KERN)
 	SHELL_CMD(pietest, NULL, "vector kernels against C, with cycles", cmd_pietest),
 #endif
 #endif

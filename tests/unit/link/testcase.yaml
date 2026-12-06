@@ -1,7 +1,7 @@
 tests:
-  unit.esp_sdr.link:
+  unit.zsdr.link:
     tags:
-      - esp-sdr
+      - zsdr
       - link
     platform_allow:
       - native_sim

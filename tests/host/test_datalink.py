@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """apps/micropython/eggs/datalink: the unmodified GRC export with the board's gnuradio stand-ins,
 the packet link (gnuradio/_link.py) and the flowgraph's MAC (its embedded Python block), on a
-simulated half-duplex radio (a fake esdr module) against a simulated peer: the same MAC on
-the Python modem. The fake esdr's FSK functions are the C modem (cmod/esdr_fsk.c) when the host
+simulated half-duplex radio (a fake zsdr module) against a simulated peer: the same MAC on
+the Python modem. The fake zsdr's FSK functions are the C modem (cmod/zsdr_fsk.c) when the host
 has a compiler, as on the board; otherwise the stand-ins fall back to the Python modem. The
 "engine" radio runs the receiver itself and needs no burst padding, as the ESP32-C5's does;
 "headless" runs the Qt GUI on the console (gnuradio/_console.py). Also the C5 image's RF switch
@@ -85,14 +85,14 @@ class Peer:
 
 
 class FakeRadio(types.ModuleType):
-    """esdr as the stand-ins use it in a packet flowgraph, half duplex as the board."""
+    """zsdr as the stand-ins use it in a packet flowgraph, half duplex as the board."""
 
     RATES = (250000, 125000, 62500, 31250, 15625)
     BURST_RATES = (80000000, 40000000, 16000000)
     FULL_SCALE = 16384
 
     def __init__(self, clock, clib, engine=False):
-        super().__init__("esdr")
+        super().__init__("zsdr")
         self.clock = clock
         self.engine = engine
         self.frames = []
@@ -251,12 +251,12 @@ class FakeRadio(types.ModuleType):
         out, self.frames = self.frames, []
         return out
 
-    # -- the C modem, as esdr's bindings --
+    # -- the C modem, as zsdr's bindings --
     def _c(self, lib):
         def fsk_rx_init(sps, code, code_len, threshold, max_len):
-            size = lib.esdr_fsk_rx_size(sps, code_len)
+            size = lib.zsdr_fsk_rx_size(sps, code_len)
             st = ctypes.create_string_buffer(size)
-            assert lib.esdr_fsk_rx_init(st, size, sps, int.from_bytes(code, "big"), code_len,
+            assert lib.zsdr_fsk_rx_init(st, size, sps, int.from_bytes(code, "big"), code_len,
                                         threshold, max_len) == 0
             return st
 
@@ -270,7 +270,7 @@ class FakeRadio(types.ModuleType):
 
             cb = FSK_EMIT(emit)
             view = (ctypes.c_int16 * (2 * n)).from_buffer(buf, 4 * start)
-            lib.esdr_fsk_rx_process(st, view, n, cb, None)
+            lib.zsdr_fsk_rx_process(st, view, n, cb, None)
             return out
 
         def fsk_mod(data, nbits, sps, taps, sens, amp, out, phase):
@@ -278,7 +278,7 @@ class FakeRadio(types.ModuleType):
             t = (ctypes.c_float * len(taps)).from_buffer(taps)
             nbytes = memoryview(out).nbytes
             o = (ctypes.c_int16 * (nbytes // 2)).from_buffer(out)
-            n = lib.esdr_fsk_mod(bytes(data), nbits, sps, t, len(taps), sens, amp, o,
+            n = lib.zsdr_fsk_mod(bytes(data), nbits, sps, t, len(taps), sens, amp, o,
                                  nbytes // 4, ctypes.byref(ph))
             # As the binding: the rest of out zeroed.
             ctypes.memset(ctypes.addressof(o) + 4 * n, 0, nbytes - 4 * n)
@@ -286,8 +286,8 @@ class FakeRadio(types.ModuleType):
 
         self.fsk_rx_init = fsk_rx_init
         self.fsk_rx = fsk_rx
-        self.fsk_rx_reset = lib.esdr_fsk_rx_reset
-        self.fsk_rx_state = lib.esdr_fsk_rx_state
+        self.fsk_rx_reset = lib.zsdr_fsk_rx_reset
+        self.fsk_rx_state = lib.zsdr_fsk_rx_state
         self.fsk_mod = fsk_mod
 
 
@@ -305,7 +305,7 @@ def shift(iq, hz):
     return out
 
 
-OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "esdr", "framebuf", "datalink",
+OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "zsdr", "framebuf", "datalink",
        "datalink_epy_block_0")
 
 
@@ -322,7 +322,7 @@ def sim(request, monkeypatch, fsk_clib):
     framebuf = types.ModuleType("framebuf")
     framebuf.RGB565 = 1
     framebuf.FrameBuffer = object
-    monkeypatch.setitem(sys.modules, "esdr", radio)
+    monkeypatch.setitem(sys.modules, "zsdr", radio)
     monkeypatch.setitem(sys.modules, "framebuf", framebuf)
     # The MACs seed their randomness (and ids) from os.urandom: the same run every time.
     counter = iter(range(1, 1 << 30))

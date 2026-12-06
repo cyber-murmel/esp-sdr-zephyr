@@ -10,7 +10,7 @@ Where no engine path fits, or the rate is low, the CPU paces register reads and 
 
 Receive reads the modem's IQ estimator, transmit writes the TX DC value register. Both are introduced in [The sample chain](chain.md#hardware-that-moves-samples). The chain-on steps for transmit are in [Transmit](transmit.md#turning-the-chain-on).
 
-- The library calls are `esp_sdr_rx_paced_*()` and `esp_sdr_tx_paced_*()` in `esp_sdr_paced.h`.
+- The library calls are `zsdr_rx_paced_*()` and `zsdr_tx_paced_*()` in `zsdr_paced.h`.
 - They run on the ESP32-C6 and ESP32-C5 in both directions, and on the ESP32-S31 for transmit.
 - The CPU paces both directions with interrupts locked and serves USB between samples, never so late that a sample instant moves.
 - Pacing on absolute targets turns stalls into jitter, not lost samples.
@@ -42,7 +42,7 @@ The CPU reads the estimator's running sums at the sample rate and sends their di
 - 2.5 MS/s leaves 3 % of the samples late (M); 3.2 MS/s does not fit.
 
 :::{dropdown} The fill call
-The tight loop is `esp_sdr_rx_paced_fill_iq8()`.
+The tight loop is `zsdr_rx_paced_fill_iq8()`.
 :::
 
 ### Late polls
@@ -89,7 +89,7 @@ The glitch this removed, with the capture that found it, is in [Rate measurement
 
 ### Block path on the S31 with SMP
 
-With SMP and `CONFIG_ESP_SDR_PACED_TX_BLOCK=y`, the poll only stores a DAC word and takes the next from a block of 128 words. A thread on the other core computes the words into a ring of 4 blocks.
+With SMP and `CONFIG_ZSDR_PACED_TX_BLOCK=y`, the poll only stores a DAC word and takes the next from a block of 128 words. A thread on the other core computes the words into a ring of 4 blocks.
 
 - The poll, the pop and the swap cost about 46 + 7 cycles beyond the store. The fill runs on the other core.
 - On one core a write every 160 cycles (2 MHz) does not hold the fill and the poll. At 1 MHz or less the single-core block path was no better than the per-word one.
@@ -117,12 +117,12 @@ With SMP and `CONFIG_ESP_SDR_PACED_TX_BLOCK=y`, the poll only stores a DAC word 
 :::
 
 :::{dropdown} Block path symbols, tests and measuring
-- The thread is in `esp_sdr_paced_blk.c`: the input callback and the FIR. The ring size is `CONFIG_ESP_SDR_PACED_BLOCKS`, the block size `CONFIG_ESP_SDR_PACED_BLOCK_WORDS`.
+- The thread is in `zsdr_paced_blk.c`: the input callback and the FIR. The ring size is `CONFIG_ZSDR_PACED_BLOCKS`, the block size `CONFIG_ZSDR_PACED_BLOCK_WORDS`.
 - The fill costs 78 to 91 cycles a word at 128 units a step, up to 162 to 208 at one unit, on top of a store of 52 and a poll of 46 cycles.
 - Single-core worst lateness was 76 to 111 cycles against 27 for the per-word path.
-- The stack is `CONFIG_ESP_SDR_PACED_FILL_STACK_SIZE` at 1024 plus the kernel's guard. The stop call logs the stack left with `INIT_STACKS`.
+- The stack is `CONFIG_ZSDR_PACED_FILL_STACK_SIZE` at 1024 plus the kernel's guard. The stop call logs the stack left with `INIT_STACKS`.
 - Tests: `tests/unit/paced_blk` runs on native_sim with rings of 2 and 4 blocks, bit exact against the per-word path.
-- `tests/integration/esp_sdr_tx_paced_api` scenario `.s31.smp` asserts 250 kS/s x8, 500 kS/s x4, 400 kS/s x4 and 125 kS/s x8 in `test_block_rates`. A ladder up to 3.2 MHz of writes is printed only.
+- `tests/integration/zsdr_tx_paced_api` scenario `.s31.smp` asserts 250 kS/s x8, 500 kS/s x4, 400 kS/s x4 and 125 kS/s x8 in `test_block_rates`. A ladder up to 3.2 MHz of writes is printed only.
 - Measure with rfprobe built with SMP and the option: `tx dc 250000 31250 2000 8000 8` and `tx dc 500000 62500 2000 8000 4` print late, late_max and starved.
 :::
 
@@ -149,7 +149,7 @@ The DAC-rate hold images are at 1 MHz, at 250 kS/s x4 and 125 kS/s x8. The I/Q i
 
 #### Buffered snapshots
 
-MicroPython's `esdr.tx_start(buf=...)` plays a buffer once through this path, as the C5 does. Its limits (buffer size, interrupt lock, statistics, cost per call) are in [micropython](../../apps/micropython/README.rst).
+MicroPython's `zsdr.tx_start(buf=...)` plays a buffer once through this path, as the C5 does. Its limits (buffer size, interrupt lock, statistics, cost per call) are in [micropython](../../apps/micropython/README.rst).
 
 #### No hardware pacing
 

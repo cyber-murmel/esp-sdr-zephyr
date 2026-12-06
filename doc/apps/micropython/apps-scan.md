@@ -15,15 +15,15 @@ export: a sweep retunes in a loop.
 
 - The radio hops its LO over the whole range its PLL locks in, an 80 MS/s snapshot of 8192 samples
   at each LO.
-- `esdr.scan_hop()` (`cmod/esdr_scan.c`) makes its spectrum: 32 frames of 256 points, each
+- `zsdr.scan_hop()` (`cmod/zsdr_scan.c`) makes its spectrum: 32 frames of 256 points, each
   frame's own center (the LO's DC) taken out, Blackman-Harris, a fixed-point FFT, so 312.5 kHz
   bins (16 to 5 MHz), and folds the hop's bins into the panorama.
-- With two CPUs the spectrum is made on the second (`esdr.scan_start()`) while the first tunes
+- With two CPUs the spectrum is made on the second (`zsdr.scan_start()`) while the first tunes
   the next hop (on the S3 and the S31 the capture runs on the second CPU, ahead of it).
 
 | Chip | FFT |
 | --- | --- |
-| ESP32-S3 | esp-dsp's 16-bit kernel on the vector unit (`cmod/esdr_scan_pie.c`), each frame scaled up by a power of two to fill 16 bits and the kernel's rounding bias taken off. The frame's range and window run there too (`cmod/esdr_scan_vec.S`; its center is then the middle of its range, which differs from the mean in the bins within 3 of DC only) |
+| ESP32-S3 | esp-dsp's 16-bit kernel on the vector unit (`cmod/zsdr_scan_pie.c`), each frame scaled up by a power of two to fill 16 bits and the kernel's rounding bias taken off. The frame's range and window run there too (`cmod/zsdr_scan_vec.S`; its center is then the middle of its range, which differs from the mean in the bins within 3 of DC only) |
 | ESP32-P4, ESP32-S31 | an int32 FFT in C |
 
 ### Hop plan
@@ -48,7 +48,7 @@ was found. [Tuning](../../radio/tuning.md) explains the lock and the VCO window.
 
 - The S3 and the S31 refuse by themselves; the S31 refuses one in a hundred at random.
 - The C6 behind the P4 tunes as asked and reports where its PLL's VCO ended
-  (`ESDR_STATUS_LO_*` in `struct esdr_state`), and the P4's `tune()` then puts it back and
+  (`ZSDR_STATUS_LO_*` in `struct zsdr_state`), and the P4's `tune()` then puts it back and
   raises.
 - A C6 image from before that report (`radio_state()["locked"]` is None) takes a table
   instead: 1795 to 2845 MHz, a measured chip's range pulled in.
@@ -82,7 +82,7 @@ was found. [Tuning](../../radio/tuning.md) explains the lock and the VCO window.
 - On the Communicator's short panel the panorama, the history and the controls have a tab each;
   without a display a summary line every 10 s.
 - Not on the C5 (no snapshots) nor the ESP32 (no lock flag, its fixed gain unverified): the
-  launcher hides it there (`esdr.scan_hop`).
+  launcher hides it there (`zsdr.scan_hop`).
 
 ### Scan measurements
 
@@ -99,7 +99,7 @@ Measured 2026-11-10, gain 48, in the office:
 
 ### Scan tests
 
-`tests/host/test_scan_core.py` holds `esdr_scan.c` (built with the host compiler, both FFTs:
+`tests/host/test_scan_core.py` holds `zsdr_scan.c` (built with the host compiler, both FFTs:
 the S3's kernel and frame passes in C, which matched the XIAO's bit for bit) to numpy.
 `tests/host/test_scan_egg.py` tests:
 

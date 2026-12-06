@@ -17,7 +17,7 @@ the bench's coordinator. It is the C5's normal image:
 - the bundled apps that run headless (`CONFIG_APP_EGGS`: Data link).
 
 ```console
-west build -d build/micropython-c5 -b waveshare_esp32c5_zero/esp32c5/hpcore esp-sdr-zephyr/apps/micropython
+west build -d build/micropython-c5 -b waveshare_esp32c5_zero/esp32c5/hpcore zsdr/apps/micropython
 west flash -d build/micropython-c5 --esp-device /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_<MAC>-if00
 ```
 
@@ -27,12 +27,12 @@ USB-Serial-JTAG port that changes DTR or RTS resets the chip: open it with both 
 
 ### C5 radio
 
-The C5's `esdr` module is `cmod/esdr_c5.c`.
+The C5's `zsdr` module is `cmod/zsdr_c5.c`.
 
-- Receive through the diagnostic-bus ring (`esp_sdr_diag.h`) at the gapless rates 2.5 MHz
+- Receive through the diagnostic-bus ring (`zsdr_diag.h`) at the gapless rates 2.5 MHz
   over a whole ratio, 250 to 15.625 kS/s in 10 steps
   ([Gapless receive](../../samples/rings.md)).
-- Transmit through the CPU-paced TX DC path (`esp_sdr_paced.h`;
+- Transmit through the CPU-paced TX DC path (`zsdr_paced.h`;
   [Paced streams](../../samples/paced.md)); half duplex.
 - The packet receiver runs inside the ring's consumer, so the samples need no buffer in RAM:
   `rx_start(rate, fsk=state)` and `fsk_frames()`.
@@ -97,7 +97,7 @@ On the WHY2025 badge the app runs on its ESP32-P4 (`why2025_badge/esp32p4/hpcore
 - the 720x720 display, the keyboard as on the Communicator, the SD card at `/SD:`, a 16 MiB
   Python heap in PSRAM;
 - its radio is the badge's ESP32-C6 running [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
-  over SDIO (`cmod/esdr_remote.c`);
+  over SDIO (`cmod/zsdr_remote.c`);
 - the REPL and DFU are on USB-C port J8 (CDC-ACM, OTG high speed); the CH340 shows the boot
   messages only.
 
@@ -107,14 +107,14 @@ back, as [WHY2025 badge](../why2025.md) describes.
 ### Building the P4 image
 
 ```console
-west build --sysbuild -b why2025_badge/esp32p4/hpcore esp-sdr-zephyr/apps/micropython
+west build --sysbuild -b why2025_badge/esp32p4/hpcore zsdr/apps/micropython
 west flash --esp-device /dev/ttyUSB0      # once, through the CH340: MCUboot and the app
 west dfu                                  # from then on, over J8
 ```
 
 ### Updating the C6
 
-J8 reaches either the P4's USB or the C6's USB-Serial-JTAG (P4 GPIO2). `esdr.usb_to_c6(s)`
+J8 reaches either the P4's USB or the C6's USB-Serial-JTAG (P4 GPIO2). `zsdr.usb_to_c6(s)`
 hands it to the C6 for `s` seconds and then takes it back, which is how the C6 is updated
 without the CH340 (a `build` directory of `apps/osmosdr (serial variant)` for
 `why2025_badge/esp32c6/hpcore`):
@@ -126,12 +126,12 @@ west dfu --c6 -d build-c6
 `--c6-time` sets how long the C6 keeps the port (30 s). The P4 reopens its SDIO link to a C6
 that restarted by itself.
 
-The image carries the C6's `osmosdr-serial` image (`CONFIG_ESDR_C6_IMAGE`) and checks the C6's
+The image carries the C6's `osmosdr-serial` image (`CONFIG_ZSDR_C6_IMAGE`) and checks the C6's
 flash by MD5 at every boot, writing it on a mismatch ([WHY2025 badge](../why2025.md)).
-`esdr.c6_update(force=False)` does it again; `force=True` writes anyway. It needs the radio
+`zsdr.c6_update(force=False)` does it again; `force=True` writes anyway. It needs the radio
 link's UART: `OSError(EBUSY)` once the radio was used in this boot, so call it first or reset.
 It resets the badge keyboard controller with the C6's enable: reboot afterwards to use the
-keyboard. `CONFIG_ESDR_C6_UPDATE_AT_BOOT=n` leaves a C6 with an image of its own alone.
+keyboard. `CONFIG_ZSDR_C6_UPDATE_AT_BOOT=n` leaves a C6 with an image of its own alone.
 
 ### Two CPUs
 
@@ -149,7 +149,7 @@ The EV board's P4 stays on one CPU.
 ### Gapless stream
 
 With the C6's gapless stream ([osmosdr serial](../../../apps/osmosdr/doc/serial.rst): the badge's C6
-builds it by default), `esdr.gapless_start()` streams the whole 80 MHz gapless.
+builds it by default), `zsdr.gapless_start()` streams the whole 80 MHz gapless.
 
 - With `half=True`: 40 MHz at 40 MS/s, every other sample, behind an analog filter
   ([Gapless receive](../../samples/rings.md) has what folds in).
@@ -161,16 +161,16 @@ builds it by default), `esdr.gapless_start()` streams the whole 80 MHz gapless.
 ### Channels and bursts
 
 With `channels` the P4 also runs the fixed-point polyphase filterbank and burst detector of
-`lib/esdr` (`esp_sdr/esdr_pfbq.h`) on its PIE SIMD in a thread of its own (`cmod/esdr_gl.c`,
+`lib/zsdr` (`zsdr/zsdr_pfbq.h`) on its PIE SIMD in a thread of its own (`cmod/zsdr_gl.c`,
 some 80 to 130 cycles a sample with more on the air, its memory in PSRAM).
 [Channelizer](../../modem/channelizer.md) describes the filterbank.
 
-- `esdr.chan_power()`: per channel the power, floor, peak and share of time open.
-- `esdr.chan_bursts()`: the bursts that ended, with frequency, start, length from the opening
+- `zsdr.chan_power()`: per channel the power, floor, peak and share of time open.
+- `zsdr.chan_bursts()`: the bursts that ended, with frequency, start, length from the opening
   block to the last loud one, level.
 - A hole in the stream longer than 0.5 ms ends a burst; the radio's budget can cut a long burst
   short or into pieces. The Bursts app shows them.
-- `esdr.chan_spectrum()` makes spectrum rows of the bursts alone. A loud block of a channel in
+- `zsdr.chan_spectrum()` makes spectrum rows of the bursts alone. A loud block of a channel in
   a burst is transformed over its 16 frames, the passband's 8 bins averaged over the burst and
   placed at the channel's frequency (peak hold over the row). The rest of the row reads the
   channels' floors with a little noise, so the time the radio kept nothing and the quiet
@@ -189,13 +189,13 @@ On the MCH2022 badge (`mch2022/esp32/procpu`) the app runs on its ESP32:
 
 ### Snapshot-only radio
 
-The radio is the chip's own, which captures snapshots only (`cmod/esdr_local.c` behind the
-interface `cmod/esdr_remote.c` has on the P4).
+The radio is the chip's own, which captures snapshots only (`cmod/zsdr_local.c` behind the
+interface `cmod/zsdr_remote.c` has on the P4).
 
 - The snapshot rates come as captured.
-- The stream rates (`esdr.RATES`: every rate 16 MHz / m reaches exactly from 2 MS/s to
-  125 kS/s, `cmod/esdr_rates.h`) are 16 MS/s snapshots decimated by the library, about 1 ms each
-  with gaps between them (`esdr.rx_stats()`): good for displays, not for demodulators.
+- The stream rates (`zsdr.RATES`: every rate 16 MHz / m reaches exactly from 2 MS/s to
+  125 kS/s, `cmod/zsdr_rates.h`) are 16 MS/s snapshots decimated by the library, about 1 ms each
+  with gaps between them (`zsdr.rx_stats()`): good for displays, not for demodulators.
   [MCH2022 badge](../mch2022.md) has the rates measured over the badge's links.
 - A display-only run captures a snapshot whenever the display has taken the last one.
 - No transmit: the launcher hides the apps that need it.
@@ -208,7 +208,7 @@ The REPL is on the console UART, which the badge's RP2040 bridges to its first U
 flashing goes through it too (no MCUboot, no DFU).
 
 ```console
-west build -b mch2022/esp32/procpu esp-sdr-zephyr/apps/micropython
+west build -b mch2022/esp32/procpu zsdr/apps/micropython
 west flash --esp-device /dev/serial/by-id/usb-Badge.team_MCH2022_badge_*-if00
 ```
 
@@ -219,14 +219,14 @@ With a bitstream of the badge's FPGA (`gateware/`, see
 
 - the FPGA owns the display, and LVGL's drawing passes through it;
 - the first waterfall and frequency sinks of an app hand their plot areas to it
-  (`modules/gnuradio/_fpga.py`, the `fpga` module of `cmod/esdr_fpga.c`): it computes the
+  (`modules/gnuradio/_fpga.py`, the `fpga` module of `cmod/zsdr_fpga.c`): it computes the
   spectrum of every monitored sample and draws a line per redraw; the sinks keep only their
   label rows;
 - other sinks, and an image without a bitstream, draw in software.
 
 ```console
-west build -b mch2022/esp32/procpu esp-sdr-zephyr/apps/micropython -- \
-  -DCONFIG_ESDR_FPGA_IMAGE=\"<gateware build>/top/top.bin\"
+west build -b mch2022/esp32/procpu zsdr/apps/micropython -- \
+  -DCONFIG_ZSDR_FPGA_IMAGE=\"<gateware build>/top/top.bin\"
 ```
 
 `tools/bench/egg_fpga.py` runs an app with the gateware's counters.

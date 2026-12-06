@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_ptp_chain:
+.. _zsdr_ptp_chain:
 
 #########
 PTP chain

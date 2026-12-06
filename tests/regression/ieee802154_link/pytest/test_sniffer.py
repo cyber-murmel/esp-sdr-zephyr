@@ -67,7 +67,7 @@ def restore(shells: list[Shell]) -> None:
 @pytest.fixture(scope="module", autouse=True)
 def radios_prepared(shells: list[Shell]):
     assert len(shells) > 1, "this test needs two connected boards (see doc/dev/testing.md)"
-    for shell, radio in zip(shells, ("radio ieee802154 ", "radio esp_sdr_154 ")):
+    for shell, radio in zip(shells, ("radio ieee802154 ", "radio zsdr_154 ")):
         lines = shell.exec_command("wpan status")
         assert any(radio in line for line in lines), f"expected '{radio.strip()}' in: {lines}"
     restore(shells)

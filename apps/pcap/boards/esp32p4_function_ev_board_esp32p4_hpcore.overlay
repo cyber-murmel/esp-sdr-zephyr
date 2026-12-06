@@ -8,7 +8,7 @@
 
 / {
 	chosen {
-		esdr,link-sdio = &sdhc1;
+		zsdr,link-sdio = &sdhc1;
 		zephyr,shell-uart = &cdc_acm_uart0;
 	};
 
@@ -35,7 +35,7 @@ zephyr_udc0: &usb_otg {
 
 	cdc_acm_uart0: cdc_acm_uart0 {
 		compatible = "zephyr,cdc-acm-uart";
-		label = "ESP-SDR pcap shell";
+		label = "zsdr pcap shell";
 	};
 };
 

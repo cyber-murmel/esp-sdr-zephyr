@@ -21,7 +21,7 @@ include(${MICROPY_DIR}/extmod/extmod.cmake)
 set(USER_C_MODULES ${mp_app}/cmod)
 set(mp_kconfig ${mp_ext}/micropython.conf)
 if(CONFIG_SOC_SERIES_ESP32S31)
-  # The REPL's stream hook (ext/mp/mp_repl_s31.c) and what the chip's esdr module (cmod/esdr_local.c) needs.
+  # The REPL's stream hook (ext/mp/mp_repl_s31.c) and what the chip's zsdr module (cmod/zsdr_local.c) needs.
   list(APPEND mp_kconfig ${mp_ext}/micropython_s31.conf)
 endif()
 set(mp_options)
@@ -127,11 +127,11 @@ set(mp_defines
 )
 
 # What differs by chip: the S3's own USB disks and boot thread (boot.c, usb_disks.c), Xtensa assembly and
-# its setjmp; the S31's thread, REPL stream and radio glue (ext/mp/mp_repl_s31.c, cmod/esdr_local.c).
+# its setjmp; the S31's thread, REPL stream and radio glue (ext/mp/mp_repl_s31.c, cmod/zsdr_local.c).
 set(mp_chip_sources)
 set(mp_chip_options)
 if(CONFIG_SOC_SERIES_ESP32S3)
-  # The Scan app's FFT kernel and frame passes (cmod/esdr_scan_pie.c): assembly, so beside the C
+  # The Scan app's FFT kernel and frame passes (cmod/zsdr_scan_pie.c): assembly, so beside the C
   # modules, whose sources MicroPython's qstr pass reads.
   include(${apps_dir}/../lib/app_common/esp_dsp.cmake)
   esp_dsp_s3_fft(mp_esp_dsp)
@@ -140,20 +140,20 @@ if(CONFIG_SOC_SERIES_ESP32S3)
     ${mp_app}/src/setjmp.S
     ${mp_app}/src/usb_disks.c
     ${mp_esp_dsp}
-    ${mp_app}/cmod/esdr_scan_vec.S
-    # esdr.shell() on a dummy backend of its own (the S31's goes to the host's shell: mp_repl_s31.c)
+    ${mp_app}/cmod/zsdr_scan_vec.S
+    # zsdr.shell() on a dummy backend of its own (the S31's goes to the host's shell: mp_repl_s31.c)
     ${ZEPHYR_BASE}/subsys/shell/backends/shell_dummy.c)
   list(APPEND mp_chip_options AREA CONSOLE USB 12 VERSION_SCRIPT ${mp_ext}/micropython.ver WRAP setjmp)
 elseif(CONFIG_SOC_SERIES_ESP32S31)
   # Its own thread (the REPL needs more stack than the app's), the console mux's REPL, the local radio
   # (bursts through the sdr module; the C modules' list is cmod/micropython.cmake's) and the crystal
-  # calibration requests it answers (the host has esdr_cal.c only inside osmosdr: this is its own copy).
-  # No esp-dsp FFT: the Scan app's spectra use the portable code (cmod/esdr_scan.c) here.
+  # calibration requests it answers (the host has zsdr_req_cal.c only inside osmosdr: this is its own copy).
+  # No esp-dsp FFT: the Scan app's spectra use the portable code (cmod/zsdr_scan.c) here.
   list(APPEND mp_chip_sources
     ${mp_ext}/mp_repl_s31.c
-    ${mp_app}/cmod/esdr_local.c
-    ${mp_app}/cmod/esdr_mon.c
-    ${apps_dir}/../lib/esdr/src/esdr_cal.c)
+    ${mp_app}/cmod/zsdr_local.c
+    ${mp_app}/cmod/zsdr_mon.c
+    ${apps_dir}/../lib/zsdr/src/zsdr_req_cal.c)
   list(APPEND mp_includes ${apps_dir}/osmosdr/src ${apps_dir}/../include)
   # The host's USB device has the drive; this app brings no disks (profile 0x4, MSC): a console app.
   # WRAP: what reaches the flash is refused or sent to the worker (mp_repl_s31.c)
@@ -193,7 +193,7 @@ llext_compile_options(micropython_ext -std=gnu99 -fomit-frame-pointer)
 if(CONFIG_SOC_SERIES_ESP32S31)
   # After the link: the extension's thread stacks are in PSRAM, so only ones that never touch the flash may be
   # there (MicroPython's own: its flash accesses run on the worker, ext/mp/mp_repl_s31.c); the libc arena holds the
-  # worker's stack (taken at the first esdr.shell()) and what else takes the arena after MicroPython started
+  # worker's stack (taken at the first zsdr.shell()) and what else takes the arena after MicroPython started
   # (measured: CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE).
   set(mp_stack ${CONFIG_MULTIAPP_MICROPYTHON_WORKER_STACK})
   set(mp_stack_note "the flash worker's, CONFIG_MULTIAPP_MICROPYTHON_WORKER_STACK")

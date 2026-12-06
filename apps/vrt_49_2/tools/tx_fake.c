@@ -5,7 +5,7 @@
  * messages of tx_proto.h, and plays the board model of tx_board.h in real time: a status every
  * 250 us, credits, underruns. It spins while a run goes on (one core at 100 %): sleeping would make
  * its flips and statuses late by the scheduler's slack, which the real board's CPU1 thread is not. Data packets are parsed with the board's own parser
- * (lib/esp_sdr/src/txs/txs_wire.c) and, with -T, compared with the tone the sender should make.
+ * (lib/zsdr/src/txs/txs_wire.c) and, with -T, compared with the tone the sender should make.
  *
  *   tx_fake [-p ctl port] [-d data port] [-T kHz:amp | -B] [-L N] [-S at_s:ms] [-R N] [-M words] [-H pkts] [-t seconds] [-q]
  *     -T  check the payload against tone:kHz:amp (counts the wrong packets)

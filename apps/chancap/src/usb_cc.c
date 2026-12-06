@@ -156,4 +156,4 @@ static const struct usbd_class_api cc_api = {
 	.init = cc_init,
 };
 
-USBD_DEFINE_CLASS(esp_sdr_cc, &cc_api, NULL, NULL);
+USBD_DEFINE_CLASS(zsdr_cc, &cc_api, NULL, NULL);

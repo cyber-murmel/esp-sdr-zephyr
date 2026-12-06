@@ -6,7 +6,7 @@
 #
 # GNU Radio Python Flow Graph
 # Title: Constellation
-# Author: esp-sdr
+# Author: zsdr
 # Description: The received samples as a constellation, next to their spectrum, at 250 kS/s; its controls tune it and set the radio's gain (or leave it to AGC) and the FFT size.
 # GNU Radio version: 3.10.12.0
 

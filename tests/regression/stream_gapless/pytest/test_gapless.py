@@ -30,7 +30,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "apps" / "osmosdr" / "tools"))
-import esdr_serial as es  # noqa: E402
+import zsdr_serial as es  # noqa: E402
 import gapcheck  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -78,7 +78,7 @@ def ports(duts):
     for chip, port in out.items():
         for attempt in range(10):
             try:
-                d = es.Esdr(port)
+                d = es.Zsdr(port)
                 try:
                     info = d.info()
                 finally:
@@ -102,17 +102,17 @@ def stream_stats(d) -> dict:
 @pytest.mark.parametrize("direction", ["c6_to_c5", "c5_to_c6"])
 def test_stream(ports, direction, rate):
     tx_chip, rx_chip = direction.split("_to_")
-    seconds = WARMUP_S + env_int("ESP_SDR_STREAM_CAPTURE_S", CAPTURE_S) + TX_TAIL_S
-    capture_s = env_int("ESP_SDR_STREAM_CAPTURE_S", CAPTURE_S)
-    tx = es.Esdr(ports[tx_chip])
-    rx = es.Esdr(ports[rx_chip])
+    seconds = WARMUP_S + env_int("ZSDR_STREAM_CAPTURE_S", CAPTURE_S) + TX_TAIL_S
+    capture_s = env_int("ZSDR_STREAM_CAPTURE_S", CAPTURE_S)
+    tx = es.Zsdr(ports[tx_chip])
+    rx = es.Zsdr(ports[rx_chip])
     sent = {}
 
     def transmit():
         try:
             sent["n"], sent["s"] = es.transmit(
                 tx, TX_RATE, seconds, RATES[rate], 8, FREQ_HZ,
-                env_int(f"ESP_SDR_STREAM_{tx_chip.upper()}_TX_STEP", TX_STEP[tx_chip]))
+                env_int(f"ZSDR_STREAM_{tx_chip.upper()}_TX_STEP", TX_STEP[tx_chip]))
         except Exception as e:  # reported below, after the receiver is done
             sent["error"] = e
 
@@ -123,7 +123,7 @@ def test_stream(ports, direction, rate):
         time.sleep(WARMUP_S)
         x, flags, jumps, elapsed = es.capture(
             rx, rate, capture_s, 8, FREQ_HZ,
-            env_int(f"ESP_SDR_STREAM_{rx_chip.upper()}_RX_GAIN", RX_GAIN[rx_chip]))
+            env_int(f"ZSDR_STREAM_{rx_chip.upper()}_RX_GAIN", RX_GAIN[rx_chip]))
         thread.join(timeout=seconds + 30)
         tx_after, rx_after = stream_stats(tx), stream_stats(rx)
     finally:

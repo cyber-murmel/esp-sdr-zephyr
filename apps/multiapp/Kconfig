@@ -46,11 +46,11 @@ config MULTIAPP_STACK_SIZE
 	  (multiapp_extension() STACK) is refused.
 
 # A default, not an assignment: the wifi module's Kconfig pass turns on what this depends on being off.
-config ESP_SDR_PHY_ONLY
+config ZSDR_PHY_ONLY
 	default y
 
 config MULTIAPP_SIGNED_EXTENSIONS
-	bool "The sysbuild signs with the project's own key (SB_CONFIG_ESDR_SIGNING): extension files must be signed"
+	bool "The sysbuild signs with the project's own key (SB_CONFIG_ZSDR_SIGNING): extension files must be signed"
 	depends on SOC_SERIES_ESP32S31
 	help
 	  Set by lib/app_common/sysbuild/signing.cmake. Then a key the build cannot use for the extension
@@ -135,7 +135,7 @@ config MULTIAPP_MICROPYTHON
 	  what they need from the kernel and the USB device; "multiapp run
 	  micropython" reboots into its REPL on the CDC-ACM port. On the
 	  ESP32-S3 the host also keeps /FLASH: for it. On the ESP32-S31 the host
-	  owns the FAT volume and MicroPython mounts none (esdr.shell() runs the
+	  owns the FAT volume and MicroPython mounts none (zsdr.shell() runs the
 	  host's commands), and the REPL is also what a plain "ssh <host>" gets
 	  (doc/dev/network-services.md, "Phase 4").
 
@@ -147,17 +147,17 @@ config MULTIAPP_MICROPYTHON_STACK
 	  In PSRAM, in the extension's bss: Python's recursion needs depth that internal RAM cannot
 	  spare (8 KB gave a recursion depth of 11). A thread with its stack in PSRAM must never touch
 	  the flash itself (the cache is off during a flash operation): what MicroPython calls that
-	  can, esdr.shell(), runs on a worker with an internal stack, and src/flashguard.c refuses a
-	  flash operation of such a thread. esdr.stacks() gives the peak.
+	  can, zsdr.shell(), runs on a worker with an internal stack, and src/flashguard.c refuses a
+	  flash operation of such a thread. zsdr.stacks() gives the peak.
 
 config MULTIAPP_MICROPYTHON_WORKER_STACK
 	int "Stack of the worker that runs MicroPython's flash accesses, bytes (internal)"
 	depends on MULTIAPP_MICROPYTHON && SOC_SERIES_ESP32S31
 	default 2144
 	help
-	  From the libc arena, when esdr.shell() or a calibration request first needs it; it has no guard,
+	  From the libc arena, when zsdr.shell() or a calibration request first needs it; it has no guard,
 	  an overflow would corrupt the arena. Sized by the stack headroom rule (at most 90 % used) from
-	  the peak measured on an ESP32-S31-Function-CoreBoard (esdr.stacks(), 2026-11-27, with a 4096
+	  the peak measured on an ESP32-S31-Function-CoreBoard (zsdr.stacks(), 2026-11-27, with a 4096
 	  byte stack): 1916 bytes over the HIL set, which reads and writes the volume and the settings
 	  (multiapp list, info and crash, kernel thread stacks, net iface, ssh status, ssh key add, list
 	  and remove, ssh keys reload, mcumgr arm and disarm, fs ls and statvfs, settings list). The
@@ -170,10 +170,10 @@ config MULTIAPP_MICROPYTHON_STACK_MARGIN
 	default 1024
 	help
 	  MicroPython stops recursing when the stack has this much left (MICROPY_STACK_CHECK_MARGIN).
-	  What runs past that point (the compiler, imports, an esdr call; host commands run on the
+	  What runs past that point (the compiler, imports, an zsdr call; host commands run on the
 	  worker) needs the deepest C stack of them over 0.9: the peak of a recursion test past the
-	  limit, from esdr.stacks(). Measured on the board (2026-11-27): a recursion goes 280 bytes
-	  past the limit, esdr.shell() at the deepest level stays below it; 280 / 0.9 is 311, so 1024
+	  limit, from zsdr.stacks(). Measured on the board (2026-11-27): a recursion goes 280 bytes
+	  past the limit, zsdr.shell() at the deepest level stays below it; 280 / 0.9 is 311, so 1024
 	  holds.
 
 config MULTIAPP_MICROPYTHON_ARENA_USE
@@ -183,7 +183,7 @@ config MULTIAPP_MICROPYTHON_ARENA_USE
 	help
 	  The build fails when the arena is smaller than this plus the worker's stack
 	  (scripts/tcm_groups.py --mp-ext). Unmeasured, 8192 bytes are assumed. To measure: after the
-	  HIL run, esdr.stacks()[5] is the arena's allocated bytes now; less the worker's stack (it is
+	  HIL run, zsdr.stacks()[5] is the arena's allocated bytes now; less the worker's stack (it is
 	  in them) is what the rest of the host takes.
 
 config MULTIAPP_MICROPYTHON_GUI
@@ -222,7 +222,7 @@ config MULTIAPP_AREA_SIZE
 	default 24128
 	help
 	  In the high region: the buffers an app defines with
-	  ESP_SDR_HIGH_BUF_DEFINE() and ESP_SDR_HIGH_STACK_DEFINE() (osmosdr's
+	  ZSDR_HIGH_BUF_DEFINE() and ZSDR_HIGH_STACK_DEFINE() (osmosdr's
 	  USB blocks, ring and USB thread stacks), or in other boots the 802.15.4
 	  driver's buffers.
 

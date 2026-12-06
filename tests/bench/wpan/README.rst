@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_wpan:
+.. _zsdr_wpan:
 
 ####
 wpan
@@ -22,9 +22,9 @@ Overview
 ********
 
 The ``wpan`` shell compares radios against each other: the C6's native radio and the S3's
-``esp-sdr`` software radio, whose PHY and driver are in `IEEE 802.15.4 <../../../doc/modem/ieee802154.md>`__.
-Both send and count the same test frames (`Test frames`_). The S3 radio is ``CONFIG_ESP_SDR_IEEE802154``,
-device ``esp_sdr_154``. Its frames come through ``ieee154_esp_sdr_set_rx_cb()``.
+``zsdr`` software radio, whose PHY and driver are in `IEEE 802.15.4 <../../../doc/modem/ieee802154.md>`__.
+Both send and count the same test frames (`Test frames`_). The S3 radio is ``CONFIG_ZSDR_IEEE802154``,
+device ``zsdr_154``. Its frames come through ``ieee154_zsdr_set_rx_cb()``.
 
 Hardware
 ********
@@ -40,7 +40,7 @@ Hardware
      - the native radio (``ieee802154_esp32``) in raw mode
    * - ESP32-S3
      - XIAO ESP32S3
-     - the ``esp-sdr`` software radio, without the L2 (see Overview)
+     - the ``zsdr`` software radio, without the L2 (see Overview)
 
 Build and flash
 ***************
@@ -49,7 +49,7 @@ ESP32-C6, native radio, over USB-Serial-JTAG:
 
 .. code-block:: console
 
-   west build -b xiao_esp32c6/esp32c6/hpcore esp-sdr-zephyr/tests/bench/wpan
+   west build -b xiao_esp32c6/esp32c6/hpcore zsdr/tests/bench/wpan
    west flash
 
 ESP32-S3, software radio, with the shell on the OTG port and DFU updates as the other apps
@@ -57,11 +57,11 @@ ESP32-S3, software radio, with the shell on the OTG port and DFU updates as the 
 
 .. code-block:: console
 
-   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/tests/bench/wpan
+   west build --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/tests/bench/wpan
    west flash                    # first install; later: west dfu -s <usb serial>
 
 The S3 build uses the gapless ring receive with three banks. So its thread stacks and tables live in
-``ESP_SDR_HIGH_RAM`` (`Code placement <../../../doc/dev/code-placement.md>`__).
+``ZSDR_HIGH_RAM`` (`Code placement <../../../doc/dev/code-placement.md>`__).
 
 Usage
 *****
@@ -114,7 +114,7 @@ Notes on the bench commands:
   one ``wpan on``.
 - ``wpan bench dma [ack]``: the ACK tail (289 slots from slot 416) is gathered from the templates
   into bank 2 by the GDMA. It is then compared word for word with the CPU build, plain and with 16
-  byte bursts. It needs an S3 with ``CONFIG_ESP_SDR_DMA``, one ``wpan on`` since boot and the radio off.
+  byte bursts. It needs an S3 with ``CONFIG_ZSDR_DMA``, one ``wpan on`` since boot and the radio off.
 - The SRAM, register and backup DMA benches are ``probe dma`` in `rfprobe <../rfprobe/README.rst>`__.
   Design and numbers: `DMA chains <../../../doc/dev/dma-chains.md>`__.
 
@@ -237,21 +237,21 @@ writes pcap with the 802.15.4 TAP link type (283), carrying channel, RSSI and LQ
 - It lists only these boards: ``wpan sniffer, ESP32-S3 software radio`` for the S3's CDC-ACM port,
   ``wpan sniffer, USB-Serial-JTAG`` for a C6, whose port has the same USB IDs as any Espressif
   chip's USB-Serial-JTAG. The WHY2025 badge's C6 appears there once the P4 has handed J8 to it
-  (``esdr.usb_to_c6()``).
+  (``zsdr.usb_to_c6()``).
 - The capture baud rate defaults to 0 (unchanged) and the channel to 11.
 
 Install it into Wireshark's personal extcap folder (Help > About Wireshark > Folders):
 
 .. code-block:: console
 
-   ln -s $PWD/esp-sdr-zephyr/tests/bench/wpan/tools/wpan_sniffer.py ~/.local/lib/wireshark/extcap/
+   ln -s $PWD/zsdr/tests/bench/wpan/tools/wpan_sniffer.py ~/.local/lib/wireshark/extcap/
 
 It needs Python 3.10 and pySerial. Standalone, for example on channel 15 into a file:
 
 .. code-block:: console
 
-   esp-sdr-zephyr/tests/bench/wpan/tools/wpan_sniffer.py --capture \
-       --extcap-interface /dev/serial/by-id/usb-Zephyr_Project_ESP-SDR_802.15.4_<serial>-if00 \
+   zsdr/tests/bench/wpan/tools/wpan_sniffer.py --capture \
+       --extcap-interface /dev/serial/by-id/usb-Zephyr_Project_zsdr_802.15.4_<serial>-if00 \
        --channel 15 --log-file sniffer.log --fifo capture.pcap
 
 ``src/sniffer.c``, ``src/sniffer_line.c`` and ``tools/wpan_sniffer.py`` are from that sample: Apache-2.0.

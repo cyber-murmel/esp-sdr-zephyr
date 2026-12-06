@@ -8,7 +8,7 @@ filters, groups and sorts; Save writes them as pcapng with this app's interfaces
 
 ### The capture core
 
-- `apps/micropython/cmod/esdr_pcap_core.c` is `src/narrow.c`'s detector on int16 samples and
+- `apps/micropython/cmod/zsdr_pcap_core.c` is `src/narrow.c`'s detector on int16 samples and
   `src/decoder.c`'s order of decoders and gates for one channel.
 - It runs at once on each closed burst, with no threads, queues or pool: the caller feeds samples
   and collects the call's packets.
@@ -22,8 +22,8 @@ filters, groups and sorts; Save writes them as pcapng with this app's interfaces
 
 - The engine (below) runs on the S3 in multiapp (the XIAO, the Communicator), the S31 (the VIEWE
   board) and the P4 (the WHY2025 badge).
-- Elsewhere the radio receives into a ring in the heap (`esdr.rx_start(wrap=True)`), and each pass
-  of the display loop detects and decodes what came (`esdr.pcap_feed()`).
+- Elsewhere the radio receives into a ring in the heap (`zsdr.rx_start(wrap=True)`), and each pass
+  of the display loop detects and decodes what came (`zsdr.pcap_feed()`).
 - The standalone S3 image has no room for the ring's decimation by 4, and no Pcap app.
 
 ### ESP32-S3: the ring stage
@@ -31,7 +31,7 @@ filters, groups and sorts; Save writes them as pcapng with this app's interfaces
 #### The first version
 
 - The S3 has no filtered 2 MS/s: it receives every fourth pair of its 16 MS/s ring, two of those
-  averaged (`esdr.PACKET_RATES`; multiapp only).
+  averaged (`zsdr.PACKET_RATES`; multiapp only).
 - Its first version read the samples from a ring in the MicroPython heap at every pass of the
   display loop, and the S3 kept only part of the stream.
 - The ring lost 8 to 20 % of its input whenever the other core ran at all: the two cores share the
@@ -42,16 +42,16 @@ filters, groups and sorts; Save writes them as pcapng with this app's interfaces
 
 #### The engine
 
-So on the S3 it runs as in this app, in threads (`esdr.pcap_start()`):
+So on the S3 it runs as in this app, in threads (`zsdr.pcap_start()`):
 
 - The ring's sink writes SRAM bank 2 from IRAM, so that the radio's CPU touches no flash or PSRAM.
-  That is `lib/esp_sdr`'s ring stage, in [Gapless receive](../../samples/rings.md).
+  That is `lib/zsdr`'s ring stage, in [Gapless receive](../../samples/rings.md).
 - A thread on CPU 0 above MicroPython runs the detector there and closes the bursts into a pool.
 - The pool holds 5 ms buffers in PSRAM: 48, more where the heap leaves 6 MB besides, 128 at most,
   fewer where it has no room.
 - A queue runs each way, with one thread at each end.
 - A second thread at MicroPython's priority decodes them into a ring of packets in the state
-  (128 KiB), which the display loop collects (`esdr.pcap_take_pkts()`).
+  (128 KiB), which the display loop collects (`zsdr.pcap_take_pkts()`).
 - Each packet is made a `pcap_view.Pkt` in C, dissected, its attributes in one allocation.
 - Added one at a time from Python, the attributes grew the object's table eight times. Each regrowth
   was a search of a fragmented heap: 600 us a packet on the XIAO.
@@ -82,9 +82,9 @@ side and the VIEWE's counts are in [Gapless receive](../../samples/rings.md).
 
 The P4 (the WHY2025 badge) has the engine too:
 
-- The link's parser fills the receive ring in the heap (`esdr.pcap_start(state, ring)`,
-  `esdr.PCAP_RING_MIN` samples at least), with a hole log and a published count as the stage has
-  (`esdr_remote_rx_peek()`).
+- The link's parser fills the receive ring in the heap (`zsdr.pcap_start(state, ring)`,
+  `zsdr.PCAP_RING_MIN` samples at least), with a hole log and a published count as the stage has
+  (`zsdr_remote_rx_peek()`).
 - The detector reads it in place at priority 9, the decoders below it.
 - Fed from the display loop, the detector saw 68 % of the stream (the loop fell behind its ring 9
   times in 15 s); with the engine all of it.
@@ -98,5 +98,5 @@ The P4 (the WHY2025 badge) has the engine too:
 - The parser orders its stores of a block after the count it published last.
 - The detector orders its reads before its look at the count.
 - So a block the parser is storing on the other CPU stays within the reader's slack.
-- The gapless channelizer (`esdr_gl.c`, PIE) runs on CPU 1 as well, switching PIE on there itself:
+- The gapless channelizer (`zsdr_gl.c`, PIE) runs on CPU 1 as well, switching PIE on there itself:
   68 to 73 cycles a pair, nothing dropped at 8 MB/s kept.

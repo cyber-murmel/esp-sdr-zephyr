@@ -15,8 +15,8 @@
 #include <zephyr/shell/shell.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_place.h>
 
 #include <esp_attr.h>
 
@@ -25,20 +25,20 @@
 #include "rs.h"
 
 /* Transmit at the layout's sample rate, receive at that divided by rx_div. */
-#define TX_RATE   (cfg.sample_rate_hz == 40000000U ? ESP_SDR_RATE_40MSPS : ESP_SDR_RATE_80MSPS)
-#define RX_RATE   (cfg.sample_rate_hz / cfg.rx_div == 40000000U ? ESP_SDR_RATE_40MSPS \
-							       : ESP_SDR_RATE_80MSPS)
-#define WINDOW    ESP_SDR_SAMPLES_MAX
+#define TX_RATE   (cfg.sample_rate_hz == 40000000U ? ZSDR_RATE_40MSPS : ZSDR_RATE_80MSPS)
+#define RX_RATE   (cfg.sample_rate_hz / cfg.rx_div == 40000000U ? ZSDR_RATE_40MSPS \
+							       : ZSDR_RATE_80MSPS)
+#define WINDOW    ZSDR_SAMPLES_MAX
 #define TX_BANK   1
 #define BITS_SEED 1U
 #define BITS_MAX  (WINDOW / 2U)
 #define HDR_BITS  64U
 
 /* FFT tables and buffers above the capture bank: internal SRAM, outside the libc heap. */
-static ESP_SDR_DATA_F(STATE, ctx, NOINIT) struct ofdm_ctx ctx __aligned(16);
+static ZSDR_DATA_F(STATE, ctx, NOINIT) struct ofdm_ctx ctx __aligned(16);
 /* Transmit builds are not timed: PSRAM will do. */
-static ESP_SDR_DATA(BULK, txb) struct ofdm_txbuf txb __aligned(16);
-static ESP_SDR_DATA(BULK, ref_bits) uint8_t ref_bits[BITS_MAX], rx_bits[BITS_MAX];
+static ZSDR_DATA(BULK, txb) struct ofdm_txbuf txb __aligned(16);
+static ZSDR_DATA(BULK, ref_bits) uint8_t ref_bits[BITS_MAX], rx_bits[BITS_MAX];
 static uint8_t ref_hdr[HDR_BITS / 8U], rx_hdr[HDR_BITS / 8U];
 static enum ofdm_mod mod = OFDM_QPSK;
 
@@ -85,12 +85,12 @@ static bool rates_ok(const struct ofdm_cfg *config)
 	       config->sample_rate_hz / config->rx_div >= 40000000U;
 }
 
-enum esp_sdr_rate link_ofdm_tx_rate(void)
+enum zsdr_rate link_ofdm_tx_rate(void)
 {
 	return TX_RATE;
 }
 
-enum esp_sdr_rate link_ofdm_rx_rate(void)
+enum zsdr_rate link_ofdm_rx_rate(void)
 {
 	return RX_RATE;
 }
@@ -244,19 +244,19 @@ static int cmd_tx(const struct shell *sh, size_t argc, char **argv)
 		return -EINVAL;
 	}
 	link_mac_pause(true);
-	bank = esp_sdr_tx_loop_buf(TX_BANK, &words);
+	bank = zsdr_tx_loop_buf(TX_BANK, &words);
 	start = cyc();
 	(void)ofdm_tx_build(&ctx, &txb, mod, ref_hdr, ref_bits, bank);
 	build_us = k_cyc_to_us_floor32(cyc() - start);
-	ret = esp_sdr_tx_loop_begin(TX_RATE);
+	ret = zsdr_tx_loop_begin(TX_RATE);
 	if (ret == 0) {
-		ret = esp_sdr_tx_loop_start(TX_BANK, ctx.len);
+		ret = zsdr_tx_loop_start(TX_BANK, ctx.len);
 		if (ret == 0) {
 			shell_print(sh, "looping %u samples for %u ms (built in %u us, %u clipped)",
 				    (unsigned int)ctx.len, millis, build_us, txb.clipped);
 			k_msleep(millis);
 		}
-		esp_sdr_tx_loop_end();
+		zsdr_tx_loop_end();
 	}
 	link_mac_pause(false);
 	if (ret != 0) {
@@ -293,7 +293,7 @@ static void print_channel(const struct shell *sh)
 }
 
 /* Bit errors of the first @p bits bits of rx_bits against @p ref, ignoring the padding of the last byte. */
-ESP_SDR_CODE(COLD, frame_bit_errors)
+ZSDR_CODE(COLD, frame_bit_errors)
 static uint32_t frame_bit_errors(const uint8_t *ref, size_t bits)
 {
 	uint32_t errors = 0;
@@ -326,7 +326,7 @@ struct rx_saved {
 	bool wrapped;
 };
 
-ESP_SDR_CODE(COLD, rx_save)
+ZSDR_CODE(COLD, rx_save)
 static void rx_save(struct rx_saved *saved)
 {
 	saved->trk = ctx.w0.trk;
@@ -335,7 +335,7 @@ static void rx_save(struct rx_saved *saved)
 	saved->wrapped = ctx.w0.wrapped;
 }
 
-ESP_SDR_CODE(COLD, rx_restore)
+ZSDR_CODE(COLD, rx_restore)
 static void rx_restore(const struct rx_saved *saved)
 {
 	ctx.w0.trk = saved->trk;
@@ -344,7 +344,7 @@ static void rx_restore(const struct rx_saved *saved)
 	ctx.w0.wrapped = saved->wrapped;
 }
 
-ESP_SDR_CODE(COLD, rx_args)
+ZSDR_CODE(COLD, rx_args)
 static void rx_args(size_t argc, char **argv, struct rx_opts *opts)
 {
 	for (size_t i = 1; i < argc; i++) {
@@ -365,11 +365,11 @@ static void rx_args(size_t argc, char **argv, struct rx_opts *opts)
 /* The same samples through the float decoder (a diagnostic pointer forces it), then through the
  * vector decoder on the scalar derotation.
  */
-ESP_SDR_CODE(COLD, rx_compare)
-static void rx_compare(const struct esp_sdr_rx_burst *burst, struct ofdm_rx_info *info,
+ZSDR_CODE(COLD, rx_compare)
+static void rx_compare(const struct zsdr_rx_burst *burst, struct ofdm_rx_info *info,
 		       const struct rx_saved *saved, size_t bits, struct rx_totals *totals)
 {
-	static ESP_SDR_DATA(BULK, dummy) float dummy[OFDM_CH_MAX];
+	static ZSDR_DATA(BULK, dummy) float dummy[OFDM_CH_MAX];
 
 	rx_restore(saved);
 	ctx.sc_err = dummy;
@@ -386,8 +386,8 @@ static void rx_compare(const struct esp_sdr_rx_burst *burst, struct ofdm_rx_info
 }
 
 /* The capture of a frame with errors, as "link dump" prints it. */
-ESP_SDR_CODE(COLD, rx_dump)
-static void rx_dump(const struct shell *sh, const struct esp_sdr_rx_burst *burst, uint32_t errors,
+ZSDR_CODE(COLD, rx_dump)
+static void rx_dump(const struct shell *sh, const struct zsdr_rx_burst *burst, uint32_t errors,
 		    const struct ofdm_rx_info *info)
 {
 	shell_print(sh, "frame with %u bit errors, start %d, MER %.1f dB", errors, info->start,
@@ -406,18 +406,18 @@ static void rx_dump(const struct shell *sh, const struct esp_sdr_rx_burst *burst
 }
 
 /* The capture and decode loop; with -d it stops at the first frame with errors. */
-ESP_SDR_CODE(COLD, rx_loop)
+ZSDR_CODE(COLD, rx_loop)
 static void rx_loop(const struct shell *sh, struct rx_opts *opts, struct rx_totals *totals,
 		    size_t bits)
 {
 	for (uint32_t k = 0; k < opts->count; k++) {
-		struct esp_sdr_rx_burst burst;
+		struct zsdr_rx_burst burst;
 		struct ofdm_rx_info info;
 		struct rx_saved saved;
 		uint32_t start = cyc(), errors;
 
 		/* Two frames hold a whole copy wherever the capture starts. */
-		if (esp_sdr_rx_capture(RX_RATE,
+		if (zsdr_rx_capture(RX_RATE,
 				       opts->full ? WINDOW : MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)),
 				       &burst) != 0) {
 			continue;
@@ -450,7 +450,7 @@ static void rx_loop(const struct shell *sh, struct rx_opts *opts, struct rx_tota
 	}
 }
 
-ESP_SDR_CODE(COLD, rx_summary)
+ZSDR_CODE(COLD, rx_summary)
 static void rx_summary(const struct shell *sh, const struct rx_opts *opts,
 		       const struct rx_totals *totals, size_t bits)
 {
@@ -489,7 +489,7 @@ static void rx_summary(const struct shell *sh, const struct rx_opts *opts,
 	}
 }
 
-ESP_SDR_CODE(COLD, cmd_rx)
+ZSDR_CODE(COLD, cmd_rx)
 static int cmd_rx(const struct shell *sh, size_t argc, char **argv)
 {
 	struct rx_opts opts = {.count = 100};
@@ -516,7 +516,7 @@ static int cmd_rx(const struct shell *sh, size_t argc, char **argv)
  * n in its header and bits that are a function of n; the receiver regenerates
  * them and counts what it saw, what it lost and the bit errors.
  */
-static ESP_SDR_DATA(BULK, stream_bits) uint8_t stream_bits[BITS_MAX];
+static ZSDR_DATA(BULK, stream_bits) uint8_t stream_bits[BITS_MAX];
 
 static uint32_t stream_seed(uint32_t seq)
 {
@@ -534,7 +534,7 @@ static void stream_hdr(uint8_t *hdr, uint32_t seq)
 /* SNR per subcarrier from the decision errors of QPSK frames (always decided right), in dB. */
 static int cmd_snr(const struct shell *sh, size_t argc, char **argv)
 {
-	static ESP_SDR_DATA(BULK, sc) float sc[OFDM_CH_MAX];
+	static ZSDR_DATA(BULK, sc) float sc[OFDM_CH_MAX];
 	uint32_t count = 50, found = 0;
 	enum ofdm_mod keep = mod;
 	char line[100];
@@ -553,10 +553,10 @@ static int cmd_snr(const struct shell *sh, size_t argc, char **argv)
 	ctx.sc_err = sc;
 	link_mac_pause(true);
 	for (uint32_t k = 0; k < count; k++) {
-		struct esp_sdr_rx_burst burst;
+		struct zsdr_rx_burst burst;
 		struct ofdm_rx_info info;
 
-		if (esp_sdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &burst) != 0 ||
+		if (zsdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &burst) != 0 ||
 		    ofdm_rx_begin(&ctx, burst.words, burst.count, rx_hdr, &info) != 0) {
 			continue;
 		}
@@ -659,13 +659,13 @@ static int cmd_stx(const struct shell *sh, size_t argc, char **argv)
 	link_mac_pause(true);
 	ofdm_test_bits(stream_bits, ofdm_frame_bits(&ctx, mod), stream_seed(0));
 	stream_hdr(hdr, 0);
-	(void)ofdm_tx_build(&ctx, &txb, mod, hdr, stream_bits, esp_sdr_tx_loop_buf(bank, &words));
-	ret = esp_sdr_tx_loop_begin(TX_RATE);
+	(void)ofdm_tx_build(&ctx, &txb, mod, hdr, stream_bits, zsdr_tx_loop_buf(bank, &words));
+	ret = zsdr_tx_loop_begin(TX_RATE);
 	if (ret == 0) {
 		uint32_t start = cyc(), deadline = start;
 		uint32_t period = k_us_to_cyc_ceil32(period_us);
 
-		ret = esp_sdr_tx_loop_start(bank, ctx.len);
+		ret = zsdr_tx_loop_start(bank, ctx.len);
 		while (ret == 0 && k_cyc_to_ms_floor32(cyc() - start) < millis) {
 			uint32_t began = cyc(), build_us;
 
@@ -674,7 +674,7 @@ static int cmd_stx(const struct shell *sh, size_t argc, char **argv)
 			ofdm_test_bits(stream_bits, ofdm_frame_bits(&ctx, mod), stream_seed(seq));
 			stream_hdr(hdr, seq);
 			(void)ofdm_tx_build(&ctx, &txb, mod, hdr, stream_bits,
-					    esp_sdr_tx_loop_buf(bank, &words));
+					    zsdr_tx_loop_buf(bank, &words));
 			build_us = k_cyc_to_us_floor32(cyc() - began);
 			build_max = MAX(build_max, build_us);
 			deadline += period;
@@ -684,9 +684,9 @@ static int cmd_stx(const struct shell *sh, size_t argc, char **argv)
 			}
 			while ((int32_t)(deadline - cyc()) > 0) {
 			}
-			ret = esp_sdr_tx_loop_start(bank, ctx.len);
+			ret = zsdr_tx_loop_start(bank, ctx.len);
 		}
-		esp_sdr_tx_loop_end();
+		zsdr_tx_loop_end();
 	}
 	link_mac_pause(false);
 	shell_print(sh, "stx done: %u frames of %u bits, period %u us, build max %u us, "
@@ -722,11 +722,11 @@ static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 	link_mac_pause(true);
 	start = cyc();
 	while (k_cyc_to_ms_floor32(cyc() - start) < millis) {
-		struct esp_sdr_rx_burst burst;
+		struct zsdr_rx_burst burst;
 		struct ofdm_rx_info info;
 		uint32_t seq, nseq, errors = 0;
 
-		if (esp_sdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &burst) != 0) {
+		if (zsdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &burst) != 0) {
 			continue;
 		}
 		caps++;

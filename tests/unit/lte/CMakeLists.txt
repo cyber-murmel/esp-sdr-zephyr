@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Unit test of include/esp_sdr/esp_sdr_lte.h (PSS search, SSS decode and the carrier offset from
+# Unit test of include/zsdr/zsdr_lte.h (PSS search, SSS decode and the carrier offset from
 # the phase between them) on native_sim, with synthetic synchronization symbols. Header-only.
 
 cmake_minimum_required(VERSION 3.20.0)

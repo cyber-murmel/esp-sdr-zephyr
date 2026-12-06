@@ -49,11 +49,11 @@ never runs the ring, so bank 0 is free in its boots.
 #### The area
 
 - An internal RAM area has one user per boot.
-- Buffers an app must keep in internal RAM (`ESP_SDR_HIGH_BUF_DEFINE()`,
-  `ESP_SDR_HIGH_STACK_DEFINE()`) become loader objects in `multiapp_area`, 24 KB of the high region
+- Buffers an app must keep in internal RAM (`ZSDR_HIGH_BUF_DEFINE()`,
+  `ZSDR_HIGH_STACK_DEFINE()`) become loader objects in `multiapp_area`, 24 KB of the high region
   (`AREA` in `multiapp_extension()`).
 - osmosdr takes 23 KB; the 802.15.4 driver gets the area in the other boots
-  (`CONFIG_ESP_SDR_IEEE802154_HIGH_RAM_APP`).
+  (`CONFIG_ZSDR_IEEE802154_HIGH_RAM_APP`).
 - The area has one owner per boot: an `AREA` app, `ieee154`, or the `wifi` module (its private heap
   is the whole area, so `wifi` is declared `AREA`). The objects of every extension start at the
   area's beginning, so two owners would overlay each other.
@@ -87,7 +87,7 @@ never runs the ring, so bank 0 is free in its boots.
 | DFU | every boot | 0 |
 
 The classes take IN endpoints first fit, in registration order (the classes sort by name:
-`cdc_acm_0`, `cdc_ncm_0`, `dfu_dfu`, `esp_sdr_usb`, `msc_0`), and an endpoint is bulk only if its
+`cdc_acm_0`, `cdc_ncm_0`, `dfu_dfu`, `iq_osmosdr`, `msc_0`), and an endpoint is bulk only if its
 FIFO holds a packet (`dwc2_driver_preinit()`: 64 bytes at full speed, 512 on the S31, whose
 controller is high-speed capable). The endpoints each profile ends up with:
 

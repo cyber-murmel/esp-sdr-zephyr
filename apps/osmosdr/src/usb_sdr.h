@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The SDR's USB function: one vendor interface with a bulk IN and a bulk OUT
- * endpoint, and the vendor control requests of esdr_proto.h.
+ * endpoint, and the vendor control requests of zsdr_proto.h.
  */
 
 #ifndef USB_SDR_H_

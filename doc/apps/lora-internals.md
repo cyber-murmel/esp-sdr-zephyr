@@ -18,14 +18,14 @@ takes `boards/esp32s3_devkitc_procpu.overlay` (PSRAM size) and `.conf` (octal PS
 capture buffer, 4 MS/s `s16` by default); the XIAO takes the same `.conf` settings in
 `boards/xiao_esp32s3_procpu.conf` (its board devicetree already sizes the PSRAM). The CDC shell devicetree is
 `socs/esp32s3_procpu.overlay` for every S3 board. A ring run that ends at its radio window
-(`ESP_SDR_RING_WINDOW`, return 0) or is refused (`-EBUSY`) ends the capture with
+(`ZSDR_RING_WINDOW`, return 0) or is refused (`-EBUSY`) ends the capture with
 `-ECANCELED` or `-EBUSY` and a message; neither is retried.
 
-The S3 transmits only with `CONFIG_APP_LORA_TX` (DevKitC, see [S3 transmit](#s3-transmit)); the T3-S3 keeps `CONFIG_ESP_SDR_TX` off and nothing there calls a transmit function. The SX1280 sends only when a shell command says so, at the power fixed by
+The S3 transmits only with `CONFIG_APP_LORA_TX` (DevKitC, see [S3 transmit](#s3-transmit)); the T3-S3 keeps `CONFIG_ZSDR_TX` off and nothing there calls a transmit function. The SX1280 sends only when a shell command says so, at the power fixed by
 `CONFIG_APP_SX_POWER_DBM` (default -18 dBm, no shell argument sets it; the board's devicetree
 clamps to 3 dBm, the external PA's rated input).
 
-The shell is a CDC-ACM port on the USB OTG port (`ESP-SDR LoRa`), with MCUboot and DFU as the other S3 apps. Zephyr's own `lora` shell is left out: its tx-power argument would set the drive.
+The shell is a CDC-ACM port on the USB OTG port (`zsdr LoRa`), with MCUboot and DFU as the other S3 apps. Zephyr's own `lora` shell is left out: its tx-power argument would set the drive.
 
 ## Shell details
 
@@ -45,7 +45,7 @@ What the shortened cells of the README's shell table leave out:
 
 The ring runs on CPU 1 (decimation by 4 with the -fs/4 mix, every fourth pair; the sums of
 four with `CONFIG_APP_RING_SUMS`), 2048 pair units, and stages its output in SRAM bank 2
-(`esp_sdr_ring_stage.h`): 16240 samples, 4.06 ms at 4 MS/s, touched from IRAM only. The shell
+(`zsdr_ring_stage.h`): 16240 samples, 4.06 ms at 4 MS/s, touched from IRAM only. The shell
 thread, pinned to CPU 0, copies the stage into the PSRAM buffer. A hole in the stream (a restarted
 ring, a lapped reader) is counted and its place noted (`gaps`, `first_gap`).
 
@@ -76,7 +76,7 @@ bank 2 as the stage, so the DRAM image has to end below 0x3fcb0000. In it: the 1
 (copied from wpan, to trim after `slora mem`), shell 3072, logging 1536, main 1536, USB 2048,
 DWC2 1280, CDC-ACM 1024, ISR 1024 and idle 512 per CPU, the shell's 512 and 1024 byte rings,
 about 31 KiB of what is named; the ring and send thread stacks (2 x 2048) go above the banks
-(`ESP_SDR_HIGH`). There is no network stack, which wpan has.
+(`ZSDR_HIGH`). There is no network stack, which wpan has.
 
 ## Dump frame
 
@@ -92,15 +92,15 @@ Data: I/Q pairs. `s16` is in the ring's box4 counts (full scale 8192).
 
 ## S3 transmit
 
-`apps/lora/src/s3tx.c` (`CONFIG_APP_LORA_TX`, selects `ESP_SDR_TX`, `ESP_SDR_LORA`) feeds `lora_tx_render()` (`lib/lora/lora_tx.c`) into the gapless ring:
+`apps/lora/src/s3tx.c` (`CONFIG_APP_LORA_TX`, selects `ZSDR_TX`, `ZSDR_LORA`) feeds `lora_tx_render()` (`lib/lora/lora_tx.c`) into the gapless ring:
 
-- Rate 5 MS/s (40 MS/s over 8, linearly interpolated by the DAC player with the PIE vector routine `esp_sdr_pie_interp8`, about 34 cycles per 8 output samples, checked at boot and shown by `slora tx dac`). LO = floor(channel MHz) - 1, IF = channel - LO in [1, 2) MHz, so the carrier leak of the LO is outside the channel; `lora_tx_init()` refuses `|IF + cfo| + BW/2 >= 0.45 fs` (BW 1625 needs the channel under 0.43 MHz above a whole MHz).
+- Rate 5 MS/s (40 MS/s over 8, linearly interpolated by the DAC player with the PIE vector routine `zsdr_pie_interp8`, about 34 cycles per 8 output samples, checked at boot and shown by `slora tx dac`). LO = floor(channel MHz) - 1, IF = channel - LO in [1, 2) MHz, so the carrier leak of the LO is outside the channel; `lora_tx_init()` refuses `|IF + cfo| + BW/2 >= 0.45 fs` (BW 1625 needs the channel under 0.43 MHz above a whole MHz).
 - Amplitude: `slora tx opt ... <amp>` is the peak of the DAC words (of 511, default 100 as in `samples/tx_tone`). The generator renders `amp * 64` as int16, and the DAC takes `int16 >> 6`.
-- Per frame: gain step set and read back (at most `APP_LORA_TX_GAIN_MAX`, default 0), `esp_sdr_tx_start()` (LO offset 0), zeros of the prebuffer plus a chunk (`ESP_SDR_TX_DAC_PREBUF_MS`, 1 ms on the DevKitC: the player waits for it), the frame, 1 ms of zeros, wait until the ring is empty plus 3 ms, `esp_sdr_tx_stop()`, receiver LO and gain restored (`rx_set`).
+- Per frame: gain step set and read back (at most `APP_LORA_TX_GAIN_MAX`, default 0), `zsdr_tx_start()` (LO offset 0), zeros of the prebuffer plus a chunk (`ZSDR_TX_DAC_PREBUF_MS`, 1 ms on the DevKitC: the player waits for it), the frame, 1 ms of zeros, wait until the ring is empty plus 3 ms, `zsdr_tx_stop()`, receiver LO and gain restored (`rx_set`).
 - The renderer runs in the shell's thread at priority 6 (the DAC's fillers are 5, the leader on CPU 1), so no stack in the full internal RAM. It keeps at most `TX_QUEUE_MAX_SAMPLES` queued (11776 of the 16384 on the DevKitC: the ring less the DAC's staged blocks and a chunk). Frames of up to `APP_LORA_TX_PRERENDER_KB` (256 KiB, 65536 samples, 13 ms) are rendered before the radio comes on. `slora tx bench` prints the renderer's cycles per sample against the 48 cycle budget of one CPU.
 - `late` is the DAC's under-runs and restarts at the end of the frame's last write (the zeros after it are not counted); `drop` the input samples it dropped, late fills included.
 - The channel, and the image of the LO (2 LO - channel), must lie inside 2400 to 2483.5 MHz, so the lowest channels (below about 2403 MHz) are refused.
-- Memory: the generator state (5.2 kB), a 512 sample chunk and the pre-rendered frame are in the PSRAM, the DAC's input ring is 16384 samples (64 KiB) in SRAM bank 0 (`ESP_SDR_TX_DAC_RING_BANK0`), the bank the receive ring reserves, so a TX stream is refused with -EBUSY while the receive ring runs. The ring in the PSRAM was too slow: a block's read cost about 120k cycles at 40 MHz octal. Image sizes without and with TX (bytes): DevKitC dram0 128976 to 138896, iram0 83576 to 85148, flash 285636 to 353732, ext_dram 6400 KB to 6983 KB. The XIAO keeps TX off: the DAC's stacks and staging buffer (about 7 KiB) would need the internal RAM its receiver fills (`APP_LORA_RX_DRAM_KB` 10 would drop to 2). The T3-S3 does not get TX either.
+- Memory: the generator state (5.2 kB), a 512 sample chunk and the pre-rendered frame are in the PSRAM, the DAC's input ring is 16384 samples (64 KiB) in SRAM bank 0 (`ZSDR_TX_DAC_RING_BANK0`), the bank the receive ring reserves, so a TX stream is refused with -EBUSY while the receive ring runs. The ring in the PSRAM was too slow: a block's read cost about 120k cycles at 40 MHz octal. Image sizes without and with TX (bytes): DevKitC dram0 128976 to 138896, iram0 83576 to 85148, flash 285636 to 353732, ext_dram 6400 KB to 6983 KB. The XIAO keeps TX off: the DAC's stacks and staging buffer (about 7 KiB) would need the internal RAM its receiver fills (`APP_LORA_RX_DRAM_KB` 10 would drop to 2). The T3-S3 does not get TX either.
 
 ### On-air check
 
@@ -121,10 +121,10 @@ BW 203 fails on the carrier offset of the S3: with `--cfo -53500` (`+53500` rece
 
 ## Crystal correction
 
-The S3's crystal error shifts the whole carrier: the DevKitC's transmit (53.5 kHz off at 2475 MHz) needed `slora tx opt ... -53500` and the XIAO's receiver a prior of -17000. The library already corrects it in ppb: `esp_sdr_tune()` asks the PLL for f / (1 + ppb) (`lib/esp_sdr/src/esp_sdr.c`) on every `esp_sdr_set_freq()`, including the start of each TX ring stream, so receive and transmit move alike. The ppb in force comes from, in this order:
+The S3's crystal error shifts the whole carrier: the DevKitC's transmit (53.5 kHz off at 2475 MHz) needed `slora tx opt ... -53500` and the XIAO's receiver a prior of -17000. The library already corrects it in ppb: `zsdr_tune()` asks the PLL for f / (1 + ppb) (`lib/zsdr/src/zsdr.c`) on every `zsdr_set_freq()`, including the start of each TX ring stream, so receive and transmit move alike. The ppb in force comes from, in this order:
 
-1. The stored calibration (settings key `esp_sdr/cal`, applied by `esp_sdr_init()`), if there is one.
-2. The board's starting value `CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB` (`apps/lora/boards/<board>.conf`): 21300 on the DevKitC (`txcal`, below), 6900 on the XIAO (17 kHz low at 2450 MHz, its sign not yet checked on air). Both are measured against the bench T3-S3's SX1280. The T3-S3 has none (0): its 52.7 ppm is beyond `ESP_SDR_FREQ_CORR_MAX_PPB` (50000), so it keeps `--cfo-ppm` and the default 0.
+1. The stored calibration (settings key `esp_sdr/cal`, applied by `zsdr_init()`), if there is one.
+2. The board's starting value `CONFIG_ZSDR_FREQ_CORR_DEFAULT_PPB` (`apps/lora/boards/<board>.conf`): 21300 on the DevKitC (`txcal`, below), 6900 on the XIAO (17 kHz low at 2450 MHz, its sign not yet checked on air). Both are measured against the bench T3-S3's SX1280. The T3-S3 has none (0): its 52.7 ppm is beyond `ZSDR_FREQ_CORR_MAX_PPB` (50000), so it keeps `--cfo-ppm` and the default 0.
 3. 0 (the option's default, so the other apps are unchanged).
 
 With a correction in force `--cfo -53500` is no longer needed; `slora tx opt` `cfo_hz` and `slora rx start --cfo` stay as per run overrides in both directions, both default to 0.
@@ -133,16 +133,16 @@ Storage: `apps/lora/calstore.conf` and `calstore.overlay` (DevKitC and XIAO) put
 
 `slora cal`:
 
-- `show`: `cal: applied_ppb=<n> source=stored|board default|none|set by hand this boot, not stored`, the source being what is applied ("applied at radio start" is added while `esp_sdr_init()` has not run, the radio coming up on first use), and the stored record (ppb, spread, carrier, estimates).
+- `show`: `cal: applied_ppb=<n> source=stored|board default|none|set by hand this boot, not stored`, the source being what is applied ("applied at radio start" is added while `zsdr_init()` has not run, the radio coming up on first use), and the stored record (ppb, spread, carrier, estimates).
 - `run <n 3..64> <timeout_s>`: with `slora rx start` running on the channel of one transmitter, it collects the carrier offset (`cfo_hz`) of `n` frames with a good CRC, prints `n`, mean, sd, min and max, stops the receiver, applies the new correction and stores it. Restart the receiver afterwards. It changes nothing when fewer than `n` frames arrive in time, when the standard deviation exceeds 1000 ppb of the LO (2.4 kHz at 2.45 GHz: frames of one transmitter agree to a few bins; more means two transmitters, decodes on noise or a crystal still warming up) or when the result is beyond +-50000 ppb.
 - `set <ppb>`: apply and store by hand; `clear`: delete the record and go back to the board's value. Both refuse while the receiver runs (a ring run holds the radio).
 
-With `CONFIG_ESP_SDR_CALSTORE` on, `-ENOTSUP` from the store means ZMS refused the storage partition (it holds foreign data, such as an old FAT volume), and `cal` reports `store failed`. Recovery: erase the partition (192 KiB at 0x3b0000) and reset, the next store formats it as ZMS:
+With `CONFIG_ZSDR_CALSTORE` on, `-ENOTSUP` from the store means ZMS refused the storage partition (it holds foreign data, such as an old FAT volume), and `cal` reports `store failed`. Recovery: erase the partition (192 KiB at 0x3b0000) and reset, the next store formats it as ZMS:
 
 ```
 esptool --chip esp32s3 erase-region 0x3b0000 0x30000
 ```
-`run` takes the PLL's whole-kHz rounding into account: `esp_sdr_get_lo_residual_hz()` is the LO's offset above the frequency asked for, so the frames' offset (transmitter minus LO) is too low by that much and the residual is added to the mean before the update (printed as `residual_hz`). Without it, repeated runs would not converge to the same value.
+`run` takes the PLL's whole-kHz rounding into account: `zsdr_get_lo_residual_hz()` is the LO's offset above the frequency asked for, so the frames' offset (transmitter minus LO) is too low by that much and the residual is added to the mean before the update (printed as `residual_hz`). Without it, repeated runs would not converge to the same value.
 
 The sign (`apps/lora/src/cal.c`): the PLL runs e ppb high, so the LO sits at f (1 + e - ppb) and a ppb equal to e puts it on f. The receiver reports a frame's carrier offset as transmitter minus LO, so with `old` in force the mean is -f (e - old), and `new = old - mean * 1e9 / f_lo` (f_lo is the LO, 4 MHz below the center). A transmitter 17 kHz below the LO at 2450 MHz gives +6939 ppb. The SX1280 is the reference (the three boards' values against it differ: 21600, 6900 and 52.7 ppm, so part of every measured error is its own crystal). The arithmetic is in `apps/lora/src/cal_math.c` with `tests/unit/lora_cal`.
 
@@ -151,7 +151,7 @@ The DevKitC has no soft receiver, so the host calibrates its transmit: `lora_cap
 ## Live receive
 
 The XIAO build (`CONFIG_APP_LORA_RX=y` in `boards/xiao_esp32s3_procpu.conf`, which selects
-`ESP_SDR_LORA`) runs the portable receiver `lib/lora` (`include/esp_sdr/lora_phy.h`) on the
+`ZSDR_LORA`) runs the portable receiver `lib/lora` (`include/zsdr/lora_phy.h`) on the
 ring's output, as `lib/ieee802154` runs its PHY: the ring on CPU 1 fills the stage, one PHY thread
 pinned to CPU 0 reads the stage in place and calls `lora_phy_feed()` in blocks of 1024 samples,
 frames go to a `k_msgq` of `CONFIG_APP_LORA_FRAMES` (128, in PSRAM; a full queue drops its
@@ -172,7 +172,7 @@ Defaults are the bench's: `--fs 4` (2 halves the stage's rate and the cycles; BW
 `--gain auto`, `--cfo` `CONFIG_APP_LORA_CFO_HZ` (0: the crystal correction, below, takes out the offset the XIAO needed -17000 for), `--sync 0x12` (the byte of the SX1280's 0x1424, `lora_cap.py`'s default), `--inv 1`
 (`iq_inverted`: the SX1280's standard I/Q falls in the S3's baseband), a DC remover of 2^14 samples.
 `--fe 1` (default with SMP) runs the front end (15 to 25 cycles a sample) in the ring loop's idle polls on CPU 1
-(`esp_sdr_ring_set_idle()`) into a 1024 sample SPSC ring (`lora_phy_fe_*`; an epoch counter keeps a reset from
+(`zsdr_ring_set_idle()`) into a 1024 sample SPSC ring (`lora_phy_fe_*`; an epoch counter keeps a reset from
 mixing old and new samples) that the receiver on CPU 0 pumps; `--fe 0`: in the receiver's thread. `--dec 2` (default when BW/2 + max(50 kHz, abs(CFO prior) + 25 kHz) <= 0.2156 of `--fs`: BW 1625 at 4 with a prior up to 25 kHz; an explicit `--dec 2` that does not fit is an error) puts a 23 tap halfband filter and every second sample in front of the front end (`fe_decim`: the NCO, ring, resampler and positions run at fs/2; 34 dB against the fold, 0.35 dB ripple), `--dec 0` without. The coding rate argument is accepted and ignored: the explicit header carries it. `auto` measures
 the rms per component over the first 40 ms of stream (DC taken out) and sets the digital gain with
 `lora_phy_gain_for(rms_in x 5.6, 3000)` (15 dB of headroom for a frame over the noise, capped at
@@ -180,7 +180,7 @@ the rms per component over the first 40 ms of stream (DC taken out) and sets the
 
 `slora bench <sf> <bw> [--fs 2|4] [--dec 0|2] [--frame]` (`CONFIG_APP_LORA_BENCH`, needs the receiver stopped)
 feeds synthetic noise (or one frame) through the receiver with the CCOUNT profiling hooks of
-`lib/lora` (`CONFIG_ESP_SDR_LORA_PROF`) and prints `bench:` lines: cycles per input sample in total
+`lib/lora` (`CONFIG_ZSDR_LORA_PROF`) and prints `bench:` lines: cycles per input sample in total
 and by part (front end, window, FFT, peak search, rest), the share of real time and the budget (60 cycles
 per sample at 4 MS/s, 120 at 2 MS/s), and windows per symbol by state (1 in DETECT). `front_parts`
 splits the front end into the conditioning (`fe`: DC, gain, carrier offset, I/Q) and the resampler
@@ -188,8 +188,8 @@ splits the front end into the conditioning (`fe`: DC, gain, carrier offset, I/Q)
 models (`lib/lora/lora_pie_model.c`, which the host build runs too) and prints PASS or FAIL (all
 diffs 0) and the cycles of each.
 
-The S3 build runs the hot loops on the vector unit (PIE; `CONFIG_ESP_SDR_LORA_PIE_FFT` for the FFT,
-`CONFIG_ESP_SDR_LORA_PIE_KERN` for the kernels, `CONFIG_ESP_SDR_LORA_IRAM` puts the hot code in IRAM): the front
+The S3 build runs the hot loops on the vector unit (PIE; `CONFIG_ZSDR_LORA_PIE_FFT` for the FFT,
+`CONFIG_ZSDR_LORA_PIE_KERN` for the kernels, `CONFIG_ZSDR_LORA_IRAM` puts the hot code in IRAM): the front
 end on blocks of 8 samples, the resampler, the window's interpolator and dechirp, the history copy of `--fe 1`, the
 power sum and the strongest bin of the peak search; input and chip ring are planar. The host build (and
 `tests/unit/lora_phy`) runs bit exact C models of the kernels; interrupts are off while vector registers are live.

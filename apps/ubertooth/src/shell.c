@@ -13,10 +13,10 @@
 #include <zephyr/shell/shell.h>
 
 #include <esp_attr.h>
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_dsp.h>
-#include <esp_sdr/esp_sdr_rx.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_dsp.h>
+#include <zsdr/zsdr_rx.h>
+#include <zsdr/zsdr_place.h>
 
 #include "app_crash.h"
 #include "gfsk_demod.h"
@@ -42,7 +42,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-/* ubt tune <mhz a> <mhz b> [n]: time esp_sdr_set_freq() alternating between two frequencies. */
+/* ubt tune <mhz a> <mhz b> [n]: time zsdr_set_freq() alternating between two frequencies. */
 static int cmd_tune(const struct shell *sh, size_t argc, char **argv)
 {
 	unsigned long first_mhz = strtoul(argv[1], NULL, 10);
@@ -59,7 +59,7 @@ static int cmd_tune(const struct shell *sh, size_t argc, char **argv)
 	ubt_radio_take();
 	for (unsigned int k = 0; k < repeat_count; k++) {
 		uint64_t start_cycles = k_cycle_get_64();
-		int ret = esp_sdr_set_freq((uint32_t)((k & 1U) != 0U ? second_mhz : first_mhz));
+		int ret = zsdr_set_freq((uint32_t)((k & 1U) != 0U ? second_mhz : first_mhz));
 		uint32_t elapsed_us = (uint32_t)((k_cycle_get_64() - start_cycles) / CYC_PER_US);
 
 		if (ret != 0) {
@@ -79,7 +79,7 @@ static int cmd_tune(const struct shell *sh, size_t argc, char **argv)
 static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 {
 	unsigned long channel = strtoul(argv[1], NULL, 10);
-	int gain = argc > 2 ? atoi(argv[2]) : ESP_SDR_RX_GAIN_AUTO;
+	int gain = argc > 2 ? atoi(argv[2]) : ZSDR_RX_GAIN_AUTO;
 	struct ubt_rx_stats stats;
 	int ret = ubt_radio_rx_start((uint16_t)channel, gain);
 
@@ -98,12 +98,12 @@ static int cmd_rx_gain(const struct shell *sh, size_t argc, char **argv)
 		if (strcmp(argv[1], "guard") == 0) {
 			gain = UBT_RX_GAIN_GUARD;
 		} else if (strcmp(argv[1], "auto") == 0) {
-			gain = ESP_SDR_RX_GAIN_AUTO;
+			gain = ZSDR_RX_GAIN_AUTO;
 		} else {
 			gain = atoi(argv[1]);
-			if (gain < 0 || gain > esp_sdr_rx_gain_max()) {
+			if (gain < 0 || gain > zsdr_rx_gain_max()) {
 				shell_error(sh, "guard, auto or a gain index 0 to %d",
-					    esp_sdr_rx_gain_max());
+					    zsdr_rx_gain_max());
 				return -EINVAL;
 			}
 		}
@@ -112,7 +112,7 @@ static int cmd_rx_gain(const struct shell *sh, size_t argc, char **argv)
 	if (ubt_rx_gain == UBT_RX_GAIN_GUARD) {
 		shell_print(sh, "demodulating modes' gain: clip guard (BLE %d down to %d, BR %d)",
 			    ubt_guard_gain[0], ubt_guard_gain[UBT_GUARD_LEVELS - 1U], UBT_RX_GAIN);
-	} else if (ubt_rx_gain == ESP_SDR_RX_GAIN_AUTO) {
+	} else if (ubt_rx_gain == ZSDR_RX_GAIN_AUTO) {
 		shell_print(sh, "demodulating modes' gain: hardware AGC");
 	} else {
 		shell_print(sh, "demodulating modes' gain: %d", ubt_rx_gain);
@@ -153,10 +153,10 @@ static int cmd_rx_stats(const struct shell *sh, size_t argc, char **argv)
 
 #define BENCH_N 16384U
 /* The capture as the ring stores it, stream sample k at GFSK_IN_HIST + k, and a tail. */
-static ESP_SDR_DATA(BULK, bench_i8) int8_t bench_i8[GFSK_IN_HIST + BENCH_N + 16U];
-static ESP_SDR_DATA(BULK, bench_q8) int8_t bench_q8[GFSK_IN_HIST + BENCH_N + 16U];
+static ZSDR_DATA(BULK, bench_i8) int8_t bench_i8[GFSK_IN_HIST + BENCH_N + 16U];
+static ZSDR_DATA(BULK, bench_q8) int8_t bench_q8[GFSK_IN_HIST + BENCH_N + 16U];
 /* The same as the reference reads it: int16, (x << 6) + 32, each sample at the middle of its step. */
-static ESP_SDR_DATA(BULK, bench_i) int16_t bench_i[BENCH_N], bench_q[BENCH_N];
+static ZSDR_DATA(BULK, bench_i) int16_t bench_i[BENCH_N], bench_q[BENCH_N];
 
 /* The squelch passes open at the floor of an always emitting pass plus the modes' margin. */
 #define BENCH_SQ_MARGIN 14U
@@ -241,8 +241,8 @@ static uint32_t bench_pass(struct ubt_rx_sess *sess, uint8_t squelch, bool rando
 #ifdef CONFIG_APP_UBERTOOTH_GFSK_REF
 #include "gfsk_ref.h"
 
-static ESP_SDR_DATA(BULK, bench_ref) struct gfsk_ref bench_ref;
-static ESP_SDR_DATA(BULK, bench_ref_syms) struct gfsk_sym
+static ZSDR_DATA(BULK, bench_ref) struct gfsk_ref bench_ref;
+static ZSDR_DATA(BULK, bench_ref_syms) struct gfsk_sym
 	bench_ref_syms[GFSK_REF_OUT_CAP(UBT_RX_CHUNK)];
 
 struct bench_cmp {
@@ -352,7 +352,7 @@ static void bench_compare_all(const struct shell *sh, struct ubt_rx_sess *sess, 
  * group logic and the slicer; one with CONFIG_APP_UBERTOOTH_GFSK_REF compares every symbol with
  * the reference demodulator, in both modes, with pushes of 256 and of random sizes.
  */
-ESP_SDR_CODE(COLD, cmd_rx_bench)
+ZSDR_CODE(COLD, cmd_rx_bench)
 static int cmd_rx_bench(const struct shell *sh, size_t argc, char **argv)
 {
 	unsigned long channel = strtoul(argv[1], NULL, 10);
@@ -423,9 +423,9 @@ static int cmd_rx_bench(const struct shell *sh, size_t argc, char **argv)
 #define FFT_N      256U
 #define SPEC_GROUP 8U /* bins per printed line: 125 kHz */
 
-static ESP_SDR_DATA(BULK, fre) float fre[FFT_N], fim[FFT_N], twr[FFT_N / 2U], twi[FFT_N / 2U];
-static ESP_SDR_DATA(BULK, acc) float acc[FFT_N];
-static ESP_SDR_DATA(BULK, blk_i) int16_t blk_i[FFT_N], blk_q[FFT_N];
+static ZSDR_DATA(BULK, fre) float fre[FFT_N], fim[FFT_N], twr[FFT_N / 2U], twi[FFT_N / 2U];
+static ZSDR_DATA(BULK, acc) float acc[FFT_N];
+static ZSDR_DATA(BULK, blk_i) int16_t blk_i[FFT_N], blk_q[FFT_N];
 
 /* Average power spectrum of the running stream into acc[], mean I/Q into mi/mq; frames done. */
 static unsigned int spectrum(unsigned int frames, double *mean_i, double *mean_q)
@@ -435,7 +435,7 @@ static unsigned int spectrum(unsigned int frames, double *mean_i, double *mean_q
 
 	*mean_i = 0.0;
 	*mean_q = 0.0;
-	esp_sdr_fft_twiddles(twr, twi, FFT_N);
+	zsdr_fft_twiddles(twr, twi, FFT_N);
 	memset(acc, 0, sizeof(acc));
 	while (done < frames && k_uptime_get() < t_end) {
 		uint32_t first;
@@ -449,14 +449,14 @@ static unsigned int spectrum(unsigned int frames, double *mean_i, double *mean_q
 			continue;
 		}
 		for (unsigned int k = 0; k < FFT_N; k++) {
-			float window = esp_sdr_window(ESP_SDR_WINDOW_HANN, k, FFT_N);
+			float window = zsdr_window(ZSDR_WINDOW_HANN, k, FFT_N);
 
 			fre[k] = window * (float)blk_i[k];
 			fim[k] = window * (float)blk_q[k];
 			*mean_i += blk_i[k];
 			*mean_q += blk_q[k];
 		}
-		esp_sdr_fft(fre, fim, FFT_N, twr, twi, FFT_N);
+		zsdr_fft(fre, fim, FFT_N, twr, twi, FFT_N);
 		for (unsigned int k = 0; k < FFT_N; k++) {
 			acc[k] += fre[k] * fre[k] + fim[k] * fim[k];
 		}
@@ -550,7 +550,7 @@ static int cmd_rx_floor(const struct shell *sh, size_t argc, char **argv)
 	}
 	outer = 0.5f * (band_db(done, -2.0, -1.4) + band_db(done, 1.6, 2.0));
 	shell_print(sh, "gain %d: floor %.1f dBFS/bin, DC spur %.1f, in-channel %.1f, mean I %.0f Q %.0f",
-		    esp_sdr_rx_get_gain(), (double)outer, (double)band_db(done, -0.1, 0.1),
+		    zsdr_rx_get_gain(), (double)outer, (double)band_db(done, -0.1, 0.1),
 		    (double)band_db(done, 0.5, 1.5), mean_i, mean_q);
 	return 0;
 }
@@ -593,7 +593,7 @@ static int cmd_pollhold(const struct shell *sh, size_t argc, char **argv)
  * 40 symbols at 40 MS/s): the computed path, the replay with scalar copies and the replay with
  * 128-bit copies under the DAC filler's conditions (interrupts off). 267 MHz would be 1.0.
  */
-ESP_SDR_CODE(COLD, cmd_tx_bench)
+ZSDR_CODE(COLD, cmd_tx_bench)
 static int cmd_tx_bench(const struct shell *sh, size_t argc, char **argv)
 {
 	uint32_t times[3];

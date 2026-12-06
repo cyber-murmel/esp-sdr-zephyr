@@ -9,10 +9,10 @@ them, for one board (firmwareByBoard.<board>) or several. Every board needs an e
 FRONT_RUNNERS (one image per chip), and every image it names has to be built: the release
 publishes only these, so a new board or a missing image stops here. Per board, OUT_DIR gets:
 
-- esp-sdr-<name>-<tag>-<board>-<chip>.bin per front runner: the image's merged.bin, written at 0x0
-  with esptool or the web flasher; for the RP2040 esp-sdr-<name>-<tag>-<board>-rp2040.uf2 instead.
+- zsdr-<name>-<tag>-<board>-<chip>.bin per front runner: the image's merged.bin, written at 0x0
+  with esptool or the web flasher; for the RP2040 zsdr-<name>-<tag>-<board>-rp2040.uf2 instead.
   The chip is the last field so that a file name alone says what to write it to (parse_asset_name).
-- esp-sdr-<tag>-<board>.zip: everything collect.py wrote for all of the board's images: ELF
+- zsdr-<tag>-<board>.zip: everything collect.py wrote for all of the board's images: ELF
   files, map files, RAM and ROM reports, the signed USB DFU images, MCUboot (mcuboot.bin, its
   offset in flash_args), configs and multiapp's llext files.
 - firmware-<board>.json: one entry per front runner for the web flasher (doc/_extra/flasher) and
@@ -105,7 +105,7 @@ def flash_text(board, img, file):
 def note_text(board, img):
     """What to know before the command, as prose (the command stays alone to paste), or None."""
     if board == "why2025_badge" and img["chip"] == "esp32c6":
-        return "Connect to USB-C port J8 after running esdr.usb_to_c6() in the P4's MicroPython."
+        return "Connect to USB-C port J8 after running zsdr.usb_to_c6() in the P4's MicroPython."
     return None
 
 
@@ -151,7 +151,7 @@ def release_board(board_dir, images, tag, out):
             image, ext = next(src.glob("*.uf2")), "uf2"
         else:
             image, ext = src / "merged.bin", "bin"
-        asset = out / f"esp-sdr-{name}-{tag}-{board}-{img['chip']}.{ext}"
+        asset = out / f"zsdr-{name}-{tag}-{board}-{img['chip']}.{ext}"
         asset.write_bytes(image.read_bytes())
         entries.append({
             "board": board,
@@ -171,7 +171,7 @@ def release_board(board_dir, images, tag, out):
         })
     entries.sort(key=lambda e: (e["chip"], e["name"]))
 
-    zip_root = f"esp-sdr-{tag}-{board}"
+    zip_root = f"zsdr-{tag}-{board}"
     write_zip(board_dir, zip_root, out / f"{zip_root}.zip")
     (out / f"firmware-{board}.json").write_text(json.dumps(entries, indent=1) + "\n")
     every = [{"name": name, "chip": by_name[name]["chip"], "app": by_name[name]["app"],

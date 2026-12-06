@@ -6,16 +6,16 @@
 cmake_minimum_required(VERSION 3.20.0)
 
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
-project(esp_sdr_multiapp)
+project(zsdr_multiapp)
 
-include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/common.cmake)
+include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/common.cmake)
 
 target_include_directories(app PRIVATE include src)
 target_sources(app PRIVATE src/main.c src/apps.c src/drive.c src/drive_proxy.c src/runguard.c)
 target_sources_ifdef(CONFIG_MULTIAPP_STAGES app PRIVATE src/stage.c src/stage_shell.c)
-# The host's placement rules and its apps' (place.h, esp_sdr_place.h); each extension's scope is
+# The host's placement rules and its apps' (place.h, zsdr_place.h); each extension's scope is
 # its name.
-target_compile_definitions(app PRIVATE ESP_SDR_PLACE_SCOPE=multiapp)
+target_compile_definitions(app PRIVATE ZSDR_PLACE_SCOPE=multiapp)
 
 # Zephyr drops -Os from Xtensa extensions (cmake/compiler/gcc/target_xtensa.cmake);
 # unoptimized, they need several times the stack and code.
@@ -151,7 +151,7 @@ endfunction()
 # KCONFIG below is another keyword, the module's fragment). USB: the classes it needs besides the
 # shell and DFU; the host adds its drive,
 # MULTIAPP_USB_MSC (src/profile.h), to every profile but an NCM app's. AREA: it has buffers in
-# the area (ESP_SDR_HIGH_BUF_DEFINE()). CONSOLE: it takes the CDC-ACM port from the shell for
+# the area (ZSDR_HIGH_BUF_DEFINE()). CONSOLE: it takes the CDC-ACM port from the shell for
 # the boot, and its main() starts with USB up. BANK2: the boot gets SRAM dump bank 2 as a
 # second internal heap, which a module that does not fit in module_heap loads into; the SDR then
 # never uses that bank (rings on banks 0 and 1, no bursts or transmit). On the ESP32-S31 the bank is
@@ -374,8 +374,8 @@ function(multiapp_extension name)
       ${app_confs} ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/appconfig.py)
     llext_compile_options(${name}_ext "$<$<COMPILE_LANGUAGE:C>:SHELL:-include ${app_config}>")
   endif()
-  # Each extension's own placement rules (esp_sdr_place.h, place.h includes the apps').
-  llext_compile_definitions(${name}_ext MULTIAPP_NAME=${name} ESP_SDR_PLACE_SCOPE=${name})
+  # Each extension's own placement rules (zsdr_place.h, place.h includes the apps').
+  llext_compile_definitions(${name}_ext MULTIAPP_NAME=${name} ZSDR_PLACE_SCOPE=${name})
   llext_include_directories(${name}_ext
     ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/include
     ${apps_dir}/../lib/app_common/include
@@ -495,7 +495,7 @@ endfunction()
 # The stages' ABI hashes: the headers an app shares with its kernels (include/multiapp/stage.h).
 multiapp_stage_abi(hello_op HEADERS ${CMAKE_CURRENT_LIST_DIR}/ext/hello_stage.h)
 multiapp_stage_abi(ring_sink HEADERS ${bench_dir}/rfprobe/src/ring_stage.h
-                   ${apps_dir}/../include/esp_sdr/esp_sdr_diag16.h INTERNAL)
+                   ${apps_dir}/../include/zsdr/zsdr_diag16.h INTERNAL)
 
 # Signed extensions (src/extsig.c): the MCUboot signing key signs each file, the host holds its public
 # half (generated here) and checks every file it did not build in. Only with that key (sysbuild, ED25519).
@@ -509,12 +509,12 @@ if(CONFIG_MCUBOOT_SIGNATURE_KEY_FILE AND CONFIG_SOC_SERIES_ESP32S31)
                   OUTPUT_QUIET ERROR_QUIET)
   if(NOT pubkey_rc EQUAL 0)
     if(CONFIG_MULTIAPP_SIGNED_EXTENSIONS)
-      # The image is signed with the own key (SB_CONFIG_ESDR_SIGNING=y): no unsigned extensions then
+      # The image is signed with the own key (SB_CONFIG_ZSDR_SIGNING=y): no unsigned extensions then
       message(FATAL_ERROR "multiapp: ${MULTIAPP_EXT_SIGN_KEY} is not a readable ED25519 key, so the extension "
-                          "files cannot be signed: ESDR_SIGNING_KEY must name an ED25519 key file (unset, "
+                          "files cannot be signed: ZSDR_SIGNING_KEY must name an ED25519 key file (unset, "
                           "MCUboot's development key signs)")
     endif()
-    # Signing is off (SB_CONFIG_ESDR_SIGNING=n: an RSA or ECDSA key)
+    # Signing is off (SB_CONFIG_ZSDR_SIGNING=n: an RSA or ECDSA key)
     message(WARNING "multiapp: ${MULTIAPP_EXT_SIGN_KEY} is not an ED25519 key: extension files are NOT "
                     "signed and the host does not verify them; fs_mgmt refuses *.llext writes")
     set(MULTIAPP_EXT_SIGN_KEY)
@@ -541,7 +541,7 @@ if(CONFIG_SSH_USER_KEY_ED25519 AND NOT MULTIAPP_EXT_SIGN_KEY)
   # src/sshd.c checks the logins of Ed25519 keys with this verifier, built only with the signing key: without it every
   # such login would fail
   message(FATAL_ERROR "multiapp: SSH_USER_KEY_ED25519 needs the ED25519 verifier of the signed extensions, which "
-                      "is built with an ED25519 signing key (SB_CONFIG_ESDR_SIGNING, with ESDR_SIGNING_KEY or "
+                      "is built with an ED25519 signing key (SB_CONFIG_ZSDR_SIGNING, with ZSDR_SIGNING_KEY or "
                       "MCUboot's development key)")
 endif()
 target_sources(app PRIVATE src/extsig.c src/extsig_core.c)
@@ -550,8 +550,8 @@ if(CONFIG_SOC_SERIES_ESP32S3)
 # The radio, as modules every app that uses it needs: the PHY's blobs and what the HAL builds
 # around them (the ROM calls some of it with the cache off), the library, and the 802.15.4 driver
 # for wpan alone. The host keeps their Kconfig values and the dump banks' linker snippet
-# (CONFIG_ESP_SDR_AS_EXTENSION).
-include(${apps_dir}/../lib/esp_sdr/sources.cmake)
+# (CONFIG_ZSDR_AS_EXTENSION).
+include(${apps_dir}/../lib/zsdr/sources.cmake)
 include(${apps_dir}/../lib/ieee802154/sources.cmake)
 # The soft LoRa receiver (lib/lora, no Zephyr dependency): sets LORA_SOURCES for the apps that load it.
 include(${apps_dir}/../lib/lora/sources.cmake)
@@ -560,31 +560,31 @@ include(${apps_dir}/../lib/lora/sources.cmake)
 zephyr_compile_definitions(CONFIG_ESP32_WIFI_TASK_PINNED_TO_CORE_0=1)
 multiapp_blob(libphy ${ZEPHYR_HAL_ESPRESSIF_MODULE_DIR}/zephyr/blobs/lib/${CONFIG_SOC_SERIES}/libphy.a)
 multiapp_blob(librftest ${apps_dir}/../zephyr/blobs/lib/${CONFIG_SOC_SERIES}/librftest.a)
-# The radio arbiter (esp_sdr_arb.c) is in phy, which the Wi-Fi driver shares with the SDR: the real
+# The radio arbiter (zsdr_arb.c) is in phy, which the Wi-Fi driver shares with the SDR: the real
 # esp_phy_enable() and esp_phy_disable() are phy's, and its wraps (__wrap_esp_phy_enable(), exported)
 # are what wifi's calls reach. phy's own PLL tracking (CONFIG_ESP_WIFI_ENABLED, phy_common.c) is
 # filtered by the arbiter to Wi-Fi's own holds (__wrap_phy_param_track_tot()).
-if(NOT CONFIG_ESP_SDR_ARB)
-  message(FATAL_ERROR "multiapp: the S3's phy module holds the radio arbiter: CONFIG_ESP_SDR_ARB=y")
+if(NOT CONFIG_ZSDR_ARB)
+  message(FATAL_ERROR "multiapp: the S3's phy module holds the radio arbiter: CONFIG_ZSDR_ARB=y")
 endif()
 multiapp_module(phy INTERNAL
   LIBS ${libphy} ${librftest}
   VERSION_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/ext/phy.ver
   WRAP esp_phy_enable esp_phy_disable phy_param_track_tot
-  DEFINES ${ESP_SDR_PHY_DEFINES} CONFIG_ESP_WIFI_ENABLED
-  INCLUDES ${ESP_SDR_INCLUDES}
-  SOURCES ${ESP_SDR_PHY_SOURCES} ${ESP_SDR_ARB_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/ext/phy_down.c)
+  DEFINES ${ZSDR_PHY_DEFINES} CONFIG_ESP_WIFI_ENABLED
+  INCLUDES ${ZSDR_INCLUDES}
+  SOURCES ${ZSDR_PHY_SOURCES} ${ZSDR_ARB_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/ext/phy_down.c)
 multiapp_module(sdr INTERNAL HIGH_BSS REQUIRES phy
-  INCLUDES ${ESP_SDR_INCLUDES}
-  SOURCES ${ESP_SDR_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/ext/sdr_up.c)
+  INCLUDES ${ZSDR_INCLUDES}
+  SOURCES ${ZSDR_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/ext/sdr_up.c)
 multiapp_module(ieee154 INTERNAL DEVICES REQUIRES sdr SOURCES ${IEEE154_SOURCES})
-# The driver's waveform generator is a hot-swap stage of this module (lib/ieee802154/ieee154_esp_sdr.c,
+# The driver's waveform generator is a hot-swap stage of this module (lib/ieee802154/ieee154_zsdr.c,
 # tx_gen), not of the wpan app: the stage lives where the function pointer is used. Its kernels are
 # INTERNAL (the generator runs in the ring with interrupts off) and import nothing (the state comes
 # through the user argument), and share ieee154_dsp.h (the state struct, the slot templates) and
 # ieee154_phy.h (the frame's size) with the module: that is the stage's ABI.
 multiapp_stage_abi(tx_gen HEADERS ${apps_dir}/../lib/ieee802154/ieee154_dsp.h
-                   ${apps_dir}/../include/esp_sdr/ieee154_phy.h INTERNAL)
+                   ${apps_dir}/../include/zsdr/ieee154_phy.h INTERNAL)
 llext_compile_definitions(ieee154_ext MULTIAPP_STAGE_ABI_tx_gen=${stage_abi_tx_gen})
 multiapp_kernel(tx_gen_ref STAGE tx_gen APP ieee154 INTERNAL
   INCLUDES ${apps_dir}/../lib/ieee802154
@@ -619,11 +619,11 @@ set_source_files_properties(${vrt_49_2}/iq_pack.c PROPERTIES COMPILE_OPTIONS -O3
 # extension whose USB blocks and ring and USB thread stacks are in the area.
 set(osmosdr ${apps_dir}/osmosdr/src)
 multiapp_extension(osmosdr APP ${apps_dir}/osmosdr APP_KCONFIG ${apps_dir}/osmosdr/Kconfig.usb_fs STACK 1536 USB 2 AREA REQUIRES sdr # MULTIAPP_USB_VENDOR
-  SOURCES ${osmosdr}/main.c ${osmosdr}/sdr.c ${osmosdr}/shell.c ${apps_dir}/../lib/esdr/src/esdr_cal.c
-          ${apps_dir}/../lib/esdr/src/esdr_req.c)
+  SOURCES ${osmosdr}/main.c ${osmosdr}/sdr.c ${osmosdr}/shell.c ${apps_dir}/../lib/zsdr/src/zsdr_req_cal.c
+          ${apps_dir}/../lib/zsdr/src/zsdr_req.c)
 set_source_files_properties(${osmosdr}/sdr.c PROPERTIES COMPILE_OPTIONS "-O3;-ffp-contract=fast")
-set_source_files_properties(${apps_dir}/../lib/esdr/src/esdr_cal.c
-  ${apps_dir}/../lib/esdr/src/esdr_req.c PROPERTIES INCLUDE_DIRECTORIES
+set_source_files_properties(${apps_dir}/../lib/zsdr/src/zsdr_req_cal.c
+  ${apps_dir}/../lib/zsdr/src/zsdr_req.c PROPERTIES INCLUDE_DIRECTORIES
   "${osmosdr};${apps_dir}/../include")
 target_sources(app PRIVATE src/osmosdr.c ${osmosdr}/usb_sdr.c)
 set_source_files_properties(src/osmosdr.c ${osmosdr}/usb_sdr.c PROPERTIES
@@ -659,20 +659,20 @@ add_custom_target(multiapp_placement ALL
 add_dependencies(multiapp_placement ${logical_target_for_zephyr_elf})
 # The radio as one module: the PHY's blobs and what the HAL builds around them, and the library.
 # On this chip the PHY library's calls into two ROM functions go to wrappers in the library
-# (esp_sdr_s31.c), which only the module holding both can link. The ROM's PHY functions it calls
+# (zsdr_s31.c), which only the module holding both can link. The ROM's PHY functions it calls
 # are the host's (esp32s31.rom.phy.ld).
-include(${apps_dir}/../lib/esp_sdr/sources.cmake)
+include(${apps_dir}/../lib/zsdr/sources.cmake)
 multiapp_blob(libphy ${ZEPHYR_HAL_ESPRESSIF_MODULE_DIR}/zephyr/blobs/lib/${CONFIG_SOC_SERIES}/libphy.a)
 multiapp_blob(librftest ${apps_dir}/../zephyr/blobs/lib/${CONFIG_SOC_SERIES}/librftest.a)
 # The hal's PHY sources, a section per function: kept only where reached (ext/llext_riscv.ld).
-set_source_files_properties(${ESP_SDR_PHY_SOURCES} PROPERTIES
+set_source_files_properties(${ZSDR_PHY_SOURCES} PROPERTIES
   COMPILE_OPTIONS "-ffunction-sections;-fdata-sections")
 multiapp_module(sdr INTERNAL
   LIBS ${libphy} ${librftest}
   WRAP phy_set_channel_rfpll_freq phy_write_gain_mem
-  DEFINES ${ESP_SDR_PHY_DEFINES}
-  INCLUDES ${ESP_SDR_INCLUDES}
-  SOURCES ${ESP_SDR_PHY_SOURCES} ${ESP_SDR_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/ext/sdr_up.c)
+  DEFINES ${ZSDR_PHY_DEFINES}
+  INCLUDES ${ZSDR_INCLUDES}
+  SOURCES ${ZSDR_PHY_SOURCES} ${ZSDR_SOURCES} ${CMAKE_CURRENT_LIST_DIR}/ext/sdr_up.c)
 zephyr_link_libraries(
   -T${ZEPHYR_HAL_ESPRESSIF_MODULE_DIR}/components/esp_rom/${CONFIG_SOC_SERIES}/ld/${CONFIG_SOC_SERIES}.rom.phy.ld)
 
@@ -710,8 +710,8 @@ multiapp_extension(osmosdr APP ${apps_dir}/osmosdr APP_KCONFIG ${apps_dir}/osmos
   PRELUDE ${CMAKE_CURRENT_LIST_DIR}/ext/usbd_prelude.h
   INCLUDES ${osmosdr} ${apps_dir}/../lib/app_common/include ${apps_dir}/../include ${ZEPHYR_BASE}/samples/subsys/usb/common
   SOURCES ${apps_dir}/osmosdr/src/hs/main.c ${apps_dir}/osmosdr/src/usb_start.c
-          ${apps_dir}/../lib/esdr/src/esdr_cal.c
-          ${apps_dir}/../lib/esdr/src/esdr_req.c)
+          ${apps_dir}/../lib/zsdr/src/zsdr_req_cal.c
+          ${apps_dir}/../lib/zsdr/src/zsdr_req.c)
 endif()
 
 # Hot-swap kernels (include/multiapp/stage.h, "Hot-swapping a stage" in doc/apps/multiapp-internals.md):
@@ -736,7 +736,7 @@ if(CONFIG_MULTIAPP_WIFI)
   # ESP-NOW without joining an access point: the module and its shell, nothing else.
   multiapp_extension(espnowtest STACK 2048 REQUIRES espnow
     SOURCES ${CMAKE_CURRENT_LIST_DIR}/ext/espnowtest.c)
-  if(CONFIG_SOC_SERIES_ESP32S3 AND CONFIG_ESP_SDR_RING)
+  if(CONFIG_SOC_SERIES_ESP32S3 AND CONFIG_ZSDR_RING)
     # Wi-Fi and the SDR in windows of its sleep (doc/radio/coexistence.md). No AREA: Wi-Fi's heap
     # is the area, and the ring's banks are the host's. ieee154 takes the area when no AREA app
     # is loaded, so it must not load with wifi.
@@ -850,7 +850,7 @@ foreach(name ${ext_names})
   endif()
 endforeach()
 if(CONFIG_SOC_SERIES_ESP32S31)
-  # Its EXT_RAM_BSS_ATTR places nothing in PSRAM (esp_sdr_place.h).
+  # Its EXT_RAM_BSS_ATTR places nothing in PSRAM (zsdr_place.h).
   list(APPEND module_args --psram-section .ext_ram.bss)
 endif()
 add_custom_command(

@@ -22,10 +22,10 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/util.h>
 
-#include <esp_sdr/esp_sdr.h>
-#include <esp_sdr/esp_sdr_chancap.h>
-#include <esp_sdr/esp_sdr_ring.h>
-#include <esp_sdr/esp_sdr_place.h>
+#include <zsdr/zsdr.h>
+#include <zsdr/zsdr_chancap.h>
+#include <zsdr/zsdr_ring.h>
+#include <zsdr/zsdr_place.h>
 
 #include <vrt/vrt_init.h>
 #include <vrt/vrt_string.h>
@@ -46,7 +46,7 @@ LOG_MODULE_DECLARE(chancap, LOG_LEVEL_INF);
 #define BLOCK_BYTES        4096U
 #define CONTEXT_PERIOD_MS  1000
 #define FLUSH_MS           50
-#define CHANNELS           ESP_SDR_CHANCAP_CHANNELS_MAX
+#define CHANNELS           ZSDR_CHANCAP_CHANNELS_MAX
 #define PS_PER_PAIR        62500U /* 1 / 16 MHz */
 
 BUILD_ASSERT(PACKET_WORDS * 4U <= BLOCK_BYTES, "a packet must fit a block");
@@ -57,7 +57,7 @@ struct block {
 };
 
 /* USB DMA needs internal RAM. */
-ESP_SDR_BUF_DEFINE(STATE, struct block, blocks, [CONFIG_APP_USB_BLOCKS], 16, NOINIT);
+ZSDR_BUF_DEFINE(STATE, struct block, blocks, [CONFIG_APP_USB_BLOCKS], 16, NOINIT);
 K_MSGQ_DEFINE(free_q, sizeof(struct block *), CONFIG_APP_USB_BLOCKS, 4);
 static struct block *cur;
 static K_MUTEX_DEFINE(cur_lock);
@@ -70,13 +70,13 @@ static struct {
 } stream[CHANNELS];
 static struct vrt_cc_stats stats;
 /* Above the capture bank: the DRAM image below the ring banks has no room. */
-static struct vrt_packet pkt ESP_SDR_DATA_F(SCRATCH, pkt, NOINIT);
-static uint32_t body[SAMPLES_PER_PACKET] ESP_SDR_DATA_F(SCRATCH, body, NOINIT);
+static struct vrt_packet pkt ZSDR_DATA_F(SCRATCH, pkt, NOINIT);
+static uint32_t body[SAMPLES_PER_PACKET] ZSDR_DATA_F(SCRATCH, body, NOINIT);
 
 static void pair_time(uint64_t pair, struct vrt_fields *fields)
 {
-	fields->integer_seconds_timestamp = (uint32_t)(pair / ESP_SDR_RING_RATE_HZ);
-	fields->fractional_seconds_timestamp = (pair % ESP_SDR_RING_RATE_HZ) * PS_PER_PAIR;
+	fields->integer_seconds_timestamp = (uint32_t)(pair / ZSDR_RING_RATE_HZ);
+	fields->fractional_seconds_timestamp = (pair % ZSDR_RING_RATE_HZ) * PS_PER_PAIR;
 }
 
 static void init_header(struct vrt_packet *packet, enum vrt_packet_type type, unsigned int channel,
@@ -183,9 +183,9 @@ static bool emit(struct vrt_packet *packet)
 	return true;
 }
 
-static bool send_context(const struct esp_sdr_chancap *cap, bool changed)
+static bool send_context(const struct zsdr_chancap *cap, bool changed)
 {
-	struct esp_sdr_chancap_cfg *cfg = &cc_settings()->cfg;
+	struct zsdr_chancap_cfg *cfg = &cc_settings()->cfg;
 	unsigned int channel = cap->channel;
 	struct vrt_data_packet_payload_format *fmt = &pkt.if_context.data_packet_payload_format;
 
@@ -223,7 +223,7 @@ static bool send_context(const struct esp_sdr_chancap *cap, bool changed)
 }
 
 /* Packs @p count samples from @p offset on as link efficient 16 bit words; true if one clipped. */
-static bool pack_samples(const struct esp_sdr_chancap *cap, size_t offset, size_t count)
+static bool pack_samples(const struct zsdr_chancap *cap, size_t offset, size_t count)
 {
 	bool clipped = false;
 
@@ -237,10 +237,10 @@ static bool pack_samples(const struct esp_sdr_chancap *cap, size_t offset, size_
 	return clipped;
 }
 
-static bool send_data_packet(const struct esp_sdr_chancap *cap, size_t offset)
+static bool send_data_packet(const struct zsdr_chancap *cap, size_t offset)
 {
 	unsigned int channel = cap->channel;
-	uint64_t pairs_per_sample = ESP_SDR_RING_RATE_HZ / cap->sample_rate;
+	uint64_t pairs_per_sample = ZSDR_RING_RATE_HZ / cap->sample_rate;
 	size_t count = MIN((size_t)SAMPLES_PER_PACKET, cap->n - offset);
 	bool last = offset + count >= cap->n;
 	bool clipped = pack_samples(cap, offset, count);
@@ -267,14 +267,14 @@ static bool send_data_packet(const struct esp_sdr_chancap *cap, size_t offset)
 	return emit(&pkt);
 }
 
-void vrt_cc_capture(void *user, const struct esp_sdr_chancap *cap)
+void vrt_cc_capture(void *user, const struct zsdr_chancap *cap)
 {
 	unsigned int channel = cap->channel;
 	bool all_emitted;
 
 	ARG_UNUSED(user);
 	if (channel >= CHANNELS || !usb_cc_enabled()) {
-		esp_sdr_chancap_release(cap);
+		zsdr_chancap_release(cap);
 		return;
 	}
 	k_mutex_lock(&cur_lock, K_FOREVER);
@@ -296,7 +296,7 @@ void vrt_cc_capture(void *user, const struct esp_sdr_chancap *cap)
 	 * blocks, since USB full speed moves a limited number of transfers per second.
 	 */
 	k_mutex_unlock(&cur_lock);
-	esp_sdr_chancap_release(cap);
+	zsdr_chancap_release(cap);
 }
 
 int vrt_cc_init(void)

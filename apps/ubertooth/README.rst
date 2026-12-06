@@ -1,6 +1,6 @@
 .. SPDX-License-Identifier: GPL-3.0-or-later
 
-.. _esp_sdr_ubertooth:
+.. _zsdr_ubertooth:
 
 #########
 ubertooth
@@ -43,7 +43,7 @@ Build and flash
 
 .. code-block:: console
 
-   west build -d build/ubertooth --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/ubertooth
+   west build -d build/ubertooth --sysbuild -b xiao_esp32s3/esp32s3/procpu zsdr/apps/ubertooth
    west flash
 
 Later updates go over DFU like the other apps: ``west dfu -s <usb serial>`` (``dfu.py`` knows both
@@ -69,7 +69,7 @@ The tools open only the IDs of the Ubertooth (``1d50:6000``, ``1d50:6002``, ``ff
      - ``2fe3:0005``
      - the tools then need a patch to open the device
 
-- The product string says "ESP-SDR Ubertooth One" and the manufacturer stays "Zephyr Project".
+- The product string says "zsdr Ubertooth One" and the manufacturer stays "Zephyr Project".
 - DFU mode keeps the project ID ``2fe3:ffff`` (``CONFIG_APP_USB_DFU_VID``).
 
 Usage
@@ -117,7 +117,7 @@ Shell
    * - ``ubt pollhold [ms]``
      - how long an empty ``UBERTOOTH_POLL`` waits for a BLE packet (default 16; 0 answers at once)
    * - ``prof start [period_us]|stop|dump [min]``
-     - with ``CONFIG_ESP_SDR_CPU_PROF``: a profile of CPU 0 taken by the ring on CPU 1
+     - with ``CONFIG_ZSDR_CPU_PROF``: a profile of CPU 0 taken by the ring on CPU 1
 
 - The commands from ``ubt tune`` on are for bench work
   (`ubertooth internals <../../doc/apps/ubertooth-internals.md>`__).
@@ -233,7 +233,7 @@ Limitations
 Retune time
 ===========
 
-- A retune is ``esp_sdr_set_freq()``: 3 ms of settling plus a calibration, 3 to 4 ms in all, and
+- A retune is ``zsdr_set_freq()``: 3 ms of settling plus a calibration, 3 to 4 ms in all, and
   the ring has to be stopped (`Tuning <../../doc/radio/tuning.md>`__).
 - So Bluetooth BR hopping (1600 hops/s) is out of reach: ``START_HOPPING``, ``TX_SYMBOLS`` and the
   BR follow mode stall.
@@ -249,7 +249,7 @@ Radio, requests and memory
 - ``RX_GENERIC`` (no host tool uses it) stalls, and so does ``EGO``, a 250 kbit/s 2-FSK modem of
   its own.
 - Internal RAM below the three ring banks is full: the app's stacks and USB buffers live in the
-  high region (``ESP_SDR_HIGH_RAM``), the packet queue in PSRAM.
+  high region (``ZSDR_HIGH_RAM``), the packet queue in PSRAM.
 - An Ubertooth follows the 1M PHY only, and most current centrals move a connection to 2M after a
   second or so: the follower then reports ``PHY change`` and returns to advertising.
 
@@ -278,7 +278,7 @@ Internals
   (``CONFIG_APP_UBERTOOTH_GFSK_REF``, on by default). ``CONFIG_APP_UBERTOOTH_GFSK_PROF`` adds the
   cycles of its parts.
 - ``ubt pollhold 0`` answers at once, as the original does.
-- ``prof`` takes its profile while a stream runs (``esp_sdr_prof.h``, the shell command from
+- ``prof`` takes its profile while a stream runs (``zsdr_prof.h``, the shell command from
   ``lib/app_common``).
 - ``src/upstream/`` holds files of the Ubertooth project, GPL-2.0-or-later with headers kept. They
   are ``ubertooth_interface.h`` (the protocol), ``types.h`` and ``bluetooth_le.[ch]``, which hold

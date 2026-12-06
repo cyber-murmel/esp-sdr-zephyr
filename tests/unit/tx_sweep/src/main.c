@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Unit test of esp_sdr_sweep_fill() (lib/esp_sdr/src/esp_sdr_sweep.h). The oscillator state z is
+ * Unit test of zsdr_sweep_fill() (lib/zsdr/src/zsdr_sweep.h). The oscillator state z is
  * traced before quantization and compared with the exact double phase over full 16380-sample
  * banks of the fastest and slowest sweeps the API allows. old_fill() is the float recursion the
  * library used before (no renormalization, w started a chirp half-step short); it documents the
@@ -14,7 +14,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/esp_sdr_dsp.h>
+#include <zsdr/zsdr_dsp.h>
 
 static double tr_amp, tr_ph;
 static double tr_t, tr_fs, tr_f0, tr_k;
@@ -28,34 +28,34 @@ static void trace(size_t j, float zr, float zi)
 		return;
 	}
 	tj = tr_t + (double)j / tr_fs;
-	ph = ESP_SDR_TAU * (tr_f0 * tj + 0.5 * tr_k * tj * tj);
+	ph = ZSDR_TAU * (tr_f0 * tj + 0.5 * tr_k * tj * tj);
 	a = fabs(sqrt((double)zr * (double)zr + (double)zi * (double)zi) - 1.0);
 	d = atan2((double)zi, (double)zr) - ph;
-	d -= ESP_SDR_TAU * round(d / ESP_SDR_TAU);
+	d -= ZSDR_TAU * round(d / ZSDR_TAU);
 	tr_amp = MAX(tr_amp, a);
 	tr_ph = MAX(tr_ph, fabs(d));
 }
 
-#define ESP_SDR_SWEEP_TRACE(j, zr, zi) trace(j, zr, zi)
-#include "esp_sdr_sweep.h"
+#define ZSDR_SWEEP_TRACE(j, zr, zi) trace(j, zr, zi)
+#include "zsdr_sweep.h"
 
 /* The pre-fix implementation, verbatim apart from the trace hook. */
 static void old_fill(volatile uint32_t *bank, size_t n, double t, double fs, double f0, double k,
 		     float amp)
 {
-	double phase = fmod(ESP_SDR_TAU * (f0 * t + 0.5 * k * t * t), ESP_SDR_TAU);
+	double phase = fmod(ZSDR_TAU * (f0 * t + 0.5 * k * t * t), ZSDR_TAU);
 	double f = f0 + k * t;
 	float zr = cosf((float)phase), zi = sinf((float)phase);
-	float wr = cosf((float)(ESP_SDR_TAU * f / fs)), wi = sinf((float)(ESP_SDR_TAU * f / fs));
-	float cr = cosf((float)(ESP_SDR_TAU * k / (fs * fs)));
-	float ci = sinf((float)(ESP_SDR_TAU * k / (fs * fs)));
+	float wr = cosf((float)(ZSDR_TAU * f / fs)), wi = sinf((float)(ZSDR_TAU * f / fs));
+	float cr = cosf((float)(ZSDR_TAU * k / (fs * fs)));
+	float ci = sinf((float)(ZSDR_TAU * k / (fs * fs)));
 
 	for (size_t j = 0; j < n; j++) {
 		float tr;
 		float vi = amp * zr, vq = amp * zi;
 
 		trace(j, zr, zi);
-		bank[j] = esp_sdr_tx_word(
+		bank[j] = zsdr_tx_word(
 			(int16_t)CLAMP((int)(vi + (vi < 0.0f ? -0.5f : 0.5f)), -511, 511),
 			(int16_t)CLAMP((int)(vq + (vq < 0.0f ? -0.5f : 0.5f)), -511, 511));
 		tr = zr * wr - zi * wi;
@@ -117,7 +117,7 @@ static void worst(bool old, double *amp, double *ph, const char **where)
 			if (old) {
 				old_fill(bank_old, NMAXS, tr_t, s->fs, s->f0, k, 511.0f);
 			} else {
-				esp_sdr_sweep_fill(bank_new, NMAXS, tr_t, s->fs, s->f0, k, 511.0f);
+				zsdr_sweep_fill(bank_new, NMAXS, tr_t, s->fs, s->f0, k, 511.0f);
 			}
 			tr_on = false;
 			if (tr_amp > *amp || tr_ph > *ph) {
@@ -179,10 +179,10 @@ ZTEST(tx_sweep, test_words_match_old)
 				double t = b * s->T / 8.0;
 
 				/* Skip where even the old one is off by more than rounding. */
-				if (fabs(k) * lens[l] * lens[l] / (s->fs * s->fs) * ESP_SDR_TAU > 1e-4) {
+				if (fabs(k) * lens[l] * lens[l] / (s->fs * s->fs) * ZSDR_TAU > 1e-4) {
 					continue;
 				}
-				esp_sdr_sweep_fill(bank_new, lens[l], t, s->fs, s->f0, k, 511.0f);
+				zsdr_sweep_fill(bank_new, lens[l], t, s->fs, s->f0, k, 511.0f);
 				old_fill(bank_old, lens[l], t, s->fs, s->f0, k, 511.0f);
 				for (size_t j = 0; j < lens[l]; j++) {
 					worst_d = MAX(worst_d, abs(w_i(bank_new[j]) - w_i(bank_old[j])));
@@ -207,10 +207,10 @@ ZTEST(tx_sweep, test_words_vs_reference)
 		for (int b = 0; b < NBANKS; b += 3) {
 			double t = bank_t(s, b);
 
-			esp_sdr_sweep_fill(bank_new, NMAXS, t, s->fs, s->f0, k, 511.0f);
+			zsdr_sweep_fill(bank_new, NMAXS, t, s->fs, s->f0, k, 511.0f);
 			for (size_t j = 0; j < NMAXS; j++) {
 				double tj = t + (double)j / s->fs;
-				double ph = ESP_SDR_TAU * (s->f0 * tj + 0.5 * k * tj * tj);
+				double ph = ZSDR_TAU * (s->f0 * tj + 0.5 * k * tj * tj);
 
 				worst_d = MAX(worst_d, abs(w_i(bank_new[j]) -
 							    (int)lround(511.0 * cos(ph))));
@@ -228,9 +228,9 @@ ZTEST(tx_sweep, test_odd_lengths)
 {
 	static const size_t lens[] = {256, 257, 258, 259, 1023, 1025, 1153, 16379};
 
-	esp_sdr_sweep_fill(bank_old, NMAXS, 0.0, 40e6, 1e6, 2e9, 511.0f);
+	zsdr_sweep_fill(bank_old, NMAXS, 0.0, 40e6, 1e6, 2e9, 511.0f);
 	for (size_t l = 0; l < ARRAY_SIZE(lens); l++) {
-		esp_sdr_sweep_fill(bank_new, lens[l], 0.0, 40e6, 1e6, 2e9, 511.0f);
+		zsdr_sweep_fill(bank_new, lens[l], 0.0, 40e6, 1e6, 2e9, 511.0f);
 		zassert_equal(0, memcmp(bank_new, bank_old, lens[l] * sizeof(uint32_t)));
 	}
 }

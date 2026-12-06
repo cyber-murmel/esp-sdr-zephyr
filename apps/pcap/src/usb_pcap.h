@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The pcap stream's USB function: one vendor interface with a bulk IN endpoint carrying the
- * pcapng stream, and the vendor control requests (esdr_proto.h's, forwarded to the radio, and
+ * pcapng stream, and the vendor control requests (zsdr_proto.h's, forwarded to the radio, and
  * pcap_proto.h's).
  */
 

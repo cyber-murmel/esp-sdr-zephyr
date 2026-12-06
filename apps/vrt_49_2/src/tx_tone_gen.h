@@ -8,7 +8,7 @@
  * zero. Sample i is the entry i mod 351, so the phase is continuous across any gap. Plain C, no Zephyr.
  *
  * iq8: the bytes I and Q of amplitude 1 (the kernels make the DAC words 4 x I and 4 x Q);
- * word32: the DAC words of 4 counts (I in bits 9:0, Q in bits 19:10, as esp_sdr_tx_word()).
+ * word32: the DAC words of 4 counts (I in bits 9:0, Q in bits 19:10, as zsdr_tx_word()).
  * tools/gen_tone_table.py makes the tables (--check compares them with this file).
  */
 

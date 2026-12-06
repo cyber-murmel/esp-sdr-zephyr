@@ -32,7 +32,7 @@ if(eggs_index_result)
   message(FATAL_ERROR "tools/eggs_index.py failed (${eggs_index_result})")
 endif()
 
-# The USB device is the app's (app_usb.h on the S3, cmod/esdr_usb.c on the P4), as is the
+# The USB device is the app's (app_usb.h on the S3, cmod/zsdr_usb.c on the P4), as is the
 # mp_usbd_init() the port's main() calls at every soft reset: not the port's src/usbd.c.
 if(TARGET micropython)
   get_target_property(app_sources app SOURCES)

@@ -83,23 +83,23 @@ Loading it:
 
 | Module | Holds |
 | --- | --- |
-| `phy` | `libphy`, `librftest`, the HAL's PHY glue, the radio arbiter (`esp_sdr_arb.c`, S3) |
-| `sdr` | `lib/esp_sdr`, brought up by `multiapp_module_up()` in `ext/sdr_up.c` |
+| `phy` | `libphy`, `librftest`, the HAL's PHY glue, the radio arbiter (`zsdr_arb.c`, S3) |
+| `sdr` | `lib/zsdr`, brought up by `multiapp_module_up()` in `ext/sdr_up.c` |
 | `ieee154` | `lib/ieee802154` |
 | `wifi` | the Wi-Fi driver and its blobs, REQUIRES `phy` ([the driver](../multiapp-internals-swapping.md#the-stock-wi-fi-driver-as-a-module)) |
 | `espnow` | `espnow.o` of `libespnow.a`, a Zephyr-side API and the `espnow` shell, REQUIRES `wifi`, all in PSRAM ([ESP-NOW](../multiapp-internals-swapping.md#esp-now-as-a-module)) |
 
-- The loader has none of them and no Wi-Fi driver (`CONFIG_ESP_SDR_PHY_ONLY`,
-  `CONFIG_ESP_SDR_AS_EXTENSION`).
+- The loader has none of them and no Wi-Fi driver (`CONFIG_ZSDR_PHY_ONLY`,
+  `CONFIG_ZSDR_AS_EXTENSION`).
 - A boot loads what its app names, and a boot without an app brings no radio up.
-- On the S3 the arbiter (`CONFIG_ESP_SDR_ARB=y` in `socs/esp32s3_procpu.conf`) sits in `phy`,
+- On the S3 the arbiter (`CONFIG_ZSDR_ARB=y` in `socs/esp32s3_procpu.conf`) sits in `phy`,
   so one copy serves `sdr` and `wifi`, whichever loads. `phy` links with `--wrap` of
   `esp_phy_enable()` and `esp_phy_disable()`, so the arbiter's `__real_` calls are `phy`'s own;
   `wifi` links with the same wraps, and its calls reach `phy`'s exported `__wrap_` pair.
 - The library does not call `phy`'s code the other way: `phy` loads first and cannot import from
   `sdr` or `wifi`. The SDR registers its side of a claim and a release
-  (`esp_sdr_arb_set_ops()`, from `esp_sdr_init()`), and `wifi` its channel
-  (`esp_sdr_arb_wifi_attach()`, from its `multiapp_module_up()`).
+  (`zsdr_arb_set_ops()`, from `zsdr_init()`), and `wifi` its channel
+  (`zsdr_arb_wifi_attach()`, from its `multiapp_module_up()`).
 - The arbiter is S3 only; on the S31 `phy` and `sdr` are one module with its own wrap list.
 - The sources come from each library's `sources.cmake`, so standalone apps and modules build the
   same files.

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /*
  * What the S3 build of apps/vrt_49_2 answered when this file was captured: per case the
- * replies (hex, joined by ','), the esp_sdr calls made with the state after, and the counters moved.
+ * replies (hex, joined by ','), the zsdr calls made with the state after, and the counters moved.
  * To regenerate after an intended change, run the test and keep its GOLDEN lines.
  */
 {

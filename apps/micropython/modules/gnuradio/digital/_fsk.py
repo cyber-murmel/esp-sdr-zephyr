@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The (G)FSK modem behind digital.gfsk_mod, gfsk_demod and correlate_access_code_bb_ts on the
-board, in plain Python (CPython runs it too: tests/host/test_fsk.py). The esdr module has the
-same receiver and modulator in C (cmod/esdr_fsk.c), which the board uses: Python manages about
+board, in plain Python (CPython runs it too: tests/host/test_fsk.py). The zsdr module has the
+same receiver and modulator in C (cmod/zsdr_fsk.c), which the board uses: Python manages about
 50 kS/s, the receiver needs 250.
 
 Modulator, as GNU Radio's gfsk_mod: bits as NRZ +-1, a Gaussian filter (firdes.gaussian(1, sps,
@@ -97,7 +97,7 @@ def mod_samples(nbits, sps, ntaps):
 
 def modulate(data, nbits, sps, taps, sensitivity, amp, out, phase=0.0):
     """The first nbits bits of data (most significant first) -> int16 I/Q, interleaved, into out
-    (mod_samples() samples), the filter flushed; as esdr_fsk_mod(). Returns (samples, phase):
+    (mod_samples() samples), the filter flushed; as zsdr_fsk_mod(). Returns (samples, phase):
     the samples written and the phase reached."""
     nsym = nbits + flush_symbols(len(taps), sps)
     n = nsym * sps
@@ -130,7 +130,7 @@ def _clip(v):
 
 def angle(re, im):
     """atan2(im, re) as a binary angle (-32768 .. 32767), integer arithmetic within 32 bits for
-    |re|, |im| below 2^31, error < 0.25 degree; as esdr_fsk_angle() in C."""
+    |re|, |im| below 2^31, error < 0.25 degree; as zsdr_fsk_angle() in C."""
     ax = re if re >= 0 else -re
     ay = im if im >= 0 else -im
     mx, mn = (ax, ay) if ax >= ay else (ay, ax)

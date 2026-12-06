@@ -17,7 +17,7 @@ images = load("nix/images.py")
 # lib/app_common/sysbuild/Kconfig.signing as far as images.py reads it, and the Kconfig.sysbuild of
 # an app that opts into it.
 SIGNING = """# comment
-config ESDR_SIGNING
+config ZSDR_SIGNING
 \tbool "Sign with the project's own ED25519 key"
 \tdefault y if BOARD = "esp32s31_function_coreboard" || BOARD = "other_board"
 \thelp
@@ -26,7 +26,7 @@ config ESDR_SIGNING
 \tbool
 
 choice BOOT_SIGNATURE_TYPE
-\tdefault BOOT_SIGNATURE_TYPE_ED25519 if ESDR_SIGNING
+\tdefault BOOT_SIGNATURE_TYPE_ED25519 if ZSDR_SIGNING
 endchoice
 """
 OPTS_IN = """# The own signing key defaults.
@@ -41,57 +41,57 @@ sample: {name: multiapp, description: "Runs the
   other apps"}
 common: {sysbuild: true}
 tests:
-  sample.esp_sdr.multiapp:
+  sample.zsdr.multiapp:
     platform_allow: [xiao_esp32s3/esp32s3/procpu, ues31s043h800v480c_u/esp32s31/hpcore,
                      esp32s31_function_coreboard/esp32s31/hpcore]
 """,
     "osmosdr": """
 sample: {name: osmosdr, description: USB SDR}
 tests:
-  sample.esp_sdr.osmosdr:
+  sample.zsdr.osmosdr:
     platform_allow: [xiao_esp32s3/esp32s3/procpu]
-  sample.esp_sdr.osmosdr.s31:
+  sample.zsdr.osmosdr.s31:
     platform_allow: [ues31s043h800v480c_u/esp32s31/hpcore,
                      esp32s31_function_coreboard/esp32s31/hpcore]
-  sample.esp_sdr.osmosdr.s31.loadlog:
+  sample.zsdr.osmosdr.s31.loadlog:
     platform_allow: [ues31s043h800v480c_u/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=loadlog.conf
-  sample.esp_sdr.osmosdr.p4:
+  sample.zsdr.osmosdr.p4:
     platform_allow: [why2025_badge/esp32p4/hpcore, esp32p4_function_ev_board/esp32p4/hpcore]
-  sample.esp_sdr.osmosdr.serial:
+  sample.zsdr.osmosdr.serial:
     platform_allow: [why2025_badge/esp32c6/hpcore, esp32p4_function_ev_board/esp32c6/hpcore]
 """,
     "vrt_49_2": """
 sample: {name: vrt_49_2, description: Half duplex VITA 49.2 over gigabit Ethernet}
 tests:
-  sample.esp_sdr.vrt_49_2:
+  sample.zsdr.vrt_49_2:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
-  sample.esp_sdr.vrt_49_2.onecore:
+  sample.zsdr.vrt_49_2.onecore:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=onecore.conf
-  sample.esp_sdr.vrt_49_2.product:
+  sample.zsdr.vrt_49_2.product:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE="onecore.conf;product.conf" CONFIG_X=y
-  sample.esp_sdr.vrt_49_2.injector:
+  sample.zsdr.vrt_49_2.injector:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=injector.conf
 """,
     "micropython": """
 sample: {name: micropython, description: MicroPython}
 tests:
-  sample.esp_sdr.micropython:
+  sample.zsdr.micropython:
     platform_allow: [why2025_badge/esp32p4/hpcore]
 """,
     "capture": """
 sample: {name: capture, description: Bursts}
 tests:
-  sample.esp_sdr.capture:
+  sample.zsdr.capture:
     platform_allow: [xiao_esp32s3/esp32s3/procpu, ues31s043h800v480c_u/esp32s31/hpcore]
 """,
     "mch2022_coproc": """
 sample: {name: coproc, description: RP2040}
 tests:
-  esp_sdr.mch2022_coproc:
+  zsdr.mch2022_coproc:
     platform_allow: [mch2022_rp2040/rp2040]
 """,
 }
@@ -151,9 +151,9 @@ def test_only_the_front_runner_is_loose_and_the_zip_has_all(tmp_path, run_main):
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
 
-    assert loose(out) == ["esp-sdr-multiapp-v1.2.3-xiao_esp32s3-esp32s3.bin",
-                          "esp-sdr-vrt_49_2-v1.2.3-esp32s31_function_coreboard-esp32s31.bin"]
-    assert not list(out.glob("esp-sdr-mcuboot-*"))
+    assert loose(out) == ["zsdr-multiapp-v1.2.3-xiao_esp32s3-esp32s3.bin",
+                          "zsdr-vrt_49_2-v1.2.3-esp32s31_function_coreboard-esp32s31.bin"]
+    assert not list(out.glob("zsdr-mcuboot-*"))
     assert sorted(p.name for p in out.glob("*.json")) == [
         "firmware-esp32s31_function_coreboard.json", "firmware-xiao_esp32s3.json",
         "images-esp32s31_function_coreboard.json", "images-xiao_esp32s3.json"]
@@ -163,7 +163,7 @@ def test_only_the_front_runner_is_loose_and_the_zip_has_all(tmp_path, run_main):
     e = got["multiapp"]
     assert (e["rank"], e["inMultiapp"], e["devKey"]) == (0, False, False)
     assert e["description"] == "Runs the other apps"
-    assert e["file"] == "esp-sdr-multiapp-v1.2.3-xiao_esp32s3-esp32s3.bin"
+    assert e["file"] == "zsdr-multiapp-v1.2.3-xiao_esp32s3-esp32s3.bin"
     assert (out / e["file"]).read_bytes() == b"multiapp"
     assert e["size"] == 8 and len(e["sha256"]) == 64
     assert e["flash"] == f"esptool --chip esp32s3 write-flash 0x0 {e['file']}"
@@ -172,9 +172,9 @@ def test_only_the_front_runner_is_loose_and_the_zip_has_all(tmp_path, run_main):
     core = entries(out, "esp32s31_function_coreboard")
     assert list(core) == ["vrt_49_2"] and core["vrt_49_2"]["devKey"] is False
 
-    with zipfile.ZipFile(out / "esp-sdr-v1.2.3-xiao_esp32s3.zip") as z:
+    with zipfile.ZipFile(out / "zsdr-v1.2.3-xiao_esp32s3.zip") as z:
         names = set(z.namelist())
-    root = "esp-sdr-v1.2.3-xiao_esp32s3"
+    root = "zsdr-v1.2.3-xiao_esp32s3"
     for want in ("multiapp/llext/osmosdr.llext", "osmosdr/osmosdr.elf", "capture/capture.elf",
                  "multiapp/mcuboot.bin", "multiapp/flash_args", "osmosdr/osmosdr.map",
                  "capture/capture.ram_report.txt", "capture/capture.rom_report.txt"):
@@ -236,11 +236,11 @@ def test_two_mcu_boards_have_a_front_runner_per_chip(tmp_path, run_main):
     run_main(release, result, apps, "v1.2.3", out)
 
     assert loose(out) == [
-        "esp-sdr-mch2022_coproc-v1.2.3-mch2022_rp2040-rp2040.uf2",
-        "esp-sdr-micropython-v1.2.3-why2025_badge-esp32p4.bin",
-        "esp-sdr-osmosdr-serial-v1.2.3-esp32p4_function_ev_board-esp32c6.bin",
-        "esp-sdr-osmosdr-serial-v1.2.3-why2025_badge-esp32c6.bin",
-        "esp-sdr-osmosdr-v1.2.3-esp32p4_function_ev_board-esp32p4.bin"]
+        "zsdr-mch2022_coproc-v1.2.3-mch2022_rp2040-rp2040.uf2",
+        "zsdr-micropython-v1.2.3-why2025_badge-esp32p4.bin",
+        "zsdr-osmosdr-serial-v1.2.3-esp32p4_function_ev_board-esp32c6.bin",
+        "zsdr-osmosdr-serial-v1.2.3-why2025_badge-esp32c6.bin",
+        "zsdr-osmosdr-v1.2.3-esp32p4_function_ev_board-esp32p4.bin"]
     badge = entries(out, "why2025_badge")
     assert {n: e["chip"] for n, e in badge.items()} == {"micropython": "esp32p4",
                                                         "osmosdr-serial": "esp32c6"}
@@ -337,7 +337,7 @@ def test_a_default_it_cannot_read_stops_the_image_list(tmp_path):
                          'default n\n\tdefault y if BOARD = "a"  # the bench board')
     assert images.signing_boards(kconfig_tree(tmp_path / "ok", ok, OPTS_IN)) == {"a"}
     # A file without the config is not one this script knows.
-    none = SIGNING.replace("config ESDR_SIGNING", "config OTHER")
+    none = SIGNING.replace("config ZSDR_SIGNING", "config OTHER")
     with pytest.raises(SystemExit):
         images.signing_boards(kconfig_tree(tmp_path / "none", none, OPTS_IN))
 
@@ -479,7 +479,7 @@ def test_s31_apps_have_the_same_mcuboot_signature_and_layout():
             text = code(d / "CMakeLists.txt")
             assert "src/reboot_s31.c" in text and "--wrap=sys_arch_reboot" in text
         else:
-            assert any("include(${ZEPHYR_ESP_SDR_ZEPHYR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)" in code(f) for f in sources), app
+            assert any("include(${ZEPHYR_ZSDR_MODULE_DIR}/lib/app_common/reboot_s31.cmake)" in code(f) for f in sources), app
 
 
 def test_the_s31_defaults_are_for_the_s31_boards_only():
@@ -511,7 +511,7 @@ def test_front_runner_names_parse_back(tmp_path, run_main):
         for e in entries(out, board).values():
             ext = "uf2" if e["chip"] == "rp2040" else "bin"
             assert release.parse_asset_name(e["file"]) == {
-                "name": "esp-sdr-" + e["name"], "tag": "v1.2.3-rc1", "board": board, "chip": e["chip"], "ext": ext}
+                "name": "zsdr-" + e["name"], "tag": "v1.2.3-rc1", "board": board, "chip": e["chip"], "ext": ext}
             seen += 1
     assert seen >= 4
 

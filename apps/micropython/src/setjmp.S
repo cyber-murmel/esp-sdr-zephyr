@@ -22,11 +22,11 @@
 
 	.text
 
-/* void esdr_window_spill(void): every window but the caller's... and the caller's frame
+/* void zsdr_window_spill(void): every window but the caller's... and the caller's frame
  * is then the current one's predecessor, so it is saved too. */
 	.align	4
-	.type	esdr_window_spill, @function
-esdr_window_spill:
+	.type	zsdr_window_spill, @function
+zsdr_window_spill:
 	entry	a1, 16
 	rsil	a2, XCHAL_EXCM_LEVEL
 	and	a12, a12, a12
@@ -42,7 +42,7 @@ esdr_window_spill:
 	wsr.ps	a2
 	rsync
 	retw
-	.size	esdr_window_spill, . - esdr_window_spill
+	.size	zsdr_window_spill, . - zsdr_window_spill
 
 /* int setjmp(jmp_buf env) */
 	.align	4
@@ -52,7 +52,7 @@ __wrap_setjmp:
 	entry	a1, 16
 
 	/* Spill all but the current window. */
-	call4	esdr_window_spill
+	call4	zsdr_window_spill
 
 	/* Copy the register save area at (sp - 16) to the jmp_buf. */
 	addi	a5, a1, -16

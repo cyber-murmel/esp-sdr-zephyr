@@ -108,11 +108,11 @@ def test_parse_legacy_name(tmp_path):
     body = """
 const boards = { xiao_esp32s3: { chip: "esp32s3" } };
 console.log(JSON.stringify([
-  n.parseLegacyName("esp-sdr-multiapp-v0.3.1-xiao_esp32s3.bin", boards),
-  n.parseLegacyName("esp-sdr-multiapp-v0.3.1-unknown_board.bin", boards),
+  n.parseLegacyName("zsdr-multiapp-v0.3.1-xiao_esp32s3.bin", boards),
+  n.parseLegacyName("zsdr-multiapp-v0.3.1-unknown_board.bin", boards),
 ]));
 """
     known, unknown = run_js(tmp_path, body)
-    assert known == {"name": "esp-sdr-multiapp", "tag": "v0.3.1", "board": "xiao_esp32s3",
+    assert known == {"name": "zsdr-multiapp", "tag": "v0.3.1", "board": "xiao_esp32s3",
                      "chip": "esp32s3", "ext": "bin"}
     assert unknown is None

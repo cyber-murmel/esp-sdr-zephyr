@@ -3,7 +3,7 @@
  *
  * 802.15.4 test frames over any Zephyr radio in raw mode: a sender with a
  * numbered, checkable payload and a receiver that counts what arrives.
- * The same shell runs on the native C6 radio and on the esp-sdr software
+ * The same shell runs on the native C6 radio and on the zsdr software
  * radio, so either side can be swapped.
  */
 
@@ -35,21 +35,21 @@
 #include "app_crash.h"
 #include "app_usb.h"
 #endif
-#if defined(CONFIG_ESP_SDR)
-#include <esp_sdr/esp_sdr.h>
+#if defined(CONFIG_ZSDR)
+#include <zsdr/zsdr.h>
 #endif
-#if defined(CONFIG_ESP_SDR_RING)
-#include <esp_sdr/esp_sdr_ring.h>
+#if defined(CONFIG_ZSDR_RING)
+#include <zsdr/zsdr_ring.h>
 #endif
-#if defined(CONFIG_ESP_SDR_DMA)
-#include <esp_sdr/esp_sdr_dma.h>
+#if defined(CONFIG_ZSDR_DMA)
+#include <zsdr/zsdr_dma.h>
 #endif
 #if defined(CONFIG_IEEE802154_ESP32)
 #include <esp_ieee802154.h>
 #endif
-#if defined(CONFIG_ESP_SDR_IEEE802154)
-#include <esp_sdr/ieee154_esp_sdr.h>
-#include <esp_sdr/ieee154_phy.h>
+#if defined(CONFIG_ZSDR_IEEE802154)
+#include <zsdr/ieee154_zsdr.h>
+#include <zsdr/ieee154_phy.h>
 #endif
 
 LOG_MODULE_REGISTER(wpan, LOG_LEVEL_INF);
@@ -57,8 +57,8 @@ LOG_MODULE_REGISTER(wpan, LOG_LEVEL_INF);
 #if DT_HAS_CHOSEN(zephyr_ieee802154)
 static const struct device *const radio = DEVICE_DT_GET(DT_CHOSEN(zephyr_ieee802154));
 #else
-/* The esp-sdr driver has no devicetree node. */
-#define RADIO_NAME "esp_sdr_154"
+/* The zsdr driver has no devicetree node. */
+#define RADIO_NAME "zsdr_154"
 static const struct device *radio;
 #endif
 
@@ -334,10 +334,10 @@ static void tx_thread_fn(void *p1, void *p2, void *p3)
 	}
 }
 
-#if defined(CONFIG_ESP_SDR)
+#if defined(CONFIG_ZSDR)
 /* Internal RAM below the dump banks is tight on the S3: the stack category's region. */
-#include <esp_sdr/esp_sdr_place.h>
-#define TX_STACK_ATTR ESP_SDR_DATA_F(STACK, tx_stack, NOINIT)
+#include <zsdr/zsdr_place.h>
+#define TX_STACK_ATTR ZSDR_DATA_F(STACK, tx_stack, NOINIT)
 #else
 #define TX_STACK_ATTR __kstackmem
 #endif
@@ -361,7 +361,7 @@ static bool radio_ok(const struct shell *sh)
 /* Last transmit power set (the radio API has no getter), INT16_MIN: the driver's default. */
 static int16_t tx_power_dbm = INT16_MIN;
 static bool promiscuous;
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 static bool rx_invert, tx_invert, lo_above;
 #endif
 
@@ -514,15 +514,15 @@ static int set_print(const struct shell *sh, const char *value)
 	return 0;
 }
 
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 static int set_rxgain(const struct shell *sh, const char *value)
 {
-	long g = ESP_SDR_RX_GAIN_AUTO;
+	long g = ZSDR_RX_GAIN_AUTO;
 
 	if (strcmp(value, "auto") != 0 && app_shell_long(sh, value, -1, 255, &g) != 0) {
 		return -EINVAL;
 	}
-	return ieee154_esp_sdr_set_rx_gain((int)g);
+	return ieee154_zsdr_set_rx_gain((int)g);
 }
 
 static int set_invert(const struct shell *sh, const char *value, bool *flag)
@@ -533,7 +533,7 @@ static int set_invert(const struct shell *sh, const char *value, bool *flag)
 		return -EINVAL;
 	}
 	*flag = on != 0;
-	ieee154_esp_sdr_set_invert(rx_invert, tx_invert);
+	ieee154_zsdr_set_invert(rx_invert, tx_invert);
 	return 0;
 }
 
@@ -555,14 +555,14 @@ static int set_lo(const struct shell *sh, const char *value)
 		shell_error(sh, "lo: above or below");
 		return -EINVAL;
 	}
-	ret = ieee154_esp_sdr_set_lo_above(strcmp(value, "above") == 0);
+	ret = ieee154_zsdr_set_lo_above(strcmp(value, "above") == 0);
 	if (ret == 0) {
 		lo_above = strcmp(value, "above") == 0;
 	}
 	return ret;
 }
 
-#if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
+#if defined(CONFIG_ZSDR_IEEE802154_AUTO_ACK)
 /* ack <delay us>[,<limit us>] */
 static int set_ack(const struct shell *sh, const char *value)
 {
@@ -576,7 +576,7 @@ static int set_ack(const struct shell *sh, const char *value)
 		shell_error(sh, "ack: <delay us>[,<limit us>]");
 		return -EINVAL;
 	}
-	return ieee154_esp_sdr_set_ack_timing((uint32_t)delay, (uint32_t)limit);
+	return ieee154_zsdr_set_ack_timing((uint32_t)delay, (uint32_t)limit);
 }
 #endif
 
@@ -587,7 +587,7 @@ static int set_unit(const struct shell *sh, const char *value)
 	if (app_shell_long(sh, value, 0, 12288, &pairs) != 0) {
 		return -EINVAL;
 	}
-	return ieee154_esp_sdr_set_ring_unit((uint32_t)pairs);
+	return ieee154_zsdr_set_ring_unit((uint32_t)pairs);
 }
 #endif
 
@@ -601,16 +601,16 @@ static const struct setting {
 	{"pan", "<PAN ID>", set_pan},
 	{"addr", "<short address>", set_addr},
 	{"print", "0|1|2: nothing, a line, a line and a hex dump per frame", set_print},
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 	{"rxgain", "auto|<index>", set_rxgain},
 	{"rxinvert", "0|1: conjugate the received samples", set_rxinvert},
 	{"txinvert", "0|1: conjugate the transmitted waveform", set_txinvert},
 	{"lo", "below|above the channel (diagnostic)", set_lo},
 #endif
-#if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
+#if defined(CONFIG_ZSDR_IEEE802154_AUTO_ACK)
 	{"ack", "<delay us>[,<limit us>]: ACK start after the frame (192,512)", set_ack},
 #endif
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 	{"unit", "<pairs>: ring unit length, 1024..12288 in steps of 64 (0: default, 1024)",
 	 set_unit},
 #endif
@@ -722,15 +722,15 @@ static int cmd_stop(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 static void print_sdr_status(const struct shell *sh)
 {
-	struct ieee154_esp_sdr_stats s;
-	struct esp_sdr_tx_dac_stats t;
-	int gain = esp_sdr_rx_get_gain();
+	struct ieee154_zsdr_stats s;
+	struct zsdr_tx_dac_stats t;
+	int gain = zsdr_rx_get_gain();
 
-	ieee154_esp_sdr_get_stats(&s);
-	esp_sdr_tx_dac_get_stats(&t);
+	ieee154_zsdr_get_stats(&s);
+	zsdr_tx_dac_get_stats(&t);
 	if (gain < 0) {
 		shell_print(sh, "sdr: rxgain auto, rxinvert %d, txinvert %d, lo %s", rx_invert,
 			    tx_invert, lo_above ? "above" : "below");
@@ -757,17 +757,17 @@ static void print_sdr_status(const struct shell *sh)
 	{
 		char lh[160];
 
-		esp_sdr_ring_late_hist_str(s.ring_late_hist, lh, sizeof(lh));
+		zsdr_ring_late_hist_str(s.ring_late_hist, lh, sizeof(lh));
 		shell_print(sh, "ring switch lateness, pairs:units: %s", lh);
 	}
 	shell_print(sh, "verdict after frame end: %u frames, min %u avg %u max %u us", s.verdict_n,
 		    s.verdict_min_us, s.verdict_n ? s.verdict_sum_us / s.verdict_n : 0U,
 		    s.verdict_max_us);
-#if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
+#if defined(CONFIG_ZSDR_IEEE802154_AUTO_ACK)
 	{
-		struct esp_sdr_ring_burst_stats b;
+		struct zsdr_ring_burst_stats b;
 
-		esp_sdr_ring_burst_get_stats(&b);
+		zsdr_ring_burst_get_stats(&b);
 		shell_print(sh,
 			    "acks due %u fired %u arm failed %u fire failed %u cancelled %u"
 			    " no dst %u",
@@ -843,7 +843,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	/* How long the native radio waits for an ACK (hardware register, 16 us units). */
 	shell_print(sh, "ack timeout %u us", (unsigned int)esp_ieee802154_get_ack_timeout());
 #endif
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 	print_sdr_status(sh);
 #endif
 	return 0;
@@ -856,8 +856,8 @@ static int cmd_clear(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	rx_reset();
-#if defined(CONFIG_ESP_SDR_IEEE802154)
-	ieee154_esp_sdr_clear_stats();
+#if defined(CONFIG_ZSDR_IEEE802154)
+	ieee154_zsdr_clear_stats();
 #endif
 	return 0;
 }
@@ -890,12 +890,12 @@ static int cmd_crash(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argv);
 	(void)hwinfo_get_reset_cause(&cause);
 	shell_print(sh, "reset cause 0x%x (zephyr/drivers/hwinfo.h RESET_*)", cause);
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 	{
 		static const char *const names[] = {"?", "take", "give", "ring", "ring end",
 						    "tx", "tx end", "capture", "boot"};
 		uint32_t ev[64];
-		size_t n = ieee154_esp_sdr_get_trail(ev, ARRAY_SIZE(ev));
+		size_t n = ieee154_zsdr_get_trail(ev, ARRAY_SIZE(ev));
 
 		for (size_t k = 0; k < n; k++) {
 			uint32_t e = ev[k] >> 28;
@@ -905,7 +905,7 @@ static int cmd_crash(const struct shell *sh, size_t argc, char **argv)
 		}
 		uint32_t pc[16], ls[16];
 
-		n = ieee154_esp_sdr_get_stall(pc, ls, ARRAY_SIZE(pc));
+		n = ieee154_zsdr_get_stall(pc, ls, ARRAY_SIZE(pc));
 		for (size_t k = 0; k < n; k++) {
 			shell_print(sh, "  stall: cpu0 pc 0x%08x ls 0x%08x", pc[k], ls[k]);
 		}
@@ -918,41 +918,41 @@ static int cmd_crash(const struct shell *sh, size_t argc, char **argv)
 }
 #endif
 
-#if defined(CONFIG_ESP_SDR_DMA) && defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_DMA) && defined(CONFIG_ZSDR_IEEE802154)
 /*
- * wpan bench dma [ack]: the ACK tail gathered by the GDMA (esp_sdr_dma.h) against the CPU build.
+ * wpan bench dma [ack]: the ACK tail gathered by the GDMA (zsdr_dma.h) against the CPU build.
  * The SRAM, register and backup DMA benches are in rfprobe ("probe dma"). Descriptors in the
  * image, below the banks: 300 sources cover the tail's 289 slots.
  */
 #define DMA_TX_DESCS 300U
 #define DMA_RX_DESCS 8U
 
-static struct esp_sdr_dma_desc dma_tx[DMA_TX_DESCS], dma_rx[DMA_RX_DESCS];
+static struct zsdr_dma_desc dma_tx[DMA_TX_DESCS], dma_rx[DMA_RX_DESCS];
 /* Not on the shell's stack (2560 B, 1952 used by the longest command before). */
 static char dma_dbg[300];
 
 static int bench_dma(const struct shell *sh, size_t argc, char **argv)
 {
 	const char *what = argc > 2 ? argv[2] : "ack";
-	struct esp_sdr_dma h;
-	struct ieee154_esp_sdr_dma_bench b;
+	struct zsdr_dma h;
+	struct ieee154_zsdr_dma_bench b;
 	int ret;
 
 	if (strcmp(what, "ack") != 0) {
 		shell_error(sh, "dma: only ack here, the rest is \"probe dma\" in rfprobe");
 		return -EINVAL;
 	}
-	ret = esp_sdr_dma_claim(&h);
+	ret = zsdr_dma_claim(&h);
 	if (ret != 0) {
 		shell_error(sh, "dma: no channel (%d)", ret);
 		return ret;
 	}
 	shell_print(sh, "dma channel pair %u, descriptors %u B each, cpu %u MHz", h.ch,
-		    (unsigned int)sizeof(struct esp_sdr_dma_desc),
+		    (unsigned int)sizeof(struct zsdr_dma_desc),
 		    (unsigned int)(sys_clock_hw_cycles_per_sec() / 1000000U));
 	for (int burst = 0; burst < 2; burst++) {
-		esp_sdr_dma_burst(&h, burst != 0);
-		ret = ieee154_esp_sdr_bench_dma(&b, &h, dma_tx, DMA_TX_DESCS, dma_rx, DMA_RX_DESCS);
+		zsdr_dma_burst(&h, burst != 0);
+		ret = ieee154_zsdr_bench_dma(&b, &h, dma_tx, DMA_TX_DESCS, dma_rx, DMA_RX_DESCS);
 		shell_print(sh, "dma ack tail%s %d: %u slots, %u B: cpu build %u cyc;"
 			    " gather lists %u cyc, patch %u cyc, start %u cyc, dma %u cyc"
 			    " (%u us); %u words differ",
@@ -960,7 +960,7 @@ static int bench_dma(const struct shell *sh, size_t argc, char **argv)
 			    b.build_cyc, b.patch_cyc, b.start_cyc, b.dma_cyc,
 			    b.dma_cyc / (sys_clock_hw_cycles_per_sec() / 1000000U), b.mismatch);
 		if (ret != 0) {
-			shell_print(sh, "  %s", esp_sdr_dma_debug(&h, dma_dbg, sizeof(dma_dbg)));
+			shell_print(sh, "  %s", zsdr_dma_debug(&h, dma_dbg, sizeof(dma_dbg)));
 		} else {
 			/* The tail is built between the frame's end and the ACK: 192 us. */
 			uint32_t cyc_us = sys_clock_hw_cycles_per_sec() / 1000000U;
@@ -973,12 +973,12 @@ static int bench_dma(const struct shell *sh, size_t argc, char **argv)
 				    b.dma_cyc / cyc_us, b.dma_cyc / cyc_us < 192U ? "fits" : "too late");
 		}
 	}
-	esp_sdr_dma_release(&h);
+	zsdr_dma_release(&h);
 	return ret;
 }
 #endif
 
-#if defined(CONFIG_ESP_SDR_RING)
+#if defined(CONFIG_ZSDR_RING)
 static void bench_sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
 {
 	ARG_UNUSED(user);
@@ -990,17 +990,17 @@ static void bench_sink(void *user, const int16_t *i, const int16_t *q, size_t n,
 
 static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 {
-	const struct esp_sdr_ring_cfg cfg = {.decim = ESP_SDR_RING_DECIM_BOX4,
+	const struct zsdr_ring_cfg cfg = {.decim = ZSDR_RING_DECIM_BOX4,
 					     .shift_fs4 = true,
 					     .sink = bench_sink,
 					     .subsample = argc > 2 && atoi(argv[2]) != 0};
-	struct esp_sdr_ring_bench_result r;
+	struct zsdr_ring_bench_result r;
 	int ret;
 
-#if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
+#if defined(CONFIG_ZSDR_IEEE802154_AUTO_ACK)
 	if (argc > 1 && strcmp(argv[1], "acktx") == 0) {
 		/* Not a bench: one ACK on the air while receiving (wpan on). */
-		ret = ieee154_esp_sdr_ack_test(argc > 2 ? (uint8_t)atoi(argv[2]) : 0x5aU);
+		ret = ieee154_zsdr_ack_test(argc > 2 ? (uint8_t)atoi(argv[2]) : 0x5aU);
 		shell_print(sh, "acktx: %d", ret);
 		return ret;
 	}
@@ -1009,16 +1009,16 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "wpan off and tx stopped first");
 		return -EBUSY;
 	}
-#if defined(CONFIG_ESP_SDR_DMA) && defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_DMA) && defined(CONFIG_ZSDR_IEEE802154)
 	if (argc > 1 && strcmp(argv[1], "dma") == 0) {
 		return bench_dma(sh, argc, argv);
 	}
 #endif
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 	if (argc > 1 && strcmp(argv[1], "ack") == 0) {
-		struct ieee154_esp_sdr_bench b = {0};
+		struct ieee154_zsdr_bench b = {0};
 
-		ret = ieee154_esp_sdr_bench(&b);
+		ret = ieee154_zsdr_bench(&b);
 		shell_print(sh,
 			    "ack %d: %u words, chips %u cycles, words %u cycles (from slot 416: %u)",
 			    ret, b.ack_words, b.ack_build_cyc, b.ack_gen_cyc, b.ack_tail_cyc);
@@ -1042,7 +1042,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 		 * in the transmit bank: idle and the CPUs' while the radio is off.
 		 */
 		size_t words;
-		int16_t *buf = (int16_t *)esp_sdr_tx_loop_buf(1, &words);
+		int16_t *buf = (int16_t *)zsdr_tx_loop_buf(1, &words);
 		uint32_t x = 1, t0, cyc;
 
 		if (buf == NULL || words < 4096U) {
@@ -1060,7 +1060,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "phy: %u cycles/sample (%u samples)", cyc / (16U * 4096U), 16U * 4096U);
 		return 0;
 	}
-	ret = esp_sdr_ring_bench(&cfg, argc > 1 ? (unsigned int)atoi(argv[1]) : 8U, &r);
+	ret = zsdr_ring_bench(&cfg, argc > 1 ? (unsigned int)atoi(argv[1]) : 8U, &r);
 	shell_print(sh, "bench %d: %u pairs -> %u samples, %u.%02u cycles/pair", ret, r.pairs,
 		    r.samples, r.cycles_x100 / 100U, r.cycles_x100 % 100U);
 	shell_print(sh, "x100: unpack+rot %u, sums %u, sink %u", r.stage_x100[0], r.stage_x100[1],
@@ -1069,7 +1069,7 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 }
 #endif
 
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 /* The capture as base64 of little-endian int16 I, Q pairs, 48 bytes per line. */
 static void dump_out(const int16_t *iq, size_t n, void *user)
 {
@@ -1092,13 +1092,13 @@ static void dump_out(const int16_t *iq, size_t n, void *user)
 /* measure: one 1 ms capture's carrier offset, power and chip phase steps. */
 static int cmd_measure(const struct shell *sh, size_t argc, char **argv)
 {
-	struct ieee154_esp_sdr_measurement m = {0};
+	struct ieee154_zsdr_measurement m = {0};
 	const uint32_t *st = m.steps;
 	int ret;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	ret = ieee154_esp_sdr_measure(&m);
+	ret = ieee154_zsdr_measure(&m);
 	shell_print(sh, "measure %d: cfo %d Hz (coarse %d Hz), power %d dBFS, %u samples", ret,
 		    m.cfo_hz, m.coarse_cfo_hz, m.power_dbfs, m.samples_used);
 	shell_print(sh, "  chip steps from -180 by 45 deg: %u %u %u %u | %u %u %u %u", st[0], st[1],
@@ -1113,7 +1113,7 @@ static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	ret = ieee154_esp_sdr_dump(dump_out, (void *)sh);
+	ret = ieee154_zsdr_dump(dump_out, (void *)sh);
 	shell_print(sh, "dump end %d", ret);
 	return ret;
 }
@@ -1129,12 +1129,12 @@ SHELL_STATIC_SUBCMD_SET_CREATE(wpan_cmds,
 	SHELL_CMD_ARG(tx, NULL, "<count|0> [ms] [payload] [dst] [ack] [csma]: test frames",
 		      cmd_tx, 2, 5),
 	SHELL_CMD(stop, NULL, "Stop a running tx", cmd_stop),
-#if defined(CONFIG_ESP_SDR_IEEE802154)
+#if defined(CONFIG_ZSDR_IEEE802154)
 	SHELL_CMD(measure, NULL, "One 1 ms capture: carrier offset, power, chip phase steps",
 		  cmd_measure),
 	SHELL_CMD(dump, NULL, "One 1 ms capture as base64 I/Q (tools/iq_dump.py)", cmd_dump),
 #endif
-#if defined(CONFIG_ESP_SDR_RING)
+#if defined(CONFIG_ZSDR_RING)
 	SHELL_CMD_ARG(bench, NULL,
 		      "[units] [subsample] | phy | ack | dma [ack]: ring decimation by 4, the"
 		      " PHY, the ACK waveform and front end, or the GDMA ACK tail",
@@ -1216,8 +1216,8 @@ int main(void)
 #if !DT_HAS_CHOSEN(zephyr_ieee802154)
 	radio = device_get_binding(RADIO_NAME);
 #endif
-#if defined(CONFIG_ESP_SDR_IEEE802154)
-	ieee154_esp_sdr_set_rx_cb(rx_frame);
+#if defined(CONFIG_ZSDR_IEEE802154)
+	ieee154_zsdr_set_rx_cb(rx_frame);
 #endif
 	if (radio == NULL || !device_is_ready(radio)) {
 		printk("wpan: radio not ready\n");
@@ -1237,7 +1237,7 @@ int main(void)
 	(void)api->filter(radio, true, IEEE802154_FILTER_TYPE_SHORT_ADDR, &f);
 	ret = api->set_channel(radio, channel);
 	/* The software radio waits for "wpan on": a broken receive path cannot block updates. */
-	if (ret == 0 && !IS_ENABLED(CONFIG_ESP_SDR_IEEE802154)) {
+	if (ret == 0 && !IS_ENABLED(CONFIG_ZSDR_IEEE802154)) {
 		ret = api->start(radio);
 		radio_on = ret == 0;
 	}

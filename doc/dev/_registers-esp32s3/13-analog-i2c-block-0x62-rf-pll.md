@@ -154,7 +154,7 @@ VCO window comparator and two unknown status bits
 | Field | (unknown) | RFPLL_VCO_WINDOW | RFPLL_R12_B1 | RFPLL_R12_B0 |
 | Init | 0x0 | 0x0 | 0 | 0 |
 
-**RFPLL_VCO_WINDOW** After calibration: 0 = the VCO inside its tuning window; 1 = target below the window (code pinned at its maximum); 2 = target above it (code 0). Live for the current code: the vendor's `rfpll_cap_correct()` moves the code in steps of 2, up while it reads 1 and down while it reads 2. `esp_sdr_set_freq()` and `esp_sdr_set_freq_offset()` return -ERANGE when it is not 0. Window (PLL): 2193 to 2781 MHz. (RO)
+**RFPLL_VCO_WINDOW** After calibration: 0 = the VCO inside its tuning window; 1 = target below the window (code pinned at its maximum); 2 = target above it (code 0). Live for the current code: the vendor's `rfpll_cap_correct()` moves the code in steps of 2, up while it reads 1 and down while it reads 2. `zsdr_set_freq()` and `zsdr_set_freq_offset()` return -ERANGE when it is not 0. Window (PLL): 2193 to 2781 MHz. (RO)
 
 **RFPLL_R12_B1** Unknown; set from about 2700 MHz (PLL) up. (RO)
 
@@ -164,7 +164,7 @@ Init: 0x00, read at 2412 MHz (see [Tuning](../../radio/tuning.md#vco-window-and-
 
 Evidence:
 
-- RFPLL_VCO_WINDOW: *measured* bench 2026-10-09; *working* `lib/esp_sdr/src/esp_sdr.c:78-97, 194-196, 213-215`; *decompile* S3 `phy_rfpll.o`
+- RFPLL_VCO_WINDOW: *measured* bench 2026-10-09; *working* `lib/zsdr/src/zsdr.c:78-97, 194-196, 213-215`; *decompile* S3 `phy_rfpll.o`
 - RFPLL_R12_B1: *measured* bench 2026-10-09
 - RFPLL_R12_B0: *measured* bench 2026-10-09
 
@@ -274,9 +274,9 @@ LO 5/6 divider select
 
 Evidence:
 
-- *working* `lib/esp_sdr/src/esp_sdr.c:106-108`, `lib/esp_sdr/src/esp_sdr_rx.c:92-95`, `lib/esp_sdr/src/esp_sdr_tx.c:25-26, 77-83` (read-modify-write and order)
+- *working* `lib/zsdr/src/zsdr.c:106-108`, `lib/zsdr/src/zsdr_rx.c:92-95`, `lib/zsdr/src/zsdr_tx.c:25-26, 77-83` (read-modify-write and order)
 - *measured* bench 2026-10-09 (6/5 of the target on transmit)
-- `lib/esp_sdr/src/esp_sdr.c:65-76`, `modules/lib/esp-sdr/main/common/rx_lo.h:15-19` (divider band)
+- `lib/zsdr/src/zsdr.c:65-76`, `modules/lib/esp-sdr/main/common/rx_lo.h:15-19` (divider band)
 - CKGEN_LO_DIV: *upstream* `modules/lib/esp-sdr/main/common/rx_lo.h:47-62`, external-tone tests `modules/lib/esp-sdr/docs/rx-controls.md:76-100`; *measured* on air for receive and transmit (bench 2026-10-09)
 
 <!-- svd:end -->
@@ -288,7 +288,7 @@ Evidence:
 Documented by the HAL. Upstream's never-released `SAMPLE_RATE_PROBE` builds write
 `0x66:4[3:2]` (`I2C_BBPLL_DIV_ADC`) around a capture to look for other ADC rates
 and record no result (*upstream*
-`modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:140-155`). esp_sdr does not
+`modules/lib/esp-sdr/main/targets/esp32s3/receiver.c:140-155`). zsdr does not
 touch the block.
 
 <!-- svd:end -->

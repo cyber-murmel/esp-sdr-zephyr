@@ -21,12 +21,12 @@ The C5 is the only chip that tunes 5 GHz (M, [windows log](../../dev/tuning-meas
 :::{dropdown} How the C5 checks its range
 - Wi-Fi bursts received with the LO off the channel grid (2433, 2444, 5190, 5200 MHz) center on 2437, 5180 and 5220 MHz within one 0.31 MHz bin.
 - Below about 1100 MHz the PLL word goes negative, so those requests tune nothing.
-- The tune calls compare the tuned LO (MHz plus offset) with a table of measured lock windows (`c5_lo_windows` in `lib/esp_sdr/src/esp_sdr.c`). A table is not a lock flag, so another board may lock a little differently at the edges.
+- The tune calls compare the tuned LO (MHz plus offset) with a table of measured lock windows (`c5_lo_windows` in `lib/zsdr/src/zsdr.c`). A table is not a lock flag, so another board may lock a little differently at the edges.
 - The table's floor `C5_LO_MIN_MHZ` is 2150 MHz.
 - `phy_set_chanfreq()` takes any MHz above 14 and runs a full channel setup, including 5 GHz. The PHY takes its 5 GHz path from 4500 MHz up.
 - Below 2400 MHz the PHY writes the channel index `(f - 2400) & 0x7f`, which wraps, so the full setup never locks there.
-- `esp_sdr_tune()` therefore does the full setup at 2400 MHz and then calls `phy_set_rf_freq_offset()` with the real frequency.
-- `esp_sdr_tx_chain_on()` sets the vendor tone up at 2400 MHz and does the same.
+- `zsdr_tune()` therefore does the full setup at 2400 MHz and then calls `phy_set_rf_freq_offset()` with the real frequency.
+- `zsdr_tx_chain_on()` sets the vendor tone up at 2400 MHz and does the same.
 :::
 
 ### ESP32-S31
@@ -38,6 +38,6 @@ The S31 tunes 2200 to about 2900 MHz (S). It has no divided LO, so it returns `-
 - Below 2400 MHz the vendor calibration can stop short of the required code. The library then finds both edges of the lock window with the PLL's own comparator and takes the middle, for drift margin.
 
 :::{dropdown} S31 symbols
-`pll_recover()` finds the window edges, in `lib/esp_sdr/src/esp_sdr_s31.c`. `TX_MIN_MHZ` and `TX_MAX_MHZ` in the same file bound the transmit calls.
+`pll_recover()` finds the window edges, in `lib/zsdr/src/zsdr_s31.c`. `TX_MIN_MHZ` and `TX_MAX_MHZ` in the same file bound the transmit calls.
 :::
 

@@ -10,7 +10,7 @@ import sys
 import time
 
 sys.path[:0] = [".frozen", ".frozen/eggs/waterfall"]
-import esdr  # noqa: E402
+import zsdr  # noqa: E402
 from gnuradio import _gui  # noqa: E402
 
 HOLD = globals().get("HOLD", 0)
@@ -62,7 +62,7 @@ def kernel():
         head = next_() % rows
         view = (next_() % w) - w // 2
         fb = array.array("H", [0xAAAA] * (stride * rows))
-        esdr.fb_wf_compose(fb, stride, 0, 0, w, rows, img, head, col0, marks, view, fill, lines,
+        zsdr.fb_wf_compose(fb, stride, 0, 0, w, rows, img, head, col0, marks, view, fill, lines,
                            coarse, fine)
         for k in range(rows):
             r = (head + k) % rows
@@ -141,11 +141,11 @@ def rates(tb, s):
     for r in tb._samp_rate_options:
         tb.set_samp_rate(r)
         pump(s, 4)
-        before = esdr.rx_latest(s._src)
+        before = zsdr.rx_latest(s._src)
         t0 = time.ticks_ms()
         pump(s, 20)
         ms = time.ticks_diff(time.ticks_ms(), t0)
-        moved = (esdr.rx_latest(s._src) - before) & 0xFFFFFFFF
+        moved = (zsdr.rx_latest(s._src) - before) & 0xFFFFFFFF
         check("{} S/s".format(int(r)), s._span == int(r) and src._rate == int(r) and
               len(s._lines) > 0 and moved > 0,
               "radio {} rows/s {:.1f} lines {} coarse {} samples {} title{}".format(
@@ -165,28 +165,28 @@ def rates(tb, s):
 
 def gain(tb, s):
     """The Gain slider and the AGC box, through the export's setters, as the radio reports them."""
-    check("the app starts on AGC", tb.agc is True and esdr.radio_state()["rx_gain"] == -1)
+    check("the app starts on AGC", tb.agc is True and zsdr.radio_state()["rx_gain"] == -1)
     win = tb._gain_win
     i = win.index
     win.set_index(i + 4)
     pump(s, 2)
-    check("the slider waits under AGC", esdr.radio_state()["rx_gain"] == -1, str(tb.gain))
+    check("the slider waits under AGC", zsdr.radio_state()["rx_gain"] == -1, str(tb.gain))
     tb.set_agc(False)
     pump(s, 4)
-    got = esdr.radio_state()["rx_gain"]
+    got = zsdr.radio_state()["rx_gain"]
     check("manual takes the slider's gain", got == int(tb.gain), "{} / {}".format(got, tb.gain))
     win.set_index(i)
     pump(s, 4)
-    got = esdr.radio_state()["rx_gain"]
+    got = zsdr.radio_state()["rx_gain"]
     check("the slider moves the radio", got == int(tb.gain), "{} / {}".format(got, tb.gain))
     for rate in tb._samp_rate_options:
         tb.set_samp_rate(rate)
         pump(s, 3)
-        got = esdr.radio_state()["rx_gain"]
+        got = zsdr.radio_state()["rx_gain"]
         check("manual at {} S/s".format(int(rate)), got == int(tb.gain), str(got))
     tb.set_agc(True)
     pump(s, 4)
-    check("AGC again", esdr.radio_state()["rx_gain"] == -1)
+    check("AGC again", zsdr.radio_state()["rx_gain"] == -1)
     tb.set_samp_rate(2e6)
     pump(s, 2)
 
@@ -283,7 +283,7 @@ def cost_at(tb, s, rate):
     span = time.ticks_diff(time.ticks_us(), t_all)
     t0 = time.ticks_us()
     for _ in range(5):
-        esdr.rx_latest(s._src)
+        zsdr.rx_latest(s._src)
     latest = time.ticks_diff(time.ticks_us(), t0) // 5
     print("     {} S/s: a row {} us: draw {} us, LVGL {} us; rx_latest {} us".format(
         int(rate), span // 20, draw // 20, lvgl // 20, latest))

@@ -1,10 +1,10 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * apps/pcap's wire formats beyond esdr_proto.h (doc/apps/pcap-internals.md): the vendor requests
- * the host tool (tools/esdr_pcap.py) sends this chip itself, and the record of a burst no decoder
- * claimed, the payload of the pcapng packets on the LINKTYPE_USER0 interface (tools/esdr_burst.lua
- * dissects it). Little endian throughout, as esdr_proto.h. The host tool and its tests read the
+ * apps/pcap's wire formats beyond zsdr_proto.h (doc/apps/pcap-internals.md): the vendor requests
+ * the host tool (tools/zsdr_pcap.py) sends this chip itself, and the record of a burst no decoder
+ * claimed, the payload of the pcapng packets on the LINKTYPE_USER0 interface (tools/zsdr_burst.lua
+ * dissects it). Little endian throughout, as zsdr_proto.h. The host tool and its tests read the
  * numbers from this file: keep every constant on its own line, as "#define NAME value" or an
  * enumerator "NAME = value".
  */
@@ -26,18 +26,18 @@
 #define PCAP_IF_COUNT 3U
 
 /*
- * Vendor requests answered by this chip (esdr_proto.h's, below 0x40, go to the C6; among them
- * ESDR_REQ_SET_CHANNELIZER, which this chip answers with the bank it runs, as the bridge).
+ * Vendor requests answered by this chip (zsdr_proto.h's, below 0x40, go to the C6; among them
+ * ZSDR_REQ_SET_CHANNELIZER, which this chip answers with the bank it runs, as the bridge).
  */
 enum pcap_req {
 	/*
 	 * OUT, no data: start a capture. The bank, the detector and the assembler start anew,
-	 * the section header and interface blocks go out, the C6 goes to ESDR_MODE_GAPLESS
-	 * with the frequency, gain and gapless settings sent before (esdr_proto.h requests).
+	 * the section header and interface blocks go out, the C6 goes to ZSDR_MODE_GAPLESS
+	 * with the frequency, gain and gapless settings sent before (zsdr_proto.h requests).
 	 * Fails (stall) without a channelizer set.
 	 */
 	PCAP_REQ_START = 0x40,
-	/* OUT, no data: the C6 to ESDR_MODE_OFF, a last statistics block per interface. */
+	/* OUT, no data: the C6 to ZSDR_MODE_OFF, a last statistics block per interface. */
 	PCAP_REQ_STOP = 0x41,
 	/*
 	 * OUT 8 bytes: the host's time, nanoseconds since the Unix epoch (uint64_t). Packet
@@ -76,7 +76,7 @@ enum pcap_mode {
 /* The C6 sorts the windows it keeps by width: wide ones (Wi-Fi) come as records only. */
 #define PCAP_MODE_F_C6_WIDE 0x0001U
 /*
- * The survey at 40 MS/s (ESDR_GAPLESS_F_HALF): 40 MHz around the centre instead of 80, bursts
+ * The survey at 40 MS/s (ZSDR_GAPLESS_F_HALF): 40 MHz around the centre instead of 80, bursts
  * kept whole some three times as long. The channels keep their spacing (the bank runs M / 2 of
  * them, so 16 channels cannot: PCAP_REQ_START fails); the bin at +-20 MHz, where both edges
  * fold, is left out; the C6 does not sort by width (PCAP_MODE_F_C6_WIDE is ignored).
@@ -95,7 +95,7 @@ struct pcap_mode_cfg {
 	uint16_t mode;
 	/* PCAP_MODE_F_* */
 	uint16_t flags;
-	/* The channel mode's rate (0: 2 MS/s) and frequency (0: the one ESDR_REQ_SET_FREQ set). */
+	/* The channel mode's rate (0: 2 MS/s) and frequency (0: the one ZSDR_REQ_SET_FREQ set). */
 	uint32_t channel_rate_hz;
 	uint64_t channel_freq_hz;
 	/*
@@ -251,7 +251,7 @@ struct pcap_burst_hdr {
 	uint32_t deviation_hz;
 	/* enum pcap_mod */
 	uint8_t modulation;
-	/* Receive gain index the radio ran at (ESDR_SEG_GAIN_AUTO: automatic). */
+	/* Receive gain index the radio ran at (ZSDR_SEG_GAIN_AUTO: automatic). */
 	uint8_t rx_gain;
 	/* The channelizer's channel index and its channel count M. */
 	uint8_t channel, channels;

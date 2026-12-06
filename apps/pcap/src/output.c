@@ -114,15 +114,15 @@ static int put(const uint8_t *data, uint32_t len)
 }
 
 static const struct pcapng_idb idbs[PCAP_IF_COUNT] = {
-	[PCAP_IF_BLE] = {.linktype = PCAP_LINKTYPE_BLE_LL_WITH_PHDR, .name = "esdr-ble",
+	[PCAP_IF_BLE] = {.linktype = PCAP_LINKTYPE_BLE_LL_WITH_PHDR, .name = "zsdr-ble",
 			 .description = "Bluetooth LE link layer, decoded by the ESP32-P4",
 			 .tsresol = 9},
-	[PCAP_IF_WPAN] = {.linktype = PCAP_LINKTYPE_IEEE802_15_4_TAP, .name = "esdr-wpan",
+	[PCAP_IF_WPAN] = {.linktype = PCAP_LINKTYPE_IEEE802_15_4_TAP, .name = "zsdr-wpan",
 			  .description = "IEEE 802.15.4 O-QPSK 2.4 GHz frames, decoded by the ESP32-P4",
 			  .tsresol = 9},
-	[PCAP_IF_BURST] = {.linktype = PCAP_LINKTYPE_USER0, .name = "esdr-burst",
+	[PCAP_IF_BURST] = {.linktype = PCAP_LINKTYPE_USER0, .name = "zsdr-burst",
 			   .description = "Bursts no decoder claimed, with their metadata "
-					  "(tools/esdr_burst.lua)",
+					  "(tools/zsdr_burst.lua)",
 			   .tsresol = 9},
 };
 
@@ -130,7 +130,7 @@ static void section_locked(void)
 {
 	int block_bytes =
 		pcapng_shb(out.block, sizeof(out.block), CONFIG_BOARD,
-			   "Zephyr " KERNEL_VERSION_STRING, "esp-sdr pcap " APP_VERSION_STRING);
+			   "Zephyr " KERNEL_VERSION_STRING, "zsdr pcap " APP_VERSION_STRING);
 
 	if (block_bytes > 0) {
 		(void)put(out.block, (uint32_t)block_bytes);

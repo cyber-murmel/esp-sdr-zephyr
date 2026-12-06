@@ -1,10 +1,10 @@
 tests:
-  unit.esp_sdr.pcap_generic:
+  unit.zsdr.pcap_generic:
     # Some sixty bursts of up to 32768 samples modulated in double precision; the timeout only
     # bounds hangs.
     timeout: 300
     tags:
-      - esp-sdr
+      - zsdr
       - pcap
     platform_allow:
       - native_sim

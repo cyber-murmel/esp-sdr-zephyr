@@ -1,35 +1,35 @@
 ## The S3 layer as built
 
-`include/esp_sdr/esp_sdr_dma.h` and `lib/esp_sdr/src/esp_sdr_dma.c` (Kconfig `ESP_SDR_DMA`, S3
+`include/zsdr/zsdr_dma.h` and `lib/zsdr/src/zsdr_dma.c` (Kconfig `ZSDR_DMA`, S3
 only, off by default in `tests/bench/wpan`, on in `tests/bench/rfprobe`, see "Open crash"). It is the S3 backend of the layer above: `gdma_ll.h` calls, a pair of
 GDMA channels in memory-to-memory mode (`mem_trans_en`), polled, no interrupt. The code is in
 flash; an IRAM start and wait is a later step if a caller needs it.
 
 | Piece | What it does |
 | --- | --- |
-| `esp_sdr_dma_claim()` / `_release()` | One of the five channel pairs, from channel 4 down; bus clock on, only the claimed channel reset, never the controller |
-| `struct esp_sdr_dma_job` | Two caller-owned descriptor lists: `tx` reads the pieces, `rx` writes the contiguous destination |
-| `esp_sdr_dma_gather_build()` | Pieces `(src, len)` (each up to 4092 B) into one destination, the source list ending in EOF; the destination list is cut at 4092 B |
-| `esp_sdr_dma_copy_build()` | The same for one source cut into pieces of a chosen size |
-| `esp_sdr_dma_desc_set_buf()` | Re-points a built source descriptor: the per-ACK cost of a gather whose lengths do not change |
-| `esp_sdr_dma_start()` / `_wait()` / `_done()` | Reset the pair, re-arm the destination list, start; poll the RX success EOF (errors reset the pair) |
-| `esp_sdr_dma_burst()` | 16 byte INCR bursts on both channels (pieces, source and destination multiples of 16) |
-| `esp_sdr_dma_in_bank()` | The guard's test |
+| `zsdr_dma_claim()` / `_release()` | One of the five channel pairs, from channel 4 down; bus clock on, only the claimed channel reset, never the controller |
+| `struct zsdr_dma_job` | Two caller-owned descriptor lists: `tx` reads the pieces, `rx` writes the contiguous destination |
+| `zsdr_dma_gather_build()` | Pieces `(src, len)` (each up to 4092 B) into one destination, the source list ending in EOF; the destination list is cut at 4092 B |
+| `zsdr_dma_copy_build()` | The same for one source cut into pieces of a chosen size |
+| `zsdr_dma_desc_set_buf()` | Re-points a built source descriptor: the per-ACK cost of a gather whose lengths do not change |
+| `zsdr_dma_start()` / `_wait()` / `_done()` | Reset the pair, re-arm the destination list, start; poll the RX success EOF (errors reset the pair) |
+| `zsdr_dma_burst()` | 16 byte INCR bursts on both channels (pieces, source and destination multiples of 16) |
+| `zsdr_dma_in_bank()` | The guard's test |
 
 Decisions:
 
 - **Channel ownership.** Zephyr's `dma_esp32_gdma` driver owns the controller when the `dma` node
   is enabled; the S3 devicetree leaves it `disabled`, and only the XIAO's `procpu_sense` board
   overlay enables it (for the camera and sensor variant, which no app of this repo builds). So
-  the library keeps its own claim mask and `ESP_SDR_DMA` depends on `!DMA_ESP32`: the two never
+  the library keeps its own claim mask and `ZSDR_DMA` depends on `!DMA_ESP32`: the two never
   share the controller. It resets only its channel, because a controller reset would stop any
   other user (the S31 note above, "every run resets the whole AXI GDMA group"). SPI, LCD_CAM and
   I2S users that go through Zephyr's driver exclude the layer; one that drives `gdma_ll` itself
   has to pick another channel.
-- **Banks.** A source or destination inside bank 2, bank 1 (`ESP_SDR_BANK1`) or bank 0
-  (`ESP_SDR_RING`) is refused with `-EACCES` unless the caller passes
-  `ESP_SDR_DMA_CPU_OWNS_BANKS`: no capture, ring or loop transmit may run. The test uses the linker
-  symbols of `esp_sdr_bank_s3.ld`. `esp_sdr_bank_usage()` returns the usage word to write, not a
+- **Banks.** A source or destination inside bank 2, bank 1 (`ZSDR_BANK1`) or bank 0
+  (`ZSDR_RING`) is refused with `-EACCES` unless the caller passes
+  `ZSDR_DMA_CPU_OWNS_BANKS`: no capture, ring or loop transmit may run. The test uses the linker
+  symbols of `zsdr_bank_s3.ld`. `zsdr_bank_usage()` returns the usage word to write, not a
   state, so it cannot serve as a check.
 - **Descriptors** are refused in any bank, flag or not. In the image they cannot be there: the
   S3 snippet already asserts that the DRAM image ends below the lowest bank, so descriptor arrays
@@ -117,7 +117,7 @@ and the 192 us.
 
 ### Open crash
 
-With `CONFIG_ESP_SDR_DMA=y`, the earlier `wpan bench dma sram` (that bench has moved to
+With `CONFIG_ZSDR_DMA=y`, the earlier `wpan bench dma sram` (that bench has moved to
 `probe dma sram` in rfprobe, which has no `wpan on`, so this cannot be reproduced from wpan now)
 followed by `wpan on` resets the DevKitC a few
 seconds after "radio on: 0": reset reason 0x7 (TG0WDT_SYS_RST), saved PC `_DoubleExceptionVector` <!-- term-ok -->
@@ -131,7 +131,7 @@ the channel to go idle, `release` stops and resets it; the ring rewrites the ACK
 `sram` does that `ack` does not (16 KiB random fill of bank 1, chains into bank 2 from word 0, the
 overlap rows with interrupts off, the shell stack, 2560 B with `cmd_bench` 240 B and `dma_row` 144
 B added). The bench now prints the address ranges and checks canary words after both buffers on
-every row. So the option is off by default in `tests/bench/wpan` (`-DCONFIG_ESP_SDR_DMA=y` builds `bench dma ack`
+every row. So the option is off by default in `tests/bench/wpan` (`-DCONFIG_ZSDR_DMA=y` builds `bench dma ack`
 only); the layer and its numbers stay. In rfprobe, which has the option on, `probe dma sram`
 followed by `probe f 2440`, `probe rx 4096` and an 8 s `probe tone on` did not reset the DevKitC
 (2026-11-24, uptime kept counting): the radio alone does not bring it back, so it needs something
@@ -142,5 +142,5 @@ wpan's path adds (the ring, the ACK build into bank 2). Still open.
 - The controller is gated and held in reset after boot; with Zephyr's driver off the layer
   enables the clock and resets the controller when it was not running (first claim).
 - A chain into a bank must be waited for before the radio may take that bank:
-  `esp_sdr_dma_wait()` also waits for the FSM to go idle, `esp_sdr_dma_start()` refuses
-  while a chain runs (`-EBUSY`), `esp_sdr_dma_release()` stops and resets the channel.
+  `zsdr_dma_wait()` also waits for the FSM to go idle, `zsdr_dma_start()` refuses
+  while a chain runs (`-EBUSY`), `zsdr_dma_release()` stops and resets the channel.

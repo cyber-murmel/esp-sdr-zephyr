@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """apps/micropython's Scan app (eggs/scan): the plan (scan_view.py: every panorama bin read once a
 plan, within the guard and the half span), the edges' bisection, and the app on a fake radio of
-each flavour (the S3's modesdr, the P4's link to its C6, the S31) whose esdr.scan_hop() is the
-real C (cmod/esdr_scan.c): tones land in their bins, the holds, a refused or stuck hop, a
+each flavour (the S3's modzsdr, the P4's link to its C6, the S31) whose zsdr.scan_hop() is the
+real C (cmod/zsdr_scan.c): tones land in their bins, the holds, a refused or stuck hop, a
 clipped one, a gain change, the tabs, headless lines and Save's rtl_power lines."""
 
 import array
@@ -20,7 +20,7 @@ from conftest import REPO
 
 MODULES = REPO / "apps/micropython/modules"
 EGG = REPO / "apps/micropython/eggs/scan"
-OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "esdr", "framebuf", "scan", "scan_view",
+OWN = ("gnuradio", "pmt", "PyQt5", "sip", "packaging", "zsdr", "framebuf", "scan", "scan_view",
        "dusk")
 FS = 80_000_000
 
@@ -30,12 +30,12 @@ def addr(buf):
 
 
 class FakeRadio(types.ModuleType):
-    """esdr of one flavour over a sky of tones (Hz, dBFS) and noise."""
+    """zsdr of one flavour over a sky of tones (Hz, dBFS) and noise."""
 
     def __init__(self, lib, flavour, sky=(), noise=300.0, lock=None, workers=True):
-        super().__init__("esdr")
+        super().__init__("zsdr")
         self.lib = lib
-        # c6old: a C6 firmware from before ESDR_STATUS_LO_*: it never tells the lock.
+        # c6old: a C6 firmware from before ZSDR_STATUS_LO_*: it never tells the lock.
         self.flavour = flavour
         self.RADIO = {"s3": "esp32s3", "c6": "esp32c6", "c6old": "esp32c6",
                       "s31": "esp32s31"}[flavour]
@@ -57,7 +57,7 @@ class FakeRadio(types.ModuleType):
         self.scan = ctypes.create_string_buffer(65536)
         # The app's clock (ms): each call takes the time it takes on the XIAO (scan_hop: its FFT).
         self.clock = [0]
-        lib.esdr_scan_init(self.scan)
+        lib.zsdr_scan_init(self.scan)
         self.rng = np.random.default_rng(1)
         # The worker (scan_start()): the buffer it may still read, its result, the hops folded
         # from it and those made in scan_hop().
@@ -93,7 +93,7 @@ class FakeRadio(types.ModuleType):
         if self.flavour == "s3" and not lo <= mhz <= hi:
             raise OSError(errno.ERANGE)  # after moving
         if self.flavour == "c6" and not lo <= mhz <= hi:
-            # The C6 tells, the P4 tunes it back (esdr_radio.c).
+            # The C6 tells, the P4 tunes it back (zsdr_mp_radio.c).
             self.lo = self.took
             raise OSError(errno.ERANGE)
         self.took = self.lo
@@ -174,7 +174,7 @@ class FakeRadio(types.ModuleType):
         mean = (ctypes.c_float * 256)()
         peak = (ctypes.c_float * 256)()
         clipped = ctypes.c_uint32(0)
-        got = self.lib.esdr_scan_spectrum(self.scan, addr(src), len(src) // 4, frames, mean,
+        got = self.lib.zsdr_scan_spectrum(self.scan, addr(src), len(src) // 4, frames, mean,
                                           peak, ctypes.byref(clipped))
         assert got > 0
         return mean, peak, clipped
@@ -207,7 +207,7 @@ class FakeRadio(types.ModuleType):
         if clip_max >= 0 and clipped.value > clip_max:
             alpha = 0.0
         pmax, fmean = ctypes.c_float(0), ctypes.c_float(0)
-        ret = self.lib.esdr_scan_fold(mean, peak, addr(corr) if corr is not None else None,
+        ret = self.lib.zsdr_scan_fold(mean, peak, addr(corr) if corr is not None else None,
                                       addr(segs), len(segs) // 3, addr(recent), addr(maxh),
                                       addr(avg), addr(floor), len(recent), ctypes.c_float(alpha),
                                       ctypes.c_float(rise), ctypes.byref(pmax),
@@ -216,7 +216,7 @@ class FakeRadio(types.ModuleType):
         return clipped.value, pmax.value, fmean.value
 
     def scan_q8(self, src, dst):
-        self.lib.esdr_scan_q8(addr(src), addr(dst), len(src))
+        self.lib.zsdr_scan_q8(addr(src), addr(dst), len(src))
 
     def stretch(self, src, dst):
         s = np.frombuffer(src, np.float32) if not isinstance(src, memoryview) else \
@@ -261,7 +261,7 @@ def app(monkeypatch, scan_clib, tmp_path):
         framebuf = types.ModuleType("framebuf")
         framebuf.RGB565 = 1
         framebuf.FrameBuffer = object
-        monkeypatch.setitem(sys.modules, "esdr", radio)
+        monkeypatch.setitem(sys.modules, "zsdr", radio)
         monkeypatch.setitem(sys.modules, "framebuf", framebuf)
         clock = radio.clock
         clock[0] = 1000

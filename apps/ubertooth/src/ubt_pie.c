@@ -10,7 +10,7 @@
 
 #include <zephyr/kernel.h>
 
-#include <esp_sdr/esp_sdr_xtensa.h>
+#include <zsdr/zsdr_xtensa.h>
 
 #include "ubt_pie.h"
 #include "ubt_specan.h"
@@ -44,7 +44,7 @@ void ubt_pie_fft256(int16_t *iq_data)
 {
 	unsigned int key = arch_irq_lock();
 
-	esp_sdr_pie_enable();
+	zsdr_pie_enable();
 	(void)dsps_fft2r_sc16_aes3_(iq_data, (int)UBT_SPECAN_N, w256);
 	arch_irq_unlock(key);
 }

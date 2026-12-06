@@ -8,7 +8,7 @@ The image details behind the [capture](../../samples/capture/README.rst) sample'
 
 ## Image and layout
 
-The S31 images use sysbuild (`Kconfig.sysbuild`, `sysbuild.cmake`). The `sample.yaml` entry `sample.esp_sdr.capture.s31` has `sysbuild: true`. `west flash` writes MCUboot and the signed image into slot 0 at the offsets in the [flash layout](../dev/flash-layout.md). The build's `merged.bin` holds both, to write at 0x0.
+The S31 images use sysbuild (`Kconfig.sysbuild`, `sysbuild.cmake`). The `sample.yaml` entry `sample.zsdr.capture.s31` has `sysbuild: true`. `west flash` writes MCUboot and the signed image into slot 0 at the offsets in the [flash layout](../dev/flash-layout.md). The build's `merged.bin` holds both, to write at 0x0.
 
 The flash layout and MCUboot's trimmed configuration are `apps/multiapp`'s (`socs/esp32s31_hpcore.overlay` includes the layout too): Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public development key (`root-ed25519.pem` in its tree) unless `-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>` names another. The steps all apps share are in [Build and flash](build-and-flash.md).
 

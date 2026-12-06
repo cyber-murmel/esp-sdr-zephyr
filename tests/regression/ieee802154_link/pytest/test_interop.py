@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
 Two-board regression test: a real xiao_esp32c6 (native radio) and a real
-xiao_esp32s3 (esp_sdr software radio) exchanging tests/bench/wpan's test frames,
+xiao_esp32s3 (zsdr software radio) exchanging tests/bench/wpan's test frames,
 both ways, on every channel the software radio is expected to handle
 cleanly.
 
@@ -100,7 +100,7 @@ def radios_on(shells: list[Shell]):
         "see doc/dev/testing.md)"
     )
     # shells[0] must be the native radio (the scenario's own board), shells[1] the software one.
-    for shell, radio in zip(shells, ("radio ieee802154 ", "radio esp_sdr_154 ")):
+    for shell, radio in zip(shells, ("radio ieee802154 ", "radio zsdr_154 ")):
         lines = shell.exec_command("wpan status")
         assert any(radio in line for line in lines), f"expected '{radio.strip()}' in: {lines}"
     for s in shells:

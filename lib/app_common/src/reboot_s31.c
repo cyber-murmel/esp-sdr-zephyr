@@ -12,8 +12,8 @@
  * reset and the file is not built. A hardware or watchdog reset runs no software and can still hit it.
  *
  * What is stopped depends on what the image has: the dump engine with its group ownership and the DAC reader
- * (esp_sdr_s31_halt(), with CONFIG_ESP_SDR, which also stalls the other core), the receive ring (CONFIG_ESP_SDR_DIAG16:
- * PARLIO into AXI GDMA channel 0, esp_sdr_diag16.c) and the Ethernet MAC's receive and transmit DMA (the board's
+ * (zsdr_s31_halt(), with CONFIG_ZSDR, which also stalls the other core), the receive ring (CONFIG_ZSDR_DIAG16:
+ * PARLIO into AXI GDMA channel 0, zsdr_diag16.c) and the Ethernet MAC's receive and transmit DMA (the board's
  * devicetree has it okay: descriptors and buffers in group 3).
  */
 
@@ -23,14 +23,14 @@
 #include <zephyr/sys/reboot.h>
 #include <zephyr/sys/sys_io.h>
 
-#if defined(CONFIG_ESP_SDR_DIAG16)
+#if defined(CONFIG_ZSDR_DIAG16)
 #include <hal/axi_dma_ll.h>
 #include <hal/parlio_ll.h>
 #endif
 
 extern void __real_sys_arch_reboot(int type);
-#if defined(CONFIG_ESP_SDR)
-void esp_sdr_s31_halt(void);
+#if defined(CONFIG_ZSDR)
+void zsdr_s31_halt(void);
 #endif
 
 /* The MAC's registers (modules/zephyr/drivers/ethernet/dwc_mac/eth_dwmac_priv.h: DWMAC_MACCR, DWMAC_DMASR, DWMAC_DMAOMR) */
@@ -76,7 +76,7 @@ static void emac_stop(void)
  */
 static void ring_stop(void)
 {
-#if defined(CONFIG_ESP_SDR_DIAG16)
+#if defined(CONFIG_ZSDR_DIAG16)
 	if (HP_SYS_CLKRST.parlio_ctrl0.reg_parlio_sys_clk_en &&
 	    HP_SYS_CLKRST.parlio_rx_ctrl0.reg_parlio_rx_clk_en) {
 		parlio_ll_rx_start_soft_recv(&PARL_IO, false);
@@ -91,9 +91,9 @@ static void ring_stop(void)
 
 void __wrap_sys_arch_reboot(int type)
 {
-#if defined(CONFIG_ESP_SDR)
-	/* The other core first (inside esp_sdr_s31_halt()): nothing on it starts a run again behind the stops. */
-	esp_sdr_s31_halt();
+#if defined(CONFIG_ZSDR)
+	/* The other core first (inside zsdr_s31_halt()): nothing on it starts a run again behind the stops. */
+	zsdr_s31_halt();
 #endif
 	ring_stop();
 	emac_stop();

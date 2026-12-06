@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
  * The espnow module: libespnow's esp_now_ API (espnow.o) with a Zephyr-side API
- * (include/esp_sdr/espnow.h) and a shell, as the "espnow" commands of the former coexbench app:
+ * (include/zsdr/espnow.h) and a shell, as the "espnow" commands of the former coexbench app:
  *
  *   espnow init                               station mode if needed, ESP-NOW up, own MAC
  *   espnow peer <aa:bb:cc:dd:ee:ff>           the unicast peer, current channel
@@ -27,13 +27,13 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 
-#include <esp_sdr/espnow.h>
+#include <zsdr/espnow.h>
 
-BUILD_ASSERT(ESP_SDR_ESPNOW_MAX_DATA == ESP_NOW_MAX_DATA_LEN);
+BUILD_ASSERT(ZSDR_ESPNOW_MAX_DATA == ESP_NOW_MAX_DATA_LEN);
 
 static bool inited;
 static struct k_msgq *rx_q;
-static esp_sdr_espnow_rx_cb rx_cb;
+static zsdr_espnow_rx_cb rx_cb;
 static void *rx_user;
 static atomic_t rx_count, rx_bytes, rx_dropped, tx_ok, tx_fail, tx_refused;
 static volatile int rx_rssi;
@@ -42,13 +42,13 @@ static K_SEM_DEFINE(send_done, 0, 1);
 
 /* The last frames, for "espnow rx". */
 #define LAST_N 8
-static struct esp_sdr_espnow_msg last[LAST_N];
+static struct zsdr_espnow_msg last[LAST_N];
 static uint32_t last_head;
 
 static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
-	struct esp_sdr_espnow_msg msg;
-	uint32_t copy_bytes = len > ESP_SDR_ESPNOW_MAX_DATA ? ESP_SDR_ESPNOW_MAX_DATA : len;
+	struct zsdr_espnow_msg msg;
+	uint32_t copy_bytes = len > ZSDR_ESPNOW_MAX_DATA ? ZSDR_ESPNOW_MAX_DATA : len;
 
 	atomic_inc(&rx_count);
 	atomic_add(&rx_bytes, len);
@@ -94,7 +94,7 @@ static int err_to_errno(esp_err_t err)
 	}
 }
 
-int esp_sdr_espnow_init(void)
+int zsdr_espnow_init(void)
 {
 	wifi_mode_t mode;
 	esp_err_t err;
@@ -120,12 +120,12 @@ int esp_sdr_espnow_init(void)
 	return 0;
 }
 
-int esp_sdr_espnow_mac(uint8_t mac[ESP_SDR_ESPNOW_ALEN])
+int zsdr_espnow_mac(uint8_t mac[ZSDR_ESPNOW_ALEN])
 {
 	return err_to_errno(esp_wifi_get_mac(WIFI_IF_STA, mac));
 }
 
-int esp_sdr_espnow_peer_add(const uint8_t mac[ESP_SDR_ESPNOW_ALEN], uint8_t channel)
+int zsdr_espnow_peer_add(const uint8_t mac[ZSDR_ESPNOW_ALEN], uint8_t channel)
 {
 	esp_now_peer_info_t peer = {.channel = channel, .ifidx = WIFI_IF_STA, .encrypt = false};
 	esp_err_t err;
@@ -138,12 +138,12 @@ int esp_sdr_espnow_peer_add(const uint8_t mac[ESP_SDR_ESPNOW_ALEN], uint8_t chan
 	return err == ESP_ERR_ESPNOW_EXIST ? 0 : err_to_errno(err);
 }
 
-int esp_sdr_espnow_peer_del(const uint8_t mac[ESP_SDR_ESPNOW_ALEN])
+int zsdr_espnow_peer_del(const uint8_t mac[ZSDR_ESPNOW_ALEN])
 {
 	return inited ? err_to_errno(esp_now_del_peer(mac)) : -ENODEV;
 }
 
-int esp_sdr_espnow_send(const uint8_t mac[ESP_SDR_ESPNOW_ALEN], const void *data, size_t len,
+int zsdr_espnow_send(const uint8_t mac[ZSDR_ESPNOW_ALEN], const void *data, size_t len,
 			k_timeout_t timeout)
 {
 	esp_err_t err;
@@ -151,7 +151,7 @@ int esp_sdr_espnow_send(const uint8_t mac[ESP_SDR_ESPNOW_ALEN], const void *data
 	if (!inited) {
 		return -ENODEV;
 	}
-	if (len < 1 || len > ESP_SDR_ESPNOW_MAX_DATA) {
+	if (len < 1 || len > ZSDR_ESPNOW_MAX_DATA) {
 		return -EINVAL;
 	}
 	if (!K_TIMEOUT_EQ(timeout, K_NO_WAIT)) {
@@ -172,19 +172,19 @@ int esp_sdr_espnow_send(const uint8_t mac[ESP_SDR_ESPNOW_ALEN], const void *data
 	return tx_good ? 0 : -EIO;
 }
 
-void esp_sdr_espnow_rx_queue(struct k_msgq *q)
+void zsdr_espnow_rx_queue(struct k_msgq *q)
 {
 	rx_q = q;
 }
 
-void esp_sdr_espnow_rx_callback(esp_sdr_espnow_rx_cb callback, void *user)
+void zsdr_espnow_rx_callback(zsdr_espnow_rx_cb callback, void *user)
 {
 	rx_user = user;
 	rx_cb = callback;
 }
 
 /* esp_now.h: the window in ms awake per interval; esp_wifi.h: the interval in ms (1..65535). */
-int esp_sdr_espnow_wake_window(uint16_t window_ms, uint16_t interval_ms)
+int zsdr_espnow_wake_window(uint16_t window_ms, uint16_t interval_ms)
 {
 	esp_err_t err;
 
@@ -201,7 +201,7 @@ int esp_sdr_espnow_wake_window(uint16_t window_ms, uint16_t interval_ms)
 	return err_to_errno(err);
 }
 
-int esp_sdr_espnow_channel(uint8_t channel, uint8_t *now)
+int zsdr_espnow_channel(uint8_t channel, uint8_t *now)
 {
 	uint8_t primary = 0;
 	wifi_second_chan_t second;
@@ -220,7 +220,7 @@ int esp_sdr_espnow_channel(uint8_t channel, uint8_t *now)
 	return err_to_errno(err);
 }
 
-void esp_sdr_espnow_stats(struct esp_sdr_espnow_stats *out, bool clear)
+void zsdr_espnow_stats(struct zsdr_espnow_stats *out, bool clear)
 {
 	out->rx = atomic_get(&rx_count);
 	out->rx_bytes = atomic_get(&rx_bytes);
@@ -241,7 +241,7 @@ void esp_sdr_espnow_stats(struct esp_sdr_espnow_stats *out, bool clear)
 
 /* The shell. */
 
-static uint8_t peer_mac[ESP_SDR_ESPNOW_ALEN];
+static uint8_t peer_mac[ZSDR_ESPNOW_ALEN];
 static bool have_peer;
 
 static int need_init(const struct shell *sh)
@@ -255,19 +255,19 @@ static int need_init(const struct shell *sh)
 
 static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 {
-	uint8_t mac[ESP_SDR_ESPNOW_ALEN] = {0};
+	uint8_t mac[ZSDR_ESPNOW_ALEN] = {0};
 	int ret;
 
 	if (inited) {
 		shell_print(sh, "already initialised");
 		return 0;
 	}
-	ret = esp_sdr_espnow_init();
+	ret = zsdr_espnow_init();
 	if (ret != 0) {
 		shell_error(sh, "espnow init: %d", ret);
 		return ret;
 	}
-	(void)esp_sdr_espnow_mac(mac);
+	(void)zsdr_espnow_mac(mac);
 	shell_print(sh, "espnow up, own mac %02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2],
 		    mac[3], mac[4], mac[5]);
 	return 0;
@@ -290,9 +290,9 @@ static int cmd_peer(const struct shell *sh, size_t argc, char **argv)
 		mac[i] = mac_bytes[i];
 	}
 	if (have_peer) {
-		(void)esp_sdr_espnow_peer_del(peer_mac);
+		(void)zsdr_espnow_peer_del(peer_mac);
 	}
-	ret = esp_sdr_espnow_peer_add(mac, 0);
+	ret = zsdr_espnow_peer_add(mac, 0);
 	if (ret != 0) {
 		shell_error(sh, "add peer: %d", ret);
 		return ret;
@@ -305,23 +305,23 @@ static int cmd_peer(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 {
-	static uint8_t payload[ESP_SDR_ESPNOW_MAX_DATA];
+	static uint8_t payload[ZSDR_ESPNOW_MAX_DATA];
 	int count = atoi(argv[1]), interval = atoi(argv[2]);
 	int bytes = argc > 3 ? atoi(argv[3]) : 16;
 	int refused = 0;
 	int64_t start_ms = k_uptime_get();
-	struct esp_sdr_espnow_stats before, after;
+	struct zsdr_espnow_stats before, after;
 
 	if (need_init(sh) != 0) {
 		return -ENODEV;
 	}
 	if (!have_peer || count < 1 || interval < 0 || bytes < 1 ||
-	    bytes > ESP_SDR_ESPNOW_MAX_DATA) {
+	    bytes > ZSDR_ESPNOW_MAX_DATA) {
 		shell_error(sh, "peer first; send <count> <interval_ms> [bytes 1..%d]",
-			    ESP_SDR_ESPNOW_MAX_DATA);
+			    ZSDR_ESPNOW_MAX_DATA);
 		return -EINVAL;
 	}
-	esp_sdr_espnow_stats(&before, false);
+	zsdr_espnow_stats(&before, false);
 	for (int i = 0; i < count; i++) {
 		int64_t next = start_ms + (int64_t)(i + 1) * interval;
 		int64_t left;
@@ -329,7 +329,7 @@ static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 
 		memset(payload, i, sizeof(payload));
 		memcpy(payload, &i, sizeof(i));
-		ret = esp_sdr_espnow_send(peer_mac, payload, bytes, K_MSEC(2000));
+		ret = zsdr_espnow_send(peer_mac, payload, bytes, K_MSEC(2000));
 		if (ret == -ENOMEM || ret == -EINVAL || ret == -ENOENT || ret == -ENODEV) {
 			refused++;
 		}
@@ -338,7 +338,7 @@ static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 			k_sleep(K_MSEC(left));
 		}
 	}
-	esp_sdr_espnow_stats(&after, false);
+	zsdr_espnow_stats(&after, false);
 	shell_print(sh, "sent %d: callback ok %u fail %u, refused %d, %lld ms", count,
 		    after.tx_ok - before.tx_ok, after.tx_fail - before.tx_fail, refused,
 		    k_uptime_get() - start_ms);
@@ -347,9 +347,9 @@ static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_espnow_stats stats;
+	struct zsdr_espnow_stats stats;
 
-	esp_sdr_espnow_stats(&stats, argc > 1);
+	zsdr_espnow_stats(&stats, argc > 1);
 	shell_print(sh, "rx %u bytes %u dropped %u last rssi %d, tx ok %u fail %u refused %u",
 		    stats.rx, stats.rx_bytes, stats.rx_dropped, stats.rssi, stats.tx_ok, stats.tx_fail,
 		    stats.tx_refused);
@@ -370,7 +370,7 @@ static int cmd_window(const struct shell *sh, size_t argc, char **argv)
 	if (window < 0 || window > 65535 || interval < 1 || interval > 65535) {
 		return -EINVAL;
 	}
-	ret = esp_sdr_espnow_wake_window(window, interval);
+	ret = zsdr_espnow_wake_window(window, interval);
 	shell_print(sh, "window %d ms every %d ms: %d", window, interval, ret);
 	return ret;
 }
@@ -387,7 +387,7 @@ static int cmd_rx(const struct shell *sh, size_t argc, char **argv)
 		count = total;
 	}
 	for (int i = count; i > 0; i--) {
-		const struct esp_sdr_espnow_msg *message = &last[(last_head - i) % LAST_N];
+		const struct zsdr_espnow_msg *message = &last[(last_head - i) % LAST_N];
 
 		shell_print(sh, "%02x:%02x:%02x:%02x:%02x:%02x rssi %d len %u first %02x %02x %02x %02x",
 			    message->src[0], message->src[1], message->src[2], message->src[3], message->src[4], message->src[5],
@@ -404,7 +404,7 @@ static int cmd_chan(const struct shell *sh, size_t argc, char **argv)
 	if (need_init(sh) != 0) {
 		return -ENODEV;
 	}
-	ret = esp_sdr_espnow_channel(atoi(argv[1]), &now);
+	ret = zsdr_espnow_channel(atoi(argv[1]), &now);
 	shell_print(sh, "channel %s: %d, now %u", argv[1], ret, now);
 	return ret;
 }
@@ -422,7 +422,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 SHELL_CMD_REGISTER(espnow, &espnow_cmds, "ESP-NOW", NULL);
 
 /*
- * The inverse of esp_sdr_espnow_init(), called by the host before it unloads the module: the blob's
+ * The inverse of zsdr_espnow_init(), called by the host before it unloads the module: the blob's
  * ESP-NOW state and the callbacks into this module's code. The wake window and the channel go with
  * the Wi-Fi module.
  */

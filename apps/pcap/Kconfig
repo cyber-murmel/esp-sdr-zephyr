@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-mainmenu "ESP-SDR pcap"
+mainmenu "zsdr pcap"
 
-menu "ESP-SDR pcap"
+menu "zsdr pcap"
 
 config APP_PCAP_BURSTS
 	int "Burst buffers"
@@ -45,7 +45,7 @@ config APP_PCAP_GEN_WORKERS
 endmenu
 
 rsource "../../lib/app_common/Kconfig"
-rsource "../../lib/esdr/Kconfig.c6"
+rsource "../../lib/zsdr/Kconfig.c6"
 
 # The USB device's identity (sample_usbd).
 source "samples/subsys/usb/common/Kconfig.sample_usbd"

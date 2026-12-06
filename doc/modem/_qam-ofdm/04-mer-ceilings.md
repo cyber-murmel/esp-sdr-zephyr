@@ -17,5 +17,5 @@ The MER (modulation error ratio) a link reaches caps the constellation it can ca
 - The transmitter's compression and the receiver's headroom set the working point. [Gain](../../radio/gain.md) covers them.
 
 :::{dropdown} Selecting the 40 MS/s DAC rate
-The call is `esp_sdr_tx_loop_begin(ESP_SDR_RATE_40MSPS)`.
+The call is `zsdr_tx_loop_begin(ZSDR_RATE_40MSPS)`.
 :::

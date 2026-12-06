@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# The development shell: the packages of default.nix's `dev`, the Zephyr SDK and the esdr
+# The development shell: the packages of default.nix's `dev`, the Zephyr SDK and the zsdr
 # SoapySDR module (SOAPY_SDR_PLUGIN_PATH).
 
 { ... }@args:

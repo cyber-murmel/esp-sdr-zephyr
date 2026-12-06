@@ -20,11 +20,11 @@ LOG_MODULE_REGISTER(vrt, LOG_LEVEL_INF);
 static K_SEM_DEFINE(stub_go, 0, 1);
 static K_SEM_DEFINE(stub_in, 0, 1);
 static int stub_ret;
-static struct esp_sdr_diag16_verify stub_v;
+static struct zsdr_diag16_verify stub_v;
 static unsigned int holds;
 
-int esp_sdr_diag16_ring_verify(void *scratch, size_t size, int (*hold)(bool on, void *user), void *user,
-			       struct esp_sdr_diag16_verify *result)
+int zsdr_diag16_ring_verify(void *scratch, size_t size, int (*hold)(bool on, void *user), void *user,
+			       struct zsdr_diag16_verify *result)
 {
 	ARG_UNUSED(scratch);
 	ARG_UNUSED(size);
@@ -38,9 +38,9 @@ int esp_sdr_diag16_ring_verify(void *scratch, size_t size, int (*hold)(bool on, 
 	return stub_ret;
 }
 
-bool esp_sdr_diag16_mode_get(struct esp_sdr_diag16_mode *mode)
+bool zsdr_diag16_mode_get(struct zsdr_diag16_mode *mode)
 {
-	*mode = (struct esp_sdr_diag16_mode){.sync_edge = ESP_SDR_DIAG16_SYNC_NEG, .lsb = 5U};
+	*mode = (struct zsdr_diag16_mode){.sync_edge = ZSDR_DIAG16_SYNC_NEG, .lsb = 5U};
 	return true;
 }
 
@@ -53,7 +53,7 @@ int rxs_hold(bool on)
 static void answer(int ret, bool verified, uint32_t bad)
 {
 	stub_ret = ret;
-	stub_v = (struct esp_sdr_diag16_verify){.verified = verified, .bad = bad, .tried = verified || bad != 0U ? 1U : 0U};
+	stub_v = (struct zsdr_diag16_verify){.verified = verified, .bad = bad, .tried = verified || bad != 0U ? 1U : 0U};
 	k_sem_give(&stub_go);
 }
 
@@ -123,7 +123,7 @@ ZTEST(vrt_vfy, test_wrong_run_stops)
 	zassert_equal(v.verdict, VFY_WRONG);
 	zassert_equal(v.bad, 313U);
 	zassert_true(vfy_take_wrong(&edge));
-	zassert_equal(edge, ESP_SDR_DIAG16_SYNC_NEG);
+	zassert_equal(edge, ZSDR_DIAG16_SYNC_NEG);
 	zassert_equal(v.checked, w.checked + 1U, "counted once, not at every node");
 	zassert_equal(v.wrong, w.wrong + 1U);
 }
@@ -166,7 +166,7 @@ ZTEST(vrt_vfy, test_the_answer_of_a_run_that_ended_is_discarded)
 	zassert_ok(k_sem_take(&stub_in, K_SECONDS(1)));
 	/* the answer comes while the radio thread settles the ended run */
 	stub_ret = -EIO;
-	stub_v = (struct esp_sdr_diag16_verify){.bad = 768U, .tried = 3U};
+	stub_v = (struct zsdr_diag16_verify){.bad = 768U, .tried = 3U};
 	k_sem_give(&stub_go);
 	vfy_settle();
 	vfy_get(&v);

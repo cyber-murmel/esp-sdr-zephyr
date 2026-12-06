@@ -28,7 +28,7 @@ internal RAM or, on the S31, in LP RAM, which is not behind the cache. PSRAM sta
 Seen on the S31 CoreBoard: the multiapp loader with main, shell and work queue stacks in PSRAM hung
 after the banner. DMA buffers stay internal on the S31 as hot data. The EMAC's DMA does reach PSRAM
 with the driver's mixed bursts; the network stack's transmit buffers may go there
-(`CONFIG_ESP_SDR_S31_TXMEM_NETTX_PSRAM`).
+(`CONFIG_ZSDR_S31_TXMEM_NETTX_PSRAM`).
 
 ## Regions
 
@@ -40,20 +40,20 @@ loader's sections.
 
 | Region | Expands to | Where it is |
 | --- | --- | --- |
-| `ESP_SDR_IRAM` | `IRAM_ATTR` (`.iram1.<n>`) | S3 and ESP32 IRAM, S31 TCM, C5 and C6 SRAM, P4 L2MEM; an extension's `.module_fast` |
-| `ESP_SDR_HOTBLOCK` | `.text.esp_sdr_hot.<n>` | The S3's hot block ([The hot block](#the-hot-block)); flash elsewhere |
-| `ESP_SDR_FLASH` | nothing | Flash text |
-| `ESP_SDR_DRAM` | `DRAM_ATTR` | The DRAM image, data |
-| `ESP_SDR_DEFAULT` | nothing | `.data` and `.bss` |
-| `ESP_SDR_HIGH` | `ESP_SDR_HIGH_RAM` (`.esp_sdr_high`, one per file), its buffer and stack forms | S3 internal RAM above the banks ([SRAM bank ownership](../../samples/chain.md#sram-bank-ownership)), C6 block 3, C5 and ESP32 DRAM; an extension's host area |
-| `ESP_SDR_PSRAM` | `EXT_RAM_BSS_ATTR` | S3 and ESP32 PSRAM; nothing on the others, whose HAL leaves it empty |
-| `ESP_SDR_PSRAM_FILE` | `.ext_ram.bss`, one per file | PSRAM on the P4 and the S31 |
-| `ESP_SDR_NOINIT`, `ESP_SDR_PSRAM_NOINIT` | `__noinit`, `.ext_ram_noinit.<n>` on the S31 (its `EXT_RAM_NOINIT_ATTR` is internal RAM; `ESP_SDR_PSRAM_NOINIT_ATTR`, also for `ESP_SDR_BUF_DEFINE()` and `ESP_SDR_STACK_DEFINE()`) | Not zeroed at boot |
-| `ESP_SDR_LPRAM` | `.rtc_noinit.<n>` (`ESP_SDR_LPRAM_ATTR`) | The S31's LP RAM, 0x2E000000, about 30 KB the image does not use: small cold data (nothing the USB drive touches while a stream runs: the mass storage thread's stack, the flash disk's cache and the FATFS object in it cost 567 gaps in 60 s at 20 MS/s). Not zeroed, no DMA, no atomics (the flags `DMA` and `ATOMIC` stop the build), slower than TCM from the HP core (not measured). `apps/vrt_49_2` keeps the shell's UART output buffer in LP RAM (`hdx_lpram.ld`) |
-| `ESP_SDR_RXMODE` | `.esp_sdr_hdx_rx.<n>` (`ESP_SDR_RXMODE_ATTR`) | The S31's half duplex layout: TCM group 1 from 0x2F020000, the receive mode's data, not zeroed, lost with a transmit run ([Receive mode data](#receive-mode-data)) |
+| `ZSDR_IRAM` | `IRAM_ATTR` (`.iram1.<n>`) | S3 and ESP32 IRAM, S31 TCM, C5 and C6 SRAM, P4 L2MEM; an extension's `.module_fast` |
+| `ZSDR_HOTBLOCK` | `.text.zsdr_hot.<n>` | The S3's hot block ([The hot block](#the-hot-block)); flash elsewhere |
+| `ZSDR_FLASH` | nothing | Flash text |
+| `ZSDR_DRAM` | `DRAM_ATTR` | The DRAM image, data |
+| `ZSDR_DEFAULT` | nothing | `.data` and `.bss` |
+| `ZSDR_HIGH` | `ZSDR_HIGH_RAM` (`.zsdr_high`, one per file), its buffer and stack forms | S3 internal RAM above the banks ([SRAM bank ownership](../../samples/chain.md#sram-bank-ownership)), C6 block 3, C5 and ESP32 DRAM; an extension's host area |
+| `ZSDR_PSRAM` | `EXT_RAM_BSS_ATTR` | S3 and ESP32 PSRAM; nothing on the others, whose HAL leaves it empty |
+| `ZSDR_PSRAM_FILE` | `.ext_ram.bss`, one per file | PSRAM on the P4 and the S31 |
+| `ZSDR_NOINIT`, `ZSDR_PSRAM_NOINIT` | `__noinit`, `.ext_ram_noinit.<n>` on the S31 (its `EXT_RAM_NOINIT_ATTR` is internal RAM; `ZSDR_PSRAM_NOINIT_ATTR`, also for `ZSDR_BUF_DEFINE()` and `ZSDR_STACK_DEFINE()`) | Not zeroed at boot |
+| `ZSDR_LPRAM` | `.rtc_noinit.<n>` (`ZSDR_LPRAM_ATTR`) | The S31's LP RAM, 0x2E000000, about 30 KB the image does not use: small cold data (nothing the USB drive touches while a stream runs: the mass storage thread's stack, the flash disk's cache and the FATFS object in it cost 567 gaps in 60 s at 20 MS/s). Not zeroed, no DMA, no atomics (the flags `DMA` and `ATOMIC` stop the build), slower than TCM from the HP core (not measured). `apps/vrt_49_2` keeps the shell's UART output buffer in LP RAM (`hdx_lpram.ld`) |
+| `ZSDR_RXMODE` | `.zsdr_hdx_rx.<n>` (`ZSDR_RXMODE_ATTR`) | The S31's half duplex layout: TCM group 1 from 0x2F020000, the receive mode's data, not zeroed, lost with a transmit run ([Receive mode data](#receive-mode-data)) |
 
-`ESP_SDR_RXMODE` (category `RXMODE`) is covered under [Receive mode data](#receive-mode-data), and so is
-`ESP_SDR_RXMODE_FIRST` (category `RXMODE_FIRST`), the region's first object.
+`ZSDR_RXMODE` (category `RXMODE`) is covered under [Receive mode data](#receive-mode-data), and so is
+`ZSDR_RXMODE_FIRST` (category `RXMODE_FIRST`), the region's first object.
 
 `IRAM_ATTR` has no `noinline`: a tagged function the compiler inlines runs where its caller does.
 [The report](#the-report) lists the tags that left no symbol.
@@ -62,7 +62,7 @@ loader's sections.
 
 Internal RAM is the scarce resource.
 
-- Besides the banks, the region above the bank (`.esp_sdr_high`, `ESP_SDR_HIGH_RAM`) holds
+- Besides the banks, the region above the bank (`.zsdr_high`, `ZSDR_HIGH_RAM`) holds
   `apps/link`'s QAM transmit context and OFDM receive context, with about 128 bytes left.
 - The build message "high buffers beyond user DRAM" means it is full.
 - Large buffers that are not timing critical go to PSRAM (`EXT_RAM_BSS_ATTR`).
@@ -83,7 +83,7 @@ Internal RAM is the scarce resource.
 
 #### Not zeroed at boot
 
-- Neither `.esp_sdr_high` nor PSRAM `.bss` is cleared at boot.
+- Neither `.zsdr_high` nor PSRAM `.bss` is cleared at boot.
 - `apps/link` clears what needs it at init (`link_mac_init()`).
 
 ### IRAM must be internal RAM
@@ -96,7 +96,7 @@ The S3's ROM calls PHY code, also with the cache off.
   disabled.
 - Blob `IRAM_ATTR` code in PSRAM ended a reboot with the radio up in an illegal instruction, then a
   double exception, then reset reason 16.
-- So `IRAM_ATTR`, which `ESP_SDR_IRAM` expands to, really has to mean internal RAM, in a loaded
+- So `IRAM_ATTR`, which `ZSDR_IRAM` expands to, really has to mean internal RAM, in a loaded
   module as well. Code that runs while the cache is off is the `NOCACHE` category
   ([Code](#code)).
 
@@ -134,7 +134,7 @@ The S3's ROM calls PHY code, also with the cache off.
 
 On the C5 the dump engine owns all of SRAM block 1
 ([SRAM bank ownership](../../samples/chain.md#sram-bank-ownership)), so the image is split around
-it. `esp_sdr_bank_c5.ld` is a `RAM_SECTIONS` snippet:
+it. `zsdr_bank_c5.ld` is a `RAM_SECTIONS` snippet:
 
 | Block | What links there |
 |---|---|

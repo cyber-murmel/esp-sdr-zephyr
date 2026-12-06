@@ -10,13 +10,13 @@
 	chosen {
 		zephyr,console = &cdc_acm_uart0;
 		zephyr,shell-uart = &cdc_acm_uart0;
-		/* The radio: the C6's osmosdr (serial variant) (cmod/esdr_remote.c) over SDIO. */
-		esdr,link-sdio = &sdhc1;
+		/* The radio: the C6's osmosdr (serial variant) (cmod/zsdr_remote.c) over SDIO. */
+		zsdr,link-sdio = &sdhc1;
 		/delete-property/ zephyr,display;
 		/delete-property/ zephyr,touch;
 	};
 
-	/* GPIO54 is the ESP32-C6's enable (cmod/esdr_usb.c drives it). */
+	/* GPIO54 is the ESP32-C6's enable (cmod/zsdr_usb.c drives it). */
 	zephyr,user {
 		c6-enable-gpios = <&gpio1 22 GPIO_ACTIVE_HIGH>;
 	};
@@ -38,7 +38,7 @@
 			disk-access;
 		};
 
-		/* The microSD card (sdhc0), if one mounts; never formatted (esdr_radio.c sets
+		/* The microSD card (sdhc0), if one mounts; never formatted (zsdr_mp_radio.c sets
 		 * FS_MOUNT_FLAG_NO_FORMAT).
 		 */
 		sd_fs: sd_fs {
@@ -66,7 +66,7 @@ zephyr_udc0: &usb_otg {
 	/* The REPL's console. */
 	cdc_acm_uart0: cdc_acm_uart0 {
 		compatible = "zephyr,cdc-acm-uart";
-		label = "ESP-SDR MicroPython REPL";
+		label = "zsdr MicroPython REPL";
 	};
 };
 

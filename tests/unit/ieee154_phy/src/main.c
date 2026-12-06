@@ -16,7 +16,7 @@
 
 #include <zephyr/ztest.h>
 
-#include <esp_sdr/ieee154_phy.h>
+#include <zsdr/ieee154_phy.h>
 #include <test_rng.h>
 
 #define AMP 1500
@@ -47,7 +47,7 @@ static void cb(const uint8_t *p, uint8_t len, int lqi, void *user)
 static void impair(int16_t *iq, size_t n, int noise, double snr_db, double cfo_hz, double dc)
 {
 	double sigma = noise ? AMP / sqrt(2 * pow(10, snr_db / 10)) : 0;
-	double dphi = ESP_SDR_TAU * cfo_hz / FS;
+	double dphi = ZSDR_TAU * cfo_hz / FS;
 
 	for (size_t k = 0; k < n; k++) {
 		double c = cos(gphase), s = sin(gphase);
