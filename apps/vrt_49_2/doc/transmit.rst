@@ -58,15 +58,17 @@ so and does nothing (it used to print ``start failed: -134``).
     the canary of groups 1 and 2 and the free tail of group 3 over 200 ms (in the half duplex layout: the
     guard at the foot of group 3 and the free tail; groups 1 and 2 are the receive mode's and the ring's).
 ``tx init [MHz]``
-    ``esp_sdr_init()`` and the first tune (2437): the ownership register before and after each,
+    ``esp_sdr_init()`` and the first tune (2437, exactly this MHz, LO offset 0): the ownership register before and after each,
     the MAC's counters around it, the canary, the time. A failing tune leaves the board counted as
     not tuned (``tx tone`` refuses until a tune succeeds).
-    The frequency (and the LO offset) is the carrier of every transmit run after it: each receive start tunes the
-    LO to the receive frequency, so the mode owner puts it back to this one before a run starts (a few hundred
-    microseconds to some milliseconds on the switch from receive to transmit, none when the LO is there already), and
-    the RF gate (``tx tone ... rf``, a network run with RF) judges this carrier, not where the LO is. The next
-    receive start tunes to the receive frequency again. The network has no frequency of its own for a run
-    (``setFrequency(TX)`` of the Soapy module is only noted): it is this one.
+    The frequency is the carrier of every transmit run after it: each receive start tunes the LO to the receive
+    frequency, so the mode owner puts it back to this one before a run starts (not when the LO is there already, and
+    again after a retune that said out of window). The cost on the switch from receive to transmit is not measured:
+    the closest reading is the retune of a receive start, 16 to 23 ms and once 160 ms (``../README.rst``), and a
+    different MHz also recalibrates the receiver. The RF gate (``tx tone ... rf``, a network run with RF) judges this
+    carrier, not where the LO is, and the mode owner asks it again when the run starts. ``tx init`` is refused
+    while a run is asked or goes on. The next receive start tunes to the receive frequency again. The network has no
+    frequency of its own for a run (``setFrequency(TX)`` of the Soapy module is only noted): it is this one.
 ``tx tone <20|40> <seconds> [rf] [amp 1..40] [k 1..175] [fmt iq8|w32] [verify 0|1]``
     A tone of k cycles per 351 samples (default 18, 1026 kHz at 20 MS/s), amplitude amp of 511
     counts (default 4), sent as packets of 351 (w32) or 702 (iq8) samples by the injector through the

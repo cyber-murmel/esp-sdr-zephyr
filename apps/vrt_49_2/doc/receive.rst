@@ -226,7 +226,7 @@ Threads: the ring consumer (``vrt_radio``, priority 0, 4096 bytes of stack, what
 before) and the sender (``vrt_send``, priority 1) are created stopped, pinned to CPU 0 and CPU 1 (SMP;
 the return value of every pin is checked and logged) and then started; ``main`` (2048 bytes) only starts
 them. The control thread (4096 bytes) follows once the radio is up. Check the stacks with ``kernel stacks``
-on the board.
+on the board (not in the product image: ``KERNEL_SHELL=n``).
 
 ::
 
@@ -281,9 +281,8 @@ Shell (UART console)
 ********************
 
 ``vrt status``
-  mode, stream on or off with frequency, rate and gain, subscriber, MTU, packets, bytes, context packets, nodes
-  dropped, gaps, ring skips, start counters, cycles per node and frame, last tune and ring error, VITA 49.2 command
-  counters, MAC TX underflows.
+  mode, stream, frequency, rate, gain, subscriber, MTU, packet, node, gap and ring counters, last tune and ring error,
+  VITA 49.2 command counters, MAC TX underflows.
 ``vrt mode`` and ``vrt check``
   the mode machine, switch times, canaries; the canaries now.
 ``vrt rx start`` | ``vrt rx stop``
@@ -291,8 +290,9 @@ Shell (UART console)
 ``vrt mtu [bytes]``
   the IP packet size the stream may use.
 ``vrt refuse``, ``vrt edge``, ``vrt lsb``, ``vrt level``
-  tests and diagnoses of the 80 MS/s start (``../README.rst``); ``tx ...``: the transmit mode, ``transmit.rst``.
-  The old ``stream bench`` is gone.
+  tests and diagnoses of the 80 MS/s start (``../README.rst``); only with ``CONFIG_APP_VRT_RX80``.
+``tx ...``
+  the transmit mode, ``transmit.rst``; not in the onecore image.
 
 Host tool and tests
 *******************
