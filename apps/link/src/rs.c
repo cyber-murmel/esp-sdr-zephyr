@@ -11,7 +11,11 @@
 #include <stdbool.h>
 #include <string.h>
 
+#if defined(__ZEPHYR__)
 #include <zephyr/toolchain.h>
+#else
+#define ALWAYS_INLINE inline __attribute__((always_inline))
+#endif
 
 #include "rs.h"
 
