@@ -57,7 +57,7 @@ html_title = f"{project} {release}"
 LOGO_OUT = logo.build()
 html_logo = str(LOGO_OUT / "logo.svg")
 html_favicon = str(LOGO_OUT / "favicon.svg")
-html_extra_path = [str(LOGO_OUT / "root")]
+html_extra_path += [str(LOGO_OUT / "root")]
 
 # Pages shown from outside doc/: overview.rst shows README.rst, doc/apps/<app>.rst
 # shows apps/<app>/README.rst (or samples/ or tests/bench/<app>/README.rst), and a placeholder
