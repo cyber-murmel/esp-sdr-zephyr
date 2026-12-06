@@ -127,9 +127,9 @@ static inline int16_t lora_sat16(int32_t value)
 	return (int16_t)clamped;
 }
 #else
-static inline int16_t lora_sat16(int32_t v)
+static inline int16_t lora_sat16(int32_t value)
 {
-	return v > 32767 ? 32767 : (v < -32768 ? -32768 : (int16_t)v);
+	return value > 32767 ? 32767 : (value < -32768 ? -32768 : (int16_t)value);
 }
 #endif
 
@@ -213,11 +213,11 @@ static inline void lora_tw_init(int16_t *twiddles, uint32_t point_count)
 	}
 }
 #else
-static inline void lora_tw_init(int16_t *tw, uint32_t n)
+static inline void lora_tw_init(int16_t *twiddles, uint32_t point_count)
 {
-	for (uint32_t j = 0; j < n / 2; j++) {
-		tw[2 * j] = (int16_t)lrint(32767.0 * cos(ESP_SDR_TAU * j / n));
-		tw[2 * j + 1] = (int16_t)lrint(-32767.0 * sin(ESP_SDR_TAU * j / n));
+	for (uint32_t j = 0; j < point_count / 2; j++) {
+		twiddles[2 * j] = (int16_t)lrint(32767.0 * cos(ESP_SDR_TAU * j / point_count));
+		twiddles[2 * j + 1] = (int16_t)lrint(-32767.0 * sin(ESP_SDR_TAU * j / point_count));
 	}
 }
 #endif

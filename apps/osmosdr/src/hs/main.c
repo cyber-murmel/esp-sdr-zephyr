@@ -207,32 +207,32 @@ static void batch_send(void)
 	size_t bytes = batch_n * ESDR_BLOCK_BYTES;
 	const uint8_t *first = batch_first;
 	uint8_t *copy = in_buf[in_next];
-	uint32_t n = batch_n;
+	uint32_t block_count = batch_n;
 
 	batch_first = NULL;
 	batch_n = 0U;
-	if (n == 0U) {
+	if (block_count == 0U) {
 		return;
 	}
 	if (!IS_ENABLED(CONFIG_APP_HS_SELFTEST) &&
 	    (atomic_get(&in_flight) >= IN_FLIGHT_MAX || !usb_sdr_enabled())) {
-		batch_drop(n);
+		batch_drop(block_count);
 		return;
 	}
 	memcpy(copy, first, bytes);
 	/* A thread held off long enough has copied what the DMA was writing. */
 	if (!esp_sdr_diag16_node_valid(batch_index)) {
-		batch_drop(n);
+		batch_drop(block_count);
 		return;
 	}
 	if (IS_ENABLED(CONFIG_APP_HS_SELFTEST)) {
-		stats.rx_blocks += n;
+		stats.rx_blocks += block_count;
 		return;
 	}
 	atomic_inc(&in_flight);
 	if (usb_sdr_submit_in(copy, bytes) != 0) {
 		atomic_dec(&in_flight);
-		batch_drop(n);
+		batch_drop(block_count);
 		return;
 	}
 	/* Transfers finish in order and fewer than all are out: the next one is free. */

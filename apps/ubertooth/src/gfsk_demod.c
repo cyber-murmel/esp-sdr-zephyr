@@ -21,6 +21,7 @@
 #include <zephyr/kernel.h>
 
 #include <esp_sdr/esp_sdr_xtensa.h>
+#include <esp_sdr/util/cycles.h>
 
 #define GFSK_PIE 1
 /* gfsk_pie.S */
@@ -42,12 +43,9 @@ void gfsk_pie_e(const int16_t *zi, const int16_t *zq, int32_t *e, uint32_t nvec)
 
 #ifdef GFSK_PROF
 struct gfsk_prof gfsk_prof;
-static inline uint32_t prof_now(void)
+static ALWAYS_INLINE uint32_t prof_now(void)
 {
-	uint32_t cycles;
-
-	__asm__ volatile("rsr.ccount %0" : "=a"(cycles));
-	return cycles;
+	return esp_sdr_cycles();
 }
 #define PROF_T(v) uint32_t v = prof_now()
 #define PROF_ADD(field, t0) (gfsk_prof.field += prof_now() - (t0))

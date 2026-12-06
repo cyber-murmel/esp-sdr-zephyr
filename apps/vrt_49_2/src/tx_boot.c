@@ -19,6 +19,7 @@
 #endif
 
 #include <esp_sdr/esp_sdr.h>
+#include <esp_sdr/util/cycles.h>
 #if defined(CONFIG_ESP_SDR_S31_HDX)
 #include <esp_sdr/esp_sdr_hdx.h>
 #endif
@@ -65,9 +66,9 @@ static bool in_rx_data(uintptr_t address)
 	return address >= start && address < end;
 }
 #else
-static bool in_rx_data(uintptr_t a)
+static bool in_rx_data(uintptr_t address)
 {
-	ARG_UNUSED(a);
+	ARG_UNUSED(address);
 	return false;
 }
 #endif
@@ -98,14 +99,6 @@ static const char *where(uintptr_t address, char *buf, size_t count)
  * (a 32 bit counter: 13 s at 320 MHz, enough; the kernel's clock is not up yet at PRE_KERNEL_1). */
 static uint32_t psram_t0, psram_t1;
 
-static uint32_t cycles(void)
-{
-	uint32_t value;
-
-	__asm__ volatile("csrr %0, cycle" : "=r"(value));
-	return value;
-}
-
 static uint32_t psram_us(void)
 {
 	return (psram_t1 - psram_t0) / (ESP_SDR_CPU_HZ / 1000000U);
@@ -113,13 +106,13 @@ static uint32_t psram_us(void)
 
 static int psram_mark0(void)
 {
-	psram_t0 = cycles();
+	psram_t0 = esp_sdr_cycles();
 	return 0;
 }
 
 static int psram_mark1(void)
 {
-	psram_t1 = cycles();
+	psram_t1 = esp_sdr_cycles();
 	return 0;
 }
 

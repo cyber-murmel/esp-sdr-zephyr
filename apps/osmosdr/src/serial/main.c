@@ -224,15 +224,15 @@ static inline bool link_writable(void)
 
 static inline uint8_t link_getc(void)
 {
-	uint8_t b;
+	uint8_t value;
 
-	uart_ll_read_rxfifo(link_hw, &b, 1);
-	return b;
+	uart_ll_read_rxfifo(link_hw, &value, 1);
+	return value;
 }
 
-static inline void link_putc(uint8_t b)
+static inline void link_putc(uint8_t value)
 {
-	uart_ll_write_txfifo(link_hw, &b, 1);
+	uart_ll_write_txfifo(link_hw, &value, 1);
 }
 
 static inline void link_flush(void)
@@ -267,9 +267,9 @@ static inline void link_flush(void)
 	usj_pkt = 0;
 }
 
-static inline void link_putc(uint8_t b)
+static inline void link_putc(uint8_t value)
 {
-	sys_write32(b, USB_SERIAL_JTAG_EP1_REG);
+	sys_write32(value, USB_SERIAL_JTAG_EP1_REG);
 	if (++usj_pkt == 64U) {
 		link_flush();
 	}
@@ -388,10 +388,10 @@ static struct {
 /* Payload of a block as it stands in out.blk: its header and its samples. */
 static size_t block_bytes(const uint8_t *blk)
 {
-	const struct esdr_block_hdr *h = (const struct esdr_block_hdr *)blk;
-	const size_t item = (sys_le16_to_cpu(h->flags) & ESDR_BLK_16BIT) != 0U ? 4U : 2U;
+	const struct esdr_block_hdr *header = (const struct esdr_block_hdr *)blk;
+	const size_t item = (sys_le16_to_cpu(header->flags) & ESDR_BLK_16BIT) != 0U ? 4U : 2U;
 
-	return sizeof(*h) + sys_le16_to_cpu(h->samples) * item;
+	return sizeof(*header) + sys_le16_to_cpu(header->samples) * item;
 }
 
 #if defined(CONFIG_APP_LINK_FAST)
@@ -412,16 +412,16 @@ static uint32_t fast_len;
 static K_SEM_DEFINE(fast_go, 0, 1);
 static K_SEM_DEFINE(fast_idle, 1, 1);
 
-static void fast_thread(void *a, void *b, void *c)
+static void fast_thread(void *arg1, void *arg2, void *arg3)
 {
-	static const uint8_t op = ESDR_LINK_FPGA_OP;
+	static const uint8_t opcode = ESDR_LINK_FPGA_OP;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(arg1);
+	ARG_UNUSED(arg2);
+	ARG_UNUSED(arg3);
 	for (;;) {
 		(void)k_sem_take(&fast_go, K_FOREVER);
-		(void)esdr_fpga_write(fpga, &op, 1, fast_tx, fast_len);
+		(void)esdr_fpga_write(fpga, &opcode, 1, fast_tx, fast_len);
 		k_sem_give(&fast_idle);
 	}
 }
@@ -453,19 +453,19 @@ static void framed_out(uint32_t max)
 {
 	while (max-- > 0U) {
 		if (fr.tx_off == fr.tx_len) {
-			uint8_t *tx = fr.tx;
-			size_t n;
+			uint8_t *frame = fr.tx;
+			size_t frame_len;
 
 			if (out.sent == out.committed) {
 				return;
 			}
 #if defined(CONFIG_APP_LINK_FAST)
+			/* Still sending the one before: its turn comes again. */
+			if (fr.fast && fr.ready_n == 0U && k_sem_take(&fast_idle, K_NO_WAIT) != 0) {
+				return;
+			}
 			if (fr.fast) {
-				/* Still sending the one before: its turn comes again. */
-				if (fr.ready_n == 0U && k_sem_take(&fast_idle, K_NO_WAIT) != 0) {
-					return;
-				}
-				tx = fast_tx;
+				frame = fast_tx;
 			}
 #endif
 			/* Once: a wait for credit brings it here many times. */
@@ -473,28 +473,28 @@ static void framed_out(uint32_t max)
 				const uint8_t *blk = out.blk[out.sent % OUT_BLOCKS];
 
 				/* Whatever its length, it fits: the bound holds for a whole block. */
-				fr.ready_n = esdr_link_encode(tx, sizeof(fr.tx), ESDR_LINK_BLOCK,
+				fr.ready_n = esdr_link_encode(frame, sizeof(fr.tx), ESDR_LINK_BLOCK,
 							      fr.block_seq, blk, block_bytes(blk),
 							      NULL, 0);
 			}
-			n = fr.ready_n;
-			if (fr.limited && fr.credit < n) {
+			frame_len = fr.ready_n;
+			if (fr.limited && fr.credit < frame_len) {
 				return;
 			}
 			fr.ready_n = 0;
 			fr.block_seq++;
-			fr.credit = fr.limited ? fr.credit - (uint32_t)n : 0U;
-			stats.usb_in_bytes += n;
+			fr.credit = fr.limited ? fr.credit - (uint32_t)frame_len : 0U;
+			stats.usb_in_bytes += frame_len;
 #if defined(CONFIG_APP_LINK_FAST)
 			if (fr.fast) {
-				fast_len = (uint32_t)n;
+				fast_len = (uint32_t)frame_len;
 				k_sem_give(&fast_go);
 				out.sent++;
 				stats.rx_blocks++;
 				return;
 			}
 #endif
-			fr.tx_len = (uint32_t)n;
+			fr.tx_len = (uint32_t)frame_len;
 			fr.tx_off = 0;
 		}
 		if (!link_writable()) {
@@ -511,10 +511,11 @@ static void framed_out(uint32_t max)
 }
 
 /* Replies and single blocks, with the frame in hand finished first. */
-static void framed_now(const uint8_t *p, size_t n)
+static void framed_now(const uint8_t *bytes, size_t len_bytes)
 {
-	const uint8_t type = n >= 4U && sys_get_le32(p) == ESDR_BLOCK_MAGIC ? ESDR_LINK_BLOCK
-									    : ESDR_LINK_REPLY;
+	const uint8_t type = len_bytes >= 4U && sys_get_le32(bytes) == ESDR_BLOCK_MAGIC
+				     ? ESDR_LINK_BLOCK
+				     : ESDR_LINK_REPLY;
 	int64_t end = k_uptime_get() + 100;
 	size_t len;
 
@@ -528,7 +529,8 @@ static void framed_now(const uint8_t *p, size_t n)
 		}
 	}
 	len = esdr_link_encode(fr.tx, sizeof(fr.tx), type,
-			       type == ESDR_LINK_BLOCK ? fr.block_seq++ : fr.ctl_seq++, p, n, NULL, 0);
+			       type == ESDR_LINK_BLOCK ? fr.block_seq++ : fr.ctl_seq++, bytes,
+			       len_bytes, NULL, 0);
 	for (size_t k = 0; k < len; k++) {
 		while (!link_writable()) {
 			if (k_uptime_get() > end) {
@@ -589,23 +591,23 @@ static void out_until(uint32_t due)
 #endif
 
 /* Send a short buffer now (idle, or after a stream stopped), giving up after 100 ms. */
-static void write_now(const uint8_t *p, size_t n)
+static void write_now(const uint8_t *bytes, size_t len_bytes)
 {
 	int64_t end = k_uptime_get() + 100;
 
 #if defined(CONFIG_APP_LINK_FRAMED)
 	if (fr.on) {
-		framed_now(p, n);
+		framed_now(bytes, len_bytes);
 		return;
 	}
 #endif
-	for (size_t k = 0; k < n; k++) {
+	for (size_t k = 0; k < len_bytes; k++) {
 		while (!link_writable()) {
 			if (k_uptime_get() > end) {
 				return;
 			}
 		}
-		link_putc(p[k]);
+		link_putc(bytes[k]);
 	}
 	link_flush();
 }

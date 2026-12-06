@@ -43,7 +43,7 @@ void vrt_sum_pie_start(void);
 uint32_t vrt_sum_pie_frames(void);
 void vrt_sum_pie_count(void);
 /**
- * Sum of the 16 lanes of the largest multiple of 16 bytes of `p` (16 byte aligned): congruent mod 0xffff to
+ * Sum of the 16 lanes of the largest multiple of 16 bytes of `bytes` (16 byte aligned): congruent mod 0xffff to
  * nf_sum() of those bytes. *done_bytes is that length. *clip: one byte of all len_bytes (the tail checked in C too)
  * is 0x7f or 0x80, from the same pass. CPU 1 with PIE on only.
  */
@@ -70,9 +70,10 @@ static inline uint32_t vrt_sum_pie_frames(void)
 static inline void vrt_sum_pie_count(void)
 {
 }
-static inline uint64_t vrt_sum_pie_bytes(const uint8_t *p, size_t len_bytes, size_t *done_bytes, bool *clip)
+static inline uint64_t vrt_sum_pie_bytes(const uint8_t *bytes, size_t len_bytes, size_t *done_bytes,
+					 bool *clip)
 {
-	ARG_UNUSED(p);
+	ARG_UNUSED(bytes);
 	ARG_UNUSED(len_bytes);
 	*done_bytes = 0U;
 	*clip = false;

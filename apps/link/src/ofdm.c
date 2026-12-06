@@ -331,25 +331,28 @@ static inline void fft(const struct ofdm_ctx *ctx, struct ofdm_cf *buf, unsigned
 }
 #else
 OFDM_HOT(SAMPLE, fft)
-static void fft(const struct ofdm_ctx *ctx, struct ofdm_cf *buf, unsigned int n)
+static void fft(const struct ofdm_ctx *ctx, struct ofdm_cf *buf, unsigned int size)
 {
-	float *d = (float *)buf;
-	const float *w = ctx->w;
+	float *data = (float *)buf;
+	const float *twiddles = ctx->w;
 
-	for (unsigned int n2 = n / 2U, ie = 1; n2 > 0; n2 >>= 1, ie <<= 1) {
-		unsigned int ia = 0;
+	for (unsigned int half_span = size / 2U, group_count = 1; half_span > 0;
+	     half_span >>= 1, group_count <<= 1) {
+		unsigned int index_upper = 0;
 
-		for (unsigned int j = 0; j < ie; j++, ia += n2) {
-			float c = w[2U * j], s = w[2U * j + 1U];
+		for (unsigned int j = 0; j < group_count; j++, index_upper += half_span) {
+			float cos_w = twiddles[2U * j], sin_w = twiddles[2U * j + 1U];
 
-			for (unsigned int i = 0; i < n2; i++, ia++) {
-				float *a = &d[2U * ia], *b = &d[2U * (ia + n2)];
-				float tr = c * b[0] + s * b[1], ti = c * b[1] - s * b[0];
+			for (unsigned int i = 0; i < half_span; i++, index_upper++) {
+				float *upper = &data[2U * index_upper];
+				float *lower = &data[2U * (index_upper + half_span)];
+				float rotated_re = cos_w * lower[0] + sin_w * lower[1];
+				float rotated_im = cos_w * lower[1] - sin_w * lower[0];
 
-				b[0] = a[0] - tr;
-				b[1] = a[1] - ti;
-				a[0] += tr;
-				a[1] += ti;
+				lower[0] = upper[0] - rotated_re;
+				lower[1] = upper[1] - rotated_im;
+				upper[0] += rotated_re;
+				upper[1] += rotated_im;
 			}
 		}
 	}
@@ -689,14 +692,14 @@ static size_t ofdm_tx_build16(const struct ofdm_ctx *ctx, struct ofdm_txbuf *txb
 }
 #else
 /* No 16-bit transmit path: every build stays on its own CPU. */
-void ofdm_tx_share(struct ofdm_txbuf *tb)
+void ofdm_tx_share(struct ofdm_txbuf *txbuf)
 {
-	(void)tb;
+	(void)txbuf;
 }
 
-void ofdm_tx_help(struct ofdm_txbuf *tb, bool (*keep_going)(void *), void *arg)
+void ofdm_tx_help(struct ofdm_txbuf *txbuf, bool (*keep_going)(void *), void *arg)
 {
-	(void)tb;
+	(void)txbuf;
 	(void)keep_going;
 	(void)arg;
 }

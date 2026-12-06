@@ -49,6 +49,7 @@
 
 #include <esp_sdr/esp_sdr.h>
 #include <esp_sdr/esp_sdr_place.h>
+#include <esp_sdr/util/cycles.h>
 
 #include "ctlproto.h"
 #include "mode.h"
@@ -78,8 +79,9 @@ extern bool esp_sdr_ready;
 #define CTL_Q_MSGS 8U
 /* The status thread wakes every kernel tick (CONFIG_SYS_CLOCK_TICKS_PER_SEC 10000: 100 us) and sends a
  * status when a flip published one, or ST_TICKS (200 us) after the last; after the end the ENDED status
- * every ENDED_TICKS (20 ms) until the subscription goes. Ticks, not the CPU's cycle counter (cyc(): 32 bit,
- * wraps in 13 s at 320 MHz). k_cycle_get_32() is the 16 MHz system timer: it wraps in 268 s. */
+ * every ENDED_TICKS (20 ms) until the subscription goes. Ticks, not the CPU's cycle counter
+ * (esp_sdr_cycles(): 32 bit, wraps in 13 s at 320 MHz). k_cycle_get_32() is the 16 MHz system timer:
+ * it wraps in 268 s. */
 #define US_TICKS(us) ((us) * CONFIG_SYS_CLOCK_TICKS_PER_SEC / 1000000U)
 BUILD_ASSERT(CONFIG_SYS_CLOCK_TICKS_PER_SEC == 10000, "the status thread's 100 us wake needs the 10 kHz tick (prj.conf)");
 #define WAKE_TICKS  US_TICKS(100U)
@@ -260,14 +262,6 @@ ESP_SDR_STACK_DEFINE(ctl_stack, 4096);
 static const struct device *eth_dev;
 static struct net_if *iface;
 
-static ALWAYS_INLINE uint32_t cyc(void)
-{
-	uint32_t value;
-
-	__asm__ volatile("csrr %0, cycle" : "=r"(value));
-	return value;
-}
-
 static uint64_t now_ns(void)
 {
 	return k_cyc_to_ns_floor64(k_cycle_get_64());
@@ -357,21 +351,21 @@ static struct slot *slot_for_sub(struct nf_tmpl *tmpl)
 static int slot_send_timed(struct slot *slot, struct nf_tmpl *tmpl, size_t len, uint32_t *cycles_seal, uint32_t *queue_cycles)
 {
 	struct dwmac_tx_frame frame;
-	const uint32_t start_cycles = cyc();
+	const uint32_t start_cycles = esp_sdr_cycles();
 	uint32_t end_cycles;
 
 	nf_seal(tmpl, slot->hdr, 0, slot->body, len);
-	end_cycles = cyc();
+	end_cycles = esp_sdr_cycles();
 	frame = (struct dwmac_tx_frame){.b1 = slot->hdr, .l1 = tmpl->len, .b2 = slot->body, .l2 = (uint16_t)len,
 				    .done = slot_done, .arg = &slot->busy};
 	if (dwmac_send_frames(eth_dev, &frame, 1) != 1) {
 		atomic_clear(&slot->busy);
 		*cycles_seal = end_cycles - start_cycles;
-		*queue_cycles = cyc() - end_cycles;
+		*queue_cycles = esp_sdr_cycles() - end_cycles;
 		return -EAGAIN;
 	}
 	*cycles_seal = end_cycles - start_cycles;
-	*queue_cycles = cyc() - end_cycles;
+	*queue_cycles = esp_sdr_cycles() - end_cycles;
 	return 0;
 }
 
@@ -380,9 +374,9 @@ static bool send_status(void)
 {
 	struct nf_tmpl tmpl;
 	uint32_t flags = 0U, c_hdr, c_rec, c_seal, c_q;
-	const uint32_t start_cycles = cyc();
+	const uint32_t start_cycles = esp_sdr_cycles();
 	struct slot *slot = slot_for_sub(&tmpl);
-	uint32_t end_cycles = cyc();
+	uint32_t end_cycles = esp_sdr_cycles();
 
 	if (slot == NULL) {
 		net.st_busy++;
@@ -396,7 +390,7 @@ static bool send_status(void)
 		net.st_fail_r++;
 		return false;
 	}
-	c_rec = cyc() - end_cycles;
+	c_rec = esp_sdr_cycles() - end_cycles;
 	{
 		const int state = (int)atomic_get(&run_state);
 
@@ -852,12 +846,12 @@ static bool op_rf_ok(void *ctx, uint8_t rate)
 	return false;
 }
 
-static int op_start(void *ctx, const struct txp_go *go, uint32_t id, bool rf)
+static int op_start(void *ctx, const struct txp_go *request, uint32_t id, bool rf_on)
 {
 	ARG_UNUSED(ctx);
-	ARG_UNUSED(go);
+	ARG_UNUSED(request);
 	ARG_UNUSED(id);
-	ARG_UNUSED(rf);
+	ARG_UNUSED(rf_on);
 	return -ENOTSUP;
 }
 
@@ -1051,19 +1045,19 @@ static void d_sync(void *ctx)
 	ARG_UNUSED(ctx);
 }
 
-static int d_ping(void *ctx, const struct txp_ping *pg, uint64_t b_ns)
+static int d_ping(void *ctx, const struct txp_ping *ping, uint64_t b_ns)
 {
 	ARG_UNUSED(ctx);
-	ARG_UNUSED(pg);
+	ARG_UNUSED(ping);
 	ARG_UNUSED(b_ns);
 	return -ENOTSUP;
 }
 
-static void d_go_done(void *ctx, const struct txp_go *go, const struct txp_ak *ak)
+static void d_go_done(void *ctx, const struct txp_go *request, const struct txp_ak *answer)
 {
 	ARG_UNUSED(ctx);
-	ARG_UNUSED(go);
-	LOG_INF("run refused: code %u (this image does not transmit)", ak->code);
+	ARG_UNUSED(request);
+	LOG_INF("run refused: code %u (this image does not transmit)", answer->code);
 }
 #endif
 

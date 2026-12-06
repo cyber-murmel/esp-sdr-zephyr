@@ -11,6 +11,8 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include <zephyr/toolchain.h>
+
 #include "rs.h"
 
 #include <esp_sdr/esp_sdr_place.h>
@@ -21,9 +23,6 @@
 #else
 #define RS_HOT(cat, fn)
 #endif
-
-/* Helpers of the hot functions: folded into their caller, never called. */
-#define RS_INLINE static inline __attribute__((always_inline))
 
 #define A0     RS_N /* log of zero */
 #define FCR    1
@@ -143,7 +142,7 @@ void rs_encode(uint8_t *codeword)
 }
 
 /* Remainder of the received word modulo g(x); zero for a codeword. Returns the OR of all bytes. */
-RS_INLINE unsigned int remainder_of(const uint8_t *codeword, uint8_t remainder[RS_NROOTS])
+static ALWAYS_INLINE unsigned int remainder_of(const uint8_t *codeword, uint8_t remainder[RS_NROOTS])
 {
 	uint32_t parity_words[WORDS];
 	unsigned int dirty = 0;
@@ -157,7 +156,7 @@ RS_INLINE unsigned int remainder_of(const uint8_t *codeword, uint8_t remainder[R
 }
 
 /* Syndromes: g(x) vanishes at the roots, so r(alpha^i) = rem(alpha^i). Index form. */
-RS_INLINE void syndromes_of(const uint8_t remainder[RS_NROOTS], uint8_t syndrome[RS_NROOTS])
+static ALWAYS_INLINE void syndromes_of(const uint8_t remainder[RS_NROOTS], uint8_t syndrome[RS_NROOTS])
 {
 	for (unsigned int i = 0; i < RS_NROOTS; i++) {
 		unsigned int acc = remainder[0];
@@ -171,7 +170,7 @@ RS_INLINE void syndromes_of(const uint8_t remainder[RS_NROOTS], uint8_t syndrome
 }
 
 /* Berlekamp-Massey: the error locator lambda, in index form on return, and its degree. */
-RS_INLINE int locator_of(const uint8_t syndrome[RS_NROOTS], uint8_t lambda[RS_NROOTS + 1])
+static ALWAYS_INLINE int locator_of(const uint8_t syndrome[RS_NROOTS], uint8_t lambda[RS_NROOTS + 1])
 {
 	uint8_t prev_poly[RS_NROOTS + 1], next_poly[RS_NROOTS + 1];
 	int lfsr_length = 0;
@@ -229,8 +228,8 @@ RS_INLINE int locator_of(const uint8_t syndrome[RS_NROOTS], uint8_t lambda[RS_NR
 }
 
 /* Chien search for the roots of lambda; returns how many were found. */
-RS_INLINE int roots_of(const uint8_t lambda[RS_NROOTS + 1], int degree_lambda,
-		       uint8_t root[RS_NROOTS], uint8_t location[RS_NROOTS])
+static ALWAYS_INLINE int roots_of(const uint8_t lambda[RS_NROOTS + 1], int degree_lambda,
+				  uint8_t root[RS_NROOTS], uint8_t location[RS_NROOTS])
 {
 	uint8_t reg[RS_NROOTS + 1];
 	int count = 0;
@@ -258,8 +257,8 @@ RS_INLINE int roots_of(const uint8_t lambda[RS_NROOTS + 1], int degree_lambda,
 }
 
 /* omega(x) = s(x) lambda(x) mod x^RS_NROOTS, index form. */
-RS_INLINE void evaluator_of(const uint8_t syndrome[RS_NROOTS], const uint8_t lambda[RS_NROOTS + 1],
-			    int degree_omega, uint8_t omega[RS_NROOTS + 1])
+static ALWAYS_INLINE void evaluator_of(const uint8_t syndrome[RS_NROOTS], const uint8_t lambda[RS_NROOTS + 1],
+				       int degree_omega, uint8_t omega[RS_NROOTS + 1])
 {
 	for (int i = 0; i <= degree_omega; i++) {
 		unsigned int tmp = 0;
@@ -274,10 +273,10 @@ RS_INLINE void evaluator_of(const uint8_t syndrome[RS_NROOTS], const uint8_t lam
 }
 
 /* Forney: error values, codeword[0] is the highest degree coefficient. False on a zero denominator. */
-RS_INLINE bool correct_errors(uint8_t *codeword, const uint8_t lambda[RS_NROOTS + 1],
-			      int degree_lambda, const uint8_t omega[RS_NROOTS + 1],
-			      int degree_omega, const uint8_t root[RS_NROOTS],
-			      const uint8_t location[RS_NROOTS], int count)
+static ALWAYS_INLINE bool correct_errors(uint8_t *codeword, const uint8_t lambda[RS_NROOTS + 1],
+					 int degree_lambda, const uint8_t omega[RS_NROOTS + 1],
+					 int degree_omega, const uint8_t root[RS_NROOTS],
+					 const uint8_t location[RS_NROOTS], int count)
 {
 	for (int j = count - 1; j >= 0; j--) {
 		unsigned int numerator = 0, numerator_scale, denominator = 0;

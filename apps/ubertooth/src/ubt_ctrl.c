@@ -9,6 +9,8 @@
 #include <limits.h>
 #include <string.h>
 
+#include <zephyr/toolchain.h>
+
 #include <esp_sdr/esp_sdr_place.h>
 
 #include "ubt_ctrl.h"

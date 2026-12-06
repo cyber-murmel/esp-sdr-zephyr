@@ -149,7 +149,7 @@ static inline void vfy_arm(bool wide) { ARG_UNUSED(wide); }
 static inline enum vfy_step vfy_step(void) { return VFY_GO; }
 static inline bool vfy_take_wrong(unsigned int *edge) { ARG_UNUSED(edge); return false; }
 static inline void vfy_settle(void) {}
-static inline void vfy_get(struct radio_vfy *o) { *o = (struct radio_vfy){0}; }
+static inline void vfy_get(struct radio_vfy *out) { *out = (struct radio_vfy){0}; }
 #endif
 
 /** The receive threads' start (mode.c, from the owner), once the library is up: the cells afresh, the ring consumer. */

@@ -46,14 +46,14 @@ int tx_inject_bench(enum txs_fmt fmt, uint32_t milliseconds, uint64_t *words_per
 #include <errno.h>
 #include <string.h>
 
-static inline void tx_inject_set(const struct tx_inj_cfg *c)
+static inline void tx_inject_set(const struct tx_inj_cfg *config)
 {
-	(void)c;
+	(void)config;
 }
 
-static inline void tx_inject_get(struct tx_inj_cfg *c)
+static inline void tx_inject_get(struct tx_inj_cfg *config)
 {
-	memset(c, 0, sizeof(*c));
+	memset(config, 0, sizeof(*config));
 }
 
 static inline int tx_inject_start(void)
@@ -66,16 +66,16 @@ static inline bool tx_inject_stop(void)
 	return true;
 }
 
-static inline void tx_inject_stats(struct tx_inj_stats *s)
+static inline void tx_inject_stats(struct tx_inj_stats *stats)
 {
-	memset(s, 0, sizeof(*s));
+	memset(stats, 0, sizeof(*stats));
 }
 
-static inline int tx_inject_bench(enum txs_fmt fmt, uint32_t ms, uint64_t *words_per_s,
+static inline int tx_inject_bench(enum txs_fmt fmt, uint32_t duration_ms, uint64_t *words_per_s,
 				  uint32_t *cyc_per_pkt)
 {
 	(void)fmt;
-	(void)ms;
+	(void)duration_ms;
 	(void)words_per_s;
 	(void)cyc_per_pkt;
 	return -ENOTSUP;

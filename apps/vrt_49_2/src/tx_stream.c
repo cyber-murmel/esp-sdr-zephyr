@@ -36,6 +36,7 @@
 #include <esp_sdr/esp_sdr.h>
 #include <esp_sdr/esp_sdr_place.h>
 #include <esp_sdr/esp_sdr_replay.h>
+#include <esp_sdr/util/cycles.h>
 
 #include "tx_inject.h"
 #include "tx_stream.h"
@@ -168,14 +169,6 @@ static const struct device *const dm = DEVICE_DT_GET(DT_CHILD(DT_NODELABEL(timer
 /* calibration source: 8+8 bit pattern, 2 mod 4 start used, and the reference output */
 static uint8_t cal_src[4U * CAL_N + 64U] __aligned(4) ESP_SDR_DATA_F(SCRATCH, cal_src, NOINIT);
 
-static ALWAYS_INLINE uint32_t cyc(void)
-{
-	uint32_t value;
-
-	__asm__ volatile("csrr %0, cycle" : "=r"(value));
-	return value;
-}
-
 static ALWAYS_INLINE uint32_t *word_ptr(uint64_t idx)
 {
 	return (uint32_t *)(txs_group_of(idx) != 0U ? TX_GROUP1 : TX_GROUP2) +
@@ -246,13 +239,13 @@ bool tx_stream_status_raw(uint8_t out[TXS_STATUS_BYTES])
 	}
 	/* the writer on CPU 1 is inside its 16 stores for a few hundred cycles each 90 us: wait it out (a few
 	 * tries are not enough: 1 to 2 % of the reads failed that way) */
-	const uint32_t start_cycles = cyc();
+	const uint32_t start_cycles = esp_sdr_cycles();
 
 	do {
 		if (txs_snap_read_raw(&st.snap, out)) {
 			return true;
 		}
-	} while ((uint32_t)(cyc() - start_cycles) < US(10));
+	} while ((uint32_t)(esp_sdr_cycles() - start_cycles) < US(10));
 	return false;
 }
 
@@ -303,7 +296,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_pull) __noinline void tx_pull(void)
 		return;
 	}
 	st.pend[st.npend] = (struct pend){.buf = item.buf, .src = wire_packet.payload, .idx = wire_packet.index, .n = wire_packet.words,
-					  .t_taken = cyc()};
+					  .t_taken = esp_sdr_cycles()};
 	st.npend++;
 	atomic_set(&st.tail, tail + 1);
 	st.ls.pk_taken++;
@@ -343,17 +336,17 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(cons
 		return;
 	}
 	pending = &st.pend[i];
-	t_a = cyc();
+	t_a = esp_sdr_cycles();
 	end = timed ? txs_flip_fit(&st.f, &st.p, st.j.cursor, pending->idx, pending->idx + MIN(pending->n, CHUNK))
 		    : pending->idx + MIN(pending->n, CHUNK);
-	t_b = cyc();
+	t_b = esp_sdr_cycles();
 	st.ls.c_fit += t_b - t_a;
 	if (end <= pending->idx) {
 		return;
 	}
 	step = (uint32_t)(end - pending->idx);
 	txs_jit_packet(&st.j, pending->idx, step, &plan);
-	st.ls.c_jit += cyc() - t_b;
+	st.ls.c_jit += esp_sdr_cycles() - t_b;
 	used = plan.used;
 	switch (plan.verdict) {
 	case TXS_PK_PLACE:
@@ -363,16 +356,16 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(cons
 			st.ls.align_gap = plan.zero.hi - plan.zero.lo;
 		}
 		if (plan.zero.hi > plan.zero.lo) {
-			const uint32_t zero_stamp = cyc();
+			const uint32_t zero_stamp = esp_sdr_cycles();
 
 			k->zero(word_ptr(plan.zero.lo), (uint32_t)(plan.zero.hi - plan.zero.lo));
 			st.ls.zero_words += plan.zero.hi - plan.zero.lo;
-			st.ls.c_zero += cyc() - zero_stamp;
+			st.ls.c_zero += esp_sdr_cycles() - zero_stamp;
 		}
 		if (plan.put.hi > plan.put.lo) {
 			const uint32_t words = (uint32_t)(plan.put.hi - plan.put.lo);
 			const uint8_t *src = pending->src + (size_t)(plan.put.lo - pending->idx) * bps;
-			const uint32_t start_cycles = cyc();
+			const uint32_t start_cycles = esp_sdr_cycles();
 			uint32_t elapsed_cycles;
 
 			if (st.cfg.fmt == TXS_FMT_IQ8) {
@@ -380,7 +373,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_fill_step) __noinline void tx_fill_step(cons
 			} else {
 				k->word32(word_ptr(plan.put.lo), src, words);
 			}
-			elapsed_cycles = cyc() - start_cycles;
+			elapsed_cycles = esp_sdr_cycles() - start_cycles;
 			st.ls.kern_cyc += elapsed_cycles;
 			st.ls.kern_words += words;
 			st.ls.worst_kern_call = MAX(st.ls.worst_kern_call, elapsed_cycles);
@@ -516,24 +509,24 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_flip) void tx_flip(void)
 	uint32_t write_start_cycles, write_end_cycles, play_ctr, write_cycles;
 	uint64_t play;
 
-	const uint32_t t_entry = cyc();
+	const uint32_t t_entry = esp_sdr_cycles();
 	const uint32_t open_at = aim - US(LOCK_US);
 	uint32_t t_open, t_lock;
 
 	/* open until the last stretch, then locked to the write */
-	while ((int32_t)(cyc() - open_at) < 0) {
+	while ((int32_t)(esp_sdr_cycles() - open_at) < 0) {
 	}
-	t_open = cyc();
+	t_open = esp_sdr_cycles();
 	key = arch_irq_lock();
-	t_lock = cyc();
-	while ((int32_t)(cyc() - aim) < 0) {
+	t_lock = esp_sdr_cycles();
+	while ((int32_t)(esp_sdr_cycles() - aim) < 0) {
 	}
-	write_start_cycles = cyc();
+	write_start_cycles = esp_sdr_cycles();
 	if (atomic_get(&st.dead) == 0) {
 		sys_write32(own_val(group), OWN_REG);
 		__asm__ volatile("fence" ::: "memory");
 	}
-	write_end_cycles = cyc();
+	write_end_cycles = esp_sdr_cycles();
 	play_ctr = write_start_cycles + st.f.cfg.write_lat;
 	txs_pos_update(&st.p, play_ctr);
 	play = txs_pos_word_after(&st.p);
@@ -600,7 +593,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_calibrate) __noinline int tx_calibrate(const
 			}
 		}
 		for (uint32_t rep = 0; rep < CAL_REPS + 1U; rep++) {
-			const uint32_t start_cycles = cyc();
+			const uint32_t start_cycles = esp_sdr_cycles();
 			uint32_t elapsed_cycles;
 
 			if (st.cfg.fmt == TXS_FMT_IQ8) {
@@ -608,18 +601,18 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_calibrate) __noinline int tx_calibrate(const
 			} else {
 				k->word32(dst, src, CAL_N);
 			}
-			elapsed_cycles = cyc() - start_cycles;
+			elapsed_cycles = esp_sdr_cycles() - start_cycles;
 			if (rep != 0U) {
 				worst = MAX(worst, elapsed_cycles);
 			}
 		}
 	}
 	for (uint32_t rep = 0; rep < CAL_REPS + 1U; rep++) {
-		const uint32_t start_cycles = cyc();
+		const uint32_t start_cycles = esp_sdr_cycles();
 		uint32_t elapsed_cycles;
 
 		k->zero(dst, CAL_N);
-		elapsed_cycles = cyc() - start_cycles;
+		elapsed_cycles = esp_sdr_cycles() - start_cycles;
 		if (rep != 0U) {
 			zworst = MAX(zworst, elapsed_cycles);
 		}
@@ -644,12 +637,12 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_cal_write) __noinline void tx_cal_write(void
 	uint32_t sum = 0U, min_cycles = UINT32_MAX, max_cycles = 0U;
 
 	for (uint32_t i = 0; i < 64U; i++) {
-		const uint32_t stamp_cycles = cyc();
+		const uint32_t stamp_cycles = esp_sdr_cycles();
 		uint32_t elapsed_cycles;
 
 		sys_write32(value, OWN_REG);
 		__asm__ volatile("fence" ::: "memory");
-		elapsed_cycles = cyc() - stamp_cycles;
+		elapsed_cycles = esp_sdr_cycles() - stamp_cycles;
 		sum += elapsed_cycles;
 		min_cycles = MIN(min_cycles, elapsed_cycles);
 		max_cycles = MAX(max_cycles, elapsed_cycles);
@@ -692,7 +685,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_classify_close) void tx_classify_close(void)
 
 		if (pending->n != 0U && pending->idx < high_water && pending->idx + pending->n > cur) {
 			pend = true;
-			age = MAX(age, cyc() - pending->t_taken);
+			age = MAX(age, esp_sdr_cycles() - pending->t_taken);
 		}
 	}
 	if (pend) {
@@ -711,12 +704,12 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_classify_close) void tx_classify_close(void)
  * index is the window's first word. In flash: nothing here is on a deadline. */
 static __noinline int tx_prestart(const struct txs_kern *k)
 {
-	const uint32_t begin = cyc();
+	const uint32_t begin = esp_sdr_cycles();
 	uint32_t t_first = 0U, next_st = begin;
 	bool first = false;
 
 	for (;;) {
-		const uint32_t now = cyc();
+		const uint32_t now = esp_sdr_cycles();
 
 		if (atomic_get(&st.dead) != 0 || atomic_get(&st.abort_pre) != 0) {
 			return -ECANCELED;
@@ -740,7 +733,7 @@ static __noinline int tx_prestart(const struct txs_kern *k)
 			tx_pull();
 			if (!first && st.ls.pk_taken != 0U) {
 				first = true;
-				t_first = cyc();
+				t_first = esp_sdr_cycles();
 			}
 		}
 	}
@@ -813,7 +806,7 @@ static ALWAYS_INLINE bool tx_loop_prepare(const struct txs_kern **kernel, uint32
 		const unsigned int key = arch_irq_lock();
 
 		sys_write32(0, DAC_TRIG);
-		*start_cycles = cyc();
+		*start_cycles = esp_sdr_cycles();
 		sys_write32(ctrl, DAC_TRIG);
 		arch_irq_unlock(key);
 		ret = 0;
@@ -834,7 +827,7 @@ static ALWAYS_INLINE void tx_loop_account(uint32_t cpu_prev, uint32_t sys_prev)
 {
 	const uint32_t sys = k_cycle_get_32();
 
-	st.ls.cpu_cyc += cyc() - cpu_prev;
+	st.ls.cpu_cyc += esp_sdr_cycles() - cpu_prev;
 	st.ls.sys_cyc += sys - sys_prev;
 }
 
@@ -861,7 +854,7 @@ static ALWAYS_INLINE bool tx_loop_publish(uint32_t now, uint32_t st_cyc, uint32_
 	if ((int32_t)(now - *next_st) >= 0) {
 		tx_status();
 		*next_st = now + st_cyc;
-		st.ls.c_pub += cyc() - now;
+		st.ls.c_pub += esp_sdr_cycles() - now;
 		published = true;
 	}
 	if ((int32_t)(now - *next_pub) >= 0) {
@@ -882,27 +875,27 @@ static ALWAYS_INLINE bool tx_loop_publish(uint32_t now, uint32_t st_cyc, uint32_
 /* A fill step when there is work, else a pull; the kind of the turn for the flip record. */
 static ALWAYS_INLINE uint32_t tx_op_fill(const struct txs_kern *k)
 {
-	const uint32_t stamp_cycles = cyc();
+	const uint32_t stamp_cycles = esp_sdr_cycles();
 
 	if (tx_have_work()) {
 		uint32_t elapsed_cycles;
 
 		tx_fill_step(k, true);
-		elapsed_cycles = cyc() - stamp_cycles;
+		elapsed_cycles = esp_sdr_cycles() - stamp_cycles;
 		st.ls.fill_cyc += elapsed_cycles;
 		st.ls.steps++;
 		st.ls.worst_step = MAX(st.ls.worst_step, elapsed_cycles);
 		return 1U;
 	}
 	tx_pull();
-	st.ls.c_pull += cyc() - stamp_cycles;
+	st.ls.c_pull += esp_sdr_cycles() - stamp_cycles;
 	return 5U;
 }
 
 static ALWAYS_INLINE uint32_t tx_op_zero(const struct txs_kern *k)
 {
 	struct txs_span span;
-	const uint32_t zero_stamp = cyc();
+	const uint32_t zero_stamp = esp_sdr_cycles();
 
 	tx_classify_close();
 	txs_jit_close(&st.j, st.f.mode == TXS_DRAIN, &span);
@@ -910,18 +903,18 @@ static ALWAYS_INLINE uint32_t tx_op_zero(const struct txs_kern *k)
 		k->zero(word_ptr(span.lo), (uint32_t)(span.hi - span.lo));
 		st.ls.zero_words += span.hi - span.lo;
 	}
-	st.ls.c_zero += cyc() - zero_stamp;
+	st.ls.c_zero += esp_sdr_cycles() - zero_stamp;
 	return 2U;
 }
 
 /* Nothing to place: pull a waiting packet, else read back a bank step (verify). 4U: nothing done. */
 static ALWAYS_INLINE uint32_t tx_op_idle(uint64_t *vpos)
 {
-	const uint32_t pull_stamp = cyc();
+	const uint32_t pull_stamp = esp_sdr_cycles();
 
 	if (tx_ring_waiting()) {
 		tx_pull();
-		st.ls.c_pull += cyc() - pull_stamp;
+		st.ls.c_pull += esp_sdr_cycles() - pull_stamp;
 		return 5U;
 	}
 	if (!st.cfg.verify || (st.f.mode == TXS_DRAIN && st.f.drain_left == 0U)) {
@@ -956,7 +949,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
 	next_pub = next_st = start_cycles;
 	atomic_set(&st.ready, 1);
 	for (;;) {
-		const uint32_t now = cyc();
+		const uint32_t now = esp_sdr_cycles();
 		enum txs_op operation;
 		uint32_t kind;
 		bool published = false;
@@ -969,17 +962,17 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
 		published = tx_loop_publish(now, st_cyc, &next_st, &next_pub, &cpu_prev, &sys_prev);
 		if (published) {
 			/* the publishes took time: the poll must not run on the position from before them */
-			txs_pos_update(&st.p, cyc());
+			txs_pos_update(&st.p, esp_sdr_cycles());
 		}
 		if (!stopping && (st.f.flips >= st.total_flips || atomic_get(&st.abort_pre) != 0)) {
 			txs_flip_stop(&st.f, TXS_STOP_DRAIN);
 			stopping = true;
 		}
 		{
-			const uint32_t poll_stamp = cyc();
+			const uint32_t poll_stamp = esp_sdr_cycles();
 
 			operation = txs_flip_poll(&st.f, &st.p, st.j.cursor);
-			st.ls.c_poll += cyc() - poll_stamp;
+			st.ls.c_poll += esp_sdr_cycles() - poll_stamp;
 		}
 		st.ls.loops++;
 		kind = 4U;
@@ -1005,7 +998,7 @@ static ESP_SDR_CODE(PACED_CHUNK, tx_loop) __noinline void tx_loop(void)
 			goto out;
 		}
 		st.last_kind = kind | (published ? 0x100U : 0U);
-		st.last_end = cyc();
+		st.last_end = esp_sdr_cycles();
 		st.last_cyc = st.last_end - now;
 	}
 out:

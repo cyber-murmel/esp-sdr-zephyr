@@ -35,6 +35,8 @@ const uint8_t lora_brt[256] = {
 };
 
 #ifdef LORA_PHY_PROF
+#include <esp_sdr/util/cycles.h>
+
 /* Self time per part: a stack of the part that runs, the cycles since the last switch go to it. */
 struct lora_phy_prof lora_phy_prof;
 static uint8_t prof_stack[8];
@@ -42,12 +44,9 @@ static unsigned prof_sp;
 static uint8_t prof_cur = LORA_PROF_REST;
 static uint32_t prof_last;
 
-static inline uint32_t prof_now(void)
+static ALWAYS_INLINE uint32_t prof_now(void)
 {
-	uint32_t cycles;
-
-	__asm__ volatile("rsr.ccount %0" : "=r"(cycles));
-	return cycles;
+	return esp_sdr_cycles();
 }
 
 void lora_prof_enter(unsigned id)
@@ -1265,9 +1264,9 @@ LORA_HOT(fe_block) static void fe_block(struct lora_fe *front, const int16_t *iq
 	}
 }
 #else
-static inline void fe_block(struct lora_fe *fe, const int16_t *iq, uint32_t take)
+static inline void fe_block(struct lora_fe *front, const int16_t *iq_samples, uint32_t take)
 {
-	fe_scalar(fe, iq, take);
+	fe_scalar(front, iq_samples, take);
 }
 #endif
 

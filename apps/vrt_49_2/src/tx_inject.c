@@ -20,6 +20,7 @@
 #include <zephyr/sys/barrier.h>
 
 #include <esp_sdr/esp_sdr_place.h>
+#include <esp_sdr/util/cycles.h>
 
 #include "tx_inject.h"
 #include "tx_stream.h"
@@ -325,7 +326,7 @@ int tx_inject_bench(enum txs_fmt fmt, uint32_t milliseconds, uint64_t *words_per
 		return -ENOMEM;
 	}
 	start_time = k_uptime_get();
-	__asm__ volatile("csrr %0, cycle" : "=r"(start_cycles));
+	start_cycles = esp_sdr_cycles();
 	do {
 		for (uint32_t i = 0; i < 256U; i++) {
 			struct net_buf *buffer = inj_take(&rounds, (uint64_t)count * pkt_words, (uint8_t)count);
@@ -337,7 +338,7 @@ int tx_inject_bench(enum txs_fmt fmt, uint32_t milliseconds, uint64_t *words_per
 		}
 		end_time = k_uptime_get();
 	} while (end_time - start_time < (int64_t)milliseconds);
-	__asm__ volatile("csrr %0, cycle" : "=r"(end_cycles));
+	end_cycles = esp_sdr_cycles();
 	ring_free();
 	*words_per_s = count * pkt_words * 1000U / (uint64_t)MAX(end_time - start_time, 1);
 	*cyc_per_pkt = count != 0U ? (end_cycles - start_cycles) / (uint32_t)MIN(count, 0xffffffffULL) : 0U;
