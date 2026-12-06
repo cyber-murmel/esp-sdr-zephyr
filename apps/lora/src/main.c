@@ -562,6 +562,53 @@ static int cmd_sx_rx(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
+static void sx_rssi_drop(const struct device *dev, uint8_t *data, uint16_t size, int16_t rssi,
+			 int8_t snr, void *user_data)
+{
+	ARG_UNUSED(dev);
+	ARG_UNUSED(data);
+	ARG_UNUSED(size);
+	ARG_UNUSED(rssi);
+	ARG_UNUSED(snr);
+	ARG_UNUSED(user_data);
+}
+
+/* slora sx rssi <ms> <thr_dbm>: receive continuously, sample the instantaneous RSSI every ms. */
+static int cmd_sx_rssi(const struct shell *sh, size_t argc, char **argv)
+{
+	long duration_ms, thr;
+	int16_t rssi;
+	int min = INT16_MAX, max = INT16_MIN, above = 0, count = 0;
+	int64_t sum = 0;
+	int ret;
+
+	ARG_UNUSED(argc);
+	if (sx_need_ready(sh) != 0 || app_shell_long(sh, argv[1], 1, 60000, &duration_ms) != 0 ||
+	    app_shell_long(sh, argv[2], -130, 0, &thr) != 0) {
+		return -EINVAL;
+	}
+	ret = lora_recv_async(lora, sx_rssi_drop, NULL);
+	if (ret != 0) {
+		shell_error(sh, "rx start failed: %d", ret);
+		return ret;
+	}
+	for (int64_t end = k_uptime_get() + duration_ms; k_uptime_get() < end; k_msleep(1)) {
+		if (lora_rssi(lora, &rssi) != 0) {
+			continue;
+		}
+		count++;
+		sum += rssi;
+		min = MIN(min, rssi);
+		max = MAX(max, rssi);
+		above += rssi >= thr;
+	}
+	(void)lora_recv_async(lora, NULL, NULL);
+	(void)sx128x_standby(lora);
+	shell_print(sh, "SXRSSI n=%d min=%d mean=%d max=%d above=%d thr=%ld", count, count ? min : 0,
+		    count ? (int)(sum / count) : 0, count ? max : 0, above, thr);
+	return 0;
+}
+
 static void print_sx(const struct shell *sh)
 {
 	shell_print(sh, "sx: ready=%u f_khz=%u bw=%u sf=%u cr=%u implicit=%u len=%u crc=%u iq=%u "
@@ -3859,6 +3906,8 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 	SHELL_CMD_ARG(send, NULL, "<hex>", cmd_sx_send, 2, 0),
 	SHELL_CMD_ARG(sendn, NULL, "<n> <len> <gap_ms>", cmd_sx_sendn, 4, 0),
 	SHELL_CMD_ARG(rx, NULL, "<n> <timeout_ms>", cmd_sx_rx, 3, 0),
+	SHELL_CMD_ARG(rssi, NULL, "<ms> <thr_dbm>: receive, sample the RSSI every ms", cmd_sx_rssi,
+		      3, 0),
 	SHELL_CMD(show, NULL, "The SX1280 settings", cmd_sx_show), SHELL_SUBCMD_SET_END);
 #endif
 

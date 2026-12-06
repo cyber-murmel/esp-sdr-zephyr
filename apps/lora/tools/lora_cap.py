@@ -11,6 +11,9 @@
   lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] per --sx MHZ BW SF CR [--n N] [--len L]
                                                       [--hex HEX] [--csv FILE]
   lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] per --matrix [--csv FILE]
+  lora_cap.py --tx-port P1 --rx-port P2 [--switch P3] txper --freq MHZ --sf SF.. --bw BW.. [--cr CR]
+                                                      [--n N] [--len L] [--gap MS] [--cfo HZ]
+                                                      [--tx-inv 0|1] [--sx-iq 0|1] [--csv FILE]
   lora_cap.py decode BASE.json [--cfo HZ | --cfo-ppm PPM] [--cfo-search HZ]
   lora_cap.py run "slora show" ...        (lines that cannot transmit)
 
@@ -43,6 +46,12 @@ times), `slora frames` and `slora stats` are read back, and one row is printed: 
 CRC fail, PER, mean CFO, mean SNR, cycles per input sample, percent of real time. --matrix runs
 the reduced matrix (SF5, 7, 9, 12 at every bandwidth, SF6 and SF11 at 812 kHz) and writes a CSV.
 
+`txper` is the reverse: the S3's soft transmitter (--tx-port, `slora tx`, gain always 0) sends N
+frames (`slora tx sendn`: byte 0 is the sequence number mod 256, byte k the value k) to the SX1280
+(--rx-port, `slora sx rx`, which only receives). Both configurations are read back before anything
+is sent, and the run is refused on any difference or a gain other than 0. Per configuration: sent,
+CRC ok, CRC bad, header bad, missing, wrong payloads (counted as errors), PER, RSSI and SNR.
+
 Exit status: 0 good, 1 failed or aborted, 2 done but the capture has gaps, or the level clips.
 """
 
@@ -73,7 +82,7 @@ PROMPT = r"uart:~\$ $"
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 KV = re.compile(r"(\w+)=(\S+)")
 # What puts something on air: our commands, and Zephyr's own `lora` shell (with its own power).
-TRANSMITS = re.compile(r"^\s*(slora\s+sx\s+(send|sendn)\b|slora\s+cap\b.*\bsend\b|lora\s)")
+TRANSMITS = re.compile(r"^\s*(slora\s+(sx|tx)\s+(send|sendn)\b|slora\s+cap\b.*\bsend\b|lora\s)")
 
 
 class ToolError(Exception):
@@ -299,10 +308,14 @@ def open_shell(port, prompt=PROMPT, log=None):
     return sh
 
 
-SWITCH_LINES = ["import rfswitch",
-                'print("PATH", rfswitch.select(dut="lora", load=5))',
-                'print("PATH", rfswitch.path())']
-SWITCH_WANT = (6, 5)  # the ports `lora` (DUT) and 5 (load) are, see rfswitch.py on the C5
+SWITCH_DUT = 6  # the port `lora` is on the DUT board, see rfswitch.py on the C5
+SWITCH_LOADS = (5, 6)  # load ports with an S3 behind them: XIAO (5), DevKitC 975c (6)
+
+
+def switch_lines(load):
+    return ["import rfswitch",
+            'print("PATH", rfswitch.select(dut="lora", load=%d))' % load,
+            'print("PATH", rfswitch.path())']
 PATH_RE = re.compile(r"PATH \((\d+), (\d+)\)")
 
 
@@ -331,15 +344,19 @@ def _read_until_prompt(ser, wait):
     return buf, False
 
 
-def select_switch(ser, timeout=5.0, log=None, prompt_wait=0.5, boot_wait=3.0):
-    """Put the RF switch on the SX1280 (DUT) and the S3 receiver (load 5) through the C5's
+def select_switch(ser, timeout=5.0, log=None, prompt_wait=0.5, boot_wait=3.0, load=5):
+    """Put the RF switch on the SX1280 (DUT) and an S3 (load port `load`) through the C5's
     MicroPython REPL on ser, read the path back with a second call, and return it.
 
     A bare CR first: the REPL answers with a prompt within prompt_wait s. Only without one a
     Ctrl-C goes out, and if the chip had printed anything meanwhile (boot text) it gets up to
     boot_wait s to reach the prompt. Then plain REPL lines, one at a time (no raw REPL). Raises
-    ToolError if there is no prompt, if either answer is not (6, 5) or the REPL does not answer.
+    ToolError if there is no prompt, if either answer is not (6, load) or the REPL does not
+    answer.
     """
+    if load not in SWITCH_LOADS:
+        raise ToolError("RF switch load %r: only %s" % (load, SWITCH_LOADS))
+    want_path = (SWITCH_DUT, load)
     log = log or (lambda s: None)
     ser.write(b"\r\n")
     buf, ok = _read_until_prompt(ser, prompt_wait)
@@ -351,7 +368,7 @@ def select_switch(ser, timeout=5.0, log=None, prompt_wait=0.5, boot_wait=3.0):
             raise ToolError("RF switch REPL: no prompt (CR, then Ctrl-C); got %r" % buf[-200:])
     ser.reset_input_buffer()
     seen = []
-    for line in SWITCH_LINES:
+    for line in switch_lines(load):
         ser.write(line.encode() + b"\r\n")
         buf = b""
         end = time.monotonic() + timeout
@@ -368,9 +385,9 @@ def select_switch(ser, timeout=5.0, log=None, prompt_wait=0.5, boot_wait=3.0):
         log("switch> %s" % line)
         if want:
             seen.append((int(m.group(1)), int(m.group(2))))
-    if seen != [SWITCH_WANT, SWITCH_WANT]:
+    if seen != [want_path, want_path]:
         raise ToolError("RF switch path is %s after select and read-back, wanted %s twice" %
-                        (seen, SWITCH_WANT))
+                        (seen, want_path))
     return seen[-1]
 
 
@@ -616,7 +633,7 @@ def cmd_cap_two(tx, rx, a, switch=None):
     meta = {"tool": "lora_cap.py", "time": datetime.datetime.now().isoformat(timespec="seconds"),
             "preamble": a.preamble, "full_scale": FULL_SCALE, "two_board": True}
     if switch is not None:
-        meta["switch"] = list(select_switch(switch))
+        meta["switch"] = list(select_switch(switch, load=a.switch_load))
     if a.rate is None:
         a.rate = 4
     meta["sx"] = configure_sx(tx, a)
@@ -842,7 +859,7 @@ def cmd_per(tx, rx, a, switch=None):
     if any(bw not in BW_HZ for _, bw in configs):
         raise ToolError("bandwidth: 203, 406, 812 or 1625")
     if switch is not None:
-        select_switch(switch)
+        select_switch(switch, load=a.switch_load)
     print(format_row(None, header=True))
     rows = []
     for sf, bw in configs:
@@ -853,6 +870,206 @@ def cmd_per(tx, rx, a, switch=None):
     if path:
         write_csv(path, rows)
         print("wrote %s" % path)
+    return 0
+
+
+# ----------------------------------------------------------------------------------------------
+# Packet error rate of the soft transmitter (S3 `slora tx` to the SX1280 `slora sx rx`)
+# ----------------------------------------------------------------------------------------------
+
+TXPER_MARGIN_MS = 150  # per frame on top of airtime and gap: render, claim, shell
+TXPER_LEAD_MS = 3000  # once, on top: the SX1280 arming and the first frame's start
+TXPER_ARM_S = 0.5  # after `slora sx rx` is sent, before the transmitter starts
+TXPER_MAX_N = 256  # byte 0 is the sequence number mod 256: unique only up to this
+TX_BAND_KHZ = (2400000, 2483500)
+SXRX_LINE = re.compile(r"^SXRX\s+(\d+)\s+len=(\d+)\s+crc=(ok|bad)\s+rssi=(-?\d+)\s+snr=(-?\d+)"
+                       r"\s+data=([0-9a-fA-F]*)$")
+SXRX_DONE = re.compile(r"^SXRX\s+done\s+(.*)$")
+TXPER_COLUMNS = ["sf", "bw", "n", "tx_sent", "ok", "crc_bad", "hdr_bad", "missing", "wrong", "per",
+                 "rssi_mean", "rssi_min", "rssi_max", "snr_mean", "snr_min", "snr_max",
+                 "tx_late"]
+
+
+def parse_sxrx(lines):
+    """The `slora sx rx` output: (frames, done). A frame is a dict idx, len, crc (bool), rssi,
+    snr, payload (bytes); done is the dict of the `SXRX done` line (rx, crc_bad, hdr_bad,
+    timeout) or None when it is missing. Other lines are skipped."""
+    frames, done = [], None
+    for line in lines:
+        line = line.strip()
+        m = SXRX_LINE.match(line)
+        if m and len(m.group(6)) % 2 == 0:
+            frames.append({"idx": int(m.group(1)), "len": int(m.group(2)),
+                           "crc": m.group(3) == "ok", "rssi": int(m.group(4)),
+                           "snr": int(m.group(5)), "payload": bytes.fromhex(m.group(6))})
+            continue
+        m = SXRX_DONE.match(line)
+        if m:
+            done = {k: int(v) for k, v in KV.findall(m.group(1)) if re.fullmatch(r"-?\d+", v)}
+    return frames, done
+
+
+def parse_tx_show(lines):
+    """The `slora tx show` lines as one dict (ints; sync=0x.. as int)."""
+    return parse_kv(lines, "tx:")
+
+
+def parse_txn(lines):
+    """The `TXN sent=.. of N len=.. late_or_dropped=.. ret=..` line as a dict (sent, of, len,
+    late_or_dropped, ret), None without one."""
+    for line in lines:
+        m = re.match(r"^TXN\s+sent=(\d+)\s+of\s+(\d+)\s+(.*)$", line.strip())
+        if m:
+            out = {"sent": int(m.group(1)), "of": int(m.group(2))}
+            out.update({k: int(v) for k, v in KV.findall(m.group(3)) if re.fullmatch(r"-?\d+", v)})
+            return out
+    return None
+
+
+def tx_seq_payload(seq, length):
+    """The payload of `slora tx sendn`: byte 0 the sequence number (mod 256), byte k the value k."""
+    return bytes([seq & 0xFF]) + bytes(k & 0xFF for k in range(1, length))
+
+
+def tx_expected(a, sf, bw):
+    """What `slora tx show` must say for the configuration (gain 0 and gain_max 0 included)."""
+    return {"ch_khz": khz(a.freq), "sf": sf, "bw": bw, "cr": a.cr, "sync": sync_byte(a.sync),
+            "inv": a.tx_inv, "cfo": int(a.cfo), "gain": 0, "gain_max": 0}
+
+
+def check_tx_band(freq):
+    if not TX_BAND_KHZ[0] <= khz(freq) <= TX_BAND_KHZ[1]:
+        raise ToolError("channel %s MHz is outside 2400 to 2483.5 MHz" % freq)
+
+
+def txper_row(sf, bw, n, frames, tx_sent=None, tx_late=0, hdr_bad=0, length=16):
+    """The result of one configuration of `txper`.
+
+    ok: a frame with a good CRC whose payload is what `sendn` sends for its sequence number (below
+    n, first copy). wrong: good CRC but another payload or a repeated sequence number (errors).
+    crc_bad: frames the receiver delivered with a bad CRC. missing: sent frames not accounted for.
+    """
+    seen = set()
+    ok = wrong = crc_bad = 0
+    rssi, snr = [], []
+    for f in frames:
+        if not f["crc"]:
+            crc_bad += 1
+            continue
+        rssi.append(f["rssi"])
+        snr.append(f["snr"])
+        seq = f["payload"][0] if f["payload"] else -1
+        good = (0 <= seq < n and seq not in seen and f["len"] == length and
+                f["payload"] == tx_seq_payload(seq, length))
+        if good:
+            seen.add(seq)
+            ok += 1
+        else:
+            wrong += 1
+
+    def stat(v, fn):
+        return fn(v) if v else None
+    return {"sf": sf, "bw": bw, "n": n, "tx_sent": n if tx_sent is None else tx_sent, "ok": ok,
+            "crc_bad": crc_bad, "hdr_bad": hdr_bad, "missing": max(0, n - ok - wrong - crc_bad),
+            "wrong": wrong, "per": (1.0 - ok / n) if n else 1.0,
+            "rssi_mean": stat(rssi, lambda v: sum(v) / len(v)), "rssi_min": stat(rssi, min),
+            "rssi_max": stat(rssi, max), "snr_mean": stat(snr, lambda v: sum(v) / len(v)),
+            "snr_min": stat(snr, min), "snr_max": stat(snr, max), "tx_late": tx_late}
+
+
+def format_txper_row(r, header=False):
+    def num(v, spec):
+        return "-" if v is None else spec % v
+    if header:
+        return "%3s %5s %4s %5s %4s %7s %7s %7s %5s %6s %7s %7s %7s %6s" % (
+            "SF", "BW", "n", "txok", "ok", "CRCbad", "hdrbad", "missing", "wrong", "PER",
+            "rssi", "rssi_mm", "snr", "late")
+    return "%3d %5d %4d %5d %4d %7d %7d %7d %5d %5.1f%% %7s %7s %7s %6d" % (
+        r["sf"], r["bw"], r["n"], r["tx_sent"], r["ok"], r["crc_bad"], r["hdr_bad"],
+        r["missing"], r["wrong"], 100.0 * r["per"], num(r["rssi_mean"], "%.1f"),
+        "-" if r["rssi_min"] is None else "%d/%d" % (r["rssi_min"], r["rssi_max"]),
+        num(r["snr_mean"], "%.1f"), r["tx_late"])
+
+
+def write_txper_csv(path, rows):
+    import csv
+    with open(path, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=TXPER_COLUMNS)
+        w.writeheader()
+        for r in rows:
+            w.writerow({k: ("" if r.get(k) is None else r[k]) for k in TXPER_COLUMNS})
+
+
+def txper_sx_args(a, sf, bw):
+    """The args namespace configure_sx and airtime_ms take, for the SX1280 side of `txper`."""
+    return argparse.Namespace(sx=[getattr(a, "sx_freq", None) or a.freq, str(bw), str(sf), str(a.cr)], implicit=None,
+                              no_crc=False, iq_inv=bool(a.sx_iq), sync=a.sync,
+                              preamble=a.preamble, max_power=a.max_power)
+
+
+def configure_tx(tx, a, sf, bw):
+    """Set the soft transmitter (gain 0) and read it back; ToolError on any difference."""
+    tx.command("slora tx cfg %s %d %d %d" % (mhz_arg(a.freq), sf, bw, a.cr))
+    tx.command("slora tx opt 0 %d %d %d %d" % (a.tx_inv, int(a.cfo), sync_byte(a.sync), a.amp))
+    tx.verified = False
+    got = parse_tx_show(tx.command("slora tx show"))
+    check_readback(got, tx_expected(a, sf, bw), "soft transmitter settings")
+    tx.verified = True
+    return got
+
+
+def txper_one(tx, rx, a, sf, bw, log=print):
+    """One configuration: configure and read back both boards, arm the SX1280, send, collect."""
+    cfg = txper_sx_args(a, sf, bw)
+    configure_tx(tx, a, sf, bw)
+    configure_sx(rx, cfg)
+    air = airtime_ms(cfg, a.len)
+    per_frame = air + a.gap + TXPER_MARGIN_MS
+    rx_ms = int(a.n * per_frame + TXPER_LEAD_MS)
+    rx_line = "slora sx rx %d %d" % (min(1000, a.n + 10), min(600000, rx_ms))
+    tx_line = "slora tx sendn %d %d %d" % (a.n, a.len, a.gap)
+    # `slora sx rx` blocks the receiver's shell until it is done: send it, drive the transmitter,
+    # then read the receiver's lines up to its prompt. The sendn line is never repeated.
+    rx.start(rx_line)
+    time.sleep(TXPER_ARM_S)
+    tx.start(tx_line)
+    tx_out = tx.finish(tx_line, timeout=a.n * per_frame / 1000.0 + 20)
+    rx_out = rx.finish(rx_line, timeout=max(5.0, rx_ms / 1000.0 + 10))
+    frames, done = parse_sxrx(rx_out)
+    txn = parse_txn(tx_out)
+    if txn is None:
+        raise ToolError("no TXN line from the transmitter: " + " | ".join(tx_out[-3:]))
+    if done is None:
+        raise ToolError("no `SXRX done` line from the SX1280: " + " | ".join(rx_out[-3:]))
+    return txper_row(sf, bw, a.n, frames, txn["sent"], txn.get("late_or_dropped", 0),
+                     done.get("hdr_bad", 0), a.len)
+
+
+def cmd_txper(tx, rx, a, switch=None):
+    """PER of the soft transmitter at the SX1280: --sf x --bw configurations."""
+    if not a.sf or not a.bw:
+        raise ToolError("txper needs --sf and --bw")
+    if any(bw not in BW_HZ for bw in a.bw):
+        raise ToolError("bandwidth: 203, 406, 812 or 1625")
+    if not 1 <= a.n <= TXPER_MAX_N:
+        raise ToolError("--n must be 1 to %d (byte 0 is the sequence number)" % TXPER_MAX_N)
+    if not 1 <= a.len <= 255:
+        raise ToolError("--len must be 1 to 255")
+    check_tx_band(a.freq)
+    if a.sx_freq:
+        check_tx_band(a.sx_freq)
+    if switch is not None:
+        select_switch(switch, load=a.switch_load)
+    print(format_txper_row(None, header=True))
+    rows = []
+    for sf in a.sf:
+        for bw in a.bw:
+            row = txper_one(tx, rx, a, sf, bw)
+            rows.append(row)
+            print(format_txper_row(row), flush=True)
+    if a.csv:
+        write_txper_csv(a.csv, rows)
+        print("wrote %s" % a.csv)
     return 0
 
 
@@ -904,6 +1121,8 @@ def build_parser():
     ap.add_argument("--switch", metavar="PORT",
                     help="the RF switch coordinator's MicroPython REPL (C5): select DUT lora and "
                          "load 5 first and read the path back")
+    ap.add_argument("--switch-load", type=int, default=5, choices=SWITCH_LOADS,
+                    help="the load port of the S3 board: 5 XIAO, 6 DevKitC 975c (default 5)")
     ap.add_argument("--tx-delay", type=float, default=30.0, metavar="MS",
                     help="two-board `cap`: send this long after the receiver was armed "
                          "(default 30)")
@@ -955,6 +1174,24 @@ def build_parser():
     p.add_argument("--iq-inv", action="store_true", help="inverted I and Q")
     p.add_argument("--preamble", type=int, default=12,
                    help="preamble the app sends (APP_SX_PREAMBLE), for the airtime")
+    p = sub.add_parser("txper", help="packet error rate of the S3 soft transmitter at the SX1280")
+    p.add_argument("--freq", default="2450", help="MHz, 2400 to 2483.5 (default 2450)")
+    p.add_argument("--sx-freq", help="MHz the SX1280 listens on, if not --freq (offset and "
+                   "image tests)")
+    p.add_argument("--sf", type=int, nargs="+", choices=range(5, 13), metavar="SF")
+    p.add_argument("--bw", type=int, nargs="+", choices=sorted(BW_HZ), metavar="KHZ")
+    p.add_argument("--cr", type=int, default=1, choices=range(1, 5))
+    p.add_argument("--n", type=int, default=50, help="frames per configuration (1 to 256)")
+    p.add_argument("--len", type=int, default=16, help="payload bytes (default 16)")
+    p.add_argument("--gap", type=int, default=100, help="ms between frames (default 100)")
+    p.add_argument("--cfo", type=int, default=0, metavar="HZ", help="`slora tx opt` cfo (default 0)")
+    p.add_argument("--tx-inv", type=int, choices=[0, 1], default=0, help="`slora tx opt` inv")
+    p.add_argument("--sx-iq", type=int, choices=[0, 1], default=0, help="SX1280 iq (1 inverted)")
+    p.add_argument("--amp", type=int, default=100, help="`slora tx opt` amp (default 100)")
+    p.add_argument("--sync", type=lambda s: int(s, 0), default=0x1424,
+                   help="the SX1280's 16 bit sync word (default 0x1424), the 8 bit one is derived")
+    p.add_argument("--preamble", type=int, default=12, help="preamble, for the airtime")
+    p.add_argument("--csv", help="write the rows here")
     p = sub.add_parser("run", help="send lines that do not transmit")
     p.add_argument("lines", nargs="+")
     p = sub.add_parser("level", help="burst level and clipping")
@@ -1004,6 +1241,12 @@ def main(argv=None):
             sw = open_serial_quiet(a.switch) if a.switch else None
             return cmd_per(open_shell(a.tx_port, a.prompt, log), open_shell(a.rx_port, a.prompt, log),
                            a, sw)
+        if a.cmd == "txper":
+            if not (a.tx_port and a.rx_port) or a.port:
+                raise ToolError("txper needs --tx-port (S3) and --rx-port (SX1280) (and no --port)")
+            sw = open_serial_quiet(a.switch) if a.switch else None
+            return cmd_txper(open_shell(a.tx_port, a.prompt, log),
+                             open_shell(a.rx_port, a.prompt, log), a, sw)
         if a.cmd == "level" and a.rx_port:
             return cmd_level(open_shell(a.rx_port, a.prompt, log), a)
         if a.cmd == "tx" and a.tx_port:
