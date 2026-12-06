@@ -37,6 +37,7 @@
 #include <esp_sdr/esp_sdr_ring.h>
 #include <esp_sdr/esp_sdr_chancap.h>
 #include <esp_sdr/esp_sdr_xtensa.h>
+#include <esp_sdr/util/lock.h>
 
 #include "esp_sdr_chancap_dsp.h"
 #include "esp_sdr_priv.h"
@@ -219,10 +220,10 @@ uint32_t esp_sdr_chancap_energy2(const int16_t *i, const int16_t *q, uint32_t n,
 void esp_sdr_chancap_transpose8(const struct chancap_transpose_job *job);
 void esp_sdr_chancap_mix(const struct chancap_mix_job *job);
 void esp_sdr_chancap_ddc_fir(const struct chancap_fir_job *job);
-/* The hand-over copy: n int16, 16-byte aligned ends (memcpy() would call the ROM's). */
-#define HO_COPY(d, s, n) esp_sdr_chancap_copy((d), (s), (n))
+/* The hand-over copy: @p pairs int16, 16-byte aligned ends (memcpy() would call the ROM's). */
+#define HO_COPY(dst, src, pairs) esp_sdr_chancap_copy((dst), (src), (pairs))
 #else
-#define HO_COPY(d, s, n) memcpy((d), (s), 2U * (n))
+#define HO_COPY(dst, src, pairs) memcpy((dst), (src), 2U * (pairs))
 #endif
 
 /* One capture buffer in the PSRAM slab. */
@@ -279,70 +280,77 @@ static bool ho_written(uint64_t *written)
 {
 	for (int tries = 0; tries < 8; tries++) {
 		atomic_val_t q = atomic_get(&snk.seq);
-		uint64_t w = snk.written;
+		uint64_t written_now = snk.written;
 
 		if ((q & 1) == 0 && atomic_get(&snk.seq) == q) {
-			*written = w;
+			*written = written_now;
 			return true;
 		}
 	}
 	return false;
 }
 
-/* n pairs into a ring of @p size pairs at pos, wrapping; [0, HO_MIRROR) mirrored past the end. */
+/* @p pair_count pairs into a ring of @p size pairs at pos; the first HO_MIRROR are mirrored. */
 ESP_SDR_HOT(PACED_SAMPLE, ho_copy)
-static void ho_copy(const int16_t *src, int16_t *dst, uint32_t pos, uint32_t n, uint32_t size)
+static void ho_copy(const int16_t *src, int16_t *dst, uint32_t pos, uint32_t pair_count,
+		    uint32_t size)
 {
 	/* All multiples of 8 pairs: the chunks, their positions and the mirror. */
-	uint32_t first = MIN(n, size - pos);
+	uint32_t first = MIN(pair_count, size - pos);
 
 	HO_COPY(dst + pos, src, first);
-	if (first < n) {
-		HO_COPY(dst, src + first, n - first);
+	if (first < pair_count) {
+		HO_COPY(dst, src + first, pair_count - first);
 	}
 	if (pos < HO_MIRROR) {
-		uint32_t m = MIN(n, HO_MIRROR - pos);
+		uint32_t mirror_pairs = MIN(pair_count, HO_MIRROR - pos);
 
-		HO_COPY(dst + size + pos, src, m);
-	} else if (first < n) {
-		HO_COPY(dst + size, src + first, MIN(n - first, HO_MIRROR));
+		HO_COPY(dst + size + pos, src, mirror_pairs);
+	} else if (first < pair_count) {
+		HO_COPY(dst + size, src + first, MIN(pair_count - first, HO_MIRROR));
 	}
 }
 
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
 /*
- * The branch sums of the frames whose newest pair lies in [index, index + n), in place: frame
- * j's window starts FAST_HIST pairs before its first new pair, in the ring's history in front
- * of i and q (ESP_SDR_RING_RAW_HISTORY).
+ * The branch sums of the frames whose newest pair lies in [index, index + pair_count), in place:
+ * a frame's window starts FAST_HIST pairs before its first new pair, in the ring's history in
+ * front of i and q (ESP_SDR_RING_RAW_HISTORY).
  */
 ESP_SDR_HOT(PACED_SAMPLE, sink_sums)
-static void sink_sums(const int16_t *i, const int16_t *q, uint64_t index, uint32_t n)
+static void sink_sums(const int16_t *i, const int16_t *q, uint64_t index, uint32_t pair_count)
 {
-	uint32_t f = (uint32_t)(index >> 3), left = n / 8U;
-	const int16_t *xi = i - FAST_HIST, *xq = q - FAST_HIST;
+	uint32_t frame = (uint32_t)(index >> 3), left = pair_count / 8U;
+	const int16_t *window_i = i - FAST_HIST, *window_q = q - FAST_HIST;
 
 	while (left != 0U) {
-		uint32_t fs = f & SUMS_MASK;
+		uint32_t frame_slot = frame & SUMS_MASK;
 		/* Up to the sums ring's end. */
-		uint32_t nf = MIN(left, SUMS_FRAMES - fs);
+		uint32_t chunk_frames = MIN(left, SUMS_FRAMES - frame_slot);
 		struct chancap_sums_job job = {
-			.xi = xi, .xq = xq, .hk = snk.hk, .k = snk.k, .n = nf, .out = &snk.sums[fs],
-			.shift = CHANCAP_H_SHIFT, .stride = 16U,
+			.xi = window_i,
+			.xq = window_q,
+			.hk = snk.hk,
+			.k = snk.k,
+			.n = chunk_frames,
+			.out = &snk.sums[frame_slot],
+			.shift = CHANCAP_H_SHIFT,
+			.stride = 16U,
 		};
 
 		esp_sdr_chancap_sums_n(&job);
-		xi += 8U * nf;
-		xq += 8U * nf;
-		f += nf;
-		left -= nf;
+		window_i += 8U * chunk_frames;
+		window_q += 8U * chunk_frames;
+		frame += chunk_frames;
+		left -= chunk_frames;
 	}
 }
 #endif
 
 ESP_SDR_HOT(PACED_SAMPLE, sink)
-static void sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
+static void sink(void *user, const int16_t *i, const int16_t *q, size_t pair_count, uint64_t index)
 {
-	struct bank2 *b2 = snk.b2;
+	struct bank2 *bank = snk.b2;
 	uint32_t pos = (uint32_t)index & snk.ho_mask;
 
 	ARG_UNUSED(user);
@@ -358,48 +366,48 @@ static void sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint6
 	}
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
 	if (snk.fast) {
-		/* No copy and no power here: the channelizer takes the gate's power from the sums. */
-		sink_sums(i, q, index, (uint32_t)n);
-		snk.expect = index + n;
+		/* No copy and no power here: the gate's power comes from the sums. */
+		sink_sums(i, q, index, (uint32_t)pair_count);
+		snk.expect = index + pair_count;
 		ho_publish(snk.expect);
 		return;
 	}
 #endif
-	ho_copy(i, snk.hi, pos, (uint32_t)n, snk.ho_pairs);
-	ho_copy(q, snk.hq, pos, (uint32_t)n, snk.ho_pairs);
+	ho_copy(i, snk.hi, pos, (uint32_t)pair_count, snk.ho_pairs);
+	ho_copy(q, snk.hq, pos, (uint32_t)pair_count, snk.ho_pairs);
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
 	/* Sub-block power of every pair: the pieces' sums >> 6 add up to the mean. */
-	for (uint32_t k = 0; k < n;) {
-		uint32_t m = MIN((uint32_t)n - k, SUB_PAIRS - snk.acc_n);
+	for (uint32_t k = 0; k < pair_count;) {
+		uint32_t piece_pairs = MIN((uint32_t)pair_count - k, SUB_PAIRS - snk.acc_n);
 
-		snk.acc += esp_sdr_chancap_energy2(i + k, q + k, m, SUB_SHIFT);
-		snk.acc_n += m;
-		k += m;
+		snk.acc += esp_sdr_chancap_energy2(i + k, q + k, piece_pairs, SUB_SHIFT);
+		snk.acc_n += piece_pairs;
+		k += piece_pairs;
 		if (snk.acc_n == SUB_PAIRS) {
 			uint32_t sub = (uint32_t)((index + k - 1U) >> SUB_SHIFT) & (HO_SUBS - 1U);
 
-			b2->sub_power[sub] = snk.acc;
+			bank->sub_power[sub] = snk.acc;
 			snk.acc = 0;
 			snk.acc_n = 0;
 		}
 	}
 #else
 	/* Sub-block power on every 4th pair: 16 per sub-block, about a cycle per pair. */
-	for (uint32_t k = 0; k < n; k += 4U) {
-		int32_t a = i[k], b = q[k];
+	for (uint32_t k = 0; k < pair_count; k += 4U) {
+		int32_t sample_i = i[k], sample_q = q[k];
 
-		snk.acc += (uint32_t)(a * a) + (uint32_t)(b * b);
+		snk.acc += (uint32_t)(sample_i * sample_i) + (uint32_t)(sample_q * sample_q);
 		snk.acc_n += 4U;
 		if (snk.acc_n == SUB_PAIRS) {
 			uint32_t sub = (uint32_t)((index + k) >> SUB_SHIFT) & (HO_SUBS - 1U);
 
-			b2->sub_power[sub] = snk.acc / (SUB_PAIRS / 4U);
+			bank->sub_power[sub] = snk.acc / (SUB_PAIRS / 4U);
 			snk.acc = 0;
 			snk.acc_n = 0;
 		}
 	}
 #endif
-	snk.expect = index + n;
+	snk.expect = index + pair_count;
 	ho_publish(snk.expect);
 }
 
@@ -423,7 +431,7 @@ static struct {
 	unsigned int b0;
 	struct chancap_pfb pfb;
 	struct chancap_ddc ddc[DDC_MAX];
-	/* C paths: a lookback ring per channel, samples (a power of two); the lookback in samples. */
+	/* C paths: a lookback ring per channel, samples (a power of two); lookback in samples. */
 	uint32_t lb_samples, lb_mask, lookback;
 	/* Fast path: frames written to the frame ring since the run started. */
 	uint32_t lbf_w;
@@ -508,25 +516,25 @@ static struct k_thread ring_thread, dsp_thread, out_thread;
 static struct capbuf *buf_get(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&buf_lock);
-	struct capbuf *b = NULL;
+	struct capbuf *buffer = NULL;
 
 	if (rs.free_n != 0U) {
-		b = rs.bufs[rs.free_list[--rs.free_n]];
-		b->used = true;
+		buffer = rs.bufs[rs.free_list[--rs.free_n]];
+		buffer->used = true;
 		rs.st.bufs_used++;
 		rs.st.bufs_peak = MAX(rs.st.bufs_peak, rs.st.bufs_used);
 	}
 	k_spin_unlock(&buf_lock, key);
-	return b;
+	return buffer;
 }
 
-static void buf_put(struct capbuf *b)
+static void buf_put(struct capbuf *buffer)
 {
 	k_spinlock_key_t key = k_spin_lock(&buf_lock);
 
-	if (b->used) {
-		b->used = false;
-		rs.free_list[rs.free_n++] = b->slot;
+	if (buffer->used) {
+		buffer->used = false;
+		rs.free_list[rs.free_n++] = buffer->slot;
 		rs.st.bufs_used--;
 	}
 	k_spin_unlock(&buf_lock, key);
@@ -534,9 +542,19 @@ static void buf_put(struct capbuf *b)
 
 void esp_sdr_chancap_release(const struct esp_sdr_chancap *cap)
 {
-	struct capbuf *b = CONTAINER_OF(cap, struct capbuf, cap);
+	struct capbuf *buffer = CONTAINER_OF(cap, struct capbuf, cap);
 
-	buf_put(b);
+	buf_put(buffer);
+}
+
+/* Captures still queued never reach the consumer: their buffers go back to the free list. */
+static void bufs_drain_queue(void)
+{
+	struct capbuf *buffer;
+
+	while (k_msgq_get(&out_q, &buffer, K_NO_WAIT) == 0) {
+		buf_put(buffer);
+	}
 }
 
 static void bufs_init(size_t samples)
@@ -556,166 +574,194 @@ static void bufs_init(size_t samples)
 	rs.buf_area = slab + list;
 	rs.free_n = 0;
 	for (uint16_t k = 0; k < rs.nbufs; k++) {
-		struct capbuf *b = (struct capbuf *)(rs.buf_area + (size_t)k * one);
+		struct capbuf *buffer = (struct capbuf *)(rs.buf_area + (size_t)k * one);
 
-		b->slot = k;
-		b->used = false;
-		rs.bufs[k] = b;
+		buffer->slot = k;
+		buffer->used = false;
+		rs.bufs[k] = buffer;
 		rs.free_list[rs.free_n++] = k;
 	}
 }
 
 /* ---- the plan: engine, LO, filters ---- */
 
-static bool is_pow2(unsigned int v)
+static bool is_pow2(unsigned int value)
 {
-	return v != 0U && (v & (v - 1U)) == 0U;
+	return value != 0U && (value & (value - 1U)) == 0U;
+}
+
+/* The filter bank grid fits: a power of two of bins a spacing apart, the rate 1 or 2 spacings. */
+static bool plan_fits_pfb(const struct esp_sdr_chancap_cfg *cfg)
+{
+	return FS_HZ % cfg->spacing_hz == 0U && is_pow2(FS_HZ / cfg->spacing_hz) &&
+	       FS_HZ / cfg->spacing_hz <= CHANCAP_M_MAX &&
+	       (cfg->channel_rate_hz == cfg->spacing_hz ||
+		cfg->channel_rate_hz == 2U * cfg->spacing_hz);
+}
+
+/* The filter bank: the channels in the middle bins, @p lo_hz out. */
+static int plan_pfb(const struct esp_sdr_chancap_cfg *cfg, unsigned int channel_count,
+		    int64_t *lo_hz)
+{
+	unsigned int bin_count = FS_HZ / cfg->spacing_hz;
+	unsigned int decimation = FS_HZ / cfg->channel_rate_hz;
+
+	if (bin_count < channel_count || bin_count < 2U) {
+		return -EINVAL;
+	}
+	rs.engine = ENGINE_PFB;
+	rs.d = decimation;
+	rs.b0 = (bin_count - channel_count) / 2U;
+	/* Channel c at bin b0 + c, bins at (b - m / 2 + 1 / 2) spacings above the LO. */
+	*lo_hz = (int64_t)cfg->first_freq_hz -
+		 ((int64_t)rs.b0 * 2 - (int64_t)bin_count + 1) * (int64_t)cfg->spacing_hz / 2;
+	if (!chancap_pfb_init(&rs.pfb, bin_count, decimation, 8, true,
+			      0.4f * (float)cfg->spacing_hz / (float)FS_HZ, 50.0f)) {
+		return -EINVAL;
+	}
+	rs.plan = (struct esp_sdr_chancap_plan){.pfb = true, .m = bin_count, .d = decimation,
+						.taps = rs.pfb.l,
+						.delay_pairs = (rs.pfb.l - 1U) / 2U};
+	rs.fast = IS_ENABLED(CONFIG_ESP_SDR_CHANCAP_SIMD) && bin_count == 8U && decimation == 8U;
+	return 0;
+}
+
+/* The decimator bank: one mixer and filter per channel, for grids that do not divide fs. */
+static int plan_ddc(const struct esp_sdr_chancap_cfg *cfg, unsigned int channel_count,
+		    uint64_t span_hz, int64_t *lo_hz)
+{
+	unsigned int decimation = FS_HZ / cfg->channel_rate_hz;
+	int64_t centre = (int64_t)cfg->first_freq_hz + (int64_t)span_hz / 2;
+	/*
+	 * The LO 1.5 MHz off the span's centre keeps its leakage off a channel, if the
+	 * outer channels' pass bands (the decimator's cutoff, 0.3 of the rate) still fit.
+	 */
+	int64_t shift = span_hz / 2 + 1500000 + (int64_t)cfg->channel_rate_hz * 3 / 10 <=
+					FS_HZ / 2U
+				? 1500000
+				: 0;
+
+	if (FS_HZ % cfg->channel_rate_hz != 0U || decimation < 2U || channel_count > DDC_MAX) {
+		return -EINVAL;
+	}
+	rs.engine = ENGINE_DDC;
+	rs.d = decimation;
+	*lo_hz = centre - shift;
+	for (unsigned int channel = 0; channel < channel_count; channel++) {
+		int64_t off = (int64_t)cfg->first_freq_hz + (int64_t)channel * cfg->spacing_hz -
+			      *lo_hz;
+
+		/* The mixer period: off / fs as num / den, den at most 128 (125 kHz steps). */
+		if (off % (int64_t)(FS_HZ / CHANCAP_DDC_PMAX) != 0) {
+			return -EINVAL;
+		}
+		if (!chancap_ddc_init(&rs.ddc[channel],
+				      (int)(off / (int64_t)(FS_HZ / CHANCAP_DDC_PMAX)),
+				      CHANCAP_DDC_PMAX, decimation,
+				      0.3f * (float)cfg->channel_rate_hz / (float)FS_HZ, 40.0f)) {
+			return -EINVAL;
+		}
+	}
+	rs.plan = (struct esp_sdr_chancap_plan){.pfb = false, .m = channel_count, .d = decimation,
+						.taps = CHANCAP_DDC_L,
+						.delay_pairs = (CHANCAP_DDC_L - 1U) / 2U};
+	rs.ddc_fast = IS_ENABLED(CONFIG_ESP_SDR_CHANCAP_SIMD) &&
+		      (decimation == 4U || decimation == 8U);
+	return 0;
 }
 
 ESP_SDR_CODE(COLD, plan)
 static int plan(const struct esp_sdr_chancap_cfg *cfg)
 {
-	unsigned int n = cfg->n_channels;
-	uint64_t span = (uint64_t)(n - 1U) * cfg->spacing_hz;
-	int64_t lo;
+	unsigned int channel_count = cfg->n_channels;
+	uint64_t span_hz = (uint64_t)(channel_count - 1U) * cfg->spacing_hz;
+	int64_t lo_hz;
+	int ret;
 
-	if (n == 0U || n > CHANNELS_MAX || cfg->spacing_hz == 0U || cfg->channel_rate_hz == 0U ||
-	    cfg->cb == NULL || span + cfg->channel_rate_hz > FS_HZ) {
+	if (channel_count == 0U || channel_count > CHANNELS_MAX || cfg->spacing_hz == 0U ||
+	    cfg->channel_rate_hz == 0U || cfg->cb == NULL ||
+	    span_hz + cfg->channel_rate_hz > FS_HZ) {
 		return -EINVAL;
 	}
-	rs.n = n;
+	rs.n = channel_count;
 	rs.rate_hz = cfg->channel_rate_hz;
-	if (FS_HZ % cfg->spacing_hz == 0U && is_pow2(FS_HZ / cfg->spacing_hz) &&
-	    FS_HZ / cfg->spacing_hz <= CHANCAP_M_MAX &&
-	    (cfg->channel_rate_hz == cfg->spacing_hz ||
-	     cfg->channel_rate_hz == 2U * cfg->spacing_hz)) {
-		unsigned int m = FS_HZ / cfg->spacing_hz, d = FS_HZ / cfg->channel_rate_hz;
-
-		if (m < n || m < 2U) {
-			return -EINVAL;
-		}
-		rs.engine = ENGINE_PFB;
-		rs.d = d;
-		rs.b0 = (m - n) / 2U;
-		/* Channel c at bin b0 + c, bins at (b - m / 2 + 1 / 2) spacings above the LO. */
-		lo = (int64_t)cfg->first_freq_hz -
-		     ((int64_t)rs.b0 * 2 - (int64_t)m + 1) * (int64_t)cfg->spacing_hz / 2;
-		if (!chancap_pfb_init(&rs.pfb, m, d, 8, true,
-				      0.4f * (float)cfg->spacing_hz / (float)FS_HZ, 50.0f)) {
-			return -EINVAL;
-		}
-		rs.plan = (struct esp_sdr_chancap_plan){.pfb = true, .m = m, .d = d,
-						       .taps = rs.pfb.l,
-						       .delay_pairs = (rs.pfb.l - 1U) / 2U};
-		rs.fast = IS_ENABLED(CONFIG_ESP_SDR_CHANCAP_SIMD) && m == 8U && d == 8U;
-	} else {
-		unsigned int d = FS_HZ / cfg->channel_rate_hz;
-		int64_t centre = (int64_t)cfg->first_freq_hz + (int64_t)span / 2;
-		/*
-		 * The LO 1.5 MHz off the span's centre keeps its leakage off a channel, if the
-		 * outer channels' pass bands (the decimator's cutoff, 0.3 of the rate) still fit.
-		 */
-		int64_t shift = span / 2 + 1500000 + (int64_t)cfg->channel_rate_hz * 3 / 10 <=
-						FS_HZ / 2U
-					? 1500000
-					: 0;
-
-		if (FS_HZ % cfg->channel_rate_hz != 0U || d < 2U || n > DDC_MAX) {
-			return -EINVAL;
-		}
-		rs.engine = ENGINE_DDC;
-		rs.d = d;
-		lo = centre - shift;
-		for (unsigned int c = 0; c < n; c++) {
-			int64_t off = (int64_t)cfg->first_freq_hz + (int64_t)c * cfg->spacing_hz - lo;
-
-			/* The mixer period: off / fs as num / den with den at most 128 (125 kHz steps). */
-			if (off % (int64_t)(FS_HZ / CHANCAP_DDC_PMAX) != 0) {
-				return -EINVAL;
-			}
-			if (!chancap_ddc_init(&rs.ddc[c],
-					      (int)(off / (int64_t)(FS_HZ / CHANCAP_DDC_PMAX)),
-					      CHANCAP_DDC_PMAX, d,
-					      0.3f * (float)cfg->channel_rate_hz / (float)FS_HZ,
-					      40.0f)) {
-				return -EINVAL;
-			}
-		}
-		rs.plan = (struct esp_sdr_chancap_plan){.pfb = false, .m = n, .d = d,
-						       .taps = CHANCAP_DDC_L,
-						       .delay_pairs = (CHANCAP_DDC_L - 1U) / 2U};
-		rs.ddc_fast = IS_ENABLED(CONFIG_ESP_SDR_CHANCAP_SIMD) && (d == 4U || d == 8U);
+	ret = plan_fits_pfb(cfg) ? plan_pfb(cfg, channel_count, &lo_hz)
+				 : plan_ddc(cfg, channel_count, span_hz, &lo_hz);
+	if (ret != 0) {
+		return ret;
 	}
 	/* A sub-block must hold whole runs of 8 outputs: per-channel rates of 2 MS/s and up. */
 	if (SUB_PAIRS % (8U * rs.d) != 0U) {
 		return -EINVAL;
 	}
-	if (lo < (int64_t)ESP_SDR_FREQ_MIN_MHZ * 1000000 || lo % 1000 != 0) {
+	if (lo_hz < (int64_t)ESP_SDR_FREQ_MIN_MHZ * 1000000 || lo_hz % 1000 != 0) {
 		return -ERANGE;
 	}
-	rs.plan.lo_hz = (uint64_t)lo;
+	rs.plan.lo_hz = (uint64_t)lo_hz;
 	return 0;
 }
 
 static int tune(void)
 {
-	uint64_t lo = rs.plan.lo_hz;
-	uint32_t mhz = (uint32_t)((lo + 500000U) / 1000000U);
-	int32_t khz = (int32_t)((int64_t)lo - (int64_t)mhz * 1000000) / 1000;
+	uint64_t lo_hz = rs.plan.lo_hz;
+	uint32_t mhz = (uint32_t)((lo_hz + 500000U) / 1000000U);
+	int32_t khz = (int32_t)((int64_t)lo_hz - (int64_t)mhz * 1000000) / 1000;
 
 	return esp_sdr_set_lo(mhz, khz);
 }
 
 /* The kernels' tables from the bank's design (the fast path). */
-static void kern_init(struct kern *k, const struct chancap_pfb *p)
+static void kern_init(struct kern *kern, const struct chancap_pfb *bank)
 {
-	memset(k, 0, sizeof(*k));
-	for (unsigned int t = 0; t < p->k; t++) {
-		/* Window vector t carries tap k - 1 - t. */
-		memcpy(&k->hk[8U * t], p->hk[p->k - 1U - t], 16);
+	memset(kern, 0, sizeof(*kern));
+	for (unsigned int tap = 0; tap < bank->k; tap++) {
+		/* Window vector `tap` carries bank tap k - 1 - tap. */
+		memcpy(&kern->hk[8U * tap], bank->hk[bank->k - 1U - tap], 16);
 	}
 	for (unsigned int i = 0; i < 8; i++) {
-		int16_t r = p->t8r[i], im = p->t8i[i];
-		bool lo = i < 4U;
+		int16_t twiddle_r = bank->t8r[i], twiddle_i = bank->t8i[i];
+		bool lower_half = i < 4U;
 
 		/*
 		 * Stage 1 leaves [sI, eQ] and [sQ, eI]: lane i's I times c1 plus the other's times
 		 * c2 is the twiddled I, with c3 and c4 the Q (esp_sdr_chancap_pie.S).
 		 */
-		k->post[0][i] = lo ? r : (int16_t)-im;
-		k->post[1][i] = lo ? (int16_t)-im : r;
-		k->post[2][i] = lo ? im : r;
-		k->post[3][i] = lo ? r : im;
-		k->post[4][i] = (i & 1U) == 0U ? 1 : 0;
-		k->post[5][i] = (i == 1U || i == 3U) ? 1 : 0;
-		k->post[6][i] = (i == 5U || i == 7U) ? 1 : 0;
+		kern->post[0][i] = lower_half ? twiddle_r : (int16_t)-twiddle_i;
+		kern->post[1][i] = lower_half ? (int16_t)-twiddle_i : twiddle_r;
+		kern->post[2][i] = lower_half ? twiddle_i : twiddle_r;
+		kern->post[3][i] = lower_half ? twiddle_r : twiddle_i;
+		kern->post[4][i] = (i & 1U) == 0U ? 1 : 0;
+		kern->post[5][i] = (i == 1U || i == 3U) ? 1 : 0;
+		kern->post[6][i] = (i == 5U || i == 7U) ? 1 : 0;
 	}
 }
 
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
-static void ddc_kern_init(struct ddc_kern *k, const struct chancap_ddc *c)
+static void ddc_kern_init(struct ddc_kern *kern, const struct chancap_ddc *ddc)
 {
-	unsigned int mask = c->period - 1U;
+	unsigned int mask = ddc->period - 1U;
 
-	memset(k, 0, sizeof(*k));
-	/* Vector v covers pairs 8 v to 8 v + 7 of a 128-pair cycle: the period repeats in it. */
-	for (unsigned int v = 0; v < CHANCAP_DDC_PMAX / 8U; v++) {
-		for (unsigned int l = 0; l < 8; l++) {
-			unsigned int ph = (8U * v + l) & mask;
+	memset(kern, 0, sizeof(*kern));
+	/* Vector `vector` covers pairs 8 vector to 8 vector + 7 of a 128-pair cycle: the period
+	 * repeats in it.
+	 */
+	for (unsigned int vector = 0; vector < CHANCAP_DDC_PMAX / 8U; vector++) {
+		for (unsigned int lane = 0; lane < 8; lane++) {
+			unsigned int phase = (8U * vector + lane) & mask;
 
-			k->mix[v][l] = c->cr[ph];
-			k->mix[v][8U + l] = c->ci[ph];
-			k->mix[v][16U + l] = (int16_t)-c->ci[ph];
+			kern->mix[vector][lane] = ddc->cr[phase];
+			kern->mix[vector][8U + lane] = ddc->ci[phase];
+			kern->mix[vector][16U + lane] = (int16_t)-ddc->ci[phase];
 		}
 	}
-	memcpy(k->h, c->h, sizeof(k->h));
-	memcpy(&k->hs[4], c->h, sizeof(c->h));
+	memcpy(kern->h, ddc->h, sizeof(kern->h));
+	memcpy(&kern->hs[4], ddc->h, sizeof(ddc->h));
 }
 #endif
 
-static inline uint32_t us_to_samples(uint32_t us, uint32_t rate_hz)
+static inline uint32_t us_to_samples(uint32_t time_us, uint32_t rate_hz)
 {
-	return (uint32_t)(((uint64_t)us * rate_hz + 999999U) / 1000000U);
+	return (uint32_t)(((uint64_t)time_us * rate_hz + 999999U) / 1000000U);
 }
 
 /*
@@ -747,8 +793,8 @@ static void setup(const struct esp_sdr_chancap_cfg *cfg)
 	snk.fast = rs.fast;
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
 	if (rs.ddc_fast) {
-		for (unsigned int c = 0; c < rs.n; c++) {
-			ddc_kern_init(&ddck[c], &rs.ddc[c]);
+		for (unsigned int channel = 0; channel < rs.n; channel++) {
+			ddc_kern_init(&ddck[channel], &rs.ddc[channel]);
 		}
 	}
 #endif
@@ -779,24 +825,24 @@ static inline uint64_t sample_index(uint64_t j)
 	return j * rs.d + rs.d - 1U - rs.plan.delay_pairs;
 }
 
-static void capture_finish_(unsigned int c, bool truncated, bool chunk)
+static void capture_finish_(unsigned int channel, bool truncated, bool chunk)
 {
-	struct chan *ch = &chs[c];
-	struct capbuf *b = ch->cap;
+	struct chan *chan = &chs[channel];
+	struct capbuf *buffer = chan->cap;
 
-	if (b == NULL) {
+	if (buffer == NULL) {
 		return;
 	}
-	b->cap.n = ch->cap_n;
-	b->cap.truncated = truncated;
-	b->cap.chunk = chunk;
+	buffer->cap.n = chan->cap_n;
+	buffer->cap.truncated = truncated;
+	buffer->cap.chunk = chunk;
 	/* The logarithms (about 3000 cycles each in software) wait for the callback thread. */
-	b->peak_pw = ch->det.peak;
-	b->noise_pw = ch->det.floor;
-	ch->cap = NULL;
+	buffer->peak_pw = chan->det.peak;
+	buffer->noise_pw = chan->det.floor;
+	chan->cap = NULL;
 	rs.caps_open--;
-	if (k_msgq_put(&out_q, &b, K_NO_WAIT) != 0) {
-		buf_put(b);
+	if (k_msgq_put(&out_q, &buffer, K_NO_WAIT) != 0) {
+		buf_put(buffer);
 		rs.st.dropped++;
 		return;
 	}
@@ -807,119 +853,121 @@ static void capture_finish_(unsigned int c, bool truncated, bool chunk)
 }
 
 /* Open a capture on channel c with the last @p back samples of its lookback. */
-static void capture_open_(unsigned int c, uint32_t back)
+static void capture_open_(unsigned int channel, uint32_t back)
 {
-	struct chan *ch = &chs[c];
-	struct capbuf *b = buf_get();
-	uint32_t have = rs.fast ? MIN(rs.lbf_w, LB_FRAMES - 8U) : ch->lb_w;
+	struct chan *chan = &chs[channel];
+	struct capbuf *buffer = buf_get();
+	uint32_t have = rs.fast ? MIN(rs.lbf_w, LB_FRAMES - 8U) : chan->lb_w;
 
-	if (b == NULL) {
+	if (buffer == NULL) {
 		rs.st.dropped++;
 		return;
 	}
 	/* The runs append 8 at a time: leave room for one. */
 	back = MIN(back, MIN(have, rs.max_samples - 8U));
-	b->cap.channel = (uint16_t)c;
-	b->cap.index = sample_index((rs.fast ? rs.fast_samples : ch->samples) - back);
-	b->cap.sample_rate = rs.rate_hz;
-	b->cap.iq = b->iq;
-	ch->cap = b;
+	buffer->cap.channel = (uint16_t)channel;
+	buffer->cap.index = sample_index((rs.fast ? rs.fast_samples : chan->samples) - back);
+	buffer->cap.sample_rate = rs.rate_hz;
+	buffer->cap.iq = buffer->iq;
+	chan->cap = buffer;
 	rs.caps_open++;
-	ch->cap_max = rs.max_samples;
+	chan->cap_max = rs.max_samples;
 	/* One 32-bit store per sample into the PSRAM buffer (iq is 4-byte aligned). */
 	if (rs.fast) {
-		const frame_t *fr = snk.b2->lb.frames;
-		unsigned int lane = rs.b0 + c;
-		uint32_t *dst = (uint32_t *)b->iq;
+		const frame_t *frames = snk.b2->lb.frames;
+		unsigned int lane = rs.b0 + channel;
+		uint32_t *dst = (uint32_t *)buffer->iq;
 
 		for (uint32_t k = 0; k < back; k++) {
-			uint32_t f = (rs.lbf_w - back + k) & (LB_FRAMES - 1U);
+			uint32_t frame = (rs.lbf_w - back + k) & (LB_FRAMES - 1U);
 
-			dst[k] = (uint16_t)fr[f][lane] | ((uint32_t)(uint16_t)fr[f][8U + lane] << 16);
+			dst[k] = (uint16_t)frames[frame][lane] |
+				 ((uint32_t)(uint16_t)frames[frame][8U + lane] << 16);
 		}
 	} else {
-		const uint32_t *src = (const uint32_t *)&snk.b2->lb.lb[2U * c * rs.lb_samples];
-		uint32_t *dst = (uint32_t *)b->iq;
+		const uint32_t *src =
+			(const uint32_t *)&snk.b2->lb.lb[2U * channel * rs.lb_samples];
+		uint32_t *dst = (uint32_t *)buffer->iq;
 
 		for (uint32_t k = 0; k < back; k++) {
-			dst[k] = src[(ch->lb_w - back + k) & rs.lb_mask];
+			dst[k] = src[(chan->lb_w - back + k) & rs.lb_mask];
 		}
 	}
-	ch->cap_n = back;
+	chan->cap_n = back;
 }
 
 /* The capture bookkeeping, timed for the stats (cycles, the longest of each). */
-static void capture_finish(unsigned int c, bool truncated, bool chunk)
+static void capture_finish(unsigned int channel, bool truncated, bool chunk)
 {
-	uint32_t t = esp_sdr_ccount();
+	uint32_t start_cycles = esp_sdr_ccount();
 
-	capture_finish_(c, truncated, chunk);
-	rs.st.finish_max = MAX(rs.st.finish_max, esp_sdr_ccount() - t);
+	capture_finish_(channel, truncated, chunk);
+	rs.st.finish_max = MAX(rs.st.finish_max, esp_sdr_ccount() - start_cycles);
 }
 
-static void capture_open(unsigned int c, uint32_t back)
+static void capture_open(unsigned int channel, uint32_t back)
 {
-	uint32_t t = esp_sdr_ccount();
+	uint32_t start_cycles = esp_sdr_ccount();
 
-	capture_open_(c, back);
-	rs.st.open_max = MAX(rs.st.open_max, esp_sdr_ccount() - t);
+	capture_open_(channel, back);
+	rs.st.open_max = MAX(rs.st.open_max, esp_sdr_ccount() - start_cycles);
 }
 
 /* Channel c's lookback ring slot for its next run of 8 samples (runs never wrap: 8 | size). */
-static inline int16_t *lb_slot(unsigned int c)
+static inline int16_t *lb_slot(unsigned int channel)
 {
-	return &snk.b2->lb.lb[2U * (c * rs.lb_samples + (chs[c].lb_w & rs.lb_mask))];
+	return &snk.b2->lb.lb[2U * (channel * rs.lb_samples + (chs[channel].lb_w & rs.lb_mask))];
 }
 
-/* After a run was appended: a capture at its length limit ends, or with the gate off, rolls over. */
-static inline void channel_limit(unsigned int c, bool ch_gate)
+/* After a run was appended: a capture at its length limit ends, or rolls over with the gate off. */
+static inline void channel_limit(unsigned int channel, bool ch_gate)
 {
-	struct chan *ch = &chs[c];
+	struct chan *chan = &chs[channel];
 
-	if (ch->cap != NULL && ch->cap_n >= ch->cap_max) {
+	if (chan->cap != NULL && chan->cap_n >= chan->cap_max) {
 		if (ch_gate) {
-			capture_finish(c, true, false);
+			capture_finish(channel, true, false);
 		} else {
-			capture_finish(c, false, true);
-			capture_open(c, 0);
+			capture_finish(channel, false, true);
+			capture_open(channel, 0);
 		}
 	}
 }
 
-/* A detector block of channel c is complete: its power to the detector, which opens or ends captures. */
-static void channel_judge(unsigned int c, bool ch_gate)
+/* A detector block of a channel is complete: its power to the detector opens or ends captures. */
+static void channel_judge(unsigned int channel, bool ch_gate)
 {
-	struct chan *ch = &chs[c];
-	bool was = ch->det.open;
-	bool open = chancap_det_update(&ch->det, ch->pw_run);
+	struct chan *chan = &chs[channel];
+	bool was = chan->det.open;
+	bool open = chancap_det_update(&chan->det, chan->pw_run);
 
-	ch->pw_run = 0;
+	chan->pw_run = 0;
 	if (!ch_gate) {
-		if (ch->cap == NULL) {
-			capture_open(c, 0);
+		if (chan->cap == NULL) {
+			capture_open(channel, 0);
 		}
 		return;
 	}
-	if (open && !was && ch->cap == NULL) {
-		capture_open(c, rs.lookback + DET_SAMPLES);
+	if (open && !was && chan->cap == NULL) {
+		capture_open(channel, rs.lookback + DET_SAMPLES);
 	} else if (!open && was) {
-		capture_finish(c, false, false);
+		capture_finish(channel, false, false);
 	}
 }
 
-/* After a run of 8 samples was appended: the length limit, then the detector every DET_RUNS runs. */
-static inline void channel_detect(unsigned int c, uint32_t p8, bool ch_gate)
+/* After a run of 8 samples was appended: the length limit, then the detector every DET_RUNS. */
+static inline void channel_detect(unsigned int channel, uint32_t power8, bool ch_gate)
 {
-	struct chan *ch = &chs[c];
+	struct chan *chan = &chs[channel];
 
-	channel_limit(c, ch_gate);
-	/* A run's p8 is its sum of I^2 + Q^2 / 16: DET_RUNS of them halved give the mean power. */
-	ch->pw_run += p8 >> DET_SHIFT;
-	if (++ch->pw_runs < DET_RUNS) {
+	channel_limit(channel, ch_gate);
+	/* A run's power8 is its sum of I^2 + Q^2 / 16: DET_RUNS halved give the mean power. */
+	chan->pw_run += power8 >> DET_SHIFT;
+	if (++chan->pw_runs < DET_RUNS) {
 		return;
 	}
-	ch->pw_runs = 0;
-	channel_judge(c, ch_gate);
+	chan->pw_runs = 0;
+	channel_judge(channel, ch_gate);
 }
 
 /*
@@ -928,17 +976,17 @@ static inline void channel_detect(unsigned int c, uint32_t p8, bool ch_gate)
  */
 static inline void copy_run(int16_t *dst, const int16_t *src)
 {
-	uint32_t *d = (uint32_t *)dst;
-	const uint32_t *s = (const uint32_t *)src;
+	uint32_t *dst_words = (uint32_t *)dst;
+	const uint32_t *src_words = (const uint32_t *)src;
 
-	d[0] = s[0];
-	d[1] = s[1];
-	d[2] = s[2];
-	d[3] = s[3];
-	d[4] = s[4];
-	d[5] = s[5];
-	d[6] = s[6];
-	d[7] = s[7];
+	dst_words[0] = src_words[0];
+	dst_words[1] = src_words[1];
+	dst_words[2] = src_words[2];
+	dst_words[3] = src_words[3];
+	dst_words[4] = src_words[4];
+	dst_words[5] = src_words[5];
+	dst_words[6] = src_words[6];
+	dst_words[7] = src_words[7];
 }
 
 /*
@@ -946,17 +994,18 @@ static inline void copy_run(int16_t *dst, const int16_t *src)
  * with their power (sum of I^2 + Q^2 over the 8, divided by 16).
  */
 ESP_SDR_CODE(SAMPLE, channel_run)
-static inline void channel_run(unsigned int c, const int16_t *iq8, uint32_t p8, bool ch_gate)
+static inline void channel_run(unsigned int channel, const int16_t *iq8, uint32_t power8,
+			       bool ch_gate)
 {
-	struct chan *ch = &chs[c];
+	struct chan *chan = &chs[channel];
 
-	ch->lb_w += 8U;
-	ch->samples += 8U;
-	if (ch->cap != NULL) {
-		copy_run(&ch->cap->iq[2U * ch->cap_n], iq8);
-		ch->cap_n += 8U;
+	chan->lb_w += 8U;
+	chan->samples += 8U;
+	if (chan->cap != NULL) {
+		copy_run(&chan->cap->iq[2U * chan->cap_n], iq8);
+		chan->cap_n += 8U;
 	}
-	channel_detect(c, p8, ch_gate);
+	channel_detect(channel, power8, ch_gate);
 }
 
 /* The filters restart at pair @p pair: histories come from the hand-over ring. */
@@ -971,17 +1020,17 @@ static void run_restart(uint64_t pair)
 	if (rs.engine == ENGINE_PFB) {
 		rs.pfb.frames = pair / rs.d;
 	} else {
-		for (unsigned int c = 0; c < rs.n; c++) {
-			rs.ddc[c].outputs = pair / rs.d;
+		for (unsigned int channel = 0; channel < rs.n; channel++) {
+			rs.ddc[channel].outputs = pair / rs.d;
 		}
 	}
-	for (unsigned int c = 0; c < rs.n; c++) {
-		chs[c].samples = pair / rs.d;
-		chs[c].pw_run = 0;
-		chs[c].pw_runs = 0;
+	for (unsigned int channel = 0; channel < rs.n; channel++) {
+		chs[channel].samples = pair / rs.d;
+		chs[channel].pw_run = 0;
+		chs[channel].pw_runs = 0;
 		/* An interrupted capture ends; the lookback ring is stale. */
-		capture_finish(c, false, false);
-		chs[c].lb_w = 0;
+		capture_finish(channel, false, false);
+		chs[channel].lb_w = 0;
 	}
 }
 
@@ -994,8 +1043,8 @@ static void run_restart(uint64_t pair)
 static void run_stop(bool cut)
 {
 	rs.running = false;
-	for (unsigned int c = 0; c < rs.n; c++) {
-		capture_finish(c, cut && chs[c].det.open,
+	for (unsigned int channel = 0; channel < rs.n; channel++) {
+		capture_finish(channel, cut && chs[channel].det.open,
 			       !((unsigned int)atomic_get(&gates) & GATE_CH));
 	}
 }
@@ -1005,63 +1054,66 @@ static void run_stop(bool cut)
 ESP_SDR_CODE(SAMPLE, run_sub_fast)
 static void run_sub_fast(uint64_t pair, bool ch_gate)
 {
-	struct bank2 *b2 = snk.b2;
-	struct kern *k = &b2->kern;
-	frame_t *out = &b2->lb.frames[rs.lbf_w & (LB_FRAMES - 1U)];
-	struct chancap_post_job pj = {
-		.in = &b2->ho.fast.sums[(uint32_t)(pair >> 3) & SUMS_MASK],
-		.out = out, .n = 8U, .tab = k->post[0],
+	struct bank2 *bank = snk.b2;
+	struct kern *kern = &bank->kern;
+	frame_t *out = &bank->lb.frames[rs.lbf_w & (LB_FRAMES - 1U)];
+	struct chancap_post_job post_job = {
+		.in = &bank->ho.fast.sums[(uint32_t)(pair >> 3) & SUMS_MASK],
+		.out = out, .n = 8U, .tab = kern->post[0],
 	};
-	const unsigned int n = rs.n, b0 = rs.b0;
-	struct chan *ch = chs;
-	uint32_t t = prof_on ? esp_sdr_ccount() : 0U;
+	const unsigned int channel_count = rs.n, first_bin = rs.b0;
+	struct chan *chans = chs;
+	uint32_t start_cycles = prof_on ? esp_sdr_ccount() : 0U;
 
 	/* The run starts on a multiple of 8 frames: an even frame, as the kernel expects. */
-	esp_sdr_chancap_post_n(&pj);
+	esp_sdr_chancap_post_n(&post_job);
 	rs.lbf_w += 8U;
 	rs.fast_samples += 8U;
 	if (rs.caps_open != 0U) {
 		/* Open captures take their lanes from one transpose of the run. */
-		struct chancap_transpose_job tj = {.frames = out, .out = k->lanes, .si = k->si,
-						   .sq = k->sq};
+		struct chancap_transpose_job transpose_job = {
+			.frames = out, .out = kern->lanes, .si = kern->si, .sq = kern->sq};
 
-		esp_sdr_chancap_transpose8(&tj);
-		for (unsigned int c = 0; c < n; c++) {
-			if (ch[c].cap != NULL) {
-				copy_run(&ch[c].cap->iq[2U * ch[c].cap_n], k->lanes[b0 + c]);
-				ch[c].cap_n += 8U;
-				channel_limit(c, ch_gate);
+		esp_sdr_chancap_transpose8(&transpose_job);
+		for (unsigned int channel = 0; channel < channel_count; channel++) {
+			if (chans[channel].cap != NULL) {
+				copy_run(&chans[channel].cap->iq[2U * chans[channel].cap_n],
+					 kern->lanes[first_bin + channel]);
+				chans[channel].cap_n += 8U;
+				channel_limit(channel, ch_gate);
 			}
 		}
 	}
 	if (prof_on) {
-		uint32_t t1 = esp_sdr_ccount();
+		uint32_t now_cycles = esp_sdr_ccount();
 
-		prof_kern += t1 - t;
-		t = t1;
+		prof_kern += now_cycles - start_cycles;
+		start_cycles = now_cycles;
 	}
 	if (++rs.fast_runs == DET_RUNS) {
 		/*
 		 * The detector block: the last DET_RUNS runs, contiguous in the frame ring (the
 		 * blocks start on multiples of DET_SAMPLES frames since the restart).
 		 */
-		struct chancap_power_job wj = {
-			.frames = &b2->lb.frames[(rs.lbf_w - DET_SAMPLES) & (LB_FRAMES - 1U)],
-			.fine = k->fine, .coarse = k->coarse, .n = DET_SAMPLES, .sf = DET_SF,
+		struct chancap_power_job power_job = {
+			.frames = &bank->lb.frames[(rs.lbf_w - DET_SAMPLES) & (LB_FRAMES - 1U)],
+			.fine = kern->fine, .coarse = kern->coarse, .n = DET_SAMPLES, .sf = DET_SF,
 			.sc = DET_SC,
 		};
 
 		rs.fast_runs = 0;
-		esp_sdr_chancap_power(&wj);
-		for (unsigned int c = 0; c < n; c++) {
-			int16_t f = k->fine[b0 + c];
+		esp_sdr_chancap_power(&power_job);
+		for (unsigned int channel = 0; channel < channel_count; channel++) {
+			int16_t fine = kern->fine[first_bin + channel];
 
-			ch[c].pw_run = f < 32767 ? (uint32_t)f << 5 : (uint32_t)k->coarse[b0 + c] << 15;
-			channel_judge(c, ch_gate);
+			chans[channel].pw_run =
+				fine < 32767 ? (uint32_t)fine << 5
+					     : (uint32_t)kern->coarse[first_bin + channel] << 15;
+			channel_judge(channel, ch_gate);
 		}
 	}
 	if (prof_on) {
-		prof_chan += esp_sdr_ccount() - t;
+		prof_chan += esp_sdr_ccount() - start_cycles;
 	}
 }
 
@@ -1083,72 +1135,105 @@ static uint32_t gate_power_fast(uint64_t sub)
 ESP_SDR_CODE(SAMPLE, run_sub_ddc_fast)
 static void run_sub_ddc_fast(uint64_t pair, bool ch_gate)
 {
-	struct bank2 *b2 = snk.b2;
-	const unsigned int n = rs.n, d = rs.d, outs = SUB_PAIRS / d;
+	struct bank2 *bank = snk.b2;
+	const unsigned int channel_count = rs.n, decimation = rs.d, outs = SUB_PAIRS / decimation;
 	/* The sub-block starts on a multiple of 64 pairs: neither range wraps the ring. */
-	uint32_t at = (uint32_t)(pair & HO_MASK);
+	uint32_t window_start = (uint32_t)(pair & HO_MASK);
 	uint32_t hist = (uint32_t)((pair - CHANCAP_DDC_L) & HO_MASK);
 	bool jump = pair != rs.ddc_next;
 
-	for (unsigned int c = 0; c < n; c++) {
-		struct chan *ch = &chs[c];
-		struct ddc_kern *k = &ddck[c];
-		int16_t *mi = b2->dmi[c], *mq = b2->dmq[c];
-		int16_t *iq = lb_slot(c);
-		unsigned int pmask = rs.ddc[c].period - 1U;
-		struct chancap_mix_job mj = {
-			.xi = &b2->ho.raw.hi[at], .xq = &b2->ho.raw.hq[at],
-			.tab = k->mix[((uint32_t)pair & pmask) >> 3], .n = SUB_PAIRS,
-			.mi = &mi[CHANCAP_DDC_L], .mq = &mq[CHANCAP_DDC_L],
+	for (unsigned int channel = 0; channel < channel_count; channel++) {
+		struct chan *chan = &chs[channel];
+		struct ddc_kern *kern = &ddck[channel];
+		int16_t *mixed_i = bank->dmi[channel], *mixed_q = bank->dmq[channel];
+		int16_t *lookback_slot = lb_slot(channel);
+		unsigned int pmask = rs.ddc[channel].period - 1U;
+		struct chancap_mix_job mix_job = {
+			.xi = &bank->ho.raw.hi[window_start], .xq = &bank->ho.raw.hq[window_start],
+			.tab = kern->mix[((uint32_t)pair & pmask) >> 3], .n = SUB_PAIRS,
+			.mi = &mixed_i[CHANCAP_DDC_L], .mq = &mixed_q[CHANCAP_DDC_L],
 		};
-		struct chancap_fir_job fj = {
-			.mi = mi, .mq = mq, .h = k->h, .hs = k->hs, .out = iq, .n = outs,
-			.shift = CHANCAP_H_SHIFT, .d = d,
+		struct chancap_fir_job fir_job = {
+			.mi = mixed_i,
+			.mq = mixed_q,
+			.h = kern->h,
+			.hs = kern->hs,
+			.out = lookback_slot,
+			.n = outs,
+			.shift = CHANCAP_H_SHIFT,
+			.d = decimation,
 		};
 
 		if (jump) {
-			struct chancap_mix_job hj = {
-				.xi = &b2->ho.raw.hi[hist], .xq = &b2->ho.raw.hq[hist],
-				.tab = k->mix[((uint32_t)(pair - CHANCAP_DDC_L) & pmask) >> 3],
-				.n = CHANCAP_DDC_L, .mi = mi, .mq = mq,
+			struct chancap_mix_job history_mix_job = {
+				.xi = &bank->ho.raw.hi[hist], .xq = &bank->ho.raw.hq[hist],
+				.tab = kern->mix[((uint32_t)(pair - CHANCAP_DDC_L) & pmask) >> 3],
+				.n = CHANCAP_DDC_L, .mi = mixed_i, .mq = mixed_q,
 			};
 
-			esp_sdr_chancap_mix(&hj);
+			esp_sdr_chancap_mix(&history_mix_job);
 		} else {
-			esp_sdr_chancap_copy(mi, &mi[SUB_PAIRS], CHANCAP_DDC_L);
-			esp_sdr_chancap_copy(mq, &mq[SUB_PAIRS], CHANCAP_DDC_L);
+			esp_sdr_chancap_copy(mixed_i, &mixed_i[SUB_PAIRS], CHANCAP_DDC_L);
+			esp_sdr_chancap_copy(mixed_q, &mixed_q[SUB_PAIRS], CHANCAP_DDC_L);
 		}
-		esp_sdr_chancap_mix(&mj);
-		esp_sdr_chancap_ddc_fir(&fj);
-		/* The outputs are in the lookback ring (runs never wrap it); a capture takes them. */
-		for (unsigned int r = 0; r < outs; r += 8U) {
-			ch->lb_w += 8U;
-			ch->samples += 8U;
-			if (ch->cap != NULL) {
-				copy_run(&ch->cap->iq[2U * ch->cap_n], &iq[2U * r]);
-				ch->cap_n += 8U;
-				channel_limit(c, ch_gate);
+		esp_sdr_chancap_mix(&mix_job);
+		esp_sdr_chancap_ddc_fir(&fir_job);
+		/* The outputs are in the lookback ring (runs never wrap it); captures copy them. */
+		for (unsigned int output = 0; output < outs; output += 8U) {
+			chan->lb_w += 8U;
+			chan->samples += 8U;
+			if (chan->cap != NULL) {
+				copy_run(&chan->cap->iq[2U * chan->cap_n],
+					 &lookback_slot[2U * output]);
+				chan->cap_n += 8U;
+				channel_limit(channel, ch_gate);
 			}
 		}
-		if ((ch->lb_w & (DET_SAMPLES - 1U)) == 0U) {
+		if ((chan->lb_w & (DET_SAMPLES - 1U)) == 0U) {
 			/* The block's power from the ring, sum >> 5 as the C paths' runs add up. */
-			const int16_t *blk = &b2->lb.lb[2U * (c * rs.lb_samples +
-							      ((ch->lb_w - DET_SAMPLES) & rs.lb_mask))];
+			const int16_t *blk =
+				&bank->lb.lb[2U * (channel * rs.lb_samples +
+						   ((chan->lb_w - DET_SAMPLES) & rs.lb_mask))];
 
-			ch->pw_run = esp_sdr_chancap_energy((const frame_t *)blk, DET_SAMPLES / 8U,
-							    5U);
-			channel_judge(c, ch_gate);
+			chan->pw_run =
+				esp_sdr_chancap_energy((const frame_t *)blk, DET_SAMPLES / 8U, 5U);
+			channel_judge(channel, ch_gate);
 		}
 	}
 	rs.ddc_next = pair + SUB_PAIRS;
 }
 #endif
 
+/*
+ * C path of the decimator bank: the run of 8 outputs number @p run of a sub-block, filtered from
+ * the mixed history into @p iq8. Returns the run's power sum (each sample's I^2 + Q^2 >> 4).
+ * Output j's window starts at pair j d + d - L, at mixed[j d + d - pair].
+ */
+static ALWAYS_INLINE uint32_t ddc_filter_run(const struct chancap_ddc *ddc, const int16_t *mixed_i,
+					     const int16_t *mixed_q, unsigned int run,
+					     unsigned int decimation, int16_t *iq8)
+{
+	uint32_t power_sum = 0;
+
+	for (unsigned int frame_in_run = 0; frame_in_run < 8; frame_in_run++) {
+		unsigned int window = (run * 8U + frame_in_run) * decimation + decimation;
+		int16_t out_i, out_q;
+
+		chancap_ddc_fir(ddc, &mixed_i[window], &mixed_q[window], &out_i, &out_q);
+		iq8[2U * frame_in_run] = out_i;
+		iq8[2U * frame_in_run + 1U] = out_q;
+		/* 8 x 2^31 would not fit: sum >> 4 per sample, as the run's power. */
+		power_sum += ((uint32_t)((int32_t)out_i * out_i) +
+			      (uint32_t)((int32_t)out_q * out_q)) >> 4;
+	}
+	return power_sum;
+}
+
 /* Channelize the sub-block at pair @p pair (64 pairs). Flash code: a thread, cached. */
 ESP_SDR_CODE(SAMPLE, run_sub)
 static void run_sub(uint64_t pair, bool ch_gate)
 {
-	struct bank2 *b2 = snk.b2;
+	struct bank2 *bank = snk.b2;
 
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
 	if (rs.fast) {
@@ -1161,68 +1246,66 @@ static void run_sub(uint64_t pair, bool ch_gate)
 	}
 #endif
 	if (rs.engine == ENGINE_PFB) {
-		const unsigned int m = rs.pfb.m, d = rs.d, l = rs.pfb.l;
-		uint64_t j = pair / d;
+		const unsigned int bin_count = rs.pfb.m, decimation = rs.d, taps = rs.pfb.l;
+		uint64_t frame = pair / decimation;
 
 		/* Runs of 8 frames, transposed into the channels' lookback rings. */
-		for (unsigned int run = 0; run < SUB_PAIRS / d / 8U; run++) {
-			int16_t fi[8][8], fq[8][8], dummy[16];
+		for (unsigned int run = 0; run < SUB_PAIRS / decimation / 8U; run++) {
+			int16_t frames_i[8][8], frames_q[8][8], dummy[16];
 			int16_t *dst[8];
-			uint32_t p[8];
+			uint32_t power[8];
 
-			for (unsigned int f = 0; f < 8; f++, j++) {
-				/* The window ends at pair j d + m - 1 and never wraps (the mirror). */
-				uint32_t at = (uint32_t)((j * d + m - l) & HO_MASK);
+			for (unsigned int frame_in_run = 0; frame_in_run < 8;
+			     frame_in_run++, frame++) {
+				/* The window ends at pair j d + m - 1, no wrap (the mirror). */
+				uint32_t window_start =
+					(uint32_t)((frame * decimation + bin_count - taps) &
+						   HO_MASK);
 
-				chancap_pfb_frame(&rs.pfb, &b2->ho.raw.hi[at], &b2->ho.raw.hq[at],
-						  fi[f], fq[f]);
+				chancap_pfb_frame(&rs.pfb, &bank->ho.raw.hi[window_start],
+						  &bank->ho.raw.hq[window_start],
+						  frames_i[frame_in_run], frames_q[frame_in_run]);
 			}
 			for (unsigned int lane = 0; lane < 8; lane++) {
-				dst[lane] = (lane >= rs.b0 && lane < rs.b0 + rs.n) ? lb_slot(lane - rs.b0)
-										  : dummy;
+				dst[lane] = (lane >= rs.b0 && lane < rs.b0 + rs.n)
+						    ? lb_slot(lane - rs.b0)
+						    : dummy;
 			}
-			chancap_run8(fi, fq, dst, p);
-			for (unsigned int c = 0; c < rs.n; c++) {
-				channel_run(c, dst[rs.b0 + c], chancap_run8_pack(p[rs.b0 + c]), ch_gate);
+			chancap_run8(frames_i, frames_q, dst, power);
+			for (unsigned int channel = 0; channel < rs.n; channel++) {
+				channel_run(channel, dst[rs.b0 + channel],
+					    chancap_run8_pack(power[rs.b0 + channel]), ch_gate);
 			}
 		}
 	} else {
-		const unsigned int d = rs.d;
+		const unsigned int decimation = rs.d;
 		/* The sub-block starts on a multiple of 64 pairs: neither range wraps the ring. */
-		uint32_t at = (uint32_t)(pair & HO_MASK);
+		uint32_t window_start = (uint32_t)(pair & HO_MASK);
 		uint32_t hist = (uint32_t)((pair - CHANCAP_DDC_L) & HO_MASK);
 
-		for (unsigned int c = 0; c < rs.n; c++) {
-			struct chancap_ddc *ddc = &rs.ddc[c];
-			int16_t *mi = b2->dmi[c], *mq = b2->dmq[c];
+		for (unsigned int channel = 0; channel < rs.n; channel++) {
+			struct chancap_ddc *ddc = &rs.ddc[channel];
+			int16_t *mixed_i = bank->dmi[channel], *mixed_q = bank->dmq[channel];
 
 			/* Mix once per pair; after a jump the window's history first. */
 			if (pair != rs.ddc_next) {
-				chancap_ddc_mix(ddc, &b2->ho.raw.hi[hist], &b2->ho.raw.hq[hist],
-						pair - CHANCAP_DDC_L, CHANCAP_DDC_L, mi, mq);
+				chancap_ddc_mix(ddc, &bank->ho.raw.hi[hist], &bank->ho.raw.hq[hist],
+						pair - CHANCAP_DDC_L, CHANCAP_DDC_L, mixed_i,
+						mixed_q);
 			}
-			chancap_ddc_mix(ddc, &b2->ho.raw.hi[at], &b2->ho.raw.hq[at], pair, SUB_PAIRS,
-					&mi[CHANCAP_DDC_L], &mq[CHANCAP_DDC_L]);
-			/* Output j's window starts at pair j d + d - L, at mi[j d + d - pair]. */
-			for (unsigned int run = 0; run < SUB_PAIRS / d / 8U; run++) {
-				int16_t *iq8 = lb_slot(c);
-				uint32_t s = 0;
+			chancap_ddc_mix(ddc, &bank->ho.raw.hi[window_start],
+					&bank->ho.raw.hq[window_start], pair, SUB_PAIRS,
+					&mixed_i[CHANCAP_DDC_L], &mixed_q[CHANCAP_DDC_L]);
+			for (unsigned int run = 0; run < SUB_PAIRS / decimation / 8U; run++) {
+				int16_t *iq8 = lb_slot(channel);
+				uint32_t power_sum =
+					ddc_filter_run(ddc, mixed_i, mixed_q, run, decimation, iq8);
 
-				for (unsigned int f = 0; f < 8; f++) {
-					unsigned int w = (run * 8U + f) * d + d;
-					int16_t oi, oq;
-
-					chancap_ddc_fir(ddc, &mi[w], &mq[w], &oi, &oq);
-					iq8[2U * f] = oi;
-					iq8[2U * f + 1U] = oq;
-					/* 8 x 2^31 would not fit: sum >> 4 per sample, as the run's power. */
-					s += ((uint32_t)((int32_t)oi * oi) + (uint32_t)((int32_t)oq * oq)) >> 4;
-				}
-				channel_run(c, iq8, chancap_run8_pack(s), ch_gate);
+				channel_run(channel, iq8, chancap_run8_pack(power_sum), ch_gate);
 			}
 			/* The last L mixed pairs are the next sub-block's history. */
-			memcpy(mi, &mi[SUB_PAIRS], 2U * CHANCAP_DDC_L);
-			memcpy(mq, &mq[SUB_PAIRS], 2U * CHANCAP_DDC_L);
+			memcpy(mixed_i, &mixed_i[SUB_PAIRS], 2U * CHANCAP_DDC_L);
+			memcpy(mixed_q, &mixed_q[SUB_PAIRS], 2U * CHANCAP_DDC_L);
 		}
 		rs.ddc_next = pair + SUB_PAIRS;
 	}
@@ -1232,32 +1315,33 @@ static void run_sub(uint64_t pair, bool ch_gate)
 
 static void apply_thresholds(void)
 {
-	atomic_val_t t = atomic_get(&thresholds);
-	int16_t wb = (int16_t)(t & 0xffff), ch = (int16_t)((t >> 16) & 0xffff);
+	atomic_val_t packed = atomic_get(&thresholds);
+	int16_t wb_db = (int16_t)(packed & 0xffff), ch_db = (int16_t)((packed >> 16) & 0xffff);
 	uint32_t hang_subs = rs.wb_hang_subs;
 
-	if (rs.wb.open_x256 != 0U && wb == rs.cfg.wb_threshold_db && ch == rs.cfg.ch_threshold_db) {
+	if (rs.wb.open_x256 != 0U && wb_db == rs.cfg.wb_threshold_db &&
+	    ch_db == rs.cfg.ch_threshold_db) {
 		return;
 	}
-	rs.cfg.wb_threshold_db = wb;
-	rs.cfg.ch_threshold_db = ch;
+	rs.cfg.wb_threshold_db = wb_db;
+	rs.cfg.ch_threshold_db = ch_db;
 	/* The floors survive a threshold change. */
 	{
-		uint32_t f = rs.wb.floor;
+		uint32_t floor_kept = rs.wb.floor;
 
-		chancap_det_init(&rs.wb, wb, hang_subs);
-		if (f != 0U) {
-			rs.wb.floor = f;
+		chancap_det_init(&rs.wb, wb_db, hang_subs);
+		if (floor_kept != 0U) {
+			rs.wb.floor = floor_kept;
 			rs.wb.warmup = 0;
 		}
 	}
-	for (unsigned int c = 0; c < rs.n; c++) {
-		uint32_t f = chs[c].det.floor;
+	for (unsigned int channel = 0; channel < rs.n; channel++) {
+		uint32_t floor_kept = chs[channel].det.floor;
 
-		chancap_det_init(&chs[c].det, ch, rs.hang_det_blocks);
-		if (f != 0U) {
-			chs[c].det.floor = f;
-			chs[c].det.warmup = 0;
+		chancap_det_init(&chs[channel].det, ch_db, rs.hang_det_blocks);
+		if (floor_kept != 0U) {
+			chs[channel].det.floor = floor_kept;
+			chs[channel].det.warmup = 0;
 		}
 	}
 }
@@ -1269,30 +1353,30 @@ static void apply_thresholds(void)
 ESP_SDR_CODE(CHUNK, dsp_block)
 static bool dsp_block(uint64_t written)
 {
-	unsigned int g = (unsigned int)atomic_get(&gates);
-	bool wb_gate = (g & GATE_WB) != 0U, ch_gate = (g & GATE_CH) != 0U;
-	struct bank2 *b2 = snk.b2;
+	unsigned int gate_bits = (unsigned int)atomic_get(&gates);
+	bool wb_gate = (gate_bits & GATE_WB) != 0U, ch_gate = (gate_bits & GATE_CH) != 0U;
+	struct bank2 *bank = snk.b2;
 	uint64_t sub_end = written >> SUB_SHIFT;
 	uint64_t run_end;
-	uint32_t t0 = esp_sdr_ccount(), dt;
+	uint32_t start_cycles = esp_sdr_ccount(), block_cycles;
 	uint64_t run0 = rs.st.pairs_run;
 	bool did = false;
 
 	apply_thresholds();
 	/* Gate pass. */
 	while (rs.gate_sub < sub_end) {
-		uint32_t p;
+		uint32_t power;
 
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
 		if (rs.fast) {
 			/* Skipped with the gate off: its power is not needed then. */
-			p = wb_gate ? gate_power_fast(rs.gate_sub) : 0U;
+			power = wb_gate ? gate_power_fast(rs.gate_sub) : 0U;
 		} else
 #endif
 		{
-			p = b2->sub_power[rs.gate_sub & (HO_SUBS - 1U)];
+			power = bank->sub_power[rs.gate_sub & (HO_SUBS - 1U)];
 		}
-		if (chancap_det_update(&rs.wb, p) || !wb_gate) {
+		if (chancap_det_update(&rs.wb, power) || !wb_gate) {
 			rs.open_sub = rs.gate_sub;
 		}
 		rs.gate_sub++;
@@ -1309,10 +1393,10 @@ static bool dsp_block(uint64_t written)
 			if (!rs.running) {
 				run_restart(rs.run_pair);
 			}
-			uint32_t t1 = esp_sdr_ccount();
+			uint32_t run_start_cycles = esp_sdr_ccount();
 
 			run_sub(rs.run_pair, ch_gate);
-			rs.st.run_max = MAX(rs.st.run_max, esp_sdr_ccount() - t1);
+			rs.st.run_max = MAX(rs.st.run_max, esp_sdr_ccount() - run_start_cycles);
 			rs.st.pairs_run += SUB_PAIRS;
 			did = true;
 		} else if (rs.running) {
@@ -1320,12 +1404,12 @@ static bool dsp_block(uint64_t written)
 		}
 		rs.run_pair += SUB_PAIRS;
 	}
-	dt = esp_sdr_ccount() - t0;
+	block_cycles = esp_sdr_ccount() - start_cycles;
 	if (did) {
 		/* Per pair channelized: the gate pass's share is included. */
-		rs.cyc += dt;
+		rs.cyc += block_cycles;
 		rs.cyc_pairs += rs.st.pairs_run - run0;
-		rs.st.block_max = MAX(rs.st.block_max, dt);
+		rs.st.block_max = MAX(rs.st.block_max, block_cycles);
 	}
 	return did;
 }
@@ -1362,14 +1446,14 @@ static void dsp_thread_fn(void *p1, void *p2, void *p3)
 	 */
 	wmac = esp_sdr_ring_wmac_hold();
 	while (atomic_get(&stop_req) == 0) {
-		atomic_val_t e = atomic_get(&snk.epoch);
+		atomic_val_t epoch_now = atomic_get(&snk.epoch);
 
 		if (!ho_written(&written)) {
 			k_sleep(K_USEC(100));
 			continue;
 		}
-		if (e != rs.epoch || !synced) {
-			rs.epoch = e;
+		if (epoch_now != rs.epoch || !synced) {
+			rs.epoch = epoch_now;
 			synced = true;
 			rs.st.gaps = snk.gaps;
 			dsp_resync(written);
@@ -1410,12 +1494,12 @@ static void out_thread_fn(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 	for (;;) {
-		struct capbuf *b;
+		struct capbuf *buffer;
 
-		if (k_msgq_get(&out_q, &b, K_MSEC(20)) == 0) {
-			b->cap.peak_db = (int16_t)lroundf(chancap_power_db(b->peak_pw));
-			b->cap.noise_db = (int16_t)lroundf(chancap_power_db(b->noise_pw));
-			rs.cfg.cb(rs.cfg.user, &b->cap);
+		if (k_msgq_get(&out_q, &buffer, K_MSEC(20)) == 0) {
+			buffer->cap.peak_db = (int16_t)lroundf(chancap_power_db(buffer->peak_pw));
+			buffer->cap.noise_db = (int16_t)lroundf(chancap_power_db(buffer->noise_pw));
+			rs.cfg.cb(rs.cfg.user, &buffer->cap);
 		} else if (atomic_get(&stop_req) != 0) {
 			break;
 		}
@@ -1545,14 +1629,7 @@ void esp_sdr_chancap_stop(void)
 		}
 		k_thread_join(&dsp_thread, K_FOREVER);
 		k_thread_join(&out_thread, K_FOREVER);
-		/* Captures still queued never reach the consumer. */
-		{
-			struct capbuf *b;
-
-			while (k_msgq_get(&out_q, &b, K_NO_WAIT) == 0) {
-				buf_put(b);
-			}
-		}
+		bufs_drain_queue();
 		rs.st.cycles_x100 =
 			rs.cyc_pairs != 0U ? (uint32_t)(rs.cyc * 100U / rs.cyc_pairs) : 0U;
 		atomic_set(&active, 0);
@@ -1622,26 +1699,26 @@ static int16_t bench_q[BENCH_H + BLOCK_PAIRS] __aligned(16)
  */
 static uint32_t bench_fill(uint32_t pairs)
 {
-	uint32_t x = 12345, cyc = 0;
+	uint32_t noise_state = 12345, cyc = 0;
 
 	memset(bench_i, 0, sizeof(bench_i));
 	memset(bench_q, 0, sizeof(bench_q));
-	for (uint32_t p = 0; p < pairs; p += BLOCK_PAIRS) {
+	for (uint32_t pair = 0; pair < pairs; pair += BLOCK_PAIRS) {
 		unsigned int key;
-		uint32_t t;
+		uint32_t start_cycles;
 
 		memmove(bench_i, &bench_i[BLOCK_PAIRS], 2U * BENCH_H);
 		memmove(bench_q, &bench_q[BLOCK_PAIRS], 2U * BENCH_H);
 		for (uint32_t k = 0; k < BLOCK_PAIRS; k++) {
-			x = x * 1664525U + 1013904223U;
-			bench_i[BENCH_H + k] = (int16_t)((x >> 16) & 0x3fffU) - 8192;
-			x = x * 1664525U + 1013904223U;
-			bench_q[BENCH_H + k] = (int16_t)((x >> 16) & 0x3fffU) - 8192;
+			noise_state = noise_state * 1664525U + 1013904223U;
+			bench_i[BENCH_H + k] = (int16_t)((noise_state >> 16) & 0x3fffU) - 8192;
+			noise_state = noise_state * 1664525U + 1013904223U;
+			bench_q[BENCH_H + k] = (int16_t)((noise_state >> 16) & 0x3fffU) - 8192;
 		}
 		key = arch_irq_lock();
-		t = esp_sdr_ccount();
-		sink(NULL, &bench_i[BENCH_H], &bench_q[BENCH_H], BLOCK_PAIRS, p);
-		cyc += esp_sdr_ccount() - t;
+		start_cycles = esp_sdr_ccount();
+		sink(NULL, &bench_i[BENCH_H], &bench_q[BENCH_H], BLOCK_PAIRS, pair);
+		cyc += esp_sdr_ccount() - start_cycles;
 		arch_irq_unlock(key);
 	}
 	return cyc;
@@ -1649,114 +1726,152 @@ static uint32_t bench_fill(uint32_t pairs)
 
 #if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
 /*
+ * Scratch of the kernel checks, in internal RAM: the post kernel's frames, their input, and the C
+ * reference bank (about 2 KB: never on the caller's stack).
+ */
+static frame_t bench_got[8] __aligned(16) ESP_SDR_DATA_F(SCRATCH, bench_got, NOINIT);
+static frame_t bench_sums8[8] __aligned(16) ESP_SDR_DATA_F(SCRATCH, bench_sums8, NOINIT);
+static struct chancap_pfb bench_ref ESP_SDR_DATA(BULK, bench_ref);
+
+/* Count a kernel against C mismatch; true for the first few, which are worth a log line. */
+static bool bench_count_mismatch(struct esp_sdr_chancap_bench_result *res)
+{
+	return res->mismatches++ < 4U;
+}
+
+/* The first frame of the last block, @p written pairs in. */
+static uint64_t bench_first_checked_frame(uint64_t written)
+{
+	return (written >> 3) - BLOCK_PAIRS / 8U;
+}
+
+/* The branch sums of the last block's frames (their windows still in the bench buffer). */
+static void bench_check_sums(uint64_t written, struct esp_sdr_chancap_bench_result *res)
+{
+	struct bank2 *bank = snk.b2;
+	uint64_t frame_end = written >> 3, frame_begin = bench_first_checked_frame(written);
+
+	bench_ref = rs.pfb;
+	for (uint64_t j = frame_begin; j < frame_end; j++) {
+		/* Frame j's window starts FAST_HIST pairs before its first new pair. */
+		uint32_t start = BENCH_H + (uint32_t)((j - frame_begin) << 3) - FAST_HIST;
+		const frame_t *sums_frame = &bank->ho.fast.sums[(uint32_t)j & SUMS_MASK];
+		int16_t lane_i[8], lane_q[8];
+
+		chancap_pfb_sums(&bench_ref, &bench_i[start], &bench_q[start], lane_i, lane_q);
+		for (unsigned int i = 0; i < 8; i++) {
+			if ((*sums_frame)[i] == lane_i[i] && (*sums_frame)[8U + i] == lane_q[i]) {
+				continue;
+			}
+			if (bench_count_mismatch(res)) {
+				LOG_WRN("sums frame %u lane %u: kernel %d %d, C %d %d",
+					(unsigned int)j, i, (*sums_frame)[i], (*sums_frame)[8U + i],
+					lane_i[i], lane_q[i]);
+			}
+		}
+	}
+}
+
+/* Post on 8 frames from an even one, into bench_got. */
+static void bench_check_post(uint64_t written, struct esp_sdr_chancap_bench_result *res)
+{
+	struct bank2 *bank = snk.b2;
+	uint64_t frame_begin = bench_first_checked_frame(written);
+	struct chancap_post_job post_job = {.in = bench_sums8, .out = bench_got, .n = 8U,
+					    .tab = bank->kern.post[0]};
+
+	memcpy(bench_sums8, &bank->ho.fast.sums[(uint32_t)frame_begin & SUMS_MASK],
+	       sizeof(bench_sums8));
+	esp_sdr_chancap_post_n(&post_job);
+	bench_ref = rs.pfb;
+	bench_ref.frames = frame_begin;
+	for (unsigned int frame = 0; frame < 8; frame++) {
+		int16_t lane_i[8], lane_q[8], out_i[8], out_q[8];
+
+		memcpy(lane_i, &bench_sums8[frame][0], 16);
+		memcpy(lane_q, &bench_sums8[frame][8], 16);
+		chancap_pfb_post(&bench_ref, lane_i, lane_q, out_i, out_q);
+		for (unsigned int lane = 0; lane < 8; lane++) {
+			if (bench_got[frame][lane] == out_i[lane] &&
+			    bench_got[frame][8U + lane] == out_q[lane]) {
+				continue;
+			}
+			if (bench_count_mismatch(res)) {
+				LOG_WRN("post frame %u lane %u: kernel %d %d, C %d %d", frame, lane,
+					bench_got[frame][lane], bench_got[frame][8U + lane],
+					out_i[lane], out_q[lane]);
+			}
+		}
+	}
+}
+
+/* The detector's power of 32 frames (of sums here), and the gate's energy; needs bench_got. */
+static void bench_check_power(uint64_t written, struct esp_sdr_chancap_bench_result *res)
+{
+	struct bank2 *bank = snk.b2;
+	const frame_t *frames = &bank->ho.fast.sums[(uint32_t)bench_first_checked_frame(written) &
+						    SUMS_MASK];
+	struct chancap_power_job power_job = {
+		.frames = frames, .fine = bank->kern.fine, .coarse = bank->kern.coarse,
+		.n = DET_SAMPLES, .sf = DET_SF, .sc = DET_SC,
+	};
+	int16_t ref_fine[8], ref_coarse[8];
+
+	esp_sdr_chancap_power(&power_job);
+	chancap_power_n((const int16_t(*)[16])frames, power_job.n, power_job.sf, power_job.sc,
+			ref_fine, ref_coarse);
+	for (unsigned int lane = 0; lane < 8; lane++) {
+		if (bank->kern.fine[lane] == ref_fine[lane] &&
+		    bank->kern.coarse[lane] == ref_coarse[lane]) {
+			continue;
+		}
+		if (bench_count_mismatch(res)) {
+			LOG_WRN("power lane %u: kernel %d %d, C %d %d", lane, bank->kern.fine[lane],
+				bank->kern.coarse[lane], ref_fine[lane], ref_coarse[lane]);
+		}
+	}
+	for (unsigned int pass = 0; pass < 2; pass++) {
+		const frame_t *source = pass == 0U ? bench_got : frames;
+		uint32_t energy_kernel = esp_sdr_chancap_energy(source, 8U, GATE_SHIFT);
+		uint32_t energy_ref = chancap_energy((const int16_t(*)[16])source, 8U, GATE_SHIFT);
+
+		if (energy_kernel != energy_ref && bench_count_mismatch(res)) {
+			LOG_WRN("energy: kernel %u, C %u", energy_kernel, energy_ref);
+		}
+	}
+}
+
+/* The transpose of bench_got: lane c's sample f is frame f's lane c. */
+static void bench_check_transpose(struct esp_sdr_chancap_bench_result *res)
+{
+	struct kern *kern = &snk.b2->kern;
+	struct chancap_transpose_job transpose_job = {.frames = bench_got, .out = kern->lanes,
+						      .si = kern->si, .sq = kern->sq};
+
+	esp_sdr_chancap_transpose8(&transpose_job);
+	for (unsigned int lane = 0; lane < 8; lane++) {
+		for (unsigned int frame = 0; frame < 8; frame++) {
+			if (kern->lanes[lane][2U * frame] == bench_got[frame][lane] &&
+			    kern->lanes[lane][2U * frame + 1U] == bench_got[frame][8U + lane]) {
+				continue;
+			}
+			if (bench_count_mismatch(res)) {
+				LOG_WRN("transpose lane %u frame %u", lane, frame);
+			}
+		}
+	}
+}
+
+/*
  * The fast path's kernels against the C reference on what bench_fill() left: the branch sums of
- * the last block's frames (their windows still in the bench buffer), then post, power and the
- * transpose on 8 of them.
+ * the last block's frames, then post, power and the transpose on 8 of them.
  */
 static void bench_check_fast(uint64_t written, struct esp_sdr_chancap_bench_result *res)
 {
-	struct bank2 *b2 = snk.b2;
-	static frame_t got[8] __aligned(16) ESP_SDR_DATA_F(SCRATCH, got, NOINIT);
-	static frame_t sums8[8] __aligned(16) ESP_SDR_DATA_F(SCRATCH, sums8, NOINIT);
-	uint64_t jend = written >> 3, j0 = jend - BLOCK_PAIRS / 8U;
-	/* About 2 KB: never on the caller's stack. */
-	static struct chancap_pfb ref ESP_SDR_DATA(BULK, ref);
-	ref = rs.pfb;
-	for (uint64_t j = j0; j < jend; j++) {
-		/* Frame j's window starts FAST_HIST pairs before its first new pair. */
-		uint32_t start = BENCH_H + (uint32_t)((j - j0) << 3) - FAST_HIST;
-		const frame_t *s = &b2->ho.fast.sums[(uint32_t)j & SUMS_MASK];
-		int16_t ui[8], uq[8];
-
-		chancap_pfb_sums(&ref, &bench_i[start], &bench_q[start], ui, uq);
-		for (unsigned int i = 0; i < 8; i++) {
-			if ((*s)[i] != ui[i] || (*s)[8U + i] != uq[i]) {
-				if (res->mismatches < 4U) {
-					LOG_WRN("sums frame %u lane %u: kernel %d %d, C %d %d",
-						(unsigned int)j, i, (*s)[i], (*s)[8U + i], ui[i], uq[i]);
-				}
-				res->mismatches++;
-			}
-		}
-	}
-	/* Post on 8 frames from an even one, then their power. */
-	memcpy(sums8, &b2->ho.fast.sums[(uint32_t)j0 & SUMS_MASK], sizeof(sums8));
-	{
-		struct chancap_post_job pj = {.in = sums8, .out = got, .n = 8U,
-					      .tab = b2->kern.post[0]};
-
-		esp_sdr_chancap_post_n(&pj);
-	}
-	ref.frames = j0;
-	for (unsigned int f = 0; f < 8; f++) {
-		int16_t ui[8], uq[8], oi[8], oq[8];
-
-		memcpy(ui, &sums8[f][0], 16);
-		memcpy(uq, &sums8[f][8], 16);
-		chancap_pfb_post(&ref, ui, uq, oi, oq);
-		for (unsigned int c = 0; c < 8; c++) {
-			if (got[f][c] != oi[c] || got[f][8U + c] != oq[c]) {
-				if (res->mismatches < 4U) {
-					LOG_WRN("post frame %u lane %u: kernel %d %d, C %d %d", f, c,
-						got[f][c], got[f][8U + c], oi[c], oq[c]);
-				}
-				res->mismatches++;
-			}
-		}
-	}
-	/* The detector's power of 32 frames (of sums here), and the gate's energy. */
-	{
-		const frame_t *fr = &b2->ho.fast.sums[(uint32_t)j0 & SUMS_MASK];
-		struct chancap_power_job wj = {
-			.frames = fr, .fine = b2->kern.fine, .coarse = b2->kern.coarse,
-			.n = DET_SAMPLES, .sf = DET_SF, .sc = DET_SC,
-		};
-		int16_t rf[8], rc[8];
-		uint32_t e, er;
-
-		esp_sdr_chancap_power(&wj);
-		chancap_power_n((const int16_t(*)[16])fr, wj.n, wj.sf, wj.sc, rf, rc);
-		for (unsigned int c = 0; c < 8; c++) {
-			if (b2->kern.fine[c] != rf[c] || b2->kern.coarse[c] != rc[c]) {
-				if (res->mismatches < 4U) {
-					LOG_WRN("power lane %u: kernel %d %d, C %d %d", c,
-						b2->kern.fine[c], b2->kern.coarse[c], rf[c], rc[c]);
-				}
-				res->mismatches++;
-			}
-		}
-		for (unsigned int t = 0; t < 2; t++) {
-			const frame_t *g = t == 0U ? got : fr;
-
-			e = esp_sdr_chancap_energy(g, 8U, GATE_SHIFT);
-			er = chancap_energy((const int16_t(*)[16])g, 8U, GATE_SHIFT);
-			if (e != er) {
-				if (res->mismatches < 4U) {
-					LOG_WRN("energy: kernel %u, C %u", e, er);
-				}
-				res->mismatches++;
-			}
-		}
-	}
-	/* The transpose: lane c's sample f is frame f's lane c. */
-	{
-		struct kern *k = &b2->kern;
-		struct chancap_transpose_job tj = {.frames = got, .out = k->lanes, .si = k->si,
-						   .sq = k->sq};
-
-		esp_sdr_chancap_transpose8(&tj);
-		for (unsigned int c = 0; c < 8; c++) {
-			for (unsigned int f = 0; f < 8; f++) {
-				if (k->lanes[c][2U * f] != got[f][c] ||
-				    k->lanes[c][2U * f + 1U] != got[f][8U + c]) {
-					if (res->mismatches < 4U) {
-						LOG_WRN("transpose lane %u frame %u", c, f);
-					}
-					res->mismatches++;
-				}
-			}
-		}
-	}
+	bench_check_sums(written, res);
+	bench_check_post(written, res);
+	bench_check_power(written, res);
+	bench_check_transpose(res);
 }
 
 /*
@@ -1765,53 +1880,62 @@ static void bench_check_fast(uint64_t written, struct esp_sdr_chancap_bench_resu
  */
 static void bench_check_ddc(uint64_t written, struct esp_sdr_chancap_bench_result *res)
 {
-	struct bank2 *b2 = snk.b2;
+	struct bank2 *bank = snk.b2;
 	static int16_t ref_mi[DDC_BUF] ESP_SDR_DATA_F(SCRATCH, ref_mi, NOINIT),
 		ref_mq[DDC_BUF] ESP_SDR_DATA_F(SCRATCH, ref_mq, NOINIT);
 	static int16_t out[2U * SUB_PAIRS / 4U] ESP_SDR_DATA_F(SCRATCH, out, NOINIT);
 	const struct chancap_ddc *ddc = &rs.ddc[0];
-	struct ddc_kern *k = &ddck[0];
-	int16_t *mi = b2->dmi[0], *mq = b2->dmq[0];
+	struct ddc_kern *kern = &ddck[0];
+	int16_t *mixed_i = bank->dmi[0], *mixed_q = bank->dmq[0];
 	uint64_t pair = written - BLOCK_PAIRS;
-	uint32_t at = (uint32_t)(pair & HO_MASK), hist = (uint32_t)((pair - CHANCAP_DDC_L) & HO_MASK);
+	uint32_t window_start = (uint32_t)(pair & HO_MASK),
+		 hist = (uint32_t)((pair - CHANCAP_DDC_L) & HO_MASK);
 	unsigned int pmask = ddc->period - 1U, outs = SUB_PAIRS / rs.d;
-	struct chancap_mix_job hj = {
-		.xi = &b2->ho.raw.hi[hist], .xq = &b2->ho.raw.hq[hist],
-		.tab = k->mix[((uint32_t)(pair - CHANCAP_DDC_L) & pmask) >> 3], .n = CHANCAP_DDC_L,
-		.mi = mi, .mq = mq,
+	struct chancap_mix_job history_mix_job = {
+		.xi = &bank->ho.raw.hi[hist],
+		.xq = &bank->ho.raw.hq[hist],
+		.tab = kern->mix[((uint32_t)(pair - CHANCAP_DDC_L) & pmask) >> 3],
+		.n = CHANCAP_DDC_L,
+		.mi = mixed_i,
+		.mq = mixed_q,
 	};
-	struct chancap_mix_job mj = {
-		.xi = &b2->ho.raw.hi[at], .xq = &b2->ho.raw.hq[at],
-		.tab = k->mix[((uint32_t)pair & pmask) >> 3], .n = SUB_PAIRS,
-		.mi = &mi[CHANCAP_DDC_L], .mq = &mq[CHANCAP_DDC_L],
+	struct chancap_mix_job mix_job = {
+		.xi = &bank->ho.raw.hi[window_start], .xq = &bank->ho.raw.hq[window_start],
+		.tab = kern->mix[((uint32_t)pair & pmask) >> 3], .n = SUB_PAIRS,
+		.mi = &mixed_i[CHANCAP_DDC_L], .mq = &mixed_q[CHANCAP_DDC_L],
 	};
-	struct chancap_fir_job fj = {.mi = mi, .mq = mq, .h = k->h, .hs = k->hs, .out = out,
-				     .n = outs, .shift = CHANCAP_H_SHIFT, .d = rs.d};
+	struct chancap_fir_job fir_job = {.mi = mixed_i,
+					  .mq = mixed_q,
+					  .h = kern->h,
+					  .hs = kern->hs,
+					  .out = out,
+					  .n = outs,
+					  .shift = CHANCAP_H_SHIFT,
+					  .d = rs.d};
 
-	esp_sdr_chancap_mix(&hj);
-	esp_sdr_chancap_mix(&mj);
-	chancap_ddc_mix(ddc, &b2->ho.raw.hi[hist], &b2->ho.raw.hq[hist], pair - CHANCAP_DDC_L,
+	esp_sdr_chancap_mix(&history_mix_job);
+	esp_sdr_chancap_mix(&mix_job);
+	chancap_ddc_mix(ddc, &bank->ho.raw.hi[hist], &bank->ho.raw.hq[hist], pair - CHANCAP_DDC_L,
 			DDC_BUF, ref_mi, ref_mq);
-	for (unsigned int t = 0; t < DDC_BUF; t++) {
-		if (mi[t] != ref_mi[t] || mq[t] != ref_mq[t]) {
-			if (res->mismatches < 4U) {
-				LOG_WRN("mix pair %u: kernel %d %d, C %d %d", t, mi[t], mq[t],
-					ref_mi[t], ref_mq[t]);
+	for (unsigned int i = 0; i < DDC_BUF; i++) {
+		if (mixed_i[i] != ref_mi[i] || mixed_q[i] != ref_mq[i]) {
+			if (bench_count_mismatch(res)) {
+				LOG_WRN("mix pair %u: kernel %d %d, C %d %d", i, mixed_i[i],
+					mixed_q[i], ref_mi[i], ref_mq[i]);
 			}
-			res->mismatches++;
 		}
 	}
-	esp_sdr_chancap_ddc_fir(&fj);
+	esp_sdr_chancap_ddc_fir(&fir_job);
 	for (unsigned int j = 0; j < outs; j++) {
-		int16_t oi, oq;
+		int16_t out_i, out_q;
 
-		chancap_ddc_fir(ddc, &ref_mi[rs.d * j + rs.d], &ref_mq[rs.d * j + rs.d], &oi, &oq);
-		if (out[2U * j] != oi || out[2U * j + 1U] != oq) {
-			if (res->mismatches < 4U) {
+		chancap_ddc_fir(ddc, &ref_mi[rs.d * j + rs.d], &ref_mq[rs.d * j + rs.d], &out_i,
+				&out_q);
+		if (out[2U * j] != out_i || out[2U * j + 1U] != out_q) {
+			if (bench_count_mismatch(res)) {
 				LOG_WRN("fir output %u: kernel %d %d, C %d %d", j, out[2U * j],
-					out[2U * j + 1U], oi, oq);
+					out[2U * j + 1U], out_i, out_q);
 			}
-			res->mismatches++;
 		}
 	}
 }
@@ -1819,89 +1943,217 @@ static void bench_check_ddc(uint64_t written, struct esp_sdr_chancap_bench_resul
 /* Each fast kernel alone, interrupts masked: cycles per call. */
 static void bench_kernels(struct esp_sdr_chancap_bench_result *res)
 {
-	struct bank2 *b2 = snk.b2;
+	struct bank2 *bank = snk.b2;
 	static frame_t out8[8] __aligned(16) ESP_SDR_DATA_F(SCRATCH, out8, NOINIT);
 	/* The last block's 64 frames, from the bench buffer as the sink computes them. */
-	struct chancap_sums_job sj = {
-		.xi = &bench_i[BENCH_H - FAST_HIST], .xq = &bench_q[BENCH_H - FAST_HIST],
-		.hk = b2->kern.hk, .k = rs.pfb.k, .n = BLOCK_PAIRS / 8U, .out = b2->ho.fast.sums,
-		.shift = CHANCAP_H_SHIFT, .stride = 16U,
+	struct chancap_sums_job sums_job = {
+		.xi = &bench_i[BENCH_H - FAST_HIST],
+		.xq = &bench_q[BENCH_H - FAST_HIST],
+		.hk = bank->kern.hk,
+		.k = rs.pfb.k,
+		.n = BLOCK_PAIRS / 8U,
+		.out = bank->ho.fast.sums,
+		.shift = CHANCAP_H_SHIFT,
+		.stride = 16U,
 	};
-	struct chancap_post_job pj = {.in = b2->ho.fast.sums, .out = out8, .n = 8U,
-				      .tab = b2->kern.post[0]};
+	struct chancap_post_job post_job = {.in = bank->ho.fast.sums, .out = out8, .n = 8U,
+				      .tab = bank->kern.post[0]};
 	/* The detector's call: 32 frames (the sums ring's as data). */
-	struct chancap_power_job wj = {.frames = b2->ho.fast.sums, .fine = b2->kern.fine,
-				       .coarse = b2->kern.coarse, .n = DET_SAMPLES, .sf = DET_SF,
+	struct chancap_power_job power_job = {.frames = bank->ho.fast.sums, .fine = bank->kern.fine,
+				       .coarse = bank->kern.coarse, .n = DET_SAMPLES, .sf = DET_SF,
 				       .sc = DET_SC};
 	unsigned int key = arch_irq_lock();
-	uint32_t t;
+	uint32_t start_cycles;
 
-	t = esp_sdr_ccount();
-	for (unsigned int r = 0; r < 4; r++) {
-		esp_sdr_chancap_sums_n(&sj);
+	start_cycles = esp_sdr_ccount();
+	for (unsigned int i = 0; i < 4; i++) {
+		esp_sdr_chancap_sums_n(&sums_job);
 	}
-	res->sums_cyc = (esp_sdr_ccount() - t) / (4U * 64U);
-	t = esp_sdr_ccount();
-	for (unsigned int r = 0; r < 64; r++) {
-		esp_sdr_chancap_post_n(&pj);
+	res->sums_cyc = (esp_sdr_ccount() - start_cycles) / (4U * 64U);
+	start_cycles = esp_sdr_ccount();
+	for (unsigned int i = 0; i < 64; i++) {
+		esp_sdr_chancap_post_n(&post_job);
 	}
-	res->post_cyc = (esp_sdr_ccount() - t) / 64U;
-	t = esp_sdr_ccount();
-	for (unsigned int r = 0; r < 64; r++) {
-		esp_sdr_chancap_power(&wj);
+	res->post_cyc = (esp_sdr_ccount() - start_cycles) / 64U;
+	start_cycles = esp_sdr_ccount();
+	for (unsigned int i = 0; i < 64; i++) {
+		esp_sdr_chancap_power(&power_job);
 	}
-	res->power_cyc = (esp_sdr_ccount() - t) / 64U;
+	res->power_cyc = (esp_sdr_ccount() - start_cycles) / 64U;
 	arch_irq_unlock(key);
 }
 #endif
+
+/* The ring's CPU: unpack and sink, as a run has them (the fast path's sums included). */
+static void bench_ring(struct esp_sdr_chancap_bench_result *res)
+{
+	struct esp_sdr_ring_cfg ring_cfg = {.decim = ESP_SDR_RING_DECIM_RAW, .sink = sink};
+	struct esp_sdr_ring_bench_result ring_res;
+
+	snk.expect = ~0ULL;
+	if (esp_sdr_ring_bench(&ring_cfg, 4, &ring_res) != 0) {
+		return;
+	}
+	res->ring_x100 = ring_res.cycles_x100;
+	res->ring_unpack_x100 = ring_res.stage_x100[0];
+	res->ring_sink_x100 = ring_res.stage_x100[1];
+	res->ring_hist_x100 = ring_res.stage_x100[3];
+}
+
+/* The channelizer over the filled hand-over ring, every sub-block, timed per kernel and channel. */
+static void bench_channelizer(uint32_t pairs, struct esp_sdr_chancap_bench_result *res)
+{
+	uint32_t run_cycles = 0;
+
+	rs.lb_subs = 2;
+	rs.run_pair = 0;
+	apply_thresholds();
+	prof_kern = 0;
+	prof_chan = 0;
+	prof_on = true;
+	for (uint32_t pair = 0; pair < pairs; pair += SUB_PAIRS) {
+		unsigned int key = arch_irq_lock();
+		uint32_t start_cycles = esp_sdr_ccount();
+
+		if (!rs.running) {
+			run_restart(pair);
+		}
+		/* The data wraps in the hand-over ring: every sub-block is a valid one. */
+		run_sub((uint64_t)pair, true);
+		run_cycles += esp_sdr_ccount() - start_cycles;
+		arch_irq_unlock(key);
+	}
+	prof_on = false;
+	res->block_x100 = (uint32_t)((uint64_t)run_cycles * 100U / pairs);
+	res->kern_x100 = (uint32_t)((uint64_t)prof_kern * 100U / pairs);
+	res->chan_x100 = (uint32_t)((uint64_t)prof_chan * 100U / pairs);
+}
+
+/* The filter bank alone on the C path. */
+static void bench_pfb_c(uint32_t pairs, struct esp_sdr_chancap_bench_result *res)
+{
+	int16_t out_i[CHANNELS_MAX], out_q[CHANNELS_MAX];
+	uint32_t start_cycles = esp_sdr_ccount();
+	unsigned int frames = pairs / rs.d;
+
+	for (unsigned int j = 0; j < frames; j++) {
+		uint32_t window_start =
+			(uint32_t)(((uint64_t)j * rs.d + rs.pfb.m - rs.pfb.l) & HO_MASK);
+
+		chancap_pfb_frame(&rs.pfb, &snk.b2->ho.raw.hi[window_start],
+				  &snk.b2->ho.raw.hq[window_start], out_i, out_q);
+	}
+	res->pfb_x100 = (uint32_t)((uint64_t)(esp_sdr_ccount() - start_cycles) * 100U / pairs);
+}
+
+#if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
+/* One decimator channel on the kernels, as run_sub() runs it. */
+static void bench_ddc_fast(uint32_t pairs, struct esp_sdr_chancap_bench_result *res)
+{
+	struct ddc_kern *kern = &ddck[0];
+	int16_t *mixed_i = snk.b2->dmi[0], *mixed_q = snk.b2->dmq[0];
+	struct chancap_mix_job mix_job = {
+		.xi = snk.b2->ho.raw.hi, .xq = snk.b2->ho.raw.hq, .tab = kern->mix[0],
+		.n = SUB_PAIRS, .mi = &mixed_i[CHANCAP_DDC_L], .mq = &mixed_q[CHANCAP_DDC_L],
+	};
+	struct chancap_fir_job fir_job = {.mi = mixed_i,
+					  .mq = mixed_q,
+					  .h = kern->h,
+					  .hs = kern->hs,
+					  .out = snk.b2->lb.lb,
+					  .n = SUB_PAIRS / rs.d,
+					  .shift = CHANCAP_H_SHIFT,
+					  .d = rs.d};
+	uint32_t start_cycles;
+
+	bench_check_ddc(HO_PAIRS, res);
+	start_cycles = esp_sdr_ccount();
+	for (uint32_t pair = 0; pair < pairs; pair += SUB_PAIRS) {
+		esp_sdr_chancap_copy(mixed_i, &mixed_i[SUB_PAIRS], CHANCAP_DDC_L);
+		esp_sdr_chancap_copy(mixed_q, &mixed_q[SUB_PAIRS], CHANCAP_DDC_L);
+		esp_sdr_chancap_mix(&mix_job);
+		esp_sdr_chancap_ddc_fir(&fir_job);
+	}
+	res->ddc_x100 = (uint32_t)((uint64_t)(esp_sdr_ccount() - start_cycles) * 100U / pairs);
+}
+#endif
+
+/* One decimator channel as run_sub() runs it on the C path: a mix per pair, a filter per output. */
+static void bench_ddc_c(uint32_t pairs, struct esp_sdr_chancap_bench_result *res)
+{
+	static volatile int32_t ddc_sink;
+	struct chancap_ddc *ddc = &rs.ddc[0];
+	int16_t *mixed_i = snk.b2->dmi[0], *mixed_q = snk.b2->dmq[0];
+	int16_t out_i, out_q;
+	uint32_t start_cycles = esp_sdr_ccount();
+
+	for (uint32_t pair = 0; pair < pairs; pair += SUB_PAIRS) {
+		uint32_t window_start = pair & HO_MASK;
+
+		chancap_ddc_mix(ddc, &snk.b2->ho.raw.hi[window_start],
+				&snk.b2->ho.raw.hq[window_start], pair, SUB_PAIRS,
+				&mixed_i[CHANCAP_DDC_L], &mixed_q[CHANCAP_DDC_L]);
+		for (unsigned int window = rs.d; window <= SUB_PAIRS; window += rs.d) {
+			chancap_ddc_fir(ddc, &mixed_i[window], &mixed_q[window], &out_i, &out_q);
+			/* A volatile sink, or the compiler drops the arithmetic. */
+			ddc_sink += out_i + out_q;
+		}
+		memcpy(mixed_i, &mixed_i[SUB_PAIRS], 2U * CHANCAP_DDC_L);
+		memcpy(mixed_q, &mixed_q[SUB_PAIRS], 2U * CHANCAP_DDC_L);
+	}
+	res->ddc_x100 = (uint32_t)((uint64_t)(esp_sdr_ccount() - start_cycles) * 100U / pairs);
+}
+
+/* The engines alone, on the C paths (and the decimator's kernels). */
+static void bench_engines_alone(uint32_t pairs, struct esp_sdr_chancap_bench_result *res)
+{
+	if (!rs.fast && rs.engine == ENGINE_PFB) {
+		bench_pfb_c(pairs, res);
+		return;
+	}
+#if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
+	if (rs.ddc_fast) {
+		bench_ddc_fast(pairs, res);
+		return;
+	}
+#endif
+	if (rs.engine == ENGINE_DDC) {
+		bench_ddc_c(pairs, res);
+	}
+}
 
 ESP_SDR_CODE(COLD, esp_sdr_chancap_bench)
 int esp_sdr_chancap_bench(const struct esp_sdr_chancap_cfg *cfg, uint32_t pairs,
 			  struct esp_sdr_chancap_bench_result *res)
 {
-	struct esp_sdr_chancap_cfg c = *cfg;
+	struct esp_sdr_chancap_cfg bench_cfg = *cfg;
 	int ret;
 
 	lock_init();
-	k_mutex_lock(&lock, K_FOREVER);
+	ESP_SDR_MUTEX_GUARD(&lock);
 	if (atomic_get(&active) != 0) {
-		k_mutex_unlock(&lock);
 		return -EBUSY;
 	}
 	if (pairs == 0U || pairs % BLOCK_PAIRS != 0U) {
-		k_mutex_unlock(&lock);
 		return -EINVAL;
 	}
 	memset(&rs, 0, sizeof(rs));
 	memset(&snk, 0, sizeof(snk));
 	memset(res, 0, sizeof(*res));
-	c.cb = bench_cb;
-	c.user = NULL;
-	rs.cfg = c;
-	ret = plan(&c);
+	bench_cfg.cb = bench_cb;
+	bench_cfg.user = NULL;
+	rs.cfg = bench_cfg;
+	ret = plan(&bench_cfg);
 	if (ret != 0) {
-		k_mutex_unlock(&lock);
 		return ret;
 	}
-	setup(&c);
+	setup(&bench_cfg);
 	res->fast = rs.fast;
 	esp_sdr_pie_enable();
 	atomic_set(&gates, GATE_CH);
-	atomic_set(&thresholds, ((atomic_val_t)(uint16_t)c.ch_threshold_db << 16) |
-					(uint16_t)c.wb_threshold_db);
-	/* The ring's CPU: unpack and sink, as a run has them (the fast path's sums included). */
-	{
-		struct esp_sdr_ring_cfg rcfg = {.decim = ESP_SDR_RING_DECIM_RAW, .sink = sink};
-		struct esp_sdr_ring_bench_result rres;
-
-		snk.expect = ~0ULL;
-		if (esp_sdr_ring_bench(&rcfg, 4, &rres) == 0) {
-			res->ring_x100 = rres.cycles_x100;
-			res->ring_unpack_x100 = rres.stage_x100[0];
-			res->ring_sink_x100 = rres.stage_x100[1];
-			res->ring_hist_x100 = rres.stage_x100[3];
-		}
-	}
+	atomic_set(&thresholds, ((atomic_val_t)(uint16_t)bench_cfg.ch_threshold_db << 16) |
+					(uint16_t)bench_cfg.wb_threshold_db);
+	bench_ring(res);
 	/* The hand-over ring full of known input, then the channelizer over it, every sub-block. */
 	snk.expect = ~0ULL;
 	res->sink_x100 = (uint32_t)((uint64_t)bench_fill(HO_PAIRS) * 100U / HO_PAIRS);
@@ -1913,103 +2165,12 @@ int esp_sdr_chancap_bench(const struct esp_sdr_chancap_cfg *cfg, uint32_t pairs,
 		bench_fill(HO_PAIRS);
 	}
 #endif
-	{
-		uint32_t t_run = 0;
-
-		rs.lb_subs = 2;
-		rs.run_pair = 0;
-		apply_thresholds();
-		prof_kern = 0;
-		prof_chan = 0;
-		prof_on = true;
-		for (uint32_t p = 0; p < pairs; p += SUB_PAIRS) {
-			unsigned int key = arch_irq_lock();
-			uint32_t t1 = esp_sdr_ccount();
-
-			if (!rs.running) {
-				run_restart(p);
-			}
-			/* The data wraps in the hand-over ring: every sub-block is a valid one. */
-			run_sub((uint64_t)p, true);
-			t_run += esp_sdr_ccount() - t1;
-			arch_irq_unlock(key);
-		}
-		prof_on = false;
-		res->block_x100 = (uint32_t)((uint64_t)t_run * 100U / pairs);
-		res->kern_x100 = (uint32_t)((uint64_t)prof_kern * 100U / pairs);
-		res->chan_x100 = (uint32_t)((uint64_t)prof_chan * 100U / pairs);
-	}
-	/* The engines alone, on the C paths. */
-	if (!rs.fast && rs.engine == ENGINE_PFB) {
-		int16_t oi[CHANNELS_MAX], oq[CHANNELS_MAX];
-		uint32_t t1 = esp_sdr_ccount();
-		unsigned int frames = pairs / rs.d;
-
-		for (unsigned int j = 0; j < frames; j++) {
-			uint32_t at = (uint32_t)(((uint64_t)j * rs.d + rs.pfb.m - rs.pfb.l) & HO_MASK);
-
-			chancap_pfb_frame(&rs.pfb, &snk.b2->ho.raw.hi[at], &snk.b2->ho.raw.hq[at], oi,
-					  oq);
-		}
-		res->pfb_x100 = (uint32_t)((uint64_t)(esp_sdr_ccount() - t1) * 100U / pairs);
-#if defined(CONFIG_ESP_SDR_CHANCAP_SIMD)
-	} else if (rs.ddc_fast) {
-		/* One channel on the kernels, as run_sub() runs it. */
-		struct ddc_kern *k = &ddck[0];
-		int16_t *mi = snk.b2->dmi[0], *mq = snk.b2->dmq[0];
-		struct chancap_mix_job mj = {
-			.xi = snk.b2->ho.raw.hi, .xq = snk.b2->ho.raw.hq, .tab = k->mix[0],
-			.n = SUB_PAIRS, .mi = &mi[CHANCAP_DDC_L], .mq = &mq[CHANCAP_DDC_L],
-		};
-		struct chancap_fir_job fj = {.mi = mi, .mq = mq, .h = k->h, .hs = k->hs,
-					     .out = snk.b2->lb.lb, .n = SUB_PAIRS / rs.d,
-					     .shift = CHANCAP_H_SHIFT, .d = rs.d};
-		uint32_t t1;
-
-		bench_check_ddc(HO_PAIRS, res);
-		t1 = esp_sdr_ccount();
-		for (uint32_t p = 0; p < pairs; p += SUB_PAIRS) {
-			esp_sdr_chancap_copy(mi, &mi[SUB_PAIRS], CHANCAP_DDC_L);
-			esp_sdr_chancap_copy(mq, &mq[SUB_PAIRS], CHANCAP_DDC_L);
-			esp_sdr_chancap_mix(&mj);
-			esp_sdr_chancap_ddc_fir(&fj);
-		}
-		res->ddc_x100 = (uint32_t)((uint64_t)(esp_sdr_ccount() - t1) * 100U / pairs);
-#endif
-	} else if (rs.engine == ENGINE_DDC) {
-		/* One channel as run_sub() runs it: a mix per pair, a filter per output. */
-		static volatile int32_t ddc_sink;
-		struct chancap_ddc *ddc = &rs.ddc[0];
-		int16_t *mi = snk.b2->dmi[0], *mq = snk.b2->dmq[0];
-		int16_t oi, oq;
-		uint32_t t1 = esp_sdr_ccount();
-
-		for (uint32_t p = 0; p < pairs; p += SUB_PAIRS) {
-			uint32_t at = p & HO_MASK;
-
-			chancap_ddc_mix(ddc, &snk.b2->ho.raw.hi[at], &snk.b2->ho.raw.hq[at], p,
-					SUB_PAIRS, &mi[CHANCAP_DDC_L], &mq[CHANCAP_DDC_L]);
-			for (unsigned int w = rs.d; w <= SUB_PAIRS; w += rs.d) {
-				chancap_ddc_fir(ddc, &mi[w], &mq[w], &oi, &oq);
-				/* A volatile sink, or the compiler drops the arithmetic. */
-				ddc_sink += oi + oq;
-			}
-			memcpy(mi, &mi[SUB_PAIRS], 2U * CHANCAP_DDC_L);
-			memcpy(mq, &mq[SUB_PAIRS], 2U * CHANCAP_DDC_L);
-		}
-		res->ddc_x100 = (uint32_t)((uint64_t)(esp_sdr_ccount() - t1) * 100U / pairs);
-	}
+	bench_channelizer(pairs, res);
+	bench_engines_alone(pairs, res);
 	res->kernels_match = res->mismatches == 0U;
 	if (rs.running) {
 		run_stop(true);
 	}
-	{
-		struct capbuf *b;
-
-		while (k_msgq_get(&out_q, &b, K_NO_WAIT) == 0) {
-			buf_put(b);
-		}
-	}
-	k_mutex_unlock(&lock);
+	bufs_drain_queue();
 	return 0;
 }

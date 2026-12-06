@@ -30,6 +30,8 @@
 #include <esp_sdr/esp_sdr.h>
 #include <esp_sdr/esp_sdr_diag.h>
 #include <esp_sdr/esp_sdr_paced.h>
+#include <esp_sdr/util/check.h>
+#include <esp_sdr/util/lock.h>
 
 #include "esp_sdr_diag_dsp.h"
 #include "esp_sdr_dma_desc.h"
@@ -88,20 +90,20 @@ static struct {
 
 static inline uint64_t prod_get(void)
 {
-	uint32_t hi, lo;
+	uint32_t high_word, low_word;
 
 	do {
-		hi = st.prod_hi;
-		lo = st.prod_lo;
-	} while (hi != st.prod_hi);
-	return ((uint64_t)hi << 32) | lo;
+		high_word = st.prod_hi;
+		low_word = st.prod_lo;
+	} while (high_word != st.prod_hi);
+	return ((uint64_t)high_word << 32) | low_word;
 }
 
 static void diag_isr(void *arg)
 {
 	ahb_dma_dev_t *dma = AHB_DMA_LL_GET_HW(0);
 	uint32_t status = ahb_dma_ll_rx_get_interrupt_status(dma, DMA_CH, false);
-	uint64_t p = prod_get(), before = p;
+	uint64_t produced_bytes = prod_get(), before = produced_bytes;
 	uint32_t head = st.head, walked = 0U;
 
 	ARG_UNUSED(arg);
@@ -112,15 +114,15 @@ static void diag_isr(void *arg)
 	 * the ring from the last one seen, so that interrupts merging into one lose nothing.
 	 */
 	while (walked < NODES) {
-		volatile dma_descriptor_t *d = &desc[head];
-		uint32_t len = d->dw0.length;
+		volatile dma_descriptor_t *node = &desc[head];
+		uint32_t len = node->dw0.length;
 
 		if (len == 0U) {
 			break;
 		}
-		d->dw0.length = 0;
-		d->dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
-		p += len;
+		node->dw0.length = 0;
+		node->dw0.owner = DMA_DESCRIPTOR_BUFFER_OWNER_DMA;
+		produced_bytes += len;
 		head = (head + 1U) % NODES;
 		walked++;
 	}
@@ -133,14 +135,15 @@ static void diag_isr(void *arg)
 		uint64_t now = k_cycle_get_64();
 
 		if (st.prod_first == 0U) {
-			st.prod_first = p;
+			st.prod_first = produced_bytes;
 			st.tick_first = now;
 		}
-		st.prod_last = p;
+		st.prod_last = produced_bytes;
 		st.tick_last = now;
-		st.prod_hi = (uint32_t)(p >> 32);
-		st.prod_lo = (uint32_t)p;
-		if ((p / ESP_SDR_DIAG_BLOCK) != (before / ESP_SDR_DIAG_BLOCK) || st.overrun) {
+		st.prod_hi = (uint32_t)(produced_bytes >> 32);
+		st.prod_lo = (uint32_t)produced_bytes;
+		if ((produced_bytes / ESP_SDR_DIAG_BLOCK) != (before / ESP_SDR_DIAG_BLOCK) ||
+		    st.overrun) {
 			k_sem_give(&st.sem);
 		}
 	}
@@ -155,28 +158,28 @@ static unsigned int lane_of(unsigned int k, unsigned int lsb)
 static void pads_route(const int8_t *pins, unsigned int lsb)
 {
 	for (unsigned int k = 0; k < ESP_SDR_DIAG_PINS; k++) {
-		uint32_t p = (uint32_t)pins[k];
+		uint32_t pad = (uint32_t)pins[k];
 
-		gpio_ll_func_sel(&GPIO, p, PIN_FUNC_GPIO);
-		gpio_ll_pullup_dis(&GPIO, p);
-		gpio_ll_pulldown_dis(&GPIO, p);
-		gpio_ll_set_drive_capability(&GPIO, p, GPIO_DRIVE_CAP_0);
-		gpio_ll_input_enable(&GPIO, p);
+		gpio_ll_func_sel(&GPIO, pad, PIN_FUNC_GPIO);
+		gpio_ll_pullup_dis(&GPIO, pad);
+		gpio_ll_pulldown_dis(&GPIO, pad);
+		gpio_ll_set_drive_capability(&GPIO, pad, GPIO_DRIVE_CAP_0);
+		gpio_ll_input_enable(&GPIO, pad);
 		/* The connect call also enables the pad's output. */
-		esp_rom_gpio_connect_out_signal(p, MODEM_DIAG0_IDX + lane_of(k, lsb), false, false);
-		esp_rom_gpio_connect_in_signal(p, PARL_RX_DATA0_IDX + k, false);
+		esp_rom_gpio_connect_out_signal(pad, MODEM_DIAG0_IDX + lane_of(k, lsb), false, false);
+		esp_rom_gpio_connect_in_signal(pad, PARL_RX_DATA0_IDX + k, false);
 	}
 }
 
 static void pads_release(const int8_t *pins)
 {
 	for (unsigned int k = 0; k < ESP_SDR_DIAG_PINS; k++) {
-		uint32_t p = (uint32_t)pins[k];
+		uint32_t pad = (uint32_t)pins[k];
 
-		gpio_ll_output_disable(&GPIO, p);
-		gpio_ll_input_disable(&GPIO, p);
-		esp_rom_gpio_connect_out_signal(p, SIG_GPIO_OUT_IDX, false, false);
-		gpio_ll_output_disable(&GPIO, p);
+		gpio_ll_output_disable(&GPIO, pad);
+		gpio_ll_input_disable(&GPIO, pad);
+		esp_rom_gpio_connect_out_signal(pad, SIG_GPIO_OUT_IDX, false, false);
+		gpio_ll_output_disable(&GPIO, pad);
 	}
 }
 
@@ -191,7 +194,7 @@ static void ring_init(void)
 static void parlio_start(unsigned int div, bool falling)
 {
 	parl_io_dev_t *dev = &PARL_IO;
-	hal_utils_clk_div_t d = {.integer = div};
+	hal_utils_clk_div_t clock_div = {.integer = div};
 
 	parlio_ll_enable_bus_clock(0, true);
 	parlio_ll_reset_register(0);
@@ -200,7 +203,7 @@ static void parlio_start(unsigned int div, bool falling)
 	parlio_ll_rx_enable_clock(dev, false);
 	parlio_ll_rx_start(dev, false);
 	parlio_ll_rx_set_clock_source(dev, PARLIO_CLK_SRC_PLL_F240M);
-	parlio_ll_rx_set_clock_div(dev, &d);
+	parlio_ll_rx_set_clock_div(dev, &clock_div);
 	parlio_ll_rx_set_bus_width(dev, 8);
 	parlio_ll_rx_enable_clock_gating(dev, false);
 
@@ -249,33 +252,33 @@ int esp_sdr_diag_level(uint8_t *lsb)
 {
 	/* Histogram of the magnitudes in the bank's spare bytes: the caller's stack is small. */
 	uint16_t *hist = (uint16_t *)(spare + SPARE_HIST);
-	struct esp_sdr_rx_burst b = {0};
-	uint32_t total = 0U, acc = 0U, p = 0U;
-	int ret = esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 4096, &b);
+	struct esp_sdr_rx_burst burst = {0};
+	uint32_t total = 0U, acc = 0U, magnitude = 0U;
+	int ret = esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 4096, &burst);
 
 	if (ret != 0) {
 		return ret;
 	}
 	memset(hist, 0, 513U * sizeof(hist[0]));
-	for (size_t n = 0; n < b.count; n++) {
-		uint32_t w = b.words[n];
-		int32_t a = ((int32_t)(w << 22)) >> 22;
-		int32_t c = ((int32_t)(w << 12)) >> 22;
+	for (size_t i = 0; i < burst.count; i++) {
+		uint32_t word = burst.words[i];
+		int32_t low_value = ((int32_t)(word << 22)) >> 22;
+		int32_t high_value = ((int32_t)(word << 12)) >> 22;
 
-		hist[MIN(512U, (uint32_t)(a < 0 ? -a : a))]++;
-		hist[MIN(512U, (uint32_t)(c < 0 ? -c : c))]++;
+		hist[MIN(512U, (uint32_t)(low_value < 0 ? -low_value : low_value))]++;
+		hist[MIN(512U, (uint32_t)(high_value < 0 ? -high_value : high_value))]++;
 		total += 2U;
 	}
 	/* The 99.9 % point of the magnitudes. */
-	for (p = 0; p < 512U; p++) {
-		acc += hist[p];
+	for (magnitude = 0; magnitude < 512U; magnitude++) {
+		acc += hist[magnitude];
 		if (acc * 1000U >= total * 999U) {
 			break;
 		}
 	}
 	/* A nibble window at L holds magnitudes below 8 << L. */
 	*lsb = 0;
-	while (*lsb < ESP_SDR_DIAG_LSB_MAX && p >= (8U << *lsb)) {
+	while (*lsb < ESP_SDR_DIAG_LSB_MAX && magnitude >= (8U << *lsb)) {
 		(*lsb)++;
 	}
 	return 0;
@@ -285,73 +288,47 @@ int esp_sdr_diag_level(uint8_t *lsb)
  * The CIC at -O2 and out of line: inlined into the -Os loop below it kept its integrators on the
  * stack, a store and a load each at every box (the C5 is the diagnostic ring's one core).
  */
-static __noinline __attribute__((optimize("O2"))) size_t cic_run(struct diag_cic *c,
-								 const uint32_t *w, size_t nbytes,
+static __noinline __attribute__((optimize("O2"))) size_t cic_run(struct diag_cic *cic,
+								 const uint32_t *words, size_t nbytes,
 								 int32_t *out)
 {
-	return diag_cic_run(c, w, nbytes, out);
+	return diag_cic_run(cic, words, nbytes, out);
 }
 
-int esp_sdr_diag_run(const struct esp_sdr_diag_cfg *cfg, struct esp_sdr_diag_stats *stats)
-{
-	struct esp_sdr_diag_stats s = {0};
-	const int8_t *pins;
-	uint32_t usage, saved = 0, ctrl, div;
-	uint64_t cons = 0, sink_cycles = 0, out_idx = 0;
-	struct diag_cic cic = {0};
-	uint32_t inv = 0;
+/* State of one esp_sdr_diag_run(): what the consumer loop and the report share. */
+struct diag_run {
+	const struct esp_sdr_diag_cfg *cfg;
+	struct esp_sdr_diag_stats stats;
+	uint64_t consumed_bytes;
+	uint64_t sink_cycles;
+	uint64_t out_index;
+	struct diag_cic cic;
+	uint32_t inverse;
 	/* A chunk holds 128 box16 outputs; a CIC of R emits at most ceil(128 / R) + 1 per chunk. */
-	int32_t *iq = (int32_t *)(spare + SPARE_IQ);
-	int64_t t_end = 0;
-	intr_handle_t ih = NULL;
-	uint8_t lsb;
-	int ret = 0;
+	int32_t *iq_samples;
+	int64_t end_ms;
+};
 
-	if (cfg == NULL) {
+static int cfg_validate(const struct esp_sdr_diag_cfg *cfg, const int8_t *pins, uint32_t clk_div)
+{
+	if (clk_div < 2U ||
+	    (cfg->lsb != ESP_SDR_DIAG_LSB_AUTO && cfg->lsb > ESP_SDR_DIAG_LSB_MAX)) {
 		return -EINVAL;
 	}
-	div = cfg->clk_div == 0U ? 6U : cfg->clk_div;
-	if (div < 2U || (cfg->lsb != ESP_SDR_DIAG_LSB_AUTO && cfg->lsb > ESP_SDR_DIAG_LSB_MAX)) {
+	if (cfg->decim != 0U &&
+	    (cfg->decim < ESP_SDR_DIAG_DECIM_MIN || cfg->decim > ESP_SDR_DIAG_DECIM_MAX)) {
 		return -EINVAL;
 	}
-	if (cfg->decim != 0U && (cfg->decim < ESP_SDR_DIAG_DECIM_MIN || cfg->decim > ESP_SDR_DIAG_DECIM_MAX)) {
-		return -EINVAL;
-	}
-	pins = cfg->pins != NULL ? cfg->pins : default_pins;
 	for (unsigned int k = 0; k < ESP_SDR_DIAG_PINS; k++) {
 		if (pins[k] < 0 || pins[k] > 28) {
 			return -EINVAL;
 		}
 	}
-	if (!esp_sdr_ready) {
-		return -EAGAIN;
-	}
-	if (esp_sdr_bank_usage(&usage) != 0) {
-		return -ENOMEM;
-	}
-	k_mutex_lock(&esp_sdr_lock, K_FOREVER);
-	if (st.running) {
-		k_mutex_unlock(&esp_sdr_lock);
-		return -EBUSY;
-	}
-	st.running = true;
-	esp_sdr_rx_prepare();
+	return 0;
+}
 
-	lsb = cfg->lsb;
-	if (lsb == ESP_SDR_DIAG_LSB_AUTO) {
-		ret = esp_sdr_diag_level(&lsb);
-		if (ret != 0) {
-			goto out;
-		}
-	}
-	s.lsb = lsb;
-	s.byte_rate = PLL_HZ / div;
-	if (cfg->decim != 0U) {
-		s.iq_rate = s.byte_rate / DIAG_BOX / cfg->decim;
-		inv = diag_cic_inv(cfg->decim, lsb);
-		diag_cic_init(&cic, cfg->decim);
-	}
-
+static void state_reset(void)
+{
 	st.prod_lo = 0;
 	st.prod_hi = 0;
 	st.head = 0;
@@ -361,137 +338,265 @@ int esp_sdr_diag_run(const struct esp_sdr_diag_cfg *cfg, struct esp_sdr_diag_sta
 	st.overrun = false;
 	k_sem_init(&st.sem, 0, 1);
 	atomic_set(&st.stop, 0);
-	ring_init();
+}
 
-	/* Free-running dump: RUN with an endless count, then the bank goes back to the CPU. */
-	saved = esp_sdr_dump_arm(usage);
+/* Free-running dump: RUN with an endless count, then the bank goes back to the CPU. */
+static uint32_t dump_start_endless(uint32_t usage)
+{
+	uint32_t saved_usage = esp_sdr_dump_arm(usage);
+	uint32_t ctrl = DUMP_CTRL_RUN | FIELD_PREP(DUMP_CTRL_COUNT, DUMP_ENDLESS);
+
 	REG_WRITE(DUMP_MODE_REG, REG_READ(DUMP_MODE_REG) & ~DUMP_MODE_RATE);
-	ctrl = DUMP_CTRL_RUN | FIELD_PREP(DUMP_CTRL_COUNT, DUMP_ENDLESS);
 	REG_WRITE(DUMP_CTRL_REG, FIELD_PREP(DUMP_CTRL_COUNT, DUMP_ENDLESS) | DUMP_CTRL_DONE);
 	REG_WRITE(DUMP_CTRL_REG, ctrl);
 	REG_WRITE(DUMP_CTRL_REG, ctrl | DUMP_CTRL_TRIGGER);
 	REG_WRITE(DUMP_CTRL_REG, ctrl);
-	REG_WRITE(DUMP_USAGE_REG, saved);
+	REG_WRITE(DUMP_USAGE_REG, saved_usage);
 	__asm__ volatile("fence rw, rw" ::: "memory");
 	(void)REG_READ(DUMP_USAGE_REG);
 	esp_sdr_diag_armed_hook();
+	return saved_usage;
+}
 
-	pads_route(pins, lsb);
-	ret = esp_intr_alloc(ETS_DMA_IN_CH0_INTR_SOURCE + DMA_CH, ESP_PRIO_TO_FLAGS(1), diag_isr, NULL,
-			     &ih);
-	if (ret != 0) {
-		goto stop_dump;
-	}
-	parlio_start(div, cfg->falling_edge);
+static void receiver_start(unsigned int clk_div, bool falling_edge)
+{
+	parlio_start(clk_div, falling_edge);
 	dma_start();
 	/* Order as IDF's PARLIO RX: DMA armed, then the unit and its clock, then the soft delimiter. */
 	parlio_ll_rx_start(&PARL_IO, true);
 	parlio_ll_rx_enable_clock(&PARL_IO, true);
 	parlio_ll_rx_start_soft_recv(&PARL_IO, true);
+}
 
-	if (cfg->seconds != 0U) {
-		t_end = k_uptime_get() + (int64_t)cfg->seconds * MSEC_PER_SEC;
-	}
-	int64_t t_start = k_uptime_get();
-
-	while (atomic_get(&st.stop) == 0) {
-		uint64_t p;
-
-		if (k_sem_take(&st.sem, K_MSEC(100)) != 0 && prod_get() == 0U) {
-			if (k_uptime_get() - t_start > 500) {
-				LOG_ERR("diag: the ring got no data");
-				ret = -ETIMEDOUT;
-				break;
-			}
-			continue;
-		}
-		if (st.overrun) {
-			s.overrun = true;
-			ret = -EOVERFLOW;
-			break;
-		}
-		p = prod_get();
-		while (cons + ESP_SDR_DIAG_BLOCK <= p) {
-			uint32_t t0;
-
-			if (p - cons > ESP_SDR_DIAG_RING - ESP_SDR_DIAG_BLOCK) {
-				/* The producer is about to overwrite the oldest block: jump to the newest. */
-				uint64_t to = (p / ESP_SDR_DIAG_BLOCK - 1U) * ESP_SDR_DIAG_BLOCK;
-
-				uint32_t gone = (uint32_t)((to - cons) / ESP_SDR_DIAG_BLOCK);
-
-				s.skips++;
-				s.skipped_blocks += gone;
-				cons = to;
-				if (cfg->decim != 0U) {
-					/* The filter restarts; the output index jumps over what was lost. */
-					diag_cic_init(&cic, cfg->decim);
-					out_idx += (uint64_t)gone * (ESP_SDR_DIAG_BLOCK / DIAG_BOX) / cfg->decim + 3U;
-				}
-			}
-			t0 = esp_sdr_paced_cycles();
-			if (cfg->decim != 0U) {
-				/* In chunks, so that the sink can serve a slow consumer such as a USB FIFO often. */
-				for (size_t off = 0; off < ESP_SDR_DIAG_BLOCK; off += IQ_CHUNK) {
-					size_t n = cic_run(
-						&cic, (const uint32_t *)(ring + (cons % ESP_SDR_DIAG_RING) + off),
-						IQ_CHUNK, iq);
-
-					for (size_t k = 0; k < 2U * n; k++) {
-						iq[k] = diag_norm(iq[k], inv);
-					}
-					if (cfg->iq_sink != NULL) {
-						cfg->iq_sink(cfg->iq_user, iq, n, out_idx);
-					}
-					out_idx += n;
-				}
-			}
-			if (cfg->sink != NULL) {
-				cfg->sink(cfg->user, ring + (cons % ESP_SDR_DIAG_RING), ESP_SDR_DIAG_BLOCK,
-					  cons);
-			}
-			sink_cycles += (uint32_t)(esp_sdr_paced_cycles() - t0);
-			cons += ESP_SDR_DIAG_BLOCK;
-			s.consumed += ESP_SDR_DIAG_BLOCK;
-			p = prod_get();
-		}
-		if (t_end != 0 && k_uptime_get() >= t_end) {
-			break;
-		}
-	}
-
-	s.isrs = st.isrs;
-	s.dma_raw = ahb_dma_ll_rx_get_interrupt_status(AHB_DMA_LL_GET_HW(0), DMA_CH, true);
-	for (unsigned int k = 0; k < ARRAY_SIZE(s.dw0); k++) {
-		s.dw0[k] = ((volatile uint32_t *)&desc[k])[0];
-	}
+static void receiver_stop(intr_handle_t intr_handle)
+{
 	parlio_ll_rx_start_soft_recv(&PARL_IO, false);
 	parlio_ll_rx_start(&PARL_IO, false);
 	parlio_ll_rx_enable_clock(&PARL_IO, false);
 	dma_stop();
-	esp_intr_free(ih);
-	s.bytes = prod_get();
-	if (s.consumed != 0U) {
-		s.sink_cycles_x100 = (uint32_t)(sink_cycles * 100U / s.consumed);
+	esp_intr_free(intr_handle);
+}
+
+/* The DMA's state as the run saw it: read before the stop, which changes the status and descriptors. */
+static void stats_snapshot_dma(struct diag_run *run)
+{
+	struct esp_sdr_diag_stats *stats = &run->stats;
+
+	stats->isrs = st.isrs;
+	stats->dma_raw = ahb_dma_ll_rx_get_interrupt_status(AHB_DMA_LL_GET_HW(0), DMA_CH, true);
+	for (unsigned int k = 0; k < ARRAY_SIZE(stats->dw0); k++) {
+		stats->dw0[k] = ((volatile uint32_t *)&desc[k])[0];
+	}
+}
+
+/* Fill the rest of the report after the receiver has stopped, when the counters no longer move. */
+static void stats_finish(struct diag_run *run)
+{
+	struct esp_sdr_diag_stats *stats = &run->stats;
+
+	stats->bytes = prod_get();
+	if (stats->consumed != 0U) {
+		stats->sink_cycles_x100 = (uint32_t)(run->sink_cycles * 100U / stats->consumed);
 	}
 	if (st.prod_last > st.prod_first) {
 		/* Bytes between the first and the last interrupt against the system timer. */
 		uint64_t ticks = st.tick_last - st.tick_first;
-		double exp = (double)ticks / sys_clock_hw_cycles_per_sec() * s.byte_rate;
-		double got = (double)(st.prod_last - st.prod_first);
+		double expected_bytes =
+			(double)ticks / sys_clock_hw_cycles_per_sec() * stats->byte_rate;
+		double got_bytes = (double)(st.prod_last - st.prod_first);
 
-		if (exp > 4.0e6) {
-			s.ppm_x100 = (int32_t)((got / exp - 1.0) * 1.0e8);
+		if (expected_bytes > 4.0e6) {
+			stats->ppm_x100 = (int32_t)((got_bytes / expected_bytes - 1.0) * 1.0e8);
 		}
 	}
-stop_dump:
+}
+
+/* The producer is about to overwrite the oldest block: jump to the newest. */
+static ALWAYS_INLINE void ring_skip_to_newest(struct diag_run *run, uint64_t produced_bytes)
+{
+	uint64_t target_bytes = (produced_bytes / ESP_SDR_DIAG_BLOCK - 1U) * ESP_SDR_DIAG_BLOCK;
+	uint32_t gone_blocks = (uint32_t)((target_bytes - run->consumed_bytes) / ESP_SDR_DIAG_BLOCK);
+
+	run->stats.skips++;
+	run->stats.skipped_blocks += gone_blocks;
+	run->consumed_bytes = target_bytes;
+	if (run->cfg->decim == 0U) {
+		return;
+	}
+	/* The filter restarts; the output index jumps over what was lost. */
+	diag_cic_init(&run->cic, run->cfg->decim);
+	run->out_index +=
+		(uint64_t)gone_blocks * (ESP_SDR_DIAG_BLOCK / DIAG_BOX) / run->cfg->decim + 3U;
+}
+
+/* In chunks, so that the sink can serve a slow consumer such as a USB FIFO often. */
+static ALWAYS_INLINE void block_decimate(struct diag_run *run)
+{
+	const struct esp_sdr_diag_cfg *cfg = run->cfg;
+
+	for (size_t offset = 0; offset < ESP_SDR_DIAG_BLOCK; offset += IQ_CHUNK) {
+		const uint8_t *chunk = ring + (run->consumed_bytes % ESP_SDR_DIAG_RING) + offset;
+		size_t pairs = cic_run(&run->cic, (const uint32_t *)chunk, IQ_CHUNK,
+				       run->iq_samples);
+
+		for (size_t k = 0; k < 2U * pairs; k++) {
+			run->iq_samples[k] = diag_norm(run->iq_samples[k], run->inverse);
+		}
+		if (cfg->iq_sink != NULL) {
+			cfg->iq_sink(cfg->iq_user, run->iq_samples, pairs, run->out_index);
+		}
+		run->out_index += pairs;
+	}
+}
+
+static ALWAYS_INLINE void block_consume(struct diag_run *run)
+{
+	const struct esp_sdr_diag_cfg *cfg = run->cfg;
+	uint32_t start_cycles = esp_sdr_paced_cycles();
+
+	if (cfg->decim != 0U) {
+		block_decimate(run);
+	}
+	if (cfg->sink != NULL) {
+		cfg->sink(cfg->user, ring + (run->consumed_bytes % ESP_SDR_DIAG_RING),
+			  ESP_SDR_DIAG_BLOCK, run->consumed_bytes);
+	}
+	run->sink_cycles += (uint32_t)(esp_sdr_paced_cycles() - start_cycles);
+	run->consumed_bytes += ESP_SDR_DIAG_BLOCK;
+	run->stats.consumed += ESP_SDR_DIAG_BLOCK;
+}
+
+/* Serve every whole block the producer has finished. */
+static ALWAYS_INLINE void ring_drain(struct diag_run *run)
+{
+	uint64_t produced_bytes = prod_get();
+
+	while (run->consumed_bytes + ESP_SDR_DIAG_BLOCK <= produced_bytes) {
+		if (produced_bytes - run->consumed_bytes > ESP_SDR_DIAG_RING - ESP_SDR_DIAG_BLOCK) {
+			ring_skip_to_newest(run, produced_bytes);
+		}
+		block_consume(run);
+		produced_bytes = prod_get();
+	}
+}
+
+/* Wait for the interrupt's wake-up. Returns 1 to wait again, 0 for data, else a negative errno. */
+static ALWAYS_INLINE int ring_wait_data(int64_t start_ms)
+{
+	if (k_sem_take(&st.sem, K_MSEC(100)) == 0 || prod_get() != 0U) {
+		return 0;
+	}
+	if (k_uptime_get() - start_ms > 500) {
+		LOG_ERR("diag: the ring got no data");
+		return -ETIMEDOUT;
+	}
+	return 1;
+}
+
+static ALWAYS_INLINE int ring_serve(struct diag_run *run)
+{
+	int64_t start_ms = k_uptime_get();
+
+	if (run->cfg->seconds != 0U) {
+		run->end_ms = start_ms + (int64_t)run->cfg->seconds * MSEC_PER_SEC;
+	}
+	while (atomic_get(&st.stop) == 0) {
+		int waited = ring_wait_data(start_ms);
+
+		if (waited < 0) {
+			return waited;
+		}
+		if (waited > 0) {
+			continue;
+		}
+		if (st.overrun) {
+			run->stats.overrun = true;
+			return -EOVERFLOW;
+		}
+		ring_drain(run);
+		if (run->end_ms != 0 && k_uptime_get() >= run->end_ms) {
+			break;
+		}
+	}
+	return 0;
+}
+
+static void run_init(struct diag_run *run, uint8_t lsb, uint32_t clk_div)
+{
+	const struct esp_sdr_diag_cfg *cfg = run->cfg;
+
+	run->stats.lsb = lsb;
+	run->stats.byte_rate = PLL_HZ / clk_div;
+	if (cfg->decim != 0U) {
+		run->stats.iq_rate = run->stats.byte_rate / DIAG_BOX / cfg->decim;
+		run->inverse = diag_cic_inv(cfg->decim, lsb);
+		diag_cic_init(&run->cic, cfg->decim);
+	}
+}
+
+/* Receive with the bank, the lock and the run flag held; the pads and the dump are undone here. */
+static int run_receive(struct diag_run *run, const int8_t *pins, uint32_t clk_div, uint32_t usage)
+{
+	const struct esp_sdr_diag_cfg *cfg = run->cfg;
+	intr_handle_t intr_handle = NULL;
+	uint8_t lsb = cfg->lsb;
+	uint32_t saved_usage;
+	int ret = 0;
+
+	if (lsb == ESP_SDR_DIAG_LSB_AUTO) {
+		ret = esp_sdr_diag_level(&lsb);
+		if (ret != 0) {
+			return ret;
+		}
+	}
+	run_init(run, lsb, clk_div);
+	state_reset();
+	ring_init();
+	saved_usage = dump_start_endless(usage);
+	pads_route(pins, lsb);
+	ret = esp_intr_alloc(ETS_DMA_IN_CH0_INTR_SOURCE + DMA_CH, ESP_PRIO_TO_FLAGS(1), diag_isr,
+			     NULL, &intr_handle);
+	if (ret == 0) {
+		receiver_start(clk_div, cfg->falling_edge);
+		ret = ring_serve(run);
+		stats_snapshot_dma(run);
+		receiver_stop(intr_handle);
+		stats_finish(run);
+	}
 	pads_release(pins);
-	esp_sdr_dump_disarm(saved);
-out:
+	esp_sdr_dump_disarm(saved_usage);
+	return ret;
+}
+
+int esp_sdr_diag_run(const struct esp_sdr_diag_cfg *cfg, struct esp_sdr_diag_stats *stats)
+{
+	struct diag_run run = {.cfg = cfg, .iq_samples = (int32_t *)(spare + SPARE_IQ)};
+	const int8_t *pins;
+	uint32_t usage, clk_div;
+	int ret;
+
+	if (cfg == NULL) {
+		return -EINVAL;
+	}
+	clk_div = cfg->clk_div == 0U ? 6U : cfg->clk_div;
+	pins = cfg->pins != NULL ? cfg->pins : default_pins;
+	ESP_SDR_RETURN_IF_ERROR(cfg_validate(cfg, pins, clk_div));
+	if (!esp_sdr_ready) {
+		return -EAGAIN;
+	}
+	if (esp_sdr_bank_usage(&usage) != 0) {
+		return -ENOMEM;
+	}
+	ESP_SDR_MUTEX_GUARD(&esp_sdr_lock);
+	if (st.running) {
+		return -EBUSY;
+	}
+	st.running = true;
+	esp_sdr_rx_prepare();
+	ret = run_receive(&run, pins, clk_div, usage);
 	st.running = false;
-	k_mutex_unlock(&esp_sdr_lock);
 	if (stats != NULL) {
-		*stats = s;
+		*stats = run.stats;
 	}
 	return ret;
 }
