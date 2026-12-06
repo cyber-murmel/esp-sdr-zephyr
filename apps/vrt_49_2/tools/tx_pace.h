@@ -67,30 +67,30 @@ static inline void txp_minq_reset(struct txp_minq *q)
 	q->n = 0;
 }
 
-static inline void txp_minq_push(struct txp_minq *q, int64_t t, int64_t v, int64_t win)
+static inline void txp_minq_push(struct txp_minq *q, int64_t time, int64_t value, int64_t win)
 {
-	while (q->n != 0U && q->v[(q->head + q->n - 1U) % TXP_MINQ_N] >= v) {
+	while (q->n != 0U && q->v[(q->head + q->n - 1U) % TXP_MINQ_N] >= value) {
 		q->n--;
 	}
 	if (q->n == TXP_MINQ_N) {
 		q->head = (q->head + 1U) % TXP_MINQ_N;
 		q->n--;
 	}
-	q->t[(q->head + q->n) % TXP_MINQ_N] = t;
-	q->v[(q->head + q->n) % TXP_MINQ_N] = v;
+	q->t[(q->head + q->n) % TXP_MINQ_N] = time;
+	q->v[(q->head + q->n) % TXP_MINQ_N] = value;
 	q->n++;
-	while (q->n != 0U && q->t[q->head] < t - win) {
+	while (q->n != 0U && q->t[q->head] < time - win) {
 		q->head = (q->head + 1U) % TXP_MINQ_N;
 		q->n--;
 	}
 }
 
-static inline bool txp_minq_get(const struct txp_minq *q, int64_t *v)
+static inline bool txp_minq_get(const struct txp_minq *q, int64_t *value)
 {
 	if (q->n == 0U) {
 		return false;
 	}
-	*v = q->v[q->head];
+	*value = q->v[q->head];
 	return true;
 }
 
@@ -134,48 +134,48 @@ struct txp_plan {
 };
 
 /** Charge one packet of pkt_bytes (the VITA packet) at max_mbps of the line. */
-static inline void txp_pace_set_line(struct txp_pace *p, uint32_t pkt_bytes, uint32_t max_mbps)
+static inline void txp_pace_set_line(struct txp_pace *pace, uint32_t pkt_bytes, uint32_t max_mbps)
 {
-	p->line_ns = (int64_t)(pkt_bytes + TXP_WIRE_OVERHEAD) * 8000 / (int64_t)(max_mbps ? max_mbps : 1);
+	pace->line_ns = (int64_t)(pkt_bytes + TXP_WIRE_OVERHEAD) * 8000 / (int64_t)(max_mbps ? max_mbps : 1);
 }
 
-static inline void txp_pace_init(struct txp_pace *p, uint32_t rate_msps, uint32_t pkt_words,
+static inline void txp_pace_init(struct txp_pace *pace, uint32_t rate_msps, uint32_t pkt_words,
 				 uint32_t group, uint32_t depth)
 {
-	memset(p, 0, sizeof(*p));
-	p->rate_hz = rate_msps * 1000000U;
-	p->npw = 1000U / rate_msps;
-	p->pkt_words = pkt_words;
-	p->group = group;
-	p->depth = depth;
-	p->min_lead = INT64_MAX;
-	txp_pace_set_line(p, 1420U, TXP_MAX_MBPS);
+	memset(pace, 0, sizeof(*pace));
+	pace->rate_hz = rate_msps * 1000000U;
+	pace->npw = 1000U / rate_msps;
+	pace->pkt_words = pkt_words;
+	pace->group = group;
+	pace->depth = depth;
+	pace->min_lead = INT64_MAX;
+	txp_pace_set_line(pace, 1420U, TXP_MAX_MBPS);
 }
 
-static inline int64_t txp_owd_ns(const struct txp_pace *p)
+static inline int64_t txp_owd_ns(const struct txp_pace *pace)
 {
-	int64_t r;
+	int64_t rate;
 
-	return txp_minq_get(&p->rtt, &r) ? r / 2 : 0;
+	return txp_minq_get(&pace->rtt, &rate) ? rate / 2 : 0;
 }
 
-static inline int64_t txp_spread(const struct txp_minq *lo, const struct txp_minq *negmax)
+static inline int64_t txp_spread(const struct txp_minq *minimum, const struct txp_minq *negmax)
 {
-	int64_t a, b;
+	int64_t low_ns, negated_high_ns;
 
-	return txp_minq_get(lo, &a) && txp_minq_get(negmax, &b) ? -b - a : TXP_OWD_DEFAULT_NS;
+	return txp_minq_get(minimum, &low_ns) && txp_minq_get(negmax, &negated_high_ns) ? -negated_high_ns - low_ns : TXP_OWD_DEFAULT_NS;
 }
 
 /** The largest one way delay of the data direction (PC to board), ns. */
-static inline int64_t txp_owd_max_ns(const struct txp_pace *p)
+static inline int64_t txp_owd_max_ns(const struct txp_pace *pace)
 {
-	return txp_owd_ns(p) + txp_spread(&p->up_min, &p->up_max);
+	return txp_owd_ns(pace) + txp_spread(&pace->up_min, &pace->up_max);
 }
 
 /** The largest one way delay of the status direction (board to PC), ns. */
-static inline int64_t txp_owd_stat_max_ns(const struct txp_pace *p)
+static inline int64_t txp_owd_stat_max_ns(const struct txp_pace *pace)
 {
-	return txp_owd_ns(p) + txp_spread(&p->dn_min, &p->dn_max);
+	return txp_owd_ns(pace) + txp_spread(&pace->dn_min, &pace->dn_max);
 }
 
 /**
@@ -183,77 +183,77 @@ static inline int64_t txp_owd_stat_max_ns(const struct txp_pace *p)
  * next one, less the time to send the rest of the new window at line_ns a packet, less the point
  * of no return (300 words) and a packet. Negative: the depth cannot work at all.
  */
-static inline int64_t txp_delay_budget_ns(const struct txp_pace *p)
+static inline int64_t txp_delay_budget_ns(const struct txp_pace *pace)
 {
-	uint64_t rest = p->group > p->depth ? p->group - p->depth : 0;
-	int64_t pk = (int64_t)((rest + p->pkt_words - 1U) / p->pkt_words);
+	uint64_t rest = pace->group > pace->depth ? pace->group - pace->depth : 0;
+	int64_t packet_ns = (int64_t)((rest + pace->pkt_words - 1U) / pace->pkt_words);
 
-	return (int64_t)p->group * (int64_t)p->npw - pk * p->line_ns - 300 * (int64_t)p->npw - p->line_ns;
+	return (int64_t)pace->group * (int64_t)pace->npw - packet_ns * pace->line_ns - 300 * (int64_t)pace->npw - pace->line_ns;
 }
 
 /** Play index estimate at now_ns. */
-static inline uint64_t txp_pace_play(const struct txp_pace *p, int64_t now_ns)
+static inline uint64_t txp_pace_play(const struct txp_pace *pace, int64_t now_ns)
 {
-	int64_t u;
+	int64_t usec;
 
-	if (!p->running || !txp_minq_get(&p->est, &u)) {
-		return p->st_play;
+	if (!pace->running || !txp_minq_get(&pace->est, &usec)) {
+		return pace->st_play;
 	}
-	u -= txp_owd_ns(p);
-	return now_ns > u ? (uint64_t)(now_ns - u) / p->npw : 0U;
+	usec -= txp_owd_ns(pace);
+	return now_ns > usec ? (uint64_t)(now_ns - usec) / pace->npw : 0U;
 }
 
 /** The time at which the estimated play index is w. */
-static inline int64_t txp_pace_when(const struct txp_pace *p, uint64_t w)
+static inline int64_t txp_pace_when(const struct txp_pace *pace, uint64_t when)
 {
-	int64_t u = 0;
+	int64_t usec = 0;
 
-	(void)txp_minq_get(&p->est, &u);
-	return u - txp_owd_ns(p) + (int64_t)w * (int64_t)p->npw;
+	(void)txp_minq_get(&pace->est, &usec);
+	return usec - txp_owd_ns(pace) + (int64_t)when * (int64_t)pace->npw;
 }
 
 /** The echo of a ping the sender made at t_ns arrives at now_ns; the board's clock read b_ns. */
-static inline void txp_pace_pong(struct txp_pace *p, int64_t now_ns, int64_t t_ns, int64_t b_ns)
+static inline void txp_pace_pong(struct txp_pace *pace, int64_t now_ns, int64_t t_ns, int64_t b_ns)
 {
 	if (now_ns > t_ns) {
-		txp_minq_push(&p->rtt, now_ns, now_ns - t_ns, TXP_RTT_WIN_NS);
-		txp_minq_push(&p->up_min, now_ns, b_ns - t_ns, TXP_SPREAD_WIN_NS);
-		txp_minq_push(&p->up_max, now_ns, -(b_ns - t_ns), TXP_SPREAD_WIN_NS);
-		p->pongs++;
+		txp_minq_push(&pace->rtt, now_ns, now_ns - t_ns, TXP_RTT_WIN_NS);
+		txp_minq_push(&pace->up_min, now_ns, b_ns - t_ns, TXP_SPREAD_WIN_NS);
+		txp_minq_push(&pace->up_max, now_ns, -(b_ns - t_ns), TXP_SPREAD_WIN_NS);
+		pace->pongs++;
 	}
 }
 
 /** A TXST record arrived at now_ns. */
-static inline void txp_pace_status(struct txp_pace *p, int64_t now_ns, const struct txp_st *m)
+static inline void txp_pace_status(struct txp_pace *pace, int64_t now_ns, const struct txp_st *message)
 {
-	const struct txp_status *s = &m->status;
-	bool run = (m->flags & TXP_ST_RUNNING) != 0U;
+	const struct txp_status *status = &message->status;
+	bool run = (message->flags & TXP_ST_RUNNING) != 0U;
 
-	p->statuses++;
-	if (s->credit > p->credit) {
-		p->credit = s->credit;
+	pace->statuses++;
+	if (status->credit > pace->credit) {
+		pace->credit = status->credit;
 	}
-	p->restart = s->restart;
-	p->underruns = s->underruns;
-	if (!p->have_start) {
-		p->have_start = true;
-		p->sent = s->restart;
+	pace->restart = status->restart;
+	pace->underruns = status->underruns;
+	if (!pace->have_start) {
+		pace->have_start = true;
+		pace->sent = status->restart;
 	}
 	if (run) {
-		if (!p->running) {
-			txp_minq_reset(&p->est);
-			txp_minq_reset(&p->dn_min);
-			txp_minq_reset(&p->dn_max);
+		if (!pace->running) {
+			txp_minq_reset(&pace->est);
+			txp_minq_reset(&pace->dn_min);
+			txp_minq_reset(&pace->dn_max);
 		}
-		int64_t u = now_ns - (int64_t)(s->play * p->npw);
+		int64_t usec = now_ns - (int64_t)(status->play * pace->npw);
 
-		txp_minq_push(&p->est, now_ns, u, TXP_EST_WIN_NS);
-		txp_minq_push(&p->dn_min, now_ns, u, TXP_SPREAD_WIN_NS);
-		txp_minq_push(&p->dn_max, now_ns, -u, TXP_SPREAD_WIN_NS);
+		txp_minq_push(&pace->est, now_ns, usec, TXP_EST_WIN_NS);
+		txp_minq_push(&pace->dn_min, now_ns, usec, TXP_SPREAD_WIN_NS);
+		txp_minq_push(&pace->dn_max, now_ns, -usec, TXP_SPREAD_WIN_NS);
 	}
-	p->running = run;
-	p->st_play = s->play;
-	p->st_rx_ns = now_ns;
+	pace->running = run;
+	pace->st_play = status->play;
+	pace->st_rx_ns = now_ns;
 }
 
 /**
@@ -261,87 +261,87 @@ static inline void txp_pace_status(struct txp_pace *p, int64_t now_ns, const str
  * back to back, and calls this again at plan->wake_ns, or as soon as a status arrives if
  * plan->credit_bound.
  */
-static inline void txp_pace_plan(struct txp_pace *p, int64_t now_ns, uint32_t max_pk,
+static inline void txp_pace_plan(struct txp_pace *pace, int64_t now_ns, uint32_t max_pk,
 				 struct txp_plan *out)
 {
-	const uint64_t pkt = p->pkt_words;
-	uint64_t play = 0, n;
+	const uint64_t pkt = pace->pkt_words;
+	uint64_t play = 0, count;
 
-	out->first = p->sent;
+	out->first = pace->sent;
 	out->n = 0;
 	out->resync = false;
 	out->credit_bound = false;
 	out->wake_ns = now_ns + 1000000;
-	if (!p->have_start) {
+	if (!pace->have_start) {
 		return;
 	}
-	if (p->running) {
-		const uint64_t horizon = (uint64_t)((txp_owd_ns(p) + TXP_HORIZON_NS) / p->npw);
+	if (pace->running) {
+		const uint64_t horizon = (uint64_t)((txp_owd_ns(pace) + TXP_HORIZON_NS) / pace->npw);
 		uint64_t floor_idx;
 
-		play = txp_pace_play(p, now_ns);
+		play = txp_pace_play(pace, now_ns);
 		floor_idx = play + horizon;
-		if (p->sent < floor_idx || p->sent < p->restart) {
-			uint64_t to = p->restart > floor_idx ? p->restart : floor_idx;
+		if (pace->sent < floor_idx || pace->sent < pace->restart) {
+			uint64_t target_ns = pace->restart > floor_idx ? pace->restart : floor_idx;
 
 			/* never beyond the credit: a later packet may be late, waiting is worse */
-			if (to + pkt > p->credit && p->credit >= p->restart + pkt) {
-				to = p->credit - pkt;
+			if (target_ns + pkt > pace->credit && pace->credit >= pace->restart + pkt) {
+				target_ns = pace->credit - pkt;
 			}
 			/* and never back: a sender at the edge of its credit (room under a packet, the usual place) would
 			 * land under its own index and send the words of the last packet again (the board counts them
 			 * as duplicates, 377 words on average each); it waits for the credit of the next flip instead */
-			if (to <= p->sent || to + pkt > p->credit) {
-				p->credit_waits++;
+			if (target_ns <= pace->sent || target_ns + pkt > pace->credit) {
+				pace->credit_waits++;
 				out->credit_bound = true;
 				return;
 			}
-			p->sent = to;
-			out->first = to;
+			pace->sent = target_ns;
+			out->first = target_ns;
 			/* one resync per episode: the jumps of a stall that goes on are one */
-			if (!p->jumping) {
-				p->resyncs++;
+			if (!pace->jumping) {
+				pace->resyncs++;
 				out->resync = true;
 			}
-			p->jumping = true;
+			pace->jumping = true;
 		} else {
-			p->jumping = false;
+			pace->jumping = false;
 		}
-		if (p->run_since_ns == 0) {
-			p->run_since_ns = now_ns;
+		if (pace->run_since_ns == 0) {
+			pace->run_since_ns = now_ns;
 		}
 	}
-	if (now_ns < p->next_burst_ns) {
-		out->wake_ns = p->next_burst_ns;
+	if (now_ns < pace->next_burst_ns) {
+		out->wake_ns = pace->next_burst_ns;
 		return;
 	}
-	n = p->credit > p->sent ? (p->credit - p->sent) / pkt : 0U;
-	if (n > TXP_BURST) {
-		n = TXP_BURST;
+	count = pace->credit > pace->sent ? (pace->credit - pace->sent) / pkt : 0U;
+	if (count > TXP_BURST) {
+		count = TXP_BURST;
 	}
-	if (n > max_pk) {
-		n = max_pk;
+	if (count > max_pk) {
+		count = max_pk;
 	}
-	if (n == 0U) {
-		p->credit_waits++;
+	if (count == 0U) {
+		pace->credit_waits++;
 		out->credit_bound = max_pk != 0U;
 		return;
 	}
-	out->n = (uint32_t)n;
-	p->sent += n * pkt;
+	out->n = (uint32_t)count;
+	pace->sent += count * pkt;
 	/* a wakeup that came late is made up by a shorter pause after it, up to TXP_ARREARS_NS: with bursts of 4 a
 	 * flip's 36 packets are 9 wakeups, and the lateness of each must not add up */
-	p->next_burst_ns = (p->next_burst_ns > now_ns - TXP_ARREARS_NS ? p->next_burst_ns : now_ns - TXP_ARREARS_NS) +
-			   (int64_t)n * p->line_ns;
-	out->wake_ns = p->next_burst_ns;
-	if (p->running && now_ns - p->run_since_ns > 100000000LL) {
-		int64_t lead = (int64_t)p->sent - (int64_t)play;
+	pace->next_burst_ns = (pace->next_burst_ns > now_ns - TXP_ARREARS_NS ? pace->next_burst_ns : now_ns - TXP_ARREARS_NS) +
+			   (int64_t)count * pace->line_ns;
+	out->wake_ns = pace->next_burst_ns;
+	if (pace->running && now_ns - pace->run_since_ns > 100000000LL) {
+		int64_t lead = (int64_t)pace->sent - (int64_t)play;
 
-		if (lead < p->min_lead) {
-			p->min_lead = lead;
+		if (lead < pace->min_lead) {
+			pace->min_lead = lead;
 		}
-		if (lead < (int64_t)p->group + TXP_FLOOR_BASE) {
-			p->lead_low++;
+		if (lead < (int64_t)pace->group + TXP_FLOOR_BASE) {
+			pace->lead_low++;
 		}
 	}
 }

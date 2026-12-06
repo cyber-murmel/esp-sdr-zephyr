@@ -98,13 +98,13 @@ struct vrt_clock {
 };
 
 /** Start the clock at a sample index (one 64 bit division). */
-void vrt_clock_seek(struct vrt_clock *c, uint32_t rate, uint64_t index);
+void vrt_clock_seek(struct vrt_clock *clock, uint32_t rate, uint64_t index);
 
 /** Move on n samples, n below the rate. */
-void vrt_clock_advance(struct vrt_clock *c, uint32_t n);
+void vrt_clock_advance(struct vrt_clock *clock, uint32_t count);
 
 /** Picoseconds past the last whole second, exact: floor(sub * 10^12 / rate). */
-uint64_t vrt_clock_ps(const struct vrt_clock *c);
+uint64_t vrt_clock_ps(const struct vrt_clock *clock);
 
 /**
  * Bytes of sample data in a packet for a link MTU: whole 32-bit words, so whole pairs of samples,
@@ -120,7 +120,7 @@ static inline uint16_t vrt_packet_words(size_t payload_bytes)
 
 /** Write the 20 header bytes of a signal data packet with stream ID and trailer. */
 void vrt_data_header(uint8_t *out, uint32_t stream_id, uint8_t count, uint16_t words,
-		     uint32_t sec, uint64_t ps);
+		     uint32_t sec, uint64_t picoseconds);
 
 /** The trailer word (big endian bytes with vrt_put_trailer) for these indicators. */
 uint32_t vrt_trailer_word(bool agc, bool over_range, bool sample_loss);
@@ -150,32 +150,32 @@ bool vrt_over_range(const uint8_t *payload, size_t bytes, unsigned int stride, u
  * query-state acknowledge, to know which settings the data belongs to. Each returns whether the
  * value changed.
  */
-static inline bool vrt_set_u64(uint64_t *field, uint64_t v, uint8_t *epoch)
+static inline bool vrt_set_u64(uint64_t *field, uint64_t value, uint8_t *epoch)
 {
-	if (*field == v) {
+	if (*field == value) {
 		return false;
 	}
-	*field = v;
+	*field = value;
 	(*epoch)++;
 	return true;
 }
 
-static inline bool vrt_set_u32(uint32_t *field, uint32_t v, uint8_t *epoch)
+static inline bool vrt_set_u32(uint32_t *field, uint32_t value, uint8_t *epoch)
 {
-	if (*field == v) {
+	if (*field == value) {
 		return false;
 	}
-	*field = v;
+	*field = value;
 	(*epoch)++;
 	return true;
 }
 
-static inline bool vrt_set_int(int *field, int v, uint8_t *epoch)
+static inline bool vrt_set_int(int *field, int value, uint8_t *epoch)
 {
-	if (*field == v) {
+	if (*field == value) {
 		return false;
 	}
-	*field = v;
+	*field = value;
 	(*epoch)++;
 	return true;
 }

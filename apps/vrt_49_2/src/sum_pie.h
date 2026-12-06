@@ -47,7 +47,7 @@ void vrt_sum_pie_count(void);
  * nf_sum() of those bytes. *done_bytes is that length. *clip: one byte of all len_bytes (the tail checked in C too)
  * is 0x7f or 0x80, from the same pass. CPU 1 with PIE on only.
  */
-uint64_t vrt_sum_pie_bytes(const uint8_t *p, size_t len_bytes, size_t *done_bytes, bool *clip);
+uint64_t vrt_sum_pie_bytes(const uint8_t *bytes, size_t len_bytes, size_t *done_bytes, bool *clip);
 #else
 static inline const char *vrt_sum_pie_state_name(void)
 {

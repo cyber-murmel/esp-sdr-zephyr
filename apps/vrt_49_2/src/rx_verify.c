@@ -77,30 +77,30 @@ static uint32_t c_req;
 static uint8_t run_edge, run_lsb;
 static bool wrong_run;
 
-static int vfy_hold(bool on, void *user)
+static int vfy_hold(bool enabled, void *user)
 {
 	ARG_UNUSED(user);
-	return rxs_hold(on);
+	return rxs_hold(enabled);
 }
 
-static void vfy_main(void *a, void *b, void *c)
+static void vfy_main(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
-		struct esp_sdr_diag16_verify v;
+		struct esp_sdr_diag16_verify verify;
 		enum vfy_verdict verdict;
-		uint32_t us, wake_us;
+		uint32_t microseconds, wake_us;
 		int ret;
 
 		(void)k_sem_take(&vfy_req, K_FOREVER);
 		wake_us = k_cyc_to_us_floor32(k_cycle_get_32() - c_req);
-		ret = esp_sdr_diag16_ring_verify(vfy_scratch, sizeof(vfy_scratch), vfy_hold, NULL, &v);
-		us = k_cyc_to_us_floor32(k_cycle_get_32() - c_req);
+		ret = esp_sdr_diag16_ring_verify(vfy_scratch, sizeof(vfy_scratch), vfy_hold, NULL, &verify);
+		microseconds = k_cyc_to_us_floor32(k_cycle_get_32() - c_req);
 		if (ret == -EIO) {
 			verdict = VFY_WRONG;
-		} else if (ret == 0 && v.verified) {
+		} else if (ret == 0 && verify.verified) {
 			verdict = VFY_YES;
 		} else {
 			verdict = VFY_SKIPPED;
@@ -112,7 +112,7 @@ static void vfy_main(void *a, void *b, void *c)
 			res.late++;
 			k_spin_unlock(&vlock, key);
 			LOG_WRN("ring: the check of an 80 MS/s run answered after its run had ended or the wait was over (verdict %d, "
-				"result %d, %u us): discarded", (int)verdict, ret, us);
+				"result %d, %u us): discarded", (int)verdict, ret, microseconds);
 			atomic_clear(&helper_active);
 			continue;
 		}
@@ -121,23 +121,23 @@ static void vfy_main(void *a, void *b, void *c)
 
 			res.verdict = verdict;
 			res.ret = ret;
-			res.bad = v.bad;
-			res.tried = v.tried;
-			res.skipped = v.skipped;
-			res.burst_err = v.burst_err;
-			res.us = us;
+			res.bad = verify.bad;
+			res.tried = verify.tried;
+			res.skipped = verify.skipped;
+			res.burst_err = verify.burst_err;
+			res.us = microseconds;
 			res.wake_us = wake_us;
 			k_spin_unlock(&vlock, key);
 		}
 		if (verdict == VFY_YES) {
 			LOG_INF("ring: 80 MS/s run verified against the engine (edge %u, lsb %u, %u try, %u skipped, %u us, %u of them "
-				"before the thread ran)", run_edge, run_lsb, v.tried, v.skipped, us, wake_us);
+				"before the thread ran)", run_edge, run_lsb, verify.tried, verify.skipped, microseconds, wake_us);
 		} else if (verdict == VFY_WRONG) {
 			LOG_WRN("ring: 80 MS/s run on edge %u is NOT the engine's (%u of %u samples wrong at best, %u tries "
-				"compared, %u skipped, %u us)", run_edge, v.bad, ESP_SDR_DIAG16_VERIFY_REF, v.tried, v.skipped, us);
+				"compared, %u skipped, %u us)", run_edge, verify.bad, ESP_SDR_DIAG16_VERIFY_REF, verify.tried, verify.skipped, microseconds);
 		} else {
 			LOG_WRN("ring: 80 MS/s run not verified (%d, %u tries compared, %u skipped, burst error %d): it goes on", ret,
-				v.tried, v.skipped, v.burst_err);
+				verify.tried, verify.skipped, verify.burst_err);
 		}
 		atomic_set(&vstate, V_DONE);
 		atomic_clear(&helper_active);
@@ -191,12 +191,12 @@ enum vfy_step vfy_step(void)
 {
 	switch (atomic_get(&vstate)) {
 	case V_ARMED: {
-		struct esp_sdr_diag16_mode md;
+		struct esp_sdr_diag16_mode mode;
 		k_spinlock_key_t key;
 
-		(void)esp_sdr_diag16_mode_get(&md);
-		run_edge = md.sync_edge;
-		run_lsb = md.lsb;
+		(void)esp_sdr_diag16_mode_get(&mode);
+		run_edge = mode.sync_edge;
+		run_lsb = mode.lsb;
 		t_req = k_uptime_get();
 		c_req = k_cycle_get_32();
 		key = k_spin_lock(&vlock);
@@ -224,23 +224,23 @@ enum vfy_step vfy_step(void)
 		return VFY_WAIT;
 	case V_DONE: {
 		k_spinlock_key_t key = k_spin_lock(&vlock);
-		const enum vfy_verdict v = res.verdict;
+		const enum vfy_verdict verdict = res.verdict;
 
 		if (!consumed) {
 			/* the totals count the answers that were taken */
 			consumed = true;
-			if (v == VFY_SKIPPED) {
+			if (verdict == VFY_SKIPPED) {
 				res.unverified++;
 			} else {
 				res.checked++;
-				res.wrong += v == VFY_WRONG;
+				res.wrong += verdict == VFY_WRONG;
 			}
 		}
-		if (v == VFY_WRONG) {
+		if (verdict == VFY_WRONG) {
 			wrong_run = true;
 		}
 		k_spin_unlock(&vlock, key);
-		if (v == VFY_WRONG) {
+		if (verdict == VFY_WRONG) {
 			return VFY_STOP;
 		}
 		atomic_set(&vstate, V_OFF);
@@ -254,12 +254,12 @@ enum vfy_step vfy_step(void)
 bool vfy_take_wrong(unsigned int *edge)
 {
 	k_spinlock_key_t key = k_spin_lock(&vlock);
-	const bool w = wrong_run;
+	const bool wrong = wrong_run;
 
 	wrong_run = false;
 	k_spin_unlock(&vlock, key);
 	*edge = run_edge;
-	return w;
+	return wrong;
 }
 
 void vfy_settle(void)
@@ -292,10 +292,10 @@ void vfy_settle(void)
 	}
 }
 
-void vfy_get(struct radio_vfy *o)
+void vfy_get(struct radio_vfy *verify)
 {
 	k_spinlock_key_t key = k_spin_lock(&vlock);
 
-	*o = res;
+	*verify = res;
 	k_spin_unlock(&vlock, key);
 }

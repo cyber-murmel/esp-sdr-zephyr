@@ -41,7 +41,7 @@ enum vrt_class {
 };
 
 /** By magic and length. */
-enum vrt_class vrt_disp_classify(const uint8_t *d, size_t len);
+enum vrt_class vrt_disp_classify(const uint8_t *data, size_t len);
 
 struct vrt_disp_ops {
 	/** The lock around the cookie protocol's state (ctl_proto) and the subscriber's records. */
@@ -82,7 +82,7 @@ struct vrt_disp {
 };
 
 /** @param buffers, @param group the numbers TXAK carries (tx_sess_init()) */
-void vrt_disp_init(struct vrt_disp *d, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms, uint32_t buffers,
+void vrt_disp_init(struct vrt_disp *disp, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms, uint32_t buffers,
 		   uint32_t group);
 
 /**
@@ -91,16 +91,16 @@ void vrt_disp_init(struct vrt_disp *d, const uint8_t key[16], uint32_t ifindex, 
  * datagram the protocol's budgets (ctl_proto_admit()). A renewal of the subscriber counts as heard here
  * (ctl_proto_heard()), also when refused or when the queue is full.
  */
-bool vrt_disp_admit(struct vrt_disp *d, const struct peer *p, const uint8_t *data, size_t len, int64_t now_ms);
+bool vrt_disp_admit(struct vrt_disp *disp, const struct peer *peer, const uint8_t *data, size_t len, int64_t now_ms);
 
 /** One datagram, `ns` the board's clock when it arrived (for a ping), now_ms the uptime. */
-void vrt_disp_msg(struct vrt_disp *d, const struct vrt_disp_ops *ops, void *ctx, const struct peer *p,
-		  const uint8_t *data, size_t len, uint64_t ns, int64_t now_ms);
+void vrt_disp_msg(struct vrt_disp *disp, const struct vrt_disp_ops *ops, void *ctx, const struct peer *peer,
+		  const uint8_t *data, size_t len, uint64_t time_ns, int64_t now_ms);
 
 /**
  * Every pass of the control thread: the end of a run into the session, the silence of the subscriber, and the
  * address it sent to (addr_ok false: it is gone, the stream cannot go on).
  */
-void vrt_disp_tick(struct vrt_disp *d, const struct vrt_disp_ops *ops, void *ctx, int64_t now_ms, bool addr_ok);
+void vrt_disp_tick(struct vrt_disp *disp, const struct vrt_disp_ops *ops, void *ctx, int64_t now_ms, bool addr_ok);
 
 #endif /* VRT_DISP_H_ */

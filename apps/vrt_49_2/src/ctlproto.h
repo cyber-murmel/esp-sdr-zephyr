@@ -70,40 +70,40 @@ struct ctl_proto {
 	uint32_t qcnt, gcnt2, dcnt;
 };
 
-uint64_t siphash24(const uint8_t key[16], const uint8_t *in, size_t len);
-void ctl_proto_init(struct ctl_proto *c, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms);
-void ctl_proto_cookie(const struct ctl_proto *c, const struct peer *p, uint32_t epoch, uint8_t out[8]);
-bool ctl_peer_same(const struct peer *a, const struct peer *b);
+uint64_t siphash24(const uint8_t key[16], const uint8_t *input, size_t len);
+void ctl_proto_init(struct ctl_proto *proto, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms);
+void ctl_proto_cookie(const struct ctl_proto *proto, const struct peer *peer, uint32_t epoch, uint8_t out[8]);
+bool ctl_peer_same(const struct peer *left, const struct peer *right);
 /** The cookie of `p` in `ck`: the current or the previous epoch's (also for the TX messages of tx_proto.h). */
-bool ctl_proto_cookie_ok(const struct ctl_proto *c, const struct peer *p, const uint8_t *ck, int64_t now);
-void ctl_proto_dgram(struct ctl_proto *c, const struct peer *p, const uint8_t *d, size_t len,
-		     int64_t now_ms, struct ctl_out *o);
+bool ctl_proto_cookie_ok(const struct ctl_proto *proto, const struct peer *peer, const uint8_t *cookie, int64_t now);
+void ctl_proto_dgram(struct ctl_proto *proto, const struct peer *peer, const uint8_t *data, size_t len,
+		     int64_t now_ms, struct ctl_out *out);
 /**
  * A datagram as the receive path sees it, before it is queued: if it is a renewal ("VRTS" or "VRTT" with a
  * valid cookie) of the live subscriber, the subscriber is heard now. Nothing else changes (no event, no
  * reply, no new subscriber). Called under the same lock as the rest of ctl_proto, so that a renewal the
  * control thread never gets to (full queue, starved thread) still keeps the subscription alive.
  */
-void ctl_proto_heard(struct ctl_proto *c, const struct peer *p, const uint8_t *d, size_t len, int64_t now_ms);
+void ctl_proto_heard(struct ctl_proto *proto, const struct peer *peer, const uint8_t *data, size_t len, int64_t now_ms);
 /** True once when the subscriber has been silent too long: it is gone. */
-bool ctl_proto_expire(struct ctl_proto *c, int64_t now_ms);
+bool ctl_proto_expire(struct ctl_proto *proto, int64_t now_ms);
 /**
  * Another host's query-state command: 2 answers a second to a source and 10 a second in all (the
  * subscriber has no share in this: it asks nothing it needs).
  */
-bool ctl_proto_query_ok(struct ctl_proto *c, const struct peer *p, int64_t now_ms);
+bool ctl_proto_query_ok(struct ctl_proto *proto, const struct peer *peer, int64_t now_ms);
 /**
  * Another host's dry run (a validation acknowledge for settings it would like to know the board takes): 2
  * answers a second to a source and 10 a second in all, a budget of its own, so that a state query and
  * the probe at device open do not eat each other's, and a probe sent again 125 ms later is answered.
  */
-bool ctl_proto_dry_ok(struct ctl_proto *c, const struct peer *p, int64_t now_ms);
+bool ctl_proto_dry_ok(struct ctl_proto *proto, const struct peer *peer, int64_t now_ms);
 
 /**
  * Before anything is queued or looked at: may this datagram's source be taken at all? 20 a
  * second from a source and 300 in all; the live subscriber has 60 a second of its own, outside
  * the 300, so that it is never shut out by a flood from others.
  */
-bool ctl_proto_admit(struct ctl_proto *c, const struct peer *p, int64_t now_ms);
+bool ctl_proto_admit(struct ctl_proto *proto, const struct peer *peer, int64_t now_ms);
 
 #endif

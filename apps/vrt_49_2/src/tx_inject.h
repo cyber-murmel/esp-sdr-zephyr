@@ -31,16 +31,16 @@ struct tx_inj_stats {
 };
 
 #if defined(CONFIG_APP_VRT_TX_INJECT)
-void tx_inject_set(const struct tx_inj_cfg *c);
-void tx_inject_get(struct tx_inj_cfg *c);
+void tx_inject_set(const struct tx_inj_cfg *config);
+void tx_inject_get(struct tx_inj_cfg *config);
 /** Start the thread for the running stream's format. */
 int tx_inject_start(void);
 /** Ask it to end and wait for it (200 ms, then abort it); the ring goes back. Returns whether it ended
  * by itself. */
 bool tx_inject_stop(void);
-void tx_inject_stats(struct tx_inj_stats *s);
+void tx_inject_stats(struct tx_inj_stats *out);
 /** The packet rate alone: patch, reference, give back; no stream, no credit. cycles: per packet. */
-int tx_inject_bench(enum txs_fmt fmt, uint32_t ms, uint64_t *words_per_s, uint32_t *cyc_per_pkt);
+int tx_inject_bench(enum txs_fmt fmt, uint32_t milliseconds, uint64_t *words_per_s, uint32_t *cyc_per_pkt);
 #else
 /* Built without the injector (CONFIG_APP_VRT_TX_INJECT=n): the network is the only source. */
 #include <errno.h>

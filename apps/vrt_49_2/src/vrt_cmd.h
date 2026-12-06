@@ -122,15 +122,15 @@ struct vrt_cmd {
 	struct vrt_cmd_stats st;
 };
 
-void vrt_cmd_init(struct vrt_cmd *c, uint32_t stream_id);
+void vrt_cmd_init(struct vrt_cmd *cmd, uint32_t stream_id);
 
 /** One command packet of `from` (len bytes, network order); one at a time. */
-void vrt_cmd_handle(struct vrt_cmd *c, const struct vrt_cmd_ops *ops, void *ctx, const struct peer *from,
+void vrt_cmd_handle(struct vrt_cmd *cmd, const struct vrt_cmd_ops *ops, void *ctx, const struct peer *from,
 		    const uint8_t *data, size_t len, bool is_sub);
 
 /** A VRT IF context packet for the receive stream, big endian, ts_valid for the time fields. Words, or -errno. */
 int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
-		    uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count);
+		    uint8_t epoch, uint32_t sec, uint64_t picoseconds, bool changed, uint8_t count);
 
 /**
  * The context packet of a run that does not start (the ring gave up, rx_radio.c): the same fields as
@@ -140,6 +140,6 @@ int vrt_cmd_context(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t ra
  * contexts of runs that flow leave the enable bit clear.
  */
 int vrt_cmd_context_failed(uint32_t *buf, size_t words, uint32_t stream_id, uint32_t rate, uint64_t freq_hz, int gain,
-			   uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count);
+			   uint8_t epoch, uint32_t sec, uint64_t picoseconds, bool changed, uint8_t count);
 
 #endif /* VRT_CMD_H_ */

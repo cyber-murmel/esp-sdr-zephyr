@@ -134,17 +134,17 @@ struct vrt_cells cells;
 
 static uint64_t boot_index(uint32_t rate)
 {
-	uint64_t c = k_cycle_get_64();
-	uint32_t hz = sys_clock_hw_cycles_per_sec();
+	uint64_t cycles = k_cycle_get_64();
+	uint32_t cycles_per_sec = sys_clock_hw_cycles_per_sec();
 
 	/* seconds since boot, exactly, from the cycle counter, then the rate takes over */
-	return (c / hz) * rate + (c % hz) * rate / hz;
+	return (cycles / cycles_per_sec) * rate + (cycles % cycles_per_sec) * rate / cycles_per_sec;
 }
 
-bool radio_rate_ok(uint32_t hz)
+bool radio_rate_ok(uint32_t rate_hz)
 {
 	for (size_t k = 0; k < ARRAY_SIZE(rates_hz); k++) {
-		if (rates_hz[k] == hz) {
+		if (rates_hz[k] == rate_hz) {
 			return true;
 		}
 	}
@@ -154,15 +154,15 @@ bool radio_rate_ok(uint32_t hz)
 uint8_t radio_epoch(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
-	uint8_t e = want.epoch;
+	uint8_t epoch = want.epoch;
 
 	k_spin_unlock(&lock, key);
-	return e;
+	return epoch;
 }
 
-bool radio_freq_ok(uint64_t hz)
+bool radio_freq_ok(uint64_t freq_hz)
 {
-	return hz >= FREQ_MIN_HZ && hz <= FREQ_MAX_HZ;
+	return freq_hz >= FREQ_MIN_HZ && freq_hz <= FREQ_MAX_HZ;
 }
 
 bool radio_agc(void)
@@ -188,16 +188,16 @@ void radio_replan(void)
 	replan();
 }
 
-int radio_set_freq(uint64_t hz)
+int radio_set_freq(uint64_t freq_hz)
 {
 	k_spinlock_key_t key;
 	bool same;
 
-	if (hz < FREQ_MIN_HZ || hz > FREQ_MAX_HZ) {
+	if (freq_hz < FREQ_MIN_HZ || freq_hz > FREQ_MAX_HZ) {
 		return -EINVAL;
 	}
 	key = k_spin_lock(&lock);
-	same = !vrt_set_u64(&want.freq_hz, hz, &want.epoch);
+	same = !vrt_set_u64(&want.freq_hz, freq_hz, &want.epoch);
 	k_spin_unlock(&lock, key);
 	if (!same) {
 		replan();
@@ -222,16 +222,16 @@ int radio_set_gain(int gain)
 	return 0;
 }
 
-int radio_set_rate(uint32_t hz)
+int radio_set_rate(uint32_t rate_hz)
 {
 	k_spinlock_key_t key;
 	bool same;
 
-	if (!radio_rate_ok(hz)) {
+	if (!radio_rate_ok(rate_hz)) {
 		return -EINVAL;
 	}
 	key = k_spin_lock(&lock);
-	same = !vrt_set_u32(&want.rate_hz, hz, &want.epoch);
+	same = !vrt_set_u32(&want.rate_hz, rate_hz, &want.epoch);
 	k_spin_unlock(&lock, key);
 	if (!same) {
 		replan();
@@ -239,30 +239,30 @@ int radio_set_rate(uint32_t hz)
 	return 0;
 }
 
-void radio_enable(bool on)
+void radio_enable(bool enabled)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
-	bool same = want.on == on;
+	bool same = want.on == enabled;
 
-	want.on = on;
+	want.on = enabled;
 	k_spin_unlock(&lock, key);
 	if (!same) {
-		if (on) {
+		if (enabled) {
 			atomic_inc(&sub_epoch);
 		}
 		replan();
 	}
 }
 
-void radio_get(struct radio_state *s)
+void radio_get(struct radio_state *state)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
-	s->freq_hz = want.freq_hz;
-	s->gain = want.gain;
-	s->rate_hz = want.rate_hz;
-	s->on = want.on;
-	s->epoch = want.epoch;
+	state->freq_hz = want.freq_hz;
+	state->gain = want.gain;
+	state->rate_hz = want.rate_hz;
+	state->on = want.on;
+	state->epoch = want.epoch;
 	k_spin_unlock(&lock, key);
 }
 
@@ -270,10 +270,10 @@ void radio_get(struct radio_state *s)
 uint64_t radio_center_hz(uint64_t want_hz)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
-	uint64_t hz = tuned.want_hz == want_hz ? tuned.plan_hz : 0U;
+	uint64_t freq_hz = tuned.want_hz == want_hz ? tuned.plan_hz : 0U;
 
 	k_spin_unlock(&lock, key);
-	return hz != 0U ? (uint64_t)((int64_t)hz + esp_sdr_get_lo_residual_hz()) : 0U;
+	return freq_hz != 0U ? (uint64_t)((int64_t)freq_hz + esp_sdr_get_lo_residual_hz()) : 0U;
 }
 
 uint32_t radio_ring_skips(void)
@@ -287,9 +287,9 @@ void radio_errors(int *tune, int *ring)
 	*ring = last_ring_err;
 }
 
-void radio_prof_take(struct radio_prof *p)
+void radio_prof_take(struct radio_prof *profile)
 {
-	*p = prof;
+	*profile = prof;
 	memset(&prof, 0, sizeof(prof));
 }
 
@@ -305,17 +305,17 @@ uint32_t radio_change_count(void)
 
 static void radio_bandwidth(uint32_t rate_hz)
 {
-	uint32_t lo, hi;
+	uint32_t min_mhz, max_mhz;
 
-	esp_sdr_rx_bandwidth_range(&lo, &hi);
-	(void)esp_sdr_rx_set_bandwidth(CLAMP(MAX(rate_hz / 1000000U, BW_MIN_MHZ), lo, hi));
+	esp_sdr_rx_bandwidth_range(&min_mhz, &max_mhz);
+	(void)esp_sdr_rx_set_bandwidth(CLAMP(MAX(rate_hz / 1000000U, BW_MIN_MHZ), min_mhz, max_mhz));
 }
 
-static int radio_apply(const struct radio_state *s)
+static int radio_apply(const struct radio_state *state)
 {
-	if (!have.valid || s->freq_hz != have.freq_hz) {
-		uint32_t mhz = (uint32_t)((s->freq_hz + 500000U) / 1000000U);
-		int32_t rest = (int32_t)((int64_t)s->freq_hz - (int64_t)mhz * 1000000);
+	if (!have.valid || state->freq_hz != have.freq_hz) {
+		uint32_t mhz = (uint32_t)((state->freq_hz + 500000U) / 1000000U);
+		int32_t rest = (int32_t)((int64_t)state->freq_hz - (int64_t)mhz * 1000000);
 		int32_t khz = (rest + (rest < 0 ? -500 : 500)) / 1000;
 		k_spinlock_key_t key;
 
@@ -326,18 +326,18 @@ static int radio_apply(const struct radio_state *s)
 		key = k_spin_lock(&lock);
 		tuned.plan_hz = tune_ret != 0 ? 0U :
 				(uint64_t)((int64_t)mhz * 1000000 + (int64_t)khz * 1000);
-		tuned.want_hz = s->freq_hz;
+		tuned.want_hz = state->freq_hz;
 		k_spin_unlock(&lock, key);
 	}
-	if (!have.valid || s->gain != have.gain) {
-		(void)esp_sdr_rx_set_gain(s->gain);
+	if (!have.valid || state->gain != have.gain) {
+		(void)esp_sdr_rx_set_gain(state->gain);
 	}
-	if (!have.valid || s->rate_hz != have.rate_hz) {
-		radio_bandwidth(s->rate_hz);
+	if (!have.valid || state->rate_hz != have.rate_hz) {
+		radio_bandwidth(state->rate_hz);
 	}
-	have.freq_hz = s->freq_hz;
-	have.gain = s->gain;
-	have.rate_hz = s->rate_hz;
+	have.freq_hz = state->freq_hz;
+	have.gain = state->gain;
+	have.rate_hz = state->rate_hz;
 	/* a failed tune is not recorded as done: the next try tunes again */
 	have.valid = tune_ret == 0;
 	last_tune_err = tune_ret;
@@ -349,10 +349,10 @@ static int radio_apply(const struct radio_state *s)
 static bool radio_rate_is_80(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
-	const bool is = want.rate_hz == VRT_RATE_4BIT_HZ;
+	const bool is_80 = want.rate_hz == VRT_RATE_4BIT_HZ;
 
 	k_spin_unlock(&lock, key);
-	return is;
+	return is_80;
 }
 
 /* Diagnosis (`vrt edge`): the edge to take at the starts. */
@@ -362,9 +362,9 @@ static atomic_t lsb_pin;
 BUILD_ASSERT(VRT_LSB_MIN == ESP_SDR_DIAG16_LSB_MIN && VRT_LSB_MAX == ESP_SDR_DIAG16_LSB_MAX &&
 	     VRT_LSB_AUTO == ESP_SDR_DIAG16_LSB_AUTO, "the windows of vrt_pkt.h are the library's");
 
-void radio_force_edge(unsigned int e)
+void radio_force_edge(unsigned int edge)
 {
-	if (e <= ESP_SDR_DIAG16_SYNC_POS && (unsigned int)atomic_set(&force_edge, (atomic_val_t)e) != e && radio_rate_is_80()) {
+	if (edge <= ESP_SDR_DIAG16_SYNC_POS && (unsigned int)atomic_set(&force_edge, (atomic_val_t)edge) != edge && radio_rate_is_80()) {
 		/* a ring that runs at 80 MS/s starts again now, with it; at another rate the next 80 MS/s start takes it */
 		replan();
 	}
@@ -373,12 +373,12 @@ void radio_force_edge(unsigned int e)
 /* `vrt lsb auto|2..6`: pin the window of the 4 bit items, or let the policy choose it; the ring starts again at once if it changes. */
 int radio_set_lsb(int lsb)
 {
-	const atomic_val_t v = lsb == VRT_LSB_AUTO ? 0 : lsb;
+	const atomic_val_t value = lsb == VRT_LSB_AUTO ? 0 : lsb;
 
 	if (lsb != VRT_LSB_AUTO && (lsb < VRT_LSB_MIN || lsb > VRT_LSB_MAX)) {
 		return -EINVAL;
 	}
-	if (atomic_set(&lsb_pin, v) != v && radio_rate_is_80()) {
+	if (atomic_set(&lsb_pin, value) != value && radio_rate_is_80()) {
 		/* a ring that runs at 80 MS/s starts again now; at another rate the pin waits for the next 80 MS/s start */
 		replan();
 	}
@@ -386,19 +386,19 @@ int radio_set_lsb(int lsb)
 }
 #endif
 
-static uint32_t isqrt32(uint32_t v)
+static uint32_t isqrt32(uint32_t value)
 {
-	uint32_t r = 0U;
+	uint32_t root = 0U;
 
 	for (uint32_t bit = 1U << 30; bit != 0U; bit >>= 2) {
-		if (v >= r + bit) {
-			v -= r + bit;
-			r = (r >> 1) + bit;
+		if (value >= root + bit) {
+			value -= root + bit;
+			root = (root >> 1) + bit;
 		} else {
-			r >>= 1;
+			root >>= 1;
 		}
 	}
-	return r;
+	return root;
 }
 
 /*
@@ -411,60 +411,60 @@ static uint32_t isqrt32(uint32_t v)
  */
 static atomic_t level_on;
 
-int radio_level_log(bool on)
+int radio_level_log(bool enabled)
 {
-	atomic_set(&level_on, on);
+	atomic_set(&level_on, enabled);
 	return 0;
 }
 
-static void level_study(const struct esp_sdr_diag16_mode *md, const uint8_t *node, size_t n)
+static void level_study(const struct esp_sdr_diag16_mode *mode, const uint8_t *node, size_t count)
 {
-	struct radio_level lv = {.gain = esp_sdr_rx_get_gain(), .lsb = md->lsb};
+	struct radio_level level = {.gain = esp_sdr_rx_get_gain(), .lsb = mode->lsb};
 	uint32_t hist[2][16] = {0};
-	int64_t sum[2], sq[2];
+	int64_t sum[2], squares[2];
 
-	for (size_t k = 0; k < n; k++) {
+	for (size_t k = 0; k < count; k++) {
 		hist[0][node[k] >> 4]++;
 		hist[1][node[k] & 15U]++;
 	}
-	for (int c = 0; c < 2; c++) {
-		sum[c] = 0;
-		sq[c] = 0;
-		for (int v = 0; v < 16; v++) {
-			const int sv = v > 7 ? v - 16 : v;
+	for (int channel = 0; channel < 2; channel++) {
+		sum[channel] = 0;
+		squares[channel] = 0;
+		for (int value = 0; value < 16; value++) {
+			const int signed_value = value > 7 ? value - 16 : value;
 
-			sum[c] += (int64_t)sv * (int64_t)hist[c][v];
-			sq[c] += (int64_t)sv * sv * (int64_t)hist[c][v];
+			sum[channel] += (int64_t)signed_value * (int64_t)hist[channel][value];
+			squares[channel] += (int64_t)signed_value * signed_value * (int64_t)hist[channel][value];
 		}
 	}
-	for (int c = 0; c < 2; c++) {
+	for (int channel = 0; channel < 2; channel++) {
 		/* in 1/100 of a step of the window: the mean, the spread about it, and the ends' share in 1/1000 */
-		const int32_t mean = (int32_t)(sum[c] * 100 / (int64_t)n);
-		const int64_t var100 = sq[c] * 10000 / (int64_t)n - (int64_t)mean * mean;
-		const uint32_t sd = isqrt32((uint32_t)MAX(var100, 0));
-		const uint16_t ends = (uint16_t)((hist[c][7] + hist[c][8]) * 1000U / n);
+		const int32_t mean = (int32_t)(sum[channel] * 100 / (int64_t)count);
+		const int64_t var100 = squares[channel] * 10000 / (int64_t)count - (int64_t)mean * mean;
+		const uint32_t deviation = isqrt32((uint32_t)MAX(var100, 0));
+		const uint16_t ends = (uint16_t)((hist[channel][7] + hist[channel][8]) * 1000U / count);
 
-		if (c == 0) {
-			lv.mean_i = (int16_t)mean;
-			lv.sd_i = (uint16_t)sd;
-			lv.ends_i = ends;
+		if (channel == 0) {
+			level.mean_i = (int16_t)mean;
+			level.sd_i = (uint16_t)deviation;
+			level.ends_i = ends;
 		} else {
-			lv.mean_q = (int16_t)mean;
-			lv.sd_q = (uint16_t)sd;
-			lv.ends_q = ends;
+			level.mean_q = (int16_t)mean;
+			level.sd_q = (uint16_t)deviation;
+			level.ends_q = ends;
 		}
 	}
-	lv.valid = true;
+	level.valid = true;
 	{
 		k_spinlock_key_t key = k_spin_lock(&lock);
 
-		st.lvl = lv;
+		st.lvl = level;
 		k_spin_unlock(&lock, key);
 	}
 	LOG_INF("level: gain %d, lsb %u (library), per 1/100 of a window step: I mean %d sd %u ends %u/1000, Q mean %d sd %u "
-		"ends %u/1000; in counts: I sd %u mean %d, Q sd %u mean %d", lv.gain, lv.lsb, lv.mean_i, lv.sd_i, lv.ends_i,
-		lv.mean_q, lv.sd_q, lv.ends_q, (lv.sd_i << lv.lsb) / 100U, (lv.mean_i * (1 << lv.lsb)) / 100,
-		(lv.sd_q << lv.lsb) / 100U, (lv.mean_q * (1 << lv.lsb)) / 100);
+		"ends %u/1000; in counts: I sd %u mean %d, Q sd %u mean %d", level.gain, level.lsb, level.mean_i, level.sd_i, level.ends_i,
+		level.mean_q, level.sd_q, level.ends_q, (level.sd_i << level.lsb) / 100U, (level.mean_i * (1 << level.lsb)) / 100,
+		(level.sd_q << level.lsb) / 100U, (level.mean_q * (1 << level.lsb)) / 100);
 }
 
 static const char *lsb_src_name(enum vrt_lsb_src src)
@@ -476,23 +476,23 @@ static const char *lsb_src_name(enum vrt_lsb_src src)
 /* The first node of a start came: the refusals before it are over, and what the library found is the run's. */
 static void start_flowing(const uint8_t *node)
 {
-	struct esp_sdr_diag16_mode md = {0};
-	const bool wide = esp_sdr_diag16_mode_get(&md);
+	struct esp_sdr_diag16_mode mode = {0};
+	const bool wide = esp_sdr_diag16_mode_get(&mode);
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
 	st.flowing = true;
 	st.failed = false;
 	st.refused_run = 0U;
 	st.wide4 = wide;
-	st.md = md;
+	st.md = mode;
 	st.start_us = k_cyc_to_us_floor32(k_cycle_get_32() - run_t0);
 	k_spin_unlock(&lock, key);
 	if (wide) {
-		LOG_INF("ring: 80 MS/s running: sync edge %u, lsb %u (%s), start %u us", md.sync_edge, md.lsb,
+		LOG_INF("ring: 80 MS/s running: sync edge %u, lsb %u (%s), start %u us", mode.sync_edge, mode.lsb,
 			lsb_src_name(st.lsb_src), k_cyc_to_us_floor32(k_cycle_get_32() - run_t0));
 	}
-	if (wide && md.sync_edge != 0U && atomic_get(&level_on) != 0) {
-		level_study(&md, node, ESP_SDR_DIAG16_PAYLOAD);
+	if (wide && mode.sync_edge != 0U && atomic_get(&level_on) != 0) {
+		level_study(&mode, node, ESP_SDR_DIAG16_PAYLOAD);
 	}
 }
 
@@ -528,7 +528,7 @@ static void ring_sink(void *user, uint8_t *node, uint64_t index)
 		last_run_epoch = atomic_get(&sub_epoch);
 		start_flowing(node + ESP_SDR_DIAG16_HOLE);
 	}
-	uint32_t t0 = k_cycle_get_32();
+	uint32_t start_cycles = k_cycle_get_32();
 
 	nodes++;
 	/* index counts bytes, two to a sample (one at 80 MS/s); the time axis is the sample index */
@@ -543,22 +543,22 @@ static void ring_sink(void *user, uint8_t *node, uint64_t index)
 	}
 	vrt_cells_commit(&cells);
 	{
-		uint32_t d = k_cycle_get_32() - t0;
+		uint32_t delta_cycles = k_cycle_get_32() - start_cycles;
 
-		prof.node_total += d;
+		prof.node_total += delta_cycles;
 		prof.node_n++;
-		prof.node_max = MAX(prof.node_max, d);
+		prof.node_max = MAX(prof.node_max, delta_cycles);
 	}
 	rxs_kick();
 }
 
 static void radio_run(void);
 
-static void radio_entry(void *a, void *b, void *c)
+static void radio_entry(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	radio_run();
 }
 
@@ -587,20 +587,93 @@ static bool fail_log_due(uint32_t *skipped)
  */
 static atomic_t fake_refuse;
 
-void radio_fake_refuse(unsigned int n)
+void radio_fake_refuse(unsigned int count)
 {
-	atomic_set(&fake_refuse, (atomic_val_t)n);
+	atomic_set(&fake_refuse, (atomic_val_t)count);
+}
+
+/* The status of a start that is about to run: nothing of an earlier start's level or mode is this one's. */
+static void run_begin_status(uint32_t rate_hz, bool wide, enum vrt_lsb_src lsb_src)
+{
+	k_spinlock_key_t key = k_spin_lock(&lock);
+
+	st.tries++;
+	st.flowing = false;
+	st.rate_hz = rate_hz;
+	st.wide4 = wide;
+	st.md = (struct esp_sdr_diag16_mode){0};
+	st.lsb_src = lsb_src;
+	/* the level of an earlier start is not this one's (`vrt level` fills it at the first node, 80 MS/s only) */
+	st.lvl = (struct radio_level){0};
+	k_spin_unlock(&lock, key);
+}
+
+static void run_end_status(int ret, bool flowed, const struct esp_sdr_diag16_mode *mode, uint32_t start_cycles)
+{
+	k_spinlock_key_t key = k_spin_lock(&lock);
+
+	st.last_ret = ret;
+	if (!flowed) {
+		/* refused: what the library found before it said no is what the status shows */
+		st.md = *mode;
+		st.start_us = k_cyc_to_us_floor32(k_cycle_get_32() - start_cycles);
+	}
+	k_spin_unlock(&lock, key);
+}
+
+static void run_log_outcome(uint32_t rate_hz, const struct esp_sdr_diag16_cfg *cfg,
+			    const struct esp_sdr_diag16_stats *stats, int ret, bool flowed, bool verify_refused,
+			    unsigned int wrong_edge)
+{
+	uint32_t skipped = 0U;
+
+	if (flowed || ret == 0) {
+		if (ret != 0) {
+			LOG_ERR("ring: %d", ret);
+		}
+		if (cfg->dc_correct && stats->dc_ret != 0) {
+			LOG_WRN("ring: DC servo: %d", stats->dc_ret);
+		}
+		LOG_INF("ring stopped: %u S/s, %llu bytes, %s %u, skips %u, %d ppm/100", rate_hz, stats->bytes,
+			cfg->wide4 ? "bursts" : "phase slips", stats->phase_tries, stats->skips, stats->ppm_x100);
+	} else if (verify_refused) {
+		/* the line of the check's own says what it found (rx_verify.c); this one says what is done about it */
+		LOG_WRN("ring: %u S/s start %u refused: the live ring is not the engine's; the %s edge is tried first", rate_hz,
+			st.tries, wrong_edge == ESP_SDR_DIAG16_SYNC_POS ? "falling" : "rising");
+	} else if (fail_log_due(&skipped)) {
+		/* a refused start is tried again: its lines are not repeated at every try (the counts are in the status) */
+		LOG_ERR("ring: %u S/s refused (%d), windows %u clean %u dirty %u lost %u, %u more refusals not logged",
+			rate_hz, ret, stats->mode.windows, stats->mode.windows_ok, stats->mode.windows_dirty,
+			stats->mode.windows_lost, skipped);
+	}
+}
+
+/* The settings of the run that is starting, for the shell and the packets. */
+static void run_note_settings(const struct radio_state *state, bool wide)
+{
+	run_rate = state->rate_hz;
+	run_wide = wide;
+	run_shift = vrt_bytes_per_sample(state->rate_hz) - 1U;
+	run_gain_idx = (uint32_t)state->gain;
+	/* the epoch the settings of this run were snapshot with (radio_get(), one lock) */
+	run_epoch = state->epoch;
+	run_freq = radio_center_hz(state->freq_hz);
+	if (run_freq == 0U) {
+		run_freq = state->freq_hz;
+	}
+	index_base = boot_index(state->rate_hz);
+	run_first = true;
 }
 
 /* One start of the ring at the wanted rate, and its run: the library's result. */
-static int stream_run(const struct radio_state *s, bool *flowed)
+static int stream_run(const struct radio_state *state, bool *flowed)
 {
-	const bool wide = s->rate_hz == VRT_RATE_4BIT_HZ;
+	const bool wide = state->rate_hz == VRT_RATE_4BIT_HZ;
 	struct esp_sdr_diag16_cfg cfg = {
-		.rate_hz = s->rate_hz,
+		.rate_hz = state->rate_hz,
 		.wake_nodes = WAKE_NODES,
 		/* Only a fixed gain has the one setting of the DC DACs to find; the 4+4 bit mode has no DC servo. */
-		.dc_correct = !wide && s->gain != ESP_SDR_RX_GAIN_AUTO,
+		.dc_correct = !wide && state->gain != ESP_SDR_RX_GAIN_AUTO,
 		.phase_required = true,
 		.sink = ring_sink,
 		.wide4 = wide,
@@ -618,52 +691,28 @@ static int stream_run(const struct radio_state *s, bool *flowed)
 		int lsb;
 		unsigned int margin;
 
-		lsb_src = vrt_lsb_policy(s->gain == ESP_SDR_RX_GAIN_AUTO, (int)atomic_get(&lsb_pin),
+		lsb_src = vrt_lsb_policy(state->gain == ESP_SDR_RX_GAIN_AUTO, (int)atomic_get(&lsb_pin),
 					 CONFIG_APP_VRT_RX80_LSB_AGC, &lsb, &margin);
 		cfg.lsb = (int8_t)lsb;
 		cfg.lsb_margin = (uint8_t)margin;
 	}
 #endif
-	struct esp_sdr_diag16_stats rs = {0};
-	uint32_t skipped = 0U;
+	struct esp_sdr_diag16_stats stats = {0};
 	unsigned int wrong_edge = 0U;
 	bool verify_refused = false;
-	uint32_t t0;
+	uint32_t start_cycles;
 	int ret;
 
-	run_rate = s->rate_hz;
-	run_wide = wide;
-	run_shift = vrt_bytes_per_sample(s->rate_hz) - 1U;
-	run_gain_idx = (uint32_t)s->gain;
-	/* the epoch the settings of this run were snapshot with (radio_get(), one lock) */
-	run_epoch = s->epoch;
-	run_freq = radio_center_hz(s->freq_hz);
-	if (run_freq == 0U) {
-		run_freq = s->freq_hz;
-	}
-	index_base = boot_index(s->rate_hz);
-	run_first = true;
-	{
-		k_spinlock_key_t key = k_spin_lock(&lock);
-
-		st.tries++;
-		st.flowing = false;
-		st.rate_hz = s->rate_hz;
-		st.wide4 = wide;
-		st.md = (struct esp_sdr_diag16_mode){0};
-		st.lsb_src = lsb_src;
-		/* the level of an earlier start is not this one's (`vrt level` fills it at the first node, 80 MS/s only) */
-		st.lvl = (struct radio_level){0};
-		k_spin_unlock(&lock, key);
-	}
-	t0 = k_cycle_get_32();
-	run_t0 = t0;
+	run_note_settings(state, wide);
+	run_begin_status(state->rate_hz, wide, lsb_src);
+	start_cycles = k_cycle_get_32();
+	run_t0 = start_cycles;
 	vfy_arm(wide);
 	if (wide && atomic_get(&fake_refuse) > 0) {
 		(void)atomic_dec(&fake_refuse);
 		ret = -EIO;
 	} else {
-		ret = esp_sdr_diag16_run(&cfg, &rs);
+		ret = esp_sdr_diag16_run(&cfg, &stats);
 	}
 	/* the check of the run (80 MS/s) is over with it, and its verdict, if it was wrong, makes the start a refused one */
 	vfy_settle();
@@ -682,39 +731,11 @@ static int stream_run(const struct radio_state *s, bool *flowed)
 		}
 #endif
 	}
-	ring_skips += rs.skips;
+	ring_skips += stats.skips;
 	last_ring_err = ret;
 	*flowed = !run_first;
-	{
-		k_spinlock_key_t key = k_spin_lock(&lock);
-
-		st.last_ret = ret;
-		if (!*flowed) {
-			/* refused: what the library found before it said no is what the status shows */
-			st.md = rs.mode;
-			st.start_us = k_cyc_to_us_floor32(k_cycle_get_32() - t0);
-		}
-		k_spin_unlock(&lock, key);
-	}
-	if (*flowed || ret == 0) {
-		if (ret != 0) {
-			LOG_ERR("ring: %d", ret);
-		}
-		if (cfg.dc_correct && rs.dc_ret != 0) {
-			LOG_WRN("ring: DC servo: %d", rs.dc_ret);
-		}
-		LOG_INF("ring stopped: %u S/s, %llu bytes, %s %u, skips %u, %d ppm/100", s->rate_hz, rs.bytes,
-			wide ? "bursts" : "phase slips", rs.phase_tries, rs.skips, rs.ppm_x100);
-	} else if (verify_refused) {
-		/* the line of the check's own says what it found (rx_verify.c); this one says what is done about it */
-		LOG_WRN("ring: %u S/s start %u refused: the live ring is not the engine's; the %s edge is tried first", s->rate_hz,
-			st.tries, wrong_edge == ESP_SDR_DIAG16_SYNC_POS ? "falling" : "rising");
-	} else if (fail_log_due(&skipped)) {
-		/* a refused start is tried again: its lines are not repeated at every try (the counts are in the status) */
-		LOG_ERR("ring: %u S/s refused (%d), windows %u clean %u dirty %u lost %u, %u more refusals not logged",
-			s->rate_hz, ret, rs.mode.windows, rs.mode.windows_ok, rs.mode.windows_dirty,
-			rs.mode.windows_lost, skipped);
-	}
+	run_end_status(ret, *flowed, &stats.mode, start_cycles);
+	run_log_outcome(state->rate_hz, &cfg, &stats, ret, *flowed, verify_refused, wrong_edge);
 	return ret;
 }
 
@@ -774,7 +795,7 @@ int radio_threads_stop(void)
  * failure; a change of a setting, a new subscriber or a mode switch tries again. -EINVAL and -ENOTSUP are the
  * configuration's: no second try.
  */
-static uint32_t refused_start(const struct radio_state *s, atomic_val_t gen, int ret)
+static uint32_t refused_start(const struct radio_state *state, atomic_val_t gen, int ret)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
 	uint32_t wait = 50U;
@@ -788,7 +809,7 @@ static uint32_t refused_start(const struct radio_state *s, atomic_val_t gen, int
 	st.refused_run++;
 	st.refused_max = MAX(st.refused_max, st.refused_run);
 #if defined(CONFIG_APP_VRT_RX80)
-	if (s->rate_hz == VRT_RATE_4BIT_HZ) {
+	if (state->rate_hz == VRT_RATE_4BIT_HZ) {
 		wait = CONFIG_APP_VRT_RX80_RETRY_MS;
 		giveup = ret == -EINVAL || ret == -ENOTSUP || st.refused_run >= CONFIG_APP_VRT_RX80_TRIES;
 	}
@@ -799,14 +820,14 @@ static uint32_t refused_start(const struct radio_state *s, atomic_val_t gen, int
 		st.fail_epoch = run_epoch;
 		st.fail_gain = (int)run_gain_idx;
 		st.fail_freq = run_freq;
-		st.fail_rate = s->rate_hz;
+		st.fail_rate = state->rate_hz;
 		failed_gen = gen;
 		wait = 0U;
 	}
 	k_spin_unlock(&lock, key);
 	if (giveup) {
 		LOG_ERR("ring: %u S/s did not start after %u tries (%d): off until a setting, the subscriber or the mode changes",
-			s->rate_hz, st.refused_run, ret);
+			state->rate_hz, st.refused_run, ret);
 		rxs_kick();
 	}
 	return wait;
@@ -815,7 +836,7 @@ static uint32_t refused_start(const struct radio_state *s, atomic_val_t gen, int
 static void radio_run(void)
 {
 	for (;;) {
-		struct radio_state s;
+		struct radio_state state;
 		atomic_val_t gen;
 		bool flowed;
 		int ret;
@@ -825,8 +846,8 @@ static void radio_run(void)
 		}
 		k_sem_reset(&kick);
 		gen = atomic_get(&want_gen);
-		radio_get(&s);
-		if (!s.on) {
+		radio_get(&state);
+		if (!state.on) {
 			(void)k_sem_take(&kick, K_MSEC(POLL_MS));
 			continue;
 		}
@@ -835,7 +856,7 @@ static void radio_run(void)
 			(void)k_sem_take(&kick, K_MSEC(POLL_MS));
 			continue;
 		}
-		if (radio_apply(&s) != 0) {
+		if (radio_apply(&state) != 0) {
 			/* it cannot tune: try again, ever less often, until a request changes it */
 			(void)k_sem_take(&kick, K_MSEC(backoff_ms));
 			backoff_ms = MIN(backoff_ms * 2U, 2000U);
@@ -846,10 +867,10 @@ static void radio_run(void)
 			continue;
 		}
 		run_gen = gen;
-		ret = stream_run(&s, &flowed);
+		ret = stream_run(&state, &flowed);
 		if (ret != 0) {
 			/* no clean phase, no data: not a busy loop of attempts */
-			uint32_t wait = flowed ? 50U : refused_start(&s, gen, ret);
+			uint32_t wait = flowed ? 50U : refused_start(&state, gen, ret);
 
 			if (wait != 0U) {
 				(void)k_sem_take(&kick, K_MSEC(wait));
@@ -858,113 +879,113 @@ static void radio_run(void)
 	}
 }
 
-bool radio_failed(struct radio_fail *f)
+bool radio_failed(struct radio_fail *failure)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
 	bool failed = st.failed;
 
-	f->rate_hz = st.fail_rate;
-	f->freq_hz = st.fail_freq;
-	f->gain = st.fail_gain;
-	f->epoch = st.fail_epoch;
-	f->seq = st.giveups;
+	failure->rate_hz = st.fail_rate;
+	failure->freq_hz = st.fail_freq;
+	failure->gain = st.fail_gain;
+	failure->epoch = st.fail_epoch;
+	failure->seq = st.giveups;
 	k_spin_unlock(&lock, key);
-	f->index = failed ? boot_index(f->rate_hz) : 0U;
+	failure->index = failed ? boot_index(failure->rate_hz) : 0U;
 	return failed;
 }
 
-void radio_start_get(struct radio_start *o)
+void radio_start_get(struct radio_start *start)
 {
 	k_spinlock_key_t key = k_spin_lock(&lock);
 
-	*o = st;
+	*start = st;
 	k_spin_unlock(&lock, key);
 #if defined(CONFIG_APP_VRT_RX80)
-	o->force_edge = (uint8_t)atomic_get(&force_edge);
-	o->lsb_pin = (uint8_t)atomic_get(&lsb_pin);
+	start->force_edge = (uint8_t)atomic_get(&force_edge);
+	start->lsb_pin = (uint8_t)atomic_get(&lsb_pin);
 #endif
-	vfy_get(&o->vfy);
+	vfy_get(&start->vfy);
 }
 
 void radio_print(const struct shell *sh)
 {
-	struct radio_prof rp;
-	int te, re;
+	struct radio_prof profile;
+	int tx_errors, rx_errors;
 
-	radio_errors(&te, &re);
-	radio_prof_take(&rp);
+	radio_errors(&tx_errors, &rx_errors);
+	radio_prof_take(&profile);
 	shell_print(sh, "rx ring: nodes %u, skipped runs %u, cells: gaps %u, nodes dropped %u (ring errors: tune %d ring %d); "
 		    "sink cycles per node: %u mean, %u worst (%u nodes since the last look)", nodes, ring_skips,
-		    cells.gaps, cells.dropped_nodes, te, re, rp.node_n != 0U ? rp.node_total / rp.node_n : 0U,
-		    rp.node_max, rp.node_n);
+		    cells.gaps, cells.dropped_nodes, tx_errors, rx_errors, profile.node_n != 0U ? profile.node_total / profile.node_n : 0U,
+		    profile.node_max, profile.node_n);
 }
 
 void radio_start_print(const struct shell *sh)
 {
-	struct radio_start r;
+	struct radio_start start;
 	const char *edge;
 
-	radio_start_get(&r);
-	if (r.tries == 0U) {
+	radio_start_get(&start);
+	if (start.tries == 0U) {
 		shell_print(sh, "  ring: not started yet");
 		return;
 	}
-	edge = r.md.sync_edge == ESP_SDR_DIAG16_SYNC_NEG ? "falling" : r.md.sync_edge == ESP_SDR_DIAG16_SYNC_POS ? "rising" : "none";
-	shell_print(sh, "  ring: %s, %u S/s, %s", r.wide4 ? "4+4 bit items, one byte a sample" : "8+8 bit items",
-		    r.rate_hz, r.failed ? "NOT RUNNING: the start gave up, until a setting, the subscriber or the mode changes" :
-		    r.flowing ? "running" : "starting");
-	if (r.wide4 && r.md.sync_edge != 0U) {
+	edge = start.md.sync_edge == ESP_SDR_DIAG16_SYNC_NEG ? "falling" : start.md.sync_edge == ESP_SDR_DIAG16_SYNC_POS ? "rising" : "none";
+	shell_print(sh, "  ring: %s, %u S/s, %s", start.wide4 ? "4+4 bit items, one byte a sample" : "8+8 bit items",
+		    start.rate_hz, start.failed ? "NOT RUNNING: the start gave up, until a setting, the subscriber or the mode changes" :
+		    start.flowing ? "running" : "starting");
+	if (start.wide4 && start.md.sync_edge != 0U) {
 		shell_print(sh, "  ring 4+4: sync edge %s, lsb %u (%s; bits [%u:%u] of 10), last start %u us: windows %u "
-				"clean %u dirty %u lost %u, other edge wrong samples %u, burst error %d", edge, r.md.lsb,
-			    lsb_src_name(r.lsb_src), r.md.lsb + 3U, r.md.lsb, r.start_us, r.md.windows,
-			    r.md.windows_ok, r.md.windows_dirty, r.md.windows_lost, r.md.other_bad, r.md.burst_err);
-	} else if (r.wide4) {
+				"clean %u dirty %u lost %u, other edge wrong samples %u, burst error %d", edge, start.md.lsb,
+			    lsb_src_name(start.lsb_src), start.md.lsb + 3U, start.md.lsb, start.start_us, start.md.windows,
+			    start.md.windows_ok, start.md.windows_dirty, start.md.windows_lost, start.md.other_bad, start.md.burst_err);
+	} else if (start.wide4) {
 		shell_print(sh, "  ring 4+4: no clean sync edge in the last start (%u us): windows %u clean %u dirty %u lost %u, "
-				"wrong samples of the other edge %u, burst error %d", r.start_us, r.md.windows, r.md.windows_ok,
-			    r.md.windows_dirty, r.md.windows_lost, r.md.other_bad, r.md.burst_err);
+				"wrong samples of the other edge %u, burst error %d", start.start_us, start.md.windows, start.md.windows_ok,
+			    start.md.windows_dirty, start.md.windows_lost, start.md.other_bad, start.md.burst_err);
 	}
-	if (r.wide4) {
-		const struct radio_vfy *v = &r.vfy;
+	if (start.wide4) {
+		const struct radio_vfy *verify = &start.vfy;
 
-		switch (v->verdict) {
+		switch (verify->verdict) {
 		case VFY_YES:
 			shell_print(sh, "  ring 4+4 check of the run against the engine: verified YES (%u try compared, %u skipped, %u us "
-					"from the request, %u of them before the thread ran)", v->tried, v->skipped, v->us, v->wake_us);
+					"from the request, %u of them before the thread ran)", verify->tried, verify->skipped, verify->us, verify->wake_us);
 			break;
 		case VFY_WRONG:
 			shell_print(sh, "  ring 4+4 check of the run against the engine: verified NO, %u of %u samples wrong at best (%u "
-					"tries compared, %u skipped): that start was refused, the other edge is tried first", v->bad,
-				    ESP_SDR_DIAG16_VERIFY_REF, v->tried, v->skipped);
+					"tries compared, %u skipped): that start was refused, the other edge is tried first", verify->bad,
+				    ESP_SDR_DIAG16_VERIFY_REF, verify->tried, verify->skipped);
 			break;
 		case VFY_SKIPPED:
 			shell_print(sh, "  ring 4+4 check of the run against the engine: SKIPPED, no verdict (result %d, %u tries compared, %u "
-					"skipped by the timing, burst error %d): the run goes on unchecked", v->ret, v->tried, v->skipped,
-				    v->burst_err);
+					"skipped by the timing, burst error %d): the run goes on unchecked", verify->ret, verify->tried, verify->skipped,
+				    verify->burst_err);
 			break;
 		case VFY_PENDING:
 			shell_print(sh, "  ring 4+4 check of the run against the engine: asked for, no answer yet");
 			break;
 		default:
-			shell_print(sh, "  ring 4+4 check of the run against the engine: %s", v->enabled ? "none in this run" :
+			shell_print(sh, "  ring 4+4 check of the run against the engine: %s", verify->enabled ? "none in this run" :
 				    "not in this image (CONFIG_APP_VRT_RX80_VERIFY): the half duplex start does not check the run");
 			break;
 		}
 		shell_print(sh, "  ring 4+4 library's own start check: verified %d (never in this layout); checks since boot: %u made, "
 				"%u wrong (those starts refused), %u without a verdict, %u answers discarded (late or after their run)",
-			    r.md.verified, v->checked, v->wrong, v->unverified, v->late);
+			    start.md.verified, verify->checked, verify->wrong, verify->unverified, verify->late);
 	}
-	if (r.lsb_pin != 0U && r.lsb_src != VRT_LSB_FROM_PIN) {
-		shell_print(sh, "  ring 4+4: the window is pinned to lsb %u (vrt lsb): from the next 80 MS/s start", r.lsb_pin);
+	if (start.lsb_pin != 0U && start.lsb_src != VRT_LSB_FROM_PIN) {
+		shell_print(sh, "  ring 4+4: the window is pinned to lsb %u (vrt lsb): from the next 80 MS/s start", start.lsb_pin);
 	}
-	if (r.force_edge != 0U) {
+	if (start.force_edge != 0U) {
 		shell_print(sh, "  ring 4+4: the %s edge is FORCED (vrt edge, a diagnosis): the start does not test it",
-			    r.force_edge == ESP_SDR_DIAG16_SYNC_NEG ? "falling" : "rising");
+			    start.force_edge == ESP_SDR_DIAG16_SYNC_NEG ? "falling" : "rising");
 	}
-	if (r.lvl.valid) {
+	if (start.lvl.valid) {
 		shell_print(sh, "  level of the last start's first node: gain %d, lsb %u, in 1/100 of a window step: I mean %d sd %u, Q "
-				"mean %d sd %u; at the window's ends %u and %u in 1/1000", r.lvl.gain, r.lvl.lsb, r.lvl.mean_i,
-			    r.lvl.sd_i, r.lvl.mean_q, r.lvl.sd_q, r.lvl.ends_i, r.lvl.ends_q);
+				"mean %d sd %u; at the window's ends %u and %u in 1/1000", start.lvl.gain, start.lvl.lsb, start.lvl.mean_i,
+			    start.lvl.sd_i, start.lvl.mean_q, start.lvl.sd_q, start.lvl.ends_i, start.lvl.ends_q);
 	}
 	shell_print(sh, "  ring starts since boot: %u tried, %u refused (%u in a row now, %u the most), %u gave up; last "
-			"result %d", r.tries, r.refused, r.refused_run, r.refused_max, r.giveups, r.last_ret);
+			"result %d", start.tries, start.refused, start.refused_run, start.refused_max, start.giveups, start.last_ret);
 }

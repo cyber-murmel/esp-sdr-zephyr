@@ -75,14 +75,14 @@ struct vrt_cells {
 	atomic_t released;
 };
 
-void vrt_cells_init(struct vrt_cells *c, uint8_t *mem, struct vrt_cell_meta *meta,
+void vrt_cells_init(struct vrt_cells *cells, uint8_t *mem, struct vrt_cell_meta *meta,
 		    uint32_t ncells, uint32_t stride);
 
 /**
  * Start filling cells of `pl` payload bytes (a multiple of 4, below the stride). What was half
  * filled goes. `loss` marks the first packet as after a loss. Cells in flight are untouched.
  */
-void vrt_cells_start(struct vrt_cells *c, uint32_t pl, uint32_t rate, uint64_t freq_hz, int gain,
+void vrt_cells_start(struct vrt_cells *cells, uint32_t plan, uint32_t rate, uint64_t freq_hz, int gain,
 		     uint8_t epoch, bool sum_on, bool loss);
 
 /**
@@ -92,34 +92,34 @@ void vrt_cells_start(struct vrt_cells *c, uint32_t pl, uint32_t rate, uint64_t f
  * @return 0, -ENOSPC when the sender is too far behind: the bytes are dropped, the half filled
  *         cell goes and the next packet carries the loss.
  */
-int vrt_cells_push(struct vrt_cells *c, const uint8_t *data, size_t len, uint64_t index);
+int vrt_cells_push(struct vrt_cells *cells, const uint8_t *data, size_t len, uint64_t index);
 
 /** The nodes pushed since the last commit are good: let the sender have the cells they finished. */
-void vrt_cells_commit(struct vrt_cells *c);
+void vrt_cells_commit(struct vrt_cells *cells);
 
 /** The nodes pushed since the last commit are not (the ring wrote over them): forget them. */
-void vrt_cells_abort(struct vrt_cells *c);
+void vrt_cells_abort(struct vrt_cells *cells);
 
 /** Cells the sender may take, counted from its own position `rd`. */
-static inline uint32_t vrt_cells_avail(const struct vrt_cells *c, uint32_t rd)
+static inline uint32_t vrt_cells_avail(const struct vrt_cells *cells, uint32_t reader)
 {
-	return (uint32_t)atomic_get(&c->ready) - rd;
+	return (uint32_t)atomic_get(&cells->ready) - reader;
 }
 
-static inline uint8_t *vrt_cell_ptr(const struct vrt_cells *c, uint32_t n)
+static inline uint8_t *vrt_cell_ptr(const struct vrt_cells *cells, uint32_t count)
 {
-	return c->mem + (size_t)(n & (c->ncells - 1U)) * c->stride;
+	return cells->mem + (size_t)(count & (cells->ncells - 1U)) * cells->stride;
 }
 
-static inline const struct vrt_cell_meta *vrt_cell_meta(const struct vrt_cells *c, uint32_t n)
+static inline const struct vrt_cell_meta *vrt_cell_meta(const struct vrt_cells *cells, uint32_t count)
 {
-	return &c->meta[n & (c->ncells - 1U)];
+	return &cells->meta[count & (cells->ncells - 1U)];
 }
 
 /** The MAC has sent the frame of cell n (in order). */
-static inline void vrt_cells_done(struct vrt_cells *c, uint32_t n)
+static inline void vrt_cells_done(struct vrt_cells *cells, uint32_t count)
 {
-	atomic_set(&c->released, (atomic_val_t)(n + 1U));
+	atomic_set(&cells->released, (atomic_val_t)(count + 1U));
 }
 
 #endif /* VRT_VRT_CELLS_H_ */

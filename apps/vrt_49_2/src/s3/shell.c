@@ -32,17 +32,17 @@ extern struct k_heap _system_heap;
 
 static int cmd_mem(const struct shell *sh, size_t argc, char **argv)
 {
-	struct sys_memory_stats st;
+	struct sys_memory_stats stats;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	if (sys_heap_runtime_stats_get(&_system_heap.heap, &st) != 0) {
+	if (sys_heap_runtime_stats_get(&_system_heap.heap, &stats) != 0) {
 		shell_error(sh, "no heap stats");
 		return -EIO;
 	}
 	shell_print(sh, "system heap: %u allocated, %u free, %u peak",
-		    (unsigned int)st.allocated_bytes, (unsigned int)st.free_bytes,
-		    (unsigned int)st.max_allocated_bytes);
+		    (unsigned int)stats.allocated_bytes, (unsigned int)stats.free_bytes,
+		    (unsigned int)stats.max_allocated_bytes);
 	return 0;
 }
 
@@ -70,51 +70,51 @@ static enum esp_sdr_rate tx_rate_arg(size_t argc, char **argv, size_t idx)
 static int cmd_tonetx(const struct shell *sh, size_t argc, char **argv)
 {
 	double req = argc > 1 ? strtod(argv[1], NULL) : 1000000.0;
-	uint32_t ms = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 0) : 0U;
+	uint32_t milliseconds = argc > 2 ? (uint32_t)strtoul(argv[2], NULL, 0) : 0U;
 	long amp = argc > 3 ? strtol(argv[3], NULL, 0) : 511;
 	enum esp_sdr_rate rate = tx_rate_arg(argc, argv, 4);
-	double fs = (double)esp_sdr_tx_rate_hz(rate);
+	double sample_rate_hz = (double)esp_sdr_tx_rate_hz(rate);
 	uint32_t bursts = 0;
 	long cycles = 0;
-	size_t n;
+	size_t count;
 	int ret;
 
-	if (fs == 0.0) {
+	if (sample_rate_hz == 0.0) {
 		shell_error(sh, "transmit rate index must be 0 (80 MS/s) or 1 (40 MS/s)");
 		return -EINVAL;
 	}
-	if (amp <= 0 || amp > 511 || fabs(req) >= fs / 2.0) {
-		shell_error(sh, "amplitude must be 1..511 and |hz| below %.0f", fs / 2.0);
+	if (amp <= 0 || amp > 511 || fabs(req) >= sample_rate_hz / 2.0) {
+		shell_error(sh, "amplitude must be 1..511 and |hz| below %.0f", sample_rate_hz / 2.0);
 		return -EINVAL;
 	}
-	n = esp_sdr_tone_period(req, fs, ESP_SDR_SAMPLES_MIN, TX_BUF_SAMPLES, &cycles);
-	for (size_t k = 0; k < n; k++) {
-		double phase = esp_sdr_tone_phase(cycles, k, n);
+	count = esp_sdr_tone_period(req, sample_rate_hz, ESP_SDR_SAMPLES_MIN, TX_BUF_SAMPLES, &cycles);
+	for (size_t k = 0; k < count; k++) {
+		double phase = esp_sdr_tone_phase(cycles, k, count);
 
 		tx_buf[k] = esp_sdr_tx_word((int16_t)lround((double)amp * cos(phase)),
 					    (int16_t)lround((double)amp * sin(phase)));
 	}
-	ret = esp_sdr_tx_play_for(rate, tx_buf, n, ms, &bursts);
+	ret = esp_sdr_tx_play_for(rate, tx_buf, count, milliseconds, &bursts);
 	if (ret != 0) {
 		shell_error(sh, "play: %d", ret);
 		return ret;
 	}
 	shell_print(sh,
 		    "tonetx: %u MHz %+.0f Hz, %u MS/s, period %u, amp %ld, txgain %d, %u bursts in %u ms",
-		    esp_sdr_get_freq(), (double)cycles * fs / (double)n, (unsigned int)(fs / 1e6),
-		    (unsigned int)n, amp, esp_sdr_tx_get_gain(), bursts, ms);
+		    esp_sdr_get_freq(), (double)cycles * sample_rate_hz / (double)count, (unsigned int)(sample_rate_hz / 1e6),
+		    (unsigned int)count, amp, esp_sdr_tx_get_gain(), bursts, milliseconds);
 	return 0;
 }
 
 static int cmd_sweep(const struct shell *sh, size_t argc, char **argv)
 {
-	float f0 = strtof(argv[1], NULL), f1 = strtof(argv[2], NULL);
-	uint32_t ms = (uint32_t)strtoul(argv[3], NULL, 0);
+	float start_hz = strtof(argv[1], NULL), stop_hz = strtof(argv[2], NULL);
+	uint32_t milliseconds = (uint32_t)strtoul(argv[3], NULL, 0);
 	int amp = argc > 4 ? (int)strtol(argv[4], NULL, 0) : 256;
 	enum esp_sdr_rate rate = tx_rate_arg(argc, argv, 5);
-	struct esp_sdr_tx_sweep_stats st;
-	int ret = esp_sdr_tx_sweep(rate, f0, f1, ms, amp, &st);
-	double fs = (double)esp_sdr_tx_rate_hz(rate);
+	struct esp_sdr_tx_sweep_stats stats;
+	int ret = esp_sdr_tx_sweep(rate, start_hz, stop_hz, milliseconds, amp, &stats);
+	double sample_rate_hz = (double)esp_sdr_tx_rate_hz(rate);
 
 	if (ret != 0) {
 		shell_error(sh, "sweep: %d (|hz| below rate/2, ms 1..%u, amp 1..511)", ret,
@@ -124,9 +124,9 @@ static int cmd_sweep(const struct shell *sh, size_t argc, char **argv)
 	shell_print(sh,
 		    "sweep: %+.0f -> %+.0f Hz in %u ms at %u MS/s, txgain %d, amp %d: %u segments, "
 		    "%u samples, duty %.0f %%",
-		    (double)f0, (double)f1, st.elapsed_ms, (unsigned int)(fs / 1e6),
-		    esp_sdr_tx_get_gain(), amp, st.segments, st.samples,
-		    100.0 * st.samples / fs / (st.elapsed_ms / 1e3));
+		    (double)start_hz, (double)stop_hz, stats.elapsed_ms, (unsigned int)(sample_rate_hz / 1e6),
+		    esp_sdr_tx_get_gain(), amp, stats.segments, stats.samples,
+		    100.0 * stats.samples / sample_rate_hz / (stats.elapsed_ms / 1e3));
 	return 0;
 }
 
@@ -151,13 +151,13 @@ static int set_freq(const struct shell *sh, const char *value)
 
 static int set_rxgain(const struct shell *sh, const char *value)
 {
-	long g = ESP_SDR_RX_GAIN_AUTO;
+	long gain_db = ESP_SDR_RX_GAIN_AUTO;
 
 	if (strcmp(value, "auto") != 0 &&
-	    app_shell_long(sh, value, ESP_SDR_RX_GAIN_AUTO, esp_sdr_rx_gain_max(), &g) != 0) {
+	    app_shell_long(sh, value, ESP_SDR_RX_GAIN_AUTO, esp_sdr_rx_gain_max(), &gain_db) != 0) {
 		return -EINVAL;
 	}
-	return esp_sdr_rx_set_gain((int)g);
+	return esp_sdr_rx_set_gain((int)gain_db);
 }
 
 static int set_decim(const struct shell *sh, const char *value)
@@ -185,40 +185,40 @@ static int set_txgain(const struct shell *sh, const char *value)
 
 static void print_tx_status(const struct shell *sh)
 {
-	struct esp_sdr_tx_stats bs;
-	struct esp_sdr_tx_dac_stats ds;
-	struct vrt_tx_stats st;
+	struct esp_sdr_tx_stats board_stats;
+	struct esp_sdr_tx_dac_stats dac_stats;
+	struct vrt_tx_stats stats;
 	uint64_t freq;
 	uint32_t rate;
 
-	vrt_tx_get_stats(&st);
+	vrt_tx_get_stats(&stats);
 	vrt_tx_get_settings(&freq, &rate);
-	esp_sdr_tx_get_stats(&bs);
-	esp_sdr_tx_dac_get_stats(&ds);
+	esp_sdr_tx_get_stats(&board_stats);
+	esp_sdr_tx_dac_get_stats(&dac_stats);
 	shell_print(sh, "tx %s, %llu Hz, %u S/s", esp_sdr_tx_active() ? "active" : "idle",
 		    (unsigned long long)freq, rate);
 	shell_print(sh,
 		    "packets %u data, %u commands, %u acks, %u gaps, %u bad, %u errors; "
 		    "samples %u hole-filled, %u late",
-		    st.data, st.commands, st.acks, st.gaps, st.bad, st.errors, st.holes, st.late);
+		    stats.data, stats.commands, stats.acks, stats.gaps, stats.bad, stats.errors, stats.holes, stats.late);
 	shell_print(sh, "backend %llu samples in %u writes, %u errors",
-		    (unsigned long long)bs.samples, bs.writes, bs.errors);
+		    (unsigned long long)board_stats.samples, board_stats.writes, board_stats.errors);
 	shell_print(sh,
 		    "dac x%u: %llu played, %llu dropped (%.0f %% on air), %u switches, %u underruns, "
 		    "%u overruns, %u errors, %u ms",
-		    ds.interp, (unsigned long long)ds.played, (unsigned long long)ds.dropped,
-		    ds.played + ds.dropped ? 100.0 * ds.played / (ds.played + ds.dropped) : 0.0,
-		    ds.switches, ds.underruns, ds.overruns, ds.errors, ds.elapsed_us / 1000U);
-	shell_print(sh, "dac interpolator: %s", ds.simd ? "vector (PIE)" : "C");
+		    dac_stats.interp, (unsigned long long)dac_stats.played, (unsigned long long)dac_stats.dropped,
+		    dac_stats.played + dac_stats.dropped ? 100.0 * dac_stats.played / (dac_stats.played + dac_stats.dropped) : 0.0,
+		    dac_stats.switches, dac_stats.underruns, dac_stats.overruns, dac_stats.errors, dac_stats.elapsed_us / 1000U);
+	shell_print(sh, "dac interpolator: %s", dac_stats.simd ? "vector (PIE)" : "C");
 	shell_print(sh, "dac loop: %u switches, %u us mean apart, %u us max; slack min %d us, "
 		    "%u restarts",
-		    ds.switches, ds.switches > 1U ? ds.switch_us_sum / (ds.switches - 1U) : 0U,
-		    ds.switch_us_max, ds.slack_us_min, ds.restarts);
+		    dac_stats.switches, dac_stats.switches > 1U ? dac_stats.switch_us_sum / (dac_stats.switches - 1U) : 0U,
+		    dac_stats.switch_us_max, dac_stats.slack_us_min, dac_stats.restarts);
 	shell_print(sh, "dac leader: fill max %u us, woke late max %u us, switch-to-fill max %u us",
-		    ds.fill_us_max, ds.wake_late_us_max, ds.idle_us_max);
-	for (int f = 0; f < 2; f++) {
-		shell_print(sh, "dac filler %d: %u blocks, %u ms filling, cpu %u", f,
-			    ds.fill_blocks[f], ds.fill_us[f] / 1000U, ds.fill_cpu[f]);
+		    dac_stats.fill_us_max, dac_stats.wake_late_us_max, dac_stats.idle_us_max);
+	for (int flag = 0; flag < 2; flag++) {
+		shell_print(sh, "dac filler %d: %u blocks, %u ms filling, cpu %u", flag,
+			    dac_stats.fill_blocks[flag], dac_stats.fill_us[flag] / 1000U, dac_stats.fill_cpu[flag]);
 	}
 }
 
@@ -249,21 +249,21 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "usage: set <key> <value> [<key> <value> ...]");
 		return -EINVAL;
 	}
-	for (size_t a = 1; a + 1U < argc; a += 2U) {
-		const struct setting *st = NULL;
+	for (size_t arg_index = 1; arg_index + 1U < argc; arg_index += 2U) {
+		const struct setting *setting = NULL;
 		int ret;
 
 		ARRAY_FOR_EACH(settings, k) {
-			if (strcmp(argv[a], settings[k].key) == 0) {
-				st = &settings[k];
+			if (strcmp(argv[arg_index], settings[k].key) == 0) {
+				setting = &settings[k];
 			}
 		}
-		if (st == NULL) {
-			shell_error(sh, "unknown key %s (sdr set lists them)", argv[a]);
+		if (setting == NULL) {
+			shell_error(sh, "unknown key %s (sdr set lists them)", argv[arg_index]);
 			return -EINVAL;
 		}
-		ret = st->set(sh, argv[a + 1U]);
-		shell_print(sh, "%s %s: %d", argv[a], argv[a + 1U], ret);
+		ret = setting->set(sh, argv[arg_index + 1U]);
+		shell_print(sh, "%s %s: %d", argv[arg_index], argv[arg_index + 1U], ret);
 		if (ret != 0) {
 			return ret;
 		}

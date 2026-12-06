@@ -120,27 +120,27 @@ static struct ctl_slot ctl_slots[4] ESP_SDR_DATA_F2(RXMODE, ctl_slots, NOINIT, A
 
 unsigned int rxs_mtu(void)
 {
-	unsigned int m = net_if_get_mtu(iface);
+	unsigned int mtu = net_if_get_mtu(iface);
 
-	return MIN(m, (unsigned int)atomic_get(&mtu_cap));
+	return MIN(mtu, (unsigned int)atomic_get(&mtu_cap));
 }
 
 bool rxs_zero_csum(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&sub_lock);
-	bool z = sub.nocsum;
+	bool zero = sub.nocsum;
 
 	k_spin_unlock(&sub_lock, key);
-	return z;
+	return zero;
 }
 
 bool rxs_v6(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&sub_lock);
-	bool v6 = sub.v6;
+	bool ipv6 = sub.v6;
 
 	k_spin_unlock(&sub_lock, key);
-	return v6;
+	return ipv6;
 }
 
 uint32_t rxs_payload_bytes(void)
@@ -184,29 +184,29 @@ void rxs_context_due(void)
 bool rxs_active(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&sub_lock);
-	bool on = sub_on;
+	bool enabled = sub_on;
 
 	k_spin_unlock(&sub_lock, key);
-	return on;
+	return enabled;
 }
 
-bool rxs_peer(struct peer *p)
+bool rxs_peer(struct peer *peer)
 {
 	k_spinlock_key_t key = k_spin_lock(&sub_lock);
-	bool on = sub_on;
+	bool enabled = sub_on;
 
-	*p = sub;
+	*peer = sub;
 	k_spin_unlock(&sub_lock, key);
-	return on;
+	return enabled;
 }
 
-bool rxs_subscribe(const struct peer *p)
+bool rxs_subscribe(const struct peer *peer)
 {
 	k_spinlock_key_t key = k_spin_lock(&sub_lock);
-	bool changed = !sub_on || memcmp(&sub, p, sizeof(sub)) != 0;
+	bool changed = !sub_on || memcmp(&sub, peer, sizeof(sub)) != 0;
 
 	if (changed) {
-		sub = *p;
+		sub = *peer;
 		sub_on = true;
 		atomic_inc(&sub_gen);
 	}
@@ -230,10 +230,10 @@ void rxs_unsubscribe(void)
 	k_sem_give(&work);
 }
 
-void rxs_get_stats(struct rx_stats *s)
+void rxs_get_stats(struct rx_stats *out)
 {
-	*s = stats;
-	s->pie_frames = vrt_sum_pie_frames();
+	*out = stats;
+	out->pie_frames = vrt_sum_pie_frames();
 	stats.build_cycles = stats.build_n = stats.send_cycles = stats.send_n = 0U;
 }
 
@@ -268,11 +268,11 @@ static inline void submit_leave(void)
 	atomic_dec(&submitting);
 }
 
-int rxs_send_ctl(const struct peer *to, const void *payload, size_t len)
+int rxs_send_ctl(const struct peer *destination, const void *payload, size_t len)
 {
 	struct ctl_slot *slot = NULL;
-	struct nf_tmpl t;
-	struct dwmac_tx_frame f;
+	struct nf_tmpl template;
+	struct dwmac_tx_frame frame;
 	int ret = 0;
 
 	if (len > sizeof(slot->body)) {
@@ -291,14 +291,14 @@ int rxs_send_ctl(const struct peer *to, const void *payload, size_t len)
 		submit_leave();
 		return -EBUSY;
 	}
-	nf_tmpl_init(&t, to->v6, to->mac, net_if_get_link_addr(iface)->addr, to->local, to->addr,
-		     CONFIG_APP_VRT_PORT, to->port);
-	memcpy(slot->hdr, t.b, t.len);
+	nf_tmpl_init(&template, destination->v6, destination->mac, net_if_get_link_addr(iface)->addr, destination->local, destination->addr,
+		     CONFIG_APP_VRT_PORT, destination->port);
+	memcpy(slot->hdr, template.b, template.len);
 	memcpy(slot->body, payload, len);
-	nf_seal(&t, slot->hdr, 0, slot->body, len);
-	f = (struct dwmac_tx_frame){.b1 = slot->hdr, .l1 = t.len, .b2 = slot->body,
+	nf_seal(&template, slot->hdr, 0, slot->body, len);
+	frame = (struct dwmac_tx_frame){.b1 = slot->hdr, .l1 = template.len, .b2 = slot->body,
 				    .l2 = (uint16_t)len, .done = ctl_done, .arg = slot};
-	if (dwmac_send_frames(eth_dev, &f, 1) != 1) {
+	if (dwmac_send_frames(eth_dev, &frame, 1) != 1) {
 		atomic_clear(&slot->busy);
 		stats.errors++;
 		ret = -EAGAIN;
@@ -314,14 +314,14 @@ int rxs_send_ctl(const struct peer *to, const void *payload, size_t len)
  * back in pending[] are not the MAC's: mac_inflight); -EBUSY: the MAC did not finish in RXS_HOLD_MAX_MS, nothing is held. The frames
  * built wait, the control frames wait up to 5 ms for the end of the hold.
  */
-int rxs_hold(bool on)
+int rxs_hold(bool enabled)
 {
-	if (!on) {
+	if (!enabled) {
 		atomic_clear(&hold);
 		return 0;
 	}
 	atomic_set(&hold, 1);
-	for (unsigned int us = 0; us < RXS_HOLD_MAX_MS * 1000U; us += 50U) {
+	for (unsigned int microseconds = 0; microseconds < RXS_HOLD_MAX_MS * 1000U; microseconds += 50U) {
 		if (atomic_get(&submitting) == 0 && atomic_get(&mac_inflight) == 0 && rxs_slots_busy() == 0U) {
 			return 0;
 		}
@@ -344,10 +344,10 @@ static ESP_SDR_CODE(PACED_CHUNK, data_done) void data_done(void *arg)
 
 static void sub_rebuild(void)
 {
-	struct peer p;
-	bool on = rxs_peer(&p);
+	struct peer peer;
+	bool enabled = rxs_peer(&peer);
 
-	active = on;
+	active = enabled;
 	vcount = 0;
 	clk_valid = false;
 	ctx_due = true;
@@ -362,12 +362,12 @@ static void sub_rebuild(void)
 		atomic_dec(&inflight);
 	}
 	npend = 0;
-	if (on) {
-		nf_tmpl_init(&tmpl, p.v6, p.mac, net_if_get_link_addr(iface)->addr, p.local,
-			     p.addr, CONFIG_APP_VRT_PORT, p.port);
-		tmpl.zero_csum = p.nocsum;
-		LOG_INF("stream to %s port %u, packets of %u bytes", p.v6 ? "IPv6" : "IPv4", p.port,
-			(unsigned int)vrt_payload_bytes(rxs_mtu(), p.v6));
+	if (enabled) {
+		nf_tmpl_init(&tmpl, peer.v6, peer.mac, net_if_get_link_addr(iface)->addr, peer.local,
+			     peer.addr, CONFIG_APP_VRT_PORT, peer.port);
+		tmpl.zero_csum = peer.nocsum;
+		LOG_INF("stream to %s port %u, packets of %u bytes", peer.v6 ? "IPv6" : "IPv4", peer.port,
+			(unsigned int)vrt_payload_bytes(rxs_mtu(), peer.v6));
 	}
 }
 
@@ -382,18 +382,18 @@ static void flush_check(void)
 }
 
 /* Make the frame of cell `rd`. */
-static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_frame *f)
+static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_frame *frame)
 {
-	const struct vrt_cell_meta *m = vrt_cell_meta(&cells, rd);
+	const struct vrt_cell_meta *meta = vrt_cell_meta(&cells, rd);
 	uint8_t *body = vrt_cell_ptr(&cells, rd);
-	uint8_t *h = hdr_pool[hdr_next()];
-	size_t bytes = m->bytes;
-	const unsigned int bps = vrt_bytes_per_sample(m->rate);
+	uint8_t *header = hdr_pool[hdr_next()];
+	size_t bytes = meta->bytes;
+	const unsigned int bps = vrt_bytes_per_sample(meta->rate);
 	/* never at 80 MS/s: a 4 bit item wraps, nothing in the nibbles says that the value was over range (vrt_pkt.h) */
-	const bool need_sum = tmpl.v6 && !tmpl.zero_csum && !m->sum_valid;
+	const bool need_sum = tmpl.v6 && !tmpl.zero_csum && !meta->sum_valid;
 	const bool need_clip = bps == 2U;
-	uint64_t pre_sum = m->sum;
-	size_t pre_len = tmpl.v6 && m->sum_valid ? bytes : 0U;
+	uint64_t pre_sum = meta->sum;
+	size_t pre_len = tmpl.v6 && meta->sum_valid ? bytes : 0U;
 	bool clip;
 
 	if (vrt_sum_pie_ok() && (need_sum || need_clip) && ((uintptr_t)body & 15U) == 0U) {
@@ -410,21 +410,21 @@ static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_f
 		vrt_sum_pie_count();
 	} else {
 		/* the cells summed the payload while they copied it (IPv6), and a strided look for the clip */
-		clip = vrt_over_range(body, bytes, CONFIG_APP_VRT_CLIP_STRIDE, m->rate);
+		clip = vrt_over_range(body, bytes, CONFIG_APP_VRT_CLIP_STRIDE, meta->rate);
 	}
 
-	if (!clk_valid || clk.index != m->index || clk.rate != m->rate) {
+	if (!clk_valid || clk.index != meta->index || clk.rate != meta->rate) {
 		/* the first packet, or after a loss: the time is the sample index's */
-		vrt_clock_seek(&clk, m->rate, m->index);
+		vrt_clock_seek(&clk, meta->rate, meta->index);
 		clk_valid = true;
 	}
-	vrt_put_trailer(body + bytes, vrt_trailer_word(radio_agc(), clip, m->loss));
-	memcpy(h, tmpl.b, tmpl.len);
-	vrt_data_header(h + tmpl.len, CONFIG_APP_VRT_STREAM_ID, vcount++, vrt_packet_words(bytes),
+	vrt_put_trailer(body + bytes, vrt_trailer_word(radio_agc(), clip, meta->loss));
+	memcpy(header, tmpl.b, tmpl.len);
+	vrt_data_header(header + tmpl.len, CONFIG_APP_VRT_STREAM_ID, vcount++, vrt_packet_words(bytes),
 			clk.sec, vrt_clock_ps(&clk));
 	vrt_clock_advance(&clk, (uint32_t)(bytes / bps));
-	nf_seal2(&tmpl, h, VRT_DATA_HDR_BYTES, body, bytes + VRT_TRAILER_BYTES, pre_sum, pre_len);
-	*f = (struct dwmac_tx_frame){.b1 = h,
+	nf_seal2(&tmpl, header, VRT_DATA_HDR_BYTES, body, bytes + VRT_TRAILER_BYTES, pre_sum, pre_len);
+	*frame = (struct dwmac_tx_frame){.b1 = header,
 				     .l1 = (uint16_t)(tmpl.len + VRT_DATA_HDR_BYTES),
 				     .b2 = body,
 				     .l2 = (uint16_t)(bytes + VRT_TRAILER_BYTES),
@@ -438,36 +438,36 @@ static ESP_SDR_CODE(PACED_CHUNK, build_frame) void build_frame(struct dwmac_tx_f
 /* A context is due before this cell: after a subscription, for every new run (also when nothing
  * differs from the last), when the settings differ, once a second.
  */
-static bool context_due(const struct vrt_cell_meta *m)
+static bool context_due(const struct vrt_cell_meta *meta)
 {
-	return ctx_due || !ctx_have || m->run != ctx_run || m->rate != ctx_rate ||
-	       m->freq_hz != ctx_freq || (uint32_t)(int)m->gain != ctx_gain_idx ||
-	       m->epoch != ctx_epoch || k_uptime_get() - ctx_ms >= CTX_PERIOD_MS;
+	return ctx_due || !ctx_have || meta->run != ctx_run || meta->rate != ctx_rate ||
+	       meta->freq_hz != ctx_freq || (uint32_t)(int)meta->gain != ctx_gain_idx ||
+	       meta->epoch != ctx_epoch || k_uptime_get() - ctx_ms >= CTX_PERIOD_MS;
 }
 
-static bool send_context(const struct vrt_cell_meta *m)
+static bool send_context(const struct vrt_cell_meta *meta)
 {
 	uint32_t buf[80];
-	struct vrt_clock c;
-	struct peer p;
+	struct vrt_clock clock;
+	struct peer peer;
 	int words;
-	bool changed = ctx_have && (m->rate != ctx_rate || m->freq_hz != ctx_freq ||
-				    (uint32_t)(int)m->gain != ctx_gain_idx);
+	bool changed = ctx_have && (meta->rate != ctx_rate || meta->freq_hz != ctx_freq ||
+				    (uint32_t)(int)meta->gain != ctx_gain_idx);
 
-	vrt_clock_seek(&c, m->rate != 0U ? m->rate : 1U, m->index);
-	words = rx_ctl_build_context(buf, ARRAY_SIZE(buf), m->rate, m->freq_hz, m->gain, m->epoch, c.sec,
-				  vrt_clock_ps(&c), changed, ctx_count);
-	if (words < 0 || !rxs_peer(&p) || rxs_send_ctl(&p, buf, (size_t)words * 4U) != 0) {
+	vrt_clock_seek(&clock, meta->rate != 0U ? meta->rate : 1U, meta->index);
+	words = rx_ctl_build_context(buf, ARRAY_SIZE(buf), meta->rate, meta->freq_hz, meta->gain, meta->epoch, clock.sec,
+				  vrt_clock_ps(&clock), changed, ctx_count);
+	if (words < 0 || !rxs_peer(&peer) || rxs_send_ctl(&peer, buf, (size_t)words * 4U) != 0) {
 		/* not sent: it stays due */
 		return false;
 	}
 	ctx_count++;
 	stats.context++;
-	ctx_rate = m->rate;
-	ctx_freq = m->freq_hz;
-	ctx_gain_idx = (uint32_t)(int)m->gain;
-	ctx_epoch = m->epoch;
-	ctx_run = m->run;
+	ctx_rate = meta->rate;
+	ctx_freq = meta->freq_hz;
+	ctx_gain_idx = (uint32_t)(int)meta->gain;
+	ctx_epoch = meta->epoch;
+	ctx_run = meta->run;
 	ctx_have = true;
 	ctx_due = false;
 	ctx_ms = k_uptime_get();
@@ -483,38 +483,38 @@ static bool send_context(const struct vrt_cell_meta *m)
 static void send_failed_context(void)
 {
 	uint32_t buf[80];
-	struct radio_fail f;
-	struct vrt_clock c;
-	struct peer p;
+	struct radio_fail failure;
+	struct vrt_clock clock;
+	struct peer peer;
 	bool fresh;
 	int words;
 
-	if (npend != 0U || vrt_cells_avail(&cells, rd) != 0U || !radio_failed(&f)) {
+	if (npend != 0U || vrt_cells_avail(&cells, rd) != 0U || !radio_failed(&failure)) {
 		return;
 	}
-	fresh = f.seq != fail_seq;
+	fresh = failure.seq != fail_seq;
 	if (!fresh && k_uptime_get() - fail_ms < CTX_PERIOD_MS) {
 		return;
 	}
-	vrt_clock_seek(&c, f.rate_hz != 0U ? f.rate_hz : 1U, f.index);
-	words = rx_ctl_build_context_failed(buf, ARRAY_SIZE(buf), f.rate_hz, f.freq_hz, f.gain, f.epoch, c.sec,
-					    vrt_clock_ps(&c), fresh, ctx_count);
-	if (words < 0 || !rxs_peer(&p) || rxs_send_ctl(&p, buf, (size_t)words * 4U) != 0) {
+	vrt_clock_seek(&clock, failure.rate_hz != 0U ? failure.rate_hz : 1U, failure.index);
+	words = rx_ctl_build_context_failed(buf, ARRAY_SIZE(buf), failure.rate_hz, failure.freq_hz, failure.gain, failure.epoch, clock.sec,
+					    vrt_clock_ps(&clock), fresh, ctx_count);
+	if (words < 0 || !rxs_peer(&peer) || rxs_send_ctl(&peer, buf, (size_t)words * 4U) != 0) {
 		/* not sent: it stays due */
 		return;
 	}
 	ctx_count++;
 	stats.context++;
 	stats.failed_context++;
-	fail_seq = f.seq;
+	fail_seq = failure.seq;
 	fail_ms = k_uptime_get();
 }
 
 static ESP_SDR_CODE(PACED_CHUNK, send_data) void send_data(void)
 {
-	unsigned int n;
+	unsigned int count;
 
-	uint32_t t0 = k_cycle_get_32(), t1;
+	uint32_t start_cycles = k_cycle_get_32(), end_cycles;
 
 	while (npend < BATCH && vrt_cells_avail(&cells, rd) != 0U) {
 		if (context_due(vrt_cell_meta(&cells, rd))) {
@@ -543,45 +543,45 @@ static ESP_SDR_CODE(PACED_CHUNK, send_data) void send_data(void)
 	if (npend == 0U) {
 		return;
 	}
-	t1 = k_cycle_get_32();
-	stats.build_cycles += t1 - t0;
+	end_cycles = k_cycle_get_32();
+	stats.build_cycles += end_cycles - start_cycles;
 	if (!submit_enter()) {
 		/* the check of an 80 MS/s run (rxs_hold()) has the memory the MAC reads: the frames are built, they go after it */
 		return;
 	}
 	/* counted before the MAC has them: a completion can run before dwmac_send_frames() returns */
 	atomic_add(&mac_inflight, (atomic_val_t)npend);
-	n = (unsigned int)dwmac_send_frames(eth_dev, pending, npend);
-	if (n < npend) {
-		atomic_sub(&mac_inflight, (atomic_val_t)(npend - n));
+	count = (unsigned int)dwmac_send_frames(eth_dev, pending, npend);
+	if (count < npend) {
+		atomic_sub(&mac_inflight, (atomic_val_t)(npend - count));
 	}
 	submit_leave();
-	stats.send_cycles += k_cycle_get_32() - t1;
-	if (n != 0U && !first_frame) {
+	stats.send_cycles += k_cycle_get_32() - end_cycles;
+	if (count != 0U && !first_frame) {
 		first_frame = true;
 		mode_stamp(MODE_T_RX_FRAME);
 	}
-	stats.send_n += n;
-	stats.packets += n;
-	if (n < npend) {
+	stats.send_n += count;
+	stats.packets += count;
+	if (count < npend) {
 		/* no descriptor: the frames wait here, the loop looks at the subscriber and the
 		 * context before it tries again, a completion wakes it
 		 */
-		memmove(pending, pending + n, (npend - n) * sizeof(pending[0]));
-		npend -= n;
+		memmove(pending, pending + count, (npend - count) * sizeof(pending[0]));
+		npend -= count;
 		stats.desc_waits++;
 	} else {
 		npend = 0;
 	}
 }
 
-static void sender(void *a, void *b, void *c)
+static void sender(void *p1, void *p2, void *p3)
 {
 	uint32_t gen_seen = UINT32_MAX;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	vrt_sum_pie_start();
 	for (;;) {
 		if (atomic_get(&vrt_rx_quit) != 0) {
@@ -684,12 +684,12 @@ void rxs_slots_reset(void)
 
 uint32_t rxs_slots_busy(void)
 {
-	uint32_t n = 0U;
+	uint32_t count = 0U;
 
 	for (size_t k = 0; k < ARRAY_SIZE(ctl_slots); k++) {
-		n += (uint32_t)atomic_get(&ctl_slots[k].busy) != 0U;
+		count += (uint32_t)atomic_get(&ctl_slots[k].busy) != 0U;
 	}
-	return n;
+	return count;
 }
 
 void rxs_print(const struct shell *sh)

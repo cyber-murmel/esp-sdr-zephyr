@@ -112,24 +112,24 @@ struct txp_st {
 	uint32_t flags;
 };
 
-static inline void txp_put16(uint8_t *o, uint16_t v)
+static inline void txp_put16(uint8_t *out, uint16_t value)
 {
-	o[0] = (uint8_t)(v >> 8);
-	o[1] = (uint8_t)v;
+	out[0] = (uint8_t)(value >> 8);
+	out[1] = (uint8_t)value;
 }
 
-static inline void txp_put32(uint8_t *o, uint32_t v)
+static inline void txp_put32(uint8_t *out, uint32_t value)
 {
-	o[0] = (uint8_t)(v >> 24);
-	o[1] = (uint8_t)(v >> 16);
-	o[2] = (uint8_t)(v >> 8);
-	o[3] = (uint8_t)v;
+	out[0] = (uint8_t)(value >> 24);
+	out[1] = (uint8_t)(value >> 16);
+	out[2] = (uint8_t)(value >> 8);
+	out[3] = (uint8_t)value;
 }
 
-static inline void txp_put64(uint8_t *o, uint64_t v)
+static inline void txp_put64(uint8_t *out, uint64_t value)
 {
-	txp_put32(o, (uint32_t)(v >> 32));
-	txp_put32(o + 4, (uint32_t)v);
+	txp_put32(out, (uint32_t)(value >> 32));
+	txp_put32(out + 4, (uint32_t)value);
 }
 
 static inline uint16_t txp_get16(const uint8_t *i)
@@ -148,213 +148,213 @@ static inline uint64_t txp_get64(const uint8_t *i)
 }
 
 /** The message kind of a datagram: its length and magic (0 if none): 'G','A','E','P','O','S'. */
-static inline char txp_kind(const uint8_t *d, size_t len)
+static inline char txp_kind(const uint8_t *data, size_t len)
 {
 	static const struct {
-		const char *m;
+		const char *marker;
 		size_t len;
 		char k;
 	} t[] = {{"TXGO", TXP_GO_BYTES, 'G'}, {"TXAK", TXP_AK_BYTES, 'A'}, {"TXEN", TXP_EN_BYTES, 'E'},
 		 {"TXPG", TXP_PG_BYTES, 'P'}, {"TXPO", TXP_PO_BYTES, 'O'}, {"TXST", TXP_ST_BYTES, 'S'}};
 
 	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
-		if (len == t[i].len && memcmp(d, t[i].m, 4) == 0) {
+		if (len == t[i].len && memcmp(data, t[i].marker, 4) == 0) {
 			return t[i].k;
 		}
 	}
 	return 0;
 }
 
-static inline int txp_go_put(uint8_t *buf, size_t cap, const struct txp_go *m)
+static inline int txp_go_put(uint8_t *buf, size_t cap, const struct txp_go *message)
 {
 	if (cap < TXP_GO_BYTES) {
 		return -1;
 	}
 	memcpy(buf, "TXGO", 4);
-	memcpy(buf + 4, m->cookie, TXP_COOKIE_BYTES);
-	buf[12] = m->rate_msps;
-	buf[13] = m->fmt;
-	txp_put16(buf + 14, m->flags);
-	txp_put32(buf + 16, m->seconds);
-	txp_put32(buf + 20, m->nonce);
+	memcpy(buf + 4, message->cookie, TXP_COOKIE_BYTES);
+	buf[12] = message->rate_msps;
+	buf[13] = message->fmt;
+	txp_put16(buf + 14, message->flags);
+	txp_put32(buf + 16, message->seconds);
+	txp_put32(buf + 20, message->nonce);
 	return (int)TXP_GO_BYTES;
 }
 
-static inline int txp_go_get(struct txp_go *m, const uint8_t *buf, size_t len)
+static inline int txp_go_get(struct txp_go *message, const uint8_t *buf, size_t len)
 {
 	if (len != TXP_GO_BYTES || memcmp(buf, "TXGO", 4) != 0) {
 		return -1;
 	}
-	memcpy(m->cookie, buf + 4, TXP_COOKIE_BYTES);
-	m->rate_msps = buf[12];
-	m->fmt = buf[13];
-	m->flags = txp_get16(buf + 14);
-	m->seconds = txp_get32(buf + 16);
-	m->nonce = txp_get32(buf + 20);
+	memcpy(message->cookie, buf + 4, TXP_COOKIE_BYTES);
+	message->rate_msps = buf[12];
+	message->fmt = buf[13];
+	message->flags = txp_get16(buf + 14);
+	message->seconds = txp_get32(buf + 16);
+	message->nonce = txp_get32(buf + 20);
 	return 0;
 }
 
 /** The TXAK code a TXGO's values deserve before the board looks at anything else (TXP_OK: fine). */
-static inline enum txp_code txp_go_valid(const struct txp_go *m)
+static inline enum txp_code txp_go_valid(const struct txp_go *message)
 {
-	if (m->rate_msps != 20U && m->rate_msps != 40U) {
+	if (message->rate_msps != 20U && message->rate_msps != 40U) {
 		return TXP_BAD_RATE;
 	}
-	if (m->fmt != TXP_FMT_IQ8 && m->fmt != TXP_FMT_WORD32) {
+	if (message->fmt != TXP_FMT_IQ8 && message->fmt != TXP_FMT_WORD32) {
 		return TXP_BAD_FMT;
 	}
-	if ((m->flags & ~TXP_GO_FLAGS) != 0U) {
+	if ((message->flags & ~TXP_GO_FLAGS) != 0U) {
 		return TXP_BAD_FLAGS;
 	}
 	return TXP_OK;
 }
 
-static inline int txp_ak_put(uint8_t *buf, size_t cap, const struct txp_ak *m)
+static inline int txp_ak_put(uint8_t *buf, size_t cap, const struct txp_ak *message)
 {
 	if (cap < TXP_AK_BYTES) {
 		return -1;
 	}
 	memcpy(buf, "TXAK", 4);
-	txp_put32(buf + 4, m->nonce);
-	txp_put16(buf + 8, m->code);
-	txp_put16(buf + 10, m->flags);
-	txp_put32(buf + 12, m->stream_id);
-	txp_put32(buf + 16, m->max_words);
-	txp_put32(buf + 20, m->depth);
-	txp_put32(buf + 24, m->group);
+	txp_put32(buf + 4, message->nonce);
+	txp_put16(buf + 8, message->code);
+	txp_put16(buf + 10, message->flags);
+	txp_put32(buf + 12, message->stream_id);
+	txp_put32(buf + 16, message->max_words);
+	txp_put32(buf + 20, message->depth);
+	txp_put32(buf + 24, message->group);
 	return (int)TXP_AK_BYTES;
 }
 
-static inline int txp_ak_get(struct txp_ak *m, const uint8_t *buf, size_t len)
+static inline int txp_ak_get(struct txp_ak *message, const uint8_t *buf, size_t len)
 {
 	if (len != TXP_AK_BYTES || memcmp(buf, "TXAK", 4) != 0) {
 		return -1;
 	}
-	m->nonce = txp_get32(buf + 4);
-	m->code = txp_get16(buf + 8);
-	m->flags = txp_get16(buf + 10);
-	m->stream_id = txp_get32(buf + 12);
-	m->max_words = txp_get32(buf + 16);
-	m->depth = txp_get32(buf + 20);
-	m->group = txp_get32(buf + 24);
+	message->nonce = txp_get32(buf + 4);
+	message->code = txp_get16(buf + 8);
+	message->flags = txp_get16(buf + 10);
+	message->stream_id = txp_get32(buf + 12);
+	message->max_words = txp_get32(buf + 16);
+	message->depth = txp_get32(buf + 20);
+	message->group = txp_get32(buf + 24);
 	return 0;
 }
 
-static inline int txp_en_put(uint8_t *buf, size_t cap, const struct txp_en *m)
+static inline int txp_en_put(uint8_t *buf, size_t cap, const struct txp_en *message)
 {
 	if (cap < TXP_EN_BYTES) {
 		return -1;
 	}
 	memcpy(buf, "TXEN", 4);
-	memcpy(buf + 4, m->cookie, TXP_COOKIE_BYTES);
-	txp_put32(buf + 12, m->nonce);
+	memcpy(buf + 4, message->cookie, TXP_COOKIE_BYTES);
+	txp_put32(buf + 12, message->nonce);
 	return (int)TXP_EN_BYTES;
 }
 
-static inline int txp_en_get(struct txp_en *m, const uint8_t *buf, size_t len)
+static inline int txp_en_get(struct txp_en *message, const uint8_t *buf, size_t len)
 {
 	if (len != TXP_EN_BYTES || memcmp(buf, "TXEN", 4) != 0) {
 		return -1;
 	}
-	memcpy(m->cookie, buf + 4, TXP_COOKIE_BYTES);
-	m->nonce = txp_get32(buf + 12);
+	memcpy(message->cookie, buf + 4, TXP_COOKIE_BYTES);
+	message->nonce = txp_get32(buf + 12);
 	return 0;
 }
 
-static inline int txp_pg_put(uint8_t *buf, size_t cap, const struct txp_ping *m)
+static inline int txp_pg_put(uint8_t *buf, size_t cap, const struct txp_ping *message)
 {
 	if (cap < TXP_PG_BYTES) {
 		return -1;
 	}
 	memcpy(buf, "TXPG", 4);
-	memcpy(buf + 4, m->cookie, TXP_COOKIE_BYTES);
-	txp_put32(buf + 12, m->seq);
-	txp_put64(buf + 16, m->t_ns);
+	memcpy(buf + 4, message->cookie, TXP_COOKIE_BYTES);
+	txp_put32(buf + 12, message->seq);
+	txp_put64(buf + 16, message->t_ns);
 	return (int)TXP_PG_BYTES;
 }
 
-static inline int txp_pg_get(struct txp_ping *m, const uint8_t *buf, size_t len)
+static inline int txp_pg_get(struct txp_ping *message, const uint8_t *buf, size_t len)
 {
 	if (len != TXP_PG_BYTES || memcmp(buf, "TXPG", 4) != 0) {
 		return -1;
 	}
-	memcpy(m->cookie, buf + 4, TXP_COOKIE_BYTES);
-	m->seq = txp_get32(buf + 12);
-	m->t_ns = txp_get64(buf + 16);
-	m->b_ns = 0;
+	memcpy(message->cookie, buf + 4, TXP_COOKIE_BYTES);
+	message->seq = txp_get32(buf + 12);
+	message->t_ns = txp_get64(buf + 16);
+	message->b_ns = 0;
 	return 0;
 }
 
-static inline int txp_po_put(uint8_t *buf, size_t cap, const struct txp_ping *m)
+static inline int txp_po_put(uint8_t *buf, size_t cap, const struct txp_ping *message)
 {
 	if (cap < TXP_PO_BYTES) {
 		return -1;
 	}
 	memcpy(buf, "TXPO", 4);
-	txp_put32(buf + 4, m->seq);
-	txp_put64(buf + 8, m->t_ns);
-	txp_put64(buf + 16, m->b_ns);
+	txp_put32(buf + 4, message->seq);
+	txp_put64(buf + 8, message->t_ns);
+	txp_put64(buf + 16, message->b_ns);
 	return (int)TXP_PO_BYTES;
 }
 
-static inline int txp_po_get(struct txp_ping *m, const uint8_t *buf, size_t len)
+static inline int txp_po_get(struct txp_ping *message, const uint8_t *buf, size_t len)
 {
 	if (len != TXP_PO_BYTES || memcmp(buf, "TXPO", 4) != 0) {
 		return -1;
 	}
-	memset(m->cookie, 0, TXP_COOKIE_BYTES);
-	m->seq = txp_get32(buf + 4);
-	m->t_ns = txp_get64(buf + 8);
-	m->b_ns = txp_get64(buf + 16);
+	memset(message->cookie, 0, TXP_COOKIE_BYTES);
+	message->seq = txp_get32(buf + 4);
+	message->t_ns = txp_get64(buf + 8);
+	message->b_ns = txp_get64(buf + 16);
 	return 0;
 }
 
-static inline void txp_status_put(uint8_t *o, const struct txp_status *s)
+static inline void txp_status_put(uint8_t *out, const struct txp_status *status)
 {
-	txp_put32(o, s->session);
-	txp_put64(o + 4, s->play);
-	txp_put64(o + 12, s->contig);
-	txp_put64(o + 20, s->credit);
-	txp_put64(o + 28, s->restart);
-	txp_put32(o + 36, s->underruns);
-	txp_put64(o + 40, s->lost);
-	txp_put64(o + 48, s->late);
-	txp_put64(o + 56, s->stale);
+	txp_put32(out, status->session);
+	txp_put64(out + 4, status->play);
+	txp_put64(out + 12, status->contig);
+	txp_put64(out + 20, status->credit);
+	txp_put64(out + 28, status->restart);
+	txp_put32(out + 36, status->underruns);
+	txp_put64(out + 40, status->lost);
+	txp_put64(out + 48, status->late);
+	txp_put64(out + 56, status->stale);
 }
 
-static inline void txp_status_get(struct txp_status *s, const uint8_t *i)
+static inline void txp_status_get(struct txp_status *status, const uint8_t *i)
 {
-	s->session = txp_get32(i);
-	s->play = txp_get64(i + 4);
-	s->contig = txp_get64(i + 12);
-	s->credit = txp_get64(i + 20);
-	s->restart = txp_get64(i + 28);
-	s->underruns = txp_get32(i + 36);
-	s->lost = txp_get64(i + 40);
-	s->late = txp_get64(i + 48);
-	s->stale = txp_get64(i + 56);
+	status->session = txp_get32(i);
+	status->play = txp_get64(i + 4);
+	status->contig = txp_get64(i + 12);
+	status->credit = txp_get64(i + 20);
+	status->restart = txp_get64(i + 28);
+	status->underruns = txp_get32(i + 36);
+	status->lost = txp_get64(i + 40);
+	status->late = txp_get64(i + 48);
+	status->stale = txp_get64(i + 56);
 }
 
-static inline int txp_st_put(uint8_t *buf, size_t cap, const struct txp_st *m)
+static inline int txp_st_put(uint8_t *buf, size_t cap, const struct txp_st *message)
 {
 	if (cap < TXP_ST_BYTES) {
 		return -1;
 	}
 	memcpy(buf, "TXST", 4);
-	txp_put32(buf + 4, m->seq);
-	txp_status_put(buf + 8, &m->status);
-	txp_put32(buf + 72, m->flags);
+	txp_put32(buf + 4, message->seq);
+	txp_status_put(buf + 8, &message->status);
+	txp_put32(buf + 72, message->flags);
 	return (int)TXP_ST_BYTES;
 }
 
-static inline int txp_st_get(struct txp_st *m, const uint8_t *buf, size_t len)
+static inline int txp_st_get(struct txp_st *message, const uint8_t *buf, size_t len)
 {
 	if (len != TXP_ST_BYTES || memcmp(buf, "TXST", 4) != 0) {
 		return -1;
 	}
-	m->seq = txp_get32(buf + 4);
-	txp_status_get(&m->status, buf + 8);
-	m->flags = txp_get32(buf + 72);
+	message->seq = txp_get32(buf + 4);
+	txp_status_get(&message->status, buf + 8);
+	message->flags = txp_get32(buf + 72);
 	return 0;
 }
 

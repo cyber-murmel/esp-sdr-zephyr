@@ -47,13 +47,13 @@ void tx_tone_set(int k, int amp)
 			tbl_8[i] = (uint16_t)(((uint32_t)(uint8_t)txtg_i8[i]) | (((uint32_t)(uint8_t)txtg_q8[i]) << 8));
 		} else {
 			const int amp8 = MAX(1, (amp + 2) / 4);
-			const double a = 6.283185307179586 * (double)k * (double)i / (double)TX_TONE_PERIOD;
-			const int32_t i8 = (int32_t)lround(amp8 * cos(a)), q8 = (int32_t)lround(amp8 * sin(a));
-			const int wi = (int)lround(amp * cos(a)), wq = (int)lround(amp * sin(a));
+			const double amplitude = 6.283185307179586 * (double)k * (double)i / (double)TX_TONE_PERIOD;
+			const int32_t i_8bit = (int32_t)lround(amp8 * cos(amplitude)), q_8bit = (int32_t)lround(amp8 * sin(amplitude));
+			const int word_i = (int)lround(amp * cos(amplitude)), word_q = (int)lround(amp * sin(amplitude));
 
-			tbl_w[i] = ((uint32_t)(wi < -511 ? -511 : (wi > 511 ? 511 : wi)) & 0x3ffU) |
-				   (((uint32_t)(wq < -511 ? -511 : (wq > 511 ? 511 : wq)) & 0x3ffU) << 10);
-			tbl_8[i] = (uint16_t)(((uint32_t)i8 & 0xffU) | (((uint32_t)q8 & 0xffU) << 8));
+			tbl_w[i] = ((uint32_t)(word_i < -511 ? -511 : (word_i > 511 ? 511 : word_i)) & 0x3ffU) |
+				   (((uint32_t)(word_q < -511 ? -511 : (word_q > 511 ? 511 : word_q)) & 0x3ffU) << 10);
+			tbl_8[i] = (uint16_t)(((uint32_t)i_8bit & 0xffU) | (((uint32_t)q_8bit & 0xffU) << 8));
 		}
 	}
 	set_k = k;
@@ -67,11 +67,11 @@ void tx_tone_pack(uint8_t *dst, uint64_t first, uint32_t words, enum txs_fmt fmt
 	uint32_t off = txtg_mod(first);
 
 	while (words != 0U) {
-		const uint32_t n = MIN(words, TX_TONE_PERIOD - off);
+		const uint32_t count = MIN(words, TX_TONE_PERIOD - off);
 
-		memcpy(dst, tbl + (size_t)off * size, (size_t)n * size);
-		dst += (size_t)n * size;
-		words -= n;
+		memcpy(dst, tbl + (size_t)off * size, (size_t)count * size);
+		dst += (size_t)count * size;
+		words -= count;
 		off = 0U;
 	}
 }

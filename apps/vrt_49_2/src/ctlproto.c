@@ -6,95 +6,95 @@
 #include "ctlproto.h"
 
 #define ROTL(x, b) (uint64_t)(((x) << (b)) | ((x) >> (64 - (b))))
-#define SIPROUND                                                                                   \
-	do {                                                                                       \
-		v0 += v1; v1 = ROTL(v1, 13); v1 ^= v0; v0 = ROTL(v0, 32);                          \
-		v2 += v3; v3 = ROTL(v3, 16); v3 ^= v2;                                             \
-		v0 += v3; v3 = ROTL(v3, 21); v3 ^= v0;                                             \
-		v2 += v1; v1 = ROTL(v1, 17); v1 ^= v2; v2 = ROTL(v2, 32);                          \
+#define SIPROUND \
+	do { \
+		state0 += state1; state1 = ROTL(state1, 13); state1 ^= state0; state0 = ROTL(state0, 32); \
+		state2 += state3; state3 = ROTL(state3, 16); state3 ^= state2; \
+		state0 += state3; state3 = ROTL(state3, 21); state3 ^= state0; \
+		state2 += state1; state1 = ROTL(state1, 17); state1 ^= state2; state2 = ROTL(state2, 32); \
 	} while (0)
 
-static uint64_t le64(const uint8_t *p)
+static uint64_t le64(const uint8_t *bytes)
 {
-	uint64_t v = 0;
+	uint64_t value = 0;
 
 	for (int k = 7; k >= 0; k--) {
-		v = (v << 8) | p[k];
+		value = (value << 8) | bytes[k];
 	}
-	return v;
+	return value;
 }
 
-uint64_t siphash24(const uint8_t key[16], const uint8_t *in, size_t len)
+uint64_t siphash24(const uint8_t key[16], const uint8_t *input, size_t len)
 {
-	uint64_t k0 = le64(key), k1 = le64(key + 8);
-	uint64_t v0 = 0x736f6d6570736575ULL ^ k0, v1 = 0x646f72616e646f6dULL ^ k1;
-	uint64_t v2 = 0x6c7967656e657261ULL ^ k0, v3 = 0x7465646279746573ULL ^ k1;
-	uint64_t b = (uint64_t)len << 56;
-	size_t n = len & ~(size_t)7;
+	uint64_t key_low = le64(key), key_high = le64(key + 8);
+	uint64_t state0 = 0x736f6d6570736575ULL ^ key_low, state1 = 0x646f72616e646f6dULL ^ key_high;
+	uint64_t state2 = 0x6c7967656e657261ULL ^ key_low, state3 = 0x7465646279746573ULL ^ key_high;
+	uint64_t length_block = (uint64_t)len << 56;
+	size_t whole_bytes = len & ~(size_t)7;
 
-	for (size_t i = 0; i < n; i += 8) {
-		uint64_t m = le64(in + i);
+	for (size_t i = 0; i < whole_bytes; i += 8) {
+		uint64_t word = le64(input + i);
 
-		v3 ^= m;
+		state3 ^= word;
 		SIPROUND;
 		SIPROUND;
-		v0 ^= m;
+		state0 ^= word;
 	}
 	for (size_t i = 0; i < (len & 7U); i++) {
-		b |= (uint64_t)in[n + i] << (8U * i);
+		length_block |= (uint64_t)input[whole_bytes + i] << (8U * i);
 	}
-	v3 ^= b;
+	state3 ^= length_block;
 	SIPROUND;
 	SIPROUND;
-	v0 ^= b;
-	v2 ^= 0xff;
+	state0 ^= length_block;
+	state2 ^= 0xff;
 	SIPROUND;
 	SIPROUND;
 	SIPROUND;
 	SIPROUND;
-	return v0 ^ v1 ^ v2 ^ v3;
+	return state0 ^ state1 ^ state2 ^ state3;
 }
 
-void ctl_proto_init(struct ctl_proto *c, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms)
+void ctl_proto_init(struct ctl_proto *proto, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms)
 {
-	memset(c, 0, sizeof(*c));
-	memcpy(c->key, key, 16);
-	c->ifindex = ifindex;
-	c->silent_ms = silent_ms;
+	memset(proto, 0, sizeof(*proto));
+	memcpy(proto->key, key, 16);
+	proto->ifindex = ifindex;
+	proto->silent_ms = silent_ms;
 }
 
-void ctl_proto_cookie(const struct ctl_proto *c, const struct peer *p, uint32_t epoch, uint8_t out[8])
+void ctl_proto_cookie(const struct ctl_proto *proto, const struct peer *peer, uint32_t epoch, uint8_t out[8])
 {
-	uint8_t in[49] = {0};
-	uint64_t h;
+	uint8_t input[49] = {0};
+	uint64_t digest;
 
-	in[0] = p->v6 ? 6 : 4;
-	memcpy(in + 1, p->addr, p->v6 ? 16 : 4);
-	in[17] = (uint8_t)(p->port >> 8);
-	in[18] = (uint8_t)p->port;
+	input[0] = peer->v6 ? 6 : 4;
+	memcpy(input + 1, peer->addr, peer->v6 ? 16 : 4);
+	input[17] = (uint8_t)(peer->port >> 8);
+	input[18] = (uint8_t)peer->port;
 	for (int k = 0; k < 4; k++) {
-		in[19 + k] = (uint8_t)(c->ifindex >> (8 * k));
-		in[23 + k] = (uint8_t)(epoch >> (8 * k));
+		input[19 + k] = (uint8_t)(proto->ifindex >> (8 * k));
+		input[23 + k] = (uint8_t)(epoch >> (8 * k));
 	}
 	/* the MAC the stream will go to and the address it will come from: the cookie that proves
 	 * a host can receive is for these, so a renewal from another MAC is a stranger's
 	 */
-	memcpy(in + 27, p->mac, 6);
-	memcpy(in + 33, p->local, 16);
-	h = siphash24(c->key, in, sizeof(in));
+	memcpy(input + 27, peer->mac, 6);
+	memcpy(input + 33, peer->local, 16);
+	digest = siphash24(proto->key, input, sizeof(input));
 	for (int k = 0; k < 8; k++) {
-		out[k] = (uint8_t)(h >> (8 * k));
+		out[k] = (uint8_t)(digest >> (8 * k));
 	}
 }
 
-bool ctl_peer_same(const struct peer *a, const struct peer *b)
+bool ctl_peer_same(const struct peer *left, const struct peer *right)
 {
 	/* the MAC and the board address are part of who a subscriber is: two hosts may claim one IP, and
 	 * a renewal to another address of the board is not the same stream
 	 */
-	return a->v6 == b->v6 && a->port == b->port && memcmp(a->mac, b->mac, 6) == 0 &&
-	       memcmp(a->addr, b->addr, a->v6 ? 16 : 4) == 0 &&
-	       memcmp(a->local, b->local, a->v6 ? 16 : 4) == 0;
+	return left->v6 == right->v6 && left->port == right->port && memcmp(left->mac, right->mac, 6) == 0 &&
+	       memcmp(left->addr, right->addr, left->v6 ? 16 : 4) == 0 &&
+	       memcmp(left->local, right->local, left->v6 ? 16 : 4) == 0;
 }
 
 static bool limit(int64_t *win, uint32_t *cnt, int64_t now, uint32_t max)
@@ -106,183 +106,183 @@ static bool limit(int64_t *win, uint32_t *cnt, int64_t now, uint32_t max)
 	return ++*cnt <= max;
 }
 
-static struct ctl_src *src_get(struct ctl_proto *c, const struct peer *p, int64_t now)
+static struct ctl_src *src_get(struct ctl_proto *proto, const struct peer *peer, int64_t now)
 {
-	struct ctl_src *lru = &c->src[0];
+	struct ctl_src *lru = &proto->src[0];
 
 	for (int k = 0; k < CTL_NSRC; k++) {
-		struct ctl_src *s = &c->src[k];
+		struct ctl_src *source = &proto->src[k];
 
-		if (s->used && s->v6 == p->v6 && memcmp(s->addr, p->addr, p->v6 ? 16 : 4) == 0) {
-			s->seen = now;
-			return s;
+		if (source->used && source->v6 == peer->v6 && memcmp(source->addr, peer->addr, peer->v6 ? 16 : 4) == 0) {
+			source->seen = now;
+			return source;
 		}
-		if (!s->used || s->seen < lru->seen) {
-			lru = s;
+		if (!source->used || source->seen < lru->seen) {
+			lru = source;
 		}
 	}
 	memset(lru, 0, sizeof(*lru));
 	lru->used = true;
-	lru->v6 = p->v6;
-	memcpy(lru->addr, p->addr, p->v6 ? 16 : 4);
+	lru->v6 = peer->v6;
+	memcpy(lru->addr, peer->addr, peer->v6 ? 16 : 4);
 	lru->win = lru->seen = now;
 	return lru;
 }
 
-static bool src_limit(struct ctl_src *s, int64_t now, uint32_t *cnt, uint32_t max)
+static bool src_limit(struct ctl_src *source, int64_t now, uint32_t *cnt, uint32_t max)
 {
-	if (now - s->win >= 1000) {
-		s->win = now;
-		s->n_adm = s->n_c = s->n_q = s->n_d = 0;
+	if (now - source->win >= 1000) {
+		source->win = now;
+		source->n_adm = source->n_c = source->n_q = source->n_d = 0;
 	}
 	return ++*cnt <= max;
 }
 
-static bool is_sub(const struct ctl_proto *c, const struct peer *p)
+static bool is_sub(const struct ctl_proto *proto, const struct peer *peer)
 {
-	return c->live && ctl_peer_same(&c->sub, p);
+	return proto->live && ctl_peer_same(&proto->sub, peer);
 }
 
 /* The counters of this source: the subscriber's own for the full match, else the table's (by IP). */
-static struct ctl_src *budget(struct ctl_proto *c, const struct peer *p, int64_t now)
+static struct ctl_src *budget(struct ctl_proto *proto, const struct peer *peer, int64_t now)
 {
-	if (is_sub(c, p)) {
-		if (!c->subs.used) {
-			c->subs.used = true;
-			c->subs.win = now;
+	if (is_sub(proto, peer)) {
+		if (!proto->subs.used) {
+			proto->subs.used = true;
+			proto->subs.win = now;
 		}
-		return &c->subs;
+		return &proto->subs;
 	}
-	return src_get(c, p, now);
+	return src_get(proto, peer, now);
 }
 
-bool ctl_proto_admit(struct ctl_proto *c, const struct peer *p, int64_t now)
+bool ctl_proto_admit(struct ctl_proto *proto, const struct peer *peer, int64_t now)
 {
-	struct ctl_src *s = budget(c, p, now);
-	bool sub = is_sub(c, p);
+	struct ctl_src *source = budget(proto, peer, now);
+	bool sub = is_sub(proto, peer);
 
-	if (!src_limit(s, now, &s->n_adm, sub ? 60U : 20U)) {
+	if (!src_limit(source, now, &source->n_adm, sub ? 60U : 20U)) {
 		return false;
 	}
-	return sub || limit(&c->awin, &c->acnt, now, 300U);
+	return sub || limit(&proto->awin, &proto->acnt, now, 300U);
 }
 
-bool ctl_proto_cookie_ok(const struct ctl_proto *c, const struct peer *p, const uint8_t *ck, int64_t now)
+bool ctl_proto_cookie_ok(const struct ctl_proto *proto, const struct peer *peer, const uint8_t *cookie, int64_t now)
 {
 	uint32_t epoch = (uint32_t)(now / CTL_EPOCH_MS);
 	uint8_t want[8];
 
-	for (uint32_t e = epoch; ; e = epoch - 1U) {
-		ctl_proto_cookie(c, p, e, want);
-		if (memcmp(want, ck, 8) == 0) {
+	for (uint32_t candidate_epoch = epoch; ; candidate_epoch = epoch - 1U) {
+		ctl_proto_cookie(proto, peer, candidate_epoch, want);
+		if (memcmp(want, cookie, 8) == 0) {
 			return true;
 		}
-		if (e != epoch || epoch == 0U) {
+		if (candidate_epoch != epoch || epoch == 0U) {
 			return false;
 		}
 	}
 }
 
-static void reply_cookie(struct ctl_proto *c, const struct peer *p, int64_t now, struct ctl_out *o)
+static void reply_cookie(struct ctl_proto *proto, const struct peer *peer, int64_t now, struct ctl_out *out)
 {
 	/* 5 a second to a source, 100 a second in all: the subscriber's refresh is not in the 100 */
-	struct ctl_src *s = budget(c, p, now);
+	struct ctl_src *source = budget(proto, peer, now);
 
-	if (!src_limit(s, now, &s->n_c, 5U) || (!is_sub(c, p) && !limit(&c->gwin, &c->gcnt, now, 100U))) {
+	if (!src_limit(source, now, &source->n_c, 5U) || (!is_sub(proto, peer) && !limit(&proto->gwin, &proto->gcnt, now, 100U))) {
 		return;
 	}
-	memcpy(o->reply, "VRTC", 4);
-	ctl_proto_cookie(c, p, (uint32_t)(now / CTL_EPOCH_MS), o->reply + 4);
-	o->reply_len = 12;
-	o->act = CTL_REPLY;
+	memcpy(out->reply, "VRTC", 4);
+	ctl_proto_cookie(proto, peer, (uint32_t)(now / CTL_EPOCH_MS), out->reply + 4);
+	out->reply_len = 12;
+	out->act = CTL_REPLY;
 }
 
-void ctl_proto_dgram(struct ctl_proto *c, const struct peer *p, const uint8_t *d, size_t len,
-		     int64_t now, struct ctl_out *o)
+void ctl_proto_dgram(struct ctl_proto *proto, const struct peer *peer, const uint8_t *data, size_t len,
+		     int64_t now, struct ctl_out *out)
 {
-	memset(o, 0, sizeof(*o));
-	o->act = CTL_IGNORE;
-	if (len == 4U && memcmp(d, "VRTS", 4) == 0) {
-		reply_cookie(c, p, now, o);
+	memset(out, 0, sizeof(*out));
+	out->act = CTL_IGNORE;
+	if (len == 4U && memcmp(data, "VRTS", 4) == 0) {
+		reply_cookie(proto, peer, now, out);
 	} else if ((len == 12U || len == 13U) &&
-		   (memcmp(d, "VRTS", 4) == 0 || memcmp(d, "VRTT", 4) == 0 || memcmp(d, "VRTX", 4) == 0)) {
-		bool sub = memcmp(d, "VRTS", 4) == 0, take = memcmp(d, "VRTT", 4) == 0;
+		   (memcmp(data, "VRTS", 4) == 0 || memcmp(data, "VRTT", 4) == 0 || memcmp(data, "VRTX", 4) == 0)) {
+		bool sub = memcmp(data, "VRTS", 4) == 0, take = memcmp(data, "VRTT", 4) == 0;
 
-		if (!ctl_proto_cookie_ok(c, p, d + 4, now)) {
+		if (!ctl_proto_cookie_ok(proto, peer, data + 4, now)) {
 			/* a stale cookie (or a forged one): a fresh one for those who can read it */
 			if (sub) {
-				reply_cookie(c, p, now, o);
+				reply_cookie(proto, peer, now, out);
 			}
-		} else if (c->blocked) {
+		} else if (proto->blocked) {
 			/* nothing */
 		} else if (!sub && !take) {
-			if (c->live && ctl_peer_same(&c->sub, p)) {
-				c->live = false;
-				o->evt = CTL_EVT_STOPPED;
+			if (proto->live && ctl_peer_same(&proto->sub, peer)) {
+				proto->live = false;
+				out->evt = CTL_EVT_STOPPED;
 			}
-		} else if (c->live && !ctl_peer_same(&c->sub, p) && !take) {
-			memcpy(o->reply, "VRTB", 4);
-			o->reply_len = 4;
-			o->act = CTL_REPLY;
+		} else if (proto->live && !ctl_peer_same(&proto->sub, peer) && !take) {
+			memcpy(out->reply, "VRTB", 4);
+			out->reply_len = 4;
+			out->act = CTL_REPLY;
 		} else {
-			bool fresh = !c->live || !ctl_peer_same(&c->sub, p);
+			bool fresh = !proto->live || !ctl_peer_same(&proto->sub, peer);
 
-			o->nocsum = len == 13U && (d[12] & 1U) != 0U;
-			o->evt = !fresh ? CTL_EVT_RENEWED : (c->live ? CTL_EVT_TAKEOVER : CTL_EVT_SUBSCRIBED);
+			out->nocsum = len == 13U && (data[12] & 1U) != 0U;
+			out->evt = !fresh ? CTL_EVT_RENEWED : (proto->live ? CTL_EVT_TAKEOVER : CTL_EVT_SUBSCRIBED);
 			if (fresh) {
-				memset(&c->subs, 0, sizeof(c->subs));
+				memset(&proto->subs, 0, sizeof(proto->subs));
 			}
-			c->sub = *p;
-			c->live = true;
-			o->nocsum = len == 13U && (d[12] & 1U) != 0U;
-			c->sub.nocsum = o->nocsum;
-			if (fresh || now > c->last_ms) {
-				c->last_ms = now;
+			proto->sub = *peer;
+			proto->live = true;
+			out->nocsum = len == 13U && (data[12] & 1U) != 0U;
+			proto->sub.nocsum = out->nocsum;
+			if (fresh || now > proto->last_ms) {
+				proto->last_ms = now;
 			}
 			if (fresh) {
-				memcpy(o->reply, "VRTK", 4);
-				o->reply_len = 4;
-				o->act = CTL_REPLY;
+				memcpy(out->reply, "VRTK", 4);
+				out->reply_len = 4;
+				out->act = CTL_REPLY;
 			}
 		}
-	} else if (len >= 8U && (d[0] >> 4) == 6U && len % 4U == 0U) {
-		o->act = CTL_CMD;
-		o->is_sub = is_sub(c, p);
+	} else if (len >= 8U && (data[0] >> 4) == 6U && len % 4U == 0U) {
+		out->act = CTL_CMD;
+		out->is_sub = is_sub(proto, peer);
 	}
 }
 
-void ctl_proto_heard(struct ctl_proto *c, const struct peer *p, const uint8_t *d, size_t len, int64_t now_ms)
+void ctl_proto_heard(struct ctl_proto *proto, const struct peer *peer, const uint8_t *data, size_t len, int64_t now_ms)
 {
-	if ((len != 12U && len != 13U) || (memcmp(d, "VRTS", 4) != 0 && memcmp(d, "VRTT", 4) != 0)) {
+	if ((len != 12U && len != 13U) || (memcmp(data, "VRTS", 4) != 0 && memcmp(data, "VRTT", 4) != 0)) {
 		return;
 	}
-	if (!c->live || c->blocked || !ctl_peer_same(&c->sub, p) || !ctl_proto_cookie_ok(c, p, d + 4, now_ms)) {
+	if (!proto->live || proto->blocked || !ctl_peer_same(&proto->sub, peer) || !ctl_proto_cookie_ok(proto, peer, data + 4, now_ms)) {
 		return;
 	}
-	if (now_ms > c->last_ms) {
-		c->last_ms = now_ms;
+	if (now_ms > proto->last_ms) {
+		proto->last_ms = now_ms;
 	}
 }
 
-bool ctl_proto_expire(struct ctl_proto *c, int64_t now)
+bool ctl_proto_expire(struct ctl_proto *proto, int64_t now)
 {
-	if (c->live && now - c->last_ms > c->silent_ms) {
-		c->live = false;
+	if (proto->live && now - proto->last_ms > proto->silent_ms) {
+		proto->live = false;
 		return true;
 	}
 	return false;
 }
 
-bool ctl_proto_query_ok(struct ctl_proto *c, const struct peer *p, int64_t now)
+bool ctl_proto_query_ok(struct ctl_proto *proto, const struct peer *peer, int64_t now)
 {
-	struct ctl_src *s = budget(c, p, now);
+	struct ctl_src *source = budget(proto, peer, now);
 
-	return src_limit(s, now, &s->n_q, 2U) && limit(&c->qwin, &c->qcnt, now, 10U);
+	return src_limit(source, now, &source->n_q, 2U) && limit(&proto->qwin, &proto->qcnt, now, 10U);
 }
 
-bool ctl_proto_dry_ok(struct ctl_proto *c, const struct peer *p, int64_t now)
+bool ctl_proto_dry_ok(struct ctl_proto *proto, const struct peer *peer, int64_t now)
 {
-	struct ctl_src *s = budget(c, p, now);
+	struct ctl_src *source = budget(proto, peer, now);
 
-	return src_limit(s, now, &s->n_d, 2U) && limit(&c->dwin, &c->dcnt, now, 10U);
+	return src_limit(source, now, &source->n_d, 2U) && limit(&proto->dwin, &proto->dcnt, now, 10U);
 }

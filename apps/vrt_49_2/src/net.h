@@ -27,7 +27,7 @@ int net_init(const struct device *eth, struct net_if *iface);
  * A datagram of up to VRT_CMD_ACK_BYTES (replies, acknowledges of VITA commands) to a host that wrote to us: from the
  * slots in group 3, in every mode. 0, or -errno (too long, no slot, no descriptor).
  */
-int net_reply(const struct peer *to, const void *payload, size_t len);
+int net_reply(const struct peer *destination, const void *payload, size_t len);
 
 /** The control path's lines of `vrt status`. */
 void net_print(const struct shell *sh);

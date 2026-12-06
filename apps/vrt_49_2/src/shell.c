@@ -58,57 +58,57 @@ bool vrt_app_up(const struct shell *sh)
 	return false;
 }
 
-static void print_addr(const struct shell *sh, const struct peer *p)
+static void print_addr(const struct shell *sh, const struct peer *peer)
 {
-	char s[NET_INET6_ADDRSTRLEN];
+	char text[NET_INET6_ADDRSTRLEN];
 
-	(void)net_addr_ntop(p->v6 ? NET_AF_INET6 : NET_AF_INET, p->addr, s, sizeof(s));
-	shell_print(sh, "  subscriber %s port %u, MAC %02x:%02x:%02x:%02x:%02x:%02x", s, p->port,
-		    p->mac[0], p->mac[1], p->mac[2], p->mac[3], p->mac[4], p->mac[5]);
+	(void)net_addr_ntop(peer->v6 ? NET_AF_INET6 : NET_AF_INET, peer->addr, text, sizeof(text));
+	shell_print(sh, "  subscriber %s port %u, MAC %02x:%02x:%02x:%02x:%02x:%02x", text, peer->port,
+		    peer->mac[0], peer->mac[1], peer->mac[2], peer->mac[3], peer->mac[4], peer->mac[5]);
 }
 
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
-	struct radio_state rs;
-	struct rx_stats ts;
-	struct vrt_cmd_stats cs;
-	struct peer p;
+	struct radio_state state;
+	struct rx_stats stats;
+	struct vrt_cmd_stats command_stats;
+	struct peer peer;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	radio_get(&rs);
-	rxs_get_stats(&ts);
-	rx_ctl_get_stats(&cs);
+	radio_get(&state);
+	rxs_get_stats(&stats);
+	rx_ctl_get_stats(&command_stats);
 	shell_print(sh, "vrt: mode %s; stream %s, %llu Hz, rate %u S/s, gain %d", vrt_mode_name(mode_state()),
-		    rs.on ? "on" : "off", rs.freq_hz, rs.rate_hz, rs.gain);
-	if (rxs_peer(&p)) {
-		print_addr(sh, &p);
+		    state.on ? "on" : "off", state.freq_hz, state.rate_hz, state.gain);
+	if (rxs_peer(&peer)) {
+		print_addr(sh, &peer);
 	} else {
 		shell_print(sh, "  no subscriber");
 	}
 	shell_print(sh, "  MTU %u, packet payload %u bytes", rxs_mtu(), rxs_payload_bytes());
 	shell_print(sh, "  packets %u, %llu bytes, context %u (%u of a run that did not start), desc waits %u, errors %u "
-			"(counted since the last start)", ts.packets, ts.bytes, ts.context, ts.failed_context, ts.desc_waits,
-		    ts.errors);
+			"(counted since the last start)", stats.packets, stats.bytes, stats.context, stats.failed_context, stats.desc_waits,
+		    stats.errors);
 	shell_print(sh, "  nodes %u, dropped %u (staging full), gaps %u (ring skips %u at the last stop)",
 		    radio_nodes(), cells.dropped_nodes, cells.gaps, radio_ring_skips());
 	radio_start_print(sh);
 	{
-		struct radio_prof rp;
-		int te, re;
+		struct radio_prof profile;
+		int tx_errors, rx_errors;
 
-		radio_prof_take(&rp);
-		radio_errors(&te, &re);
+		radio_prof_take(&profile);
+		radio_errors(&tx_errors, &rx_errors);
 		shell_print(sh, "  cycles since the last status: sink %u a node (max %u, %u nodes); build %u a frame; "
-				"submit %u a frame; frames through PIE %u (self-check %s)", rp.node_n ? rp.node_total / rp.node_n : 0U,
-			    rp.node_max, rp.node_n, ts.build_n ? ts.build_cycles / ts.build_n : 0U,
-			    ts.send_n ? ts.send_cycles / ts.send_n : 0U, ts.pie_frames, vrt_sum_pie_state_name());
+				"submit %u a frame; frames through PIE %u (self-check %s)", profile.node_n ? profile.node_total / profile.node_n : 0U,
+			    profile.node_max, profile.node_n, stats.build_n ? stats.build_cycles / stats.build_n : 0U,
+			    stats.send_n ? stats.send_cycles / stats.send_n : 0U, stats.pie_frames, vrt_sum_pie_state_name());
 		shell_print(sh, "  last tune error %d, last ring error %d; VITA commands: %u, %u bad, %u errors, %u refused "
 				"(not a subscriber's), %u settings not executed (not in the receive mode), %u state answers "
-				"(%u beyond the budget), %u dry runs answered (%u beyond theirs)", te, re, cs.commands, cs.bad, cs.errors,
-			    cs.rejected, cs.refused_mode, cs.queries, cs.queries_limited, cs.dry_runs, cs.dry_runs_limited);
+				"(%u beyond the budget), %u dry runs answered (%u beyond theirs)", tx_errors, rx_errors, command_stats.commands, command_stats.bad, command_stats.errors,
+			    command_stats.rejected, command_stats.refused_mode, command_stats.queries, command_stats.queries_limited, command_stats.dry_runs, command_stats.dry_runs_limited);
 	}
-	shell_print(sh, "  MAC tx underflows %u", rxs_underflows() - ts.underflow_base);
+	shell_print(sh, "  MAC tx underflows %u", rxs_underflows() - stats.underflow_base);
 	net_print(sh);
 	return 0;
 }
@@ -160,18 +160,18 @@ static int cmd_refuse(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_edge(const struct shell *sh, size_t argc, char **argv)
 {
-	unsigned long e = strtoul(argv[1], NULL, 0);
+	unsigned long edge = strtoul(argv[1], NULL, 0);
 
 	ARG_UNUSED(argc);
-	if (e > 2UL) {
+	if (edge > 2UL) {
 		shell_error(sh, "vrt edge 0|1|2");
 		return -EINVAL;
 	}
-	radio_force_edge((unsigned int)e);
-	shell_print(sh, e == 0UL ? "the 80 MS/s starts look for the clean synchroniser edge again" :
+	radio_force_edge((unsigned int)edge);
+	shell_print(sh, edge == 0UL ? "the 80 MS/s starts look for the clean synchroniser edge again" :
 		    "the 80 MS/s starts take the %s edge without the test (a diagnosis: a wrong edge spoils the samples, but the check "
 		    "of the run against the engine, where it is built in, ends such a start and drops the forced edge); a ring "
-		    "at 80 MS/s starts again now", e == 1UL ? "falling" : "rising");
+		    "at 80 MS/s starts again now", edge == 1UL ? "falling" : "rising");
 	return 0;
 }
 
@@ -186,14 +186,14 @@ static int cmd_lsb(const struct shell *sh, size_t argc, char **argv)
 	}
 	{
 		char *end;
-		long v = strtol(argv[1], &end, 0);
+		long value = strtol(argv[1], &end, 0);
 
-		if (*end != '\0' || radio_set_lsb((int)v) != 0) {
+		if (*end != '\0' || radio_set_lsb((int)value) != 0) {
 			shell_error(sh, "vrt lsb auto|%d..%d", VRT_LSB_MIN, VRT_LSB_MAX);
 			return -EINVAL;
 		}
 		shell_print(sh, "the 80 MS/s window is pinned to bits [%ld:%ld] of the 10 (lsb %ld), at the next 80 MS/s start; a ring at "
-				"80 MS/s starts again now", v + 3, v, v);
+				"80 MS/s starts again now", value + 3, value, value);
 	}
 	return 0;
 }

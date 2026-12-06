@@ -55,56 +55,56 @@ void vrt_sum_pie_count(void)
 }
 
 ESP_SDR_CODE(PACED_CHUNK, vrt_sum_pie_bytes)
-uint64_t vrt_sum_pie_bytes(const uint8_t *p, size_t len_bytes, size_t *done_bytes, bool *clip)
+uint64_t vrt_sum_pie_bytes(const uint8_t *bytes, size_t len_bytes, size_t *done_bytes, bool *clip)
 {
 	uint32_t out[OUT_WORDS] __aligned(16);
-	const int8_t *mm = (const int8_t *)&out[LANES];
+	const int8_t *messages = (const int8_t *)&out[LANES];
 	size_t blocks = len_bytes / 16U;
 	uint64_t acc = 0U;
 	bool hit = false;
 
 	*done_bytes = blocks * 16U;
 	while (blocks != 0U) {
-		uint32_t n = MIN(blocks, (size_t)CHUNK_BLOCKS);
+		uint32_t count = MIN(blocks, (size_t)CHUNK_BLOCKS);
 
-		vrt_sum_pie(p, n, out);
+		vrt_sum_pie(bytes, count, out);
 		for (unsigned int k = 0; k < LANES; k++) {
 			acc += out[k];
 		}
 		for (unsigned int k = 0; k < 16U; k++) {
 			/* max is 0x7f iff a byte was 0x7f, min is -128 iff a byte was 0x80 (both start at 0) */
-			hit |= mm[k] == 0x7f || mm[16U + k] == -128;
+			hit |= messages[k] == 0x7f || messages[16U + k] == -128;
 		}
-		p += (size_t)n * 16U;
-		blocks -= n;
+		bytes += (size_t)count * 16U;
+		blocks -= count;
 	}
 	/* the bytes past the last full block, all of them */
 	for (size_t k = *done_bytes; k < len_bytes; k++) {
-		hit |= p[k - *done_bytes] == 0x7fU || p[k - *done_bytes] == 0x80U;
+		hit |= bytes[k - *done_bytes] == 0x7fU || bytes[k - *done_bytes] == 0x80U;
 	}
 	*clip = hit;
 	return acc;
 }
 
-static bool ref_clip(const uint8_t *p, size_t len)
+static bool ref_clip(const uint8_t *bytes, size_t len)
 {
 	for (size_t k = 0; k < len; k++) {
-		if (p[k] == 0x7fU || p[k] == 0x80U) {
+		if (bytes[k] == 0x7fU || bytes[k] == 0x80U) {
 			return true;
 		}
 	}
 	return false;
 }
 
-static bool check_one(const uint8_t *p, size_t len_bytes)
+static bool check_one(const uint8_t *bytes, size_t len_bytes)
 {
 	size_t done;
 	bool clip;
-	uint64_t pie = vrt_sum_pie_bytes(p, len_bytes, &done, &clip);
-	uint64_t want = nf_sum(p, len_bytes, 0U);
-	uint64_t got = nf_sum(p + done, len_bytes - done, pie);
+	uint64_t pie = vrt_sum_pie_bytes(bytes, len_bytes, &done, &clip);
+	uint64_t want = nf_sum(bytes, len_bytes, 0U);
+	uint64_t got = nf_sum(bytes + done, len_bytes - done, pie);
 
-	return nf_fold(got) == nf_fold(want) && clip == ref_clip(p, len_bytes);
+	return nf_fold(got) == nf_fold(want) && clip == ref_clip(bytes, len_bytes);
 }
 
 /* A buffer with no 0x7f and no 0x80, one byte of `val` at each position tried: the flag must be set */
@@ -117,16 +117,16 @@ static bool check_clip_pos(uint8_t val)
 
 	for (unsigned int i = 0; i < ARRAY_SIZE(lens); i++) {
 		for (unsigned int j = 0; j < ARRAY_SIZE(pos); j++) {
-			size_t at = pos[j];
+			size_t position = pos[j];
 			bool clip;
 			size_t done;
 
-			if (at >= lens[i]) {
+			if (position >= lens[i]) {
 				continue;
 			}
-			chk_buf[at] = val;
+			chk_buf[position] = val;
 			(void)vrt_sum_pie_bytes(chk_buf, lens[i], &done, &clip);
-			chk_buf[at] = 0x00U;
+			chk_buf[position] = 0x00U;
 			if (!clip) {
 				return false;
 			}
@@ -135,48 +135,55 @@ static bool check_clip_pos(uint8_t val)
 	return true;
 }
 
+/* Fill chk_buf with pattern `pattern` of the self-check; `lcg` is the generator state, carried over. */
+static uint32_t fill_pattern(unsigned int pattern, uint32_t lcg)
+{
+	for (size_t k = 0; k < sizeof(chk_buf); k++) {
+		uint8_t value;
+
+		lcg = lcg * 1664525U + 1013904223U;
+		value = (uint8_t)(lcg >> 24);
+		switch (pattern) {
+		case 0:
+			value = 0xffU;
+			break;
+		case 1:
+			break;
+		case 2:
+			if (value == 0x7fU || value == 0x80U) {
+				value ^= 0x03U; /* 0x7c, 0x83 */
+			}
+			break;
+		default:
+			value = (uint8_t)(k & 3U) == 0U ? 0x7eU : (k & 3U) == 1U ? 0x81U :
+				(k & 3U) == 2U ? 0x00U : 0xffU;
+			break;
+		}
+		chk_buf[k] = value;
+	}
+	return lcg;
+}
+
 static void check_run(void)
 {
 	static const size_t lens[] = {16, 32, 48, 1440, 1472, 1437, 1471, 15, 0};
-	uint32_t x = 12345U;
-	bool ok = true;
+	uint32_t lcg = 12345U;
+	bool accepted = true;
 
 	/* patterns: 0xff, the LCG (clip cases there too), the LCG with 0x7f and 0x80 remapped (never clips),
 	 * the neighbours 0x7e 0x81 0x00 0xff in turn */
-	for (unsigned int pat = 0; pat < 4U && ok; pat++) {
-		for (size_t k = 0; k < sizeof(chk_buf); k++) {
-			uint8_t v;
-
-			x = x * 1664525U + 1013904223U;
-			v = (uint8_t)(x >> 24);
-			switch (pat) {
-			case 0:
-				v = 0xffU;
-				break;
-			case 1:
-				break;
-			case 2:
-				if (v == 0x7fU || v == 0x80U) {
-					v ^= 0x03U; /* 0x7c, 0x83 */
-				}
-				break;
-			default:
-				v = (uint8_t)(k & 3U) == 0U ? 0x7eU : (k & 3U) == 1U ? 0x81U :
-					(k & 3U) == 2U ? 0x00U : 0xffU;
-				break;
-			}
-			chk_buf[k] = v;
-		}
-		for (unsigned int k = 0; k < ARRAY_SIZE(lens) && ok; k++) {
-			ok = check_one(chk_buf, lens[k]);
+	for (unsigned int pattern = 0; pattern < 4U && accepted; pattern++) {
+		lcg = fill_pattern(pattern, lcg);
+		for (unsigned int k = 0; k < ARRAY_SIZE(lens) && accepted; k++) {
+			accepted = check_one(chk_buf, lens[k]);
 		}
 	}
-	if (ok) {
+	if (accepted) {
 		/* a lone 0x7f, then a lone 0x80, in a buffer of 0x00 */
 		memset(chk_buf, 0, sizeof(chk_buf));
-		ok = check_clip_pos(0x7fU) && check_clip_pos(0x80U);
+		accepted = check_clip_pos(0x7fU) && check_clip_pos(0x80U);
 	}
-	if (ok) {
+	if (accepted) {
 		atomic_set(&vrt_sum_pie_state, VRT_SUM_PIE_OK);
 		LOG_INF("UDP checksum: payload sum with PIE in the sender (self-check passed)");
 	} else {

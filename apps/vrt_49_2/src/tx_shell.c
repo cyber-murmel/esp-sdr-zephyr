@@ -72,52 +72,52 @@ struct mac_snap {
 	int64_t ms;
 };
 
-static void snap(struct mac_snap *s)
+static void snap(struct mac_snap *snapshot)
 {
-	memset(s, 0, sizeof(*s));
-	s->ms = k_uptime_get();
-	s->offered = tx_hook_offered();
-	dwmac_rx_stats_get(eth_dev, &s->ds);
+	memset(snapshot, 0, sizeof(*snapshot));
+	snapshot->ms = k_uptime_get();
+	snapshot->offered = tx_hook_offered();
+	dwmac_rx_stats_get(eth_dev, &snapshot->ds);
 	/* the stack's statistics and the MAC's counters are the build's option (product.conf has neither) */
 #if defined(CONFIG_NET_STATISTICS_ETHERNET) && defined(CONFIG_NET_STATISTICS_ETHERNET_VENDOR)
 	{
 		const struct ethernet_api *api = eth_dev->api;
-		struct net_stats_eth *st = NULL;
+		struct net_stats_eth *stats = NULL;
 
 		if (api->get_stats_type != NULL) {
-			st = api->get_stats_type(eth_dev, eth_iface, ETHERNET_STATS_TYPE_VENDOR);
+			stats = api->get_stats_type(eth_dev, eth_iface, ETHERNET_STATS_TYPE_VENDOR);
 		}
-		for (unsigned int i = 0; st != NULL && st->vendor != NULL && i < MAX_MMC &&
-					 st->vendor[i].key != NULL; i++) {
-			s->mmc[i] = st->vendor[i].value;
-			s->key[i] = st->vendor[i].key;
-			s->nmmc = i + 1U;
+		for (unsigned int i = 0; stats != NULL && stats->vendor != NULL && i < MAX_MMC &&
+					 stats->vendor[i].key != NULL; i++) {
+			snapshot->mmc[i] = stats->vendor[i].value;
+			snapshot->key[i] = stats->vendor[i].key;
+			snapshot->nmmc = i + 1U;
 		}
 	}
 #endif
 #if defined(CONFIG_NET_STATISTICS)
-	s->net_rx = eth_iface->stats.bytes.received;
-	s->net_rx_err = eth_iface->stats.processing_error;
+	snapshot->net_rx = eth_iface->stats.bytes.received;
+	snapshot->net_rx_err = eth_iface->stats.processing_error;
 #endif
 }
 
 /* What the MAC and the network counted between two snapshots. */
-static void snap_diff(const struct shell *sh, const char *tag, const struct mac_snap *a,
-		      const struct mac_snap *b)
+static void snap_diff(const struct shell *sh, const char *tag, const struct mac_snap *before,
+		      const struct mac_snap *after)
 {
 	unsigned int shown = 0U;
 
 	shell_print(sh, "%s: %u ms, hook offered %u frames (the stack took what the hook did not claim), net rx bytes %u, net processing "
 		    "errors %u, DMA ring: irqs %u, pool starved %u, missed %u, FIFO overflow %u",
-		    tag, (unsigned int)(b->ms - a->ms), b->offered - a->offered, b->net_rx - a->net_rx,
-		    b->net_rx_err - a->net_rx_err, b->ds.irqs - a->ds.irqs, b->ds.starved - a->ds.starved,
-		    b->ds.missed - a->ds.missed, b->ds.fifo_overflow - a->ds.fifo_overflow);
-	for (unsigned int i = 0; i < b->nmmc && i < a->nmmc; i++) {
-		if (b->mmc[i] != a->mmc[i]) {
+		    tag, (unsigned int)(after->ms - before->ms), after->offered - before->offered, after->net_rx - before->net_rx,
+		    after->net_rx_err - before->net_rx_err, after->ds.irqs - before->ds.irqs, after->ds.starved - before->ds.starved,
+		    after->ds.missed - before->ds.missed, after->ds.fifo_overflow - before->ds.fifo_overflow);
+	for (unsigned int i = 0; i < after->nmmc && i < before->nmmc; i++) {
+		if (after->mmc[i] != before->mmc[i]) {
 			if (shown++ == 0U) {
 				shell_print(sh, "%s: MAC counters that changed (errors are the ones to read):", tag);
 			}
-			shell_print(sh, "    %-28s +%u", b->key[i], b->mmc[i] - a->mmc[i]);
+			shell_print(sh, "    %-28s +%u", after->key[i], after->mmc[i] - before->mmc[i]);
 		}
 	}
 }
@@ -136,10 +136,10 @@ static int cmd_boot(const struct shell *sh, size_t argc, char **argv)
 static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 {
 	const unsigned int mhz = argc > 1 ? (unsigned int)strtoul(argv[1], NULL, 0) : DEFAULT_MHZ;
-	struct mac_snap a, b;
+	struct mac_snap before, after;
 	uint32_t own0, own1, own2, own3;
 	bool dr0, dr1, dr2;
-	int64_t t0;
+	int64_t start_time;
 	unsigned int bad;
 	struct tx_tune fresh;
 	int ret, ret2 = 0;
@@ -162,18 +162,18 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 	tx_tune_clear(&tx_carrier);
 	k_mutex_unlock(&carrier_lock);
 	inited = false;
-	snap(&a);
+	snap(&before);
 	own0 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
 	dr0 = esp_sdr_s31_dump_ready();
-	t0 = k_uptime_get();
+	start_time = k_uptime_get();
 	shell_print(sh, "tx init: ownership 0x%08x, dump_ready %d, esp_sdr_init()...", own0, dr0);
 	ret = esp_sdr_init();
 	own1 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
 	dr1 = esp_sdr_s31_dump_ready();
 	shell_print(sh, "tx init: esp_sdr_init() returned %d after %u ms, ownership 0x%08x, dump_ready %d",
-		    ret, (unsigned int)(k_uptime_get() - t0), own1, dr1);
+		    ret, (unsigned int)(k_uptime_get() - start_time), own1, dr1);
 	if (ret == 0) {
-		const int64_t t1 = k_uptime_get();
+		const int64_t end_time = k_uptime_get();
 
 		shell_print(sh, "tx init: tune %u MHz (the first tune runs dump_setup() with group 2 as owner)...",
 			    mhz);
@@ -186,7 +186,7 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 		own2 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
 		dr2 = esp_sdr_s31_dump_ready();
 		shell_print(sh, "tx init: tx_tune_init() (esp_sdr_set_lo()) returned %d after %u ms, ownership 0x%08x, "
-			    "dump_ready %d", ret2, (unsigned int)(k_uptime_get() - t1), own2, dr2);
+			    "dump_ready %d", ret2, (unsigned int)(k_uptime_get() - end_time), own2, dr2);
 		if (ret2 == 0) {
 			tuned_mhz = mhz;
 			inited = true;
@@ -194,13 +194,13 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 	}
 	own3 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
 	k_msleep(100);
-	snap(&b);
-	snap_diff(sh, "tx init", &a, &b);
+	snap(&after);
+	snap_diff(sh, "tx init", &before, &after);
 	bad = tx_canary_check(sh);
-	shell_print(sh, "tx init: total %u ms, ownership now 0x%08x: %s", (unsigned int)(k_uptime_get() - t0),
+	shell_print(sh, "tx init: total %u ms, ownership now 0x%08x: %s", (unsigned int)(k_uptime_get() - start_time),
 		    own3, ret == 0 && ret2 == 0 && bad == 0U && own3 == 0U &&
-		    b.ds.missed == a.ds.missed && b.ds.fifo_overflow == a.ds.fifo_overflow &&
-		    b.net_rx_err == a.net_rx_err ? "PASS" : "CHECK (see above)");
+		    after.ds.missed == before.ds.missed && after.ds.fifo_overflow == before.ds.fifo_overflow &&
+		    after.net_rx_err == before.net_rx_err ? "PASS" : "CHECK (see above)");
 	mode_release();
 	return ret != 0 ? ret : ret2;
 }
@@ -217,18 +217,18 @@ bool tx_shell_inited(void)
 
 int tx_shell_retune(void)
 {
-	struct tx_tune t;
+	struct tx_tune tune;
 	int ret;
 
 	/* A copy is tuned without the lock. `tx init`, the only writer, holds rx_lock as the mode owner does here, so the
 	 * record cannot change meanwhile; the check before the publish is for safety, not for a known case. */
 	k_mutex_lock(&carrier_lock, K_FOREVER);
-	t = tx_carrier;
+	tune = tx_carrier;
 	k_mutex_unlock(&carrier_lock);
-	ret = tx_tune_apply(&t, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
+	ret = tx_tune_apply(&tune, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
 	k_mutex_lock(&carrier_lock, K_FOREVER);
-	if (tx_carrier.valid == t.valid && tx_carrier.mhz == t.mhz && tx_carrier.khz == t.khz) {
-		tx_carrier.lo_ok = t.lo_ok;
+	if (tx_carrier.valid == tune.valid && tx_carrier.mhz == tune.mhz && tx_carrier.khz == tune.khz) {
+		tx_carrier.lo_ok = tune.lo_ok;
 	}
 	k_mutex_unlock(&carrier_lock);
 	return ret;
@@ -236,38 +236,38 @@ int tx_shell_retune(void)
 
 bool tx_shell_carrier(uint32_t *mhz, int32_t *khz)
 {
-	bool ok;
+	bool accepted;
 
 	k_mutex_lock(&carrier_lock, K_FOREVER);
-	ok = tx_carrier.valid;
+	accepted = tx_carrier.valid;
 	*mhz = tx_carrier.mhz;
 	*khz = tx_carrier.khz;
 	k_mutex_unlock(&carrier_lock);
-	return ok;
+	return accepted;
 }
 
 bool tx_shell_rf_ok(uint32_t k, uint32_t msps)
 {
-	bool ok;
+	bool accepted;
 
 	k_mutex_lock(&carrier_lock, K_FOREVER);
-	ok = tx_tune_rf_ok(&tx_carrier, txs_rf_ok, k, msps);
+	accepted = tx_tune_rf_ok(&tx_carrier, txs_rf_ok, k, msps);
 	k_mutex_unlock(&carrier_lock);
-	return ok;
+	return accepted;
 }
 
-void tx_shell_cfg(struct tx_cfg *c)
+void tx_shell_cfg(struct tx_cfg *config)
 {
 	const struct txs_kern *pie = txs_kern_find("pie");
 
 	/* the scalar kernel is slower than line rate bursts: a run from the network takes the PIE kernel unless
 	 * `tx kern` chose one, and falls back to the fast one if PIE does not pass its golden check */
-	c->kern = kern_set || pie == NULL ? kern : pie;
+	config->kern = kern_set || pie == NULL ? kern : pie;
 	/* a kernel chosen with `tx kern` is not replaced: if it fails its golden check the run ends with an error */
-	c->fallback = !kern_set && c->kern != &txs_kern_fast ? &txs_kern_fast : NULL;
-	c->write_lat = cfg_lat;
-	c->tol = cfg_tol;
-	c->overhead = cfg_ovh;
+	config->fallback = !kern_set && config->kern != &txs_kern_fast ? &txs_kern_fast : NULL;
+	config->write_lat = cfg_lat;
+	config->tol = cfg_tol;
+	config->overhead = cfg_ovh;
 }
 
 static const char *const err_names[TX_ERR_N] = {"ok", "short", "type", "time", "size", "stream",
@@ -303,97 +303,109 @@ static uint32_t x100(uint64_t num, uint64_t den)
 
 #define LLU(x) ((unsigned long long)(x))
 
-static void print_stats(const struct sink *k, const char *tag, const struct tx_stats *s)
+/* The bank read-back found wrong words: where, and the first two examples. */
+static void print_verify_wrong(const struct sink *k, const char *tag, const struct tx_stats *stats)
 {
-	struct tx_inj_stats is;
+	if (stats->ver_bad == 0U) {
+		return;
+	}
+	line(k, "%s: wrong: %llu are the window's old content; per 512 words from its start %u %u %u %u %u %u %u "
+	     "%u; first idx %u +%u 0x%08x not 0x%08x, idx %u +%u 0x%08x not 0x%08x", tag, LLU(stats->ver_stale),
+	     stats->ver_pos[0], stats->ver_pos[1], stats->ver_pos[2], stats->ver_pos[3], stats->ver_pos[4], stats->ver_pos[5],
+	     stats->ver_pos[6], stats->ver_pos[7], stats->ver_ex[0][0], stats->ver_ex[0][1], stats->ver_ex[0][2],
+	     stats->ver_ex[0][3], stats->ver_ex[1][0], stats->ver_ex[1][1], stats->ver_ex[1][2], stats->ver_ex[1][3]);
+}
+
+static void print_inject_stats(const struct sink *k, const char *tag, const struct tx_inj_stats *inject_stats)
+{
+	line(k, "%s: injector sent %llu packets (%llu words, %llu words/s), dropped %llu, reordered %llu, "
+	     "stalls %llu, ended by abort %llu", tag, LLU(inject_stats->sent), LLU(inject_stats->words),
+	     LLU(inject_stats->ms != 0U ? inject_stats->words * 1000U / inject_stats->ms : 0U), LLU(inject_stats->dropped), LLU(inject_stats->reordered),
+	     LLU(inject_stats->stalls), LLU(inject_stats->aborted));
+	line(k, "%s:   resyncs %llu (%llu words skipped to realign), waits for a free buffer %llu, ring full %llu, credit waits %llu",
+	     tag, LLU(inject_stats->resyncs), LLU(inject_stats->align_words), LLU(inject_stats->no_buf), LLU(inject_stats->ring_full),
+	     LLU(inject_stats->credit_waits));
+}
+
+static void print_stats(const struct sink *k, const char *tag, const struct tx_stats *stats)
+{
+	struct tx_inj_stats inject_stats;
 	char errs[96] = "";
 	uint64_t exp_sys = 0U;
 	int64_t ppm = 0;
-	const uint32_t cpu_hz = ESP_SDR_CPU_HZ, pk = MAX(s->pk_done, 1U);
-	const struct tx_flip_ev *ev = &s->ev;
+	const uint32_t cpu_hz = ESP_SDR_CPU_HZ, packets = MAX(stats->pk_done, 1U);
+	const struct tx_flip_ev *flip_event = &stats->ev;
 
-	if (s->sys_cyc != 0U && s->sys_hz != 0U) {
+	if (stats->sys_cyc != 0U && stats->sys_hz != 0U) {
 		/* sys_hz x cpu_cyc / cpu_hz in 64 bits without overflow: whole seconds, then the rest */
-		exp_sys = (s->cpu_cyc / cpu_hz) * s->sys_hz + (s->cpu_cyc % cpu_hz) * s->sys_hz / cpu_hz;
-		ppm = ((int64_t)exp_sys - (int64_t)s->sys_cyc) * 1000000 / (int64_t)s->sys_cyc;
+		exp_sys = (stats->cpu_cyc / cpu_hz) * stats->sys_hz + (stats->cpu_cyc % cpu_hz) * stats->sys_hz / cpu_hz;
+		ppm = ((int64_t)exp_sys - (int64_t)stats->sys_cyc) * 1000000 / (int64_t)stats->sys_cyc;
 	}
-	for (unsigned int i = 1, n = 0; i < TX_ERR_N; i++) {
-		if (s->pk_err[i] != 0U) {
-			n += snprintf(errs + n, sizeof(errs) - n, " %s %u", err_names[i], s->pk_err[i]);
+	for (unsigned int i = 1, count = 0; i < TX_ERR_N; i++) {
+		if (stats->pk_err[i] != 0U) {
+			count += snprintf(errs + count, sizeof(errs) - count, " %s %u", err_names[i], stats->pk_err[i]);
 		}
 	}
-	tx_inject_stats(&is);
+	tx_inject_stats(&inject_stats);
 	line(k, "%s: %s %s %s %u MS/s%s, %u ms, thread %s, stop reason %s, start %d", tag,
-	     s->active ? "running" : "ended", s->kern != NULL ? s->kern : "-",
-	     s->fmt == TXS_FMT_IQ8 ? "iq8" : "w32", s->msps, s->rf ? " RF ON" : " chain off", s->elapsed_ms,
-	     s->thread_ended ? "returned" : (s->active ? "running" : "aborted, it never returned"),
-	     reasons[MIN((unsigned int)s->reason, 5U)], s->ret);
-	if (s->ret == -EILSEQ) {
+	     stats->active ? "running" : "ended", stats->kern != NULL ? stats->kern : "-",
+	     stats->fmt == TXS_FMT_IQ8 ? "iq8" : "w32", stats->msps, stats->rf ? " RF ON" : " chain off", stats->elapsed_ms,
+	     stats->thread_ended ? "returned" : (stats->active ? "running" : "aborted, it never returned"),
+	     reasons[MIN((unsigned int)stats->reason, 5U)], stats->ret);
+	if (stats->ret == -EILSEQ) {
 		line(k, "%s: THE %s KERNEL FAILED ITS GOLDEN CHECK against the reference: the run did not start", tag,
-		     s->kern != NULL ? s->kern : "?");
-	} else if (s->kern_fb) {
+		     stats->kern != NULL ? stats->kern : "?");
+	} else if (stats->kern_fb) {
 		line(k, "%s: the PIE kernel failed its golden check: this run used the fast one", tag);
 	}
 	line(k, "%s: flips %llu (%u cyc per group), late (> %u words) %llu, slack %llu, early %llu, missed %llu",
-	     tag, LLU(s->flips), s->pass_cyc, s->tol, LLU(s->late_flips), LLU(s->slack_flips),
-	     LLU(s->early_flips), LLU(s->missed_flips));
+	     tag, LLU(stats->flips), stats->pass_cyc, stats->tol, LLU(stats->late_flips), LLU(stats->slack_flips),
+	     LLU(stats->early_flips), LLU(stats->missed_flips));
 	line(k, "%s: worst late %llu / early %llu words, stale words %llu; ownership write %u/%u/%u cyc "
-	     "(min/mean/max), before the start %u/%u/%u, aimed %u cyc ahead (%s)", tag, LLU(s->late_worst),
-	     LLU(s->early_worst), LLU(s->stale_words), s->write_min, (uint32_t)(s->write_sum / MAX(s->write_n, 1U)), s->write_max,
-	     s->cal_min, s->cal_mean, s->cal_max, s->write_lat, s->lat_auto ? "the mean, measured" : "set");
+	     "(min/mean/max), before the start %u/%u/%u, aimed %u cyc ahead (%s)", tag, LLU(stats->late_worst),
+	     LLU(stats->early_worst), LLU(stats->stale_words), stats->write_min, (uint32_t)(stats->write_sum / MAX(stats->write_n, 1U)), stats->write_max,
+	     stats->cal_min, stats->cal_mean, stats->cal_max, stats->write_lat, stats->lat_auto ? "the mean, measured" : "set");
 	line(k, "%s: spin exit worst %u cyc, %u flips over 64 cyc; the worst was flip %llu at %u ms: %u cyc past "
-	     "the aim", tag, s->spin_worst, s->spin_over64, LLU(ev->flip), ev->ms, ev->late);
+	     "the aim", tag, stats->spin_worst, stats->spin_over64, LLU(flip_event->flip), flip_event->ms, flip_event->late);
 	line(k, "%s:   entered the flip %d cyc past the open spin's start, open spin ended %d past it, lock "
-	     "taken %d past the aim; the turn before: %s%s, %u cyc, %u cyc earlier", tag, ev->entry, ev->open,
-	     ev->lock, kinds[MIN(ev->prev_kind & 0xffU, 6U)], (ev->prev_kind & 0x100U) != 0U ? " + publish" : "",
-	     ev->prev_cyc, ev->prev_ago);
+	     "taken %d past the aim; the turn before: %s%s, %u cyc, %u cyc earlier", tag, flip_event->entry, flip_event->open,
+	     flip_event->lock, kinds[MIN(flip_event->prev_kind & 0xffU, 6U)], (flip_event->prev_kind & 0x100U) != 0U ? " + publish" : "",
+	     flip_event->prev_cyc, flip_event->prev_ago);
 	line(k, "%s: schedule cost %u zcost %u margin %u lock lead %u chunk %u overhead %u cyc, depth %u words",
-	     tag, s->cost, s->zcost, s->margin, s->lock_lead, s->chunk, s->overhead, s->depth);
-	line(k, "%s: worst step %u cyc (budget %u), steps %u, %u loops", tag, s->worst_step,
-	     s->chunk * s->cost + s->overhead, s->steps, s->loops);
+	     tag, stats->cost, stats->zcost, stats->margin, stats->lock_lead, stats->chunk, stats->overhead, stats->depth);
+	line(k, "%s: worst step %u cyc (budget %u), steps %u, %u loops", tag, stats->worst_step,
+	     stats->chunk * stats->cost + stats->overhead, stats->steps, stats->loops);
 	line(k, "%s: window: placed %llu, lost %llu (after the %llu words before the first packet), "
-	     "recovered %llu, dup %llu, late %llu, far %llu", tag, LLU(s->placed),
-	     LLU(s->lost - MIN(s->lost, s->align_gap)), LLU(s->align_gap), LLU(s->recovered), LLU(s->dup),
-	     LLU(s->late), LLU(s->far));
+	     "recovered %llu, dup %llu, late %llu, far %llu", tag, LLU(stats->placed),
+	     LLU(stats->lost - MIN(stats->lost, stats->align_gap)), LLU(stats->align_gap), LLU(stats->recovered), LLU(stats->dup),
+	     LLU(stats->late), LLU(stats->far));
 	line(k, "%s: zeroed %llu words, underruns %u (unfilled %llu words): at the close words of a packet "
-	     "waiting %u (oldest %u cyc old), a packet in the ring %u, nothing %u", tag, LLU(s->zeroed),
-	     s->underruns, LLU(s->unfilled), s->ur_pend, s->ur_age, s->ur_ring, s->ur_none);
+	     "waiting %u (oldest %u cyc old), a packet in the ring %u, nothing %u", tag, LLU(stats->zeroed),
+	     stats->underruns, LLU(stats->unfilled), stats->ur_pend, stats->ur_age, stats->ur_ring, stats->ur_none);
 	line(k, "%s: packets taken %llu, done %llu, flushed at the end %llu, in flight at the end %u, parse "
-	     "errors%s", tag, LLU(s->pk_taken), LLU(s->pk_done), LLU(s->pk_flushed),
-	     s->inflight_end, errs[0] != '\0' ? errs : " none");
+	     "errors%s", tag, LLU(stats->pk_taken), LLU(stats->pk_done), LLU(stats->pk_flushed),
+	     stats->inflight_end, errs[0] != '\0' ? errs : " none");
 	line(k, "%s: cycles: %u.%02u per packet (all fill steps), %u.%02u per word in the kernel, worst "
-	     "kernel call %u, zeroed by steps %llu", tag, x100(s->fill_cyc, pk) / 100U,
-	     x100(s->fill_cyc, pk) % 100U, x100(s->kern_cyc, MAX(s->kern_words, 1U)) / 100U,
-	     x100(s->kern_cyc, MAX(s->kern_words, 1U)) % 100U, s->worst_kern_call, LLU(s->zero_words));
+	     "kernel call %u, zeroed by steps %llu", tag, x100(stats->fill_cyc, packets) / 100U,
+	     x100(stats->fill_cyc, packets) % 100U, x100(stats->kern_cyc, MAX(stats->kern_words, 1U)) / 100U,
+	     x100(stats->kern_cyc, MAX(stats->kern_words, 1U)) % 100U, stats->worst_kern_call, LLU(stats->zero_words));
 	line(k, "%s: cycles by part (all, per packet): poll %llu (%llu), parse+queue %llu (%llu), fit %llu (%llu)",
-	     tag, LLU(s->c_poll), LLU(s->c_poll / pk), LLU(s->c_pull), LLU(s->c_pull / pk), LLU(s->c_fit),
-	     LLU(s->c_fit / pk));
-	line(k, "%s:   jitter %llu (%llu), zeroing %llu (%llu), status %llu (%llu)", tag, LLU(s->c_jit),
-	     LLU(s->c_jit / pk), LLU(s->c_zero), LLU(s->c_zero / pk), LLU(s->c_pub), LLU(s->c_pub / pk));
+	     tag, LLU(stats->c_poll), LLU(stats->c_poll / packets), LLU(stats->c_pull), LLU(stats->c_pull / packets), LLU(stats->c_fit),
+	     LLU(stats->c_fit / packets));
+	line(k, "%s:   jitter %llu (%llu), zeroing %llu (%llu), status %llu (%llu)", tag, LLU(stats->c_jit),
+	     LLU(stats->c_jit / packets), LLU(stats->c_zero), LLU(stats->c_zero / packets), LLU(stats->c_pub), LLU(stats->c_pub / packets));
 	line(k, "%s: bank read back %llu words, %llu zero, %llu wrong; status play %llu contig %llu credit %llu "
-	     "restart %llu", tag, LLU(s->ver_words), LLU(s->ver_zero), LLU(s->ver_bad), LLU(s->status.play),
-	     LLU(s->status.contig), LLU(s->status.credit), LLU(s->status.restart));
-	if (s->ver_bad != 0U) {
-		line(k, "%s: wrong: %llu are the window's old content; per 512 words from its start %u %u %u %u %u %u %u "
-		     "%u; first idx %u +%u 0x%08x not 0x%08x, idx %u +%u 0x%08x not 0x%08x", tag, LLU(s->ver_stale),
-		     s->ver_pos[0], s->ver_pos[1], s->ver_pos[2], s->ver_pos[3], s->ver_pos[4], s->ver_pos[5],
-		     s->ver_pos[6], s->ver_pos[7], s->ver_ex[0][0], s->ver_ex[0][1], s->ver_ex[0][2],
-		     s->ver_ex[0][3], s->ver_ex[1][0], s->ver_ex[1][1], s->ver_ex[1][2], s->ver_ex[1][3]);
-	}
-	line(k, "%s: injector sent %llu packets (%llu words, %llu words/s), dropped %llu, reordered %llu, "
-	     "stalls %llu, ended by abort %llu", tag, LLU(is.sent), LLU(is.words),
-	     LLU(is.ms != 0U ? is.words * 1000U / is.ms : 0U), LLU(is.dropped), LLU(is.reordered),
-	     LLU(is.stalls), LLU(is.aborted));
-	line(k, "%s:   resyncs %llu (%llu words skipped to realign), waits for a free buffer %llu, ring full %llu, credit waits %llu",
-	     tag, LLU(is.resyncs), LLU(is.align_words), LLU(is.no_buf), LLU(is.ring_full),
-	     LLU(is.credit_waits));
+	     "restart %llu", tag, LLU(stats->ver_words), LLU(stats->ver_zero), LLU(stats->ver_bad), LLU(stats->status.play),
+	     LLU(stats->status.contig), LLU(stats->status.credit), LLU(stats->status.restart));
+	print_verify_wrong(k, tag, stats);
+	print_inject_stats(k, tag, &inject_stats);
 	line(k, "%s: CPU counter against the systimer over %llu cyc: %d ppm (expected %llu, counted %llu "
-	     "systimer cycles at %u Hz)%s", tag, LLU(s->cpu_cyc), (int)ppm, LLU(exp_sys), LLU(s->sys_cyc),
-	     s->sys_hz, s->dead ? ", DEADMAN FIRED (engine off, chain off, flip thread aborted)" : "");
+	     "systimer cycles at %u Hz)%s", tag, LLU(stats->cpu_cyc), (int)ppm, LLU(exp_sys), LLU(stats->sys_cyc),
+	     stats->sys_hz, stats->dead ? ", DEADMAN FIRED (engine off, chain off, flip thread aborted)" : "");
 }
 
 /* From the control thread (vrt_ctl): static buffer, the UART shell if there is one. */
-void tx_shell_done(const struct tx_stats *s)
+void tx_shell_done(const struct tx_stats *stats)
 {
 	static char wbuf[256];
 	const struct sink k = {
@@ -403,14 +415,14 @@ void tx_shell_done(const struct tx_stats *s)
 		.buf = wbuf, .size = sizeof(wbuf),
 	};
 
-	print_stats(&k, "tx done", s);
-	line(&k, "tx done: engine off%s, ownership 0x%08x", s->rf ? ", chain off" : "",
+	print_stats(&k, "tx done", stats);
+	line(&k, "tx done: engine off%s, ownership 0x%08x", stats->rf ? ", chain off" : "",
 	     (unsigned int)sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG));
 }
 
 static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 {
-	struct tx_cfg c = {.rf = false, .verify = false, .fmt = TXS_FMT_IQ8, .kern = kern,
+	struct tx_cfg config = {.rf = false, .verify = false, .fmt = TXS_FMT_IQ8, .kern = kern,
 			   .write_lat = cfg_lat, .tol = cfg_tol, .overhead = cfg_ovh};
 	int amp = DEFAULT_AMP, k = DEFAULT_K, ret;
 
@@ -429,25 +441,25 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 			    MAX_AMP);
 		return -EINVAL;
 	}
-	c.msps = (uint32_t)strtoul(argv[1], NULL, 0);
-	c.seconds = (uint32_t)strtoul(argv[2], NULL, 0);
+	config.msps = (uint32_t)strtoul(argv[1], NULL, 0);
+	config.seconds = (uint32_t)strtoul(argv[2], NULL, 0);
 	for (size_t i = 3; i < argc; i++) {
 		if (strcmp(argv[i], "rf") == 0) {
-			c.rf = true;
+			config.rf = true;
 		} else if (strcmp(argv[i], "amp") == 0 && i + 1 < argc) {
 			amp = (int)strtol(argv[++i], NULL, 0);
 		} else if (strcmp(argv[i], "k") == 0 && i + 1 < argc) {
 			k = (int)strtol(argv[++i], NULL, 0);
 		} else if (strcmp(argv[i], "fmt") == 0 && i + 1 < argc) {
-			c.fmt = strcmp(argv[++i], "w32") == 0 ? TXS_FMT_WORD32 : TXS_FMT_IQ8;
+			config.fmt = strcmp(argv[++i], "w32") == 0 ? TXS_FMT_WORD32 : TXS_FMT_IQ8;
 		} else if (strcmp(argv[i], "verify") == 0 && i + 1 < argc) {
-			c.verify = strtoul(argv[++i], NULL, 0) != 0U;
+			config.verify = strtoul(argv[++i], NULL, 0) != 0U;
 		} else {
 			shell_error(sh, "tx tone: unknown argument %s", argv[i]);
 			return -EINVAL;
 		}
 	}
-	if ((c.msps != 20U && c.msps != 40U) || c.seconds == 0U || c.seconds > MAX_SECONDS || amp < 1 ||
+	if ((config.msps != 20U && config.msps != 40U) || config.seconds == 0U || config.seconds > MAX_SECONDS || amp < 1 ||
 	    amp > MAX_AMP || k < 1 || k > MAX_K) {
 		shell_error(sh, "tx tone: rate 20 or 40, 1 to %u s, amp 1..%d, k 1..%d", MAX_SECONDS, MAX_AMP, MAX_K);
 		return -EINVAL;
@@ -457,8 +469,8 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 		return -EAGAIN;
 	}
 	/* the carrier of tx init (the run retunes to it), and the tone on both sides of it */
-	c.rf_k = (uint32_t)k;
-	if (c.rf && !tx_shell_rf_ok((uint32_t)k, c.msps)) {
+	config.rf_k = (uint32_t)k;
+	if (config.rf && !tx_shell_rf_ok((uint32_t)k, config.msps)) {
 		uint32_t cmhz = 0U;
 		int32_t ckhz = 0;
 
@@ -466,7 +478,7 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "tx tone: rf only inside %u to %u MHz with %u kHz guard, carrier %u MHz (LO offset "
 			    "%d kHz) and the tone +-%u kHz", TXS_RF_BAND_LO_KHZ / 1000U, TXS_RF_BAND_HI_KHZ / 1000U,
 			    TXS_RF_GUARD_KHZ, (unsigned int)cmhz, (int)ckhz,
-			    txs_tone_khz((uint32_t)k, c.msps));
+			    txs_tone_khz((uint32_t)k, config.msps));
 		return -ERANGE;
 	}
 	tx_tone_lock();
@@ -477,16 +489,16 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 	}
 	tx_tone_set(k, amp);
 	/* the receive mode stops first (mode.c): groups 1 and 2 are the DAC's in a run */
-	ret = mode_tx_start(&c, tx_shell_done);
+	ret = mode_tx_start(&config, tx_shell_done);
 	tx_tone_unlock();
 	if (ret != 0) {
 		shell_error(sh, "tx tone: start failed: %d", ret);
 		return ret;
 	}
 	shell_print(sh, "tx tone: %u MS/s for %u s, kernel %s, %s packets of 1420 B from the injector, tone "
-		    "%d kHz (k %d), amp %d of 511 counts, %s; tx stat, tx stop [now]", c.msps, c.seconds,
-		    c.kern->name, c.fmt == TXS_FMT_IQ8 ? "8+8 bit" : "ready word", k * (int)(c.msps * 1000U) / 351,
-		    k, amp, c.rf ? "RF ON (chain on by the library, its power step is not used on the S31: "
+		    "%d kHz (k %d), amp %d of 511 counts, %s; tx stat, tx stop [now]", config.msps, config.seconds,
+		    config.kern->name, config.fmt == TXS_FMT_IQ8 ? "8+8 bit" : "ready word", k * (int)(config.msps * 1000U) / 351,
+		    k, amp, config.rf ? "RF ON (chain on by the library, its power step is not used on the S31: "
 		    "the level is the amp), engine restarted on CPU 1" :
 		    "chain off, RF off");
 	return 0;
@@ -494,7 +506,7 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_kern(const struct shell *sh, size_t argc, char **argv)
 {
-	const struct txs_kern *nk;
+	const struct txs_kern *kernel;
 
 	if (argc < 2) {
 		shell_print(sh, "tx kern: %s", kern->name);
@@ -504,13 +516,13 @@ static int cmd_kern(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "tx kern: a stream runs");
 		return -EBUSY;
 	}
-	nk = txs_kern_find(argv[1]);
-	if (nk == NULL) {
+	kernel = txs_kern_find(argv[1]);
+	if (kernel == NULL) {
 		shell_error(sh, "tx kern ref|fast|pie: %s is unknown%s", argv[1],
 			    strcmp(argv[1], "pie") == 0 ? " (CONFIG_ESP_SDR_TXS_PIE is off)" : "");
 		return -EINVAL;
 	}
-	kern = nk;
+	kern = kernel;
 	kern_set = true;
 	shell_print(sh, "tx kern: %s (golden-checked against ref and timed at each start)", kern->name);
 	return 0;
@@ -518,14 +530,14 @@ static int cmd_kern(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_inject(const struct shell *sh, size_t argc, char **argv)
 {
-	struct tx_inj_cfg c;
+	struct tx_inj_cfg config;
 
 	if (!IS_ENABLED(CONFIG_APP_VRT_TX_INJECT)) {
 		shell_error(sh, "tx inject: this image has no injector (the network is the only source): build with "
 			    "-Dvrt_49_2_EXTRA_CONF_FILE=injector.conf (sysbuild), see apps/vrt_49_2/README.rst");
 		return -ENOTSUP;
 	}
-	tx_inject_get(&c);
+	tx_inject_get(&config);
 	if (argc > 1 && strcmp(argv[1], "bench") == 0) {
 		uint64_t wps;
 		uint32_t cpp;
@@ -548,26 +560,26 @@ static int cmd_inject(const struct shell *sh, size_t argc, char **argv)
 	}
 	for (size_t i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "off") == 0) {
-			memset(&c, 0, sizeof(c));
+			memset(&config, 0, sizeof(config));
 		} else if (strcmp(argv[i], "loss") == 0 && i + 1 < argc) {
-			c.loss_pm = (uint32_t)strtoul(argv[++i], NULL, 0);
+			config.loss_pm = (uint32_t)strtoul(argv[++i], NULL, 0);
 		} else if (strcmp(argv[i], "reorder") == 0 && i + 1 < argc) {
-			c.reorder = (uint32_t)strtoul(argv[++i], NULL, 0);
+			config.reorder = (uint32_t)strtoul(argv[++i], NULL, 0);
 		} else if (strcmp(argv[i], "stall") == 0 && i + 1 < argc) {
-			c.stall_ms = (uint32_t)strtoul(argv[++i], NULL, 0);
+			config.stall_ms = (uint32_t)strtoul(argv[++i], NULL, 0);
 		} else {
 			shell_error(sh, "tx inject [off|bench [iq8|w32]] [loss <permille>] [reorder <n>] [stall <ms>]");
 			return -EINVAL;
 		}
 	}
-	if (c.loss_pm > 1000U || !txs_stall_ok(c.stall_ms)) {
+	if (config.loss_pm > 1000U || !txs_stall_ok(config.stall_ms)) {
 		shell_error(sh, "tx inject: loss 0 to 1000 permille, stall 0 to %u ms", TXS_STALL_MAX);
 		return -EINVAL;
 	}
-	tx_inject_set(&c);
-	tx_inject_get(&c);
+	tx_inject_set(&config);
+	tx_inject_get(&config);
 	shell_print(sh, "tx inject: loss %u permille, reorder batches of %u, stall %u ms a second (applies to "
-		    "the running stream too)", c.loss_pm, c.reorder, c.stall_ms);
+		    "the running stream too)", config.loss_pm, config.reorder, config.stall_ms);
 	return 0;
 }
 
@@ -581,14 +593,14 @@ static int cmd_cfg(const struct shell *sh, size_t argc, char **argv)
 		return -EINVAL;
 	}
 	for (size_t i = 1; i + 1 < argc; i += 2) {
-		const uint32_t v = (uint32_t)strtoul(argv[i + 1], NULL, 0);
+		const uint32_t value = (uint32_t)strtoul(argv[i + 1], NULL, 0);
 
-		if (strcmp(argv[i], "lat") == 0 && txs_lat_ok(v)) {
-			lat = v;
-		} else if (strcmp(argv[i], "tol") == 0 && txs_tol_ok(v)) {
-			tol = v;
-		} else if (strcmp(argv[i], "ovh") == 0 && txs_ovh_ok(v)) {
-			ovh = v;
+		if (strcmp(argv[i], "lat") == 0 && txs_lat_ok(value)) {
+			lat = value;
+		} else if (strcmp(argv[i], "tol") == 0 && txs_tol_ok(value)) {
+			tol = value;
+		} else if (strcmp(argv[i], "ovh") == 0 && txs_ovh_ok(value)) {
+			ovh = value;
 		} else {
 			shell_error(sh, "tx cfg [lat <0|%u..%u cycles>] [tol <0..%u words>] [ovh <0..%u cycles>]: "
 				    "%s %s is not accepted", TXS_LAT_MIN, TXS_LAT_MAX, TXS_TOL_MAX, TXS_OVH_MAX,
@@ -671,19 +683,19 @@ static int cmd_hang(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_stat(const struct shell *sh, size_t argc, char **argv)
 {
-	struct tx_stats s;
+	struct tx_stats stats;
 	char buf[256];
 	const struct sink k = {.sh = sh, .buf = buf, .size = sizeof(buf)};
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	size_t fu, cu;
+	size_t free_bytes, control_unused_bytes;
 
-	tx_stream_stats(&s);
-	print_stats(&k, "tx stat", &s);
-	tx_stream_stacks(&fu, &cu);
+	tx_stream_stats(&stats);
+	print_stats(&k, "tx stat", &stats);
+	tx_stream_stacks(&free_bytes, &control_unused_bytes);
 	shell_print(sh, "tx stat: stack bytes never used: flip thread %u of 3072, control thread (main) %u of %u",
-		    (unsigned int)fu, (unsigned int)cu, (unsigned int)CONFIG_MAIN_STACK_SIZE);
+		    (unsigned int)free_bytes, (unsigned int)control_unused_bytes, (unsigned int)CONFIG_MAIN_STACK_SIZE);
 	shell_print(sh, "tx stat: ownership 0x%08x, tuned %u MHz, esp_sdr_ready %d, dump_ready %d, kernel %s",
 		    (unsigned int)sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG), tuned_mhz, esp_sdr_ready,
 		    esp_sdr_s31_dump_ready(), kern->name);

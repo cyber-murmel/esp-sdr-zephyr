@@ -12,9 +12,9 @@
 /** The subscriber's TX messages (pings) a second. */
 #define TX_MSGS_PER_S 3000U
 
-enum vrt_class vrt_disp_classify(const uint8_t *d, size_t len)
+enum vrt_class vrt_disp_classify(const uint8_t *data, size_t len)
 {
-	switch (txp_kind(d, len)) {
+	switch (txp_kind(data, len)) {
 	case 'G':
 		return VRT_CLASS_TXGO;
 	case 'E':
@@ -26,161 +26,161 @@ enum vrt_class vrt_disp_classify(const uint8_t *d, size_t len)
 	}
 }
 
-void vrt_disp_init(struct vrt_disp *d, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms, uint32_t buffers,
+void vrt_disp_init(struct vrt_disp *disp, const uint8_t key[16], uint32_t ifindex, int64_t silent_ms, uint32_t buffers,
 		   uint32_t group)
 {
-	memset(d, 0, sizeof(*d));
-	ctl_proto_init(&d->proto, key, ifindex, silent_ms);
-	tx_sess_init(&d->sess, buffers, group);
+	memset(disp, 0, sizeof(*disp));
+	ctl_proto_init(&disp->proto, key, ifindex, silent_ms);
+	tx_sess_init(&disp->sess, buffers, group);
 }
 
-static bool is_sub(const struct vrt_disp *d, const struct peer *p)
+static bool is_sub(const struct vrt_disp *disp, const struct peer *peer)
 {
-	return d->proto.live && ctl_peer_same(&d->proto.sub, p);
+	return disp->proto.live && ctl_peer_same(&disp->proto.sub, peer);
 }
 
-bool vrt_disp_admit(struct vrt_disp *d, const struct peer *p, const uint8_t *data, size_t len, int64_t now)
+bool vrt_disp_admit(struct vrt_disp *disp, const struct peer *peer, const uint8_t *data, size_t len, int64_t now)
 {
 	if (len < 4U) {
-		d->st.runts++;
+		disp->st.runts++;
 		return false;
 	}
 	if (vrt_disp_classify(data, len) == VRT_CLASS_PROTO) {
 		/* a renewal counts as heard even if the budget refuses it or the queue is full */
-		ctl_proto_heard(&d->proto, p, data, len, now);
-	} else if (is_sub(d, p)) {
-		if (now - d->tb_win >= 1000) {
-			d->tb_win = now;
-			d->tb_cnt = 0U;
+		ctl_proto_heard(&disp->proto, peer, data, len, now);
+	} else if (is_sub(disp, peer)) {
+		if (now - disp->tb_win >= 1000) {
+			disp->tb_win = now;
+			disp->tb_cnt = 0U;
 		}
-		return ++d->tb_cnt <= TX_MSGS_PER_S;
+		return ++disp->tb_cnt <= TX_MSGS_PER_S;
 	}
-	return ctl_proto_admit(&d->proto, p, now);
+	return ctl_proto_admit(&disp->proto, peer, now);
 }
 
-static void handle_tx(struct vrt_disp *d, const struct vrt_disp_ops *ops, void *ctx, const struct peer *p,
-		      const uint8_t *data, size_t len, uint64_t ns, int64_t now, enum vrt_class cls)
+static void handle_tx(struct vrt_disp *disp, const struct vrt_disp_ops *ops, void *ctx, const struct peer *peer,
+		      const uint8_t *data, size_t len, uint64_t time_ns, int64_t now, enum vrt_class cls)
 {
-	struct txp_ak ak;
+	struct txp_ak ack;
 	uint8_t out[TXP_AK_BYTES];
-	bool sub, ok;
+	bool sub, accepted;
 
 	ops->sync(ctx);
 	ops->lock(ctx);
-	ok = ctl_proto_cookie_ok(&d->proto, p, data + 4, now);
-	sub = is_sub(d, p);
+	accepted = ctl_proto_cookie_ok(&disp->proto, peer, data + 4, now);
+	sub = is_sub(disp, peer);
 	ops->unlock(ctx);
-	if (!ok) {
+	if (!accepted) {
 		return;
 	}
 	if (cls == VRT_CLASS_TXPG) {
-		struct txp_ping pg;
+		struct txp_ping ping;
 
-		if (!sub || txp_pg_get(&pg, data, len) != 0) {
+		if (!sub || txp_pg_get(&ping, data, len) != 0) {
 			return;
 		}
-		d->st.ping++;
-		if (ops->ping(ctx, &pg, ns) != 0) {
-			d->st.ping_drop++;
+		disp->st.ping++;
+		if (ops->ping(ctx, &ping, time_ns) != 0) {
+			disp->st.ping_drop++;
 		}
 		return;
 	}
 	if (cls == VRT_CLASS_TXGO) {
-		struct txp_go go;
+		struct txp_go go_message;
 
-		if (txp_go_get(&go, data, len) != 0) {
+		if (txp_go_get(&go_message, data, len) != 0) {
 			return;
 		}
-		d->st.tx_go++;
+		disp->st.tx_go++;
 		if (!sub) {
 			/* another host than the subscriber: busy, the same as VRTB for its VRTS */
-			memset(&ak, 0, sizeof(ak));
-			ak.nonce = go.nonce;
-			ak.code = TXP_NOT_SUB;
-			d->st.go_not_sub++;
+			memset(&ack, 0, sizeof(ack));
+			ack.nonce = go_message.nonce;
+			ack.code = TXP_NOT_SUB;
+			disp->st.go_not_sub++;
 		} else {
-			tx_sess_go(&d->sess, ops->tx, ctx, &go, &ak);
-			if (ak.code == TXP_OK) {
-				d->st.go_ok++;
+			tx_sess_go(&disp->sess, ops->tx, ctx, &go_message, &ack);
+			if (ack.code == TXP_OK) {
+				disp->st.go_ok++;
 			} else {
-				d->st.go_refused++;
+				disp->st.go_refused++;
 			}
 			if (ops->go_done != NULL) {
-				ops->go_done(ctx, &go, &ak);
+				ops->go_done(ctx, &go_message, &ack);
 			}
 		}
 	} else {
-		struct txp_en en;
+		struct txp_en enable;
 
-		if (txp_en_get(&en, data, len) != 0) {
+		if (txp_en_get(&enable, data, len) != 0) {
 			return;
 		}
-		d->st.tx_en++;
+		disp->st.tx_en++;
 		if (!sub) {
-			memset(&ak, 0, sizeof(ak));
-			ak.nonce = en.nonce;
-			ak.code = TXP_NOT_SUB;
+			memset(&ack, 0, sizeof(ack));
+			ack.nonce = enable.nonce;
+			ack.code = TXP_NOT_SUB;
 		} else {
-			tx_sess_en(&d->sess, ops->tx, ctx, &en, &ak);
+			tx_sess_en(&disp->sess, ops->tx, ctx, &enable, &ack);
 		}
 	}
-	(void)txp_ak_put(out, sizeof(out), &ak);
-	(void)ops->send(ctx, p, out, sizeof(out));
+	(void)txp_ak_put(out, sizeof(out), &ack);
+	(void)ops->send(ctx, peer, out, sizeof(out));
 }
 
-void vrt_disp_msg(struct vrt_disp *d, const struct vrt_disp_ops *ops, void *ctx, const struct peer *p,
-		  const uint8_t *data, size_t len, uint64_t ns, int64_t now)
+void vrt_disp_msg(struct vrt_disp *disp, const struct vrt_disp_ops *ops, void *ctx, const struct peer *peer,
+		  const uint8_t *data, size_t len, uint64_t time_ns, int64_t now)
 {
 	const enum vrt_class cls = vrt_disp_classify(data, len);
-	struct ctl_out o;
+	struct ctl_out out;
 
-	d->st.msgs++;
+	disp->st.msgs++;
 	if (cls != VRT_CLASS_PROTO) {
-		handle_tx(d, ops, ctx, p, data, len, ns, now, cls);
+		handle_tx(disp, ops, ctx, peer, data, len, time_ns, now, cls);
 		return;
 	}
 	ops->lock(ctx);
-	ctl_proto_dgram(&d->proto, p, data, len, now, &o);
-	if (o.evt != CTL_EVT_NONE) {
-		ops->sub_event(ctx, &o, p, NULL);
+	ctl_proto_dgram(&disp->proto, peer, data, len, now, &out);
+	if (out.evt != CTL_EVT_NONE) {
+		ops->sub_event(ctx, &out, peer, NULL);
 	}
 	ops->unlock(ctx);
-	if (o.act == CTL_REPLY) {
-		d->st.vrt_reply++;
+	if (out.act == CTL_REPLY) {
+		disp->st.vrt_reply++;
 		/* a VRTK that could not go is owed: the next renewal brings it */
-		if (ops->send(ctx, p, o.reply, o.reply_len) != 0 && o.reply_len == 4U && o.reply[3] == 'K') {
-			d->ack_owed = true;
-			d->ack_owed_peer = *p;
+		if (ops->send(ctx, peer, out.reply, out.reply_len) != 0 && out.reply_len == 4U && out.reply[3] == 'K') {
+			disp->ack_owed = true;
+			disp->ack_owed_peer = *peer;
 		}
 		return;
 	}
-	if (o.evt == CTL_EVT_RENEWED && d->ack_owed && ctl_peer_same(&d->ack_owed_peer, p) &&
-	    ops->send(ctx, p, "VRTK", 4) == 0) {
-		d->ack_owed = false;
+	if (out.evt == CTL_EVT_RENEWED && disp->ack_owed && ctl_peer_same(&disp->ack_owed_peer, peer) &&
+	    ops->send(ctx, peer, "VRTK", 4) == 0) {
+		disp->ack_owed = false;
 	}
-	if (o.act != CTL_CMD) {
-		d->st.bad += o.evt == CTL_EVT_NONE;
+	if (out.act != CTL_CMD) {
+		disp->st.bad += out.evt == CTL_EVT_NONE;
 		return;
 	}
-	d->st.commands++;
-	ops->command(ctx, p, data, len, o.is_sub);
+	disp->st.commands++;
+	ops->command(ctx, peer, data, len, out.is_sub);
 }
 
-void vrt_disp_tick(struct vrt_disp *d, const struct vrt_disp_ops *ops, void *ctx, int64_t now, bool addr_ok)
+void vrt_disp_tick(struct vrt_disp *disp, const struct vrt_disp_ops *ops, void *ctx, int64_t now, bool addr_ok)
 {
-	struct ctl_out o = {.act = CTL_IGNORE, .evt = CTL_EVT_STOPPED};
+	struct ctl_out out = {.act = CTL_IGNORE, .evt = CTL_EVT_STOPPED};
 	const char *why = NULL;
 
 	ops->sync(ctx);
 	ops->lock(ctx);
-	if (ctl_proto_expire(&d->proto, now)) {
+	if (ctl_proto_expire(&disp->proto, now)) {
 		why = "silence";
-	} else if (d->proto.live && !addr_ok) {
-		d->proto.live = false;
+	} else if (disp->proto.live && !addr_ok) {
+		disp->proto.live = false;
 		why = "address";
 	}
 	if (why != NULL) {
-		ops->sub_event(ctx, &o, &d->proto.sub, why);
+		ops->sub_event(ctx, &out, &disp->proto.sub, why);
 	}
 	ops->unlock(ctx);
 }

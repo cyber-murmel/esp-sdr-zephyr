@@ -142,7 +142,7 @@ enum vfy_step vfy_step(void);
 bool vfy_take_wrong(unsigned int *edge);
 /** After the run: wait for the thread to be done with it (none of its checks goes on into the next run). */
 void vfy_settle(void);
-void vfy_get(struct radio_vfy *o);
+void vfy_get(struct radio_vfy *verify);
 #else
 static inline int vfy_init(void) { return 0; }
 static inline void vfy_arm(bool wide) { ARG_UNUSED(wide); }
@@ -156,20 +156,20 @@ static inline void vfy_get(struct radio_vfy *o) { *o = (struct radio_vfy){0}; }
 int radio_threads_start(void);
 /** The ring consumer ends once the radio is off and vrt_rx_quit is set: 0, or -EBUSY when it did not. */
 int radio_threads_stop(void);
-void radio_get(struct radio_state *s);
+void radio_get(struct radio_state *state);
 /** Each returns 0 or -EINVAL (not the radio's range). */
-int radio_set_freq(uint64_t hz);
+int radio_set_freq(uint64_t freq_hz);
 int radio_set_gain(int gain);
-int radio_set_rate(uint32_t hz);
+int radio_set_rate(uint32_t freq_hz);
 int radio_gain_max(void);
-bool radio_rate_ok(uint32_t hz);
-bool radio_freq_ok(uint64_t hz);
+bool radio_rate_ok(uint32_t freq_hz);
+bool radio_freq_ok(uint64_t freq_hz);
 /** The settings epoch now (after the command that was just executed). */
 uint8_t radio_epoch(void);
 /** Is the gain automatic? */
 bool radio_agc(void);
 /** The stream runs while the receive mode does (mode.c). */
-void radio_enable(bool on);
+void radio_enable(bool enabled);
 /** Frequency the LO really runs at, in Hz, or 0. */
 uint64_t radio_center_hz(uint64_t want_hz);
 uint32_t radio_ring_skips(void);
@@ -178,7 +178,7 @@ uint32_t radio_nodes(void);
 struct radio_prof {
 	uint32_t node_total, node_n, node_max;
 };
-void radio_prof_take(struct radio_prof *p);
+void radio_prof_take(struct radio_prof *profile);
 /** The last error of the tuning and of the ring (0: none). */
 void radio_errors(int *tune, int *ring);
 /** Bumped when the stream is replanned (frequency, gain, rate): a context packet is due. */
@@ -188,17 +188,17 @@ void radio_replan(void);
 /** The receive mode's lines of `vrt mode`. */
 void radio_print(const struct shell *sh);
 /** The ring's start counters and findings, as of now. */
-void radio_start_get(struct radio_start *o);
+void radio_start_get(struct radio_start *start);
 #if defined(CONFIG_APP_VRT_RX80)
 /** Diagnosis (`vrt edge`): take the synchroniser edge @p e (0 look, 1 falling, 2 rising) at the starts from now on, without the test. */
-void radio_force_edge(unsigned int e);
+void radio_force_edge(unsigned int edge);
 /** `vrt lsb`: pin the window of the 80 MS/s items (VRT_LSB_MIN to VRT_LSB_MAX), or VRT_LSB_AUTO for the policy; restarts the ring if it changes. */
 int radio_set_lsb(int lsb);
 #endif
 /** Diagnosis (`vrt level 1`): at every 80 MS/s start log what the run's first node looks like in the window the library chose. */
-int radio_level_log(bool on);
+int radio_level_log(bool enabled);
 /** Test hook: refuse the next @p n starts at 80 MS/s without trying (the shell's `vrt refuse`). */
-void radio_fake_refuse(unsigned int n);
+void radio_fake_refuse(unsigned int count);
 /** The settings of a start that gave up, and the sample time now (its clock) for the context that says so. */
 struct radio_fail {
 	uint32_t rate_hz;
@@ -210,7 +210,7 @@ struct radio_fail {
 	uint64_t index;
 };
 /** true while the ring is given up for the settings of the radio now (the receive mode runs, nothing flows). */
-bool radio_failed(struct radio_fail *f);
+bool radio_failed(struct radio_fail *failure);
 /** The lines of `vrt status` about the ring's starts (mode 8+8 or 4+4, the edge, lsb, tries, give-ups). */
 void radio_start_print(const struct shell *sh);
 
@@ -240,13 +240,13 @@ int rxs_threads_stop(void);
 void rxs_slots_reset(void);
 uint32_t rxs_slots_busy(void);
 /** Subscribe (or renew) a peer. Returns true if the stream's destination changed. */
-bool rxs_subscribe(const struct peer *p);
+bool rxs_subscribe(const struct peer *peer);
 void rxs_unsubscribe(void);
 bool rxs_active(void);
-bool rxs_peer(struct peer *p);
+bool rxs_peer(struct peer *peer);
 /** A frame of the VITA command path (acknowledges, contexts) to any peer: the MAC copies nothing. */
-int rxs_send_ctl(const struct peer *to, const void *payload, size_t len);
-void rxs_get_stats(struct rx_stats *s);
+int rxs_send_ctl(const struct peer *destination, const void *payload, size_t len);
+void rxs_get_stats(struct rx_stats *out);
 void rxs_set_mtu(unsigned int mtu);
 unsigned int rxs_mtu(void);
 bool rxs_v6(void);
@@ -264,7 +264,7 @@ void rxs_kick(void);
  * The 80 MS/s check's burst takes group 1, which the MAC's DMA reads the frames from: true (0) once none is in the MAC and none will
  * go until rxs_hold(false), false (-EBUSY) when the MAC did not finish in time (nothing held then). For esp_sdr_diag16_ring_verify()'s hook.
  */
-int rxs_hold(bool on);
+int rxs_hold(bool enabled);
 /** How long rxs_hold(true) waits for the MAC to finish before it says -EBUSY, in ms. */
 #define RXS_HOLD_MAX_MS 20U
 /** The sender noted a stop of the ring: rate changed etc. Starts a new context packet. */
@@ -279,16 +279,16 @@ struct vrt_cmd_stats;
 void rx_ctl_init(void);
 /** One command packet from net.c's dispatcher. */
 void rx_cmd(const struct peer *from, const uint8_t *data, size_t len, bool is_sub);
-void rx_ctl_get_stats(struct vrt_cmd_stats *o);
+void rx_ctl_get_stats(struct vrt_cmd_stats *stats);
 /** A VRT IF context packet for the receive stream, big endian, ts_valid for the time fields (vrt_cmd_context()). */
 int rx_ctl_build_context(uint32_t *buf, size_t words, uint32_t rate, uint64_t freq_hz, int gain,
-			 uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count);
+			 uint8_t epoch, uint32_t sec, uint64_t picoseconds, bool changed, uint8_t count);
 /** The context of a run that does not start (vrt_cmd_context_failed()): the Valid Data indicator enabled and clear. */
 int rx_ctl_build_context_failed(uint32_t *buf, size_t words, uint32_t rate, uint64_t freq_hz, int gain,
-				uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count);
+				uint8_t epoch, uint32_t sec, uint64_t picoseconds, bool changed, uint8_t count);
 /** From net.c: may this host ask for the state again (ctl_proto_query_ok())? */
-bool net_query_ok(const struct peer *p);
+bool net_query_ok(const struct peer *peer);
 /** From net.c: may this host's dry run be answered (ctl_proto_dry_ok(), a budget apart from the queries')? */
-bool net_dry_ok(const struct peer *p);
+bool net_dry_ok(const struct peer *peer);
 
 #endif /* VRT_APP_H_ */

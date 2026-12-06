@@ -13,200 +13,200 @@
 #include <vrt/vrt_words.h>
 #include <vrt/vrt_write.h>
 
-static void dump(const char *name, uint32_t *buf, int32_t w)
+static void dump(const char *name, uint32_t *buf, int32_t width)
 {
-	vrt_to_big_endian(buf, w);
+	vrt_to_big_endian(buf, width);
 	printf("%s = \"", name);
-	for (int i = 0; i < w * 4; i++) {
+	for (int i = 0; i < width * 4; i++) {
 		printf("%02x", ((unsigned char *)buf)[i]);
 	}
 	printf("\"\n");
 }
 
-static void context(const char *name, uint32_t rate, uint64_t freq, int gain, int epoch, uint32_t sec, uint64_t ps,
+static void context(const char *name, uint32_t rate, uint64_t freq, int gain, int epoch, uint32_t sec, uint64_t picoseconds,
 		    int changed, int count, int item_size, int failed)
 {
-	struct vrt_packet p;
-	struct vrt_data_packet_payload_format *fmt = &p.if_context.data_packet_payload_format;
+	struct vrt_packet packet;
+	struct vrt_data_packet_payload_format *fmt = &packet.if_context.data_packet_payload_format;
 	uint32_t buf[64];
 
-	vrt_init_packet(&p);
-	p.header.packet_type = VRT_PT_IF_CONTEXT;
-	p.header.packet_count = count & 0xf;
-	p.fields.stream_id = 0x5d5d0001;
-	p.header.tsi = VRT_TSI_OTHER;
-	p.header.tsf = VRT_TSF_REAL_TIME;
-	p.fields.integer_seconds_timestamp = sec;
-	p.fields.fractional_seconds_timestamp = ps;
-	p.header.nd0 = true;
-	p.if_context.has.v49_spec_compliance = true;
-	p.if_context.v49_spec_compliance = VRT_V49_2;
-	p.if_context.context_field_change_indicator = changed;
-	p.if_context.has.rf_reference_frequency = true;
-	p.if_context.rf_reference_frequency = (double)freq;
-	p.if_context.has.sample_rate = true;
-	p.if_context.sample_rate = (double)rate;
-	p.if_context.has.bandwidth = true;
-	p.if_context.bandwidth = (double)rate;
-	p.if_context.has.gain = true;
-	p.if_context.gain.stage1 = (float)gain;
-	p.if_context.has.state_and_event_indicators = true;
-	p.if_context.state_and_event_indicators.user_defined = epoch;
+	vrt_init_packet(&packet);
+	packet.header.packet_type = VRT_PT_IF_CONTEXT;
+	packet.header.packet_count = count & 0xf;
+	packet.fields.stream_id = 0x5d5d0001;
+	packet.header.tsi = VRT_TSI_OTHER;
+	packet.header.tsf = VRT_TSF_REAL_TIME;
+	packet.fields.integer_seconds_timestamp = sec;
+	packet.fields.fractional_seconds_timestamp = picoseconds;
+	packet.header.nd0 = true;
+	packet.if_context.has.v49_spec_compliance = true;
+	packet.if_context.v49_spec_compliance = VRT_V49_2;
+	packet.if_context.context_field_change_indicator = changed;
+	packet.if_context.has.rf_reference_frequency = true;
+	packet.if_context.rf_reference_frequency = (double)freq;
+	packet.if_context.has.sample_rate = true;
+	packet.if_context.sample_rate = (double)rate;
+	packet.if_context.has.bandwidth = true;
+	packet.if_context.bandwidth = (double)rate;
+	packet.if_context.has.gain = true;
+	packet.if_context.gain.stage1 = (float)gain;
+	packet.if_context.has.state_and_event_indicators = true;
+	packet.if_context.state_and_event_indicators.user_defined = epoch;
 	if (failed) {
 		/* a run that does not start (vrt_cmd_context_failed()): Valid Data enabled (bit 30) and clear (bit 18) */
-		p.if_context.state_and_event_indicators.has.valid_data = true;
-		p.if_context.state_and_event_indicators.valid_data = false;
+		packet.if_context.state_and_event_indicators.has.valid_data = true;
+		packet.if_context.state_and_event_indicators.valid_data = false;
 	}
-	p.if_context.has.data_packet_payload_format = true;
+	packet.if_context.has.data_packet_payload_format = true;
 	fmt->packing_method = VRT_PM_LINK_EFFICIENT;
 	fmt->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
 	fmt->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
 	fmt->item_packing_field_size = item_size;
 	fmt->data_item_size = item_size;
-	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
-	dump(name, buf, vrt_write_packet(&p, buf, 64, true));
+	packet.header.packet_size = (uint16_t)vrt_words_packet(&packet);
+	dump(name, buf, vrt_write_packet(&packet, buf, 64, true));
 }
 
-static void command(const char *name, uint32_t id, int has_f, double f, int has_g, double g, int has_r, double r)
+static void command(const char *name, uint32_t id, int has_f, double frequency_hz, int has_g, double gain_db, int has_r, double reference)
 {
-	struct vrt_packet p;
-	struct vrt_command c;
+	struct vrt_packet packet;
+	struct vrt_command cmd;
 	uint32_t buf[64];
 
-	vrt_init_packet(&p);
-	vrt_init_command(&c);
-	p.command = &c;
-	p.header.packet_type = VRT_PT_COMMAND;
-	p.fields.stream_id = 0x5d5d0001;
-	c.message_id = id;
-	c.cam.action_mode = VRT_AM_EXECUTE;
-	c.cam.execution = true;
-	c.cam.errors = true;		/* as vrt_udp.c send_cmd(): ask for the error words */
-	c.cam.query_state = true;	/* and the state after it, with the settings epoch */
-	p.if_context.has.rf_reference_frequency = has_f;
-	p.if_context.rf_reference_frequency = f;
-	p.if_context.has.gain = has_g;
-	p.if_context.gain.stage1 = (float)g;
-	p.if_context.has.sample_rate = has_r;
-	p.if_context.sample_rate = r;
-	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
-	dump(name, buf, vrt_write_packet(&p, buf, 64, true));
+	vrt_init_packet(&packet);
+	vrt_init_command(&cmd);
+	packet.command = &cmd;
+	packet.header.packet_type = VRT_PT_COMMAND;
+	packet.fields.stream_id = 0x5d5d0001;
+	cmd.message_id = id;
+	cmd.cam.action_mode = VRT_AM_EXECUTE;
+	cmd.cam.execution = true;
+	cmd.cam.errors = true;		/* as vrt_udp.c send_cmd(): ask for the error words */
+	cmd.cam.query_state = true;	/* and the state after it, with the settings epoch */
+	packet.if_context.has.rf_reference_frequency = has_f;
+	packet.if_context.rf_reference_frequency = frequency_hz;
+	packet.if_context.has.gain = has_g;
+	packet.if_context.gain.stage1 = (float)gain_db;
+	packet.if_context.has.sample_rate = has_r;
+	packet.if_context.sample_rate = reference;
+	packet.header.packet_size = (uint16_t)vrt_words_packet(&packet);
+	dump(name, buf, vrt_write_packet(&packet, buf, 64, true));
 }
 
 /* send_ack() of src/vrt_cmd.c for a command that asked for errors: executed or refused (rate and frequency) */
 static void ack(const char *name, uint32_t id, int refused)
 {
-	struct vrt_packet p;
-	struct vrt_command c;
+	struct vrt_packet packet;
+	struct vrt_command command;
 	uint32_t buf[64];
 
-	vrt_init_packet(&p);
-	vrt_init_command(&c);
-	p.command = &c;
-	p.header.packet_type = VRT_PT_COMMAND;
-	p.header.acknowledge = true;
-	p.fields.stream_id = 0x5d5d0001;
-	c.message_id = id;
-	c.cam.execution = true;
-	c.cam.scheduled_or_executed = !refused;
-	c.cam.errors = refused;
+	vrt_init_packet(&packet);
+	vrt_init_command(&command);
+	packet.command = &command;
+	packet.header.packet_type = VRT_PT_COMMAND;
+	packet.header.acknowledge = true;
+	packet.fields.stream_id = 0x5d5d0001;
+	command.message_id = id;
+	command.cam.execution = true;
+	command.cam.scheduled_or_executed = !refused;
+	command.cam.errors = refused;
 	if (refused) {
-		c.errors.has.rf_reference_frequency = true;
-		c.errors.rf_reference_frequency = VRT_WEF_PARAMETER_OUT_OF_RANGE;
-		c.errors.has.sample_rate = true;
-		c.errors.sample_rate = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+		command.errors.has.rf_reference_frequency = true;
+		command.errors.rf_reference_frequency = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+		command.errors.has.sample_rate = true;
+		command.errors.sample_rate = VRT_WEF_PARAMETER_OUT_OF_RANGE;
 	}
-	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
-	dump(name, buf, vrt_write_packet(&p, buf, 64, true));
+	packet.header.packet_size = (uint16_t)vrt_words_packet(&packet);
+	dump(name, buf, vrt_write_packet(&packet, buf, 64, true));
 }
 
 /* the SoapySDR module's probe for 80 MS/s: a dry run, validation acknowledge and errors asked for, rate 80e6, 4 bit format */
 static void probe(const char *name, uint32_t id)
 {
-	struct vrt_packet p;
-	struct vrt_command c;
-	struct vrt_data_packet_payload_format *fmt = &p.if_context.data_packet_payload_format;
+	struct vrt_packet packet;
+	struct vrt_command command;
+	struct vrt_data_packet_payload_format *fmt = &packet.if_context.data_packet_payload_format;
 	uint32_t buf[64];
 
-	vrt_init_packet(&p);
-	vrt_init_command(&c);
-	p.command = &c;
-	p.header.packet_type = VRT_PT_COMMAND;
-	p.fields.stream_id = 0x5d5d0001;
-	c.message_id = id;
-	c.cam.action_mode = VRT_AM_DRY_RUN;
-	c.cam.validation = true;
-	c.cam.errors = true;
-	p.if_context.has.sample_rate = true;
-	p.if_context.sample_rate = 80e6;
-	p.if_context.has.data_packet_payload_format = true;
+	vrt_init_packet(&packet);
+	vrt_init_command(&command);
+	packet.command = &command;
+	packet.header.packet_type = VRT_PT_COMMAND;
+	packet.fields.stream_id = 0x5d5d0001;
+	command.message_id = id;
+	command.cam.action_mode = VRT_AM_DRY_RUN;
+	command.cam.validation = true;
+	command.cam.errors = true;
+	packet.if_context.has.sample_rate = true;
+	packet.if_context.sample_rate = 80e6;
+	packet.if_context.has.data_packet_payload_format = true;
 	fmt->packing_method = VRT_PM_LINK_EFFICIENT;
 	fmt->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
 	fmt->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
 	fmt->item_packing_field_size = 3;
 	fmt->data_item_size = 3;
-	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
-	dump(name, buf, vrt_write_packet(&p, buf, 64, true));
+	packet.header.packet_size = (uint16_t)vrt_words_packet(&packet);
+	dump(name, buf, vrt_write_packet(&packet, buf, 64, true));
 }
 
 /* the validation acknowledge of the probe: clean, or naming the rate (and the format) as out of range */
 static void validation_ack(const char *name, uint32_t id, int refused)
 {
-	struct vrt_packet p;
-	struct vrt_command c;
+	struct vrt_packet packet;
+	struct vrt_command command;
 	uint32_t buf[64];
 
-	vrt_init_packet(&p);
-	vrt_init_command(&c);
-	p.command = &c;
-	p.header.packet_type = VRT_PT_COMMAND;
-	p.header.acknowledge = true;
-	p.fields.stream_id = 0x5d5d0001;
-	c.message_id = id;
-	c.cam.validation = true;
-	c.cam.errors = refused;
+	vrt_init_packet(&packet);
+	vrt_init_command(&command);
+	packet.command = &command;
+	packet.header.packet_type = VRT_PT_COMMAND;
+	packet.header.acknowledge = true;
+	packet.fields.stream_id = 0x5d5d0001;
+	command.message_id = id;
+	command.cam.validation = true;
+	command.cam.errors = refused;
 	if (refused) {
-		c.errors.has.sample_rate = true;
-		c.errors.sample_rate = VRT_WEF_PARAMETER_OUT_OF_RANGE;
-		c.errors.has.data_packet_payload_format = true;
-		c.errors.data_packet_payload_format = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+		command.errors.has.sample_rate = true;
+		command.errors.sample_rate = VRT_WEF_PARAMETER_OUT_OF_RANGE;
+		command.errors.has.data_packet_payload_format = true;
+		command.errors.data_packet_payload_format = VRT_WEF_PARAMETER_OUT_OF_RANGE;
 	}
-	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
-	dump(name, buf, vrt_write_packet(&p, buf, 64, true));
+	packet.header.packet_size = (uint16_t)vrt_words_packet(&packet);
+	dump(name, buf, vrt_write_packet(&packet, buf, 64, true));
 }
 
 /* the query-state acknowledge of src/vrt_cmd.c send_ack(): frequency, gain, rate, the settings epoch and the payload format */
 static void query_ack(const char *name, uint32_t id, uint64_t freq, uint32_t rate, int gain, int epoch, int item_size)
 {
-	struct vrt_packet p;
-	struct vrt_command c;
-	struct vrt_data_packet_payload_format *f = &p.if_context.data_packet_payload_format;
+	struct vrt_packet packet;
+	struct vrt_command command;
+	struct vrt_data_packet_payload_format *format = &packet.if_context.data_packet_payload_format;
 	uint32_t buf[64];
 
-	vrt_init_packet(&p);
-	vrt_init_command(&c);
-	p.command = &c;
-	p.header.packet_type = VRT_PT_COMMAND;
-	p.header.acknowledge = true;
-	p.fields.stream_id = 0x5d5d0001;
-	c.message_id = id;
-	c.cam.query_state = true;
-	p.if_context.has.rf_reference_frequency = true;
-	p.if_context.rf_reference_frequency = (double)freq;
-	p.if_context.has.sample_rate = true;
-	p.if_context.sample_rate = (double)rate;
-	p.if_context.has.gain = true;
-	p.if_context.gain.stage1 = (float)gain;
-	p.if_context.has.state_and_event_indicators = true;
-	p.if_context.state_and_event_indicators.user_defined = epoch;
-	p.if_context.has.data_packet_payload_format = true;
-	f->packing_method = VRT_PM_LINK_EFFICIENT;
-	f->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
-	f->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
-	f->item_packing_field_size = item_size;
-	f->data_item_size = item_size;
-	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
-	dump(name, buf, vrt_write_packet(&p, buf, 64, true));
+	vrt_init_packet(&packet);
+	vrt_init_command(&command);
+	packet.command = &command;
+	packet.header.packet_type = VRT_PT_COMMAND;
+	packet.header.acknowledge = true;
+	packet.fields.stream_id = 0x5d5d0001;
+	command.message_id = id;
+	command.cam.query_state = true;
+	packet.if_context.has.rf_reference_frequency = true;
+	packet.if_context.rf_reference_frequency = (double)freq;
+	packet.if_context.has.sample_rate = true;
+	packet.if_context.sample_rate = (double)rate;
+	packet.if_context.has.gain = true;
+	packet.if_context.gain.stage1 = (float)gain;
+	packet.if_context.has.state_and_event_indicators = true;
+	packet.if_context.state_and_event_indicators.user_defined = epoch;
+	packet.if_context.has.data_packet_payload_format = true;
+	format->packing_method = VRT_PM_LINK_EFFICIENT;
+	format->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
+	format->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
+	format->item_packing_field_size = item_size;
+	format->data_item_size = item_size;
+	packet.header.packet_size = (uint16_t)vrt_words_packet(&packet);
+	dump(name, buf, vrt_write_packet(&packet, buf, 64, true));
 }
 
 int main(void)

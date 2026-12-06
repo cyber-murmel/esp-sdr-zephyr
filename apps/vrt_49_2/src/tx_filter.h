@@ -38,9 +38,9 @@ enum txf_verdict {
 	TXF_TAKE,    /* the stream's: the VITA packet is at *off, *len bytes */
 };
 
-static inline uint16_t txf_be16(const uint8_t *p)
+static inline uint16_t txf_be16(const uint8_t *bytes)
 {
-	return (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
+	return (uint16_t)(((uint16_t)bytes[0] << 8) | bytes[1]);
 }
 
 /**
@@ -48,55 +48,55 @@ static inline uint16_t txf_be16(const uint8_t *p)
  * @param accept a run takes data
  * @param off, @param vlen where the VITA packet starts in the frame and its length, for TXF_TAKE
  */
-static inline enum txf_verdict txf_classify(const struct txf_state *s, bool accept, const uint8_t *d,
+static inline enum txf_verdict txf_classify(const struct txf_state *filter, bool accept, const uint8_t *data,
 					    uint16_t len, uint16_t *off, uint16_t *vlen)
 {
-	unsigned int hdr, alen, sa;
+	unsigned int hdr, alen, source_address;
 	uint16_t ulen, iplen;
-	bool v6;
+	bool ipv6;
 
 	/* Ethernet 14, IPv4 20 or IPv6 40, UDP 8, a VITA header of 16 and a word */
-	if (len < 14U + 20U + 8U + 20U || memcmp(d, s->mac, 6) != 0) {
+	if (len < 14U + 20U + 8U + 20U || memcmp(data, filter->mac, 6) != 0) {
 		return TXF_STACK;
 	}
-	if (d[12] == 0x08U && d[13] == 0x00U) {
+	if (data[12] == 0x08U && data[13] == 0x00U) {
 		/* IPv4: 5 words of header, UDP, no more fragments and a zero offset */
-		if (d[14] != 0x45U || d[23] != 17U || ((d[20] & 0x3fU) | d[21]) != 0U) {
+		if (data[14] != 0x45U || data[23] != 17U || ((data[20] & 0x3fU) | data[21]) != 0U) {
 			return TXF_STACK;
 		}
-		v6 = false;
+		ipv6 = false;
 		hdr = 14U + 20U + 8U;
 		alen = 4U;
-		sa = 14U + 12U;
-		iplen = (uint16_t)(txf_be16(d + 16) - 20U);
-	} else if (d[12] == 0x86U && d[13] == 0xddU) {
-		if (len < 14U + 40U + 8U + 20U || (d[14] & 0xf0U) != 0x60U || d[20] != 17U) {
+		source_address = 14U + 12U;
+		iplen = (uint16_t)(txf_be16(data + 16) - 20U);
+	} else if (data[12] == 0x86U && data[13] == 0xddU) {
+		if (len < 14U + 40U + 8U + 20U || (data[14] & 0xf0U) != 0x60U || data[20] != 17U) {
 			return TXF_STACK;
 		}
-		v6 = true;
+		ipv6 = true;
 		hdr = 14U + 40U + 8U;
 		alen = 16U;
-		sa = 14U + 8U;
-		iplen = txf_be16(d + 18);
+		source_address = 14U + 8U;
+		iplen = txf_be16(data + 18);
 	} else {
 		return TXF_STACK;
 	}
-	if (txf_be16(d + hdr - 6) != TXF_PORT) {
+	if (txf_be16(data + hdr - 6) != TXF_PORT) {
 		return TXF_STACK;
 	}
 	/* for the sample port: from here on the frame is the stream's, taken or dropped */
-	ulen = txf_be16(d + hdr - 4);
+	ulen = txf_be16(data + hdr - 4);
 	if (ulen < 8U + 20U || ulen != iplen || hdr - 8U + ulen > len) {
 		return TXF_LEN;
 	}
 	if (!accept) {
 		return TXF_IDLE;
 	}
-	if (v6 != s->v6 || txf_be16(d + hdr - 8) != s->sport || memcmp(d + sa, s->src, alen) != 0 ||
-	    memcmp(d + sa + alen, s->dst, alen) != 0) {
+	if (ipv6 != filter->v6 || txf_be16(data + hdr - 8) != filter->sport || memcmp(data + source_address, filter->src, alen) != 0 ||
+	    memcmp(data + source_address + alen, filter->dst, alen) != 0) {
 		return TXF_SRC;
 	}
-	if (memcmp(d + hdr + 4, s->sid, 4) != 0) {
+	if (memcmp(data + hdr + 4, filter->sid, 4) != 0) {
 		return TXF_SID;
 	}
 	*off = (uint16_t)hdr;

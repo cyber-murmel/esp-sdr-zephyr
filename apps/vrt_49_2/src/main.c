@@ -32,27 +32,27 @@ LOG_MODULE_REGISTER(vrt, LOG_LEVEL_INF);
 static struct net_mgmt_event_callback addr_cb;
 
 /* The board's addresses to the log: where to point the host tools */
-static void addr_event(struct net_mgmt_event_callback *cb, uint64_t event, struct net_if *iface)
+static void addr_event(struct net_mgmt_event_callback *callback, uint64_t event, struct net_if *iface)
 {
-	ARG_UNUSED(cb);
+	ARG_UNUSED(callback);
 	if (event == NET_EVENT_IPV4_ADDR_ADD) {
-		char s[NET_IPV4_ADDR_LEN];
+		char text[NET_IPV4_ADDR_LEN];
 
 		for (int k = 0; k < NET_IF_MAX_IPV4_ADDR; k++) {
-			struct net_if_addr *a = &iface->config.ip.ipv4->unicast[k].ipv4;
+			struct net_if_addr *ifaddr = &iface->config.ip.ipv4->unicast[k].ipv4;
 
-			if (a->is_used && net_addr_ntop(NET_AF_INET, &a->address.in_addr, s, sizeof(s))) {
-				LOG_INF("IPv4 address %s", s);
+			if (ifaddr->is_used && net_addr_ntop(NET_AF_INET, &ifaddr->address.in_addr, text, sizeof(text))) {
+				LOG_INF("IPv4 address %s", text);
 			}
 		}
 	} else if (event == NET_EVENT_IPV6_ADDR_ADD) {
-		char s[NET_IPV6_ADDR_LEN];
+		char text[NET_IPV6_ADDR_LEN];
 
 		for (int k = 0; k < NET_IF_MAX_IPV6_ADDR; k++) {
-			struct net_if_addr *a = &iface->config.ip.ipv6->unicast[k];
+			struct net_if_addr *ifaddr = &iface->config.ip.ipv6->unicast[k];
 
-			if (a->is_used && net_addr_ntop(NET_AF_INET6, &a->address.in6_addr, s, sizeof(s))) {
-				LOG_INF("IPv6 address %s", s);
+			if (ifaddr->is_used && net_addr_ntop(NET_AF_INET6, &ifaddr->address.in6_addr, text, sizeof(text))) {
+				LOG_INF("IPv6 address %s", text);
 			}
 		}
 	}

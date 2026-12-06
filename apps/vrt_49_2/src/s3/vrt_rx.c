@@ -49,29 +49,29 @@ static struct {
 	uint32_t data, context, bytes, errors;
 } stats;
 
-static void split_time(uint64_t ns, struct vrt_fields *f)
+static void split_time(uint64_t time_ns, struct vrt_fields *fields)
 {
-	f->integer_seconds_timestamp = (uint32_t)(ns / NSEC_PER_SEC);
-	f->fractional_seconds_timestamp = (ns % NSEC_PER_SEC) * 1000U; /* picoseconds */
+	fields->integer_seconds_timestamp = (uint32_t)(time_ns / NSEC_PER_SEC);
+	fields->fractional_seconds_timestamp = (time_ns % NSEC_PER_SEC) * 1000U; /* picoseconds */
 }
 
-static void init_header(struct vrt_packet *p, enum vrt_packet_type type, uint8_t count)
+static void init_header(struct vrt_packet *pkt, enum vrt_packet_type type, uint8_t count)
 {
-	vrt_init_packet(p);
-	p->header.packet_type = type;
-	p->header.packet_count = count & 0xfU;
+	vrt_init_packet(pkt);
+	pkt->header.packet_type = type;
+	pkt->header.packet_count = count & 0xfU;
 	/* No absolute time source: seconds since boot, picosecond fraction. */
-	p->header.tsi = VRT_TSI_OTHER;
-	p->header.tsf = VRT_TSF_REAL_TIME;
-	p->fields.stream_id = CONFIG_APP_RX_STREAM_ID;
+	pkt->header.tsi = VRT_TSI_OTHER;
+	pkt->header.tsf = VRT_TSF_REAL_TIME;
+	pkt->fields.stream_id = CONFIG_APP_RX_STREAM_ID;
 }
 
 /* Decode a few packets back with libvrt to check the encoder output. */
 static void selftest(int32_t words)
 {
 	static ESP_SDR_DATA_F(SCRATCH, copy, NOINIT) uint32_t copy[PACKET_WORDS];
-	struct vrt_packet r;
-	int32_t rv;
+	struct vrt_packet parsed;
+	int32_t result;
 
 	if (selftest_left == 0) {
 		return;
@@ -79,20 +79,20 @@ static void selftest(int32_t words)
 	selftest_left--;
 	memcpy(copy, packet, (size_t)words * sizeof(uint32_t));
 	vrt_from_big_endian(copy, words);
-	rv = vrt_read_packet(copy, words, &r, true);
-	if (rv != words || r.fields.stream_id != CONFIG_APP_RX_STREAM_ID) {
-		LOG_ERR("vrt selftest failed (%d: %s)", rv,
-			rv < 0 ? vrt_string_error(rv) : "size");
+	result = vrt_read_packet(copy, words, &parsed, true);
+	if (result != words || parsed.fields.stream_id != CONFIG_APP_RX_STREAM_ID) {
+		LOG_ERR("vrt selftest failed (%d: %s)", result,
+			result < 0 ? vrt_string_error(result) : "size");
 		stats.errors++;
 		return;
 	}
 	LOG_DBG("vrt selftest %s packet ok, %d words",
-		r.header.packet_type == VRT_PT_IF_CONTEXT ? "context" : "data", rv);
+		parsed.header.packet_type == VRT_PT_IF_CONTEXT ? "context" : "data", result);
 }
 
-static void send(const struct vrt_packet *p)
+static void send(const struct vrt_packet *pkt)
 {
-	int32_t words = vrt_write_packet(p, packet, ARRAY_SIZE(packet), true);
+	int32_t words = vrt_write_packet(pkt, packet, ARRAY_SIZE(packet), true);
 
 	if (words < 0) {
 		LOG_ERR("vrt write failed: %s", vrt_string_error(words));
@@ -108,91 +108,91 @@ static void send(const struct vrt_packet *p)
 	stats.bytes += (uint32_t)words * sizeof(uint32_t);
 }
 
-static void send_context(const struct vrt_rx_burst *b, unsigned int bits, bool changed)
+static void send_context(const struct vrt_rx_burst *burst, unsigned int bits, bool changed)
 {
-	struct vrt_packet p;
-	struct vrt_data_packet_payload_format *fmt = &p.if_context.data_packet_payload_format;
+	struct vrt_packet pkt;
+	struct vrt_data_packet_payload_format *fmt = &pkt.if_context.data_packet_payload_format;
 
-	init_header(&p, VRT_PT_IF_CONTEXT, context_count++);
+	init_header(&pkt, VRT_PT_IF_CONTEXT, context_count++);
 	/* CIF1 is a 49.2 feature: declare compliance and mark the packet not 49.0. */
-	p.header.nd0 = true;
-	p.if_context.has.v49_spec_compliance = true;
-	p.if_context.v49_spec_compliance = VRT_V49_2;
-	split_time(b->timestamp_ns, &p.fields);
-	p.if_context.context_field_change_indicator = changed;
-	p.if_context.has.rf_reference_frequency = true;
-	p.if_context.rf_reference_frequency = (double)b->freq_mhz * 1e6;
-	p.if_context.has.sample_rate = true;
-	p.if_context.sample_rate = (double)b->rate_hz;
+	pkt.header.nd0 = true;
+	pkt.if_context.has.v49_spec_compliance = true;
+	pkt.if_context.v49_spec_compliance = VRT_V49_2;
+	split_time(burst->timestamp_ns, &pkt.fields);
+	pkt.if_context.context_field_change_indicator = changed;
+	pkt.if_context.has.rf_reference_frequency = true;
+	pkt.if_context.rf_reference_frequency = (double)burst->freq_mhz * 1e6;
+	pkt.if_context.has.sample_rate = true;
+	pkt.if_context.sample_rate = (double)burst->rate_hz;
 	/* Complex sampling: the captured band is one sample rate wide. */
-	p.if_context.has.bandwidth = true;
-	p.if_context.bandwidth = (double)b->rate_hz;
-	p.if_context.has.data_packet_payload_format = true;
+	pkt.if_context.has.bandwidth = true;
+	pkt.if_context.bandwidth = (double)burst->rate_hz;
+	pkt.if_context.has.data_packet_payload_format = true;
 	fmt->packing_method = VRT_PM_LINK_EFFICIENT;
 	fmt->real_or_complex = VRT_ROC_COMPLEX_CARTESIAN;
 	fmt->data_item_format = VRT_DIF_SIGNED_FIXED_POINT;
 	/* Size fields are one less than the bit count. */
 	fmt->item_packing_field_size = (uint8_t)(bits - 1U);
 	fmt->data_item_size = (uint8_t)(bits - 1U);
-	p.header.packet_size = (uint16_t)vrt_words_packet(&p);
+	pkt.header.packet_size = (uint16_t)vrt_words_packet(&pkt);
 
-	send(&p);
+	send(&pkt);
 	stats.context++;
-	context_freq_mhz = b->freq_mhz;
-	context_rate_hz = b->rate_hz;
+	context_freq_mhz = burst->freq_mhz;
+	context_rate_hz = burst->rate_hz;
 	context_bits = bits;
 	context_ms = k_uptime_get();
 }
 
-void vrt_rx_burst(const struct vrt_rx_burst *b)
+void vrt_rx_burst(const struct vrt_rx_burst *burst)
 {
 	unsigned int bits = (unsigned int)atomic_get(&rx_bits);
 	uint32_t per_packet = (uint32_t)iq_samples_per_words(bits, SAMPLES_PER_PACKET);
-	bool changed = b->freq_mhz != context_freq_mhz || b->rate_hz != context_rate_hz ||
+	bool changed = burst->freq_mhz != context_freq_mhz || burst->rate_hz != context_rate_hz ||
 		       bits != context_bits;
 
 	if (changed || k_uptime_get() - context_ms >= CONTEXT_PERIOD_MS) {
 		/* The burst's own item size: rx_bits may change meanwhile. */
-		send_context(b, bits, changed);
+		send_context(burst, bits, changed);
 	}
 
-	for (uint32_t off = 0; off < b->count; off += per_packet) {
-		uint32_t n = MIN(per_packet, b->count - off);
+	for (uint32_t off = 0; off < burst->count; off += per_packet) {
+		uint32_t count = MIN(per_packet, burst->count - off);
 		bool clipped = false;
-		struct vrt_packet p;
+		struct vrt_packet pkt;
 		size_t words;
 
 		/* Whole quanta only (see iq_sample_quantum): the burst's last few may go. */
-		n -= n % (uint32_t)iq_sample_quantum(bits);
-		if (n == 0U) {
+		count -= count % (uint32_t)iq_sample_quantum(bits);
+		if (count == 0U) {
 			break;
 		}
-		for (uint32_t j = 0; j < n; j++) {
-			const struct esp_sdr_iq16 *s = &b->iq[off + j];
+		for (uint32_t j = 0; j < count; j++) {
+			const struct esp_sdr_iq16 *sample = &burst->iq[off + j];
 
-			clipped |= s->i >= b->full_scale - 1 || s->i <= -b->full_scale ||
-				   s->q >= b->full_scale - 1 || s->q <= -b->full_scale;
+			clipped |= sample->i >= burst->full_scale - 1 || sample->i <= -burst->full_scale ||
+				   sample->q >= burst->full_scale - 1 || sample->q <= -burst->full_scale;
 		}
 		/* Link efficient, I first: MSB first across words. */
-		words = iq_pack(&b->iq[off], n, bits, b->full_scale, body);
+		words = iq_pack(&burst->iq[off], count, bits, burst->full_scale, body);
 
-		init_header(&p, VRT_PT_IF_DATA_WITH_STREAM_ID, data_count++);
-		split_time(b->timestamp_ns + (uint64_t)off * NSEC_PER_SEC / b->rate_hz, &p.fields);
-		p.header.has.trailer = true;
-		p.body = body;
-		p.words_body = (int32_t)words;
-		p.trailer.has.valid_data = true;
-		p.trailer.valid_data = true;
-		p.trailer.has.agc_or_mgc = true;
-		p.trailer.agc_or_mgc = b->gain < 0; /* true: AGC in charge */
-		p.trailer.has.over_range = true;
-		p.trailer.over_range = clipped;
+		init_header(&pkt, VRT_PT_IF_DATA_WITH_STREAM_ID, data_count++);
+		split_time(burst->timestamp_ns + (uint64_t)off * NSEC_PER_SEC / burst->rate_hz, &pkt.fields);
+		pkt.header.has.trailer = true;
+		pkt.body = body;
+		pkt.words_body = (int32_t)words;
+		pkt.trailer.has.valid_data = true;
+		pkt.trailer.valid_data = true;
+		pkt.trailer.has.agc_or_mgc = true;
+		pkt.trailer.agc_or_mgc = burst->gain < 0; /* true: AGC in charge */
+		pkt.trailer.has.over_range = true;
+		pkt.trailer.over_range = clipped;
 		/* Bursts are not contiguous: flag the gap at each burst start. */
-		p.trailer.has.sample_loss = true;
-		p.trailer.sample_loss = off == 0;
-		p.header.packet_size = (uint16_t)vrt_words_packet(&p);
+		pkt.trailer.has.sample_loss = true;
+		pkt.trailer.sample_loss = off == 0;
+		pkt.header.packet_size = (uint16_t)vrt_words_packet(&pkt);
 
-		send(&p);
+		send(&pkt);
 		stats.data++;
 	}
 }

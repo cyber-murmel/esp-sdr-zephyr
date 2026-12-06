@@ -139,12 +139,12 @@ int tx_stream_stop(bool now);
 /** Test: the flip thread stops flipping (the deadman must fire); lock: it spins with interrupts
  * locked (not with RF on). */
 int tx_stream_hang(bool lock);
-void tx_stream_stats(struct tx_stats *s);
+void tx_stream_stats(struct tx_stats *stats);
 bool tx_stream_active(void);
 /** The wire parameters of the session (for the sender). */
 const struct txs_wire_cfg *tx_stream_wire(void);
 /** The injector's count of buffers in flight (for the statistics). */
-void tx_stream_inflight_add(int d);
+void tx_stream_inflight_add(int delta);
 /** The control thread: the caller (the main thread) never returns. Chain on and off and the end of a
  * run happen here, on one thread. */
 void tx_stream_ctl_run(void) FUNC_NORETURN;

@@ -110,18 +110,18 @@ static const uint32_t txtg_w[TXTG_PERIOD] = {
  */
 static inline uint32_t txtg_mod(uint64_t idx)
 {
-	const uint32_t hi = (uint32_t)(idx >> 32), lo = (uint32_t)idx;
+	const uint32_t index_high = (uint32_t)(idx >> 32), index_low = (uint32_t)idx;
 
-	return (((hi % TXTG_PERIOD) * 22U) + (lo % TXTG_PERIOD)) % TXTG_PERIOD;
+	return (((index_high % TXTG_PERIOD) * 22U) + (index_low % TXTG_PERIOD)) % TXTG_PERIOD;
 }
 
 /** The iq8 bytes (I, Q) of sample idx. */
-static inline void txtg_iq8(uint64_t idx, int8_t *i8, int8_t *q8)
+static inline void txtg_iq8(uint64_t idx, int8_t *i_8bit, int8_t *q_8bit)
 {
 	const uint32_t i = txtg_mod(idx);
 
-	*i8 = txtg_i8[i];
-	*q8 = txtg_q8[i];
+	*i_8bit = txtg_i8[i];
+	*q_8bit = txtg_q8[i];
 }
 
 /** The DAC word of sample idx in the word32 format. */

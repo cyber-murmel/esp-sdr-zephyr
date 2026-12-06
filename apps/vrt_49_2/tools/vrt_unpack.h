@@ -50,9 +50,9 @@ static inline size_t vrt_body_samples(size_t body_bytes, unsigned bits)
  * n 4 bit samples (bytes) to int8 I,Q pairs (2n bytes): each nibble sign extended and times 16, as the SoapySDR
  * module's CS8 are. I is the high nibble, Q the low one.
  */
-static inline void vrt_unpack4(const uint8_t *src, size_t n, uint8_t *dst)
+static inline void vrt_unpack4(const uint8_t *src, size_t count, uint8_t *dst)
 {
-	for (size_t k = 0; k < n; k++) {
+	for (size_t k = 0; k < count; k++) {
 		dst[2 * k] = (uint8_t)(src[k] & 0xf0U);
 		dst[2 * k + 1] = (uint8_t)(src[k] << 4);
 	}

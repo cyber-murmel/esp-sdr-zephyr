@@ -74,7 +74,7 @@ static inline uint32_t tbm_depth_max_sock(uint32_t sock_bytes, uint32_t group, u
 static inline uint32_t tbm_depth_fit(uint64_t depth, uint32_t pkt_words, uint32_t sock_bytes, uint32_t group,
 				     uint32_t floor, const char **why)
 {
-	uint64_t q = tbm_depth_max(pkt_words), s = tbm_depth_max_sock(sock_bytes, group, pkt_words);
+	uint64_t q = tbm_depth_max(pkt_words), samples = tbm_depth_max_sock(sock_bytes, group, pkt_words);
 	uint64_t fit = depth;
 
 	*why = NULL;
@@ -82,187 +82,187 @@ static inline uint32_t tbm_depth_fit(uint64_t depth, uint32_t pkt_words, uint32_
 		fit = q;
 		*why = "the model board queues";
 	}
-	if (s < floor) {
-		s = floor;
+	if (samples < floor) {
+		samples = floor;
 	}
-	if (fit > s) {
-		fit = s;
+	if (fit > samples) {
+		fit = samples;
 		*why = "the data socket holds (net.core.rmem_max)";
 	}
 	return (uint32_t)fit;
 }
 
-static inline void tbm_init(struct tbm *b, uint32_t rate_msps, uint32_t group, uint32_t depth,
+static inline void tbm_init(struct tbm *board, uint32_t rate_msps, uint32_t group, uint32_t depth,
 			    uint64_t first, int64_t start_delay_ns)
 {
-	memset(b, 0, sizeof(*b));
-	b->rate_msps = rate_msps;
-	b->npw = 1000U / rate_msps;
-	b->group = group;
-	b->depth = depth;
-	b->pnr = 300U;
-	b->session = 0x5d5d1234U;
-	b->start_delay_ns = start_delay_ns;
-	b->base = first;
-	b->lo = first;
-	b->hi = first + group;
-	b->cursor = first;
+	memset(board, 0, sizeof(*board));
+	board->rate_msps = rate_msps;
+	board->npw = 1000U / rate_msps;
+	board->group = group;
+	board->depth = depth;
+	board->pnr = 300U;
+	board->session = 0x5d5d1234U;
+	board->start_delay_ns = start_delay_ns;
+	board->base = first;
+	board->lo = first;
+	board->hi = first + group;
+	board->cursor = first;
 }
 
-static inline uint64_t tbm_play(const struct tbm *b, int64_t now)
+static inline uint64_t tbm_play(const struct tbm *board, int64_t now)
 {
-	int64_t e;
+	int64_t end_ns;
 
-	if (!b->run || now <= b->t0) {
-		return b->base;
+	if (!board->run || now <= board->t0) {
+		return board->base;
 	}
-	e = now - b->t0;
-	e = e * (1000000 + b->drift_ppm) / 1000000; /* the board's clock runs drift_ppm fast */
-	return b->base + (uint64_t)e / b->npw;
+	end_ns = now - board->t0;
+	end_ns = end_ns * (1000000 + board->drift_ppm) / 1000000; /* the board's clock runs drift_ppm fast */
+	return board->base + (uint64_t)end_ns / board->npw;
 }
 
-static inline void tbm_place(struct tbm *b, uint64_t idx, uint32_t n);
+static inline void tbm_place(struct tbm *board, uint64_t idx, uint32_t count);
 
-static inline void tbm_flush_wait(struct tbm *b)
+static inline void tbm_flush_wait(struct tbm *board)
 {
-	uint32_t k = b->nwq;
+	uint32_t k = board->nwq;
 
-	b->nwq = 0;
+	board->nwq = 0;
 	for (uint32_t i = 0; i < k; i++) {
-		uint64_t idx = b->wq[i].idx;
-		uint32_t n = b->wq[i].n;
+		uint64_t idx = board->wq[i].idx;
+		uint32_t count = board->wq[i].n;
 
-		tbm_place(b, idx, n);
+		tbm_place(board, idx, count);
 	}
 }
 
-static inline void tbm_place(struct tbm *b, uint64_t idx, uint32_t n)
+static inline void tbm_place(struct tbm *board, uint64_t idx, uint32_t count)
 {
-	while (n != 0U) {
-		uint64_t wlo = b->closed ? b->hi : b->lo;
+	while (count != 0U) {
+		uint64_t wlo = board->closed ? board->hi : board->lo;
 		uint32_t take;
 
-		if (idx + n <= wlo) {
-			b->late += n;
+		if (idx + count <= wlo) {
+			board->late += count;
 			return;
 		}
 		if (idx < wlo) {
-			b->late += wlo - idx;
-			n -= (uint32_t)(wlo - idx);
+			board->late += wlo - idx;
+			count -= (uint32_t)(wlo - idx);
 			idx = wlo;
 		}
-		if (idx >= b->hi + b->depth) {
-			b->far += n;
+		if (idx >= board->hi + board->depth) {
+			board->far += count;
 			return;
 		}
-		if (idx >= b->hi) {
-			if (b->nwq < TBM_WQ) {
-				b->wq[b->nwq].idx = idx;
-				b->wq[b->nwq].n = n;
-				b->nwq++;
+		if (idx >= board->hi) {
+			if (board->nwq < TBM_WQ) {
+				board->wq[board->nwq].idx = idx;
+				board->wq[board->nwq].n = count;
+				board->nwq++;
 			} else {
-				b->far += n;
+				board->far += count;
 			}
 			return;
 		}
-		take = (uint32_t)(b->hi - idx < n ? b->hi - idx : n);
-		if (idx > b->cursor) {
-			b->lost += idx - b->cursor;
-			b->cursor = idx;
+		take = (uint32_t)(board->hi - idx < count ? board->hi - idx : count);
+		if (idx > board->cursor) {
+			board->lost += idx - board->cursor;
+			board->cursor = idx;
 		}
-		if (idx + take > b->cursor) {
-			b->placed += idx + take - b->cursor;
-			b->cursor = idx + take;
+		if (idx + take > board->cursor) {
+			board->placed += idx + take - board->cursor;
+			board->cursor = idx + take;
 		}
 		idx += take;
-		n -= take;
+		count -= take;
 	}
 }
 
-static inline void tbm_close(struct tbm *b)
+static inline void tbm_close(struct tbm *board)
 {
-	if (b->cursor < b->hi) {
-		if (b->started) {
-			b->underruns++;
+	if (board->cursor < board->hi) {
+		if (board->started) {
+			board->underruns++;
 		}
-		b->unfilled += b->hi - b->cursor;
-		b->cursor = b->hi;
+		board->unfilled += board->hi - board->cursor;
+		board->cursor = board->hi;
 	}
-	b->closed = true;
+	board->closed = true;
 }
 
 /** Do what is due at now: start the engine, close and flip the windows. Not called while the CPU stalls. */
-static inline void tbm_advance(struct tbm *b, int64_t now)
+static inline void tbm_advance(struct tbm *board, int64_t now)
 {
-	if (!b->run) {
-		if (b->started && b->cursor >= b->hi) {
-			b->run = true;
-			b->t0 = now + b->start_delay_ns;
-			b->lo = b->hi;
-			b->hi += b->group;
-			b->cursor = b->lo;
-			tbm_flush_wait(b);
+	if (!board->run) {
+		if (board->started && board->cursor >= board->hi) {
+			board->run = true;
+			board->t0 = now + board->start_delay_ns;
+			board->lo = board->hi;
+			board->hi += board->group;
+			board->cursor = board->lo;
+			tbm_flush_wait(board);
 		}
 		return;
 	}
 	for (;;) {
-		uint64_t play = tbm_play(b, now);
+		uint64_t play = tbm_play(board, now);
 
-		if (!b->closed && play + b->pnr >= b->lo) {
-			tbm_close(b);
+		if (!board->closed && play + board->pnr >= board->lo) {
+			tbm_close(board);
 		}
-		if (play < b->lo) {
+		if (play < board->lo) {
 			break;
 		}
-		if (!b->closed) {
-			tbm_close(b);
+		if (!board->closed) {
+			tbm_close(board);
 		}
-		b->lo = b->hi;
-		b->hi += b->group;
-		b->cursor = b->lo;
-		b->closed = false;
-		tbm_flush_wait(b);
+		board->lo = board->hi;
+		board->hi += board->group;
+		board->cursor = board->lo;
+		board->closed = false;
+		tbm_flush_wait(board);
 	}
 }
 
 /** When tbm_advance() has to run next (INT64_MAX: when a packet comes). */
-static inline int64_t tbm_deadline(const struct tbm *b)
+static inline int64_t tbm_deadline(const struct tbm *board)
 {
-	if (!b->run) {
+	if (!board->run) {
 		return INT64_MAX;
 	}
 	/* the elapsed time at which tbm_play() reaches the word, with the drift: rounded up */
 	{
-		int64_t words = (int64_t)(b->closed ? b->lo : b->lo - b->pnr) - (int64_t)b->base;
-		int64_t need = words * (int64_t)b->npw;
+		int64_t words = (int64_t)(board->closed ? board->lo : board->lo - board->pnr) - (int64_t)board->base;
+		int64_t need = words * (int64_t)board->npw;
 
-		return b->t0 + (need * 1000000 + 1000000 + b->drift_ppm - 1) / (1000000 + b->drift_ppm);
+		return board->t0 + (need * 1000000 + 1000000 + board->drift_ppm - 1) / (1000000 + board->drift_ppm);
 	}
 }
 
 /** A data packet of n words at idx arrives (tbm_advance() was called for now). */
-static inline void tbm_packet(struct tbm *b, int64_t now, uint64_t idx, uint32_t n)
+static inline void tbm_packet(struct tbm *board, int64_t now, uint64_t idx, uint32_t count)
 {
-	b->started = true;
-	tbm_place(b, idx, n);
-	tbm_advance(b, now);
+	board->started = true;
+	tbm_place(board, idx, count);
+	tbm_advance(board, now);
 }
 
-static inline void tbm_status(struct tbm *b, int64_t now, struct txp_st *m)
+static inline void tbm_status(struct tbm *board, int64_t now, struct txp_st *message)
 {
-	struct txp_status *s = &m->status;
+	struct txp_status *status = &message->status;
 
-	memset(m, 0, sizeof(*m));
-	m->seq = b->status_seq++;
-	s->session = b->session;
-	s->play = tbm_play(b, now);
-	s->contig = b->cursor;
-	s->credit = b->started ? b->hi + b->depth : b->hi;
-	s->restart = b->closed ? b->hi : b->cursor;
-	s->underruns = b->underruns;
-	s->lost = b->lost;
-	s->late = b->late;
-	m->flags = b->run && now >= b->t0 ? TXP_ST_RUNNING : 0U;
+	memset(message, 0, sizeof(*message));
+	message->seq = board->status_seq++;
+	status->session = board->session;
+	status->play = tbm_play(board, now);
+	status->contig = board->cursor;
+	status->credit = board->started ? board->hi + board->depth : board->hi;
+	status->restart = board->closed ? board->hi : board->cursor;
+	status->underruns = board->underruns;
+	status->lost = board->lost;
+	status->late = board->late;
+	message->flags = board->run && now >= board->t0 ? TXP_ST_RUNNING : 0U;
 }
 
 #endif /* TX_BOARD_H_ */

@@ -25,9 +25,9 @@ bool tx_shell_carrier(uint32_t *mhz, int32_t *khz);
 /** The RF gate on that carrier, with a tone of k cycles at msps (txs_rf_ok()): one consistent read of the record. */
 bool tx_shell_rf_ok(uint32_t k, uint32_t msps);
 /** The kernel and the flip tuning the shell holds (`tx kern`, `tx cfg`), into a run's configuration. */
-void tx_shell_cfg(struct tx_cfg *c);
+void tx_shell_cfg(struct tx_cfg *config);
 /** The report at the end of a run, on the UART shell (from the stream's control thread). */
-void tx_shell_done(const struct tx_stats *s);
+void tx_shell_done(const struct tx_stats *stats);
 /** Frames the receive hook was offered since boot (net.c). */
 uint32_t tx_hook_offered(void);
 

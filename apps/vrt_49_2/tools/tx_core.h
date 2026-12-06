@@ -9,14 +9,14 @@
  * thread that sends data packets calls.
  *
  * Use:
- *   txc_init(&c, rate_msps, fmt, flags, seconds, nonce, pkt_words, max_mbps);
+ *   txc_init(&core, rate_msps, fmt, flags, seconds, nonce, pkt_words, max_mbps);
  *   loop of the control thread:  now = clock;
  *       while ((n = txc_poll(&c, now, buf, sizeof(buf))) > 0) send(buf, n) to the control port;
- *       on a datagram from the board:  ev = txc_rx(&c, now, d, len);
+ *       on a datagram from the board:  ev = txc_rx(&core, now, data, len);
  *       sleep until txc_wake(&c) or the next datagram.
  *   loop of the data thread, when txc_state(&c) == TXC_RUN:
- *       n = txc_plan(&c, now, 16, &pl);  for k < n: idx = pl.first + k * pkt_words;
- *       txc_header(&c, pkt + k * len, idx); fill the payload (pkt_words samples of stream index idx)
+ *       n = txc_plan(&core, now, 16, &plan);  for k < n: idx = pl.first + k * pkt_words;
+ *       txc_header(&core, pkt + k * len, idx); fill the payload (pkt_words samples of stream index idx)
  *       at pkt + k * len + TXC_HDR_BYTES; send all to the data port;  sleep until pl.wake_ns.
  *   end: txc_stop(&c) (TXEN is sent by txc_poll()); TXC_DONE when the board says ENDED.
  */
@@ -82,59 +82,59 @@ struct txc {
 	bool want_sub_now, stop_req;
 };
 
-static inline void txc_init(struct txc *c, uint32_t rate_msps, uint32_t fmt, uint32_t flags,
+static inline void txc_init(struct txc *core, uint32_t rate_msps, uint32_t fmt, uint32_t flags,
 			    uint32_t seconds, uint32_t nonce, uint32_t pkt_words, uint32_t max_mbps)
 {
-	memset(c, 0, sizeof(*c));
-	c->rate_msps = rate_msps;
-	c->fmt = fmt;
-	c->flags = flags;
-	c->seconds = seconds;
-	c->nonce = nonce;
-	c->sample_bytes = fmt == TXP_FMT_IQ8 ? 2U : 4U;
-	c->pkt_words = pkt_words != 0U ? pkt_words : 1404U / c->sample_bytes;
-	txp_pace_init(&c->pace, rate_msps, c->pkt_words, 32768U, 0U);
-	txp_pace_set_line(&c->pace, TXC_HDR_BYTES + c->pkt_words * c->sample_bytes,
+	memset(core, 0, sizeof(*core));
+	core->rate_msps = rate_msps;
+	core->fmt = fmt;
+	core->flags = flags;
+	core->seconds = seconds;
+	core->nonce = nonce;
+	core->sample_bytes = fmt == TXP_FMT_IQ8 ? 2U : 4U;
+	core->pkt_words = pkt_words != 0U ? pkt_words : 1404U / core->sample_bytes;
+	txp_pace_init(&core->pace, rate_msps, core->pkt_words, 32768U, 0U);
+	txp_pace_set_line(&core->pace, TXC_HDR_BYTES + core->pkt_words * core->sample_bytes,
 			  max_mbps != 0U ? max_mbps : TXP_MAX_MBPS);
-	c->max_mbps = max_mbps != 0U ? max_mbps : TXP_MAX_MBPS;
-	c->state = TXC_HELLO;
-	c->t_start = -1;
+	core->max_mbps = max_mbps != 0U ? max_mbps : TXP_MAX_MBPS;
+	core->state = TXC_HELLO;
+	core->t_start = -1;
 }
 
-static inline enum txc_state txc_state(const struct txc *c)
+static inline enum txc_state txc_state(const struct txc *core)
 {
-	return c->state;
+	return core->state;
 }
 
 /** Bytes of a data packet. */
-static inline uint32_t txc_packet_bytes(const struct txc *c)
+static inline uint32_t txc_packet_bytes(const struct txc *core)
 {
-	return TXC_HDR_BYTES + c->pkt_words * c->sample_bytes;
+	return TXC_HDR_BYTES + core->pkt_words * core->sample_bytes;
 }
 
 /** Write the VITA header of the packet starting at stream index idx (data thread only). */
-static inline void txc_header(struct txc *c, uint8_t *o, uint64_t idx)
+static inline void txc_header(struct txc *core, uint8_t *out, uint64_t idx)
 {
-	uint32_t size = txc_packet_bytes(c) / 4U;
+	uint32_t size = txc_packet_bytes(core) / 4U;
 
-	txp_put32(o, 0x10100000U | ((uint32_t)(c->count++ & 0xfU) << 16) | size);
-	txp_put32(o + 4, c->ak.stream_id);
-	txp_put64(o + 8, idx);
+	txp_put32(out, 0x10100000U | ((uint32_t)(core->count++ & 0xfU) << 16) | size);
+	txp_put32(out + 4, core->ak.stream_id);
+	txp_put64(out + 8, idx);
 }
 
-static inline void txc_stop(struct txc *c)
+static inline void txc_stop(struct txc *core)
 {
-	c->stop_req = true;
+	core->stop_req = true;
 }
 
-static inline void txc_vrts(const struct txc *c, uint8_t *out, int *len)
+static inline void txc_vrts(const struct txc *core, uint8_t *out, int *len)
 {
 	memcpy(out, "VRTS", 4);
-	if (!c->have_cookie) {
+	if (!core->have_cookie) {
 		*len = 4;
 		return;
 	}
-	memcpy(out + 4, c->cookie, 8);
+	memcpy(out + 4, core->cookie, 8);
 	*len = 12;
 }
 
@@ -142,213 +142,225 @@ static inline void txc_vrts(const struct txc *c, uint8_t *out, int *len)
  * The next control datagram due at now_ns, written to out (cap at least 32): returns its length, or
  * 0 when none is due (call again until 0). It is also where the state advances on time.
  */
-static inline int txc_poll(struct txc *c, int64_t now, uint8_t *out, size_t cap)
+static inline int txc_poll(struct txc *core, int64_t now, uint8_t *out, size_t cap)
 {
 	int len = 0;
 
-	if (cap < 32U || c->state == TXC_DONE || c->state == TXC_FAILED) {
+	if (cap < 32U || core->state == TXC_DONE || core->state == TXC_FAILED) {
 		return 0;
 	}
-	if (c->t_start < 0) {
-		c->t_start = now;
+	if (core->t_start < 0) {
+		core->t_start = now;
 	}
-	if (c->state == TXC_HELLO && now - c->t_start > 5000000000LL) {
-		c->state = TXC_FAILED;
-		c->fail = TXC_FAIL_NOCONT;
+	if (core->state == TXC_HELLO && now - core->t_start > 5000000000LL) {
+		core->state = TXC_FAILED;
+		core->fail = TXC_FAIL_NOCONT;
 		return 0;
 	}
-	if (c->state == TXC_RUN && c->t_last_st != 0 && now - c->t_last_st > TXC_SILENT_NS) {
-		c->state = TXC_FAILED;
-		c->fail = TXC_FAIL_ENDED;
+	if (core->state == TXC_RUN && core->t_last_st != 0 && now - core->t_last_st > TXC_SILENT_NS) {
+		core->state = TXC_FAILED;
+		core->fail = TXC_FAIL_ENDED;
 		return 0;
 	}
-	if (c->stop_req && c->state == TXC_RUN) {
-		c->state = TXC_END;
-		c->t_end = now;
-		c->end_tries = 0;
+	if (core->stop_req && core->state == TXC_RUN) {
+		core->state = TXC_END;
+		core->t_end = now;
+		core->end_tries = 0;
 	}
-	if (c->stop_req && (c->state == TXC_HELLO || c->state == TXC_SUB || c->state == TXC_GO)) {
-		c->state = TXC_FAILED;
+	if (core->stop_req && (core->state == TXC_HELLO || core->state == TXC_SUB || core->state == TXC_GO)) {
+		core->state = TXC_FAILED;
 		return 0;
 	}
-	if (c->state == TXC_END) {
-		if (c->end_tries == 0U || (now - c->t_end > 500000000LL * (int64_t)c->end_tries &&
-					   c->end_tries < 6U)) {
-			struct txp_en en = {.nonce = c->nonce};
+	if (core->state == TXC_END) {
+		if (core->end_tries == 0U || (now - core->t_end > 500000000LL * (int64_t)core->end_tries &&
+					   core->end_tries < 6U)) {
+			struct txp_en enable = {.nonce = core->nonce};
 
-			memcpy(en.cookie, c->cookie, 8);
-			c->end_tries++;
-			return txp_en_put(out, cap, &en);
+			memcpy(enable.cookie, core->cookie, 8);
+			core->end_tries++;
+			return txp_en_put(out, cap, &enable);
 		}
-		if (now - c->t_end > 3000000000LL) {
-			c->state = TXC_DONE; /* the board never said ENDED */
+		if (now - core->t_end > 3000000000LL) {
+			core->state = TXC_DONE; /* the board never said ENDED */
 		}
 		return 0;
 	}
-	if (now >= c->t_sub) {
-		txc_vrts(c, out, &len);
-		c->t_sub = now + (c->have_cookie ? 250000000LL : 200000000LL);
+	if (now >= core->t_sub) {
+		txc_vrts(core, out, &len);
+		core->t_sub = now + (core->have_cookie ? 250000000LL : 200000000LL);
 		return len;
 	}
-	if (c->have_cookie && c->state != TXC_END && now >= c->t_ping) {
-		struct txp_ping pg = {.seq = c->ping_seq++, .t_ns = (uint64_t)now};
+	if (core->have_cookie && core->state != TXC_END && now >= core->t_ping) {
+		struct txp_ping ping = {.seq = core->ping_seq++, .t_ns = (uint64_t)now};
 
-		memcpy(pg.cookie, c->cookie, 8);
-		c->t_ping = now + 5000000LL;
-		return txp_pg_put(out, cap, &pg);
+		memcpy(ping.cookie, core->cookie, 8);
+		core->t_ping = now + 5000000LL;
+		return txp_pg_put(out, cap, &ping);
 	}
-	if (c->state == TXC_SUB && (c->pace.pongs >= TXC_PROBE_PONGS || c->ping_seq > 200)) {
-		c->state = TXC_GO;
-		c->t_go = now;
+	if (core->state == TXC_SUB && (core->pace.pongs >= TXC_PROBE_PONGS || core->ping_seq > 200)) {
+		core->state = TXC_GO;
+		core->t_go = now;
 	}
-	if (c->state == TXC_GO && now >= c->t_go) {
-		struct txp_go go = {.rate_msps = (uint8_t)c->rate_msps, .fmt = (uint8_t)c->fmt,
-				    .flags = (uint16_t)c->flags, .seconds = c->seconds, .nonce = c->nonce};
+	if (core->state == TXC_GO && now >= core->t_go) {
+		struct txp_go go_message = {.rate_msps = (uint8_t)core->rate_msps, .fmt = (uint8_t)core->fmt,
+				    .flags = (uint16_t)core->flags, .seconds = core->seconds, .nonce = core->nonce};
 
-		if (c->go_tries++ >= 10U) {
-			c->state = TXC_FAILED;
-			c->fail = TXC_FAIL_NOCONT;
+		if (core->go_tries++ >= 10U) {
+			core->state = TXC_FAILED;
+			core->fail = TXC_FAIL_NOCONT;
 			return 0;
 		}
-		memcpy(go.cookie, c->cookie, 8);
-		c->t_go = now + 300000000LL;
-		return txp_go_put(out, cap, &go);
+		memcpy(go_message.cookie, core->cookie, 8);
+		core->t_go = now + 300000000LL;
+		return txp_go_put(out, cap, &go_message);
 	}
 	return 0;
 }
 
 /** When txc_poll() has something to do next (ns). */
-static inline int64_t txc_wake(const struct txc *c)
+static inline int64_t txc_wake(const struct txc *core)
 {
-	int64_t w = c->t_sub;
+	int64_t wake_ns = core->t_sub;
 
-	if (c->have_cookie && c->t_ping < w) {
-		w = c->t_ping;
+	if (core->have_cookie && core->t_ping < wake_ns) {
+		wake_ns = core->t_ping;
 	}
-	if (c->state == TXC_GO && c->t_go < w) {
-		w = c->t_go;
+	if (core->state == TXC_GO && core->t_go < wake_ns) {
+		wake_ns = core->t_go;
 	}
-	if (c->state == TXC_END) {
-		w = c->t_end + 500000000LL * (int64_t)(c->end_tries ? c->end_tries : 1U);
+	if (core->state == TXC_END) {
+		wake_ns = core->t_end + 500000000LL * (int64_t)(core->end_tries ? core->end_tries : 1U);
 	}
-	return w;
+	return wake_ns;
+}
+
+static inline unsigned txc_fail(struct txc *core, int reason)
+{
+	core->state = TXC_FAILED;
+	core->fail = reason;
+	return TXC_EV_FAIL;
+}
+
+/* The ack of a GO: refused while the board is not armed (asked again every second), or the run's parameters. */
+static inline unsigned txc_on_ack(struct txc *core, int64_t now, const struct txp_ak *ack)
+{
+	unsigned event = 0;
+
+	if (ack->code == TXP_RF_REFUSED && core->arm_wait_ns > 0 && (core->flags & TXP_GO_RF) != 0U &&
+	    (core->t_arm0 == 0 || now - core->t_arm0 < core->arm_wait_ns)) {
+		/* not armed (or out of band): the board keeps this subscriber; ask again every second */
+		if (core->t_arm0 == 0) {
+			core->t_arm0 = now;
+			event |= TXC_EV_ARMWAIT;
+		}
+		core->go_tries = 0;
+		core->t_go = now + 1000000000LL;
+		return event;
+	}
+	core->ak = *ack;
+	if (ack->code != TXP_OK) {
+		return txc_fail(core, ack->code == TXP_BUSY ? TXC_FAIL_BUSY : TXC_FAIL_REFUSED);
+	}
+	if ((core->fmt == TXP_FMT_IQ8 ? (ack->max_words & ~1U) : ack->max_words) == 0U) {
+		/* a packet of no words: the sender would plan nothing (or divide by it) */
+		return txc_fail(core, TXC_FAIL_BADACK);
+	}
+	if (core->fmt == TXP_FMT_IQ8 ? core->pkt_words > (ack->max_words & ~1U) : core->pkt_words > ack->max_words) {
+		core->pkt_words = core->fmt == TXP_FMT_IQ8 ? ack->max_words & ~1U : ack->max_words;
+		core->pace.pkt_words = core->pkt_words;
+		txp_pace_set_line(&core->pace, txc_packet_bytes(core), core->max_mbps);
+	}
+	core->pace.group = ack->group;
+	core->pace.depth = ack->depth;
+	core->state = TXC_RUN;
+	core->t_last_st = now;
+	core->t_notrun = 0;
+	return TXC_EV_ACK;
+}
+
+/* While running: the board ended the run (a hang, the deadman, a stop from its console), or stopped playing. */
+static inline unsigned txc_check_ended(struct txc *core, int64_t now, const struct txp_st *message)
+{
+	if ((message->flags & TXP_ST_ENDED) != 0U) {
+		return txc_fail(core, TXC_FAIL_ENDED);
+	}
+	if (core->have_first && (message->flags & TXP_ST_RUNNING) == 0U) {
+		if (core->t_notrun == 0) {
+			core->t_notrun = now;
+		} else if (now - core->t_notrun > TXC_NOTRUN_NS) {
+			return txc_fail(core, TXC_FAIL_ENDED);
+		}
+	} else {
+		core->t_notrun = 0;
+	}
+	return 0;
+}
+
+static inline unsigned txc_on_status(struct txc *core, int64_t now, const struct txp_st *message)
+{
+	unsigned event = TXC_EV_STATUS;
+
+	if (!core->have_first && (message->flags & TXP_ST_RUNNING)) {
+		core->first_st = *message;
+		core->have_first = true;
+	}
+	txp_pace_status(&core->pace, now, message);
+	core->last_st = *message;
+	core->t_last_st = now;
+	if (core->state == TXC_RUN) {
+		/* the board ended the run: do not wait */
+		event |= txc_check_ended(core, now, message);
+	}
+	if ((message->flags & TXP_ST_ENDED) && core->state == TXC_END) {
+		core->state = TXC_DONE;
+		event |= TXC_EV_ENDED;
+	}
+	return event;
 }
 
 /** A datagram from the control port arrived at now_ns. Returns TXC_EV_* bits. */
-static inline unsigned txc_rx(struct txc *c, int64_t now, const uint8_t *d, size_t len)
+static inline unsigned txc_rx(struct txc *core, int64_t now, const uint8_t *data, size_t len)
 {
-	unsigned ev = 0;
-	char k = txp_kind(d, len);
+	const char kind = txp_kind(data, len);
+	struct txp_ping pong;
+	struct txp_ak ack;
+	struct txp_st message;
 
-	if (len == 12 && memcmp(d, "VRTC", 4) == 0) {
-		memcpy(c->cookie, d + 4, 8);
-		c->have_cookie = true;
-		c->t_sub = now; /* subscribe at once with the cookie */
-		if (c->state == TXC_HELLO) {
-			c->state = TXC_SUB;
+	if (len == 12 && memcmp(data, "VRTC", 4) == 0) {
+		memcpy(core->cookie, data + 4, 8);
+		core->have_cookie = true;
+		core->t_sub = now; /* subscribe at once with the cookie */
+		if (core->state == TXC_HELLO) {
+			core->state = TXC_SUB;
 		}
-	} else if (len == 4 && memcmp(d, "VRTB", 4) == 0) {
-		c->state = TXC_FAILED;
-		c->fail = TXC_FAIL_BUSY;
-		ev |= TXC_EV_FAIL;
-	} else if (k == 'O') {
-		struct txp_ping po;
-
-		if (txp_po_get(&po, d, len) == 0) {
-			txp_pace_pong(&c->pace, now, (int64_t)po.t_ns, (int64_t)po.b_ns);
+	} else if (len == 4 && memcmp(data, "VRTB", 4) == 0) {
+		return txc_fail(core, TXC_FAIL_BUSY);
+	} else if (kind == 'O') {
+		if (txp_po_get(&pong, data, len) == 0) {
+			txp_pace_pong(&core->pace, now, (int64_t)pong.t_ns, (int64_t)pong.b_ns);
 		}
-	} else if (k == 'A') {
-		struct txp_ak a;
-
-		if (txp_ak_get(&a, d, len) != 0 || a.nonce != c->nonce) {
-			return 0;
+	} else if (kind == 'A') {
+		if (txp_ak_get(&ack, data, len) == 0 && ack.nonce == core->nonce && core->state == TXC_GO) {
+			return txc_on_ack(core, now, &ack);
 		}
-		if (c->state == TXC_GO) {
-			if (a.code == TXP_RF_REFUSED && c->arm_wait_ns > 0 && (c->flags & TXP_GO_RF) != 0U &&
-			    (c->t_arm0 == 0 || now - c->t_arm0 < c->arm_wait_ns)) {
-				/* not armed (or out of band): the board keeps this subscriber; ask again every second */
-				if (c->t_arm0 == 0) {
-					c->t_arm0 = now;
-					ev |= TXC_EV_ARMWAIT;
-				}
-				c->go_tries = 0;
-				c->t_go = now + 1000000000LL;
-			} else if (a.code != TXP_OK) {
-				c->ak = a;
-				c->state = TXC_FAILED;
-				c->fail = a.code == TXP_BUSY ? TXC_FAIL_BUSY : TXC_FAIL_REFUSED;
-				ev |= TXC_EV_FAIL;
-			} else if ((c->fmt == TXP_FMT_IQ8 ? (a.max_words & ~1U) : a.max_words) == 0U) {
-				/* a packet of no words: the sender would plan nothing (or divide by it) */
-				c->ak = a;
-				c->state = TXC_FAILED;
-				c->fail = TXC_FAIL_BADACK;
-				ev |= TXC_EV_FAIL;
-			} else {
-				c->ak = a;
-				if (c->fmt == TXP_FMT_IQ8 ? c->pkt_words > (a.max_words & ~1U)
-							  : c->pkt_words > a.max_words) {
-					c->pkt_words = c->fmt == TXP_FMT_IQ8 ? a.max_words & ~1U : a.max_words;
-					c->pace.pkt_words = c->pkt_words;
-					txp_pace_set_line(&c->pace, txc_packet_bytes(c), c->max_mbps);
-				}
-				c->pace.group = a.group;
-				c->pace.depth = a.depth;
-				c->state = TXC_RUN;
-				c->t_last_st = now;
-				c->t_notrun = 0;
-				ev |= TXC_EV_ACK;
-			}
-		}
-	} else if (k == 'S' && c->state >= TXC_RUN) {
-		struct txp_st m;
-
-		if (txp_st_get(&m, d, len) == 0) {
-			if (!c->have_first && (m.flags & TXP_ST_RUNNING)) {
-				c->first_st = m;
-				c->have_first = true;
-			}
-			txp_pace_status(&c->pace, now, &m);
-			c->last_st = m;
-			c->t_last_st = now;
-			ev |= TXC_EV_STATUS;
-			if (c->state == TXC_RUN) {
-				/* the board ended the run (a hang, the deadman, a stop from its console): do not wait */
-				if ((m.flags & TXP_ST_ENDED) != 0U) {
-					c->state = TXC_FAILED;
-					c->fail = TXC_FAIL_ENDED;
-					ev |= TXC_EV_FAIL;
-				} else if (c->have_first && (m.flags & TXP_ST_RUNNING) == 0U) {
-					if (c->t_notrun == 0) {
-						c->t_notrun = now;
-					} else if (now - c->t_notrun > TXC_NOTRUN_NS) {
-						c->state = TXC_FAILED;
-						c->fail = TXC_FAIL_ENDED;
-						ev |= TXC_EV_FAIL;
-					}
-				} else {
-					c->t_notrun = 0;
-				}
-			}
-			if ((m.flags & TXP_ST_ENDED) && c->state == TXC_END) {
-				c->state = TXC_DONE;
-				ev |= TXC_EV_ENDED;
-			}
+	} else if (kind == 'S' && core->state >= TXC_RUN) {
+		if (txp_st_get(&message, data, len) == 0) {
+			return txc_on_status(core, now, &message);
 		}
 	}
-	return ev;
+	return 0;
 }
 
 /** What to send now: see txp_pace_plan(). Only in TXC_RUN. Returns the packets (0 if none or not running). */
-static inline uint32_t txc_plan(struct txc *c, int64_t now, uint32_t max_pk, struct txp_plan *pl)
+static inline uint32_t txc_plan(struct txc *core, int64_t now, uint32_t max_pk, struct txp_plan *plan)
 {
-	if (c->state != TXC_RUN) {
-		memset(pl, 0, sizeof(*pl));
-		pl->wake_ns = now + 300000;
+	if (core->state != TXC_RUN) {
+		memset(plan, 0, sizeof(*plan));
+		plan->wake_ns = now + 300000;
 		return 0;
 	}
-	txp_pace_plan(&c->pace, now, max_pk, pl);
-	return pl->n;
+	txp_pace_plan(&core->pace, now, max_pk, plan);
+	return plan->n;
 }
 
 /** Events since the first RUNNING status: underruns, lost words, late words; and resyncs. */
@@ -357,25 +369,25 @@ struct txc_counts {
 	uint64_t lost, late, stale, resyncs;
 };
 
-static inline struct txc_counts txc_counts(const struct txc *c)
+static inline struct txc_counts txc_counts(const struct txc *core)
 {
-	struct txc_counts r = {0};
+	struct txc_counts counts = {0};
 
-	if (c->have_first) {
-		r.underruns = c->last_st.status.underruns - c->first_st.status.underruns;
-		r.lost = c->last_st.status.lost - c->first_st.status.lost;
-		r.late = c->last_st.status.late - c->first_st.status.late;
-		r.stale = c->last_st.status.stale - c->first_st.status.stale;
+	if (core->have_first) {
+		counts.underruns = core->last_st.status.underruns - core->first_st.status.underruns;
+		counts.lost = core->last_st.status.lost - core->first_st.status.lost;
+		counts.late = core->last_st.status.late - core->first_st.status.late;
+		counts.stale = core->last_st.status.stale - core->first_st.status.stale;
 	}
-	r.resyncs = c->pace.resyncs;
-	return r;
+	counts.resyncs = core->pace.resyncs;
+	return counts;
 }
 
 /** True when the delays measured (status + data direction, worst) exceed what the credit depth and the line carry. */
-static inline bool txc_depth_short(const struct txc *c)
+static inline bool txc_depth_short(const struct txc *core)
 {
-	return c->pace.depth != 0U &&
-	       txp_owd_max_ns(&c->pace) + txp_owd_stat_max_ns(&c->pace) > txp_delay_budget_ns(&c->pace);
+	return core->pace.depth != 0U &&
+	       txp_owd_max_ns(&core->pace) + txp_owd_stat_max_ns(&core->pace) > txp_delay_budget_ns(&core->pace);
 }
 
 #endif /* TX_CORE_H_ */

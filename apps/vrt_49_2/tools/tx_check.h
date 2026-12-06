@@ -32,78 +32,78 @@ struct txck {
 };
 
 /** A new run: the phase and the index start again; the counts go on. */
-static inline void txck_run(struct txck *c)
+static inline void txck_run(struct txck *check)
 {
-	c->bph = 0;
-	c->have_base = c->have_exp = false;
+	check->bph = 0;
+	check->have_base = check->have_exp = false;
 }
 
 /** The peak |I| or |Q| of a packet (iq8 counts), all checks. */
-static inline void txck_peak(struct txck *c, const struct txs_wire_pkt *pk, uint32_t fmt)
+static inline void txck_peak(struct txck *check, const struct txs_wire_pkt *packet, uint32_t fmt)
 {
-	const int p = txsrc_peak(pk->payload, pk->words, fmt);
+	const int peak = txsrc_peak(packet->payload, packet->words, fmt);
 
-	c->peak = p > c->peak ? p : c->peak;
+	check->peak = peak > check->peak ? peak : check->peak;
 }
 
 /** One data packet against the board's own tone and the stream index (see above). */
-static inline void txck_packet(struct txck *c, uint32_t fmt, const struct txs_wire_pkt *pk)
+static inline void txck_packet(struct txck *check, uint32_t fmt, const struct txs_wire_pkt *packet)
 {
 	static uint8_t want[2048];
-	const uint32_t sb = fmt == TXP_FMT_IQ8 ? 2U : 4U;
-	uint32_t k0 = pk->words;
+	const uint32_t bytes = fmt == TXP_FMT_IQ8 ? 2U : 4U;
+	uint32_t mismatch_index = packet->words;
 	bool rest_zero = true;
 
-	for (uint32_t j = 0; j < pk->words; j++) {
-		const uint32_t at = (c->bph + j) % TXTG_PERIOD;
+	for (uint32_t j = 0; j < packet->words; j++) {
+		const uint32_t position = (check->bph + j) % TXTG_PERIOD;
 
 		if (fmt == TXP_FMT_IQ8) {
-			want[2U * j] = (uint8_t)txtg_i8[at];
-			want[2U * j + 1U] = (uint8_t)txtg_q8[at];
+			want[2U * j] = (uint8_t)txtg_i8[position];
+			want[2U * j + 1U] = (uint8_t)txtg_q8[position];
 		} else {
-			const uint32_t w = txtg_w[at];
+			const uint32_t word = txtg_w[position];
 
-			want[4U * j] = (uint8_t)w;
-			want[4U * j + 1U] = (uint8_t)(w >> 8);
-			want[4U * j + 2U] = (uint8_t)(w >> 16);
-			want[4U * j + 3U] = (uint8_t)(w >> 24);
+			want[4U * j] = (uint8_t)word;
+			want[4U * j + 1U] = (uint8_t)(word >> 8);
+			want[4U * j + 2U] = (uint8_t)(word >> 16);
+			want[4U * j + 3U] = (uint8_t)(word >> 24);
 		}
 	}
-	for (uint32_t j = 0; j < pk->words; j++) {
-		if (k0 == pk->words && memcmp(want + (size_t)j * sb, pk->payload + (size_t)j * sb, sb) != 0) {
-			k0 = j;
+	for (uint32_t j = 0; j < packet->words; j++) {
+		if (mismatch_index == packet->words && memcmp(want + (size_t)j * bytes, packet->payload + (size_t)j * bytes, bytes) != 0) {
+			mismatch_index = j;
 		}
-		if (k0 != pk->words && j >= k0) {
-			for (uint32_t q = 0; q < sb; q++) {
-				rest_zero = rest_zero && pk->payload[(size_t)j * sb + q] == 0;
+		if (mismatch_index != packet->words && j >= mismatch_index) {
+			for (uint32_t q = 0; q < bytes; q++) {
+				rest_zero = rest_zero && packet->payload[(size_t)j * bytes + q] == 0;
 			}
 		}
 	}
-	if (k0 == pk->words || (k0 != 0 && rest_zero)) {
+	if (mismatch_index == packet->words || (mismatch_index != 0 && rest_zero)) {
 		/* the stream index says where the tone should be: the phase of the first word */
-		if (!c->have_base) {
-			c->have_base = true;
-			c->base_idx = pk->index - c->bph;
+		if (!check->have_base) {
+			check->have_base = true;
+			check->base_idx = packet->index - check->bph;
 		}
-		if ((uint32_t)((pk->index - c->base_idx) % TXTG_PERIOD) != c->bph) {
-			c->slips++;
+		if ((uint32_t)((packet->index - check->base_idx) % TXTG_PERIOD) != check->bph) {
+			check->slips++;
 		}
-		c->nonzero += k0;
-		c->padded += pk->words - k0;
-		c->bph = (c->bph + k0) % TXTG_PERIOD;
-	} else if (k0 == 0 && rest_zero) {
-		c->zero_pkts++;
+		check->nonzero += mismatch_index;
+		check->padded += packet->words - mismatch_index;
+		check->bph = (check->bph + mismatch_index) % TXTG_PERIOD;
+	} else if (mismatch_index == 0 && rest_zero) {
+		check->zero_pkts++;
 	} else {
-		c->wrong++;
+		check->wrong++;
 	}
 	/* the stream index of the packets follows the words received: a jump is a gap (a resync or a lost
 	 * packet), a step back a repeated packet */
-	if (c->have_exp && pk->index != c->exp_idx) {
-		c->gaps++;
-		c->dups += pk->index < c->exp_idx ? 1U : 0U;
+	if (check->have_exp && packet->index != check->exp_idx) {
+		check->gaps++;
+		check->dups += packet->index < check->exp_idx ? 1U : 0U;
 	}
-	c->have_exp = true;
-	c->exp_idx = pk->index + pk->words;
+	check->have_exp = true;
+	check->exp_idx = packet->index + packet->words;
 }
 
 #endif /* TX_CHECK_H_ */

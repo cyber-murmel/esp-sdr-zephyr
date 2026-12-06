@@ -45,7 +45,7 @@ enum mode_stamp {
 	MODE_T_TX_END,     /* the run's engine and chain are off */
 	MODE_T_N
 };
-void mode_stamp(enum mode_stamp e);
+void mode_stamp(enum mode_stamp stamp);
 
 /** Once from main(), with the network up: the owner thread; it brings the library up and starts the first mode. */
 void mode_init(struct net_if *iface);
@@ -53,7 +53,7 @@ void mode_init(struct net_if *iface);
 /** The subscriber came (a new one or a takeover) or went. */
 void mode_sub(bool live);
 /** `vrt rx start` and `vrt rx stop`. */
-void mode_rx_enable(bool on);
+void mode_rx_enable(bool enabled);
 enum vrt_mode_state mode_state(void);
 
 /**

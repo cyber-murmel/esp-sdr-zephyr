@@ -41,24 +41,24 @@ struct tx_sess {
 };
 
 /** @param buffers the packets the stream holds at most, @param group words of a window */
-void tx_sess_init(struct tx_sess *s, uint32_t buffers, uint32_t group);
+void tx_sess_init(struct tx_sess *session, uint32_t buffers, uint32_t group);
 
 /** The subscriber changed or went: forget the run (the caller stops it). */
-void tx_sess_reset(struct tx_sess *s);
+void tx_sess_reset(struct tx_sess *session);
 
 /** The stream reports the end of the run. */
-void tx_sess_ended(struct tx_sess *s);
+void tx_sess_ended(struct tx_sess *session);
 
 /** A TXGO from the subscriber (its cookie checked): the answer in *ak. */
-void tx_sess_go(struct tx_sess *s, const struct tx_sess_ops *o, void *ctx, const struct txp_go *m,
-		struct txp_ak *ak);
+void tx_sess_go(struct tx_sess *session, const struct tx_sess_ops *ops, void *ctx, const struct txp_go *message,
+		struct txp_ak *ack);
 
 /** A TXEN from the subscriber: the answer in *ak (code 0, every other field 0, the nonce echoed). */
-void tx_sess_en(struct tx_sess *s, const struct tx_sess_ops *o, void *ctx, const struct txp_en *m,
-		struct txp_ak *ak);
+void tx_sess_en(struct tx_sess *session, const struct tx_sess_ops *ops, void *ctx, const struct txp_en *message,
+		struct txp_ak *ack);
 
 /** Words in a data packet of the format, and the credit depth: (buffers - 2) of them. */
 uint32_t tx_sess_max_words(uint8_t fmt);
-uint32_t tx_sess_depth(const struct tx_sess *s, uint8_t fmt);
+uint32_t tx_sess_depth(const struct tx_sess *session, uint8_t fmt);
 
 #endif

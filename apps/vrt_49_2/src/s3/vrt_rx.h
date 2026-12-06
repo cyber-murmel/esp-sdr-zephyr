@@ -28,7 +28,7 @@ struct vrt_rx_burst {
  * Receive stream rate and decimation, implemented by the capture side
  * (main.c): the capture rate (raw) or capture rate / m, VRT_RX_DECIM_MIN..160.
  */
-int vrt_rx_set_rate(uint32_t hz);
+int vrt_rx_set_rate(uint32_t freq_hz);
 uint32_t vrt_rx_get_rate(void);
 
 /* Decimation algorithm applied at vrt_rx_set_rate()'s factor, m > 1. */
@@ -46,7 +46,7 @@ unsigned int vrt_rx_get_bits(void);
 
 int vrt_rx_init(void);
 /* Called on the process core for every burst. */
-void vrt_rx_burst(const struct vrt_rx_burst *b);
+void vrt_rx_burst(const struct vrt_rx_burst *burst);
 /* Called once per second after the statistics line. */
 void vrt_rx_report(void);
 

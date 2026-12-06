@@ -30,29 +30,29 @@ BUILD_ASSERT(VRT_CMD_MAX_BYTES == VRT_DISP_MSG_MAX, "the dispatcher queues what 
 /* Cold, one thread (the control thread) at a time: PSRAM, made at boot (rx_ctl_init()) */
 static struct vrt_cmd cmdst ESP_SDR_DATA_F(BULK, cmdst, NOINIT);
 
-static void o_get(void *ctx, struct vrt_cmd_radio *r)
+static void o_get(void *ctx, struct vrt_cmd_radio *radio)
 {
-	struct radio_state rs;
+	struct radio_state state;
 
 	ARG_UNUSED(ctx);
-	radio_get(&rs);
-	r->freq_hz = rs.freq_hz;
-	r->center_hz = radio_center_hz(rs.freq_hz);
-	r->gain = rs.gain;
-	r->rate_hz = rs.rate_hz;
-	r->epoch = rs.epoch;
+	radio_get(&state);
+	radio->freq_hz = state.freq_hz;
+	radio->center_hz = radio_center_hz(state.freq_hz);
+	radio->gain = state.gain;
+	radio->rate_hz = state.rate_hz;
+	radio->epoch = state.epoch;
 }
 
-static bool o_freq_ok(void *ctx, uint64_t hz)
+static bool o_freq_ok(void *ctx, uint64_t freq_hz)
 {
 	ARG_UNUSED(ctx);
-	return radio_freq_ok(hz);
+	return radio_freq_ok(freq_hz);
 }
 
-static bool o_rate_ok(void *ctx, uint32_t hz)
+static bool o_rate_ok(void *ctx, uint32_t rate_hz)
 {
 	ARG_UNUSED(ctx);
-	return radio_rate_ok(hz);
+	return radio_rate_ok(rate_hz);
 }
 
 static int o_gain_max(void *ctx)
@@ -61,10 +61,10 @@ static int o_gain_max(void *ctx)
 	return radio_gain_max();
 }
 
-static int o_set_freq(void *ctx, uint64_t hz)
+static int o_set_freq(void *ctx, uint64_t freq_hz)
 {
 	ARG_UNUSED(ctx);
-	return radio_set_freq(hz);
+	return radio_set_freq(freq_hz);
 }
 
 static int o_set_gain(void *ctx, int gain)
@@ -73,10 +73,10 @@ static int o_set_gain(void *ctx, int gain)
 	return radio_set_gain(gain);
 }
 
-static int o_set_rate(void *ctx, uint32_t hz)
+static int o_set_rate(void *ctx, uint32_t rate_hz)
 {
 	ARG_UNUSED(ctx);
-	return radio_set_rate(hz);
+	return radio_set_rate(rate_hz);
 }
 
 static bool o_query_ok(void *ctx, const struct peer *from)
@@ -91,10 +91,10 @@ static bool o_dry_ok(void *ctx, const struct peer *from)
 	return net_dry_ok(from);
 }
 
-static int o_send(void *ctx, const struct peer *to, const void *payload, size_t len)
+static int o_send(void *ctx, const struct peer *destination, const void *payload, size_t len)
 {
 	ARG_UNUSED(ctx);
-	return net_reply(to, payload, len);
+	return net_reply(destination, payload, len);
 }
 
 static bool o_exec_begin(void *ctx)
@@ -125,21 +125,21 @@ void rx_cmd(const struct peer *from, const uint8_t *data, size_t len, bool is_su
 	vrt_cmd_handle(&cmdst, &ops, NULL, from, data, len, is_sub);
 }
 
-void rx_ctl_get_stats(struct vrt_cmd_stats *o)
+void rx_ctl_get_stats(struct vrt_cmd_stats *stats)
 {
-	*o = cmdst.st;
+	*stats = cmdst.st;
 }
 
 int rx_ctl_build_context(uint32_t *buf, size_t words, uint32_t rate, uint64_t freq_hz, int gain,
-			 uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count)
+			 uint8_t epoch, uint32_t sec, uint64_t picoseconds, bool changed, uint8_t count)
 {
-	return vrt_cmd_context(buf, words, CONFIG_APP_VRT_STREAM_ID, rate, freq_hz, gain, epoch, sec, ps, changed,
+	return vrt_cmd_context(buf, words, CONFIG_APP_VRT_STREAM_ID, rate, freq_hz, gain, epoch, sec, picoseconds, changed,
 			       count);
 }
 
 int rx_ctl_build_context_failed(uint32_t *buf, size_t words, uint32_t rate, uint64_t freq_hz, int gain,
-				uint8_t epoch, uint32_t sec, uint64_t ps, bool changed, uint8_t count)
+				uint8_t epoch, uint32_t sec, uint64_t picoseconds, bool changed, uint8_t count)
 {
-	return vrt_cmd_context_failed(buf, words, CONFIG_APP_VRT_STREAM_ID, rate, freq_hz, gain, epoch, sec, ps, changed,
+	return vrt_cmd_context_failed(buf, words, CONFIG_APP_VRT_STREAM_ID, rate, freq_hz, gain, epoch, sec, picoseconds, changed,
 				      count);
 }

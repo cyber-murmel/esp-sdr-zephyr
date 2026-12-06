@@ -80,12 +80,12 @@ static void fill_hole(uint64_t count)
 	stats.holes += (uint32_t)count;
 	memset(samples, 0, sizeof(samples));
 	while (count > 0U) {
-		size_t n = (size_t)MIN(count, (uint64_t)ARRAY_SIZE(samples));
+		size_t chunk = (size_t)MIN(count, (uint64_t)ARRAY_SIZE(samples));
 
-		if (esp_sdr_tx_write(samples, n) < 0) {
+		if (esp_sdr_tx_write(samples, chunk) < 0) {
 			stats.errors++;
 		}
-		count -= n;
+		count -= chunk;
 	}
 }
 
@@ -94,17 +94,17 @@ static void fill_hole(uint64_t count)
  * missing packets become zero-filled holes, late or repeated samples are
  * dropped. Returns how many leading samples of the packet to skip.
  */
-static size_t align_to_timestamp(size_t n)
+static size_t align_to_timestamp(size_t count)
 {
-	uint64_t index, ns;
+	uint64_t index, time_ns;
 
 	if (pkt.header.tsi == VRT_TSI_UNDEFINED || pkt.header.tsf != VRT_TSF_REAL_TIME) {
 		return 0;
 	}
 	/* Seconds and fraction apart (ns is far finer than a sample) to stay in 64 bits. */
-	ns = pkt.fields.fractional_seconds_timestamp / 1000U;
+	time_ns = pkt.fields.fractional_seconds_timestamp / 1000U;
 	index = (uint64_t)pkt.fields.integer_seconds_timestamp * tx_rate_hz +
-		(ns * tx_rate_hz + NSEC_PER_SEC / 2U) / NSEC_PER_SEC;
+		(time_ns * tx_rate_hz + NSEC_PER_SEC / 2U) / NSEC_PER_SEC;
 	if (!indexed) {
 		indexed = true;
 		next_index = index;
@@ -118,20 +118,20 @@ static size_t align_to_timestamp(size_t n)
 		/* A longer jump restarts the schedule rather than sending silence. */
 		next_index = index;
 	} else if (index < next_index) {
-		size_t skip = (size_t)MIN(next_index - index, (uint64_t)n);
+		size_t skip = (size_t)MIN(next_index - index, (uint64_t)count);
 
 		stats.late += (uint32_t)skip;
-		next_index += n - skip;
+		next_index += count - skip;
 		return skip;
 	}
-	next_index += n;
+	next_index += count;
 	return 0;
 }
 
 /* Link efficient complex, tx_bits per item, I first (see iq_unpack()). */
 static void handle_data(void)
 {
-	size_t n;
+	size_t count;
 	size_t skip;
 
 	if (counted && pkt.header.packet_count != next_count) {
@@ -155,23 +155,23 @@ static void handle_data(void)
 	}
 
 	BUILD_ASSERT(sizeof(struct esp_sdr_iq16) == 2 * sizeof(int16_t));
-	n = iq_unpack(pkt.body, (size_t)pkt.words_body, tx_bits, (int16_t *)samples,
+	count = iq_unpack(pkt.body, (size_t)pkt.words_body, tx_bits, (int16_t *)samples,
 		      ARRAY_SIZE(samples));
-	skip = align_to_timestamp(n);
-	if (n > skip && esp_sdr_tx_write(samples + skip, n - skip) < 0) {
+	skip = align_to_timestamp(count);
+	if (count > skip && esp_sdr_tx_write(samples + skip, count - skip) < 0) {
 		stats.errors++;
 	}
 }
 
 /* Item size from a payload format field: link efficient complex signed fixed point only. */
-static int payload_bits(const struct vrt_data_packet_payload_format *f)
+static int payload_bits(const struct vrt_data_packet_payload_format *format)
 {
-	unsigned int bits = (unsigned int)f->data_item_size + 1U;
+	unsigned int bits = (unsigned int)format->data_item_size + 1U;
 
-	if (f->packing_method != VRT_PM_LINK_EFFICIENT ||
-	    f->real_or_complex != VRT_ROC_COMPLEX_CARTESIAN ||
-	    f->data_item_format != VRT_DIF_SIGNED_FIXED_POINT ||
-	    f->item_packing_field_size != f->data_item_size || !iq_bits_valid(bits)) {
+	if (format->packing_method != VRT_PM_LINK_EFFICIENT ||
+	    format->real_or_complex != VRT_ROC_COMPLEX_CARTESIAN ||
+	    format->data_item_format != VRT_DIF_SIGNED_FIXED_POINT ||
+	    format->item_packing_field_size != format->data_item_size || !iq_bits_valid(bits)) {
 		return -EINVAL;
 	}
 	return (int)bits;
@@ -189,10 +189,10 @@ static socklen_t reply_len;
 static int tx_gain_new = -1;
 static bool tx_changed;
 
-static int o_send(void *ctx, const struct peer *to, const void *payload, size_t len)
+static int o_send(void *ctx, const struct peer *destination, const void *payload, size_t len)
 {
 	ARG_UNUSED(ctx);
-	ARG_UNUSED(to);
+	ARG_UNUSED(destination);
 	if (zsock_sendto(sock, payload, len, 0, (const struct sockaddr *)&reply_to, reply_len) < 0) {
 		return -EIO;
 	}
@@ -200,19 +200,19 @@ static int o_send(void *ctx, const struct peer *to, const void *payload, size_t 
 	return 0;
 }
 
-static bool o_format_ok(void *ctx, const struct vrt_data_packet_payload_format *f, uint32_t rate)
+static bool o_format_ok(void *ctx, const struct vrt_data_packet_payload_format *format, uint32_t rate)
 {
 	ARG_UNUSED(ctx);
 	ARG_UNUSED(rate);
-	return payload_bits(f) > 0;
+	return payload_bits(format) > 0;
 }
 
 /* Whole MHz: the transmit LO is the receiver's and tunes in MHz. */
-static bool o_freq_ok(void *ctx, uint64_t hz)
+static bool o_freq_ok(void *ctx, uint64_t freq_hz)
 {
 	ARG_UNUSED(ctx);
-	return hz % 1000000U == 0U && hz / 1000000U >= ESP_SDR_FREQ_MIN_MHZ &&
-	       hz / 1000000U <= ESP_SDR_FREQ_MAX_MHZ;
+	return freq_hz % 1000000U == 0U && freq_hz / 1000000U >= ESP_SDR_FREQ_MIN_MHZ &&
+	       freq_hz / 1000000U <= ESP_SDR_FREQ_MAX_MHZ;
 }
 
 /*
@@ -220,23 +220,23 @@ static bool o_freq_ok(void *ctx, uint64_t hz)
  * PHY gain table index (uncalibrated, not dB). A sample rate is the capture rate (raw bursts) or
  * the capture rate / m, decimated on the board.
  */
-static void rx_get(void *ctx, struct vrt_cmd_radio *r)
+static void rx_get(void *ctx, struct vrt_cmd_radio *radio)
 {
 	ARG_UNUSED(ctx);
-	*r = (struct vrt_cmd_radio){.freq_hz = (uint64_t)esp_sdr_get_freq() * 1000000U,
+	*radio = (struct vrt_cmd_radio){.freq_hz = (uint64_t)esp_sdr_get_freq() * 1000000U,
 				    .gain = esp_sdr_rx_get_gain(),
 				    .rate_hz = vrt_rx_get_rate(),
 				    .format_size = (uint8_t)(vrt_rx_get_bits() - 1U)};
 }
 
-static bool rx_rate_valid(void *ctx, double r)
+static bool rx_rate_valid(void *ctx, double rate_hz)
 {
-	uint32_t fs = esp_sdr_rx_rate_hz(CONFIG_APP_RX_RATE);
+	uint32_t sample_rate_hz = esp_sdr_rx_rate_hz(CONFIG_APP_RX_RATE);
 
 	ARG_UNUSED(ctx);
-	return !(r < 1.0 || r > fs || r != floor(r) || fs % (uint32_t)r != 0U ||
-		 (fs / (uint32_t)r != 1U && (fs / (uint32_t)r < VRT_RX_DECIM_MIN ||
-					     fs / (uint32_t)r > ESP_SDR_RX_DECIM_MAX)));
+	return !(rate_hz < 1.0 || rate_hz > sample_rate_hz || rate_hz != floor(rate_hz) || sample_rate_hz % (uint32_t)rate_hz != 0U ||
+		 (sample_rate_hz / (uint32_t)rate_hz != 1U && (sample_rate_hz / (uint32_t)rate_hz < VRT_RX_DECIM_MIN ||
+					     sample_rate_hz / (uint32_t)rate_hz > ESP_SDR_RX_DECIM_MAX)));
 }
 
 static int rx_gain_max(void *ctx)
@@ -245,9 +245,9 @@ static int rx_gain_max(void *ctx)
 	return esp_sdr_rx_gain_max();
 }
 
-static int rx_set_freq(void *ctx, uint64_t hz)
+static int rx_set_freq(void *ctx, uint64_t freq_hz)
 {
-	uint32_t mhz = (uint32_t)(hz / 1000000U);
+	uint32_t mhz = (uint32_t)(freq_hz / 1000000U);
 
 	ARG_UNUSED(ctx);
 	if (mhz != esp_sdr_get_freq() && esp_sdr_set_freq(mhz) != 0) {
@@ -265,40 +265,40 @@ static int rx_set_gain(void *ctx, int gain)
 	return 0;
 }
 
-static int rx_set_rate(void *ctx, uint32_t hz)
+static int rx_set_rate(void *ctx, uint32_t rate_hz)
 {
 	ARG_UNUSED(ctx);
-	if (hz != vrt_rx_get_rate() && vrt_rx_set_rate(hz) != 0) {
+	if (rate_hz != vrt_rx_get_rate() && vrt_rx_set_rate(rate_hz) != 0) {
 		stats.errors++;
 	}
 	return 0;
 }
 
-static int rx_set_format(void *ctx, const struct vrt_data_packet_payload_format *f)
+static int rx_set_format(void *ctx, const struct vrt_data_packet_payload_format *format)
 {
 	ARG_UNUSED(ctx);
-	if (vrt_rx_set_bits((unsigned int)payload_bits(f)) != 0) {
+	if (vrt_rx_set_bits((unsigned int)payload_bits(format)) != 0) {
 		stats.errors++;
 	}
 	return 0;
 }
 
 /* Commands to any other stream ID set the transmitter. */
-static void tx_get(void *ctx, struct vrt_cmd_radio *r)
+static void tx_get(void *ctx, struct vrt_cmd_radio *radio)
 {
 	ARG_UNUSED(ctx);
 	/* Gain stage 1 carries the transmit power step, see esp_sdr_tx_set_gain(). */
-	*r = (struct vrt_cmd_radio){.freq_hz = tx_freq_hz,
+	*radio = (struct vrt_cmd_radio){.freq_hz = tx_freq_hz,
 				    .gain = esp_sdr_tx_get_gain(),
 				    .rate_hz = tx_rate_hz,
 				    .format_size = (uint8_t)(tx_bits - 1U)};
 }
 
 /* The DAC stream interpolates by an integer factor of at least 2. */
-static bool tx_rate_valid(void *ctx, double r)
+static bool tx_rate_valid(void *ctx, double rate_hz)
 {
 	ARG_UNUSED(ctx);
-	return !(r < 1.0 || r > TX_RATE_MAX_HZ || fmod(TX_DAC_HZ, r) != 0.0);
+	return !(rate_hz < 1.0 || rate_hz > TX_RATE_MAX_HZ || fmod(TX_DAC_HZ, rate_hz) != 0.0);
 }
 
 static int tx_gain_max(void *ctx)
@@ -307,11 +307,11 @@ static int tx_gain_max(void *ctx)
 	return esp_sdr_tx_gain_max();
 }
 
-static int tx_set_freq(void *ctx, uint64_t hz)
+static int tx_set_freq(void *ctx, uint64_t freq_hz)
 {
 	ARG_UNUSED(ctx);
-	tx_changed |= hz != tx_freq_hz;
-	tx_freq_hz = hz;
+	tx_changed |= freq_hz != tx_freq_hz;
+	tx_freq_hz = freq_hz;
 	return 0;
 }
 
@@ -323,18 +323,18 @@ static int tx_set_gain(void *ctx, int gain)
 	return 0;
 }
 
-static int tx_set_rate(void *ctx, uint32_t hz)
+static int tx_set_rate(void *ctx, uint32_t rate_hz)
 {
 	ARG_UNUSED(ctx);
-	tx_changed |= hz != tx_rate_hz;
-	tx_rate_hz = hz;
+	tx_changed |= rate_hz != tx_rate_hz;
+	tx_rate_hz = rate_hz;
 	return 0;
 }
 
-static int tx_set_format(void *ctx, const struct vrt_data_packet_payload_format *f)
+static int tx_set_format(void *ctx, const struct vrt_data_packet_payload_format *format)
 {
 	ARG_UNUSED(ctx);
-	tx_bits = (unsigned int)payload_bits(f);
+	tx_bits = (unsigned int)payload_bits(format);
 	return 0;
 }
 
@@ -407,7 +407,7 @@ static void handle_command(uint32_t *buf, size_t len, const struct sockaddr *fro
 ESP_SDR_CODE(CHUNK, vrt_tx_datagram)
 void vrt_tx_datagram(uint32_t *buf, size_t len, const struct sockaddr *from, socklen_t from_len)
 {
-	int32_t words, rv;
+	int32_t words, result;
 
 	if (len % sizeof(uint32_t) != 0) {
 		stats.bad++;
@@ -421,8 +421,8 @@ void vrt_tx_datagram(uint32_t *buf, size_t len, const struct sockaddr *from, soc
 	words = (int32_t)(len / sizeof(uint32_t));
 	vrt_from_big_endian(buf, words);
 	vrt_init_packet(&pkt);
-	rv = vrt_read_packet(buf, words, &pkt, true);
-	if (rv < 0) {
+	result = vrt_read_packet(buf, words, &pkt, true);
+	if (result < 0) {
 		stats.bad++;
 		return;
 	}

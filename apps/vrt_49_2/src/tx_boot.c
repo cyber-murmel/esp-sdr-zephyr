@@ -57,12 +57,12 @@ static bool filled, with_stk;
  * stack; the foot of group 3 and the part of group 1 above the receive mode's data are the library's
  * (esp_sdr_hdx.h): its guard is armed and checked here too, so that `tx boot` shows all of it.
  */
-static bool in_rx_data(uintptr_t a)
+static bool in_rx_data(uintptr_t address)
 {
-	uintptr_t s, e;
+	uintptr_t start, end;
 
-	esp_sdr_hdx_rx_range(&s, &e);
-	return a >= s && a < e;
+	esp_sdr_hdx_rx_range(&start, &end);
+	return address >= start && address < end;
 }
 #else
 static bool in_rx_data(uintptr_t a)
@@ -72,21 +72,21 @@ static bool in_rx_data(uintptr_t a)
 }
 #endif
 
-static bool in_psram(uintptr_t a)
+static bool in_psram(uintptr_t address)
 {
-	return a >= PSRAM_BASE && a < PSRAM_END;
+	return address >= PSRAM_BASE && address < PSRAM_END;
 }
 
 /* "group N", "psram" or "lp ram": where an address lies, for the reports */
-static const char *where(uintptr_t a, char *buf, size_t n)
+static const char *where(uintptr_t address, char *buf, size_t count)
 {
-	if (in_psram(a)) {
+	if (in_psram(address)) {
 		return "psram";
 	}
-	if (a >= LPRAM_BASE && a < LPRAM_END) {
+	if (address >= LPRAM_BASE && address < LPRAM_END) {
 		return "lp ram";
 	}
-	snprintk(buf, n, "group %u", GROUP_OF(a));
+	snprintk(buf, count, "group %u", GROUP_OF(address));
 	return buf;
 }
 
@@ -100,10 +100,10 @@ static uint32_t psram_t0, psram_t1;
 
 static uint32_t cycles(void)
 {
-	uint32_t v;
+	uint32_t value;
 
-	__asm__ volatile("csrr %0, cycle" : "=r"(v));
-	return v;
+	__asm__ volatile("csrr %0, cycle" : "=r"(value));
+	return value;
 }
 
 static uint32_t psram_us(void)
@@ -128,21 +128,21 @@ BUILD_ASSERT(CONFIG_KERNEL_INIT_PRIORITY_DEFAULT == 40, "tx_boot.c brackets the 
 SYS_INIT(psram_mark0, PRE_KERNEL_1, 39);
 SYS_INIT(psram_mark1, PRE_KERNEL_1, 41);
 
-static uint32_t clk_mhz(soc_module_clk_t c, uint32_t *hz_out)
+static uint32_t clk_mhz(soc_module_clk_t clock, uint32_t *hz_out)
 {
-	uint32_t hz = 0U;
+	uint32_t freq_hz = 0U;
 
-	if (esp_clk_tree_src_get_freq_hz(c, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &hz) != ESP_OK) {
-		hz = 0U;
+	if (esp_clk_tree_src_get_freq_hz(clock, ESP_CLK_TREE_SRC_FREQ_PRECISION_CACHED, &freq_hz) != ESP_OK) {
+		freq_hz = 0U;
 	}
-	*hz_out = hz;
-	return hz / 1000000U;
+	*hz_out = freq_hz;
+	return freq_hz / 1000000U;
 }
 
 void tx_mem_report(void)
 {
 	uint32_t mpll, apll, f80, cpll;
-	const uint32_t us = psram_us();
+	const uint32_t microseconds = psram_us();
 
 	(void)clk_mhz(SOC_MOD_CLK_MPLL, &mpll);
 	(void)clk_mhz(SOC_MOD_CLK_APLL, &apll);
@@ -150,7 +150,7 @@ void tx_mem_report(void)
 	(void)clk_mhz(SOC_MOD_CLK_CPLL, &cpll);
 	/* short messages: the log buffer is 512 B, a long one is dropped whole */
 	LOG_INF("PSRAM %s %uKB %dMHz init %uus", esp_psram_is_initialized() ? "up" : "NOT UP",
-		(unsigned int)(esp_psram_get_size() / 1024U), CONFIG_SPIRAM_SPEED, us);
+		(unsigned int)(esp_psram_get_size() / 1024U), CONFIG_SPIRAM_SPEED, microseconds);
 	LOG_INF("MPLL %u APLL(EMAC) %u", mpll, apll);
 	LOG_INF("PLL_F80M(PTP) %u CPLL %u", f80, cpll);
 	if (mpll != 500000000U || apll != 125000000U) {
@@ -187,9 +187,9 @@ static void psram_print(const struct shell *sh)
 #endif
 
 
-static uint32_t pat(uintptr_t a)
+static uint32_t pat(uintptr_t address)
 {
-	return (uint32_t)a * 0x9E3779B1U ^ seed;
+	return (uint32_t)address * 0x9E3779B1U ^ seed;
 }
 
 static uintptr_t tail_start(void)
@@ -197,24 +197,24 @@ static uintptr_t tail_start(void)
 	return ROUND_UP((uintptr_t)__esp_sdr_grp3_end, 16U);
 }
 
-static void stack_range(uintptr_t *a, uintptr_t *e)
+static void stack_range(uintptr_t *address, uintptr_t *end)
 {
-	size_t n;
+	size_t count;
 
-	*a = (uintptr_t)tx_stream_stack(&n);
-	*e = *a + n;
+	*address = (uintptr_t)tx_stream_stack(&count);
+	*end = *address + count;
 }
 
-static void fill_range(uintptr_t a, uintptr_t e)
+static void fill_range(uintptr_t address, uintptr_t end)
 {
-	for (; a < e; a += 4U) {
-		*(volatile uint32_t *)a = pat(a);
+	for (; address < end; address += 4U) {
+		*(volatile uint32_t *)address = pat(address);
 	}
 }
 
 void tx_canary_fill(bool with_stack)
 {
-	uintptr_t sa, se;
+	uintptr_t start, end;
 
 	seed = k_cycle_get_32() | 1U;
 #if defined(CONFIG_ESP_SDR_S31_HDX)
@@ -223,25 +223,25 @@ void tx_canary_fill(bool with_stack)
 	fill_range(TX_GROUP1, TX_GROUP1 + 2U * TCM_GROUP_SIZE);
 #endif
 	fill_range(tail_start(), GRP3_MAX);
-	stack_range(&sa, &se);
+	stack_range(&start, &end);
 	if (with_stack) {
-		fill_range(sa, se);
+		fill_range(start, end);
 	}
 	with_stk = with_stack;
 	filled = true;
 }
 
-static unsigned int check_range(const struct shell *sh, const char *name, uintptr_t a, uintptr_t e)
+static unsigned int check_range(const struct shell *sh, const char *name, uintptr_t start, uintptr_t end)
 {
 	unsigned int bad = 0U;
 
-	for (uintptr_t p = a; p < e; p += 4U) {
-		const uint32_t got = *(volatile uint32_t *)p;
+	for (uintptr_t address = start; address < end; address += 4U) {
+		const uint32_t got = *(volatile uint32_t *)address;
 
-		if (got != pat(p)) {
+		if (got != pat(address)) {
 			if (bad++ < MAX_SHOWN) {
-				shell_print(sh, "  %s 0x%08lx: 0x%08x, filled 0x%08x", name, (unsigned long)p,
-					    got, pat(p));
+				shell_print(sh, "  %s 0x%08lx: 0x%08x, filled 0x%08x", name, (unsigned long)address,
+					    got, pat(address));
 			}
 		}
 	}
@@ -250,8 +250,8 @@ static unsigned int check_range(const struct shell *sh, const char *name, uintpt
 
 unsigned int tx_canary_check(const struct shell *sh)
 {
-	uintptr_t sa, se;
-	unsigned int g1, g2, t3, stk = 0U;
+	uintptr_t start, end;
+	unsigned int group1_changed, group2_changed, group3_changed, stk = 0U;
 
 	if (!filled) {
 		shell_error(sh, "canary: not filled");
@@ -259,37 +259,37 @@ unsigned int tx_canary_check(const struct shell *sh)
 	}
 #if defined(CONFIG_ESP_SDR_S31_HDX)
 	/* groups 1 and 2 are the receive mode's and the ring's: only the library's guard of group 3's foot */
-	g1 = esp_sdr_hdx_guard_check("tx canary");
-	g2 = 0U;
+	group1_changed = esp_sdr_hdx_guard_check("tx canary");
+	group2_changed = 0U;
 #else
-	g1 = check_range(sh, "group 1", TX_GROUP1, TX_GROUP2);
-	g2 = check_range(sh, "group 2", TX_GROUP2, TX_GROUP2 + TCM_GROUP_SIZE);
+	group1_changed = check_range(sh, "group 1", TX_GROUP1, TX_GROUP2);
+	group2_changed = check_range(sh, "group 2", TX_GROUP2, TX_GROUP2 + TCM_GROUP_SIZE);
 #endif
-	t3 = check_range(sh, "group 3 tail", tail_start(), GRP3_MAX);
-	stack_range(&sa, &se);
+	group3_changed = check_range(sh, "group 3 tail", tail_start(), GRP3_MAX);
+	stack_range(&start, &end);
 	if (with_stk) {
-		stk = check_range(sh, "stream stack", sa, se);
+		stk = check_range(sh, "stream stack", start, end);
 	}
 #if defined(CONFIG_ESP_SDR_S31_HDX)
 	shell_print(sh, "canary: group 3 foot %u, group 3 free tail %u (%u B), stream stack %s%u "
-		    "words changed (groups 1 and 2 are the receive mode's and the ring's): %s", g1, t3,
+		    "words changed (groups 1 and 2 are the receive mode's and the ring's): %s", group1_changed, group3_changed,
 		    (unsigned int)(GRP3_MAX - tail_start()), with_stk ? "" : "not checked ", with_stk ? stk : 0U,
-		    g1 + t3 + stk == 0U ? "PASS" : "FAIL");
+		    group1_changed + group3_changed + stk == 0U ? "PASS" : "FAIL");
 #else
 	shell_print(sh, "canary: group 1 %u, group 2 %u, group 3 free tail %u (%u B), stream stack %s%u "
-		    "words changed: %s", g1, g2, t3, (unsigned int)(GRP3_MAX - tail_start()),
+		    "words changed: %s", group1_changed, group2_changed, group3_changed, (unsigned int)(GRP3_MAX - tail_start()),
 		    with_stk ? "" : "not checked ", with_stk ? stk : 0U,
-		    g1 + g2 + t3 + stk == 0U ? "PASS" : "FAIL");
+		    group1_changed + group2_changed + group3_changed + stk == 0U ? "PASS" : "FAIL");
 #endif
-	return g1 + g2 + t3 + stk;
+	return group1_changed + group2_changed + group3_changed + stk;
 }
 
 static unsigned int fails;
 
-static void check(const struct shell *sh, const char *what, bool ok)
+static void check(const struct shell *sh, const char *what, bool accepted)
 {
-	shell_print(sh, "  %-4s %s", ok ? "ok" : "FAIL", what);
-	fails += ok ? 0U : 1U;
+	shell_print(sh, "  %-4s %s", accepted ? "ok" : "FAIL", what);
+	fails += accepted ? 0U : 1U;
 }
 
 /* k_thread_foreach() runs its callback with the scheduler lock held: a shell_print() there is lost.
@@ -306,24 +306,24 @@ struct thr_ctx {
 	unsigned int n, total;
 };
 
-static void thr_cb(const struct k_thread *t, void *user)
+static void thr_cb(const struct k_thread *thread, void *user)
 {
-	struct thr_ctx *c = user;
-	const char *name = k_thread_name_get((k_tid_t)t);
+	struct thr_ctx *context = user;
+	const char *name = k_thread_name_get((k_tid_t)thread);
 
-	if (c->total++ < MAX_THREADS) {
-		c->t[c->n].name = name != NULL ? name : "?";
-		c->t[c->n].start = t->stack_info.start;
-		c->t[c->n].size = t->stack_info.size;
-		c->n++;
+	if (context->total++ < MAX_THREADS) {
+		context->t[context->n].name = name != NULL ? name : "?";
+		context->t[context->n].start = thread->stack_info.start;
+		context->t[context->n].size = thread->stack_info.size;
+		context->n++;
 	}
 }
 
 int tx_boot_report(const struct shell *sh)
 {
-	void *km = k_malloc(32), *lm = malloc(32);
+	void *kernel_block = k_malloc(32), *libc_block = malloc(32);
 	const uint32_t own = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
-	const uintptr_t rx = tx_last_rx_buf();
+	const uintptr_t rx_address = tx_last_rx_buf();
 	static struct thr_ctx ctx;
 
 	fails = 0U;
@@ -334,46 +334,46 @@ int tx_boot_report(const struct shell *sh)
 		    (unsigned int)(__esp_sdr_grp3_end - __esp_sdr_grp3_start),
 		    (unsigned int)(GRP3_MAX - GRP3_ORG));
 	shell_print(sh, "  k_malloc block %p (group %u), malloc block %p (group %u), last receive buffer "
-		    "0x%08lx (group %u)", km, GROUP_OF(km), lm, GROUP_OF(lm), (unsigned long)rx,
-		    GROUP_OF(rx));
+		    "0x%08lx (group %u)", kernel_block, GROUP_OF(kernel_block), libc_block, GROUP_OF(libc_block), (unsigned long)rx_address,
+		    GROUP_OF(rx_address));
 	check(sh, "image ends below group 1", (uintptr_t)_end <= TX_GROUP1);
 	check(sh, "libc arena ends below group 1", (uintptr_t)_heap_sentry <= TX_GROUP1);
 	check(sh, "group 3 section starts at 0x2f060000", (uintptr_t)__esp_sdr_grp3_start == GRP3_ORG);
 	check(sh, "group 3 section ends below the ROM boot stack", (uintptr_t)__esp_sdr_grp3_end <= GRP3_MAX);
-	check(sh, "kernel heap block is in group 3", km != NULL && GROUP_OF(km) == 3U);
-	check(sh, "libc heap block is in group 0", lm != NULL && GROUP_OF(lm) == 0U);
-	if (rx != 0U) {
-		check(sh, "receive buffers are in group 3", GROUP_OF(rx) == 3U);
+	check(sh, "kernel heap block is in group 3", kernel_block != NULL && GROUP_OF(kernel_block) == 3U);
+	check(sh, "libc heap block is in group 0", libc_block != NULL && GROUP_OF(libc_block) == 0U);
+	if (rx_address != 0U) {
+		check(sh, "receive buffers are in group 3", GROUP_OF(rx_address) == 3U);
 	} else {
 		shell_print(sh, "  --   no frame seen yet (send a ping, then tx boot again): receive buffer group unchecked");
 	}
-	k_free(km);
-	free(lm);
+	k_free(kernel_block);
+	free(libc_block);
 	for (unsigned int i = 0; i < arch_num_cpus(); i++) {
-		const uintptr_t is = (uintptr_t)_kernel.cpus[i].irq_stack;
+		const uintptr_t stack_pointer = (uintptr_t)_kernel.cpus[i].irq_stack;
 
-		shell_print(sh, "  interrupt stack top cpu %u: %08lx (group %u)", i, (unsigned long)is,
-			    GROUP_OF(is - 1U));
-		check(sh, "interrupt stack is in group 3", GROUP_OF(is - 1U) == 3U);
+		shell_print(sh, "  interrupt stack top cpu %u: %08lx (group %u)", i, (unsigned long)stack_pointer,
+			    GROUP_OF(stack_pointer - 1U));
+		check(sh, "interrupt stack is in group 3", GROUP_OF(stack_pointer - 1U) == 3U);
 	}
 	ctx.n = ctx.total = 0U;
 	k_thread_foreach_unlocked(thr_cb, &ctx);
 	for (unsigned int i = 0; i < ctx.n; i++) {
-		const uintptr_t a = ctx.t[i].start;
+		const uintptr_t address = ctx.t[i].start;
 
-		char w[16];
-		const char *n = ctx.t[i].name;
+		char width[16];
+		const char *count = ctx.t[i].name;
 		/* what CPU 1 or the stream's timing runs on stays internal, and in no DAC bank */
-		const bool internal = strcmp(n, "tx_flip") == 0 || strcmp(n, "tx_stat") == 0 ||
-				      strncmp(n, "idle", 4) == 0;
+		const bool internal = strcmp(count, "tx_flip") == 0 || strcmp(count, "tx_stat") == 0 ||
+				      strncmp(count, "idle", 4) == 0;
 
-		shell_print(sh, "  stack %-14s %08lx size %5u %s", n, (unsigned long)a, (unsigned int)ctx.t[i].size,
-			    where(a, w, sizeof(w)));
+		shell_print(sh, "  stack %-14s %08lx size %5u %s", count, (unsigned long)address, (unsigned int)ctx.t[i].size,
+			    where(address, width, sizeof(width)));
 		/* the half duplex layout's receive threads have their stacks in the receive mode's data (group 1) */
-		check(sh, "  thread stack is not in a DAC bank", in_psram(a) || in_rx_data(a) ||
-		      (GROUP_OF(a) != 1U && GROUP_OF(a) != 2U));
+		check(sh, "  thread stack is not in a DAC bank", in_psram(address) || in_rx_data(address) ||
+		      (GROUP_OF(address) != 1U && GROUP_OF(address) != 2U));
 		if (internal) {
-			check(sh, "  the flip, status and idle threads' stacks are internal", !in_psram(a));
+			check(sh, "  the flip, status and idle threads' stacks are internal", !in_psram(address));
 		}
 	}
 	check(sh, "all threads listed", ctx.total == ctx.n);

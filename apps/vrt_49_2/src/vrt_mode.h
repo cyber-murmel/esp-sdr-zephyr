@@ -80,29 +80,29 @@ struct vrt_mode {
 	uint32_t rx_starts, rx_stops, rx_fails, tx_starts, tx_fails, tx_ends, stray;
 };
 
-void vrt_mode_init(struct vrt_mode *m);
+void vrt_mode_init(struct vrt_mode *mode);
 
 /** 0, or -EBUSY for VRT_EV_TX_REQ when a run is asked or goes on, -EINVAL for VRT_EV_TX_DONE outside the tx state. */
-int vrt_mode_event(struct vrt_mode *m, enum vrt_mode_ev ev);
+int vrt_mode_event(struct vrt_mode *mode, enum vrt_mode_ev event);
 
 /**
  * The owner gives up on a transmit request that nobody has started (the caller's wait ran out): true if it
  * was still queued and is cancelled (the caller is answered -ETIMEDOUT), false if it was already taken.
  */
-bool vrt_mode_cancel_tx(struct vrt_mode *m);
+bool vrt_mode_cancel_tx(struct vrt_mode *mode);
 
 /** The result a failed RX_START reports when the threads were started and could not be ended again. */
 #define VRT_ERR_PARTIAL (-EIO)
 
 /** What the owner does next (VRT_ACT_NONE: nothing, wait for an event). */
-enum vrt_mode_act vrt_mode_next(const struct vrt_mode *m);
+enum vrt_mode_act vrt_mode_next(const struct vrt_mode *mode);
 
 /** The owner did `act`: ret 0 or -errno. */
-void vrt_mode_done(struct vrt_mode *m, enum vrt_mode_act act, int ret);
+void vrt_mode_done(struct vrt_mode *mode, enum vrt_mode_act act, int ret);
 
 /** The receive mode is wanted: a subscriber, enabled, and no transmit run asked. */
-bool vrt_mode_want_rx(const struct vrt_mode *m);
+bool vrt_mode_want_rx(const struct vrt_mode *mode);
 
-const char *vrt_mode_name(enum vrt_mode_state s);
+const char *vrt_mode_name(enum vrt_mode_state state);
 
 #endif /* VRT_MODE_H_ */

@@ -47,18 +47,18 @@ static atomic_t rx_mode = ATOMIC_INIT(VRT_RX_DECIM_CIC);
 BUILD_ASSERT(ESP_SDR_SAMPLES_MAX / VRT_RX_DECIM_MIN <= CONFIG_APP_RX_BURST_SAMPLES + 3U);
 BUILD_ASSERT(sizeof(struct esp_sdr_iq16) == sizeof(struct esp_sdr_iq16));
 
-int vrt_rx_set_rate(uint32_t hz)
+int vrt_rx_set_rate(uint32_t freq_hz)
 {
-	uint32_t fs = esp_sdr_rx_rate_hz(CONFIG_APP_RX_RATE), m;
+	uint32_t sample_rate_hz = esp_sdr_rx_rate_hz(CONFIG_APP_RX_RATE), mask;
 
-	if (hz == 0U || fs % hz != 0U) {
+	if (freq_hz == 0U || sample_rate_hz % freq_hz != 0U) {
 		return -EINVAL;
 	}
-	m = fs / hz;
-	if (m != 1U && (m < VRT_RX_DECIM_MIN || m > ESP_SDR_RX_DECIM_MAX)) {
+	mask = sample_rate_hz / freq_hz;
+	if (mask != 1U && (mask < VRT_RX_DECIM_MIN || mask > ESP_SDR_RX_DECIM_MAX)) {
 		return -EINVAL;
 	}
-	atomic_set(&rx_decim, (atomic_val_t)m);
+	atomic_set(&rx_decim, (atomic_val_t)mask);
 	return 0;
 }
 
@@ -101,60 +101,60 @@ static void capture(void *p1, void *p2, void *p3)
 	}
 
 	for (;;) {
-		struct vrt_rx_burst *b;
+		struct vrt_rx_burst *burst;
 
-		if (k_mem_slab_alloc(&burst_slab, (void **)&b, K_NO_WAIT) != 0) {
+		if (k_mem_slab_alloc(&burst_slab, (void **)&burst, K_NO_WAIT) != 0) {
 			/* Process side is behind: wait, which also lets it run on one CPU. */
 			atomic_inc(&stalls);
-			(void)k_mem_slab_alloc(&burst_slab, (void **)&b, K_FOREVER);
+			(void)k_mem_slab_alloc(&burst_slab, (void **)&burst, K_FOREVER);
 		}
-		uint32_t m = (uint32_t)atomic_get(&rx_decim);
+		uint32_t mask = (uint32_t)atomic_get(&rx_decim);
 
-		if (m > 1U) {
+		if (mask > 1U) {
 			/* Whole bank, decimated on the capture core while it still holds the bank. */
 			enum vrt_rx_decim mode = (enum vrt_rx_decim)atomic_get(&rx_mode);
-			size_t n;
+			size_t count;
 			uint64_t first;
 
 			if (mode == VRT_RX_DECIM_FOLD) {
-				ret = esp_sdr_rx_capture_folded(rate, ESP_SDR_SAMPLES_MAX / m * m,
-								 m, (struct esp_sdr_iq16 *)b->iq,
-								 ARRAY_SIZE(b->iq), &n, &first);
-				b->full_scale = 512;
+				ret = esp_sdr_rx_capture_folded(rate, ESP_SDR_SAMPLES_MAX / mask * mask,
+								 mask, (struct esp_sdr_iq16 *)burst->iq,
+								 ARRAY_SIZE(burst->iq), &count, &first);
+				burst->full_scale = 512;
 			} else {
-				ret = esp_sdr_rx_capture_decimated(rate, ESP_SDR_SAMPLES_MAX / m * m,
-								    m, (struct esp_sdr_iq16 *)b->iq,
-								    ARRAY_SIZE(b->iq), &n, &first);
-				b->full_scale = 32768;
+				ret = esp_sdr_rx_capture_decimated(rate, ESP_SDR_SAMPLES_MAX / mask * mask,
+								    mask, (struct esp_sdr_iq16 *)burst->iq,
+								    ARRAY_SIZE(burst->iq), &count, &first);
+				burst->full_scale = 32768;
 			}
-			b->count = n;
-			b->timestamp_ns = first;
-			b->rate_hz = esp_sdr_rx_rate_hz(rate) / m;
+			burst->count = count;
+			burst->timestamp_ns = first;
+			burst->rate_hz = esp_sdr_rx_rate_hz(rate) / mask;
 		} else {
 			uint64_t first;
 
 			/* Converted under the radio lock: a TX session reuses the bank. */
 			ret = esp_sdr_rx_capture_iq(rate, CONFIG_APP_RX_BURST_SAMPLES,
-						    (struct esp_sdr_iq16 *)b->iq, &first);
+						    (struct esp_sdr_iq16 *)burst->iq, &first);
 			if (ret == 0) {
-				b->count = CONFIG_APP_RX_BURST_SAMPLES;
+				burst->count = CONFIG_APP_RX_BURST_SAMPLES;
 				/* The engine starts on the trigger: arming time is the first sample. */
-				b->timestamp_ns = first;
-				b->rate_hz = esp_sdr_rx_rate_hz(rate);
-				b->full_scale = 512;
+				burst->timestamp_ns = first;
+				burst->rate_hz = esp_sdr_rx_rate_hz(rate);
+				burst->full_scale = 512;
 			}
 		}
 		if (ret != 0) {
 			LOG_WRN("capture failed (%d)", ret);
-			k_mem_slab_free(&burst_slab, b);
+			k_mem_slab_free(&burst_slab, burst);
 			k_sleep(K_MSEC(100));
 			continue;
 		}
-		b->seq = seq++;
-		b->freq_mhz = esp_sdr_get_freq();
-		b->gain = esp_sdr_rx_get_gain();
+		burst->seq = seq++;
+		burst->freq_mhz = esp_sdr_get_freq();
+		burst->gain = esp_sdr_rx_get_gain();
 		atomic_set(&capture_cpu, arch_curr_cpu()->id);
-		k_msgq_put(&burst_q, &b, K_FOREVER);
+		k_msgq_put(&burst_q, &burst, K_FOREVER);
 
 		if (CONFIG_APP_RX_BURST_INTERVAL_MS > 0) {
 			k_sleep(K_MSEC(CONFIG_APP_RX_BURST_INTERVAL_MS));
@@ -174,25 +174,25 @@ static void process(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	for (;;) {
-		struct vrt_rx_burst *b;
+		struct vrt_rx_burst *burst;
 		uint64_t sum = 0;
 		int64_t now;
 
-		k_msgq_get(&burst_q, &b, K_FOREVER);
+		k_msgq_get(&burst_q, &burst, K_FOREVER);
 		atomic_set(&process_cpu, arch_curr_cpu()->id);
 
 		/* Integer energy: at most 2 * 32768^2 per sample, fits 32 bits unsigned. */
-		for (size_t j = 0; j < b->count; j++) {
-			int32_t i = b->iq[j].i, q = b->iq[j].q;
+		for (size_t j = 0; j < burst->count; j++) {
+			int32_t i = burst->iq[j].i, q = burst->iq[j].q;
 
 			sum += (uint32_t)(i * i) + (uint32_t)(q * q);
 		}
-		power = (float)sum / (float)b->count /
-			((float)b->full_scale * (float)b->full_scale);
-		vrt_rx_burst(b);
+		power = (float)sum / (float)burst->count /
+			((float)burst->full_scale * (float)burst->full_scale);
+		vrt_rx_burst(burst);
 		bursts++;
-		samples += b->count;
-		k_mem_slab_free(&burst_slab, b);
+		samples += burst->count;
+		k_mem_slab_free(&burst_slab, burst);
 
 		now = k_uptime_get();
 		if (now - window_start >= 1000) {

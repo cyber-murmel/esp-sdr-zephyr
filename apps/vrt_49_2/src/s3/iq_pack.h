@@ -37,7 +37,7 @@ size_t iq_samples_per_words(unsigned int bits, size_t max_words);
  * scale 512 raw, 32768 decimated); 8 and 12-bit items are scaled to their own
  * full scale (2^(bits-1)), rounded and saturated. Returns words written.
  */
-size_t iq_pack(const struct esp_sdr_iq16 *s, size_t n, unsigned int bits, int32_t full_scale,
+size_t iq_pack(const struct esp_sdr_iq16 *samples, size_t count, unsigned int bits, int32_t full_scale,
 	       uint32_t *words);
 
 /*
@@ -45,7 +45,7 @@ size_t iq_pack(const struct esp_sdr_iq16 *s, size_t n, unsigned int bits, int32_
  * full scale 32767, 16-bit items as they are); returns samples written, at
  * most max.
  */
-size_t iq_unpack(const uint32_t *words, size_t nwords, unsigned int bits, int16_t *iq,
+size_t iq_unpack(const uint32_t *words, size_t nwords, unsigned int bits, int16_t *iq_samples,
 		 size_t max);
 
 #endif /* STREAM_IQ_PACK_H_ */

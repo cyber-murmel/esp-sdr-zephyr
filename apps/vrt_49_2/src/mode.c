@@ -45,7 +45,7 @@ extern char __esp_sdr_grp3_end[];
 
 atomic_t vrt_rx_quit;
 
-static struct vrt_mode m;
+static struct vrt_mode owner_state;
 /* the action the owner is on (VRT_ACT_NONE between them), under mlock: a request that waits for it is not cancelled */
 static enum vrt_mode_act cur_act;
 /* the machine's state: written by the control code and the owner under it, read by the status commands */
@@ -77,39 +77,39 @@ static struct {
 
 /* ---- the stamps of a switch ---- */
 
-static uint32_t us_between(enum mode_stamp from, enum mode_stamp to)
+static uint32_t us_between(enum mode_stamp from, enum mode_stamp to_stamp)
 {
-	return hx.ev[to] >= hx.ev[from] && hx.ev[from] != 0U && hx.ev[to] != 0U ?
-		       k_cyc_to_us_floor32((uint32_t)(hx.ev[to] - hx.ev[from])) : 0U;
+	return hx.ev[to_stamp] >= hx.ev[from] && hx.ev[from] != 0U && hx.ev[to_stamp] != 0U ?
+		       k_cyc_to_us_floor32((uint32_t)(hx.ev[to_stamp] - hx.ev[from])) : 0U;
 }
 
-void mode_stamp(enum mode_stamp e)
+void mode_stamp(enum mode_stamp stamp)
 {
 	const uint64_t now = k_cycle_get_64();
 	k_spinlock_key_t key = k_spin_lock(&ev_lock);
 
-	if (e == MODE_T_RX_REQ) {
+	if (stamp == MODE_T_RX_REQ) {
 		hx.ev[MODE_T_RX_REQ] = hx.ev[MODE_T_RX_THREADS] = hx.ev[MODE_T_RX_NODE] = hx.ev[MODE_T_RX_FRAME] = 0U;
-	} else if (e == MODE_T_TX_REQ) {
+	} else if (stamp == MODE_T_TX_REQ) {
 		hx.ev[MODE_T_TX_REQ] = hx.ev[MODE_T_TX_QUIET] = hx.ev[MODE_T_TX_READY] = hx.ev[MODE_T_TX_FLIP] = 0U;
 		hx.ev[MODE_T_TX_END] = 0U;
 	}
-	if (hx.ev[e] == 0U) {
-		hx.ev[e] = now;
+	if (hx.ev[stamp] == 0U) {
+		hx.ev[stamp] = now;
 	} else {
-		e = MODE_T_N;
+		stamp = MODE_T_N;
 	}
 	k_spin_unlock(&ev_lock, key);
-	if (e == MODE_T_RX_FRAME) {
+	if (stamp == MODE_T_RX_FRAME) {
 		LOG_INF("rx up: threads %u us, first node %u us, first frame %u us after the request (%u ms after the last tx end)",
 			us_between(MODE_T_RX_REQ, MODE_T_RX_THREADS), us_between(MODE_T_RX_REQ, MODE_T_RX_NODE),
 			us_between(MODE_T_RX_REQ, MODE_T_RX_FRAME),
 			hx.tx_end_at != 0U ? k_cyc_to_ms_floor32((uint32_t)(hx.ev[MODE_T_RX_FRAME] - hx.tx_end_at)) : 0U);
-	} else if (e == MODE_T_TX_FLIP) {
+	} else if (stamp == MODE_T_TX_FLIP) {
 		LOG_INF("tx up: rx quiet %u us (ring was %s), engine %u us, first flip %u us after the request",
 			us_between(MODE_T_TX_REQ, MODE_T_TX_QUIET), hx.rx_was_streaming ? "running" : "stopped",
 			us_between(MODE_T_TX_REQ, MODE_T_TX_READY), us_between(MODE_T_TX_REQ, MODE_T_TX_FLIP));
-	} else if (e == MODE_T_TX_END) {
+	} else if (stamp == MODE_T_TX_END) {
 		hx.tx_end_at = now;
 		LOG_INF("tx ended, %u ms after the request", us_between(MODE_T_TX_REQ, MODE_T_TX_END) / 1000U);
 	}
@@ -150,10 +150,10 @@ unsigned int mode_check(const char *when)
 
 /* ---- the machine, from the control code ---- */
 
-static int event(enum vrt_mode_ev ev)
+static int event(enum vrt_mode_ev mode_event)
 {
 	k_spinlock_key_t key = k_spin_lock(&mlock);
-	int ret = vrt_mode_event(&m, ev);
+	int ret = vrt_mode_event(&owner_state, mode_event);
 
 	k_spin_unlock(&mlock, key);
 	k_sem_give(&wake);
@@ -165,18 +165,18 @@ void mode_sub(bool live)
 	(void)event(live ? VRT_EV_SUB : VRT_EV_UNSUB);
 }
 
-void mode_rx_enable(bool on)
+void mode_rx_enable(bool enabled)
 {
-	(void)event(on ? VRT_EV_RX_ENABLE : VRT_EV_RX_DISABLE);
+	(void)event(enabled ? VRT_EV_RX_ENABLE : VRT_EV_RX_DISABLE);
 }
 
 enum vrt_mode_state mode_state(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&mlock);
-	const enum vrt_mode_state s = m.state;
+	const enum vrt_mode_state current = owner_state.state;
 
 	k_spin_unlock(&mlock, key);
-	return s;
+	return current;
 }
 
 enum vrt_mode_state mode_hold(void)
@@ -209,16 +209,16 @@ void mode_rx_leave(void)
 bool mode_tx_pending(void)
 {
 	k_spinlock_key_t key = k_spin_lock(&mlock);
-	const bool p = m.tx_req;
+	const bool pending = owner_state.tx_req;
 
 	k_spin_unlock(&mlock, key);
-	return p;
+	return pending;
 }
 
-static void tx_done_cb(const struct tx_stats *s)
+static void tx_done_cb(const struct tx_stats *stats)
 {
 	if (tx_user_done != NULL) {
-		tx_user_done(s);
+		tx_user_done(stats);
 	}
 	atomic_set(&tx_end, 1);
 	k_sem_give(&wake);
@@ -233,7 +233,7 @@ int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *
 	k_mutex_lock(&req_lock, K_FOREVER);
 	k_sem_reset(&tx_ack);
 	key = k_spin_lock(&mlock);
-	ret = vrt_mode_event(&m, VRT_EV_TX_REQ);
+	ret = vrt_mode_event(&owner_state, VRT_EV_TX_REQ);
 	if (ret == 0) {
 		txc = *cfg;
 		tx_user_done = done;
@@ -253,7 +253,7 @@ int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *
 		 * host that was told it did not; one it is starting right now is waited for (a few ms). */
 		key = k_spin_lock(&mlock);
 		started = cur_act == VRT_ACT_TX_START;
-		if (!started && vrt_mode_cancel_tx(&m)) {
+		if (!started && vrt_mode_cancel_tx(&owner_state)) {
 			tx_waiting = false;
 			ret = -ETIMEDOUT;
 		} else {
@@ -268,7 +268,7 @@ int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *
 		(void)k_sem_take(&tx_ack, K_SECONDS(10));
 	}
 	key = k_spin_lock(&mlock);
-	ret = m.tx_ret;
+	ret = owner_state.tx_ret;
 	k_spin_unlock(&mlock, key);
 	k_mutex_unlock(&req_lock);
 	return ret;
@@ -279,7 +279,7 @@ int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *
 
 static int rx_start(void)
 {
-	uint32_t t[5];
+	uint32_t stamps[5];
 	int ret;
 
 	if (!esp_sdr_ready) {
@@ -294,16 +294,16 @@ static int rx_start(void)
 		return -EBUSY;
 	}
 	mode_stamp(MODE_T_RX_REQ);
-	t[0] = k_cycle_get_32();
+	stamps[0] = k_cycle_get_32();
 	esp_sdr_hdx_free_arm();
-	t[1] = k_cycle_get_32();
+	stamps[1] = k_cycle_get_32();
 	atomic_set(&vrt_rx_quit, 0);
 	ret = radio_threads_start();
-	t[2] = k_cycle_get_32();
+	stamps[2] = k_cycle_get_32();
 	if (ret == 0) {
 		ret = rxs_threads_start();
 	}
-	t[3] = k_cycle_get_32();
+	stamps[3] = k_cycle_get_32();
 	if (ret != 0) {
 		LOG_WRN("the receive mode cannot start: %d", ret);
 		/* what started goes again: no receive thread outlives a failed start (an idle board has none) */
@@ -315,9 +315,9 @@ static int rx_start(void)
 		return ret;
 	}
 	radio_enable(true);
-	t[4] = k_cycle_get_32();
+	stamps[4] = k_cycle_get_32();
 	for (int k = 0; k < 4; k++) {
-		hx.rx_us[k] = k_cyc_to_us_floor32(t[k + 1] - t[k]);
+		hx.rx_us[k] = k_cyc_to_us_floor32(stamps[k + 1] - stamps[k]);
 	}
 	mode_stamp(MODE_T_RX_THREADS);
 	return 0;
@@ -453,7 +453,7 @@ static void owner_loop(void)
 			}
 #endif
 			key = k_spin_lock(&mlock);
-			act = vrt_mode_next(&m);
+			act = vrt_mode_next(&owner_state);
 			cur_act = act;
 			k_spin_unlock(&mlock, key);
 			if (act == VRT_ACT_NONE) {
@@ -462,11 +462,11 @@ static void owner_loop(void)
 			k_mutex_lock(&rx_lock, K_FOREVER);
 			ret = perform(act);
 			key = k_spin_lock(&mlock);
-			vrt_mode_done(&m, act, ret);
+			vrt_mode_done(&owner_state, act, ret);
 			cur_act = VRT_ACT_NONE;
 #if defined(CONFIG_APP_VRT_TX)
-			answer = tx_waiting && !m.tx_req;
-			tx_waiting = tx_waiting && m.tx_req;
+			answer = tx_waiting && !owner_state.tx_req;
+			tx_waiting = tx_waiting && owner_state.tx_req;
 #endif
 			k_spin_unlock(&mlock, key);
 			k_mutex_unlock(&rx_lock);
@@ -481,7 +481,7 @@ static void owner_loop(void)
 			bool failed;
 			k_spinlock_key_t key = k_spin_lock(&mlock);
 
-			failed = m.rx_failed || m.stop_failed || m.fin_failed;
+			failed = owner_state.rx_failed || owner_state.stop_failed || owner_state.fin_failed;
 			k_spin_unlock(&mlock, key);
 			last_retry = k_uptime_get();
 			if (failed) {
@@ -491,13 +491,13 @@ static void owner_loop(void)
 	}
 }
 
-static void owner_entry(void *a, void *b, void *c)
+static void owner_entry(void *p1, void *p2, void *p3)
 {
 	int ret;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	/* the library, then the first tune as `tx init` does it: the dump engine's setup runs once, before any mode */
 	ret = esp_sdr_init();
 	if (ret == 0) {
@@ -514,7 +514,7 @@ static void owner_entry(void *a, void *b, void *c)
 void mode_init(struct net_if *iface)
 {
 	ARG_UNUSED(iface);
-	vrt_mode_init(&m);
+	vrt_mode_init(&owner_state);
 	k_thread_create(&owner_thread, owner_stack, K_THREAD_STACK_SIZEOF(owner_stack), owner_entry, NULL, NULL,
 			NULL, OWNER_PRIO, 0, K_FOREVER);
 	k_thread_name_set(&owner_thread, "vrt_mode");
@@ -528,18 +528,18 @@ void mode_init(struct net_if *iface)
 
 void mode_print(const struct shell *sh)
 {
-	struct vrt_mode s;
+	struct vrt_mode mode;
 	k_spinlock_key_t key = k_spin_lock(&mlock);
 
-	s = m;
+	mode = owner_state;
 	k_spin_unlock(&mlock, key);
 	shell_print(sh, "mode: %s, subscriber %s, receive %s, ring %s; rx starts %u (failed %u), stops %u, tx starts %u "
-		    "(failed %u), ends %u, stray ends %u%s%s%s%s", vrt_mode_name(s.state), s.sub ? "yes" : "no",
-		    s.rx_enabled ? "enabled" : "disabled (vrt rx start)", esp_sdr_diag16_active() ? "running" : "stopped",
-		    s.rx_starts, s.rx_fails, s.rx_stops, s.tx_starts, s.tx_fails, s.tx_ends, s.stray,
-		    s.rx_failed ? ", the last receive start failed" : "", s.stop_failed ? ", the last stop failed" : "",
-		    s.rx_dead ? ", the receive mode does not run (being stopped)" : "",
-		    s.fin_failed ? ", the end of the run is not cleaned up" : "");
+		    "(failed %u), ends %u, stray ends %u%s%s%s%s", vrt_mode_name(mode.state), mode.sub ? "yes" : "no",
+		    mode.rx_enabled ? "enabled" : "disabled (vrt rx start)", esp_sdr_diag16_active() ? "running" : "stopped",
+		    mode.rx_starts, mode.rx_fails, mode.rx_stops, mode.tx_starts, mode.tx_fails, mode.tx_ends, mode.stray,
+		    mode.rx_failed ? ", the last receive start failed" : "", mode.stop_failed ? ", the last stop failed" : "",
+		    mode.rx_dead ? ", the receive mode does not run (being stopped)" : "",
+		    mode.fin_failed ? ", the end of the run is not cleaned up" : "");
 	shell_print(sh, "mode: ownership register 0x%08x; canary checks %u, words changed %u",
 		    (unsigned int)sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG), hx.guard_checks, hx.guard_bad);
 	shell_print(sh, "mode: last rx request: threads %u us, first node %u us, first frame %u us; last tx request: "
