@@ -60,7 +60,8 @@ def flash_text(board, img, file):
         return (f"Hold SELECT while plugging the badge in, then copy {file} onto the RPI-RP2 drive.")
     if board == "esp32p4_function_ev_board" and chip == "esp32c6":
         return ("The C6 has no USB port of its own: build apps/c6_bootstrap for the P4 with "
-                f"-DC6_IMAGE=<{img['name']}.bin from the board's zip> and flash that to the P4; "
+                f"-DC6_IMAGE=<{img['name']}/{img['app']}.bin from the board's zip (the app image, not "
+                "merged.bin)> and flash that to the P4; "
                 "it installs the C6 image through esp-hosted-mcu over SDIO.")
     text = f"esptool --chip {chip} write-flash 0x0 {file}"
     if board == "why2025_badge" and chip == "esp32c6":
