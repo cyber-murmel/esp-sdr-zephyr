@@ -932,9 +932,14 @@ def tx_seq_payload(seq, length):
 
 
 def tx_expected(a, sf, bw):
-    """What `slora tx show` must say for the configuration (gain 0 and gain_max 0 included)."""
+    """What `slora tx show` must say for the configuration, the --tx-gain step included."""
     return {"ch_khz": khz(a.freq), "sf": sf, "bw": bw, "cr": a.cr, "sync": sync_byte(a.sync),
-            "inv": a.tx_inv, "cfo": int(a.cfo), "gain": 0, "gain_max": 0}
+            "inv": a.tx_inv, "cfo": int(a.cfo), "gain": tx_gain(a)}
+
+
+def tx_gain(a):
+    """The S3 transmit step asked for: 0 (weakest) unless --tx-gain says otherwise."""
+    return int(getattr(a, "tx_gain", 0) or 0)
 
 
 def check_tx_band(freq):
@@ -1010,7 +1015,8 @@ def txper_sx_args(a, sf, bw):
 def configure_tx(tx, a, sf, bw):
     """Set the soft transmitter (gain 0) and read it back; ToolError on any difference."""
     tx.command("slora tx cfg %s %d %d %d" % (mhz_arg(a.freq), sf, bw, a.cr))
-    tx.command("slora tx opt 0 %d %d %d %d" % (a.tx_inv, int(a.cfo), sync_byte(a.sync), a.amp))
+    tx.command("slora tx opt %d %d %d %d %d" % (tx_gain(a), a.tx_inv, int(a.cfo),
+                                                 sync_byte(a.sync), a.amp))
     tx.verified = False
     got = parse_tx_show(tx.command("slora tx show"))
     check_readback(got, tx_expected(a, sf, bw), "soft transmitter settings")
@@ -1176,6 +1182,9 @@ def build_parser():
                    help="preamble the app sends (APP_SX_PREAMBLE), for the airtime")
     p = sub.add_parser("txper", help="packet error rate of the S3 soft transmitter at the SX1280")
     p.add_argument("--freq", default="2450", help="MHz, 2400 to 2483.5 (default 2450)")
+    p.add_argument("--tx-gain", type=int, default=0, choices=range(0, 18), metavar="STEP",
+                   help="S3 transmit step, 0 (weakest, default) to 17; the firmware's "
+                   "APP_LORA_TX_GAIN_MAX must allow it")
     p.add_argument("--sx-freq", help="MHz the SX1280 listens on, if not --freq (offset and "
                    "image tests)")
     p.add_argument("--sf", type=int, nargs="+", choices=range(5, 13), metavar="SF")

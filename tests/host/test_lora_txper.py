@@ -78,12 +78,22 @@ def test_configure_tx_sends_gain_zero_and_accepts_match():
                         "slora tx show"]
 
 
-@pytest.mark.parametrize("kw", [dict(gain=1), dict(gain_max=2), dict(sf=8), dict(bw=406),
+@pytest.mark.parametrize("kw", [dict(gain=1), dict(sf=8), dict(bw=406),
                                 dict(ch=2451000), dict(cr=2), dict(sync=0x44), dict(inv=1),
                                 dict(cfo=10)])
 def test_configure_tx_refuses_mismatch(kw):
     with pytest.raises(lc.ToolError, match="differs"):
         lc.configure_tx(FakeTx(**kw), args(), 7, 812)
+
+
+def test_configure_tx_sends_and_checks_tx_gain():
+    a = args()
+    a.tx_gain = 7
+    tx = FakeTx(gain=7, gain_max=17)
+    lc.configure_tx(tx, a, 7, 812)
+    assert tx.lines[1] == "slora tx opt 7 0 0 18 100"
+    with pytest.raises(lc.ToolError, match="differs"):
+        lc.configure_tx(FakeTx(gain=0, gain_max=17), a, 7, 812)
 
 
 def test_configure_tx_refuses_missing_gain():
@@ -170,7 +180,7 @@ def test_board_txper(capsys):
     rx = lc.open_shell(rx_port)
     if sw:
         lc.select_switch(lc.open_serial_quiet(sw),
-                         load=int(os.environ.get("LORA_SWITCH_LOAD", "6")))
+                         load=int(os.environ.get("LORA_SWITCH_LOAD", "5")))
     row = lc.txper_one(tx, rx, a, 7, 812)
     print(lc.format_txper_row(row))
     assert row["per"] <= 0.1, row
