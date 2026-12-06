@@ -24,37 +24,29 @@ An ESP32-S31-Function-CoreBoard-1 or a VIEWE PLCM-UES31S043H800V480C-U acts as a
 `osmosdr <../README.rst>`__ USB device on its USB 2.0 high-speed port, the radio on the
 same chip.
 
-- The host sees the same vendor interface as the S3's osmosdr app (VID 0x2fe3, PID 0x0005),
-  with 512-byte bulk packets.
+- The host sees the same vendor interface and USB IDs as the S3's osmosdr app, with 512-byte bulk
+  packets.
 - The Soapy module and ``../tools/esdr_usb`` work unchanged.
 - The samples come from the gapless ring through the modem's diagnostic bus
-  (``esp_sdr_diag16.h``); `Gapless receive <../../../doc/samples/rings.md>`__ describes the ring.
-
-Copy or no copy
-===============
-
-By default ``batch_send()`` copies eight ring nodes (32 KiB) into one of three buffers per USB
-transfer. ``CONFIG_APP_HS_ZEROCOPY=y`` (west build ``-- -DCONFIG_APP_HS_ZEROCOPY=y``) hands the ring's
-own slab of eight nodes to USB instead: the ring's descriptors are re-pointed at one of three spare
-slabs (``esp_sdr_diag16_slab_detach()``), and the transfer's completion gives the memory back. The RAM is
-the same either way (the three spares move from the app into the library). A batch is dropped, with
-the overflow flag, when no spare is free, as with three transfers out today; the library also drops it
-when the DMA was too close to the slab to prove the swap in time (``slab_close`` and ``slab_stale`` in
-the ``ring stopped`` log). Checking an image: the samples of a held transfer cannot be told from a
-DMA overwrite by the block headers (the DMA never writes the hole), so a stream check needs a
-known signal (a tone, checked on the host for steps and repeats).
-
-Measured on the CoreBoard at 20 MS/s (HS port alone on its hub): 86 % of the CPU free against 80 % with
-the copy. Four runs of 300 s dropped no batch or one (the moment all three spares were out); none was
-refused as too close or stale. No repeated non-zero node in captures with forced gaps.
+  (``esp_sdr_diag16.h``).
+- `Gapless receive <../../../doc/samples/rings.md>`__ describes the ring.
 
 Rates and formats
 =================
 
 - Receive only, 8-bit items.
 - 20, 16, 10, 8, 5, 4, 3.2, 2.5 or 2 MS/s: 160 MHz over an even divider.
-- A host that asks ``ESDR_REQ_GET_RATES`` (``esdr_proto.h``; the SoapySDR module and
-  ``esdr_usb`` do) gets them all; an older one knows 20, 10 and 5.
+- A host that asks ``ESDR_REQ_GET_RATES`` gets them all. The SoapySDR module and ``esdr_usb`` do.
+- An older host knows 20, 10 and 5.
+
+Copy or no copy
+===============
+
+By default each USB transfer carries a copy of eight ring nodes. ``CONFIG_APP_HS_ZEROCOPY=y``
+hands the ring's own slab to USB instead (west build ``-- -DCONFIG_APP_HS_ZEROCOPY=y``). It
+leaves 86 % of the CPU free at 20 MS/s against 80 % with the copy
+(`M <../../../doc/apps/osmosdr/internals.md#osmosdr-on-the-esp32-s31-copy-or-no-copy>`__). The mechanism, the drop cases and how
+to check an image are in `osmosdr internals <../../../doc/apps/osmosdr/internals.md#osmosdr-on-the-esp32-s31-copy-or-no-copy>`__.
 
 Hardware
 ********
@@ -81,12 +73,12 @@ Connecting it
 VBUS on J4
 ----------
 
-**The HS port is the board's USB-A socket J4, and its VBUS is always driven** (a TPS2051C with
-its enable pulled high, no GPIO).
+**The HS port is the board's USB-A socket J4, and its VBUS is always driven.** A TPS2051C has its
+enable pulled high, with no GPIO.
 
 - A plain A-to-A cable ties the board's 5 V to the host's.
-- Use one with VBUS cut, or tape over pin 1 of the plug, from J4 to a USB-A port of the host, and
-  power the board from one of its USB-C ports.
+- Use a cable with VBUS cut, or tape over pin 1 of the plug, from J4 to a USB-A port of the host.
+- Power the board from one of its USB-C ports.
 - An A-to-C cable into a host's USB-C port cannot work: the cable makes the host the sink.
 - An A-to-C cable with VBUS cut and a C-to-A adapter on its C end does work.
 
@@ -96,15 +88,10 @@ The cable
 **The cable decides whether this is high speed at all.** Cut only VBUS and leave the data pair
 twisted and whole.
 
-- A first cable, with its data pair not kept that way, passed the chirp and worked at
-  12 Mbit/s.
-- At 480 Mbit/s the host saw ``device descriptor read/64, error -71``: the chip's receiver
-  decoded not one start-of-frame packet at its boot squelch setting, and lost most packets at
-  any lower one.
-- With a proper cable the same image enumerates first time.
-- A USB stick plugged straight into J4, with the controller in host mode, showed the chip's own
-  path clean: 620 of 620 descriptor reads over 13 of the 16 squelch settings, the boot value
-  among them.
+- Symptom: the host saw ``device descriptor read/64, error -71`` at 480 Mbit/s, or the link
+  worked only at 12 Mbit/s.
+- Fix: a cable with the data pair intact. The same image then enumerates first time.
+- Evidence: `osmosdr internals <../../../doc/apps/osmosdr/internals.md#osmosdr-on-the-esp32-s31-the-cable>`__.
 
 Other ports and pads
 --------------------
@@ -123,8 +110,8 @@ USB-A socket is the OTG port, its VBUS is always driven, power and console are o
 socket. There the ring's 16 pads are the panel's data lines, GPIO 2 to 17, so this image leaves
 the display dark.
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 .. code-block:: console
 
@@ -136,19 +123,19 @@ Building and flashing
 The VIEWE board builds as ``ues31s043h800v480c_u/esp32s31/hpcore`` and flashes through its
 CH340, ``/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0``.
 
-The image boots through MCUboot (sysbuild, ``Kconfig.sysbuild``, ``sysbuild.cmake``): ``west flash`` writes MCUboot at
-0x2000 and the signed image into slot 0 at 0x20000 (the release's ``merged.bin`` holds both, to write at 0x0). The
-flash layout and MCUboot's trimmed configuration are ``apps/multiapp``'s (``boards/`` includes the layout too):
-Espressif's 8 MB table, two 3840 KiB slots, MCUboot in 56 KB, ED25519. The image is signed with MCUboot's public
-development key (``root-ed25519.pem`` in its tree) unless ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another.
-In that layout the storage partition, with the crystal correction's settings, is at 0x7b0000. On v0.4.0-rc1 it was at
-0xfb0000: a crystal calibration made then is not found, so calibrate again (there is no migration). The image has no
-software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so nothing has to stop the ring's DMA before a CPU
-reset, which does not reset it and which MCUboot's second stage, loaded into TCM groups 1 to 3, would meet in group 2. A fatal error halts; the
-reset button (and the UART bridge's RTS) pulls the chip's enable pin, which resets everything.
+- The image boots through MCUboot and is signed with MCUboot's public development key unless
+  ``-DSB_CONFIG_BOOT_SIGNATURE_KEY_FILE=<key>`` names another.
+- The flash layout is ``apps/multiapp``'s.
+- The crystal correction's storage partition moved: a calibration made with v0.4.0-rc1 is not
+  found, so calibrate again (there is no migration).
+- The image has no software reset, no shell and no watchdog. The reset button pulls the chip's
+  enable pin and resets everything; a fatal error halts.
+- The offsets, the layout and the reason are in
+  `osmosdr internals <../../../doc/apps/osmosdr/internals.md#osmosdr-on-the-esp32-s31-boot-and-flash-layout>`__.
 
-What the stream leaves of the CPU, without USB (``selftest.conf``) and in the log with it
-(``loadlog.conf``; under sysbuild the options carry the image's name):
+To see what the stream leaves of the CPU, build with ``selftest.conf`` (without USB) or
+``loadlog.conf`` (the load in the log, with USB). Under sysbuild the options carry the image's
+name:
 
 .. code-block:: console
 
@@ -157,13 +144,13 @@ What the stream leaves of the CPU, without USB (``selftest.conf``) and in the lo
    west build -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/osmosdr \
      -- -Dosmosdr_EXTRA_CONF_FILE=loadlog.conf
 
-`Apps <../../../doc/apps/index.md>`__ has the steps all apps share.
+`Build and flash <../../../doc/apps/build-and-flash.md>`__ has the steps all apps share.
 
 Usage
 *****
 
-Stream behaviour
-================
+Stream behavior
+===============
 
 Overflow
 --------
@@ -198,23 +185,23 @@ Gaps in the hosts
 Automatic gain
 --------------
 
-Automatic gain has no servo, the gain moves: its DC stays where the PHY's tables leave it, some
+Automatic gain has no servo, the gain moves. Its DC stays where the PHY's tables leave it, some
 2 steps on a quiet band at an rms of 2.5. `Gain <../../../doc/radio/gain.md>`__ describes the AGC.
 
 Tuning range
 ------------
 
-A frequency outside the PLL's reach, 2200 to some 2900 MHz, gives no stream: ``GET_STATE`` says
+A frequency outside the PLL's reach, 2200 to some 2900 MHz, gives no stream. ``GET_STATE`` says
 center 0 and the stats keep the error. `Tuning <../../../doc/radio/tuning.md>`__ has the ranges of
 each chip.
 
-Measurements
-************
+Results
+*******
 
 Throughput
 ==========
 
-Measured on one board against a host's xHCI port:
+Measured on one board against a host's xHCI port. The `rate log <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__ has the entries.
 
 .. list-table::
    :header-rows: 1
@@ -222,21 +209,26 @@ Measured on one board against a host's xHCI port:
    * - Run
      - Through
      - Result
+     - Grade
    * - 20 MS/s for 300 s
      - ``esdr_usb``
      - 40.157 MB/s on the wire, block headers included: no gap, no overflow, no bad block
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - 20 MS/s for 35 s
      - SoapySDR's rate test
      - no gap
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - every rate of the list for 5 s
      - ``esdr_usb``
      - 100 % of the rate, no gap, no overflow
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - 16, 3.2 MS/s and 7 MS/s (taken as 8) for 8 s
      - SoapySDR's rate test
      - no gap, nothing dropped
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
 
 On the VIEWE board, with the same VBUS-cut cable: 20 MS/s for 30 s, 40.157 MB/s, no gap,
-overflow or bad block.
+overflow or bad block (`M <../../../doc/dev/rate-measurements.md#viewe-es31s>`__).
 
 CPU load
 ========
@@ -249,47 +241,51 @@ CPU left free by the stream:
    * - Rate
      - With USB (``loadlog.conf``)
      - Without USB (``selftest.conf``)
+     - Grade
    * - 40 MS/s
      -
      - 72 %
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - 20 MS/s
      - 81 %
      - 86 %
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - 10 MS/s
      - 87 %
      -
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
    * - 5 MS/s
      - 96 %
      -
+     - `M <../../../doc/dev/rate-measurements.md#esp32-s31-function-coreboard>`__
 
 Host stalls
 ===========
 
-A host process stopped for 40 ms loses nothing: what the host has queued (32 transfers of
-64 KiB, in ``esdr_usb`` and the Soapy module) and what the device holds cover it. Longer stalls
+A host process stopped for 40 ms loses nothing. What the host has queued covers it, 32 transfers
+of 64 KiB in ``esdr_usb`` and the Soapy module, and so does what the device holds. Longer stalls
 lose their excess in whole batches, flagged, the host and the device agreeing on the count.
 
 Limitations
 ***********
 
-- There is no digital filter: a lower rate takes every n-th sample of the bus, and the analog
-  low-pass goes no lower than some 13 MHz, so the rates below 20 MS/s alias.
+- There is no digital filter: a lower rate takes every n-th sample of the bus.
+- The analog low-pass goes no lower than some 13 MHz, so the rates below 20 MS/s alias.
 - Streaming needs a high-speed link: at full speed ``ESDR_MODE_RX`` is refused with a stall.
 - A suspend stops the stream and the pads. The port's VBUS is the board's own, so a suspend is
   all a pulled cable leaves.
-- A host that resumes with no bus reset gets its stream back at index 0 with ``ESDR_BLK_GAP``;
-  a bus reset ends the stream. This is read from the code, not yet run with a real suspend.
+- A host that resumes with no bus reset gets its stream back at index 0 with ``ESDR_BLK_GAP``.
+- A bus reset ends the stream.
+- Suspend and resume are read from the code, not yet run with a real suspend.
 
 See also
 ********
 
-- `pcap <../../pcap/README.rst>`__: every Bluetooth LE and 802.15.4 channel of this stream at once,
-  decoded into pcapng for Wireshark by ``tools/esdr_gr_pcap.py`` (GNU Radio on the host; its
-  section "Every channel of a wideband stream").
 - `osmosdr <../README.rst>`__: the protocol, the host tool and the Soapy module.
 - `Gapless receive <../../../doc/samples/rings.md>`__: the diagnostic-bus ring.
-- `Host transports <../../../doc/samples/transports.md>`__: the high-speed USB controller and its
-  FIFOs.
+- `Host transports <../../../doc/samples/transports.md>`__: the high-speed USB controller and its FIFOs.
+- `pcap <../../pcap/README.rst>`__: every Bluetooth LE and 802.15.4 channel of this stream at once.
+- `osmosdr internals <../../../doc/apps/osmosdr/internals.md>`__: copy path, flash layout and the cable.
 
 .. nav-start
 

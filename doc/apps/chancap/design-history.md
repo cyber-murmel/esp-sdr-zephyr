@@ -4,6 +4,10 @@
 Previous: [chancap reference](index.md) · Up: [chancap reference](index.md) · Next: [lora](../../../apps/lora/README.rst)
 <!-- nav-end -->
 
+## Bench check, 2026-10-18
+
+On the bench, with the ESP32-C5 advertising through the RF switch, Wireshark showed the C5's `ADV_SCAN_IND` with the CRC valid, along with the advertisers nearby. About a third of the C5's advertisements on channel 37 came through; the rest were lost to channelizer overruns (see [Limitations](../../../apps/chancap/README.rst)).
+
 Part of the reference of [chancap](../../../apps/chancap/README.rst).
 
 ## Design history

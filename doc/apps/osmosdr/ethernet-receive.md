@@ -113,6 +113,32 @@ How it works (`VrtLink` in `SoapyEsdr.cpp`, the packet words in `vrt_wire.h`):
 Not done: stream timestamps (`readStream()` returns no time; the VRT time is used for the index
 only), the 4-bit wire format. Transmit to the ESP32-S31 is the next section.
 
+### gqrx over Ethernet
+
+In gqrx, open *File, Configure I/O devices* and set:
+
+- Device `Other`, with the device string `soapy=0,driver=esdr,vrt=fe80::1234%eth0`. The address is
+  the board's IPv6 address, link-local with the host's interface, or its IPv4 address; `soapy=0`
+  is needed.
+- Input rate `20000000` (any rate above; gqrx also offers `40000000`).
+- Decimation `None`, or more: the reduction happens in gqrx, after the whole stream has arrived.
+- Bandwidth `0` (ignored) and LNB LO `0`.
+
+On the main window the frequency must lie in 2200 to 2900 MHz. The *RF* gain slider is the PHY's
+gain index 0 to 71, and *Hardware AGC* is automatic gain (`-1`).
+
+What the stream asks of the host (IPv4, MTU 1492: 2 bytes a sample plus 66 bytes of headers per
+1440 bytes):
+
+- 20 MS/s is 40 MB/s of samples, about 28k packets/s and 340 Mb/s.
+- 40 MS/s is 80 MB/s, 55.6k packets/s and 670 Mb/s. It needs a gigabit link, a large
+  `rmem_max` and gqrx cores to spare: gqrx works in complex floats, so 40 MS/s is 320 MB/s inside
+  the process.
+- Start at 8 or 10 MS/s and go up while the log shows no `kernel dropped` and the waterfall no
+  zero bursts.
+- The log line when the stream stops (`esdr: vrt: ... lost ...`) says how many packets and
+  samples went missing.
+
 ## Half duplex over Ethernet: the `vrt_49_2` board
 
 [vrt_49_2](../../../apps/vrt_49_2/README.rst) is one S31 image that receives (as the receive-only image did) and transmits (as

@@ -67,7 +67,8 @@ html_extra_path = [str(LOGO_OUT / "root")]
 # so they work on GitHub. Here they become page links: README.rst is the overview,
 # an app README its app page, a guide its page (MyST links Markdown guides to each
 # other itself). Links to any other file of the repository go to GitHub. A link
-# with an #anchor from an RST page goes to GitHub too: :doc: takes no anchor.
+# with an #anchor from an RST page becomes a relative link to the built page, as :doc: takes no
+# anchor; a repository file outside the site goes to GitHub.
 GITHUB = "https://github.com/cyber-murmel/esp-sdr-zephyr/blob/main/"
 RST_LINK = re.compile(r"`([^`<]+?)\s*<([^>\s]+)>`__")
 MD_LINK = re.compile(r"(?<!!)\[([^\]]+)\]\(([^)\s]+)\)")
@@ -124,7 +125,7 @@ def rst_images(text, base):
     return IMAGE.sub(lambda m: m.group(1) + os.path.relpath(REPO / m.group(2), REPO / base), text)
 
 
-def rst_links(text, base):
+def rst_links(text, base, docname=None):
     def link(m):
         label, target = m.group(1), m.group(2)
         if re.match(r"[a-z]+:", target):
@@ -133,6 +134,10 @@ def rst_links(text, base):
         page = page_of(path)
         if page and not anchor:
             return f":doc:`{label} </{page[len('doc/'):].rsplit('.', 1)[0]}>`"
+        if page and docname and page.endswith(".md"):
+            html = page[len("doc/"):].rsplit(".", 1)[0] + ".html"
+            rel = os.path.relpath(html, os.path.dirname(docname) or ".")
+            return f"`{label} <{rel}#{anchor}>`__"
         return f"`{label} <{github(path, anchor)}>`__"
 
     return RST_LINK.sub(link, text)
@@ -179,7 +184,7 @@ def rewrite_source(app, docname, source):
         file = Path(app.env.doc2path(docname))
     base = os.path.relpath(file.parent, REPO)
     if file.suffix == ".rst":
-        source[0] = rst_links(source[0], base)
+        source[0] = rst_links(source[0], base, docname)
     elif file.suffix == ".md":
         source[0] = md_links(source[0], base)
 

@@ -16,6 +16,7 @@ App type: host-assisted (see `Operating modes <../../doc/samples/modes.md>`__ an
 
 Channelized + burst-gated capture on the XIAO ESP32S3: one I/Q capture per packet per channel of a
 uniform grid, sent to the host as VITA 49.2 over a vendor bulk endpoint.
+Read it to run the capture and read its output; you need a XIAO ESP32S3.
 
 Overview
 ********
@@ -34,17 +35,17 @@ Hardware
 
 A XIAO ESP32S3.
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 .. code-block:: console
 
    west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/chancap
    west flash
 
-- Later updates: ``west dfu -s <usb serial>`` (`Apps <../../doc/apps/index.md>`__,
+- Later updates: ``west dfu -s <usb serial>`` (`Build and flash <../../doc/apps/build-and-flash.md>`__,
   "DFU updates").
-- The app uses the USB IDs all apps share (Apps, "USB IDs and host access"); the host
+- The app uses the USB IDs all apps share (`Build and flash <../../doc/apps/build-and-flash.md#usb-ids-and-host-access>`__, "USB IDs and host access"); the host
   tool finds it by its product string.
 
 Usage
@@ -97,7 +98,7 @@ capture into a GNU Radio PDU (`GNU Radio PDUs`_):
    * - ``--zmq tcp://*:5555``
      - the serialized PDUs, for a gr-zeromq "ZMQ SUB Message Source"
 
-It reads the bulk data as one stream: a read need not end where the board's 4 KiB block did, and
+It reads the bulk data as one stream. A read need not end where the board's 4 KiB block did, and
 a word that cannot start a packet is skipped and counted.
 
 ble_pcap.py
@@ -129,8 +130,8 @@ On the CDC-ACM port:
    chancap start
    chancap status
 
-- ``chancap set`` without arguments lists the keys; ``wb``, ``ch``, ``wbgate`` and ``chgate``
-  also apply to the running capture.
+- ``chancap set`` without arguments lists the keys.
+- The keys ``wb``, ``ch``, ``wbgate`` and ``chgate`` also apply to the running capture.
 - ``chancap status`` prints the plan (engine, LO, taps), the pairs handed over and channelized,
   captures, drops, hand-over overruns and the channelizer's cycles per input pair.
 - ``chancap bench`` times the channelizer on synthetic data and checks the vector kernels against
@@ -178,8 +179,8 @@ Transport
 =========
 
 - The packets go in 4 KiB blocks on a vendor bulk IN endpoint.
-- Vendor bulk, because no app with the CDC-NCM stack has room for the ring: ``vrt_49_2``'s S3 image
-  ends 1.5 KiB below bank 1, and the ring needs it below bank 0.
+- The endpoint is vendor bulk because no app with the CDC-NCM stack has room for the ring
+  (see Internals).
 
 GNU Radio PDUs
 ==============
@@ -224,31 +225,34 @@ GNU Radio's ZMQ message blocks or a source block.
 - Reusing the ``rx_`` keys from the UHD convention lets existing burst flowgraphs read the time
   and frequency without changes.
 
-Design history
-==============
+Results
+*******
 
-This section is on the page `Design history <../../doc/apps/chancap/design-history.md>`__.
+The ESP32-C5 advertised as the source. The bench log is in
+`design history <../../doc/apps/chancap/design-history.md>`__.
 
-Measurements
-************
-
-On the bench, 2026-10-18, with the ESP32-C5 advertising through the RF switch:
-
-- Wireshark shows the C5's ``ADV_SCAN_IND`` with the CRC valid, along with the advertisers nearby.
-- About a third of the C5's advertisements on channel 37 come through; the rest are lost to
-  channelizer overruns (`Limitations`_).
+- Wireshark shows the C5's ``ADV_SCAN_IND`` with the CRC valid, along with the advertisers nearby
+  (M).
+- About a third of the C5's advertisements on channel 37 come through (M).
+- The rest are lost to channelizer overruns (`Limitations`_).
 
 Limitations
 ***********
 
-- The grid must fit the ring's 16 MHz, with rules for the spacing, the offsets from the LO and
-  where the LO goes so its leakage falls on a channel edge: see
+- The grid must fit the ring's 16 MHz. The rules for the spacing, the offsets from the LO and the
+  LO's place, so that its leakage falls on a channel edge, are in
   `Channelizer <../../doc/modem/channelizer.md>`__.
 - The channelizer shares CPU 0 with USB and the shell. When the band is busy for longer than it
   keeps up with, the hand-over ring overruns, the capture restarts from the newest data and
   ``status`` counts it.
-- USB full speed carries about 1 MB/s: about 250 kS/s of 16-bit captures in all, so the
-  per-channel gate must stay on for a busy band.
+- USB full speed carries 1.16 MB/s in (`M <../../doc/samples/transports.md>`__). That is about
+  250 kS/s of 16-bit captures in all, D. So the per-channel gate must stay on for a busy band.
+
+Internals
+*********
+
+- ``vrt_49_2``'s S3 image ends 1.5 KiB below bank 1, and the ring needs it below bank 0. That is
+  why the transport is a vendor bulk endpoint.
 
 See also
 ********
@@ -256,7 +260,8 @@ See also
 - `Channelizer <../../doc/modem/channelizer.md>`__: the pipeline, gating, sizing and the C API.
 - `GFSK and Bluetooth LE <../../doc/modem/gfsk.md>`__: Bluetooth LE from the captures.
 - `vrt_49_2 on the ESP32-S3 <../vrt_49_2/doc/s3.rst>`__: VITA 49.2 over CDC-NCM.
-- `Apps <../../doc/apps/index.md>`__: DFU updates and USB access.
+- `Build and flash <../../doc/apps/build-and-flash.md>`__: DFU updates and USB access.
+- `Design history <../../doc/apps/chancap/design-history.md>`__: why the output is VITA 49.2 on vendor bulk.
 
 .. nav-start
 

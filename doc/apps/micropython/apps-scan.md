@@ -4,7 +4,7 @@
 Previous: [Bundled apps: Data link and Pcap](apps-datalink-pcap.md) · Up: [micropython reference](index.md) · Next: [Boards: ESP32-C5 coordinator and badges](boards-c5-badges.md)
 <!-- nav-end -->
 
-Part of the reference of [micropython](../../../apps/micropython/README.rst); the other pages are [Launcher and apps](launcher.md), [GRC blocks and packet flowgraphs](grc-blocks.md), [The esdr module and bench scripts](esdr-module.md), [Bundled apps: Data link and Pcap](apps-datalink-pcap.md), [Boards: ESP32-C5 coordinator and badges](boards-c5-badges.md), [Boards: VIEWE ESP32-S31](boards-s31.md).
+How the Scan app surveys everything the radio tunes: its hops, the hop plan, the range, the display, the controls and the errors. Read it to understand a panorama or to change the sweep. The [Launcher and apps](launcher.md) page shows how to start it.
 
 ## Scan
 

@@ -38,7 +38,7 @@ def find_device():
             denied = True
     if denied:
         sys.exit("%04x:%04x is there but cannot be opened: permission? "
-                 "(the udev rules of doc/apps/index.md, \"USB IDs and host access\")"
+                 "(the udev rules of doc/apps/build-and-flash.md, \"USB IDs and host access\")"
                  % (VID, PID))
     return None
 

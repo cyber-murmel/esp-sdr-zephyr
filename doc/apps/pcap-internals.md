@@ -4,6 +4,10 @@
 Previous: [Every channel of a wideband stream](pcap/wideband.md) · Up: [Apps](index.md) · Next: [multiapp](../../apps/multiapp/README.rst)
 <!-- nav-end -->
 
+## Wideband bench log, 2026-11-10
+
+The check of [Every channel of a wideband stream](pcap/wideband.md#check) ran on the VIEWE board and a host (Intel i7-12700H), at the desk. The channels closed 127 000 bursts, which went out as 16 962 records (M).
+
 The design and measurement log of [pcap](../../apps/pcap/README.rst): the WHY2025 badge's ESP32-P4
 demodulates and decodes what its ESP32-C6 radio receives and streams it over USB as pcapng for
 Wireshark. Design note, 2026-10-26; implemented and measured on the badge on 2026-10-27.

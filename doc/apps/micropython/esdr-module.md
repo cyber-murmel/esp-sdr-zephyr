@@ -4,7 +4,7 @@
 Previous: [GRC blocks and packet flowgraphs](grc-blocks.md) · Up: [micropython reference](index.md) · Next: [Bundled apps: Data link and Pcap](apps-datalink-pcap.md)
 <!-- nav-end -->
 
-Part of the reference of [micropython](../../../apps/micropython/README.rst); the other pages are [Launcher and apps](launcher.md), [GRC blocks and packet flowgraphs](grc-blocks.md), [Bundled apps: Data link and Pcap](apps-datalink-pcap.md), [Bundled apps: Scan](apps-scan.md), [Boards: ESP32-C5 coordinator and badges](boards-c5-badges.md), [Boards: VIEWE ESP32-S31](boards-s31.md).
+The calls of the `esdr` module, which the stand-ins and your own scripts use to drive the radio, and the bench scripts built on them. Read it to look up a call or to find the script that measures something. The [micropython](../../../apps/micropython/README.rst) README has the setup.
 
 ## The esdr module
 

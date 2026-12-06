@@ -53,7 +53,7 @@ ESP32-C6, native radio, over USB-Serial-JTAG:
    west flash
 
 ESP32-S3, software radio, with the shell on the OTG port and DFU updates as the other apps
-(`Apps <../../../doc/apps/index.md>`__, "DFU updates"):
+(`Build and flash <../../../doc/apps/build-and-flash.md>`__, "DFU updates"):
 
 .. code-block:: console
 
@@ -69,7 +69,7 @@ Usage
 Shell
 =====
 
-The commands follow the shared pattern (`Apps <../../../doc/apps/index.md>`__, "Shell
+The commands follow the shared pattern (`Build and flash <../../../doc/apps/build-and-flash.md>`__, "Shell
 conventions").
 
 .. list-table::
@@ -283,7 +283,7 @@ See also
 - `IEEE 802.15.4 <../../../doc/modem/ieee802154.md>`__: the software radio's PHY, driver and ACKs.
 - `Testing <../../../doc/dev/testing.md>`__: the regression tests that use these frames.
 - `zstack <../../../apps/zstack/README.rst>`__: a Zigbee coordinator on the C6's radio.
-- `Apps <../../../doc/apps/index.md>`__: shell conventions, DFU updates and USB access.
+- `Build and flash <../../../doc/apps/build-and-flash.md>`__: shell conventions, DFU updates and USB access.
 
 .. nav-start
 

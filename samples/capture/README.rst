@@ -93,7 +93,7 @@ app has no software reset (no ``CONFIG_REBOOT``, no shell, no watchdog), so noth
 CPU reset, which does not reset it: the bank is TCM group 3, where MCUboot's second stage is loaded. A fatal
 error halts.
 
-`Apps <../../doc/apps/index.md>`__ has the steps all apps share.
+`Build and flash <../../doc/apps/build-and-flash.md>`__ has the steps all apps share.
 
 Output format
 *************

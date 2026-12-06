@@ -6,7 +6,7 @@ Previous: [ubertooth internals: design](ubertooth-internals-design.md) · Up: [u
 
 The design note of the GFSK demodulator and modulator of [ubertooth](../../apps/ubertooth/README.rst): stages, studies and the cycle budget. The summary is in [GFSK and Bluetooth LE](../modem/gfsk.md); the dates and bugs are in [demodulator bugs and bench logs](ubertooth-internals-bugs.md).
 
-Results are {term}`measured` (M) unless marked. The simulator `tools/gfsk_sim.c` prices the demodulator against an ideal receiver, the genie.
+Results are {term}`measured` (M) unless marked D (simulated). The simulator `tools/gfsk_sim.c` prices the demodulator against an ideal receiver, the genie.
 
 ## Signal at the demodulator
 

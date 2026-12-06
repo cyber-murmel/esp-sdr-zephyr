@@ -1,7 +1,7 @@
 # Protocol
 
 <!-- nav-start -->
-Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
+Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr internals](internals.md)
 <!-- nav-end -->
 
 Part of the reference of [osmosdr](../../../apps/osmosdr/README.rst); the other pages are [Over Ethernet: the ESP32-S31 and the half duplex board](ethernet-receive.md), [Transmit over Ethernet](ethernet-transmit.md).
@@ -54,5 +54,5 @@ error.
 This app answers `GET_CAL` only; the serial transport and the MicroPython radios take both.
 
 <!-- nav-start -->
-Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr serial](../../../apps/osmosdr/doc/serial.rst)
+Previous: [Transmit over Ethernet](ethernet-transmit.md) · Up: [osmosdr reference](index.md) · Next: [osmosdr internals](internals.md)
 <!-- nav-end -->

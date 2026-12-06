@@ -101,7 +101,7 @@ frames and chunkings.
 - Read the cycles with `wpan bench ack` (`from slot 416 as the ring builds it`) and the longest
   400-word slice with `wpan status` (`longest waveform slice`). Procedure and numbers:
   [802.15.4](../modem/ieee802154.md#ack-waveform).
-- The estimate's target was about 6 to 8k cycles for the variable part; the measured result is 11.9k (see the table and [802.15.4](../modem/ieee802154.md#ack-waveform)).
+- The estimate's target was about 6 to 8k cycles for the variable part; the measured result is 11.9k (see the [ACK waveform build table](ieee802154-measurements.md#ack-waveform-build-bench-2026-11-24) and [802.15.4](../modem/ieee802154.md#ack-waveform)).
 
 The GDMA gather of this tail was measured on the DevKitC (`wpan bench dma ack`,
 [DMA chains](dma-chains-experiments.md#measured-numbers)): bit-exact, but the DMA takes 389 us (469 us without

@@ -15,15 +15,17 @@ Previous: `wpan <../../tests/bench/wpan/README.rst>`__ · Up: `Apps <../../doc/a
 App type: standalone (see `Operating modes <../../doc/samples/modes.md>`__ and the `glossary <../../doc/glossary.md>`__).
 
 A Zigbee coordinator with the Z-Stack ZNP serial protocol: a Zigbee USB stick for the XIAO
-ESP32-C6.
+ESP32-C6. Read it to flash the stick and point a Zigbee host at it.
 
 Overview
 ********
 
 .. term-ok
 
-- It speaks the MT (monitor and test) serial protocol of TI's Z-Stack 3.x network processor, so
-  hosts written for a CC2652 stick (zigbee2mqtt with ``adapter: zstack``, zigpy-znp) can drive it.
+- It speaks the MT serial protocol of TI's Z-Stack 3.x network processor. MT stands for monitor
+  and test.
+- Hosts written for a CC2652 stick can drive it, such as zigbee2mqtt with ``adapter: zstack``
+  and zigpy-znp.
 - The image is our own: no TI code, the Zigbee layers are written for this repository
   (``lib/zigbee``, ``include/zigbee``).
 - ``Z-Stack`` on this page always means the protocol, not TI's image.
@@ -31,7 +33,7 @@ Overview
 Hardware
 ********
 
-A XIAO ESP32-C6, with its chip antenna or the U.FL port (`Building and flashing`_).
+A XIAO ESP32-C6, with its chip antenna or the U.FL port (`Build and flash`_).
 
 Host link and console
 =====================
@@ -41,8 +43,8 @@ Host link and console
 - A soft reset (``SYS_RESET_REQ``) restarts the ZNP state and sends ``SYS_RESET_IND`` without
   rebooting the chip, because a reboot would re-enumerate USB under the host's open port.
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 ESP32-C6 over USB-Serial-JTAG:
 
@@ -72,10 +74,12 @@ Hosts that toggle DTR and RTS on connect reset the C6 (USB-Serial-JTAG):
    * - zigpy-znp
      - set ``skip_bootloader: false``
    * - zigbee-herdsman (Zigbee2MQTT)
-     - has no such option: it pulses the lines when its first pings go unanswered and Linux drops
-       them when the port closes, so the stick may restart once when Zigbee2MQTT starts or stops
+     - has no such option (see below)
 
-The network comes back from flash by itself.
+- zigbee-herdsman pulses the lines when its first pings go unanswered.
+- Linux drops them when the port closes, so the stick may restart once when Zigbee2MQTT starts
+  or stops.
+- The network comes back from flash by itself.
 
 Addresses and NV storage
 ========================
@@ -87,68 +91,46 @@ Addresses and NV storage
 Debugging
 =========
 
-``DEBUG_SET_THRESHOLD`` (MT subsystem 8, command 0) streams to the host as ``DEBUG_MSG`` AREQs
-(ASCII):
+``DEBUG_SET_THRESHOLD`` is MT subsystem 8, command 0. It streams to the host as ``DEBUG_MSG``
+AREQs, in ASCII:
 
 - with threshold 1 the stack events;
 - with threshold 2 every frame the MAC sends or receives.
 
-Status
-******
+Results
+*******
 
-.. list-table::
-   :header-rows: 1
+What works, by area. Devices next to the coordinator are done; one check on the bench is open.
 
-   * - Phase
-     - State
-   * - 1
-     - done
-   * - 2
-     - done on the bench, one check open
-   * - 3
-     - done for devices next to the coordinator
-   * - 4, 5
-     - not started
+- Serial protocol and storage: MT framing with resync, SREQ dispatch, ``SYS``, ``UTIL`` and the
+  NV item store in the ``storage`` flash partition.
+- Coordinator on the bench, with one check open:
 
-Phase 1
-=======
+  - the native radio backend, energy and active scans, beacon responses;
+  - association with short address allocation and indirect delivery;
+  - formation, restore and the NIB in Z-Stack 3.30's aligned layout;
+  - the ``APP_CNF`` and ``ZDO`` commands;
+  - the ``AF`` and ``DEBUG`` commands;
+  - with hosts: zigpy-znp's complete app startup and zigbee-herdsman (Zigbee2MQTT) start,
+    restore after a reboot, scan real networks and register their endpoints, and a lamp joins.
 
-Done: MT framing with resync, SREQ dispatch, ``SYS``, ``UTIL`` and the NV item store in the
-``storage`` flash partition.
+- Devices next to the coordinator, verified with a lamp (pair, announce, endpoint discovery,
+  On/Off command with APS acknowledgement):
 
-Phase 2
-=======
+  - NWK security (AES-CCM*, frame counters written ahead to flash);
+  - the trust center handing out the network key under the default link key;
+  - secured data to and from direct neighbours with APS acknowledgements and duplicate rejection;
+  - link status, rejoin, ZDO requests to devices, ``AF`` data and confirmations.
 
-Done on the bench, one check open:
+Limitations
+***********
 
-- the native radio backend, energy and active scans, beacon responses;
-- association with short address allocation and indirect delivery;
-- formation, restore and the NIB in Z-Stack 3.30's aligned layout;
-- the ``APP_CNF``, ``ZDO``, ``AF`` and ``DEBUG`` commands.
-
-With hosts: zigpy-znp's complete app startup and zigbee-herdsman (Zigbee2MQTT) start,
-restore after a reboot, scan real networks and register their endpoints, and a lamp joins.
-
-Phase 3
-=======
-
-Done for devices next to the coordinator, verified with a lamp (pair, announce, endpoint
-discovery, On/Off command with APS acknowledgement):
-
-- NWK security (AES-CCM*, frame counters written ahead to flash);
-- the trust center handing out the network key under the default link key;
-- secured data to and from direct neighbours with APS acknowledgements and duplicate rejection;
-- link status, rejoin, ZDO requests to devices, ``AF`` data and confirmations.
-
-Not done:
+Not done for devices:
 
 - routing (devices that are not direct neighbours);
 - install codes and unique link keys, key switching;
 - fragmentation, child aging;
 - ``ZDO_MGMT_LQI_REQ`` style tables of the coordinator itself (they answer empty).
-
-Phases 4 and 5
-==============
 
 Not started: sleepy end devices (frame pending in the ACK); the ESP32-S3 software radio.
 

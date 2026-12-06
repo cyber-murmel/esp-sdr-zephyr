@@ -4,7 +4,7 @@
 Previous: [Launcher and apps](launcher.md) · Up: [micropython reference](index.md) · Next: [The esdr module and bench scripts](esdr-module.md)
 <!-- nav-end -->
 
-Part of the reference of [micropython](../../../apps/micropython/README.rst); the other pages are [Launcher and apps](launcher.md), [The esdr module and bench scripts](esdr-module.md), [Bundled apps: Data link and Pcap](apps-datalink-pcap.md), [Bundled apps: Scan](apps-scan.md), [Boards: ESP32-C5 coordinator and badges](boards-c5-badges.md), [Boards: VIEWE ESP32-S31](boards-s31.md).
+Which GNU Radio Companion blocks run on the board and how the packet flowgraphs work: the radio source and sink, signal and file blocks, Qt GUI sinks, widgets and the stand-ins. Read it before exporting a flowgraph. The [launcher](launcher.md) runs the export.
 
 ## GRC blocks
 

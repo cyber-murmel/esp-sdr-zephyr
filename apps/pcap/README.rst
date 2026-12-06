@@ -16,17 +16,24 @@ App type: host-assisted (see `Operating modes <../../doc/samples/modes.md>`__ an
 
 On the WHY2025 badge, the ESP32-P4 demodulates and decodes what its ESP32-C6 radio receives and
 sends it to the host over USB as a pcapng stream for Wireshark.
+Read it to capture Bluetooth LE and 802.15.4 bursts; you need a WHY2025 badge.
 
 Overview
 ********
+
+.. hex-ok
 
 - Known protocols arrive as themselves: Bluetooth LE packets and IEEE 802.15.4 frames, with the
   signal's metadata in a comment (`Output format`_).
 - Every other burst arrives as a record of its own, with its modulation and parameters, best
   effort.
 - The modes survey the band, stream one channel gapless, or follow 802.15.4 (`Modes`_).
-- USB: the pcapng stream on a vendor bulk IN endpoint (high speed), the shell on CDC-ACM, DFU
-  into MCUboot's secondary slot (``west dfu``); VID 0x2fe3, PID 0x0005, product "ESP-SDR pcap".
+- USB carries the pcapng stream on a vendor bulk IN endpoint at high speed and the shell on
+  CDC-ACM. DFU goes into MCUboot's secondary slot (``west dfu``).
+- The USB IDs are VID 0x2fe3, PID 0x0005, product "ESP-SDR pcap".
+- The P4 runs both cores: the channelizer has CPU 1, the reader, USB and the decoders CPU 0. The
+  channelizer used half of CPU 1 (M). A second generic analysis worker there takes the rest and
+  analyzes twice the bursts (M).
 
 The design and its measurements are in `pcap internals <../../doc/apps/pcap-internals.md>`__.
 
@@ -42,14 +49,15 @@ The radio
   the badge (gapless receive in it).
 - Its width sorting (``ESDR_GAPLESS_F_WIDE``, the ``--c6-wide`` option) lets the C6 send a short
   record in place of a wide signal's samples.
-- The image carries that C6 image (``CONFIG_ESDR_C6_IMAGE``). ``radio_init`` checks the C6's flash by MD5
-  and writes the image on a mismatch before it starts the C6 (`WHY2025 badge <../../doc/apps/why2025.md>`__);
-  ``CONFIG_ESDR_C6_UPDATE_AT_BOOT=n`` leaves a C6 with an image of its own alone.
+- The image carries that C6 image (``CONFIG_ESDR_C6_IMAGE``).
+- ``radio_init`` checks the C6's flash by MD5 and writes the image on a mismatch before it starts
+  the C6 (`WHY2025 badge <../../doc/apps/why2025.md>`__).
+- ``CONFIG_ESDR_C6_UPDATE_AT_BOOT=n`` leaves a C6 with an image of its own alone.
 - Width sorting is off by default: at the desk it found few wide windows and cost the C6 5 to
-  12 % of its CPU.
+  12 % of its CPU (M).
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 Sysbuild with MCUboot, in the flash layout of `micropython <../micropython/README.rst>`__ on the
 P4: the two apps update each other over DFU and keep its FAT volume.
@@ -60,7 +68,7 @@ P4: the two apps update each other over DFU and keep its FAT volume.
    west dfu -d build --serial <badge serial>
 
 - From MicroPython or this app, ``west dfu`` downloads into the secondary slot and confirms the
-  new image through the shell (`Apps <../../doc/apps/index.md>`__, "DFU updates").
+  new image through the shell (`Build and flash <../../doc/apps/build-and-flash.md>`__, "DFU updates").
 - The PIE kernels of the filterbank need Espressif's assembler (``riscv32-esp-elf-as``, in the dev
   shell of ``default.nix``).
 
@@ -134,8 +142,9 @@ At 40 MS/s (``--survey-rate 40``, ``pcap rate 40``, ``PCAP_MODE_F_HALF``):
 Channel
 -------
 
-- One channel streamed gapless by the C6's paced receive at 2 MS/s (``ESDR_MODE_RX``, 8-bit
-  items, the LO on the channel, the DC taken out on the C6), and a burst detector over it.
+- The C6's paced receive streams one channel gapless at 2 MS/s (``ESDR_MODE_RX``, 8-bit items,
+  the LO on the channel, the DC taken out on the C6).
+- A burst detector runs over that stream.
 - It gets complete Bluetooth LE 1M packets of an advertising channel (2402, 2426 or 2480 MHz).
 - Or 802.15.4 frames of a channel 2405 + 5 (n - 11) MHz, read at 4 MS/s through an interpolator.
 
@@ -143,7 +152,7 @@ Alternating
 -----------
 
 The capture alternates between the survey and the channel mode with dwell times
-(``struct pcap_mode_cfg``); a switch costs some 15 ms of the C6.
+(``struct pcap_mode_cfg``); a switch costs some 15 ms of the C6, not measured.
 
 Following 802.15.4
 ------------------
@@ -158,15 +167,12 @@ This gets whole frames of the networks in range without knowing their channels. 
 rule is in `Burst gating and detection <../../doc/modem/burst-gating.md>`__, the rest and the measurements in
 `pcap internals <../../doc/apps/pcap-internals.md>`__.
 
-Wireshark
-=========
+Host tools
+==========
 
-This section is on the page `Wireshark <../../doc/apps/pcap/wireshark.md>`__.
-
-Every channel of a wideband stream
-==================================
-
-This section is on the page `Every channel of a wideband stream <../../doc/apps/pcap/wideband.md>`__.
+- `Wireshark <../../doc/apps/pcap/wireshark.md>`__: install the extcap and the dissector, capture.
+- `Every channel of a wideband stream <../../doc/apps/pcap/wideband.md>`__: the same records from a
+  20 MS/s stream, on the host.
 
 Shell
 =====
@@ -196,8 +202,8 @@ Output format
 Sections and interfaces
 =======================
 
-One pcapng section per capture (``src/output.c``, ``src/pcapng.c``): an SHB and three IDBs in the
-order of ``PCAP_IF_*``, with ``if_tsresol`` 9.
+One pcapng section per capture (``src/output.c``, ``src/pcapng.c``) holds an SHB and three IDBs in
+the order of ``PCAP_IF_*``. ``if_tsresol`` is 9.
 
 .. list-table::
    :header-rows: 1
@@ -230,15 +236,17 @@ Metadata comments
 Burst records
 =============
 
-- A record is ``struct pcap_burst_hdr`` of ``src/pcap_proto.h``: frequency, carrier offset,
-  occupied bandwidth, duration, modulation, symbol rate, deviation, power, floor and peak, and
-  the bits sliced at the estimated rate, all best effort.
+- A record is ``struct pcap_burst_hdr`` of ``src/pcap_proto.h``.
+- It holds frequency, carrier offset, occupied bandwidth, duration, modulation, symbol rate,
+  deviation, power, floor and peak, and the bits sliced at the estimated rate, all best effort.
 - The modulation is one of CW, OOK, 2FSK, 4FSK, MSK, BPSK, QPSK and wideband; the classification
   is in `Burst gating and detection <../../doc/modem/burst-gating.md>`__.
 - Wireshark shows it through the dissector (`Capturing <../../doc/apps/pcap/wireshark.md>`__).
 - Signals wider than several channels (Wi-Fi) come as a record each, without bits.
-- The analysis runs in the time the decoders leave: a burst filling its channel comes as wideband
-  unanalyzed, one it has no time for with the detector's metadata only (flag ``Not analysed``).
+- The analysis runs in the time the decoders leave.
+- A burst filling its channel comes as wideband unanalyzed.
+- A burst the analysis has no time for comes with the detector's metadata only (flag
+  ``Not analysed``).
 
 Transfers and timestamps
 ========================
@@ -246,37 +254,34 @@ Transfers and timestamps
 - 4 KiB transfer buffers in internal RAM go out when full or after 50 ms, each ending the host's
   read (a zero-length packet after a whole number of packets).
 - A block that does not fit is dropped and counted, never waited for.
-- Timestamps are nanoseconds: the stream's axis (the C6's 80 or 40 MS/s clock, or the channel's
-  sample index), anchored to the host's time (``PCAP_REQ_SET_TIME``) at a run's first block.
+- Timestamps are nanoseconds on the stream's axis: the C6's 80 or 40 MS/s clock, or the channel's
+  sample index.
+- They are anchored to the host's time (``PCAP_REQ_SET_TIME``) at a run's first block.
 - So the badge's own clock times the packets: a few milliseconds off the host's, consistent
   within the run.
 
-Measurements
-************
+Results
+*******
 
-On the bench, 2026-10-27, an office:
+The runs are on the badge, on the bench, in an office; the log (with the date) is in
+`pcap internals <../../doc/apps/pcap-internals.md#measurements-on-the-badge>`__.
 
-.. list-table::
-   :header-rows: 1
-
-   * - Run
-     - Result
-   * - Channel mode, advertising channel 37, 15 s
-     - 2346 Bluetooth LE packets, every CRC good; 0 of 4568 bursts lost
-   * - Survey, 15 s
-     - some 10 000 to 20 000 bursts turned into records (most of them wideband); 83 to 91 cycles
-       a pair in the filterbank
-   * - 40 MS/s survey, both cores, 30 s
-     - 16 and 0 of some 40 000 bursts lost; 325 to 353 Bluetooth LE packets decoded
-   * - 40 MS/s survey, one core, 30 s
-     - a fifth of the bursts lost; 295 to 314 Bluetooth LE packets
-
-- On the WHY2025 badge the P4 runs both cores: the channelizer has CPU 1, the reader, USB and the
-  decoders CPU 0.
-- The channelizer used half of CPU 1, and a second generic analysis worker there takes the rest
-  (twice the bursts analyzed).
+- Channel mode on advertising channel 37, 15 s: 2346 Bluetooth LE packets, every CRC good, and
+  0 of 4568 bursts lost (M).
+- Survey, 15 s: some 10 000 to 20 000 bursts turned into records, most of them wideband, at 83 to
+  91 cycles a pair in the filterbank (M).
+- 40 MS/s survey on both cores, 30 s: 16 and 0 of some 40 000 bursts lost, 325 to 353 Bluetooth LE
+  packets decoded (M).
+- 40 MS/s survey on one core, 30 s: a fifth of the bursts lost, 295 to 314 Bluetooth LE packets
+  (M).
 
 The comparisons and the later runs are in `pcap internals <../../doc/apps/pcap-internals.md>`__.
+
+Limitations
+***********
+
+- The 40 MS/s survey on one core loses a fifth of the bursts (see Results).
+- Width sorting is off by default, because it costs the C6 CPU (see The radio).
 
 See also
 ********

@@ -8,7 +8,7 @@ osmosdr serial
 
 .. nav-start
 
-Previous: `Protocol <../../../doc/apps/osmosdr/protocol.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr serial reference <../../../doc/apps/osmosdr/serial/index.md>`__
+Previous: `osmosdr internals <../../../doc/apps/osmosdr/internals.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr serial reference <../../../doc/apps/osmosdr/serial/index.md>`__
 
 .. nav-end
 
@@ -27,6 +27,10 @@ the S3. `Host transports <../../../doc/samples/transports.md>`__ describes the s
 The byte stream is USB-Serial-JTAG on the XIAO C6 and the C5, SDIO or UART on the WHY2025
 badge's C6, and UART0 through the RP2040 on the MCH2022 badge.
 
+Receive comes from the modem's IQ estimator sums, and transmit goes through the TX DC value
+register. `Paced streams <../../../doc/samples/paced.md>`__ has the DAC rate, the tuning range
+and the power steps of each chip.
+
 .. list-table::
    :header-rows: 1
 
@@ -35,20 +39,17 @@ badge's C6, and UART0 through the RP2040 on the MCH2022 badge.
      - What the host gets
    * - Receive
      - C6, C5
-     - gapless I/Q at 250, 125, 62.5, 31.25 or 15.625 kS/s, 8 or 16 bit, from the modem's
-       IQ estimator sums (`Paced streams <../../../doc/samples/paced.md>`__); over SDIO also 2, 1
+     - gapless I/Q at 250, 125, 62.5, 31.25 or 15.625 kS/s, 8 or 16 bit; over SDIO also 2, 1
        and 0.5 MS/s
    * - Transmit
      - C6, C5
      - the host's samples through the TX DC value register
-       (`Paced streams <../../../doc/samples/paced.md>`__ has the DAC rate, the tuning range and
-       the power steps of each chip)
    * - Triggered snapshots
      - C6
      - 80 MS/s snapshots around bursts (`Triggered snapshots <../../../doc/apps/osmosdr/serial/receive-modes.md>`__)
    * - Gapless receive
      - C6 on SDIO
-     - the whole 80 MHz gapless, burst-gated to what the link carries (`Gapless 80 MS/s <../../../doc/apps/osmosdr/serial/receive-modes.md>`__)
+     - the whole 80 MHz, burst-gated to what the link carries (`Gapless 80 MS/s <../../../doc/apps/osmosdr/serial/receive-modes.md>`__)
    * - Snapshots at the native rates
      - all
      - ``ESDR_REQ_CAPTURE_BURST``
@@ -84,12 +85,12 @@ Hardware
      - none
 
 - The board configs select the U.FL connector.
-- Opening the port does not reset the board as long as the host leaves DTR and RTS alone (the
-  host tool and the SoapySDR module open it raw); tools that toggle them (esptool, terminal
-  programs) reset it.
+- Opening the port does not reset the board as long as the host leaves DTR and RTS alone.
+- The host tool and the SoapySDR module open it raw.
+- Tools that toggle DTR and RTS, such as esptool and terminal programs, reset the board.
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 .. code-block:: console
 
@@ -101,7 +102,7 @@ Building and flashing
 The WHY2025 badge's C6 reaches its USB port only while the P4 hands it over: ``west dfu --c6``
 with `micropython <../../micropython/README.rst>`__ on the P4, or as
 `osmosdr on the P4 <p4.rst>`__ describes.
-`Apps <../../../doc/apps/index.md>`__ has the steps all apps share.
+`Build and flash <../../../doc/apps/build-and-flash.md>`__ has the steps all apps share.
 
 Links
 =====
@@ -115,14 +116,15 @@ The WHY2025 badge's C6 reaches its P4 over one of two links:
      - Build
      - Rates
    * - UART
-     - chosen ``esdr,link-uart``, ``-DEXTRA_CONF_FILE=uart.conf``; the badge's fallback
+     - the badge's fallback: ``-DEXTRA_CONF_FILE=uart.conf``
      - 5 Mbaud with RTS flow control
    * - SDIO
-     - ``CONFIG_APP_LINK_SDIO``, the badge's default; the C6's SDIO slave
-       (``src/serial/link_sdio.c``)
-     - receive **2 MS/s** (2, 1, 0.5 MS/s, then the paced rates), in 8-bit items above
-       250 kS/s, gapless at the WHY badge's P4; transmit 250 kS/s
+     - the badge's default: ``CONFIG_APP_LINK_SDIO``
+     - receive **2 MS/s**, transmit 250 kS/s
 
+On SDIO the receive rates are 2, 1 and 0.5 MS/s, then the paced rates, in 8-bit items above
+250 kS/s and gapless at the WHY badge's P4. The C6's SDIO slave is ``src/serial/link_sdio.c``,
+and the UART link is chosen with ``esdr,link-uart``.
 `Host transports <../../../doc/samples/transports.md>`__ describes both links;
 `Paced streams <../../../doc/samples/paced.md>`__ how the receiver keeps up at 2 MS/s.
 
@@ -132,8 +134,8 @@ The C6's other apps
 The WHY2025 badge's C6 can hold its other apps next to this one, as complete images under
 MCUboot:
 
-- this app in the first slot, then ``capture``, ``rfprobe``, ``wpan`` and ``zstack``, up to
-  1 MiB each (``c6apps/``);
+- this app in the first slot, then ``capture``, ``rfprobe``, ``wpan`` and ``zstack``;
+- each of them up to 1 MiB (``c6apps/``);
 - a power-on starts this app, so the P4 has its radio;
 - the C6 has no PSRAM for extensions, so this replaces `multiapp <../../multiapp/README.rst>`__ on
   it (`multiapp internals <../../../doc/apps/multiapp-internals.md>`__).
@@ -208,8 +210,8 @@ Framed link
 -----------
 
 With `mch2022_coproc <../../mch2022_coproc/README.rst>`__ on the RP2040: the framed link
-(``esp_sdr/esdr_link.h``) on its USB interface 6, through the FPGA if its link bitstream is
-loaded, as this image's is, else up to 5 Mbaud on the UART.
+(``esp_sdr/esdr_link.h``) on its USB interface 6. It runs through the FPGA if its link bitstream
+is loaded, as this image's is, else up to 5 Mbaud on the UART.
 
 .. list-table::
    :header-rows: 1
@@ -237,14 +239,14 @@ With any image on the RP2040: the plain transport on its first USB serial port a
 Rates and reset
 ---------------
 
-At 2 MS/s the framed link through the FPGA averages 449.6 kS/s;
+At 2 MS/s the framed link through the FPGA averages 449.6 kS/s
+(`M <../../../doc/dev/rate-measurements.md#mch2022-badge>`__).
 `MCH2022 badge <../../../doc/apps/mch2022.md>`__ has the rates of every link and baud rate and
 describes the framed link.
 
-The stock RP2040 image resets the ESP32 into its download mode for esptool and keeps IO0 low
-until a reset into the app, which the RTS/DTR sequences do not always give. Its WebUSB
-request 0x23 does (``wValue`` 0: app), e.g. with pyusb
-``usb.core.find(idVendor=0x16D0, idProduct=0x0F9A).ctrl_transfer(0x21, 0x23, 0, 4, None)``.
+Problem: esptool leaves the ESP32 in its download mode, and the RTS/DTR sequences do not always
+reset it into the app. Fix: send the RP2040's WebUSB reset request; the request and an example
+are in `osmosdr internals <../../../doc/apps/osmosdr/internals.md#osmosdr-serial-resetting-the-mch2022-badge>`__.
 
 Output format
 *************
@@ -275,17 +277,13 @@ See also
 ********
 
 - `osmosdr <../README.rst>`__: the protocol, ``esdr_usb`` and the Soapy module.
-- `osmosdr on the P4 <p4.rst>`__: the WHY2025 badge's P4 as the USB device in
-  front of this app.
-- `micropython <../../micropython/README.rst>`__: the WHY2025 badge's P4 using this app as its
-  radio.
+- `micropython <../../micropython/README.rst>`__: the WHY2025 badge's P4 using this app as its radio.
 - `Paced streams <../../../doc/samples/paced.md>`__, `Gapless receive <../../../doc/samples/rings.md>`__
   and `Snapshots <../../../doc/samples/snapshots.md>`__: the receive and transmit paths.
 - `Host transports <../../../doc/samples/transports.md>`__: the serial links and their throughput.
-- `MCH2022 badge <../../../doc/apps/mch2022.md>`__: the RP2040's links and the rates through them.
 
 .. nav-start
 
-Previous: `Protocol <../../../doc/apps/osmosdr/protocol.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr serial reference <../../../doc/apps/osmosdr/serial/index.md>`__
+Previous: `osmosdr internals <../../../doc/apps/osmosdr/internals.md>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr serial reference <../../../doc/apps/osmosdr/serial/index.md>`__
 
 .. nav-end

@@ -101,6 +101,8 @@ The C6 pins every second connection to the 1M PHY; left alone, the host moves ea
 | CONNECT_INDs caught, gain 40 | sniffing 55 of 70 (79 %); following 28 of 97 before the fix ([Bugs found](#bugs-found)), 1 to 5 of 6 per minute after it, as sniffing then |
 | Long (37 byte PDU) against short (24) advertisements | 335 against 365 a minute at gain 40, 274 against 305 at gain 60: length costs some 10 % |
 
+The README's figure of about 90 % of the CONNECT_INDs caught, by following and by sniffing, was measured in an office at night, gain 40.
+
 The gain against level and the noise floor measured on this bench are in [Gain](../radio/gain.md).
 
 #### The modes' retune

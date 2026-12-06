@@ -4,14 +4,14 @@ The software radio runs on hardware against the native radio of an ESP32-C6, bot
 
 ### Simulated error rate
 
-The PHY decodes every frame from 6 dB SNR up, with carrier offsets up to 100 kHz (M (simulated); `scripts/unit-tables.sh phy`, 300 frames per point, DC offset 100 LSB). How to regenerate the table is in [Testing](../../dev/testing-unit.md#sweep-tables).
+The PHY decodes every frame from 6 dB SNR up, with carrier offsets up to 100 kHz (D (simulated); `scripts/unit-tables.sh phy`, 300 frames per point, DC offset 100 LSB). How to regenerate the table is in [Testing](../../dev/testing-unit.md#sweep-tables).
 
 | SNR dB | PER at 0 Hz | PER at 50 kHz | PER at 100 kHz | Grade |
 | --- | --- | --- | --- | --- |
-| 0 | 0.993 | 0.990 | 0.993 | M (simulated) |
-| 2 | 0.337 | 0.390 | 0.550 | M (simulated) |
-| 4 | 0.007 | 0.003 | 0.010 | M (simulated) |
-| 6 to 16 | 0.000 | 0.000 | 0.000 | M (simulated) |
+| 0 | 0.993 | 0.990 | 0.993 | D (simulated) |
+| 2 | 0.337 | 0.390 | 0.550 | D (simulated) |
+| 4 | 0.007 | 0.003 | 0.010 | D (simulated) |
+| 6 to 16 | 0.000 | 0.000 | 0.000 | D (simulated) |
 
 - No frame was delivered twice or with wrong content.
 - SNR is measured over the full 4 MHz sample bandwidth, so the in-band SNR is roughly 3 dB higher.
@@ -24,9 +24,9 @@ This is the 802.15.4 side of the decimation trade-off in [Decimation by four](..
 
 | Decimation | Lowest SNR over 16 MHz | Grade |
 | --- | --- | --- |
-| snapshot FIR | -2 dB | M (simulated) |
-| boxcar (sum of four) | 0 dB (2 dB more) | M (simulated) |
-| every fourth sample (the driver's) | 6 dB | M (simulated) |
+| snapshot FIR | -2 dB | D (simulated) |
+| boxcar (sum of four) | 0 dB (2 dB more) | D (simulated) |
+| every fourth sample (the driver's) | 6 dB | D (simulated) |
 
 Summing the four keeps the noise of the 12 MHz outside the channel from folding into it: about 6 dB for white noise.
 

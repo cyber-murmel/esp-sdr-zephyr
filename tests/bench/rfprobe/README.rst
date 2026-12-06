@@ -106,7 +106,7 @@ ESP32-S3
 - The S3 build runs on one core without PSRAM; its USB product string is ``ESP-SDR probe``.
 - A generic ESP32-S3 board takes the same build with ``-b esp32s3_devkitc/esp32s3/procpu``.
 - The board's first install goes through esptool on the USB-Serial-JTAG port
-  (`Apps <../../../doc/apps/index.md>`__, "Recovery with esptool").
+  (`Build and flash <../../../doc/apps/build-and-flash.md>`__, "Recovery with esptool").
 - ``west dfu`` works from a clean boot. After a shell session the probe's USB device stops
   answering string descriptor reads: dfu-util then cannot match the serial and the update fails
   with "no DFU mode".
@@ -291,7 +291,7 @@ See also
 - `Testing <../../../doc/dev/testing.md>`__: the ``lo_tuning`` regression test.
 - `ESP32-S3 registers <../../../doc/dev/registers-esp32s3.md>`__,
   `ESP32-C6 registers <../../../doc/dev/registers-esp32c6.md>`__.
-- `Apps <../../../doc/apps/index.md>`__: DFU updates and recovery.
+- `Build and flash <../../../doc/apps/build-and-flash.md>`__: DFU updates and recovery.
 
 .. nav-start
 

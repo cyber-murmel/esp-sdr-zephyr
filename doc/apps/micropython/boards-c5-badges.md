@@ -4,7 +4,7 @@
 Previous: [Bundled apps: Scan](apps-scan.md) · Up: [micropython reference](index.md) · Next: [Boards: VIEWE ESP32-S31](boards-s31.md)
 <!-- nav-end -->
 
-Part of the reference of [micropython](../../../apps/micropython/README.rst); the other pages are [Launcher and apps](launcher.md), [GRC blocks and packet flowgraphs](grc-blocks.md), [The esdr module and bench scripts](esdr-module.md), [Bundled apps: Data link and Pcap](apps-datalink-pcap.md), [Bundled apps: Scan](apps-scan.md), [Boards: VIEWE ESP32-S31](boards-s31.md).
+How the MicroPython app runs on the ESP32-C5 bench coordinator and on the WHY2025 and MCH2022 badges: radio, memory, building and updating each board. Read the part of your board; the general setup is in the [micropython](../../../apps/micropython/README.rst) README.
 
 ## ESP32-C5 bench coordinator
 
@@ -125,6 +125,13 @@ west dfu --c6 -d build-c6
 
 `--c6-time` sets how long the C6 keeps the port (30 s). The P4 reopens its SDIO link to a C6
 that restarted by itself.
+
+The image carries the C6's `osmosdr-serial` image (`CONFIG_ESDR_C6_IMAGE`) and checks the C6's
+flash by MD5 at every boot, writing it on a mismatch ([WHY2025 badge](../why2025.md)).
+`esdr.c6_update(force=False)` does it again; `force=True` writes anyway. It needs the radio
+link's UART: `OSError(EBUSY)` once the radio was used in this boot, so call it first or reset.
+It resets the badge keyboard controller with the C6's enable: reboot afterwards to use the
+keyboard. `CONFIG_ESDR_C6_UPDATE_AT_BOOT=n` leaves a C6 with an image of its own alone.
 
 ### Two CPUs
 

@@ -4,7 +4,7 @@
 Previous: [multiapp reference](index.md) · Up: [multiapp reference](index.md) · Next: [MicroPython and the Wi-Fi driver module](micropython-and-wifi.md)
 <!-- nav-end -->
 
-Part of the reference of [multiapp](../../../apps/multiapp/README.rst); the other pages are [MicroPython and the Wi-Fi driver module](micropython-and-wifi.md), [Adding an app](adding-an-app.md).
+How to replace one DSP function of the running app with a kernel, and how apps live as files on a FAT volume in the flash and get there over USB. Read it for the commands and limits. Part of the reference of [multiapp](../../../apps/multiapp/README.rst); the other pages are [MicroPython and the Wi-Fi driver module](micropython-and-wifi.md) and [Adding an app](adding-an-app.md).
 
 ## Hot-swapping a stage
 

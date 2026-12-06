@@ -8,34 +8,54 @@ lora
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `usb_bulk_iq <../../samples/usb_bulk_iq/README.rst>`__
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `lora internals <../../doc/apps/lora-internals.md>`__
 
 .. nav-end
 
-The SX1280 on the LILYGO T3-S3 SX1280 PA as a reference 2.4 GHz LoRa transmitter, recorded by
-the ESP32-S3's own Wi-Fi receiver (the ``esp-sdr`` gapless ring at 2 or 4 MS/s). The captures are
-the input of the software modem in ``tools/lora_ref.py``.
+The SX1280 on the LILYGO T3-S3 SX1280 PA is a reference 2.4 GHz LoRa transmitter. The ESP32-S3's
+own Wi-Fi receiver records it (the ``esp-sdr`` gapless ring at 2 or 4 MS/s). The captures are the
+input of the software modem in ``tools/lora_ref.py``.
 
-Two boards, one source: the T3-S3 (``t3_s3_sx1280pa/esp32s3/procpu``) has the SX1280 (shell
-``slora sx ...``) and can also record; a XIAO ESP32S3 (``xiao_esp32s3/esp32s3/procpu``, 8 MB octal
-PSRAM, U.FL antenna port) has no SX1280 and is the receiver of the bench (RF switch load port 5
-behind 30 dB, the T3-S3's SX1280 on DUT port 6). An ESP32-S3-DevKitC N16R8
-(``esp32s3_devkitc/esp32s3/procpu``) builds the same receiver. The SX1280 code sits under
-``DT_HAS_ALIAS(lora0)``; the ring, the capture and the dump build on any ESP32-S3. The DevKitC
-takes ``boards/esp32s3_devkitc_procpu.overlay`` (PSRAM size) and ``.conf`` (octal PSRAM, 6 MiB
-capture buffer, 4 MS/s ``s16`` by default); the XIAO takes the same ``.conf`` settings in
-``boards/xiao_esp32s3_procpu.conf`` (its board devicetree already sizes the PSRAM). The CDC shell devicetree is
-``socs/esp32s3_procpu.overlay`` for every S3 board. A ring run that ends at its radio window
-(``ESP_SDR_RING_WINDOW``, return 0) or is refused (``-EBUSY``) ends the capture with
-``-ECANCELED`` or ``-EBUSY`` and a message; neither is retried.
+Overview
+********
 
-The S3 never transmits here: ``CONFIG_ESP_SDR_TX`` stays off and nothing calls a transmit
-function. The SX1280 sends only when a shell command says so, at the power fixed by
-``CONFIG_APP_SX_POWER_DBM`` (default -18 dBm, no shell argument sets it; the board's devicetree
-clamps to 3 dBm, the external PA's rated input).
+- The T3-S3 has the SX1280 (shell ``slora sx ...``) and can also record.
+- A XIAO ESP32S3 has no SX1280. It is the receiver of the bench.
+- An ESP32-S3-DevKitC N16R8 builds the same receiver.
+- On the XIAO a live soft LoRa receiver decodes frames from the ring's output (`Live receive`_).
+- The S3 never transmits here: ``CONFIG_ESP_SDR_TX`` stays off and nothing calls a transmit
+  function.
+- The SX1280 sends only when a shell command says so.
+- Its power is fixed by ``CONFIG_APP_SX_POWER_DBM`` (default -18 dBm); no shell argument sets it.
+- The board's devicetree clamps the power to 3 dBm, the external PA's rated input.
 
-Building and flashing
-*********************
+Mechanisms, memory use and the bench setups are in `lora internals <../../doc/apps/lora-internals.md>`__.
+
+Hardware
+********
+
+.. list-table::
+   :header-rows: 1
+
+   * - Board
+     - Target
+     - Role
+   * - LILYGO T3-S3 SX1280 PA
+     - ``t3_s3_sx1280pa/esp32s3/procpu``
+     - SX1280 sender; also records
+   * - Seeed XIAO ESP32S3
+     - ``xiao_esp32s3/esp32s3/procpu``
+     - 8 MB octal PSRAM, U.FL antenna port; receiver of the bench
+   * - ESP32-S3-DevKitC N16R8
+     - ``esp32s3_devkitc/esp32s3/procpu``
+     - builds the same receiver
+
+The SX1280 code is built only where the board has the ``lora0`` alias; the ring, the capture and
+the dump build on any ESP32-S3. The board files are in
+`lora internals <../../doc/apps/lora-internals.md#boards-and-build-options>`__.
+
+Build and flash
+***************
 
 .. code-block:: console
 
@@ -46,8 +66,11 @@ The shell is a CDC-ACM port on the USB OTG port (``ESP-SDR LoRa``), with MCUboot
 other S3 apps. Zephyr's own ``lora`` shell is left out: its tx-power
 argument would set the drive.
 
-Shell
+Usage
 *****
+
+Shell
+=====
 
 .. list-table::
    :header-rows: 1
@@ -55,11 +78,9 @@ Shell
    * - Command
      - Effect
    * - ``slora sx <MHz> <bw> <sf> <cr>``
-     - configure the SX1280: 2400 to 2500 MHz (up to three decimals), bandwidth 203, 406, 812 or
-       1625 kHz, SF 5 to 12, coding rate 1 to 4 (4/5 to 4/8)
+     - configure the SX1280 (ranges below)
    * - ``slora sx ext <implicit> <len> <crc> <iq> <sync>``
-     - implicit header (0 or 1) and its payload length, CRC (0 or 1), inverted I/Q (0 or 1), the
-       16 bit sync word (default 0x1424)
+     - implicit header (0 or 1) and its length, CRC (0 or 1), inverted I/Q (0 or 1), 16 bit sync word
    * - ``slora sx send <hex>``
      - one packet, up to 120 bytes
    * - ``slora sx sendn <n> <len> <gap_ms>``
@@ -67,95 +88,45 @@ Shell
    * - ``slora sx show``, ``slora show``
      - settings as ``key=value`` lines (``sx:``, ``rx:``), which the host tool reads back
    * - ``slora tune <MHz> [gain|auto]``
-     - S3 receiver center and gain index (default ``CONFIG_APP_RX_GAIN``, clamped to the table).
-       The LO sits 4 MHz below the center (the ring's fs/4 mix)
+     - S3 receiver center and gain index (default ``CONFIG_APP_RX_GAIN``); the LO sits 4 MHz below
    * - ``slora level``
-     - 16 bursts of 16380 raw samples at 16 MS/s: mean (DC removed) and peak power in dBFS (0 dBFS
-       is a full scale complex tone), max ``|I|``, ``|Q|`` of the 10 bit samples, ``clip=1`` at 511 or more.
-       Wideband: the whole front end, not just the channel
+     - wideband level of the whole front end: mean and peak power in dBFS, max ``|I|``, ``|Q|``, clip
    * - ``slora fmt <s16|s8> [4|2]``
      - capture format (int16 or int8 pairs) and rate (4 or 2 MS/s, pairs averaged)
    * - ``slora cap <ms> [send <hex>]``
-     - gapless capture; with ``send``, the SX1280 sends ``CONFIG_APP_CAP_TX_DELAY_MS`` (5 ms) after
-       the first sample, from CPU 0 while the ring runs on CPU 1
+     - gapless capture; with ``send``, the SX1280 sends 5 ms after the first sample
    * - ``slora dump``
-     - the last capture as one raw frame (below)
+     - the last capture as one raw frame (`Output format`_)
    * - ``slora mem``, ``slora crash``
      - heap and PSRAM use, reset cause and last crash
    * - ``slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1] [--dec 0|2]``
-     - live soft LoRa receiver (``CONFIG_APP_LORA_RX``, XIAO only), below; ``slora rx stop``
+     - live soft LoRa receiver (``CONFIG_APP_LORA_RX``, XIAO only); ``slora rx stop`` ends it
    * - ``slora stats``, ``slora frames [n]``, ``slora trace [on|off|clear|n]``
-     - counters; print and drop up to n queued frames; event trace (512 in PSRAM, off by default, pos restarts at 0 after a GAP)
+     - counters; print and drop up to n queued frames; event trace (off by default)
 
-``slora sx <MHz> ...`` has subcommands (``ext``, ``send``, ``sendn``, ``show``) next to its own
-arguments. A ``cap`` or ``level`` brings the PHY up on first use (at ``CONFIG_APP_RX_FREQ_MHZ``);
-nothing transmits at boot.
-
-The shell takes lines of up to 255 characters and has a 512 byte receive ring. The host tool still sends
-one short line at a time and checks the echo.
+- ``slora sx`` takes 2400 to 2500 MHz with up to three decimals.
+- The bandwidth is 203, 406, 812 or 1625 kHz, SF is 5 to 12 and the coding rate is 1 to 4, meaning
+  4/5 to 4/8.
+- A ``cap`` or ``level`` brings the PHY up on first use; nothing transmits at boot.
+- The shell takes lines of up to 255 characters. The host tool sends one short line at a time and
+  checks the echo.
 
 Capture
-*******
+=======
 
-The ring runs on CPU 1 (decimation by 4 with the -fs/4 mix, every fourth pair; the sums of
-four with ``CONFIG_APP_RING_SUMS``), 2048 pair units, and stages its output in SRAM bank 2
-(``esp_sdr_ring_stage.h``): 16240 samples, 4.06 ms at 4 MS/s, touched from IRAM only. The shell
-thread, pinned to CPU 0, copies the stage into the PSRAM buffer. A hole in the stream (a restarted
-ring, a lapped reader) is counted and its place noted (``gaps``, ``first_gap``).
+- ``slora cap`` records gapless: the ring runs on CPU 1, the shell thread on CPU 0 copies its
+  output into PSRAM.
+- A hole in the stream is counted and its place noted (``gaps``, ``first_gap``).
+- Format and rate set the PSRAM write rate and so how long a capture lasts (`Results`_).
+- When the copy falls behind, the run reports ``lapped``, ``bad`` and ``gaps``. Use
+  ``slora fmt s8`` or ``slora fmt s16 2`` then.
 
-PSRAM write rate and the time 1536 KiB hold: ``s16`` at 4 MS/s 16 MB/s, 98 ms; ``s8`` at 4 MS/s and
-``s16`` at 2 MS/s (default) 8 MB/s, 197 ms; ``s8`` at 2 MS/s 4 MB/s, 393 ms.
+Live receive
+============
 
-The XIAO's 8 MB octal PSRAM records ``s16`` at 4 MS/s gapless (160 ms, 2026-12-04); the DevKitC's
-is untested there.
-Measured on the T3-S3 (PSRAM at 40 MHz, quad): ``s16`` at 4 MS/s (16 MB/s) loses about half of the
-samples. ``s16`` at 2 MS/s and ``s8`` at 4 MS/s were gapless in the first captures, and
-``lora_cap.py`` defaults to 2 MS/s ``s16``. Whether 80 MHz PSRAM (Kconfig ``SPIRAM_SPEED_80M``)
-would take 16 MB/s is not tried. The stage's 4 ms are the slack; the run reports ``lapped``,
-``bad`` and ``gaps`` when the copy falls behind. Use ``slora fmt s8`` or ``slora fmt s16 2`` then.
-
-Memory
-******
-
-DevKitC: 8 MiB octal, ``APP_CAP_KB`` 6144 (``.ext_ram`` bss ends at 0x3c640000, heap at 0x3c650000;
-ext_dram_seg 6464 KB with the 256 KiB the linker keeps below it), 384 ms of ``s16`` at 4 MS/s.
-Both builds (2026-12-04): DRAM image end 0x3fca7d50 (T3-S3) and 0x3fca7c48 (DevKitC), below
-0x3fcb0000, dram0_0_seg 34 %. T3-S3: PSRAM, 2 MiB (2097152 bytes), quad. ``APP_CAP_KB`` 1536 KiB (1572864 bytes) as a static array
-(``.ext_ram.bss``) and ``ESP_SPIRAM_HEAP_SIZE`` 64 KiB (the default 1 MiB would not fit next to
-it; nothing allocates from it): 458752 bytes left. A build assertion keeps both under the size
-less 16 KiB; ``slora mem`` prints the real ``.ext_ram`` sizes. The Kconfig range (to 7600 KiB, for the DevKitC)
-is the most the budget allows.
-
-Internal RAM (the image ends at 0x3fca7d50 on the T3-S3, 0x3fca7c48 on the DevKitC): three 64 KiB dump memory banks,
-bank 2 as the stage, so the DRAM image has to end below 0x3fcb0000. In it: the 16128 byte heap
-(copied from wpan, to trim after ``slora mem``), shell 3072, logging 1536, main 1536, USB 2048,
-DWC2 1280, CDC-ACM 1024, ISR 1024 and idle 512 per CPU, the shell's 512 and 1024 byte rings,
-about 31 KiB of what is named; the ring and send thread stacks (2 x 2048) go above the banks
-(``ESP_SDR_HIGH``). There is no network stack, which wpan has.
-
-Dump frame
-**********
-
-Little endian, after the line ``dump: bytes=<n>`` and before ``dump: end``:
-
-Header (44 bytes): magic ``LCAP``; version (1) and header length (44), u16 at 4 and 6; data bytes
-and samples, u32 at 8 and 12; sample rate in Hz and center in kHz, u32 at 16 and 20; gain index i16
-at 24 (-1 auto); format (0 ``s16``, 1 ``s8``) and flags (bit 0: gaps), u8 at 26 and 27; gap count
-and first gap's sample index (0xffffffff: none), u32 at 28 and 32; CRC-32 (zlib) of the data and of
-bytes 0 to 39, u32 at 36 and 40.
-
-Data: I/Q pairs. ``s16`` is in the ring's box4 counts (full scale 8192).
-
-Live receive and PER
-********************
-
-The XIAO build (``CONFIG_APP_LORA_RX=y`` in ``boards/xiao_esp32s3_procpu.conf``, which selects
-``ESP_SDR_LORA``) runs the portable receiver ``lib/lora`` (``include/esp_sdr/lora_phy.h``) on the
-ring's output, as ``lib/ieee802154`` runs its PHY: the ring on CPU 1 fills the stage, one PHY thread
-pinned to CPU 0 reads the stage in place and calls ``lora_phy_feed()`` in blocks of 1024 samples,
-frames go to a ``k_msgq`` of ``CONFIG_APP_LORA_FRAMES`` (128, in PSRAM; a full queue drops its
-oldest, ``q_drop``) that ``slora frames`` empties. ``lib/lora`` is compiled ``-O3`` (its
-``sources.cmake``). A ``cap`` or ``level`` is refused while the receiver runs.
+The XIAO build runs the portable receiver ``lib/lora`` on the ring's output. One PHY thread on
+CPU 0 feeds it, and frames go to a queue of 128 (``slora frames`` empties it; a full queue drops
+its oldest). A ``cap`` or ``level`` is refused while the receiver runs.
 
 .. code-block:: console
 
@@ -167,58 +138,19 @@ oldest, ``q_drop``) that ``slora frames`` empties. ``lib/lora`` is compiled ``-O
    slora stats
    slora rx stop
 
-Defaults are the bench's: ``--fs 4`` (2 halves the stage's rate and the cycles; BW 1625 needs 4),
-``--gain auto``, ``--cfo`` ``CONFIG_APP_LORA_CFO_HZ`` (-17000: the XIAO sees the T3-S3's SX1280 about
-17 kHz low), ``--sync 0x12`` (the byte of the SX1280's 0x1424, ``lora_cap.py``'s default), ``--inv 1``
-(``iq_inverted``: the SX1280's standard I/Q falls in the S3's baseband), a DC remover of 2^14 samples.
-``--fe 1`` (default with SMP) runs the front end (15 to 25 cycles a sample) in the ring loop's idle polls on CPU 1
-(``esp_sdr_ring_set_idle()``) into a 1024 sample SPSC ring (``lora_phy_fe_*``; an epoch counter keeps a reset from
-mixing old and new samples) that the receiver on CPU 0 pumps; ``--fe 0``: in the receiver's thread. ``--dec 2`` (default when BW/2 + max(50 kHz, abs(CFO prior) + 25 kHz) <= 0.2156 of ``--fs``: BW 1625 at 4 with a prior up to 25 kHz; an explicit ``--dec 2`` that does not fit is an error) puts a 23 tap halfband filter and every second sample in front of the front end (``fe_decim``: the NCO, ring, resampler and positions run at fs/2; 34 dB against the fold, 0.35 dB ripple), ``--dec 0`` without. The coding rate argument is accepted and ignored: the explicit header carries it. ``auto`` measures
-the rms per component over the first 40 ms of stream (DC taken out) and sets the digital gain with
-``lora_phy_gain_for(rms_in x 5.6, 3000)`` (15 dB of headroom for a frame over the noise, capped at
-``CONFIG_APP_LORA_GAIN_MAX_X`` = 30x); a number is the Q8 gain (256 is 1.0).
+- The defaults are the bench's: 4 MS/s, automatic gain, a carrier offset prior of -17 kHz, sync
+  byte 0x12 and inverted I/Q.
+- The coding rate argument is accepted and ignored: the explicit header carries it.
+- BW 1625 needs 4 MS/s, and at 4 MS/s it needs both CPUs.
+- ``slora bench`` and ``slora pietest`` time and check the receiver; the options, the vector
+  kernels, the memory pools and the real-time rules are in
+  `lora internals <../../doc/apps/lora-internals.md#live-receive>`__.
 
-``slora bench <sf> <bw> [--fs 2|4] [--dec 0|2] [--frame]`` (``CONFIG_APP_LORA_BENCH``, needs the receiver stopped)
-feeds synthetic noise (or one frame) through the receiver with the CCOUNT profiling hooks of
-``lib/lora`` (``CONFIG_ESP_SDR_LORA_PROF``) and prints ``bench:`` lines: cycles per input sample in total
-and by part (front end, window, FFT, peak search, rest), the share of real time and the budget (60 cycles
-per sample at 4 MS/s, 120 at 2 MS/s), and windows per symbol by state (1 in DETECT). ``front_parts``
-splits the front end into the conditioning (``fe``: DC, gain, carrier offset, I/Q) and the resampler
-(``rs``). ``slora pietest`` runs the vector kernels of ``lib/lora/lora_pie.S`` against their C
-models (``lib/lora/lora_pie_model.c``, which the host build runs too) and prints PASS or FAIL (all
-diffs 0) and the cycles of each.
+Packet error rate
+=================
 
-The S3 build runs the hot loops on the vector unit (PIE; ``CONFIG_ESP_SDR_LORA_PIE_FFT`` for the FFT,
-``CONFIG_ESP_SDR_LORA_PIE_KERN`` for the kernels, ``CONFIG_ESP_SDR_LORA_IRAM`` puts the hot code in IRAM): the front
-end on blocks of 8 samples, the resampler, the window's interpolator and dechirp, the history copy of ``--fe 1``, the
-power sum and the strongest bin of the peak search; input and chip ring are planar. The host build (and
-``tests/unit/lora_phy``) runs bit exact C models of the kernels; interrupts are off while vector registers are live.
-
-``slora stats`` prints ``stats:`` lines of ``key=value``: ``frames ok crc_fail bad_header bad_sync
-too_long overrun`` (the receiver's own counters, kept over stream restarts), ``q_drop``, ``gaps lost
-lapped`` (holes in the ring's output and the samples they cost, times the stage was lapped), the
-ring's ``ring_runs ring_abandoned ring_lost_pairs``, the last frame's ``cfo`` (Hz) and ``snr`` (dB),
-``rms_in`` (LSB, at start), ``cyc_per_sample_x100`` and ``rt_pct_x10`` (the CCOUNT cycles of the
-``lora_phy_feed()`` calls per input sample, and those cycles at the input rate as a share of the
-CPU's 240 MHz; a higher-priority thread or interrupt inside a call counts too).
-
-From SF9 the thread calls ``lora_phy_ingest()`` and ``lora_phy_work()`` (one window a call) in the order
-``lora_phy_slack()`` allows, so the frame start's 25 windows do not stall the input; between the chunks of a window (128
-chips) ``lora_phy_set_yield()``'s hook drains the stage too, while the slack covers a block. Real time is not
-guaranteed: when the PHY falls behind, the 16240 sample stage (4 ms at 4 MS/s) is lapped. The receiver counts it
-(``gaps``, ``lost``, ``lapped``), restarts its stream with ``lora_phy_reset()``, sleeps 1 ms and carries on; the thread
-runs one step above the shell: the shell runs while the PHY waits for samples, every lap sleeps 1 ms.
-
-Memory: ``lora_phy_mem_size()`` (13 to 90 KiB for SF5 to SF9, 160 at SF10, 470 at SF11, 885 at SF12) plus
-``struct lora_phy`` (7.5 KiB, always in DRAM). The internal pool is ``CONFIG_APP_LORA_RX_INT_KB`` (25 KiB, in the high
-SRAM above the bank: the DRAM image may not reach the ring banks). The pool is split in six regions placed in the order
-of ``slora place`` (default h history, t taps, f FFT buffer, w twiddles, c cold tables, r ring): the first ones that fit
-go internal, the rest to the PSRAM pool (``in=`` letters in the ``rx:`` line; ``CONFIG_APP_LORA_RX_PSRAM_KB``, 1024
-KiB). On the XIAO a second internal pool (``CONFIG_APP_LORA_RX_DRAM_KB``, 10 KiB freed by a 4 KiB heap) comes before the
-PSRAM, and 64 byte data cache lines speed the PSRAM streams. BW 1625 at 4 MS/s needs both CPUs (warning with
-``--fe 0``).
-
-``tools/lora_cap.py per`` measures the packet error rate with the T3-S3 as sender (settings read back, power guard, as ``cap``):
+``tools/lora_cap.py per`` measures the packet error rate with the T3-S3 as sender. The settings are
+read back and the power is guarded, as for ``cap``:
 
 .. code-block:: console
 
@@ -226,22 +158,14 @@ PSRAM, and 64 byte data cache lines speed the PSRAM streams. BW 1625 at 4 MS/s n
        per --sf 7 --bw 812 --n 50 --len 16
    tools/lora_cap.py --tx-port ... --rx-port ... --switch ... per --matrix --csv per.csv
 
-Per configuration it tunes the receiver to ``--freq`` (2450 MHz, ``--gain`` 8), arms ``slora rx start``, has the
-SX1280 send ``--n`` frames (at most 128) with ``slora sx sendn`` (payload: a big endian sequence number, then a
-counting fill; ``--hex`` sends that fixed payload n times instead), ``--gap`` ms apart (50), reads ``slora frames``
-and ``slora stats`` and prints one row: SF, BW, fs, sent, ok (CRC good and the payload one that was sent, each
-sequence once), CRC fail, PER, mean CFO and SNR of the ok frames, cycles per sample and percent of real time.
-``--matrix`` runs SF5, 7, 9 and 12 at 203, 406, 812 and 1625 kHz plus SF6 and SF11 at 812 (``tmp/lora/matrix3.sh``'s
-list) at 2 MS/s up to BW 812 and 4 above, and writes ``lora_per_<date>.csv`` (the columns above plus
-``bad_header bad_sync overrun gaps lapped q_drop gain_q8``). A configuration takes ``--n`` times its airtime plus the
-gap: SF12 at 203 kHz is about 47 s for 50 frames.
+``--matrix`` runs a list of SF and bandwidth pairs. The row and CSV columns are in
+`lora internals <../../doc/apps/lora-internals.md#packet-error-rate>`__.
 
 Host tool
-*********
+=========
 
-``tools/lora_cap.py`` (pyserial) drives the shell without resetting the board and sends one short line at a time,
-checking each echo. Whatever transmits first reads ``slora show`` back and aborts on any difference or on a power
-above ``--max-power``.
+``tools/lora_cap.py`` (pyserial) drives the shell without resetting the board. Whatever transmits
+first reads ``slora show`` back and aborts on any difference or on a power above ``--max-power``.
 
 .. code-block:: console
 
@@ -249,52 +173,96 @@ above ``--max-power``.
    tools/lora_cap.py cap --sx 2425 812 7 1 --hex 0102030405 --ms 60 --out run1 --decode
    tools/lora_cap.py decode run1.json --cfo-ppm 52.7
 
-Two boards, the T3-S3 sending and the DevKitC recording (``--switch`` is the C5 coordinator's
-MicroPython REPL, opened with DTR and RTS low; it selects ``rfswitch.select(dut="lora", load=5)``
-and reads the path back, expecting (6, 5)):
+- It writes ``run1.cs16`` and ``run1.json``.
+- ``--decode`` calls ``lora_ref.py``.
+- With two boards, ``--tx-port`` and ``--rx-port`` name them and ``--switch`` selects the RF path
+  (`lora internals <../../doc/apps/lora-internals.md#host-tool>`__).
+- Host tests: ``tests/host/test_lora_cap.py`` and ``tests/host/test_lora_ref.py``.
 
-.. code-block:: console
+Output format
+*************
 
-   tools/lora_cap.py --tx-port /dev/ttyACM_T3 --rx-port /dev/ttyACM_DEVKIT --switch /dev/ttyACM_C5 \
-       cap --sx 2475 812 7 1 --hex 0102030405 --ms 100 --out run2 --decode
+``slora dump`` prints the last capture as one raw frame, after the line ``dump: bytes=<n>`` and
+before ``dump: end``. It is little endian: a 44 byte header, then I/Q pairs.
 
-The receiver is armed for ``--ms``, the SX1280 sends ``--tx-delay`` ms (30) later, then the report
-and dump come from the receiver.
+- The header holds the magic ``LCAP``, the sample rate and center, the gain index, the format, the
+  gap count and a CRC-32.
+- ``s16`` data is in the ring's box4 counts, full scale 8192.
+- The field layout is in `lora internals <../../doc/apps/lora-internals.md#dump-frame>`__.
 
-It writes ``run1.cs16`` and ``run1.json``; ``--decode`` calls ``lora_ref.py``. Host tests:
-``tests/host/test_lora_cap.py`` and ``tests/host/test_lora_ref.py``.
+Results
+*******
 
-Quirks of the SX1280 air interface
-**********************************
+Capture rates
+=============
 
-Measured on 38 recordings of this board (T3-S3, -18 dBm, 2475 MHz, 2026-11-24): SF 5 to 12,
-bandwidth 203 to 1625 kHz, coding rate 4/5 and 4/8, 16 byte payload 0x30 to 0x3f, explicit
-header, CRC on, sync word 0x12, preamble 12.
+The PSRAM write rate of a capture, derived (D) from format and rate:
 
-* **I/Q sense.** The SX1280 setting ``iq=0`` ("standard", register 0x40) sends *falling* chirps in
-  the S3's baseband, which ``lora_ref.py`` calls ``iq_inverted=True``. ``iq=1`` ("inverted")
-  sends rising ones, which is standard LoRa (``iq_inverted=False``). ``lora_cap.py`` passes
-  ``iq_inverted = not iq`` and keeps the fallback that tries both senses.
-* **SF5 and SF6.** The first interleaver block is at full rate (SF words, not SF-2), and two
-  extra symbols sit between the 2.25 symbol SFD and the payload (12 of 12 recordings decode with
-  exactly that, 0 of 12 with any other combination). Their content is not known: the modulator
-  sends upchirps of value 0, the demodulator skips them, and the time on air counts them
-  (``Quirks.sf56_sfd_gap``, default 2).
-* **Carrier offset.** The S3 sees the SX1280 about 52.7 ppm low at every frequency from 2405 to
-  2480 MHz (about -130 kHz at 2475 MHz; which chip is off is not known). The receiver reaches
-  only +-BW/4. The default path (no option) decodes 21 of 38 recordings; the 17 that fail are
-  BW 203 and 406 kHz (and SF10 at 406). ``--cfo-ppm 52.7`` (or ``--cfo -130400``) gives 38 of 38,
-  and so does ``--cfo-search 150000``, which needs no prior knowledge: it tries offsets spaced
-  BW/4 around 0 until a frame decodes with header and CRC, and is slower. ``--cfo-ppm`` defaults
-  to 0, so nothing is assumed about a link unless asked. False alarms: every hypothesis (7 at
-  BW 203 kHz, 3 from 406 kHz up) and every I/Q sense is another draw for a false header; 40 noise
-  captures each for SF7 and SF9 at BW 203 and SF7 at BW 812 gave 0 (a small sample, not a rate).
-* **Not covered** by these recordings: implicit header, CRC off, other sync words, long
-  interleaving, and SF10 to 12 at narrow bandwidth (SF12 only at BW 1625 kHz, with gaps in
-  that recording).
+.. list-table::
+   :header-rows: 1
+
+   * - Format
+     - Rate
+     - PSRAM write rate
+     - Grade
+   * - ``s16``
+     - 4 MS/s
+     - 16 MB/s
+     - D
+   * - ``s8``
+     - 4 MS/s
+     - 8 MB/s
+     - D
+   * - ``s16`` (default)
+     - 2 MS/s
+     - 8 MB/s
+     - D
+   * - ``s8``
+     - 2 MS/s
+     - 4 MB/s
+     - D
+
+- The XIAO's 8 MB octal PSRAM records ``s16`` at 4 MS/s gapless (M); the DevKitC's is not measured.
+- The T3-S3 has quad PSRAM at 40 MHz: ``s16`` at 4 MS/s loses about half of the samples there (M).
+- There ``s16`` at 2 MS/s and ``s8`` at 4 MS/s were gapless in the first captures (M).
+- Whether 80 MHz PSRAM would take 16 MB/s is not measured.
+- ``lora_cap.py`` defaults to 2 MS/s ``s16``. Times, memory use and dates:
+  `lora internals <../../doc/apps/lora-internals.md#capture-path>`__.
+
+SX1280 quirks
+=============
+
+Each value was measured (M) on 38 recordings of the T3-S3 at -18 dBm and 2475 MHz. They cover
+SF 5 to 12 and bandwidth 203 to 1625 kHz, as logged in
+`lora internals <../../doc/apps/lora-internals.md#quirks-of-the-sx1280-air-interface>`__:
+
+- The setting ``iq=0``, called "standard", sends falling chirps in the S3's baseband (M).
+- The setting ``iq=1``, called "inverted", sends rising ones, which is standard LoRa (M).
+- At SF5 and SF6 two extra symbols sit between the SFD and the payload (M).
+- The S3 sees the SX1280 about 52.7 ppm low at every frequency from 2405 to 2480 MHz (M).
+- The default path decodes 21 of 38 recordings. ``--cfo-ppm 52.7`` decodes 38 of 38 (M).
+- ``--cfo-search 150000`` also decodes 38 of 38, needs no prior knowledge and is slower (M).
+
+Limitations
+***********
+
+- The recordings do not cover implicit header, CRC off, other sync words, long interleaving, or
+  SF10 to 12 at narrow bandwidth.
+- SF12 was recorded only at BW 1625 kHz, with gaps in that recording.
+- Real time is not guaranteed in live receive. When the PHY falls behind, the stage is lapped; the
+  receiver counts it, restarts its stream and carries on.
+- ``--cfo-ppm`` defaults to 0: nothing is assumed about a link unless asked.
+- The receiver reaches only a carrier offset of +-BW/4.
+- Which chip is off by 52.7 ppm is not known.
+
+See also
+********
+
+- `lora internals <../../doc/apps/lora-internals.md>`__: boards, memory, receiver options and quirks in detail.
+- `Gapless receive <../../doc/samples/rings.md>`__: the ring behind the captures.
 
 .. nav-start
 
-Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `usb_bulk_iq <../../samples/usb_bulk_iq/README.rst>`__
+Previous: `Design history <../../doc/apps/chancap/design-history.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `lora internals <../../doc/apps/lora-internals.md>`__
 
 .. nav-end

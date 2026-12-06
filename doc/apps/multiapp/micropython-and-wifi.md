@@ -4,7 +4,7 @@
 Previous: [Hot-swapping a stage and apps as files](hot-swap-and-files.md) · Up: [multiapp reference](index.md) · Next: [Adding an app](adding-an-app.md)
 <!-- nav-end -->
 
-Part of the reference of [multiapp](../../../apps/multiapp/README.rst); the other pages are [Hot-swapping a stage and apps as files](hot-swap-and-files.md), [Adding an app](adding-an-app.md).
+How MicroPython runs as a multiapp app, and how the stock Wi-Fi driver, the coex app and ESP-NOW load as modules, each with its shell session. Read it to start one and to know what each needs on the volume. Part of the reference of [multiapp](../../../apps/multiapp/README.rst); the others are [Hot-swapping a stage and apps as files](hot-swap-and-files.md) and [Adding an app](adding-an-app.md).
 
 ## MicroPython
 

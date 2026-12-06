@@ -1,7 +1,7 @@
 # Chip notes
 
 <!-- nav-start -->
-Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Transceiver registers](transceiver-registers.md)
+Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Flash layout](flash-layout.md)
 <!-- nav-end -->
 
 This page collects chip and board behaviour that Parts 1 and 2 do not cover: CPU and toolchain
@@ -49,5 +49,5 @@ S31's PIE is described against the P4's.
 ```
 
 <!-- nav-start -->
-Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Transceiver registers](transceiver-registers.md)
+Previous: [Reference](index.md) · Up: [Reference](index.md) · Next: [Flash layout](flash-layout.md)
 <!-- nav-end -->

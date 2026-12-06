@@ -131,7 +131,7 @@ The glossary defines each grade once:
 - {term}`stated` (S): a datasheet or vendor says so.
 - {term}`not measured`: no run exists yet.
 
-The qualifiers are {term}`at least` and {term}`disputed`. Write the grade next to the value, as in "2128 to at least 2856 MHz (M)". The letter is enough on guide pages. Link the first use on a page to the glossary.
+The qualifiers are {term}`at least`, {term}`disputed` and {term}`simulated`: a simulator run gives "D (simulated)", never M. Write the grade next to the value, as in "2128 to at least 2856 MHz (M)". The letter is enough on guide pages. Link the first use on a page to the glossary.
 
 ## Running the checks
 

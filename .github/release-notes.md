@@ -75,7 +75,7 @@ what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
 
 - On Ubuntu, `apt install gqrx-sdr soapysdr-tools` brings gqrx and SoapySDR.
 - Without root, the PC needs udev rules for the board (USB vendor 2fe3):
-  [USB IDs and host access](https://software.defined.rodeo/apps/index.html#usb-ids-and-host-access)
+  [USB IDs and host access](https://software.defined.rodeo/apps/build-and-flash.html#usb-ids-and-host-access)
   has them.
 
 ## gqrx

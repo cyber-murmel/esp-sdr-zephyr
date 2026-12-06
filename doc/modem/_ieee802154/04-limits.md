@@ -61,4 +61,4 @@ The L2 build compiles (CI builds it: `regression.esp_sdr.ieee802154_link.s3_l2`)
 
 #### Sampling clock drift
 
-Not measured on the air, only simulated: 40 ppm over 4.3 ms is about 0.3 samples.
+Not measured on the air, only simulated, so D (simulated): 40 ppm over 4.3 ms is about 0.3 samples.

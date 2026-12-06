@@ -4,7 +4,7 @@
 Previous: [The esdr module and bench scripts](esdr-module.md) · Up: [micropython reference](index.md) · Next: [Bundled apps: Scan](apps-scan.md)
 <!-- nav-end -->
 
-Part of the reference of [micropython](../../../apps/micropython/README.rst); the other pages are [Launcher and apps](launcher.md), [GRC blocks and packet flowgraphs](grc-blocks.md), [The esdr module and bench scripts](esdr-module.md), [Bundled apps: Scan](apps-scan.md), [Boards: ESP32-C5 coordinator and badges](boards-c5-badges.md), [Boards: VIEWE ESP32-S31](boards-s31.md).
+How two bundled apps work: Data link sends text between boards over a packet flowgraph, and Pcap captures Bluetooth LE and 802.15.4 packets into a table and a file. Each part gives modulation or capture, screens and tests. Start the apps from the [launcher](launcher.md).
 
 ## Data link
 

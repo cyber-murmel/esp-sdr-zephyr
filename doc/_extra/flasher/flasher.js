@@ -7,7 +7,7 @@
 
 const ESPTOOL_JS = "https://cdn.jsdelivr.net/npm/esptool-js@0.7.1/bundle.js";
 const RELEASES = "https://github.com/cyber-murmel/esp-sdr-zephyr/releases";
-// The esp-sdr apps' USB vendor ID (doc/apps/index.md, USB IDs and host access).
+// The esp-sdr apps' USB vendor ID (doc/apps/build-and-flash.md, USB IDs and host access).
 const ESP_SDR_VID = 0x2fe3;
 // The USB-Serial-JTAG of the S3, C5, C6, P4 and S31.
 const ESPRESSIF_VID = 0x303a;
@@ -35,7 +35,7 @@ const AUTO = "<p>Pick the board's port: the page finds out whether an esp-sdr ap
 const BOOT_PLUG = "<p>If nothing answers, hold BOOT while plugging the board in and try again.</p>";
 const BOOT_RST = "<p>If nothing answers, hold BOOT while pressing RST and try again.</p>";
 
-// Display names and hints (doc/apps/index.md, Building and flashing; doc/dev/chips.md), per chip
+// Display names and hints (doc/apps/build-and-flash.md, Building and flashing; doc/dev/chips.md), per chip
 // where a board has two.
 const BOARDS = {
   xiao_esp32s3: {

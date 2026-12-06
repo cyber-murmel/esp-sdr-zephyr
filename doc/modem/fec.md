@@ -26,7 +26,7 @@ The user bytes are those of the 80 MS/s OFDM frame of 3213 payload bytes (D).
 - `rs` suits raw error rates up to a few 1e-3. Both PHYs use it.
 - Single-carrier QAM frames can also carry extended Hamming (128,120).
 - The BCH codes are `bch<t>-<bytes>`: binary codes on contiguous blocks of up to 64, 128 or 256 bytes. <!-- term-ok -->
-- They correct t = 1 to 4 bit errors per block, with m t parity bits.
+- They correct t = 1 to 4 bit errors per block, with m t parity bits; t is the first number in the name.
 
 :::{dropdown} Fields of the BCH codes
 - The code is `src/bch.c`. The blocks work over GF(2^9), 2^10 and 2^11 for 64, 128 and 256 bytes.
@@ -53,12 +53,12 @@ The simulator `tools/ofdm_sim.c` (`FRAME=1 FEC=<code>`, 64-QAM, 26 MHz) gives th
 
 | Code | 24 dB | 27 dB | 30 dB | Grade |
 | --- | --- | --- | --- | --- |
-| rs | 20 | 20 | 20 | M (simulated) |
-| bch1-8 | 5 | 20 | 20 | M (simulated) |
-| bch2-128 | 0 | 20 | 20 | M (simulated) |
-| bch2-256 | 0 | 20 | 20 | M (simulated) |
-| bch4-64 | 20 | 20 | 20 | M (simulated) |
-| none | 0 | 8 | 20 | M (simulated) |
+| rs | 20 | 20 | 20 | D (simulated) |
+| bch1-8 | 5 | 20 | 20 | D (simulated) |
+| bch2-128 | 0 | 20 | 20 | D (simulated) |
+| bch2-256 | 0 | 20 | 20 | D (simulated) |
+| bch4-64 | 20 | 20 | 20 | D (simulated) |
+| none | 0 | 8 | 20 | D (simulated) |
 
 - `bch2-256` carries 13.5 % more than `rs` where the link runs (D): the board's MER is about the simulator's 27 to 30 dB.
 - `bch4-64` keeps RS's margin at 24 dB with 6 % more (D).

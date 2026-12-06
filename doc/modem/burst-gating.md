@@ -99,7 +99,7 @@ A burst reaches the Bluetooth LE decoder only when it passes these gates:
 | LE 2M pass at 4 MS/s | below 0.92 | |
 
 :::{dropdown} Figures behind the thresholds
-- The bank's threshold: a band filling the bin, simulated through the prototype, gives 0.69 to 0.72. Wi-Fi, measured, gives 0.6 to 0.9. Bluetooth LE at 2 samples a symbol (LE 2M at 4 MS/s, LE 1M at 2 MS/s) keeps 0.78 to 0.88.
+- The bank's threshold: a band filling the bin, simulated through the prototype, gives 0.69 to 0.72 (D (simulated)). Wi-Fi, measured, gives 0.6 to 0.9. Bluetooth LE at 2 samples a symbol (LE 2M at 4 MS/s, LE 1M at 2 MS/s) keeps 0.78 to 0.88.
 - The LE 1M pass, from a 40 MS/s survey: every one of 437 packets was above 0.9 (M). 58 % of the other bursts, which held most of the decoder's time, were below 0.85 (M).
 - Without the gates the decoder spent 98 000 cycles a burst on noise and lost a tenth of them (M). The 40 MS/s survey lost a third of its bursts (M).
 - The decoder is `src/dec_ble.c`.
@@ -110,7 +110,7 @@ A burst reaches the Bluetooth LE decoder only when it passes these gates:
 The decoder uses the PHY of [IEEE 802.15.4](ieee802154.md) on a channel of the grid (2405 + 5 n MHz), for bursts of 300 to 4500 us.
 
 - **From the bank.** At 4 MS/s it decodes from a bin. The channels between two bins, odd MHz with an even center, come from the two neighbours combined. Checked with a tone between two bins and with frames through the bank: 6 of 6 combined, 0 of 6 from either bin alone (M).
-- **At 2 MS/s.** The channel mode's 2 MS/s are read at 4 MS/s with every other sample interpolated. Simulated from the C6's 40-input boxcar at any offset to the chips, the PHY decodes that down to 6 dB as from 4 MS/s (M (simulated)).
+- **At 2 MS/s.** The channel mode's 2 MS/s are read at 4 MS/s with every other sample interpolated. Simulated from the C6's 40-input boxcar at any offset to the chips, the PHY decodes that down to 6 dB as from 4 MS/s (D (simulated)).
 - **Carrier offset.** There it comes from the phase over the frame less what its decoded chips turn. It is within 1 kHz (M), where the usual estimate misses by tens of kHz on boxcar samples.
 
 :::{dropdown} Combining two bins and reading at 2 MS/s

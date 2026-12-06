@@ -15,14 +15,16 @@ Previous: `WHY2025 badge: MicroPython from the release <../../doc/apps/why2025.m
 .. term-ok
 
 Firmware for the RP2040 of the MCH2022 badge, in place of the stock
-`mch2022-firmware-rp2040 <https://github.com/badgeteam/mch2022-firmware-rp2040>`_.
+`mch2022-firmware-rp2040 <https://github.com/badgeteam/mch2022-firmware-rp2040>`_. It keeps
+the stock interfaces and adds a bulk pipe to the ESP32's UART. Read it to flash the RP2040 and
+to get back.
 
 Overview
-
+********
 
 .. term-ok
 
-It does all the stock firmware does and keeps its interfaces (`Kept interfaces`_), so the stock
+It does all the stock firmware does and keeps its interfaces (`Kept interfaces`_). So the stock
 launcher, ``west flash`` on the ESP32, Zephyr's ``mch2022`` board drivers and the
 ``/dev/serial/by-id`` names go on as they were.
 
@@ -62,16 +64,18 @@ The first four rows are on USB ``16d0:0f9a``:
    * - DTR and RTS
      - the reset of the ESP32
    * - I2C coprocessor at 0x17
-     - buttons, backlight, FPGA reset and CDONE, VUSB, VBAT, temperature, charger, SAO port,
-       IR LED, WS2812, reset lock
+     - all its functions, listed below
+
+The I2C coprocessor's functions are buttons, backlight, FPGA reset and CDONE, VUSB, VBAT,
+temperature, charger, SAO port, IR LED, WS2812 and reset lock.
 
 .. term-ok
 
 What goes beyond this list (descriptors, WebUSB, reset timings, the stock firmware's bugs) is in
 `MCH2022 badge <../../doc/apps/mch2022.md>`__.
 
-Building and flashing
-*********************
+Build and flash
+***************
 
 .. code-block:: console
 

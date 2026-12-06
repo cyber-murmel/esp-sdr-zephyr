@@ -8,7 +8,7 @@ usb_bulk_iq
 
 .. nav-start
 
-Previous: `lora <../../apps/lora/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
+Previous: `lora internals <../../doc/apps/lora-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
 
 .. nav-end
 
@@ -54,7 +54,7 @@ Building and running
    python3 esp-sdr-zephyr/samples/usb_bulk_iq/tools/iq_read.py --seconds 5 --out iq.bin
 
 The host tool needs pyusb (``python3-usb``, in the nix shell) and permission to open
-``2fe3:0006`` (the udev rules of `Apps <../../doc/apps/index.md>`__, "USB IDs and host access",
+``2fe3:0006`` (the udev rules of `Build and flash <../../doc/apps/build-and-flash.md>`__, "USB IDs and host access",
 match the vendor id 2fe3, so they cover this product id too). The sample has its own product id,
 0006, because the apps' 0005 is what ``west dfu`` looks for: it does not find this board. ``--bytes N`` reads a number of bytes instead of seconds. ``--out``
 writes the raw samples; ``numpy.fromfile("iq.bin", "<i2").reshape(-1, 2)`` reads them back as
@@ -79,6 +79,6 @@ Stream format: little endian int16 pairs I0 Q0 I1 Q1 ..., no framing, so a dropp
 
 .. nav-start
 
-Previous: `lora <../../apps/lora/README.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
+Previous: `lora internals <../../doc/apps/lora-internals.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `link <../../apps/link/README.rst>`__
 
 .. nav-end
