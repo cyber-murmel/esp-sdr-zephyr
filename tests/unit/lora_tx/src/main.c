@@ -148,12 +148,12 @@ ZTEST(lora_tx, test_output_does_not_depend_on_the_chunk_size)
 
 static void *rx_mem;
 
-static void loopback(uint8_t sf, uint32_t bw, bool inverted, double cfo_hz)
+static void loopback_at(uint8_t sf, uint32_t bw, bool inverted, double cfo_hz, uint32_t fs, int32_t if_hz)
 {
-	const uint32_t fs = 4000000;
 	uint8_t payload[11], got[LORA_PHY_MAX_PAYLOAD];
 	struct lora_phy_cfg rx_cfg = {.sf = sf, .bw_hz = bw, .fs_hz = fs, .sync_word = 0x12,
-				      .iq_inverted = inverted, .gain_q8 = 256};
+				      .iq_inverted = inverted, .gain_q8 = 256,
+				      .cfo_prior_hz = (double)if_hz};
 	struct lora_tx_cfg cfg;
 	struct esp_sdr_iq16 *samples;
 	int16_t *padded;
@@ -164,6 +164,7 @@ static void loopback(uint8_t sf, uint32_t bw, bool inverted, double cfo_hz)
 	cfg.bw_hz = bw;
 	cfg.fs_hz = fs;
 	cfg.iq_invert = inverted;
+	cfg.if_hz = if_hz;
 	cfg.cfo_hz = (int32_t)cfo_hz;
 	cfg.amp = 4000;
 	cfg.cr = 1 + sf % 4;
@@ -190,10 +191,35 @@ static void loopback(uint8_t sf, uint32_t bw, bool inverted, double cfo_hz)
 	zassert_equal(frames[0].cr, cfg.cr);
 	zassert_equal(frames[0].sf, sf);
 	zassert_true(frames[0].sync_ok);
-	zassert_true(fabs((double)frames[0].cfo_hz - cfo_hz) < 0.01 * bw, "cfo %.0f want %.0f",
-		     (double)frames[0].cfo_hz, cfo_hz);
+	zassert_true(fabs((double)frames[0].cfo_hz - (cfo_hz + if_hz)) < 0.01 * bw, "cfo %.0f want %.0f",
+		     (double)frames[0].cfo_hz, cfo_hz + if_hz);
 	free(samples);
 	free(padded);
+}
+
+static void loopback(uint8_t sf, uint32_t bw, bool inverted, double cfo_hz)
+{
+	loopback_at(sf, bw, inverted, cfo_hz, 4000000, 0);
+}
+
+/* The device's settings: 5 MS/s, the carrier at an IF of 1.0 or 1.4 MHz, a small offset on top; the
+ * receiver mixes the IF back down through cfo_prior_hz. */
+ZTEST(lora_tx, test_frames_decode_at_the_device_rate_and_if)
+{
+	static const struct {
+		uint8_t sf;
+		uint32_t bw;
+	} modes[] = {{7, 812500}, {12, 812500}, {7, 203125}};
+	static const int32_t ifs[] = {1000000, 1400000};
+
+	for (size_t m = 0; m < ARRAY_SIZE(modes); m++) {
+		for (size_t i = 0; i < ARRAY_SIZE(ifs); i++) {
+			for (int inverted = 0; inverted < 2; inverted++) {
+				/* -53500 Hz is 0.26 BW at 203125: the receiver does not find the frame, so -12000 there */
+				loopback_at(modes[m].sf, modes[m].bw, inverted, modes[m].bw < 400000 ? -12000 : -53500, 5000000, ifs[i]);
+			}
+		}
+	}
 }
 
 ZTEST(lora_tx, test_frames_decode_in_the_host_receiver)
