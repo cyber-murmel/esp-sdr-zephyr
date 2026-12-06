@@ -84,30 +84,30 @@ BUILD_ASSERT(sizeof(struct stage) <= STAGE_SPACE, "stage: larger than its room")
 
 void esp_sdr_stage_init(bool halve)
 {
-	struct stage *st = STAGE;
+	struct stage *stage = STAGE;
 
 	/*
 	 * The new generation last: a reader that sees it sees the header ready (published first,
 	 * a reader restarted on the old counts; one that meets the new counts under the old
 	 * generation is caught by the generation's change before it trusts anything).
 	 */
-	memset(st, 0, offsetof(struct stage, gen));
-	memset(st->hole, 0, sizeof(st->hole));
-	st->halve = halve ? 1U : 0U;
+	memset(stage, 0, offsetof(struct stage, gen));
+	memset(stage->hole, 0, sizeof(stage->hole));
+	stage->halve = halve ? 1U : 0U;
 	/* Sample 0 is stream index 0. */
-	st->hole[0] = (struct hole){.at = 0U, .index = 0U};
-	st->holes = 1U;
+	stage->hole[0] = (struct hole){.at = 0U, .index = 0U};
+	stage->holes = 1U;
 	barrier_dmem_fence_full();
-	st->gen = st->gen + 1U;
+	stage->gen = stage->gen + 1U;
 	barrier_dmem_fence_full();
 }
 
 void esp_sdr_stage_run_start(void)
 {
-	struct stage *st = STAGE;
+	struct stage *stage = STAGE;
 
-	st->have = 0U;
-	st->fresh = st->written != 0U ? 1U : 0U;
+	stage->have = 0U;
+	stage->fresh = stage->written != 0U ? 1U : 0U;
 }
 
 uint32_t esp_sdr_stage_written(void)
@@ -116,43 +116,43 @@ uint32_t esp_sdr_stage_written(void)
 }
 
 /*
- * n samples whose first has (halved) ring index @p index into the words: from I and Q apart, or
+ * @p count samples whose first has (halved) ring index @p index into the words: from I and Q apart, or
  * (i NULL) from words that are I, Q pairs already (q then points at them).
  */
-static ALWAYS_INLINE void put(struct stage *st, const int16_t *i, const int16_t *q, uint32_t n,
-			      uint64_t index)
+static ALWAYS_INLINE void put(struct stage *stage, const int16_t *i, const int16_t *q,
+			      uint32_t count, uint64_t index)
 {
-	uint32_t wr = st->written, wpos = st->wpos;
+	uint32_t written_count = stage->written, wpos = stage->wpos;
 
-	if (st->fresh != 0U || index != st->expect) {
+	if (stage->fresh != 0U || index != stage->expect) {
 		/* A hole: the samples lost move the stream on (a new run: by one). */
-		if (st->fresh == 0U && index > st->expect) {
-			st->next += index - st->expect;
+		if (stage->fresh == 0U && index > stage->expect) {
+			stage->next += index - stage->expect;
 		} else {
-			st->next += 1U;
+			stage->next += 1U;
 		}
-		st->fresh = 0U;
-		st->hole[st->holes % STAGE_HOLES] = (struct hole){.at = wr, .index = st->next};
+		stage->fresh = 0U;
+		stage->hole[stage->holes % STAGE_HOLES] = (struct hole){.at = written_count, .index = stage->next};
 		barrier_dmem_fence_full();
-		st->holes = st->holes + 1U;
+		stage->holes = stage->holes + 1U;
 	}
-	st->expect = index + n;
+	stage->expect = index + count;
 	/* Before the words: a reader's advance() then knows them overwritten. */
-	st->claim = wr + n;
+	stage->claim = written_count + count;
 	barrier_dmem_fence_full();
-	for (uint32_t k = 0; k < n;) {
-		uint32_t run = MIN(n - k, ESP_SDR_STAGE_WORDS - wpos);
-		uint32_t *w = &st->w[wpos];
+	for (uint32_t k = 0; k < count;) {
+		uint32_t run = MIN(count - k, ESP_SDR_STAGE_WORDS - wpos);
+		uint32_t *dest = &stage->w[wpos];
 
 		if (i == NULL) {
 			const uint32_t *src = (const uint32_t *)(const void *)q + k;
 
 			for (uint32_t j = 0; j < run; j++) {
-				w[j] = src[j];
+				dest[j] = src[j];
 			}
 		} else {
 			for (uint32_t j = 0; j < run; j++) {
-				w[j] = (uint32_t)(uint16_t)i[k + j] |
+				dest[j] = (uint32_t)(uint16_t)i[k + j] |
 				       ((uint32_t)(uint16_t)q[k + j] << 16);
 			}
 		}
@@ -162,10 +162,10 @@ static ALWAYS_INLINE void put(struct stage *st, const int16_t *i, const int16_t 
 			wpos = 0U;
 		}
 	}
-	st->next += n;
-	st->wpos = wpos;
+	stage->next += count;
+	stage->wpos = wpos;
 	barrier_dmem_fence_full();
-	st->written = wr + n;
+	stage->written = written_count + count;
 }
 
 /* Samples averaged a call at most (on the ring thread's stack). */
@@ -174,58 +174,73 @@ static ALWAYS_INLINE void put(struct stage *st, const int16_t *i, const int16_t 
 #define PUT_MAX 128U
 
 ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_stage_sink)
-void esp_sdr_stage_sink(void *user, const int16_t *i, const int16_t *q, size_t n,
+void esp_sdr_stage_sink(void *user, const int16_t *i, const int16_t *q, size_t count,
 				  uint64_t index)
 {
-	struct stage *st = STAGE;
-	int16_t oi[HALF_CHUNK], oq[HALF_CHUNK];
+	struct stage *stage = STAGE;
+	int16_t halved_i[HALF_CHUNK], halved_q[HALF_CHUNK];
 	size_t k = 0;
 
 	ARG_UNUSED(user);
-	if (st->halve == 0U) {
-		put(st, i, q, (uint32_t)n, index);
+	if (stage->halve == 0U) {
+		put(stage, i, q, (uint32_t)count, index);
 		return;
 	}
 	/* Samples k and k + 1 (k even) as one, their mean; a pair cut by a hole is dropped. */
-	if (st->have != 0U && (n == 0U || index != st->h_at + 1U)) {
-		st->have = 0U;
+	if (stage->have != 0U && (count == 0U || index != stage->h_at + 1U)) {
+		stage->have = 0U;
 	}
-	while (k < n) {
-		uint64_t at = index + k;
-		uint32_t m = 0;
+	while (k < count) {
+		uint64_t ring_index = index + k;
+		uint32_t halved_count = 0;
 
-		if (st->have != 0U) {
-			oi[m] = (int16_t)(((int32_t)st->hi + i[k]) >> 1);
-			oq[m] = (int16_t)(((int32_t)st->hq + q[k]) >> 1);
-			m++;
+		if (stage->have != 0U) {
+			halved_i[halved_count] = (int16_t)(((int32_t)stage->hi + i[k]) >> 1);
+			halved_q[halved_count] = (int16_t)(((int32_t)stage->hq + q[k]) >> 1);
+			halved_count++;
 			k++;
-			at = st->h_at;
-			st->have = 0U;
-		} else if ((at & 1U) != 0U) {
+			ring_index = stage->h_at;
+			stage->have = 0U;
+		} else if ((ring_index & 1U) != 0U) {
 			k++;
 			continue;
 		}
-		for (; m < HALF_CHUNK && k + 1U < n; m++, k += 2U) {
-			oi[m] = (int16_t)(((int32_t)i[k] + i[k + 1U]) >> 1);
-			oq[m] = (int16_t)(((int32_t)q[k] + q[k + 1U]) >> 1);
+		for (; halved_count < HALF_CHUNK && k + 1U < count; halved_count++, k += 2U) {
+			halved_i[halved_count] = (int16_t)(((int32_t)i[k] + i[k + 1U]) >> 1);
+			halved_q[halved_count] = (int16_t)(((int32_t)q[k] + q[k + 1U]) >> 1);
 		}
-		if (m != 0U) {
-			put(st, oi, oq, m, at / 2U);
+		if (halved_count != 0U) {
+			put(stage, halved_i, halved_q, halved_count, ring_index / 2U);
 		}
-		if (k + 1U == n) {
-			st->hi = i[k];
-			st->hq = q[k];
-			st->h_at = index + k;
-			st->have = 1U;
+		if (k + 1U == count) {
+			stage->hi = i[k];
+			stage->hq = q[k];
+			stage->h_at = index + k;
+			stage->have = 1U;
 			k++;
 		}
 	}
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_stage_put)
-void esp_sdr_stage_put(const int16_t *iq, size_t n, uint64_t index)
+void esp_sdr_stage_put(const int16_t *pairs, size_t count, uint64_t index)
 {
-	put(STAGE, NULL, iq, (uint32_t)n, index);
+	put(STAGE, NULL, pairs, (uint32_t)count, index);
+}
+
+/* The newest hole the reader has not applied that starts at or before @p pos, as a count (else its own). */
+static ALWAYS_INLINE uint32_t hole_newest_before(const struct stage *stage,
+						 const struct esp_sdr_stage_reader *reader,
+						 uint32_t hole_count, uint32_t pos)
+{
+	uint32_t k;
+
+	for (k = hole_count; k > reader->holes; k--) {
+		if (stage->hole[(k - 1U) % STAGE_HOLES].at - reader->pos <= pos - reader->pos) {
+			break;
+		}
+	}
+	return k;
 }
 
 /*
@@ -238,155 +253,148 @@ void esp_sdr_stage_put(const int16_t *iq, size_t n, uint64_t index)
  * k + STAGE_HOLES, which it writes before it counts it: what was read stands while the count
  * stays below that afterwards.
  */
-static void place(struct esp_sdr_stage_reader *r, uint32_t back)
+static void place(struct esp_sdr_stage_reader *reader, uint32_t back)
 {
-	const struct stage *st = STAGE;
+	const struct stage *stage = STAGE;
 
 	for (;;) {
-		uint32_t wr, h, first, pos, applied, lo;
+		uint32_t written_count, hole_count, first, pos, applied, low_hole;
 		uint64_t index;
 
-		if (st->gen != r->gen) {
+		if (stage->gen != reader->gen) {
 			/* Started over meanwhile: the caller's next try restarts the reader. */
 			return;
 		}
-		wr = st->written;
+		written_count = stage->written;
 		barrier_dmem_fence_full();
-		h = st->holes;
-		first = h >= STAGE_HOLES ? h - STAGE_HOLES + 1U : 0U;
-		back = MIN(back, wr - r->pos);
-		pos = wr - back;
-		if (r->holes < first) {
-			const struct hole *e = &st->hole[first % STAGE_HOLES];
+		hole_count = stage->holes;
+		first = hole_count >= STAGE_HOLES ? hole_count - STAGE_HOLES + 1U : 0U;
+		back = MIN(back, written_count - reader->pos);
+		pos = written_count - back;
+		if (reader->holes < first) {
+			const struct hole *hole_entry = &stage->hole[first % STAGE_HOLES];
 
-			lo = first;
-			pos = e->at;
-			index = e->index;
+			low_hole = first;
+			pos = hole_entry->at;
+			index = hole_entry->index;
 			applied = first + 1U;
 		} else {
-			uint32_t k;
+			const uint32_t newest = hole_newest_before(stage, reader, hole_count, pos);
 
-			lo = r->holes;
-			for (k = h; k > r->holes; k--) {
-				if (st->hole[(k - 1U) % STAGE_HOLES].at - r->pos <= pos - r->pos) {
-					break;
-				}
-			}
-			if (k > r->holes) {
-				const struct hole *e = &st->hole[(k - 1U) % STAGE_HOLES];
+			low_hole = reader->holes;
+			if (newest > reader->holes) {
+				const struct hole *hole_entry = &stage->hole[(newest - 1U) % STAGE_HOLES];
 
-				index = e->index + (pos - e->at);
-				applied = k;
+				index = hole_entry->index + (pos - hole_entry->at);
+				applied = newest;
 			} else {
-				index = r->index + (pos - r->pos);
-				applied = r->holes;
+				index = reader->index + (pos - reader->pos);
+				applied = reader->holes;
 			}
 		}
 		barrier_dmem_fence_full();
-		if (st->holes - lo >= STAGE_HOLES) {
+		if (stage->holes - low_hole >= STAGE_HOLES) {
 			continue;
 		}
 		/* Its word from its own place, which agrees with its count (the sink's wpos may
 		 * already be a put ahead of the written count read). */
-		r->rpos = (r->rpos + (pos - r->pos) % ESP_SDR_STAGE_WORDS) % ESP_SDR_STAGE_WORDS;
-		r->pos = pos;
-		r->index = index;
-		r->holes = applied;
+		reader->rpos = (reader->rpos + (pos - reader->pos) % ESP_SDR_STAGE_WORDS) % ESP_SDR_STAGE_WORDS;
+		reader->pos = pos;
+		reader->index = index;
+		reader->holes = applied;
 		return;
 	}
 }
 
 /* A reader of the stage as esp_sdr_stage_init() left it: at its oldest sample. */
-static void restart(struct esp_sdr_stage_reader *r)
+static void restart(struct esp_sdr_stage_reader *reader)
 {
-	const uint32_t lapped = r->lapped;
+	const uint32_t lapped = reader->lapped;
 
-	*r = (struct esp_sdr_stage_reader){.gen = STAGE->gen, .lapped = lapped};
-	place(r, ESP_SDR_STAGE_WORDS);
+	*reader = (struct esp_sdr_stage_reader){.gen = STAGE->gen, .lapped = lapped};
+	place(reader, ESP_SDR_STAGE_WORDS);
 }
 
-void esp_sdr_stage_reader_init(struct esp_sdr_stage_reader *r)
+void esp_sdr_stage_reader_init(struct esp_sdr_stage_reader *reader)
 {
-	*r = (struct esp_sdr_stage_reader){0};
-	restart(r);
+	*reader = (struct esp_sdr_stage_reader){0};
+	restart(reader);
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_stage_peek)
-uint32_t esp_sdr_stage_peek(struct esp_sdr_stage_reader *r, const uint32_t **w, uint64_t *index,
-			    uint32_t max)
+uint32_t esp_sdr_stage_peek(struct esp_sdr_stage_reader *reader, const uint32_t **words,
+			    uint64_t *index, uint32_t max)
 {
-	const struct stage *st = STAGE;
+	const struct stage *stage = STAGE;
 
 	/* Again after a lap, or after a log slot the sink reused under the reader. */
 	for (uint32_t tries = 0; tries < 3U; tries++) {
-		uint32_t wr, avail, holes;
+		uint32_t written_count, avail, holes;
 		bool reused = false;
 
-		if (st->gen != r->gen) {
+		if (stage->gen != reader->gen) {
 			/* The stage started over (esp_sdr_stage_init() again). */
-			r->lapped++;
-			restart(r);
+			reader->lapped++;
+			restart(reader);
 		}
-		wr = st->written;
+		written_count = stage->written;
 		barrier_dmem_fence_full();
-		avail = wr - r->pos;
-		holes = st->holes;
-		if (avail > ESP_SDR_STAGE_WORDS - PUT_MAX || holes - r->holes >= STAGE_HOLES) {
+		avail = written_count - reader->pos;
+		holes = stage->holes;
+		if (avail > ESP_SDR_STAGE_WORDS - PUT_MAX || holes - reader->holes >= STAGE_HOLES) {
 			/* Lapped (or too many holes to follow): on from half a stage back. */
-			r->lapped++;
-			place(r, ESP_SDR_STAGE_WORDS / 2U);
+			reader->lapped++;
+			place(reader, ESP_SDR_STAGE_WORDS / 2U);
 			continue;
 		}
 		/* Holes at this position: the index jumps; the next one ends the run. */
-		while (r->holes < holes) {
-			const struct hole *e = &st->hole[r->holes % STAGE_HOLES];
-			const uint32_t to = e->at - r->pos;
-			const uint64_t to_index = e->index;
+		while (reader->holes < holes) {
+			const struct hole *hole_entry = &stage->hole[reader->holes % STAGE_HOLES];
+			const uint32_t words_to_hole = hole_entry->at - reader->pos;
+			const uint64_t to_index = hole_entry->index;
 
 			barrier_dmem_fence_full();
-			if (st->holes - r->holes >= STAGE_HOLES) {
+			if (stage->holes - reader->holes >= STAGE_HOLES) {
 				reused = true;
 				break;
 			}
-			if (to != 0U) {
-				if (to < avail) {
-					avail = to;
-				}
+			if (words_to_hole != 0U) {
+				avail = MIN(avail, words_to_hole);
 				break;
 			}
-			r->index = to_index;
-			r->holes++;
+			reader->index = to_index;
+			reader->holes++;
 		}
 		if (reused) {
-			r->lapped++;
-			place(r, ESP_SDR_STAGE_WORDS / 2U);
+			reader->lapped++;
+			place(reader, ESP_SDR_STAGE_WORDS / 2U);
 			continue;
 		}
-		avail = MIN(avail, MIN(max, ESP_SDR_STAGE_WORDS - r->rpos));
-		*w = &st->w[r->rpos];
-		*index = r->index;
+		avail = MIN(avail, MIN(max, ESP_SDR_STAGE_WORDS - reader->rpos));
+		*words = &stage->w[reader->rpos];
+		*index = reader->index;
 		return avail;
 	}
 	return 0U;
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, esp_sdr_stage_advance)
-bool esp_sdr_stage_advance(struct esp_sdr_stage_reader *r, uint32_t n)
+bool esp_sdr_stage_advance(struct esp_sdr_stage_reader *reader, uint32_t count)
 {
-	uint32_t wr;
+	uint32_t claim_count;
 	bool same;
 
 	/* The words were read before the count that tells whether they still stood: the claim of
 	 * a put under way, whose words may be overwritten already. */
 	barrier_dmem_fence_full();
-	wr = STAGE->claim;
-	same = STAGE->gen == r->gen;
-	r->pos += n;
-	r->index += n;
-	r->rpos += n;
-	if (r->rpos >= ESP_SDR_STAGE_WORDS) {
-		r->rpos -= ESP_SDR_STAGE_WORDS;
+	claim_count = STAGE->claim;
+	same = STAGE->gen == reader->gen;
+	reader->pos += count;
+	reader->index += count;
+	reader->rpos += count;
+	if (reader->rpos >= ESP_SDR_STAGE_WORDS) {
+		reader->rpos -= ESP_SDR_STAGE_WORDS;
 	}
 	/* What was read is good while the sink has not come round to it (nor started over). */
-	return same && wr - (r->pos - n) <= ESP_SDR_STAGE_WORDS;
+	return same && claim_count - (reader->pos - count) <= ESP_SDR_STAGE_WORDS;
 }

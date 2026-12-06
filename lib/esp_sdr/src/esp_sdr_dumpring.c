@@ -106,44 +106,46 @@ static ALWAYS_INLINE uint32_t cycles(void)
  * Plain loads and stores, unrolled: about 2.4 CPU cycles a word copied, 3 a word marked, against 7
  * through a volatile pointer with the index masked (measured). The turn's fences keep them inside.
  */
-static ALWAYS_INLINE void fill(uint32_t *d, uint32_t n)
+static ALWAYS_INLINE void fill(uint32_t *dst, uint32_t words)
 {
 	uint32_t k = 0U;
 
-	for (; k + 8U <= n; k += 8U) {
-		d[k] = MARK;
-		d[k + 1U] = MARK;
-		d[k + 2U] = MARK;
-		d[k + 3U] = MARK;
-		d[k + 4U] = MARK;
-		d[k + 5U] = MARK;
-		d[k + 6U] = MARK;
-		d[k + 7U] = MARK;
+	for (; k + 8U <= words; k += 8U) {
+		dst[k] = MARK;
+		dst[k + 1U] = MARK;
+		dst[k + 2U] = MARK;
+		dst[k + 3U] = MARK;
+		dst[k + 4U] = MARK;
+		dst[k + 5U] = MARK;
+		dst[k + 6U] = MARK;
+		dst[k + 7U] = MARK;
 	}
-	for (; k < n; k++) {
-		d[k] = MARK;
+	for (; k < words; k++) {
+		dst[k] = MARK;
 	}
 }
 
-static ALWAYS_INLINE void copy(uint32_t *d, const uint32_t *s, uint32_t n)
+static ALWAYS_INLINE void copy(uint32_t *dst, const uint32_t *src, uint32_t words)
 {
 	uint32_t k = 0U;
 
-	for (; k + 8U <= n; k += 8U) {
-		uint32_t w0 = s[k], w1 = s[k + 1U], w2 = s[k + 2U], w3 = s[k + 3U];
-		uint32_t w4 = s[k + 4U], w5 = s[k + 5U], w6 = s[k + 6U], w7 = s[k + 7U];
+	for (; k + 8U <= words; k += 8U) {
+		uint32_t word0 = src[k], word1 = src[k + 1U], word2 = src[k + 2U],
+			 word3 = src[k + 3U];
+		uint32_t word4 = src[k + 4U], word5 = src[k + 5U], word6 = src[k + 6U],
+			 word7 = src[k + 7U];
 
-		d[k] = w0;
-		d[k + 1U] = w1;
-		d[k + 2U] = w2;
-		d[k + 3U] = w3;
-		d[k + 4U] = w4;
-		d[k + 5U] = w5;
-		d[k + 6U] = w6;
-		d[k + 7U] = w7;
+		dst[k] = word0;
+		dst[k + 1U] = word1;
+		dst[k + 2U] = word2;
+		dst[k + 3U] = word3;
+		dst[k + 4U] = word4;
+		dst[k + 5U] = word5;
+		dst[k + 6U] = word6;
+		dst[k + 7U] = word7;
 	}
-	for (; k < n; k++) {
-		d[k] = s[k];
+	for (; k < words; k++) {
+		dst[k] = src[k];
 	}
 }
 
@@ -153,12 +155,13 @@ static ALWAYS_INLINE void copy(uint32_t *d, const uint32_t *s, uint32_t n)
  * esp.vld.128.ip q4, a2, 0 and esp.vst.128.ip q4, a1, 16. Both pointers 16-byte aligned. The turn
  * has interrupts off and nothing else on this core uses the q registers.
  */
-static ALWAYS_INLINE void pie_copy16(uint32_t *d, const uint32_t *s, uint32_t blocks)
+static ALWAYS_INLINE void pie_copy16(uint32_t *dst_words, const uint32_t *src_words,
+				     uint32_t blocks)
 {
-	register const uint32_t *src __asm__("a0") = s;
-	register uint32_t *dst __asm__("a1") = d;
+	register const uint32_t *src __asm__("a0") = src_words;
+	register uint32_t *dst __asm__("a1") = dst_words;
 
-	for (uint32_t b = 0; b < blocks; b++) {
+	for (uint32_t block_idx = 0; block_idx < blocks; block_idx++) {
 		__asm__ volatile(".word 0x0311009f\n.word 0x0311049f\n.word 0x0311089f\n"
 				 ".word 0x03110c9f\n.word 0x8311809f\n.word 0x8311849f\n"
 				 ".word 0x8311889f\n.word 0x83118c9f"
@@ -168,13 +171,13 @@ static ALWAYS_INLINE void pie_copy16(uint32_t *d, const uint32_t *s, uint32_t bl
 	}
 }
 
-static ALWAYS_INLINE void pie_fill16(uint32_t *d, uint32_t blocks)
+static ALWAYS_INLINE void pie_fill16(uint32_t *dst_words, uint32_t blocks)
 {
-	register uint32_t *dst __asm__("a1") = d;
-	register const uint32_t *m4 __asm__("a2") = marks4;
+	register uint32_t *dst __asm__("a1") = dst_words;
+	register const uint32_t *marks_reg __asm__("a2") = marks4;
 
-	__asm__ volatile(".word 0x0312101f" : : "r"(m4) : "memory");
-	for (uint32_t b = 0; b < blocks; b++) {
+	__asm__ volatile(".word 0x0312101f" : : "r"(marks_reg) : "memory");
+	for (uint32_t block_idx = 0; block_idx < blocks; block_idx++) {
 		__asm__ volatile(".word 0x8311909f\n.word 0x8311909f\n.word 0x8311909f\n"
 				 ".word 0x8311909f"
 				 : "+r"(dst)
@@ -183,80 +186,80 @@ static ALWAYS_INLINE void pie_fill16(uint32_t *d, uint32_t blocks)
 	}
 }
 
-/* Words to the next 16-byte boundary of p, at most n. */
-static ALWAYS_INLINE uint32_t to_align(const void *p, uint32_t n)
+/* Words to the next 16-byte boundary of ptr, at most words. */
+static ALWAYS_INLINE uint32_t to_align(const void *ptr, uint32_t words)
 {
-	return MIN(n, ((16U - ((uintptr_t)p & 15U)) & 15U) / 4U);
+	return MIN(words, ((16U - ((uintptr_t)ptr & 15U)) & 15U) / 4U);
 }
 
-/* As copy(), d and s with the same alignment: the middle 16 words at a time. */
+/* As copy(), dst and src with the same alignment: the middle 16 words at a time. */
 ESP_SDR_CODE(PACED_SAMPLE, copy_fast)
-static __noinline void copy_fast(uint32_t *d, const uint32_t *s, uint32_t n)
+static __noinline void copy_fast(uint32_t *dst, const uint32_t *src, uint32_t words)
 {
-	uint32_t head = to_align(s, n), blocks;
+	uint32_t head = to_align(src, words), blocks;
 
 	if (!use_pie) {
-		copy(d, s, n);
+		copy(dst, src, words);
 		return;
 	}
-	copy(d, s, head);
-	d += head;
-	s += head;
-	n -= head;
-	blocks = n / 16U;
-	pie_copy16(d, s, blocks);
-	copy(d + 16U * blocks, s + 16U * blocks, n - 16U * blocks);
+	copy(dst, src, head);
+	dst += head;
+	src += head;
+	words -= head;
+	blocks = words / 16U;
+	pie_copy16(dst, src, blocks);
+	copy(dst + 16U * blocks, src + 16U * blocks, words - 16U * blocks);
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, fill_fast)
-static __noinline void fill_fast(uint32_t *d, uint32_t n)
+static __noinline void fill_fast(uint32_t *dst, uint32_t words)
 {
-	uint32_t head = to_align(d, n), blocks;
+	uint32_t head = to_align(dst, words), blocks;
 
 	if (!use_pie) {
-		fill(d, n);
+		fill(dst, words);
 		return;
 	}
-	fill(d, head);
-	d += head;
-	n -= head;
-	blocks = n / 16U;
-	pie_fill16(d, blocks);
-	fill(d + 16U * blocks, n - 16U * blocks);
+	fill(dst, head);
+	dst += head;
+	words -= head;
+	blocks = words / 16U;
+	pie_fill16(dst, blocks);
+	fill(dst + 16U * blocks, words - 16U * blocks);
 }
 
-/* Marks over n words of a group's ring from at, around its end. */
-static ALWAYS_INLINE void mark(volatile uint32_t *g, uint32_t at, uint32_t n)
+/* Marks over a number of words of a group's ring from from_word, around its end. */
+static ALWAYS_INLINE void mark(volatile uint32_t *group, uint32_t from_word, uint32_t words)
 {
-	uint32_t m = MIN(n, RING - at);
+	uint32_t first_part = MIN(words, RING - from_word);
 
-	fill_fast((uint32_t *)&g[at], m);
-	fill_fast((uint32_t *)g, n - m);
+	fill_fast((uint32_t *)&group[from_word], first_part);
+	fill_fast((uint32_t *)group, words - first_part);
 }
 
 /*
- * The first word of [at, at + n) that is a mark (or not), for a range that turns exactly once:
- * UINT32_MAX when it starts turned or never turns.
+ * The first word of [from_word, from_word + words) that is a mark (or not), for a range that
+ * turns exactly once: UINT32_MAX when it starts turned or never turns.
  */
-static ALWAYS_INLINE uint32_t turn_point(volatile uint32_t *g, uint32_t at, uint32_t n,
-					 bool to_mark)
+static ALWAYS_INLINE uint32_t turn_point(volatile uint32_t *group, uint32_t from_word,
+					 uint32_t words, bool to_mark)
 {
-	uint32_t lo = 0U, hi = n - 1U;
+	uint32_t low = 0U, high = words - 1U;
 
-	if ((g[at & RING_MASK] == MARK) == to_mark ||
-	    (g[(at + hi) & RING_MASK] == MARK) != to_mark) {
+	if ((group[from_word & RING_MASK] == MARK) == to_mark ||
+	    (group[(from_word + high) & RING_MASK] == MARK) != to_mark) {
 		return UINT32_MAX;
 	}
-	while (lo < hi) {
-		uint32_t mid = (lo + hi) / 2U;
+	while (low < high) {
+		uint32_t mid = (low + high) / 2U;
 
-		if ((g[(at + mid) & RING_MASK] == MARK) == to_mark) {
-			hi = mid;
+		if ((group[(from_word + mid) & RING_MASK] == MARK) == to_mark) {
+			high = mid;
 		} else {
-			lo = mid + 1U;
+			low = mid + 1U;
 		}
 	}
-	return (at + lo) & RING_MASK;
+	return (from_word + low) & RING_MASK;
 }
 
 struct turn {
@@ -265,7 +268,7 @@ struct turn {
 	uint32_t cycles_per_word;
 	bool first;
 	/* Out: the unit's ends, its words at copy_buf + off, and the turn's cycles. */
-	uint32_t start, end, n, off, dt;
+	uint32_t start, end, words, off, cycles_spent;
 };
 
 /*
@@ -274,51 +277,72 @@ struct turn {
  * group 2. -EIO when the unit's ends are not where the marks say.
  */
 ESP_SDR_CODE(PACED_CHUNK, turn)
-static __noinline int turn(struct turn *t)
+static __noinline int turn(struct turn *turn_state)
 {
 	unsigned int key = esp_sdr_s31_group_take();
-	uint32_t t0 = cycles(), at;
+	uint32_t start_cycles = cycles(), writer_pos;
 	const uint32_t *src = (const uint32_t *)__esp_sdr_group2_start;
 	int ret = 0;
 
 	own(DUMP_USAGE_OWN);
-	while (cycles() - t0 < SETTLE * t->cycles_per_word) {
+	while (cycles() - start_cycles < SETTLE * turn_state->cycles_per_word) {
 	}
-	t->start = t->first ? FIRST_WORD : turn_point(G2, t->expected, START_GUARD, false);
-	t->end = turn_point(G2, (t->expected + UNIT - END_LEAD) & RING_MASK, END_GUARD, true);
-	t->n = (t->end - t->start) & RING_MASK;
-	if (t->start == UINT32_MAX || t->end == UINT32_MAX || t->n > COPY_MAX) {
+	turn_state->start = turn_state->first ? FIRST_WORD : turn_point(G2, turn_state->expected, START_GUARD, false);
+	turn_state->end = turn_point(G2, (turn_state->expected + UNIT - END_LEAD) & RING_MASK, END_GUARD, true);
+	turn_state->words = (turn_state->end - turn_state->start) & RING_MASK;
+	if (turn_state->start == UINT32_MAX || turn_state->end == UINT32_MAX || turn_state->words > COPY_MAX) {
 		ret = -EIO;
 	} else {
 		/* The unit out of group 2, around the ring's end; no library call in here. */
-		uint32_t m = MIN(t->n, RING - t->start);
+		uint32_t first_part = MIN(turn_state->words, RING - turn_state->start);
 
-		t->off = t->start & 3U;
-		copy_fast(&copy_buf[t->off], &src[t->start], m);
-		copy_fast(&copy_buf[t->off + m], src, t->n - m);
+		turn_state->off = turn_state->start & 3U;
+		copy_fast(&copy_buf[turn_state->off], &src[turn_state->start], first_part);
+		copy_fast(&copy_buf[turn_state->off + first_part], src, turn_state->words - first_part);
 	}
 	/* The writer is in group 3 from here on until the turn back: the next unit starts later. */
-	at = writer_at();
-	mark(G2, at, START_GUARD);
-	mark(G2, (at + UNIT - END_LEAD) & RING_MASK, END_GUARD);
-	t->expected = at;
+	writer_pos = writer_at();
+	mark(G2, writer_pos, START_GUARD);
+	mark(G2, (writer_pos + UNIT - END_LEAD) & RING_MASK, END_GUARD);
+	turn_state->expected = writer_pos;
 	own(DUMP_USAGE_DAC);
-	t->dt = cycles() - t0;
+	turn_state->cycles_spent = cycles() - start_cycles;
 	esp_sdr_s31_group_give(key);
 	return ret;
 }
 
-/* Words at g[from], n of them around the ring's end, to the sink. */
+/* Words at group[from], around the ring's end, to the sink. */
 ESP_SDR_CODE(PACED_CHUNK, give)
-static void give(const struct esp_sdr_dumpring_cfg *cfg, volatile uint32_t *g,
-			   uint32_t from, uint32_t n)
+static void give(const struct esp_sdr_dumpring_cfg *cfg, volatile uint32_t *group, uint32_t from,
+		 uint32_t words)
 {
-	while (n > 0U) {
-		uint32_t m = MIN(n, RING - from);
+	while (words > 0U) {
+		uint32_t chunk_words = MIN(words, RING - from);
 
-		cfg->sink(cfg->user, (const uint32_t *)&g[from], m);
-		from = (from + m) & RING_MASK;
-		n -= m;
+		cfg->sink(cfg->user, (const uint32_t *)&group[from], chunk_words);
+		from = (from + chunk_words) & RING_MASK;
+		words -= chunk_words;
+	}
+}
+
+/*
+ * Group 2 is the writer's: group 3's words, then the last unit (at copy_buf + the turn's off),
+ * to the sink. The turn goes by pointer: an off passed by value is read before give() and
+ * kept across its callback, one more spill per unit.
+ */
+static ALWAYS_INLINE void deliver_pending(const struct esp_sdr_dumpring_cfg *cfg,
+					  const struct turn *turn_state,
+					  uint32_t g3_from, uint32_t g3_words,
+					  uint32_t copied_words,
+					  struct esp_sdr_dumpring_stats *run_stats)
+{
+	if (g3_words > 0U) {
+		give(cfg, G3, g3_from, g3_words);
+		run_stats->words += g3_words;
+	}
+	if (copied_words > 0U) {
+		cfg->sink(cfg->user, &copy_buf[turn_state->off], copied_words);
+		run_stats->words += copied_words;
 	}
 }
 
@@ -328,10 +352,11 @@ static void give(const struct esp_sdr_dumpring_cfg *cfg, volatile uint32_t *g,
  * which IRAM_ATTR alone allows (give() may be, into this).
  */
 ESP_SDR_CODE(PACED_CHUNK, run_locked)
-static __noinline int run_locked(const struct esp_sdr_dumpring_cfg *cfg, uint32_t hz,
-				 unsigned int code, struct esp_sdr_dumpring_stats *st)
+static __noinline int run_locked(const struct esp_sdr_dumpring_cfg *cfg, uint32_t rate_hz,
+				 unsigned int code, struct esp_sdr_dumpring_stats *run_stats)
 {
-	struct turn t = {.expected = 0U, .cycles_per_word = ESP_SDR_CPU_HZ / hz, .first = true};
+	struct turn turn_state = {
+		.expected = 0U, .cycles_per_word = ESP_SDR_CPU_HZ / rate_hz, .first = true};
 	const uint32_t stall = STALL_US * (ESP_SDR_CPU_HZ / 1000000U);
 	/* Group 3's words of the turn before last, and where the last unit ended. */
 	uint32_t g3_from = 0U, g3_n = 0U, last_end = 0U, copied = 0U;
@@ -354,26 +379,18 @@ static __noinline int run_locked(const struct esp_sdr_dumpring_cfg *cfg, uint32_
 	for (;;) {
 		uint32_t written, last = writer_at(), since = cycles();
 
-		/* Group 2 is the writer's: group 3's words, then the last unit, to the sink. */
-		if (g3_n > 0U) {
-			give(cfg, G3, g3_from, g3_n);
-			st->words += g3_n;
-			g3_n = 0U;
-		}
-		if (copied > 0U) {
-			cfg->sink(cfg->user, &copy_buf[t.off], copied);
-			st->words += copied;
-			copied = 0U;
-		}
+		deliver_pending(cfg, &turn_state, g3_from, g3_n, copied, run_stats);
+		g3_n = 0U;
+		copied = 0U;
 		/* By the clock, not the index: an index that went round the ring looks early. */
-		if ((cycles() - unit0) / t.cycles_per_word > UNIT + LATE_MAX) {
+		if ((cycles() - unit0) / turn_state.cycles_per_word > UNIT + LATE_MAX) {
 			ret = -ENOBUFS;
 			break;
 		}
 		do {
 			uint32_t now = writer_at();
 
-			written = (now - t.expected) & RING_MASK;
+			written = (now - turn_state.expected) & RING_MASK;
 			if (now != last) {
 				last = now;
 				since = cycles();
@@ -389,39 +406,39 @@ static __noinline int run_locked(const struct esp_sdr_dumpring_cfg *cfg, uint32_
 			ret = -ENOBUFS;
 			break;
 		}
-		st->late_max = MAX(st->late_max, written - UNIT);
-		ret = turn(&t);
+		run_stats->late_max = MAX(run_stats->late_max, written - UNIT);
+		ret = turn(&turn_state);
 		unit0 = cycles();
-		st->cycles += unit0 - prev;
+		run_stats->cycles += unit0 - prev;
 		prev = unit0;
-		st->turns++;
-		st->turn_cycles += t.dt;
-		st->turn_cycles_max = MAX(st->turn_cycles_max, t.dt);
+		run_stats->turns++;
+		run_stats->turn_cycles += turn_state.cycles_spent;
+		run_stats->turn_cycles_max = MAX(run_stats->turn_cycles_max, turn_state.cycles_spent);
 		if (ret != 0) {
 			break;
 		}
-		if (!t.first) {
+		if (!turn_state.first) {
 			/* The last turn's words: from the last unit's end to this one's start. */
 			g3_from = last_end;
-			g3_n = (t.start - last_end) & RING_MASK;
+			g3_n = (turn_state.start - last_end) & RING_MASK;
 			if (g3_n == 0U || g3_n > TURN_MAX) {
 				ret = -EIO;
 				break;
 			}
 		}
-		t.first = false;
-		last_end = t.end;
-		copied = t.n;
+		turn_state.first = false;
+		last_end = turn_state.end;
+		copied = turn_state.words;
 	}
 	esp_sdr_s31_ring_stop();
-	st->cycles += cycles() - prev;
+	run_stats->cycles += cycles() - prev;
 	return ret;
 }
 
 int esp_sdr_dumpring_run(const struct esp_sdr_dumpring_cfg *cfg,
 			 struct esp_sdr_dumpring_stats *stats)
 {
-	struct esp_sdr_dumpring_stats st = {0};
+	struct esp_sdr_dumpring_stats run_stats = {0};
 	int ret = -EINVAL;
 
 	for (size_t k = 0; k < ARRAY_SIZE(rates) && cfg->sink != NULL; k++) {
@@ -438,13 +455,13 @@ int esp_sdr_dumpring_run(const struct esp_sdr_dumpring_cfg *cfg,
 		}
 		running = true;
 		atomic_set(&stop_req, 0);
-		ret = run_locked(cfg, rates[k].hz, rates[k].code, &st);
+		ret = run_locked(cfg, rates[k].hz, rates[k].code, &run_stats);
 		running = false;
 		k_mutex_unlock(&esp_sdr_lock);
 		break;
 	}
 	if (stats != NULL) {
-		*stats = st;
+		*stats = run_stats;
 	}
 	return ret;
 }
