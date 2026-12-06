@@ -40,274 +40,302 @@ size_t esdr_fsk_rx_size(uint32_t sps, uint32_t code_len)
 	return sizeof(struct esdr_fsk_rx) + hist_entries(sps, code_len) * sizeof(int32_t);
 }
 
-int esdr_fsk_rx_init(struct esdr_fsk_rx *rx, size_t size, uint32_t sps, uint64_t code,
+int esdr_fsk_rx_init(struct esdr_fsk_rx *receiver, size_t size, uint32_t sps, uint64_t code,
 		     uint32_t code_len, uint32_t threshold, uint32_t max_len)
 {
 	if (sps < 2U || sps > ESDR_FSK_SPS_MAX || code_len < 8U || code_len > 64U || max_len < 1U ||
 	    max_len > ESDR_FSK_LEN_MAX || size < esdr_fsk_rx_size(sps, code_len)) {
 		return -1;
 	}
-	memset(rx, 0, sizeof(*rx));
-	rx->sps = sps;
-	rx->code_len = code_len;
-	rx->code = code_len < 64U ? code & ((1ULL << code_len) - 1U) : code;
-	rx->threshold = threshold;
-	rx->max_len = max_len;
-	rx->mask = hist_entries(sps, code_len) - 1U;
+	memset(receiver, 0, sizeof(*receiver));
+	receiver->sps = sps;
+	receiver->code_len = code_len;
+	receiver->code = code_len < 64U ? code & ((1ULL << code_len) - 1U) : code;
+	receiver->threshold = threshold;
+	receiver->max_len = max_len;
+	receiver->mask = hist_entries(sps, code_len) - 1U;
 
-	uint32_t tb = code_len < TRIG_BITS ? code_len : TRIG_BITS;
+	uint32_t trigger_bits = code_len < TRIG_BITS ? code_len : TRIG_BITS;
 
-	rx->trig_mask = tb < 32U ? (1U << tb) - 1U : 0xFFFFFFFFU;
-	rx->trig = (uint32_t)rx->code & rx->trig_mask;
-	rx->trig_errors = threshold < TRIG_ERRORS ? threshold : TRIG_ERRORS;
-	rx->csum = 0;
+	receiver->trig_mask = trigger_bits < 32U ? (1U << trigger_bits) - 1U : 0xFFFFFFFFU;
+	receiver->trig = (uint32_t)receiver->code & receiver->trig_mask;
+	receiver->trig_errors = threshold < TRIG_ERRORS ? threshold : TRIG_ERRORS;
+	receiver->csum = 0;
 	for (uint32_t i = 0; i < code_len; i++) {
-		rx->csum += ((rx->code >> (code_len - 1U - i)) & 1U) ? 1 : -1;
+		receiver->csum += ((receiver->code >> (code_len - 1U - i)) & 1U) ? 1 : -1;
 	}
-	esdr_fsk_rx_reset(rx);
+	esdr_fsk_rx_reset(receiver);
 	return 0;
 }
 
-void esdr_fsk_rx_reset(struct esdr_fsk_rx *rx)
+void esdr_fsk_rx_reset(struct esdr_fsk_rx *receiver)
 {
-	memset(rx->hist, 0, (rx->mask + 1U) * sizeof(int32_t));
-	memset(rx->dring, 0, sizeof(rx->dring));
-	memset(rx->mean, 0, sizeof(rx->mean));
-	memset(rx->reg, 0, sizeof(rx->reg));
-	rx->dsum = 0;
-	rx->pi = 0;
-	rx->pq = 0;
-	rx->n = 0;
-	rx->ph = 0;
-	rx->fl = 0;
-	rx->state = SEARCH;
+	memset(receiver->hist, 0, (receiver->mask + 1U) * sizeof(int32_t));
+	memset(receiver->dring, 0, sizeof(receiver->dring));
+	memset(receiver->mean, 0, sizeof(receiver->mean));
+	memset(receiver->reg, 0, sizeof(receiver->reg));
+	receiver->dsum = 0;
+	receiver->pi = 0;
+	receiver->pq = 0;
+	receiver->n = 0;
+	receiver->ph = 0;
+	receiver->fl = 0;
+	receiver->state = SEARCH;
 }
 
-uint32_t esdr_fsk_rx_state(const struct esdr_fsk_rx *rx)
+uint32_t esdr_fsk_rx_state(const struct esdr_fsk_rx *receiver)
 {
-	return rx->state;
+	return receiver->state;
 }
 
-int32_t esdr_fsk_angle(int32_t re, int32_t im)
+int32_t esdr_fsk_angle(int32_t real_part, int32_t imag_part)
 {
-	uint32_t ax = re >= 0 ? (uint32_t)re : -(uint32_t)re;
-	uint32_t ay = im >= 0 ? (uint32_t)im : -(uint32_t)im;
-	uint32_t mx = ax >= ay ? ax : ay, mn = ax >= ay ? ay : ax;
-	int32_t a;
+	uint32_t abs_real = real_part >= 0 ? (uint32_t)real_part : -(uint32_t)real_part;
+	uint32_t abs_imag = imag_part >= 0 ? (uint32_t)imag_part : -(uint32_t)imag_part;
+	uint32_t major = abs_real >= abs_imag ? abs_real : abs_imag,
+		 minor = abs_real >= abs_imag ? abs_imag : abs_real;
+	int32_t angle;
 
-	if (mx == 0U) {
+	if (major == 0U) {
 		return 0;
 	}
 	/* Down to 15 bits, as the Python loop shifts one bit at a time (no clz on every core). */
-	while (mx >= (1U << 19)) {
-		mx >>= 4;
-		mn >>= 4;
+	while (major >= (1U << 19)) {
+		major >>= 4;
+		minor >>= 4;
 	}
-	while (mx >= (1U << 15)) {
-		mx >>= 1;
-		mn >>= 1;
+	while (major >= (1U << 15)) {
+		major >>= 1;
+		minor >>= 1;
 	}
-	int32_t r = (int32_t)((mn << 15) / mx);
+	int32_t ratio = (int32_t)((minor << 15) / major);
 
-	a = (r >> 2) + ((((r * (32768 - r)) >> 15) * 2847) >> 15);
-	if (ay > ax) {
-		a = 16384 - a;
+	angle = (ratio >> 2) + ((((ratio * (32768 - ratio)) >> 15) * 2847) >> 15);
+	if (abs_imag > abs_real) {
+		angle = 16384 - angle;
 	}
-	if (re < 0) {
-		a = 32768 - a;
+	if (real_part < 0) {
+		angle = 32768 - angle;
 	}
-	if (im < 0) {
-		a = -a;
+	if (imag_part < 0) {
+		angle = -angle;
 	}
-	return (int32_t)(((uint32_t)(a + 32768) & 0xFFFFU)) - 32768;
+	return (int32_t)(((uint32_t)(angle + 32768) & 0xFFFFU)) - 32768;
 }
 
-static inline int code_bit(const struct esdr_fsk_rx *rx, uint32_t i)
+static inline int code_bit(const struct esdr_fsk_rx *receiver, uint32_t i)
 {
-	return (int)((rx->code >> (rx->code_len - 1U - i)) & 1U);
+	return (int)((receiver->code >> (receiver->code_len - 1U - i)) & 1U);
 }
 
-static inline int32_t hist_at(const struct esdr_fsk_rx *rx, uint32_t idx)
+static inline int32_t hist_at(const struct esdr_fsk_rx *receiver, uint32_t idx)
 {
-	return rx->hist[idx & rx->mask];
+	return receiver->hist[idx & receiver->mask];
 }
 
-static int verify(struct esdr_fsk_rx *rx)
+static int verify(struct esdr_fsk_rx *receiver)
 {
-	uint32_t sps = rx->sps, L = rx->code_len;
+	uint32_t sps = receiver->sps, code_len = receiver->code_len;
 	int64_t best_corr = 0;
 	uint32_t best_e = 0;
 	int have = 0;
 
-	for (uint32_t e = rx->pend - sps / 2U; e != rx->pend + sps; e++) {
+	for (uint32_t symbol_end = receiver->pend - sps / 2U; symbol_end != receiver->pend + sps;
+	     symbol_end++) {
 		int64_t corr = 0;
 
-		for (uint32_t i = 0; i < L; i++) {
-			int32_t v = hist_at(rx, e - (L - 1U - i) * sps);
+		for (uint32_t i = 0; i < code_len; i++) {
+			int32_t level = hist_at(receiver, symbol_end - (code_len - 1U - i) * sps);
 
-			corr += code_bit(rx, i) ? v : -v;
+			corr += code_bit(receiver, i) ? level : -level;
 		}
 		if (!have || corr > best_corr) {
 			best_corr = corr;
-			best_e = e;
+			best_e = symbol_end;
 			have = 1;
 		}
 	}
 
-	uint32_t e = best_e;
-	int64_t corr = best_corr, M = 0, S = rx->csum;
+	uint32_t symbol_end = best_e;
+	int64_t corr = best_corr, hist_sum = 0, code_sign_sum = receiver->csum;
 
-	for (uint32_t i = 0; i < L; i++) {
-		M += hist_at(rx, e - (L - 1U - i) * sps);
+	for (uint32_t i = 0; i < code_len; i++) {
+		hist_sum += hist_at(receiver, symbol_end - (code_len - 1U - i) * sps);
 	}
-	int64_t den = (int64_t)L * L - S * S;
-	int64_t num = M * L - corr * S;
+	int64_t den = (int64_t)code_len * code_len - code_sign_sum * code_sign_sum;
+	int64_t num = hist_sum * code_len - corr * code_sign_sum;
 	uint32_t errors = 0;
 
-	for (uint32_t i = 0; i < L; i++) {
-		int64_t v = hist_at(rx, e - (L - 1U - i) * sps);
+	for (uint32_t i = 0; i < code_len; i++) {
+		int64_t level = hist_at(receiver, symbol_end - (code_len - 1U - i) * sps);
 
-		if ((v * den > num) != (code_bit(rx, i) != 0)) {
+		if ((level * den > num) != (code_bit(receiver, i) != 0)) {
 			errors++;
 		}
 	}
-	if (errors > rx->threshold) {
+	if (errors > receiver->threshold) {
 		return 0;
 	}
-	rx->num = num;
-	rx->den = den;
+	receiver->num = num;
+	receiver->den = den;
 
-	double dc = (double)num / (double)den;
-	double amp = (double)(corr * L - M * S) / (double)den;
+	double dc_level = (double)num / (double)den;
+	double amp = (double)(corr * code_len - hist_sum * code_sign_sum) / (double)den;
 	double var = 0.0;
 
-	for (uint32_t i = 0; i < L; i++) {
-		double r = (double)hist_at(rx, e - (L - 1U - i) * sps) - dc -
-			   (code_bit(rx, i) ? amp : -amp);
+	for (uint32_t i = 0; i < code_len; i++) {
+		double residual =
+			(double)hist_at(receiver, symbol_end - (code_len - 1U - i) * sps) -
+			dc_level - (code_bit(receiver, i) ? amp : -amp);
 
-		var += r * r;
+		var += residual * residual;
 	}
-	rx->cur.errors = errors;
-	rx->cur.phase = e % sps;
-	rx->cur.dc = dc;
-	rx->cur.amp = amp;
-	rx->cur.var = var / (double)L;
-	rx->cur.floor = (uint32_t)(rx->fl >> FLOOR_SHIFT);
-	rx->state = HEADER;
-	rx->bits = 0;
-	rx->acc = 0;
-	rx->power = 0;
-	rx->npower = 0;
-	rx->next = e + sps;
+	receiver->cur.errors = errors;
+	receiver->cur.phase = symbol_end % sps;
+	receiver->cur.dc = dc_level;
+	receiver->cur.amp = amp;
+	receiver->cur.var = var / (double)code_len;
+	receiver->cur.floor = (uint32_t)(receiver->fl >> FLOOR_SHIFT);
+	receiver->state = HEADER;
+	receiver->bits = 0;
+	receiver->acc = 0;
+	receiver->power = 0;
+	receiver->npower = 0;
+	receiver->next = symbol_end + sps;
 	return 1;
 }
 
 /* The next bit of a frame; true when it completed one (in rx->cur). */
-static int take_bit(struct esdr_fsk_rx *rx, int32_t v, uint32_t nn)
+static int take_bit(struct esdr_fsk_rx *receiver, int32_t level, uint32_t sample_index)
 {
-	rx->acc = (rx->acc << 1) | ((int64_t)v * rx->den > rx->num ? 1U : 0U);
-	rx->bits++;
-	if (rx->state == HEADER) {
-		if (rx->bits == 32U) {
-			uint32_t l0 = rx->acc >> 16, l1 = rx->acc & 0xFFFFU;
+	receiver->acc =
+		(receiver->acc << 1) | ((int64_t)level * receiver->den > receiver->num ? 1U : 0U);
+	receiver->bits++;
+	if (receiver->state == HEADER) {
+		if (receiver->bits == 32U) {
+			uint32_t length_first = receiver->acc >> 16,
+				 length_second = receiver->acc & 0xFFFFU;
 
-			if (l0 != l1 || l0 == 0U || l0 > rx->max_len) {
-				rx->state = SEARCH;
+			if (length_first != length_second || length_first == 0U ||
+			    length_first > receiver->max_len) {
+				receiver->state = SEARCH;
 			} else {
-				rx->state = PAYLOAD;
-				rx->want = 8U * l0;
-				rx->cur.len = l0;
-				rx->bits = 0;
-				rx->acc = 0;
+				receiver->state = PAYLOAD;
+				receiver->want = 8U * length_first;
+				receiver->cur.len = length_first;
+				receiver->bits = 0;
+				receiver->acc = 0;
 			}
 		}
 		return 0;
 	}
-	if ((rx->bits & 7U) == 0U) {
-		rx->cur.data[(rx->bits >> 3) - 1U] = (uint8_t)rx->acc;
-		rx->acc = 0;
+	if ((receiver->bits & 7U) == 0U) {
+		receiver->cur.data[(receiver->bits >> 3) - 1U] = (uint8_t)receiver->acc;
+		receiver->acc = 0;
 	}
-	if (rx->bits < rx->want) {
+	if (receiver->bits < receiver->want) {
 		return 0;
 	}
-	rx->state = SEARCH;
-	rx->cur.end = nn;
-	rx->cur.power = (double)rx->power / (double)(rx->npower > 0U ? rx->npower : 1U);
+	receiver->state = SEARCH;
+	receiver->cur.end = sample_index;
+	receiver->cur.power =
+		(double)receiver->power / (double)(receiver->npower > 0U ? receiver->npower : 1U);
 	return 1;
 }
 
-void esdr_fsk_rx_process(struct esdr_fsk_rx *rx, const int16_t *iq, size_t n, esdr_fsk_emit_t emit,
-			 void *user)
+/* The bit due at sample_index, if it is: the frame's end goes to emit. */
+static void take_bit_at(struct esdr_fsk_rx *receiver, int32_t filtered, uint32_t sample_index,
+			uint32_t sps, esdr_fsk_emit_t emit, void *user)
 {
-	uint32_t sps = rx->sps, mask = rx->mask;
-	int32_t pi = rx->pi, pq = rx->pq;
+	if (sample_index != receiver->next) {
+		return;
+	}
+	receiver->next += sps;
+	if (take_bit(receiver, filtered, sample_index)) {
+		emit(user, &receiver->cur);
+	}
+}
 
-	for (size_t k = 0; k < n; k++) {
+/* The code has been seen in full: check it, and take the bits already behind the sample at
+ * sample_index. */
+static void confirm_code(struct esdr_fsk_rx *receiver, uint32_t sample_index, uint32_t sps,
+			 esdr_fsk_emit_t emit, void *user)
+{
+	if (!verify(receiver)) {
+		receiver->state = SEARCH;
+		return;
+	}
+	/* The first bits after the code may be behind already. */
+	while (receiver->state != SEARCH && receiver->next <= sample_index) {
+		uint32_t bit_index = receiver->next;
+
+		receiver->next += sps;
+		if (take_bit(receiver, hist_at(receiver, bit_index), bit_index)) {
+			emit(user, &receiver->cur);
+		}
+	}
+}
+
+void esdr_fsk_rx_process(struct esdr_fsk_rx *receiver, const int16_t *iq_pairs,
+			 size_t count_samples, esdr_fsk_emit_t emit, void *user)
+{
+	uint32_t sps = receiver->sps, mask = receiver->mask;
+	int32_t prev_i = receiver->pi, prev_q = receiver->pq;
+
+	for (size_t k = 0; k < count_samples; k++) {
 		/* Halved: the products stay within 32 bits. */
-		int32_t i = iq[2U * k] >> 1, q = iq[2U * k + 1U] >> 1;
-		int32_t d = esdr_fsk_angle(i * pi + q * pq, q * pi - i * pq);
-		uint32_t p = rx->ph, nn = rx->n;
+		int32_t i = iq_pairs[2U * k] >> 1, q = iq_pairs[2U * k + 1U] >> 1;
+		int32_t delta_angle =
+			esdr_fsk_angle(i * prev_i + q * prev_q, q * prev_i - i * prev_q);
+		uint32_t phase_index = receiver->ph, sample_index = receiver->n;
 
-		pi = i;
-		pq = q;
-		rx->dsum += d - rx->dring[p];
-		rx->dring[p] = d;
+		prev_i = i;
+		prev_q = q;
+		receiver->dsum += delta_angle - receiver->dring[phase_index];
+		receiver->dring[phase_index] = delta_angle;
 
-		int32_t v = rx->dsum;
+		int32_t filtered = receiver->dsum;
 
-		rx->hist[nn & mask] = v;
-		rx->mean[p] += v - rx->hist[(nn - MEAN_SYMBOLS * sps) & mask];
-		rx->reg[p] = (rx->reg[p] << 1) | (v * MEAN_SYMBOLS > rx->mean[p] ? 1U : 0U);
+		receiver->hist[sample_index & mask] = filtered;
+		receiver->mean[phase_index] +=
+			filtered - receiver->hist[(sample_index - MEAN_SYMBOLS * sps) & mask];
+		receiver->reg[phase_index] =
+			(receiver->reg[phase_index] << 1) |
+			(filtered * MEAN_SYMBOLS > receiver->mean[phase_index] ? 1U : 0U);
 
-		uint32_t st = rx->state;
+		uint32_t rx_state = receiver->state;
 
-		if (st <= PEND) {
-			int64_t pw = (int64_t)i * i + (int64_t)q * q;
+		if (rx_state <= PEND) {
+			int64_t power_now = (int64_t)i * i + (int64_t)q * q;
 
-			if (nn < (1U << FLOOR_START)) {
-				rx->fl += pw << (FLOOR_SHIFT - FLOOR_START);
-			} else if ((pw << FLOOR_SHIFT) <= FLOOR_GATE * rx->fl) {
-				rx->fl += pw - (rx->fl >> FLOOR_SHIFT);
+			if (sample_index < (1U << FLOOR_START)) {
+				receiver->fl += power_now << (FLOOR_SHIFT - FLOOR_START);
+			} else if ((power_now << FLOOR_SHIFT) <= FLOOR_GATE * receiver->fl) {
+				receiver->fl += power_now - (receiver->fl >> FLOOR_SHIFT);
 			}
 		}
-		if (st == SEARCH) {
-			if (nn >= (rx->code_len + 1U) * sps &&
-			    (uint32_t)__builtin_popcount((rx->reg[p] ^ rx->trig) & rx->trig_mask) <=
-				    rx->trig_errors) {
-				rx->state = PEND;
-				rx->pend = nn;
+		if (rx_state == SEARCH) {
+			if (sample_index >= (receiver->code_len + 1U) * sps &&
+			    (uint32_t)__builtin_popcount(
+				    (receiver->reg[phase_index] ^ receiver->trig) &
+				    receiver->trig_mask) <= receiver->trig_errors) {
+				receiver->state = PEND;
+				receiver->pend = sample_index;
 			}
-		} else if (st == PEND) {
-			if (nn == rx->pend + sps - 1U) {
-				if (verify(rx)) {
-					/* The first bits after the code may be behind already. */
-					while (rx->state != SEARCH && rx->next <= nn) {
-						uint32_t at = rx->next;
-
-						rx->next += sps;
-						if (take_bit(rx, hist_at(rx, at), at)) {
-							emit(user, &rx->cur);
-						}
-					}
-				} else {
-					rx->state = SEARCH;
-				}
+		} else if (rx_state == PEND) {
+			if (sample_index == receiver->pend + sps - 1U) {
+				confirm_code(receiver, sample_index, sps, emit, user);
 			}
 		} else {
-			rx->power += (uint64_t)((int64_t)i * i + (int64_t)q * q);
-			rx->npower++;
-			if (nn == rx->next) {
-				rx->next += sps;
-				if (take_bit(rx, v, nn)) {
-					emit(user, &rx->cur);
-				}
-			}
+			receiver->power += (uint64_t)((int64_t)i * i + (int64_t)q * q);
+			receiver->npower++;
+			take_bit_at(receiver, filtered, sample_index, sps, emit, user);
 		}
-		rx->n = nn + 1U;
-		rx->ph = p + 1U < sps ? p + 1U : 0U;
+		receiver->n = sample_index + 1U;
+		receiver->ph = phase_index + 1U < sps ? phase_index + 1U : 0U;
 	}
-	rx->pi = pi;
-	rx->pq = pq;
+	receiver->pi = prev_i;
+	receiver->pq = prev_q;
 }
 
 /*
@@ -342,38 +370,56 @@ static const int16_t cos_tab[COS_N / 4U + 2U] = {
 };
 
 /* cos of p / 2^32 turns, p within a quarter turn (to 2^30 inclusive), Q15. */
-static inline int32_t cos_quarter(uint32_t p)
+static inline int32_t cos_quarter(uint32_t phase)
 {
-	uint32_t i = p >> (32U - COS_BITS);
-	int32_t f = (int32_t)((p >> (16U - COS_BITS)) & 0xffffU);
-	int32_t c0 = cos_tab[i];
+	uint32_t i = phase >> (32U - COS_BITS);
+	int32_t fraction = (int32_t)((phase >> (16U - COS_BITS)) & 0xffffU);
+	int32_t base = cos_tab[i];
 
-	return c0 + (((cos_tab[i + 1U] - c0) * f) >> 16);
+	return base + (((cos_tab[i + 1U] - base) * fraction) >> 16);
 }
 
 /* cos of u / 2^32 turns, Q15. */
-static inline int32_t cos_turn(uint32_t u)
+static inline int32_t cos_turn(uint32_t turns)
 {
-	uint32_t p = u & 0x3fffffffU, q = (1U << 30) - p;
+	uint32_t quarter_phase = turns & 0x3fffffffU, q = (1U << 30) - quarter_phase;
 
-	switch (u >> 30) {
+	switch (turns >> 30) {
 	case 0:
-		return cos_quarter(p);
+		return cos_quarter(quarter_phase);
 	case 1:
 		return -cos_quarter(q);
 	case 2:
-		return -cos_quarter(p);
+		return -cos_quarter(quarter_phase);
 	default:
 		return cos_quarter(q);
 	}
 }
 
 /* a (counts at full scale, within 2 x 32767) times c (Q15), clipped to +-32767. */
-static inline int16_t scale16(int32_t a, int32_t c)
+static inline int16_t scale16(int32_t amplitude, int32_t cosine)
 {
-	int32_t r = (a * c + (1 << 14)) >> 15;
+	int32_t rounded = (amplitude * cosine + (1 << 14)) >> 15;
 
-	return (int16_t)(r > 32767 ? 32767 : (r < -32767 ? -32767 : r));
+	return (int16_t)(rounded > 32767 ? 32767 : (rounded < -32767 ? -32767 : rounded));
+}
+
+/* The Gaussian filter's output for symbol k at sample j: the taps of every symbol still in it,
+ * signed by its bit. */
+static inline float shaped_bit_sum(const uint8_t *bits, size_t nbits, size_t k, uint32_t j,
+				   uint32_t sps, const float *taps, size_t ntaps)
+{
+	float filtered = 0.0f;
+
+	for (size_t tap_group = 0; j + tap_group * sps < ntaps; tap_group++) {
+		if (tap_group <= k && k - tap_group < nbits) {
+			size_t symbol_index = k - tap_group;
+			int bit = (bits[symbol_index >> 3] >> (7U - (symbol_index & 7U))) & 1;
+
+			filtered += bit ? taps[j + tap_group * sps] : -taps[j + tap_group * sps];
+		}
+	}
+	return filtered;
 }
 
 size_t esdr_fsk_mod(const uint8_t *bits, size_t nbits, uint32_t sps, const float *taps,
@@ -381,36 +427,31 @@ size_t esdr_fsk_mod(const uint8_t *bits, size_t nbits, uint32_t sps, const float
 		    float *phase)
 {
 	size_t nsym = nbits + (ntaps + sps - 1U) / sps;
-	size_t n = nsym * sps;
-	float ph = *phase, af = amp * 32767.0f;
-	int32_t a = (int32_t)lroundf(af > 65534.0f ? 65534.0f : (af < -65534.0f ? -65534.0f : af));
+	size_t sample_count = nsym * sps;
+	float phase_rad = *phase, amp_scaled = amp * 32767.0f;
+	int32_t amp_fixed = (int32_t)lroundf(
+		amp_scaled > 65534.0f ? 65534.0f
+				      : (amp_scaled < -65534.0f ? -65534.0f : amp_scaled));
 
-	if (sps == 0U || n > cap) {
+	if (sps == 0U || sample_count > cap) {
 		return 0;
 	}
 	for (size_t k = 0; k < nsym; k++) {
 		for (uint32_t j = 0; j < sps; j++) {
-			float y = 0.0f;
+			float filtered = shaped_bit_sum(bits, nbits, k, j, sps, taps, ntaps);
 
-			for (size_t m = 0; j + m * sps < ntaps; m++) {
-				if (m <= k && k - m < nbits) {
-					size_t s = k - m;
-					int b = (bits[s >> 3] >> (7U - (s & 7U))) & 1;
-
-					y += b ? taps[j + m * sps] : -taps[j + m * sps];
-				}
-			}
-			ph += sensitivity * y;
-			if (ph > PI_F || ph < -PI_F) {
-				ph -= TAU_F * floorf((ph + PI_F) / TAU_F);
+			phase_rad += sensitivity * filtered;
+			if (phase_rad > PI_F || phase_rad < -PI_F) {
+				phase_rad -= TAU_F * floorf((phase_rad + PI_F) / TAU_F);
 			}
 			/* ph within a half turn either way: as a turn of 2^32. */
-			uint32_t u = (uint32_t)(int64_t)(ph * (4294967296.0f / TAU_F));
+			uint32_t turns = (uint32_t)(int64_t)(phase_rad * (4294967296.0f / TAU_F));
 
-			out[2U * (k * sps + j)] = scale16(a, cos_turn(u));
-			out[2U * (k * sps + j) + 1U] = scale16(a, cos_turn(u - (1U << 30)));
+			out[2U * (k * sps + j)] = scale16(amp_fixed, cos_turn(turns));
+			out[2U * (k * sps + j) + 1U] =
+				scale16(amp_fixed, cos_turn(turns - (1U << 30)));
 		}
 	}
-	*phase = ph;
-	return n;
+	*phase = phase_rad;
+	return sample_count;
 }

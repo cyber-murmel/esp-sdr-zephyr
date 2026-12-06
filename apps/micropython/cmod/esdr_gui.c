@@ -37,23 +37,23 @@ static ESP_SDR_DATA(BULK, fft) struct esdr_fft fft;
 static uint32_t tw_n, win_n;
 static int win_kind = -1;
 
-struct esdr_fft *esdr_fft_tables(uint32_t n, int kind)
+struct esdr_fft *esdr_fft_tables(uint32_t fft_size, int kind)
 {
-	if (tw_n != n) {
-		esp_sdr_fft_twiddles(fft.tw_cos, fft.tw_sin, n);
-		tw_n = n;
+	if (tw_n != fft_size) {
+		esp_sdr_fft_twiddles(fft.tw_cos, fft.tw_sin, fft_size);
+		tw_n = fft_size;
 	}
-	if (win_n != n || win_kind != kind) {
+	if (win_n != fft_size || win_kind != kind) {
 		enum esp_sdr_window shape = kind >= 0 && kind <= ESP_SDR_WINDOW_RECT
 						    ? (enum esp_sdr_window)kind
 						    : ESP_SDR_WINDOW_BLACKMAN_HARRIS;
 
 		fft.win_sum = 0.0f;
-		for (uint32_t k = 0; k < n; k++) {
-			fft.win[k] = esp_sdr_window(shape, k, n - 1U);
+		for (uint32_t k = 0; k < fft_size; k++) {
+			fft.win[k] = esp_sdr_window(shape, k, fft_size - 1U);
 			fft.win_sum += fft.win[k];
 		}
-		win_n = n;
+		win_n = fft_size;
 		win_kind = kind;
 	}
 	return &fft;
@@ -83,44 +83,49 @@ static mp_obj_t esdr_psd(size_t n_args, const mp_obj_t *args)
 	float *state = esdr_buffer(args[2], &slen, MP_BUFFER_WRITE, 4);
 	float alpha = (float)mp_obj_get_float(args[3]);
 	int kind = (int)mp_obj_get_int(args[4]);
-	uint32_t n = (uint32_t)(len / 4U);
+	uint32_t sample_count = (uint32_t)(len / 4U);
 
 	ARG_UNUSED(n_args);
 	cols /= 4U;
-	if (n < 16U || n > ESDR_FFT_MAX || (n & (n - 1U)) != 0U || slen / 4U < n || cols == 0U) {
+	if (sample_count < 16U || sample_count > ESDR_FFT_MAX ||
+	    (sample_count & (sample_count - 1U)) != 0U || slen / 4U < sample_count || cols == 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("psd: 16..4096 samples, a power of two"));
 	}
 	if (!(alpha > 0.0f) || alpha > 1.0f) {
 		alpha = 1.0f;
 	}
-	struct esdr_fft *f = esdr_fft_tables(n, kind);
+	struct esdr_fft *fft_tables = esdr_fft_tables(sample_count, kind);
 
-	for (uint32_t k = 0; k < n; k++) {
-		f->re[k] = (float)src[2U * k] * f->win[k] / FULL_SCALE;
-		f->im[k] = (float)src[2U * k + 1U] * f->win[k] / FULL_SCALE;
+	for (uint32_t k = 0; k < sample_count; k++) {
+		fft_tables->re[k] = (float)src[2U * k] * fft_tables->win[k] / FULL_SCALE;
+		fft_tables->im[k] = (float)src[2U * k + 1U] * fft_tables->win[k] / FULL_SCALE;
 	}
-	esp_sdr_fft(f->re, f->im, n, f->tw_cos, f->tw_sin, n);
+	esp_sdr_fft(fft_tables->re, fft_tables->im, sample_count, fft_tables->tw_cos,
+		    fft_tables->tw_sin, sample_count);
 
-	float norm = 1.0f / (f->win_sum * f->win_sum);
+	float norm = 1.0f / (fft_tables->win_sum * fft_tables->win_sum);
 
-	for (uint32_t k = 0; k < n; k++) {
-		uint32_t m = (k + n / 2U) & (n - 1U);
-		float p = (f->re[k] * f->re[k] + f->im[k] * f->im[k]) * norm;
+	for (uint32_t k = 0; k < sample_count; k++) {
+		uint32_t shifted_bin = (k + sample_count / 2U) & (sample_count - 1U);
+		float power = (fft_tables->re[k] * fft_tables->re[k] +
+			       fft_tables->im[k] * fft_tables->im[k]) *
+			      norm;
 
-		state[m] = alpha >= 1.0f ? p : alpha * p + (1.0f - alpha) * state[m];
+		state[shifted_bin] =
+			alpha >= 1.0f ? power : alpha * power + (1.0f - alpha) * state[shifted_bin];
 	}
-	for (size_t c = 0; c < cols; c++) {
-		uint32_t b0 = (uint32_t)(c * n / cols);
-		uint32_t b1 = (uint32_t)((c + 1U) * n / cols);
-		float v = 0.0f;
+	for (size_t column = 0; column < cols; column++) {
+		uint32_t bin_start = (uint32_t)(column * sample_count / cols);
+		uint32_t bin_end = (uint32_t)((column + 1U) * sample_count / cols);
+		float peak_power = 0.0f;
 
-		if (b1 <= b0) {
-			b1 = b0 + 1U;
+		if (bin_end <= bin_start) {
+			bin_end = bin_start + 1U;
 		}
-		for (uint32_t b = b0; b < b1; b++) {
-			v = MAX(v, state[b]);
+		for (uint32_t bin = bin_start; bin < bin_end; bin++) {
+			peak_power = MAX(peak_power, state[bin]);
 		}
-		out[c] = 10.0f * log10f(v + 1e-20f);
+		out[column] = 10.0f * log10f(peak_power + 1e-20f);
 	}
 	return mp_const_none;
 }
@@ -133,19 +138,20 @@ static mp_obj_t esdr_stretch(mp_obj_t src_in, mp_obj_t dst_in)
 	size_t slen, dlen;
 	const float *src = esdr_buffer(src_in, &slen, MP_BUFFER_READ, 4);
 	float *dst = esdr_buffer(dst_in, &dlen, MP_BUFFER_WRITE, 4);
-	size_t n = slen / 4U, w = dlen / 4U;
+	size_t src_count = slen / 4U, dst_count = dlen / 4U;
 
-	if (n == 0U) {
+	if (src_count == 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("stretch: empty source"));
 	}
-	for (size_t c = 0; c < w; c++) {
-		size_t a = c * n / w, b = MAX((c + 1U) * n / w, a + 1U);
-		float v = src[a];
+	for (size_t column = 0; column < dst_count; column++) {
+		size_t from_bin = column * src_count / dst_count,
+		       to_bin = MAX((column + 1U) * src_count / dst_count, from_bin + 1U);
+		float peak = src[from_bin];
 
-		for (size_t k = a + 1U; k < b; k++) {
-			v = MAX(v, src[k]);
+		for (size_t k = from_bin + 1U; k < to_bin; k++) {
+			peak = MAX(peak, src[k]);
 		}
-		dst[c] = v;
+		dst[column] = peak;
 	}
 	return mp_const_none;
 }
@@ -216,11 +222,11 @@ static ESP_SDR_DATA(BULK, job) struct {
 	bool up, pending, ready;
 } sw;
 
-static void scan_worker_fn(void *a, void *b, void *c)
+static void scan_worker_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 
 	for (;;) {
 		(void)k_sem_take(&sk.go, K_FOREVER);
@@ -339,13 +345,25 @@ static mp_obj_t esdr_scan_wait(size_t n_args, const mp_obj_t *args)
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_scan_wait_obj, 0, 1, esdr_scan_wait);
 
-static float *scan_floats(mp_obj_t o, size_t *n)
+static float *scan_floats(mp_obj_t obj, size_t *count_out)
 {
 	size_t len;
-	float *v = esdr_buffer(o, &len, MP_BUFFER_WRITE, 4);
+	float *floats = esdr_buffer(obj, &len, MP_BUFFER_WRITE, 4);
 
-	*n = len / 4U;
-	return v;
+	*count_out = len / 4U;
+	return floats;
+}
+
+/* scan_hop()'s result: (clipped, peak_max, floor_mean). */
+static mp_obj_t scan_hop_result(uint32_t clipped, float peak_max, float floor_mean)
+{
+	mp_obj_t out[3] = {
+		mp_obj_new_int_from_uint(clipped),
+		mp_obj_new_float(peak_max),
+		mp_obj_new_float(floor_mean),
+	};
+
+	return mp_obj_new_tuple(3, out);
 }
 
 static mp_obj_t esdr_scan_hop(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_args)
@@ -368,7 +386,7 @@ static mp_obj_t esdr_scan_hop(size_t n_args, const mp_obj_t *pos_args, mp_map_t 
 		{MP_QSTR_clip_max, MP_ARG_INT, {.u_int = -1}},
 	};
 	mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
-	size_t slen, glen, n, nm, na, nf, nc = 0;
+	size_t slen, glen, recent_count, maxh_count, avg_count, floor_count, corr_count = 0;
 	uint32_t clipped = 0;
 	float peak_max = ESDR_SCAN_EMPTY, floor_mean = ESDR_SCAN_EMPTY;
 	const float *corr = NULL;
@@ -376,19 +394,20 @@ static mp_obj_t esdr_scan_hop(size_t n_args, const mp_obj_t *pos_args, mp_map_t 
 	mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, a);
 	const int16_t *src = esdr_buffer(a[ARG_src].u_obj, &slen, MP_BUFFER_READ, 4);
 	const uint16_t *segs = esdr_buffer(a[ARG_segs].u_obj, &glen, MP_BUFFER_READ, 2);
-	float *recent = scan_floats(a[ARG_recent].u_obj, &n);
-	float *maxh = scan_floats(a[ARG_maxh].u_obj, &nm);
-	float *avg = scan_floats(a[ARG_avg].u_obj, &na);
-	float *floor_db = scan_floats(a[ARG_floor].u_obj, &nf);
+	float *recent = scan_floats(a[ARG_recent].u_obj, &recent_count);
+	float *maxh = scan_floats(a[ARG_maxh].u_obj, &maxh_count);
+	float *avg = scan_floats(a[ARG_avg].u_obj, &avg_count);
+	float *floor_db = scan_floats(a[ARG_floor].u_obj, &floor_count);
 	float alpha = (float)mp_obj_get_float(a[ARG_alpha].u_obj);
 	float rise = a[ARG_rise].u_obj != MP_OBJ_NULL ? (float)mp_obj_get_float(a[ARG_rise].u_obj)
 						       : 1.0f;
 
 	if (a[ARG_corr].u_obj != mp_const_none) {
-		corr = scan_floats(a[ARG_corr].u_obj, &nc);
+		corr = scan_floats(a[ARG_corr].u_obj, &corr_count);
 	}
-	if (a[ARG_frames].u_int < 0 || nm != n || na != n || nf != n || glen % 6U != 0U ||
-	    (corr != NULL && nc != ESDR_SCAN_N) || !(alpha >= 0.0f) || alpha > 1.0f) {
+	if (a[ARG_frames].u_int < 0 || maxh_count != recent_count || avg_count != recent_count ||
+	    floor_count != recent_count || glen % 6U != 0U ||
+	    (corr != NULL && corr_count != ESDR_SCAN_N) || !(alpha >= 0.0f) || alpha > 1.0f) {
 		mp_raise_ValueError(MP_ERROR_TEXT("scan_hop: buffers"));
 	}
 	uint32_t got = 0;
@@ -423,29 +442,25 @@ static mp_obj_t esdr_scan_hop(size_t n_args, const mp_obj_t *pos_args, mp_map_t 
 		alpha = 0.0f;
 	}
 	if (esdr_scan_fold(scan_mean, scan_peak, corr, segs, (uint32_t)(glen / 6U), recent, maxh,
-			   avg, floor_db, (uint32_t)n, alpha, rise, &peak_max, &floor_mean) != 0) {
+			   avg, floor_db, (uint32_t)recent_count, alpha, rise, &peak_max,
+			   &floor_mean) != 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("scan_hop: a segment outside"));
 	}
-	mp_obj_t out[3] = {
-		mp_obj_new_int_from_uint(clipped),
-		mp_obj_new_float(peak_max),
-		mp_obj_new_float(floor_mean),
-	};
-	return mp_obj_new_tuple(3, out);
+	return scan_hop_result(clipped, peak_max, floor_mean);
 }
 MP_DEFINE_CONST_FUN_OBJ_KW(esdr_scan_hop_obj, 7, esdr_scan_hop);
 
 /* scan_q8(src, dst): src's floats (dB) as bytes in 0.5 dB steps (esdr_scan_q8()) into dst. */
 static mp_obj_t esdr_scan_q8_fn(mp_obj_t src_in, mp_obj_t dst_in)
 {
-	size_t n, dlen;
-	const float *src = scan_floats(src_in, &n);
+	size_t count, dlen;
+	const float *src = scan_floats(src_in, &count);
 	uint8_t *dst = esdr_buffer(dst_in, &dlen, MP_BUFFER_WRITE, 1);
 
-	if (dlen < n) {
+	if (dlen < count) {
 		mp_raise_ValueError(MP_ERROR_TEXT("scan_q8: dst shorter than src"));
 	}
-	esdr_scan_q8(src, dst, (uint32_t)n);
+	esdr_scan_q8(src, dst, (uint32_t)count);
 	return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_2(esdr_scan_q8_obj, esdr_scan_q8_fn);
@@ -455,16 +470,16 @@ static mp_obj_t esdr_iq_cols(mp_obj_t src_in, mp_obj_t i_in, mp_obj_t q_in)
 {
 	size_t len, cols, qlen;
 	const int16_t *src = esdr_buffer(src_in, &len, MP_BUFFER_READ, 2);
-	float *oi = esdr_buffer(i_in, &cols, MP_BUFFER_WRITE, 4);
-	float *oq = esdr_buffer(q_in, &qlen, MP_BUFFER_WRITE, 4);
-	size_t n = len / 4U;
+	float *out_i = esdr_buffer(i_in, &cols, MP_BUFFER_WRITE, 4);
+	float *out_q = esdr_buffer(q_in, &qlen, MP_BUFFER_WRITE, 4);
+	size_t sample_count = len / 4U;
 
 	cols = MIN(cols, qlen) / 4U;
-	for (size_t c = 0; c < cols && n > 0U; c++) {
-		size_t k = c * n / cols;
+	for (size_t column = 0; column < cols && sample_count > 0U; column++) {
+		size_t k = column * sample_count / cols;
 
-		oi[c] = (float)src[2U * k] / FULL_SCALE;
-		oq[c] = (float)src[2U * k + 1U] / FULL_SCALE;
+		out_i[column] = (float)src[2U * k] / FULL_SCALE;
+		out_q[column] = (float)src[2U * k + 1U] / FULL_SCALE;
 	}
 	return mp_const_none;
 }
@@ -476,63 +491,63 @@ struct fb_rect {
 	int stride, x, y, w, h;
 };
 
-static void fb_rect(struct fb_rect *r, const mp_obj_t *args)
+static void fb_rect(struct fb_rect *rect, const mp_obj_t *args)
 {
 	size_t len;
 
-	r->px = esdr_buffer(args[0], &len, MP_BUFFER_WRITE, 2);
-	r->stride = (int)mp_obj_get_int(args[1]);
-	r->x = (int)mp_obj_get_int(args[2]);
-	r->y = (int)mp_obj_get_int(args[3]);
-	r->w = (int)mp_obj_get_int(args[4]);
-	r->h = (int)mp_obj_get_int(args[5]);
-	if (r->stride <= 0 || r->x < 0 || r->y < 0 || r->w <= 0 || r->h <= 0 ||
-	    r->x + r->w > r->stride ||
-	    (size_t)(r->y + r->h) * (size_t)r->stride * 2U > len) {
+	rect->px = esdr_buffer(args[0], &len, MP_BUFFER_WRITE, 2);
+	rect->stride = (int)mp_obj_get_int(args[1]);
+	rect->x = (int)mp_obj_get_int(args[2]);
+	rect->y = (int)mp_obj_get_int(args[3]);
+	rect->w = (int)mp_obj_get_int(args[4]);
+	rect->h = (int)mp_obj_get_int(args[5]);
+	if (rect->stride <= 0 || rect->x < 0 || rect->y < 0 || rect->w <= 0 || rect->h <= 0 ||
+	    rect->x + rect->w > rect->stride ||
+	    (size_t)(rect->y + rect->h) * (size_t)rect->stride * 2U > len) {
 		mp_raise_ValueError(MP_ERROR_TEXT("rectangle outside the framebuffer"));
 	}
 }
 
-static int scale(float v, float vmin, float vmax, int steps)
+static int scale(float value, float vmin, float vmax, int steps)
 {
-	float f = (v - vmin) / (vmax - vmin);
+	float fraction = (value - vmin) / (vmax - vmin);
 
-	if (!(f > 0.0f)) {
+	if (!(fraction > 0.0f)) {
 		return 0;
 	}
-	if (f >= 1.0f) {
+	if (fraction >= 1.0f) {
 		return steps - 1;
 	}
-	return (int)(f * (float)(steps - 1) + 0.5f);
+	return (int)(fraction * (float)(steps - 1) + 0.5f);
 }
 
 /* fb_trace(fb, stride, x, y, w, h, values, vmin, vmax, colour): a trace across the rectangle. */
 static mp_obj_t esdr_fb_trace(size_t n_args, const mp_obj_t *args)
 {
-	struct fb_rect r;
+	struct fb_rect rect;
 	size_t len;
-	const float *v;
+	const float *values;
 	float vmin = (float)mp_obj_get_float(args[7]);
 	float vmax = (float)mp_obj_get_float(args[8]);
 	uint16_t colour = (uint16_t)mp_obj_get_int(args[9]);
 	int prev = -1;
 
 	ARG_UNUSED(n_args);
-	fb_rect(&r, args);
-	v = esdr_buffer(args[6], &len, MP_BUFFER_READ, 4);
-	if (len / 4U < (size_t)r.w || !(vmax > vmin)) {
+	fb_rect(&rect, args);
+	values = esdr_buffer(args[6], &len, MP_BUFFER_READ, 4);
+	if (len / 4U < (size_t)rect.w || !(vmax > vmin)) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fb_trace: a value per column, vmax > vmin"));
 	}
-	for (int c = 0; c < r.w; c++) {
-		int py = r.y + r.h - 1 - scale(v[c], vmin, vmax, r.h);
-		int a = prev < 0 ? py : MIN(prev, py);
-		int b = prev < 0 ? py : MAX(prev, py);
+	for (int column = 0; column < rect.w; column++) {
+		int y_px = rect.y + rect.h - 1 - scale(values[column], vmin, vmax, rect.h);
+		int top = prev < 0 ? y_px : MIN(prev, y_px);
+		int bottom = prev < 0 ? y_px : MAX(prev, y_px);
 
 		/* Join the previous column's point vertically. */
-		for (int row = a; row <= b; row++) {
-			r.px[row * r.stride + r.x + c] = colour;
+		for (int row = top; row <= bottom; row++) {
+			rect.px[row * rect.stride + rect.x + column] = colour;
 		}
-		prev = py;
+		prev = y_px;
 	}
 	return mp_const_none;
 }
@@ -541,23 +556,24 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fb_trace_obj, 10, 10, esdr_fb_trace);
 /* fb_wf_row(fb, stride, x, y, w, 1, values, vmin, vmax, palette): one waterfall row. */
 static mp_obj_t esdr_fb_wf_row(size_t n_args, const mp_obj_t *args)
 {
-	struct fb_rect r;
+	struct fb_rect rect;
 	size_t len, plen;
-	const float *v;
+	const float *values;
 	const uint16_t *pal;
 	float vmin = (float)mp_obj_get_float(args[7]);
 	float vmax = (float)mp_obj_get_float(args[8]);
 
 	ARG_UNUSED(n_args);
-	fb_rect(&r, args);
-	v = esdr_buffer(args[6], &len, MP_BUFFER_READ, 4);
+	fb_rect(&rect, args);
+	values = esdr_buffer(args[6], &len, MP_BUFFER_READ, 4);
 	pal = esdr_buffer(args[9], &plen, MP_BUFFER_READ, 2);
 	plen /= 2U;
-	if (len / 4U < (size_t)r.w || plen == 0U || !(vmax > vmin)) {
+	if (len / 4U < (size_t)rect.w || plen == 0U || !(vmax > vmin)) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fb_wf_row: a value per column, a palette"));
 	}
-	for (int c = 0; c < r.w; c++) {
-		r.px[r.y * r.stride + r.x + c] = pal[scale(v[c], vmin, vmax, (int)plen)];
+	for (int column = 0; column < rect.w; column++) {
+		rect.px[rect.y * rect.stride + rect.x + column] =
+			pal[scale(values[column], vmin, vmax, (int)plen)];
 	}
 	return mp_const_none;
 }
@@ -566,13 +582,13 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fb_wf_row_obj, 10, 10, esdr_fb_wf_row);
 /* fb_scroll(fb, stride, x, y, w, h): the rectangle's rows one down, the top row stays. */
 static mp_obj_t esdr_fb_scroll(size_t n_args, const mp_obj_t *args)
 {
-	struct fb_rect r;
+	struct fb_rect rect;
 
 	ARG_UNUSED(n_args);
-	fb_rect(&r, args);
-	for (int row = r.y + r.h - 1; row > r.y; row--) {
-		memmove(&r.px[row * r.stride + r.x], &r.px[(row - 1) * r.stride + r.x],
-			(size_t)r.w * 2U);
+	fb_rect(&rect, args);
+	for (int row = rect.y + rect.h - 1; row > rect.y; row--) {
+		memmove(&rect.px[row * rect.stride + rect.x],
+			&rect.px[(row - 1) * rect.stride + rect.x], (size_t)rect.w * 2U);
 	}
 	return mp_const_none;
 }
@@ -585,29 +601,29 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fb_scroll_obj, 6, 6, esdr_fb_scroll);
  */
 static mp_obj_t esdr_fb_wf_compose(size_t n_args, const mp_obj_t *args)
 {
-	struct fb_rect r;
-	struct esdr_wf_src s;
+	struct fb_rect rect;
+	struct esdr_wf_src source;
 	size_t ilen, clen, mlen, llen;
 
 	ARG_UNUSED(n_args);
-	fb_rect(&r, args);
-	s.img = esdr_buffer(args[6], &ilen, MP_BUFFER_READ, 2);
-	s.head = (int)mp_obj_get_int(args[7]);
-	s.col0 = esdr_buffer(args[8], &clen, MP_BUFFER_READ, 4);
-	s.marks = esdr_buffer(args[9], &mlen, MP_BUFFER_READ, 1);
-	s.view = (int32_t)mp_obj_get_int(args[10]);
-	s.fill = (uint16_t)mp_obj_get_int(args[11]);
-	s.lines = esdr_buffer(args[12], &llen, MP_BUFFER_READ, 2);
-	s.coarse = (uint16_t)mp_obj_get_int(args[13]);
-	s.fine = (uint16_t)mp_obj_get_int(args[14]);
-	s.w = r.w;
-	s.rows = r.h;
-	s.nlines = (int)(llen / 2U);
-	if (ilen < (size_t)r.w * (size_t)r.h * 2U || clen / 4U < (size_t)r.h ||
-	    mlen < (size_t)r.h || s.head < 0 || s.head >= r.h) {
+	fb_rect(&rect, args);
+	source.img = esdr_buffer(args[6], &ilen, MP_BUFFER_READ, 2);
+	source.head = (int)mp_obj_get_int(args[7]);
+	source.col0 = esdr_buffer(args[8], &clen, MP_BUFFER_READ, 4);
+	source.marks = esdr_buffer(args[9], &mlen, MP_BUFFER_READ, 1);
+	source.view = (int32_t)mp_obj_get_int(args[10]);
+	source.fill = (uint16_t)mp_obj_get_int(args[11]);
+	source.lines = esdr_buffer(args[12], &llen, MP_BUFFER_READ, 2);
+	source.coarse = (uint16_t)mp_obj_get_int(args[13]);
+	source.fine = (uint16_t)mp_obj_get_int(args[14]);
+	source.w = rect.w;
+	source.rows = rect.h;
+	source.nlines = (int)(llen / 2U);
+	if (ilen < (size_t)rect.w * (size_t)rect.h * 2U || clen / 4U < (size_t)rect.h ||
+	    mlen < (size_t)rect.h || source.head < 0 || source.head >= rect.h) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fb_wf_compose: a ring of h rows of w, head in it"));
 	}
-	esdr_wf_compose(&r.px[r.y * r.stride + r.x], r.stride, &s);
+	esdr_wf_compose(&rect.px[rect.y * rect.stride + rect.x], rect.stride, &source);
 	return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fb_wf_compose_obj, 15, 15, esdr_fb_wf_compose);
@@ -618,9 +634,9 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fb_wf_compose_obj, 15, 15, esdr_fb_wf_c
  */
 static mp_obj_t esdr_fb_points(size_t n_args, const mp_obj_t *args)
 {
-	struct fb_rect r;
+	struct fb_rect rect;
 	size_t len;
-	const int16_t *v;
+	const int16_t *points;
 	float xmin = (float)mp_obj_get_float(args[7]);
 	float xmax = (float)mp_obj_get_float(args[8]);
 	float ymin = (float)mp_obj_get_float(args[9]);
@@ -628,20 +644,20 @@ static mp_obj_t esdr_fb_points(size_t n_args, const mp_obj_t *args)
 	uint16_t colour = (uint16_t)mp_obj_get_int(args[11]);
 
 	ARG_UNUSED(n_args);
-	fb_rect(&r, args);
-	v = esdr_buffer(args[6], &len, MP_BUFFER_READ, 2);
+	fb_rect(&rect, args);
+	points = esdr_buffer(args[6], &len, MP_BUFFER_READ, 2);
 	if (!(xmax > xmin) || !(ymax > ymin)) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fb_points: xmax > xmin, ymax > ymin"));
 	}
-	float sx = (float)(r.w - 1) / (xmax - xmin);
-	float sy = (float)(r.h - 1) / (ymax - ymin);
+	float scale_x = (float)(rect.w - 1) / (xmax - xmin);
+	float scale_y = (float)(rect.h - 1) / (ymax - ymin);
 
 	for (size_t k = 0; k + 1U < len / 2U; k += 2U) {
-		int px = (int)(((float)v[k] - xmin) * sx);
-		int py = r.h - 1 - (int)(((float)v[k + 1U] - ymin) * sy);
+		int x_px = (int)(((float)points[k] - xmin) * scale_x);
+		int y_px = rect.h - 1 - (int)(((float)points[k + 1U] - ymin) * scale_y);
 
-		if (px >= 0 && px < r.w && py >= 0 && py < r.h) {
-			r.px[(r.y + py) * r.stride + r.x + px] = colour;
+		if (x_px >= 0 && x_px < rect.w && y_px >= 0 && y_px < rect.h) {
+			rect.px[(rect.y + y_px) * rect.stride + rect.x + x_px] = colour;
 		}
 	}
 	return mp_const_none;

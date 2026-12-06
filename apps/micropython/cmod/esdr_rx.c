@@ -86,25 +86,26 @@ static K_SEM_DEFINE(start_sem, 0, 1);
 static K_SEM_DEFINE(done_sem, 0, 1);
 
 /* A burst word's I and Q at the ring's scale: 10 bits to 15. */
-static inline int16_t burst_i(uint32_t w)
+static inline int16_t burst_i(uint32_t word)
 {
-	return (int16_t)(esp_sdr_rx_i(w) * 32);
+	return (int16_t)(esp_sdr_rx_i(word) * 32);
 }
 
-static inline int16_t burst_q(uint32_t w)
+static inline int16_t burst_q(uint32_t word)
 {
-	return (int16_t)(esp_sdr_rx_q(w) * 32);
+	return (int16_t)(esp_sdr_rx_q(word) * 32);
 }
 
 /*
- * The sink's work for n samples from index: split I and Q from the ring, or burst words (w not
- * NULL) read in place. Inlined into both entries, so each is compiled for its own input.
+ * The sink's work for count_samples samples from index: split I and Q from the ring, or burst
+ * words (words not NULL) read in place. Inlined into both entries, so each is compiled for its
+ * own input.
  */
-#define SI(k) (w != NULL ? burst_i(w[k]) : i[k])
-#define SQ(k) (w != NULL ? burst_q(w[k]) : q[k])
+#define SI(k) (words != NULL ? burst_i(words[k]) : i[k])
+#define SQ(k) (words != NULL ? burst_q(words[k]) : q[k])
 static inline __attribute__((always_inline)) void sink_body(const int16_t *i, const int16_t *q,
-							    const uint32_t *w, size_t n,
-							    uint64_t index)
+							    const uint32_t *words,
+							    size_t count_samples, uint64_t index)
 {
 	/* A stop asked for just before this run started was discarded by the ring. */
 	if (atomic_get(&stop_req)) {
@@ -115,16 +116,17 @@ static inline __attribute__((always_inline)) void sink_body(const int16_t *i, co
 		stats.gaps++;
 		stats.gap_samples += index - snk.expect;
 	}
-	snk.expect = index + n;
+	snk.expect = index + count_samples;
 
 	if (job.monitor) {
-		atomic_add(&mon_w, (atomic_val_t)n);
+		atomic_add(&mon_w, (atomic_val_t)count_samples);
 		if (atomic_get(&snap_state) == 1) {
-			uint32_t *m = &mon[snap_fill][snap_got];
-			size_t take = MIN(n, (size_t)(snap_want - snap_got));
+			uint32_t *snapshot_row = &mon[snap_fill][snap_got];
+			size_t take = MIN(count_samples, (size_t)(snap_want - snap_got));
 
 			for (size_t k = 0; k < take; k++) {
-				m[k] = (uint32_t)(uint16_t)SI(k) | ((uint32_t)(uint16_t)SQ(k) << 16);
+				snapshot_row[k] = (uint32_t)(uint16_t)SI(k) |
+						  ((uint32_t)(uint16_t)SQ(k) << 16);
 			}
 			snap_got += (uint32_t)take;
 			if (snap_got >= snap_want) {
@@ -135,10 +137,10 @@ static inline __attribute__((always_inline)) void sink_body(const int16_t *i, co
 	}
 
 	uint64_t left = job.want - snk.stored;
-	size_t m = n;
+	size_t store_count = count_samples;
 
-	if (left < m) {
-		m = (size_t)left;
+	if (left < store_count) {
+		store_count = (size_t)left;
 	}
 	if (job.buf != NULL && job.wrap) {
 		/* In locals: Zephyr builds without strict aliasing, so every store reloaded them. */
@@ -146,7 +148,7 @@ static inline __attribute__((always_inline)) void sink_body(const int16_t *i, co
 		const size_t cap = job.cap;
 		size_t wpos = snk.wpos;
 
-		for (size_t k = 0; k < m; k++) {
+		for (size_t k = 0; k < store_count; k++) {
 			buf[2 * wpos] = SI(k);
 			buf[2 * wpos + 1] = SQ(k);
 			if (++wpos == cap) {
@@ -157,19 +159,19 @@ static inline __attribute__((always_inline)) void sink_body(const int16_t *i, co
 	} else if (job.buf != NULL) {
 		size_t room = job.cap - (size_t)snk.stored;
 
-		if (room < m) {
-			m = room;
+		if (room < store_count) {
+			store_count = room;
 		}
 		int16_t *out = &job.buf[2 * snk.stored];
 
-		for (size_t k = 0; k < m; k++) {
+		for (size_t k = 0; k < store_count; k++) {
 			out[2 * k] = SI(k);
 			out[2 * k + 1] = SQ(k);
 		}
 	}
 	/* The ring is filled before the count says so: the reader on the other CPU. */
 	barrier_dmem_fence_full();
-	snk.stored += m;
+	snk.stored += store_count;
 	if (snk.stored >= job.want ||
 	    (job.buf != NULL && !job.wrap && snk.stored >= job.cap)) {
 		atomic_set(&stop_req, 1);
@@ -180,10 +182,11 @@ static inline __attribute__((always_inline)) void sink_body(const int16_t *i, co
 #undef SQ
 
 ESP_SDR_CODE(PACED_SAMPLE, sink)
-static void sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
+static void sink(void *user, const int16_t *i, const int16_t *q, size_t count_samples,
+		 uint64_t index)
 {
 	ARG_UNUSED(user);
-	sink_body(i, q, NULL, n, index);
+	sink_body(i, q, NULL, count_samples, index);
 }
 
 /* Samples sink_half() averages at a time (on the ring thread's stack). */
@@ -196,38 +199,39 @@ static void sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint6
  * whole of it loses an eighth of the ring's input). A pair cut by a gap is dropped.
  */
 ESP_SDR_CODE(PACED_SAMPLE, sink_half)
-static void sink_half(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
+static void sink_half(void *user, const int16_t *i, const int16_t *q, size_t count_samples,
+		      uint64_t index)
 {
-	int16_t oi[HALF_CHUNK], oq[HALF_CHUNK];
+	int16_t out_i[HALF_CHUNK], out_q[HALF_CHUNK];
 	size_t k = 0;
 
-	if (snk.h_have && (n == 0U || index != snk.h_at + 1U)) {
+	if (snk.h_have && (count_samples == 0U || index != snk.h_at + 1U)) {
 		snk.h_have = false;
 	}
-	while (k < n) {
-		uint64_t at = index + k;
-		size_t m = 0;
+	while (k < count_samples) {
+		uint64_t out_index = index + k;
+		size_t out_count = 0;
 
 		/* The first output: a pair completed, or the next one begun on an even index. */
 		if (snk.h_have) {
-			oi[m] = (int16_t)(((int32_t)snk.hi + i[k]) >> 1);
-			oq[m] = (int16_t)(((int32_t)snk.hq + q[k]) >> 1);
-			m++;
+			out_i[out_count] = (int16_t)(((int32_t)snk.hi + i[k]) >> 1);
+			out_q[out_count] = (int16_t)(((int32_t)snk.hq + q[k]) >> 1);
+			out_count++;
 			k++;
-			at = snk.h_at;
+			out_index = snk.h_at;
 			snk.h_have = false;
-		} else if ((at & 1U) != 0U) {
+		} else if ((out_index & 1U) != 0U) {
 			k++;
 			continue;
 		}
-		for (; m < HALF_CHUNK && k + 1U < n; m++, k += 2U) {
-			oi[m] = (int16_t)(((int32_t)i[k] + i[k + 1U]) >> 1);
-			oq[m] = (int16_t)(((int32_t)q[k] + q[k + 1U]) >> 1);
+		for (; out_count < HALF_CHUNK && k + 1U < count_samples; out_count++, k += 2U) {
+			out_i[out_count] = (int16_t)(((int32_t)i[k] + i[k + 1U]) >> 1);
+			out_q[out_count] = (int16_t)(((int32_t)q[k] + q[k + 1U]) >> 1);
 		}
-		if (m != 0U) {
-			sink(user, oi, oq, m, at / 2U);
+		if (out_count != 0U) {
+			sink(user, out_i, out_q, out_count, out_index / 2U);
 		}
-		if (k + 1U == n) {
+		if (k + 1U == count_samples) {
 			/* The pair's first sample: its second comes with the next call. */
 			snk.hi = i[k];
 			snk.hq = q[k];
@@ -239,9 +243,9 @@ static void sink_half(void *user, const int16_t *i, const int16_t *q, size_t n, 
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, sink_words)
-static void sink_words(const uint32_t *w, size_t n, uint64_t index)
+static void sink_words(const uint32_t *words, size_t count_samples, uint64_t index)
 {
-	sink_body(NULL, NULL, w, n, index);
+	sink_body(NULL, NULL, words, count_samples, index);
 }
 
 /*
@@ -252,17 +256,18 @@ static void sink_words(const uint32_t *w, size_t n, uint64_t index)
 static void burst_loop(void)
 {
 	while (!atomic_get(&stop_req)) {
-		struct esp_sdr_rx_burst b;
-		size_t n = ESP_SDR_SAMPLES_MAX;
+		struct esp_sdr_rx_burst burst;
+		size_t request_samples = ESP_SDR_SAMPLES_MAX;
 
 		if (job.buf == NULL && job.want == UINT64_MAX) {
 			if (atomic_get(&snap_state) != 1) {
 				k_sleep(K_MSEC(2));
 				continue;
 			}
-			n = CLAMP(snap_want, ESP_SDR_SAMPLES_MIN, ESP_SDR_SAMPLES_MAX);
+			request_samples =
+				CLAMP(snap_want, ESP_SDR_SAMPLES_MIN, ESP_SDR_SAMPLES_MAX);
 		}
-		int ret = esp_sdr_rx_capture((enum esp_sdr_rate)job.burst, n, &b);
+		int ret = esp_sdr_rx_capture((enum esp_sdr_rate)job.burst, request_samples, &burst);
 
 		if (ret != 0) {
 			stats.errors++;
@@ -274,19 +279,46 @@ static void burst_loop(void)
 			stats.gaps++;
 		}
 		stats.runs++;
-		for (size_t k = 0; k < b.count && !atomic_get(&stop_req); k += BURST_CHUNK) {
-			sink_words(&b.words[k], MIN(BURST_CHUNK, b.count - k), snk.expect);
+		for (size_t k = 0; k < burst.count && !atomic_get(&stop_req); k += BURST_CHUNK) {
+			sink_words(&burst.words[k], MIN(BURST_CHUNK, burst.count - k), snk.expect);
 		}
 	}
 }
 
-static void rx_thread_fn(void *a, void *b, void *c)
+/* Ring runs back to back until stopped or a failure other than a late bank switch. */
+static void ring_loop(struct esp_sdr_ring_stats *rst)
+{
+	while (job.burst < 0 && !atomic_get(&stop_req)) {
+		/* Each run counts its output from 0. */
+		snk.expect = 0;
+		stats.runs++;
+#ifdef CONFIG_ESP_SDR_RING_STAGE
+		if (job.stage) {
+			esp_sdr_stage_run_start();
+		}
+#endif
+		int ret = esp_sdr_ring_run(&job.cfg, rst);
+
+		if (ret != 0) {
+			stats.errors++;
+			stats.last_status = rst->status;
+			stats.last_detail = rst->detail;
+			if (ret != -EIO) {
+				break;
+			}
+			/* A late bank switch or the like: the capture goes on after a hole. */
+			k_sleep(K_MSEC(1));
+		}
+	}
+}
+
+static void rx_thread_fn(void *p1, void *p2, void *p3)
 {
 	struct esp_sdr_ring_stats rst = {};
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 
 	/* For esdr_rx_get_stats(): this frame lives as long as the thread, forever. */
 	ring_live = &rst;
@@ -298,28 +330,7 @@ static void rx_thread_fn(void *a, void *b, void *c)
 		if (job.burst >= 0) {
 			burst_loop();
 		}
-		while (job.burst < 0 && !atomic_get(&stop_req)) {
-			/* Each run counts its output from 0. */
-			snk.expect = 0;
-			stats.runs++;
-#ifdef CONFIG_ESP_SDR_RING_STAGE
-			if (job.stage) {
-				esp_sdr_stage_run_start();
-			}
-#endif
-			int ret = esp_sdr_ring_run(&job.cfg, &rst);
-
-			if (ret != 0) {
-				stats.errors++;
-				stats.last_status = rst.status;
-				stats.last_detail = rst.detail;
-				if (ret != -EIO) {
-					break;
-				}
-				/* A late bank switch or the like: the capture goes on after a hole. */
-				k_sleep(K_MSEC(1));
-			}
-		}
+		ring_loop(&rst);
 		stats.samples = snk.stored;
 #ifdef CONFIG_ESP_SDR_RING_STAGE
 		if (job.stage) {
@@ -432,14 +443,14 @@ int esdr_rx_start_stage(bool halve)
 uint64_t esdr_rx_count(void)
 {
 	/* Two 32-bit halves: read until they agree with a second read. */
-	uint64_t a, b;
+	uint64_t first_read, second_read;
 
 	do {
-		a = snk.stored;
+		first_read = snk.stored;
 		barrier_dmem_fence_full();
-		b = snk.stored;
-	} while (a != b);
-	return a;
+		second_read = snk.stored;
+	} while (first_read != second_read);
+	return first_read;
 }
 
 int esdr_rx_start_burst(int rate, int16_t *buf, size_t cap, uint64_t count, bool monitor)
@@ -478,25 +489,25 @@ bool esdr_rx_wait(int32_t timeout_ms)
 
 void esdr_rx_get_stats(struct esdr_rx_stats *out)
 {
-	const struct esp_sdr_ring_stats *r = ring_live;
+	const struct esp_sdr_ring_stats *ring = ring_live;
 
 	*out = stats;
 	if (atomic_get(&busy)) {
 		out->samples = snk.stored;
 	}
-	if (r != NULL && job.burst < 0) {
+	if (ring != NULL && job.burst < 0) {
 		/* Single words, each consistent; the set is a snapshot only while idle. */
-		out->units = r->units;
-		out->abandoned = r->abandoned;
-		out->lost_pairs = r->lost_pairs;
-		out->late_max = r->late_max;
-		out->slice_max = r->slice_max;
-		out->stalls = r->stalls;
-		out->cycles_x100 = r->cycles_x100;
+		out->units = ring->units;
+		out->abandoned = ring->abandoned;
+		out->lost_pairs = ring->lost_pairs;
+		out->late_max = ring->late_max;
+		out->slice_max = ring->slice_max;
+		out->stalls = ring->stalls;
+		out->cycles_x100 = ring->cycles_x100;
 	}
 }
 
-uint64_t esdr_rx_latest(int16_t *dst, size_t n)
+uint64_t esdr_rx_latest(int16_t *dst, size_t want_samples)
 {
 	uint32_t *out = (uint32_t *)dst;
 	atomic_val_t pub = atomic_get(&snap_pub);
@@ -504,19 +515,20 @@ uint64_t esdr_rx_latest(int16_t *dst, size_t n)
 	size_t have = pub < 0 ? 0U : (size_t)(pub >> 1);
 	size_t lead = 0;
 
-	if (n > ESDR_MON_SAMPLES) {
-		n = ESDR_MON_SAMPLES;
+	if (want_samples > ESDR_MON_SAMPLES) {
+		want_samples = ESDR_MON_SAMPLES;
 	}
 	/* The last finished snapshot, its newest samples; silence first if it is shorter. */
-	if (have < n) {
-		lead = n - have;
+	if (have < want_samples) {
+		lead = want_samples - have;
 		memset(out, 0, lead * sizeof(*out));
 	}
 	if (ready >= 0) {
-		memcpy(&out[lead], &mon[ready][have - (n - lead)], (n - lead) * sizeof(*out));
+		memcpy(&out[lead], &mon[ready][have - (want_samples - lead)],
+		       (want_samples - lead) * sizeof(*out));
 	}
 	/* Arm the next one in the other buffer, as long as the largest display asked for. */
-	snap_want_max = MAX(snap_want_max, (uint32_t)n);
+	snap_want_max = MAX(snap_want_max, (uint32_t)want_samples);
 	if (atomic_get(&busy) && job.monitor && atomic_get(&snap_state) == 0) {
 		snap_fill = ready < 0 ? 0U : (uint32_t)(1 - ready);
 		snap_want = snap_want_max;

@@ -136,18 +136,18 @@ MP_REGISTER_ROOT_POINTER(mp_obj_t esdr_pcap_running);
 MP_REGISTER_ROOT_POINTER(mp_obj_t esdr_pcap_ring);
 #endif
 
-static struct pcap_obj *pcap_of(mp_obj_t st)
+static struct pcap_obj *pcap_of(mp_obj_t state_obj)
 {
-	mp_buffer_info_t bi;
-	struct pcap_obj *o;
+	mp_buffer_info_t buffer_info;
+	struct pcap_obj *state;
 
-	mp_get_buffer_raise(st, &bi, MP_BUFFER_RW);
-	o = bi.buf;
-	if (bi.len < sizeof(*o) || ((uintptr_t)bi.buf & 3U) != 0U || o->magic != PCAP_MAGIC ||
-	    o->size != bi.len) {
+	mp_get_buffer_raise(state_obj, &buffer_info, MP_BUFFER_RW);
+	state = buffer_info.buf;
+	if (buffer_info.len < sizeof(*state) || ((uintptr_t)buffer_info.buf & 3U) != 0U ||
+	    state->magic != PCAP_MAGIC || state->size != buffer_info.len) {
 		mp_raise_ValueError(MP_ERROR_TEXT("not a pcap state"));
 	}
-	return o;
+	return state;
 }
 
 /*
@@ -172,95 +172,102 @@ struct ring_hdr {
 
 #ifdef ESDR_PCAP_ENGINE
 /* The engine's decoder thread is the ring's only producer. */
-static uint32_t ring_free(const struct pcap_obj *o)
+static uint32_t ring_free(const struct pcap_obj *state)
 {
-	return o->ring_size - (o->wr - __atomic_load_n(&o->rd, __ATOMIC_ACQUIRE));
+	return state->ring_size - (state->wr - __atomic_load_n(&state->rd, __ATOMIC_ACQUIRE));
 }
 
 /* The producer's side (one thread). */
-static bool ring_put(struct pcap_obj *o, const struct esdr_pcap_pkt *p)
+static bool ring_put(struct pcap_obj *state, const struct esdr_pcap_pkt *pkt)
 {
-	const uint32_t clen = p->comment != NULL ? (uint32_t)strlen(p->comment) : 0U;
-	const uint32_t need = (uint32_t)(sizeof(struct ring_hdr) + p->len + clen + 3U) & ~3U;
-	const uint32_t pos = o->wr & (o->ring_size - 1U);
-	const uint32_t skip = o->ring_size - pos < need ? o->ring_size - pos : 0U;
-	const struct ring_hdr h = {
-		.size = need, .len = p->len, .comment_len = (uint16_t)clen, .at = p->at,
-		.offset_hz = p->offset_hz, .duration_us = p->duration_us,
-		.power_x10 = p->power_x10, .floor_x10 = p->floor_x10, .iface = p->iface,
-		.ok = p->ok ? 1U : 0U,
+	const uint32_t clen = pkt->comment != NULL ? (uint32_t)strlen(pkt->comment) : 0U;
+	const uint32_t need = (uint32_t)(sizeof(struct ring_hdr) + pkt->len + clen + 3U) & ~3U;
+	const uint32_t pos = state->wr & (state->ring_size - 1U);
+	const uint32_t skip = state->ring_size - pos < need ? state->ring_size - pos : 0U;
+	const struct ring_hdr hdr = {
+		.size = need,
+		.len = pkt->len,
+		.comment_len = (uint16_t)clen,
+		.at = pkt->at,
+		.offset_hz = pkt->offset_hz,
+		.duration_us = pkt->duration_us,
+		.power_x10 = pkt->power_x10,
+		.floor_x10 = pkt->floor_x10,
+		.iface = pkt->iface,
+		.ok = pkt->ok ? 1U : 0U,
 	};
-	uint8_t *at = &o->ring[skip != 0U ? 0U : pos];
+	uint8_t *dst = &state->ring[skip != 0U ? 0U : pos];
 
-	if (ring_free(o) < need + skip) {
+	if (ring_free(state) < need + skip) {
 		return false;
 	}
 	if (skip != 0U) {
 		const uint32_t pad = RING_PAD;
 
-		memcpy(&o->ring[pos], &pad, sizeof(pad));
+		memcpy(&state->ring[pos], &pad, sizeof(pad));
 	}
-	memcpy(at, &h, sizeof(h));
-	memcpy(at + sizeof(h), p->rec, p->len);
+	memcpy(dst, &hdr, sizeof(hdr));
+	memcpy(dst + sizeof(hdr), pkt->rec, pkt->len);
 	if (clen != 0U) {
-		memcpy(at + sizeof(h) + p->len, p->comment, clen);
+		memcpy(dst + sizeof(hdr) + pkt->len, pkt->comment, clen);
 	}
-	__atomic_store_n(&o->wr, o->wr + skip + need, __ATOMIC_RELEASE);
+	__atomic_store_n(&state->wr, state->wr + skip + need, __ATOMIC_RELEASE);
 	return true;
 }
 #endif
 
-static mp_obj_t pkt_tuple(const struct ring_hdr *h, const uint8_t *rec, const char *comment)
+static mp_obj_t pkt_tuple(const struct ring_hdr *hdr, const uint8_t *rec, const char *comment)
 {
-	mp_obj_t t[9] = {
-		MP_OBJ_NEW_SMALL_INT(h->iface),
-		mp_obj_new_int_from_ll(h->at),
-		mp_obj_new_bool(h->ok),
-		MP_OBJ_NEW_SMALL_INT(h->power_x10),
-		MP_OBJ_NEW_SMALL_INT(h->floor_x10),
-		mp_obj_new_int(h->offset_hz),
-		mp_obj_new_int_from_uint(h->duration_us),
-		mp_obj_new_bytes(rec, h->len),
-		comment != NULL ? mp_obj_new_str(comment, h->comment_len) : mp_const_none,
+	mp_obj_t items[9] = {
+		MP_OBJ_NEW_SMALL_INT(hdr->iface),
+		mp_obj_new_int_from_ll(hdr->at),
+		mp_obj_new_bool(hdr->ok),
+		MP_OBJ_NEW_SMALL_INT(hdr->power_x10),
+		MP_OBJ_NEW_SMALL_INT(hdr->floor_x10),
+		mp_obj_new_int(hdr->offset_hz),
+		mp_obj_new_int_from_uint(hdr->duration_us),
+		mp_obj_new_bytes(rec, hdr->len),
+		comment != NULL ? mp_obj_new_str(comment, hdr->comment_len) : mp_const_none,
 	};
 
-	return mp_obj_new_tuple(9, t);
+	return mp_obj_new_tuple(9, items);
 }
 
 /* The consumer's side (MicroPython): up to @p most packets onto the list @p out. */
-static uint32_t ring_take(struct pcap_obj *o, mp_obj_t out, uint32_t most)
+static uint32_t ring_take(struct pcap_obj *state, mp_obj_t out, uint32_t most)
 {
-	uint32_t rd = o->rd, got = 0;
+	uint32_t read_at = state->rd, got = 0;
 
-	while (got < most && o->ring != NULL) {
-		const uint32_t wr = __atomic_load_n(&o->wr, __ATOMIC_ACQUIRE);
-		const uint32_t pos = rd & (o->ring_size - 1U);
-		const uint8_t *at = &o->ring[pos];
-		struct ring_hdr h;
+	while (got < most && state->ring != NULL) {
+		const uint32_t write_at = __atomic_load_n(&state->wr, __ATOMIC_ACQUIRE);
+		const uint32_t pos = read_at & (state->ring_size - 1U);
+		const uint8_t *src = &state->ring[pos];
+		struct ring_hdr hdr;
 
-		if (rd == wr) {
+		if (read_at == write_at) {
 			break;
 		}
 		/* A pad may sit closer to the end than a header is long. */
-		memcpy(&h.size, at, sizeof(h.size));
-		if (h.size == RING_PAD) {
-			rd += o->ring_size - pos;
+		memcpy(&hdr.size, src, sizeof(hdr.size));
+		if (hdr.size == RING_PAD) {
+			read_at += state->ring_size - pos;
 			continue;
 		}
-		memcpy(&h, at, sizeof(h));
-		mp_obj_list_append(out, pkt_tuple(&h, at + sizeof(h),
-						  h.comment_len != 0U ? (const char *)at + sizeof(h) +
-									    h.len
-								      : NULL));
-		rd += h.size;
-		__atomic_store_n(&o->rd, rd, __ATOMIC_RELEASE);
+		memcpy(&hdr, src, sizeof(hdr));
+		mp_obj_list_append(out,
+				   pkt_tuple(&hdr, src + sizeof(hdr),
+					     hdr.comment_len != 0U
+						     ? (const char *)src + sizeof(hdr) + hdr.len
+						     : NULL));
+		read_at += hdr.size;
+		__atomic_store_n(&state->rd, read_at, __ATOMIC_RELEASE);
 		got++;
 	}
-	__atomic_store_n(&o->rd, rd, __ATOMIC_RELEASE);
+	__atomic_store_n(&state->rd, read_at, __ATOMIC_RELEASE);
 	return got;
 }
 
-static mp_obj_t esdr_pcap_new_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *kw)
+static mp_obj_t esdr_pcap_new_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *kwargs)
 {
 	enum { ARG_freq, ARG_rate, ARG_decoders, ARG_ratio, ARG_gain, ARG_shift, ARG_pool };
 	static const mp_arg_t allowed[] = {
@@ -274,11 +281,11 @@ static mp_obj_t esdr_pcap_new_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *k
 	};
 	mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
 	struct esdr_pcap_cfg cfg = {0};
-	struct pcap_obj *o;
+	struct pcap_obj *state;
 	size_t core, size, ring;
 	uint8_t *mem;
 
-	mp_arg_parse_all(n_args, pos, kw, MP_ARRAY_SIZE(allowed), allowed, a);
+	mp_arg_parse_all(n_args, pos, kwargs, MP_ARRAY_SIZE(allowed), allowed, a);
 	cfg.freq_hz = (uint64_t)mp_obj_get_float(a[ARG_freq].u_obj);
 	cfg.rate_hz = (uint32_t)a[ARG_rate].u_int;
 	cfg.decoders = (uint32_t)a[ARG_decoders].u_int;
@@ -294,46 +301,46 @@ static mp_obj_t esdr_pcap_new_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *k
 		mp_raise_ValueError(MP_ERROR_TEXT("pcap: rate 2 or 4 MS/s, shift 0..8, pool 2..128"));
 	}
 	ring = cfg.pool != 0U ? PKT_RING : 0U;
-	size = (sizeof(*o) + 15U) / 16U * 16U + core + ring;
+	size = (sizeof(*state) + 15U) / 16U * 16U + core + ring;
 	mem = m_new0(uint8_t, size);
-	o = (struct pcap_obj *)mem;
-	o->magic = PCAP_MAGIC;
-	o->size = size;
-	o->pool = cfg.pool;
-	o->det_cpu = -1;
-	o->dec_cpu = -1;
-	o->core = esdr_pcap_init(mem + (sizeof(*o) + 15U) / 16U * 16U, core, &cfg);
-	if (o->core == NULL) {
+	state = (struct pcap_obj *)mem;
+	state->magic = PCAP_MAGIC;
+	state->size = size;
+	state->pool = cfg.pool;
+	state->det_cpu = -1;
+	state->dec_cpu = -1;
+	state->core = esdr_pcap_init(mem + (sizeof(*state) + 15U) / 16U * 16U, core, &cfg);
+	if (state->core == NULL) {
 		mp_raise_ValueError(MP_ERROR_TEXT("pcap settings"));
 	}
-	o->ring = ring != 0U ? mem + (sizeof(*o) + 15U) / 16U * 16U + core : NULL;
-	o->ring_size = ring;
+	state->ring = ring != 0U ? mem + (sizeof(*state) + 15U) / 16U * 16U + core : NULL;
+	state->ring_size = ring;
 	return mp_obj_new_bytearray_by_ref(size, mem);
 }
 MP_DEFINE_CONST_FUN_OBJ_KW(esdr_pcap_new_obj, 1, esdr_pcap_new_fn);
 
 #ifdef ESDR_PCAP_ENGINE
-static bool engine_runs(const struct pcap_obj *o);
+static bool engine_runs(const struct pcap_obj *state);
 #endif
 
 /* The detector's state is the engine's thread's while it runs (on the P4 on the other CPU). */
-static void not_running(const struct pcap_obj *o)
+static void not_running(const struct pcap_obj *state)
 {
 #ifdef ESDR_PCAP_ENGINE
-	if (engine_runs(o)) {
+	if (engine_runs(state)) {
 		mp_raise_OSError(EBUSY);
 	}
 #else
-	ARG_UNUSED(o);
+	ARG_UNUSED(state);
 #endif
 }
 
 static mp_obj_t esdr_pcap_tune_fn(size_t n_args, const mp_obj_t *args)
 {
-	struct pcap_obj *o = pcap_of(args[0]);
+	struct pcap_obj *state = pcap_of(args[0]);
 
-	not_running(o);
-	esdr_pcap_tune(o->core, (uint64_t)mp_obj_get_float(args[1]),
+	not_running(state);
+	esdr_pcap_tune(state->core, (uint64_t)mp_obj_get_float(args[1]),
 		       n_args > 2 ? (uint8_t)mp_obj_get_int(args[2]) : 255U);
 	return mp_const_none;
 }
@@ -341,47 +348,52 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcap_tune_obj, 2, 3, esdr_pcap_tune_fn)
 
 /* The packets of the last call, as tuples (the core keeps them until the next call), onto
  * @p out (a new list if MP_OBJ_NULL). */
-static mp_obj_t packets(const struct esdr_pcap *c, uint32_t n, mp_obj_t out)
+static mp_obj_t packets(const struct esdr_pcap *pcap, uint32_t count, mp_obj_t out)
 {
-	struct esdr_pcap_pkt p;
+	struct esdr_pcap_pkt pkt;
 
 	if (out == MP_OBJ_NULL) {
 		out = mp_obj_new_list(0, NULL);
 	}
-	for (uint32_t k = 0; k < n && esdr_pcap_next(c, k, &p); k++) {
-		const struct ring_hdr h = {
-			.len = p.len, .comment_len = p.comment != NULL ? strlen(p.comment) : 0U,
-			.at = p.at, .offset_hz = p.offset_hz, .duration_us = p.duration_us,
-			.power_x10 = p.power_x10, .floor_x10 = p.floor_x10, .iface = p.iface,
-			.ok = p.ok ? 1U : 0U,
+	for (uint32_t k = 0; k < count && esdr_pcap_next(pcap, k, &pkt); k++) {
+		const struct ring_hdr hdr = {
+			.len = pkt.len,
+			.comment_len = pkt.comment != NULL ? strlen(pkt.comment) : 0U,
+			.at = pkt.at,
+			.offset_hz = pkt.offset_hz,
+			.duration_us = pkt.duration_us,
+			.power_x10 = pkt.power_x10,
+			.floor_x10 = pkt.floor_x10,
+			.iface = pkt.iface,
+			.ok = pkt.ok ? 1U : 0U,
 		};
 
-		mp_obj_list_append(out, pkt_tuple(&h, p.rec, p.comment));
+		mp_obj_list_append(out, pkt_tuple(&hdr, pkt.rec, pkt.comment));
 	}
 	return out;
 }
 
 static mp_obj_t esdr_pcap_feed_fn(size_t n_args, const mp_obj_t *args)
 {
-	struct pcap_obj *o = pcap_of(args[0]);
-	mp_buffer_info_t bi;
-	mp_int_t start = mp_obj_get_int(args[2]), n = mp_obj_get_int(args[3]);
-	long long at = mp_obj_get_ll(args[4]);
+	struct pcap_obj *state = pcap_of(args[0]);
+	mp_buffer_info_t buffer_info;
+	mp_int_t start = mp_obj_get_int(args[2]), count_samples = mp_obj_get_int(args[3]);
+	long long start_at = mp_obj_get_ll(args[4]);
 	uint32_t analyse = n_args > 5 ? (uint32_t)mp_obj_get_int(args[5]) : 1U;
-	uint32_t t0, got;
+	uint32_t start_cycles, got;
 
-	not_running(o);
-	mp_get_buffer_raise(args[1], &bi, MP_BUFFER_READ);
-	if (((uintptr_t)bi.buf & 3U) != 0U || start < 0 || n < 0 || at < 0 ||
-	    (size_t)(start + n) > bi.len / 4U) {
+	not_running(state);
+	mp_get_buffer_raise(args[1], &buffer_info, MP_BUFFER_READ);
+	if (((uintptr_t)buffer_info.buf & 3U) != 0U || start < 0 || count_samples < 0 ||
+	    start_at < 0 || (size_t)(start + count_samples) > buffer_info.len / 4U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("pcap_feed: samples outside the buffer"));
 	}
-	t0 = k_cycle_get_32();
-	got = esdr_pcap_feed(o->core, (const int16_t *)bi.buf + 2 * start, (uint32_t)n,
-			     (int64_t)at, analyse);
-	o->busy_cycles += k_cycle_get_32() - t0;
-	o->calls++;
-	return packets(o->core, got, MP_OBJ_NULL);
+	start_cycles = k_cycle_get_32();
+	got = esdr_pcap_feed(state->core, (const int16_t *)buffer_info.buf + 2 * start,
+			     (uint32_t)count_samples, (int64_t)start_at, analyse);
+	state->busy_cycles += k_cycle_get_32() - start_cycles;
+	state->calls++;
+	return packets(state->core, got, MP_OBJ_NULL);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcap_feed_obj, 5, 6, esdr_pcap_feed_fn);
 
@@ -535,48 +547,49 @@ static void engine_rx_stop(void)
 }
 #endif
 
-static bool engine_runs(const struct pcap_obj *o)
+static bool engine_runs(const struct pcap_obj *state)
 {
-	return eng.active && eng.o == o;
+	return eng.active && eng.o == state;
 }
 
-static void det_fn(void *a, void *b, void *c)
+static void det_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
-		struct pcap_obj *o;
+		struct pcap_obj *state;
 		uint32_t spent = 0;
 
 		(void)k_sem_take(&eng.go, K_FOREVER);
-		o = eng.o;
-		o->det_cpu = (int8_t)arch_curr_cpu()->id;
+		state = eng.o;
+		state->det_cpu = (int8_t)arch_curr_cpu()->id;
 		while (atomic_get(&eng.run)) {
-			const uint32_t *w;
+			const uint32_t *words;
 			uint64_t index;
 			uint32_t lapped = eng.r.lapped;
-			uint32_t n = src_peek(&eng.r, &w, &index, DET_CHUNK);
-			uint32_t t0, d;
+			uint32_t count = src_peek(&eng.r, &words, &index, DET_CHUNK);
+			uint32_t start_cycles, elapsed;
 
-			o->lapped += eng.r.lapped - lapped;
-			if (n == 0U) {
+			state->lapped += eng.r.lapped - lapped;
+			if (count == 0U) {
 				spent = 0;
 				k_sleep(DET_IDLE);
 				continue;
 			}
-			t0 = k_cycle_get_32();
+			start_cycles = k_cycle_get_32();
 			/* A word is an int16 I, Q pair in memory. */
-			esdr_pcap_detect(o->core, (const int16_t *)w, n, (int64_t)index);
-			if (!src_advance(&eng.r, n)) {
-				o->bad += n;
+			esdr_pcap_detect(state->core, (const int16_t *)words, count,
+					 (int64_t)index);
+			if (!src_advance(&eng.r, count)) {
+				state->bad += count;
 			}
-			if (esdr_pcap_pending(o->core) != 0U) {
+			if (esdr_pcap_pending(state->core) != 0U) {
 				k_sem_give(&eng.kick);
 			}
-			d = k_cycle_get_32() - t0;
-			o->det_cycles += d;
-			spent += d;
+			elapsed = k_cycle_get_32() - start_cycles;
+			state->det_cycles += elapsed;
+			spent += elapsed;
 			if (spent >= DET_SLICE) {
 				/* Behind: the stage holds 8 ms (the P4's ring 65 ms at least, pcap.py's
 				 * 130); the display and the knob (on CPU 1 the decoders) get a turn. */
@@ -588,28 +601,49 @@ static void det_fn(void *a, void *b, void *c)
 	}
 }
 
+/* The decoded packets into the ring; a full ring sheds or loses them. */
+static void ring_put_decoded(struct pcap_obj *state, uint32_t count, bool analysed)
+{
+	struct esdr_pcap_pkt pkt;
+
+	for (uint32_t k = 0; k < count && esdr_pcap_next(state->core, k, &pkt); k++) {
+		/*
+		 * With the ring half full (MicroPython takes them slower than they
+		 * come), the records of bursts' numbers alone stay out (not the
+		 * generic analysis's, paid for already): in a busy band most records
+		 * are these (the Wi-Fi's wideband bursts), and a full ring stops the
+		 * decoders, the pool fills and packets go.
+		 */
+		if (pkt.iface == PCAP_IF_BURST && !analysed &&
+		    ring_free(state) < state->ring_size / 2U) {
+			state->shed++;
+		} else if (!ring_put(state, &pkt)) {
+			state->ring_lost++;
+		}
+	}
+}
+
 /*
  * The closed bursts decoded a burst a call, the packets into the ring. The generic analysis
  * only while the queue is under a quarter of the pool, ANALYSE_PER_S at most (apps/pcap's
  * decoder.c gives it to separate workers).
  */
-static void dec_fn(void *a, void *b, void *c)
+static void dec_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
-		struct pcap_obj *o;
+		struct pcap_obj *state;
 		/* The analyses earned (milliseconds' worth) and when last counted. */
 		int64_t earned = 0, last = k_uptime_get();
 
 		(void)k_sem_take(&eng.dec_go, K_FOREVER);
-		o = eng.o;
-		o->dec_cpu = (int8_t)arch_curr_cpu()->id;
+		state = eng.o;
+		state->dec_cpu = (int8_t)arch_curr_cpu()->id;
 		while (atomic_get(&eng.run)) {
-			const uint32_t pending = esdr_pcap_pending(o->core);
-			struct esdr_pcap_pkt p;
-			uint32_t t0, n, analyse;
+			const uint32_t pending = esdr_pcap_pending(state->core);
+			uint32_t start_cycles, count, analyse;
 			bool analysed;
 			const int64_t now = k_uptime_get();
 
@@ -617,37 +651,23 @@ static void dec_fn(void *a, void *b, void *c)
 				(void)k_sem_take(&eng.kick, K_MSEC(10));
 				continue;
 			}
-			if (ring_free(o) < RING_ROOM) {
+			if (ring_free(state) < RING_ROOM) {
 				/* MicroPython takes them (pcap_take()): until then the pool fills. */
-				o->ring_waits++;
+				state->ring_waits++;
 				(void)k_sem_take(&eng.room, K_MSEC(10));
 				continue;
 			}
 			earned = MIN(earned + (now - last) * ANALYSE_PER_S, 1000);
 			last = now;
-			analyse = 4U * pending < o->pool && earned >= 1000 ? 1U : 0U;
-			t0 = k_cycle_get_32();
-			n = esdr_pcap_decode(o->core, 1U, analyse);
-			analysed = analyse != 0U && esdr_pcap_analyses_left(o->core) == 0U;
+			analyse = 4U * pending < state->pool && earned >= 1000 ? 1U : 0U;
+			start_cycles = k_cycle_get_32();
+			count = esdr_pcap_decode(state->core, 1U, analyse);
+			analysed = analyse != 0U && esdr_pcap_analyses_left(state->core) == 0U;
 			if (analysed) {
 				earned -= 1000;
 			}
-			for (uint32_t k = 0; k < n && esdr_pcap_next(o->core, k, &p); k++) {
-				/*
-				 * With the ring half full (MicroPython takes them slower than they
-				 * come), the records of bursts' numbers alone stay out (not the
-				 * generic analysis's, paid for already): in a busy band most records
-				 * are these (the Wi-Fi's wideband bursts), and a full ring stops the
-				 * decoders, the pool fills and packets go.
-				 */
-				if (p.iface == PCAP_IF_BURST && !analysed &&
-				    ring_free(o) < o->ring_size / 2U) {
-					o->shed++;
-				} else if (!ring_put(o, &p)) {
-					o->ring_lost++;
-				}
-			}
-			o->dec_cycles += k_cycle_get_32() - t0;
+			ring_put_decoded(state, count, analysed);
+			state->dec_cycles += k_cycle_get_32() - start_cycles;
 			k_yield();
 		}
 		k_sem_give(&eng.dec_done);
@@ -679,28 +699,28 @@ void esdr_pcap_deinit(void)
 	engine_halt();
 }
 
-static void thread_up(struct k_thread *t, k_thread_stack_t *stack, size_t size,
-		      k_thread_entry_t fn, int prio, const char *name)
+static void thread_up(struct k_thread *thread, k_thread_stack_t *stack, size_t size,
+		      k_thread_entry_t entry, int prio, const char *name)
 {
-	k_thread_create(t, stack, size, fn, NULL, NULL, NULL, prio, K_FP_REGS, K_FOREVER);
-	k_thread_name_set(t, name);
+	k_thread_create(thread, stack, size, entry, NULL, NULL, NULL, prio, K_FP_REGS, K_FOREVER);
+	k_thread_name_set(thread, name);
 #if defined(CONFIG_SCHED_CPU_MASK)
 	if (arch_num_cpus() > 1) {
 		/* Not runnable yet (K_FOREVER): the pin takes. */
-		int ret = k_thread_cpu_pin(t, ENG_CPU);
+		int ret = k_thread_cpu_pin(thread, ENG_CPU);
 
 		__ASSERT(ret == 0, "pin to CPU %d: %d", ENG_CPU, ret);
 		ARG_UNUSED(ret);
 	}
 #endif
-	k_thread_start(t);
+	k_thread_start(thread);
 }
 
 static mp_obj_t esdr_pcap_start_fn(size_t n_args, const mp_obj_t *args)
 {
-	mp_obj_t st = args[0];
-	struct pcap_obj *o = pcap_of(st);
-	uint32_t rate = esdr_pcap_rate(o->core);
+	mp_obj_t state_obj = args[0];
+	struct pcap_obj *state = pcap_of(state_obj);
+	uint32_t rate = esdr_pcap_rate(state->core);
 	mp_obj_t ring_obj = n_args > 1 ? args[1] : mp_const_none;
 	mp_buffer_info_t ring = {0};
 	int ret;
@@ -711,7 +731,7 @@ static mp_obj_t esdr_pcap_start_fn(size_t n_args, const mp_obj_t *args)
 	if (rate != 2000000U && rate != 4000000U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("pcap_start: 2 or 4 MS/s"));
 	}
-	if (o->ring == NULL) {
+	if (state->ring == NULL) {
 		mp_raise_ValueError(MP_ERROR_TEXT("pcap_start: a state with a pool"));
 	}
 #ifdef ESDR_PCAP_ENGINE_LINK
@@ -751,8 +771,8 @@ static mp_obj_t esdr_pcap_start_fn(size_t n_args, const mp_obj_t *args)
 #endif
 		mp_raise_OSError(-ret);
 	}
-	MP_STATE_PORT(esdr_pcap_running) = st;
-	eng.o = o;
+	MP_STATE_PORT(esdr_pcap_running) = state_obj;
+	eng.o = state;
 	eng.active = true;
 	k_sem_reset(&eng.kick);
 	k_sem_reset(&eng.room);
@@ -763,71 +783,71 @@ static mp_obj_t esdr_pcap_start_fn(size_t n_args, const mp_obj_t *args)
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcap_start_obj, 1, 2, esdr_pcap_start_fn);
 
-static mp_obj_t esdr_pcap_stop_fn(mp_obj_t st)
+static mp_obj_t esdr_pcap_stop_fn(mp_obj_t state_obj)
 {
-	struct pcap_obj *o = pcap_of(st);
+	struct pcap_obj *state = pcap_of(state_obj);
 
-	if (engine_runs(o)) {
+	if (engine_runs(state)) {
 		engine_halt();
-		esdr_pcap_end(o->core);
+		esdr_pcap_end(state->core);
 	}
 	return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_1(esdr_pcap_stop_obj, esdr_pcap_stop_fn);
 
 #else
-static bool engine_runs(const struct pcap_obj *o)
+static bool engine_runs(const struct pcap_obj *state)
 {
-	ARG_UNUSED(o);
+	ARG_UNUSED(state);
 	return false;
 }
 #endif /* ESDR_PCAP_ENGINE */
 
 static mp_obj_t esdr_pcap_flush_fn(size_t n_args, const mp_obj_t *args)
 {
-	struct pcap_obj *o = pcap_of(args[0]);
+	struct pcap_obj *state = pcap_of(args[0]);
 	mp_obj_t out = mp_obj_new_list(0, NULL);
 	uint32_t got;
 
-	if (engine_runs(o)) {
+	if (engine_runs(state)) {
 		mp_raise_OSError(EBUSY);
 	}
 	/* What the engine's decoders left in the ring first: they decoded it earlier. */
-	(void)ring_take(o, out, UINT32_MAX);
-	got = esdr_pcap_flush(o->core, n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : 1U);
-	return packets(o->core, got, out);
+	(void)ring_take(state, out, UINT32_MAX);
+	got = esdr_pcap_flush(state->core, n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : 1U);
+	return packets(state->core, got, out);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcap_flush_obj, 1, 2, esdr_pcap_flush_fn);
 
 static mp_obj_t esdr_pcap_take_fn(size_t n_args, const mp_obj_t *args)
 {
-	struct pcap_obj *o = pcap_of(args[0]);
+	struct pcap_obj *state = pcap_of(args[0]);
 	uint32_t most = n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : 64U;
 	uint32_t analyse = n_args > 2 ? (uint32_t)mp_obj_get_int(args[2]) : 2U;
-	uint32_t t0 = k_cycle_get_32(), got;
+	uint32_t start_cycles = k_cycle_get_32(), got;
 	mp_obj_t out;
 
-	if (engine_runs(o)) {
+	if (engine_runs(state)) {
 		/* The decoder thread's packets. */
 		out = mp_obj_new_list(0, NULL);
-		(void)ring_take(o, out, most);
+		(void)ring_take(state, out, most);
 #ifdef ESDR_PCAP_ENGINE
 		k_sem_give(&eng.room);
 #endif
-		o->busy_cycles += k_cycle_get_32() - t0;
-		o->calls++;
+		state->busy_cycles += k_cycle_get_32() - start_cycles;
+		state->calls++;
 		return out;
 	}
-	got = esdr_pcap_decode(o->core, most, analyse);
-	o->busy_cycles += k_cycle_get_32() - t0;
-	o->calls++;
-	return packets(o->core, got, MP_OBJ_NULL);
+	got = esdr_pcap_decode(state->core, most, analyse);
+	state->busy_cycles += k_cycle_get_32() - start_cycles;
+	state->calls++;
+	return packets(state->core, got, MP_OBJ_NULL);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcap_take_obj, 1, 3, esdr_pcap_take_fn);
 
-static mp_obj_t esdr_pcap_pending_fn(mp_obj_t st)
+static mp_obj_t esdr_pcap_pending_fn(mp_obj_t state_obj)
 {
-	return mp_obj_new_int_from_uint(esdr_pcap_pending(pcap_of(st)->core));
+	return mp_obj_new_int_from_uint(esdr_pcap_pending(pcap_of(state_obj)->core));
 }
 MP_DEFINE_CONST_FUN_OBJ_1(esdr_pcap_pending_obj, esdr_pcap_pending_fn);
 
@@ -836,60 +856,60 @@ static uint64_t cycles_us(uint64_t cycles)
 	return cycles * 1000000U / sys_clock_hw_cycles_per_sec();
 }
 
-static void stat(mp_obj_t d, qstr key, mp_obj_t v)
+static void stat(mp_obj_t dict, qstr key, mp_obj_t value)
 {
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(key), v);
+	mp_obj_dict_store(dict, MP_OBJ_NEW_QSTR(key), value);
 }
 
-static mp_obj_t esdr_pcap_stats_fn(mp_obj_t st)
+static mp_obj_t esdr_pcap_stats_fn(mp_obj_t state_obj)
 {
-	struct pcap_obj *o = pcap_of(st);
-	struct esdr_pcap_stats s;
-	mp_obj_t d = mp_obj_new_dict(31);
+	struct pcap_obj *state = pcap_of(state_obj);
+	struct esdr_pcap_stats stats;
+	mp_obj_t stats_dict = mp_obj_new_dict(31);
 
-	esdr_pcap_get_stats(o->core, &s);
-	stat(d, MP_QSTR_samples, mp_obj_new_int_from_ull(s.samples));
-	stat(d, MP_QSTR_gaps, mp_obj_new_int_from_uint(s.gaps));
-	stat(d, MP_QSTR_bursts, mp_obj_new_int_from_uint(s.bursts));
-	stat(d, MP_QSTR_blips, mp_obj_new_int_from_uint(s.blips));
-	stat(d, MP_QSTR_truncated, mp_obj_new_int_from_uint(s.truncated));
-	stat(d, MP_QSTR_ble, mp_obj_new_int_from_uint(s.ble));
-	stat(d, MP_QSTR_ble_bad, mp_obj_new_int_from_uint(s.ble_bad));
-	stat(d, MP_QSTR_wpan, mp_obj_new_int_from_uint(s.wpan));
-	stat(d, MP_QSTR_wpan_bad, mp_obj_new_int_from_uint(s.wpan_bad));
-	stat(d, MP_QSTR_generic, mp_obj_new_int_from_uint(s.generic));
-	stat(d, MP_QSTR_wide, mp_obj_new_int_from_uint(s.wide));
-	stat(d, MP_QSTR_skipped, mp_obj_new_int_from_uint(s.skipped));
-	stat(d, MP_QSTR_lost, mp_obj_new_int_from_uint(s.lost));
-	stat(d, MP_QSTR_calls, mp_obj_new_int_from_uint(o->calls));
-	stat(d, MP_QSTR_busy_us, mp_obj_new_int_from_ull(cycles_us(o->busy_cycles)));
-	stat(d, MP_QSTR_ble_us, mp_obj_new_int_from_ull(cycles_us(s.cyc_ble)));
-	stat(d, MP_QSTR_wpan_us, mp_obj_new_int_from_ull(cycles_us(s.cyc_wpan)));
-	stat(d, MP_QSTR_generic_us, mp_obj_new_int_from_ull(cycles_us(s.cyc_generic)));
-	stat(d, MP_QSTR_det_us, mp_obj_new_int_from_ull(cycles_us(o->det_cycles)));
-	stat(d, MP_QSTR_pool_full, mp_obj_new_int_from_uint(s.pool_full));
-	stat(d, MP_QSTR_lapped, mp_obj_new_int_from_uint(o->lapped));
-	stat(d, MP_QSTR_bad, mp_obj_new_int_from_uint(o->bad));
-	stat(d, MP_QSTR_pending, mp_obj_new_int_from_uint(esdr_pcap_pending(o->core)));
-	stat(d, MP_QSTR_dec_us, mp_obj_new_int_from_ull(cycles_us(o->dec_cycles)));
-	stat(d, MP_QSTR_ring_lost, mp_obj_new_int_from_uint(o->ring_lost));
-	stat(d, MP_QSTR_ring_waits, mp_obj_new_int_from_uint(o->ring_waits));
-	stat(d, MP_QSTR_shed, mp_obj_new_int_from_uint(o->shed));
-	stat(d, MP_QSTR_det_cpu, MP_OBJ_NEW_SMALL_INT(o->det_cpu));
-	stat(d, MP_QSTR_dec_cpu, MP_OBJ_NEW_SMALL_INT(o->dec_cpu));
-	return d;
+	esdr_pcap_get_stats(state->core, &stats);
+	stat(stats_dict, MP_QSTR_samples, mp_obj_new_int_from_ull(stats.samples));
+	stat(stats_dict, MP_QSTR_gaps, mp_obj_new_int_from_uint(stats.gaps));
+	stat(stats_dict, MP_QSTR_bursts, mp_obj_new_int_from_uint(stats.bursts));
+	stat(stats_dict, MP_QSTR_blips, mp_obj_new_int_from_uint(stats.blips));
+	stat(stats_dict, MP_QSTR_truncated, mp_obj_new_int_from_uint(stats.truncated));
+	stat(stats_dict, MP_QSTR_ble, mp_obj_new_int_from_uint(stats.ble));
+	stat(stats_dict, MP_QSTR_ble_bad, mp_obj_new_int_from_uint(stats.ble_bad));
+	stat(stats_dict, MP_QSTR_wpan, mp_obj_new_int_from_uint(stats.wpan));
+	stat(stats_dict, MP_QSTR_wpan_bad, mp_obj_new_int_from_uint(stats.wpan_bad));
+	stat(stats_dict, MP_QSTR_generic, mp_obj_new_int_from_uint(stats.generic));
+	stat(stats_dict, MP_QSTR_wide, mp_obj_new_int_from_uint(stats.wide));
+	stat(stats_dict, MP_QSTR_skipped, mp_obj_new_int_from_uint(stats.skipped));
+	stat(stats_dict, MP_QSTR_lost, mp_obj_new_int_from_uint(stats.lost));
+	stat(stats_dict, MP_QSTR_calls, mp_obj_new_int_from_uint(state->calls));
+	stat(stats_dict, MP_QSTR_busy_us, mp_obj_new_int_from_ull(cycles_us(state->busy_cycles)));
+	stat(stats_dict, MP_QSTR_ble_us, mp_obj_new_int_from_ull(cycles_us(stats.cyc_ble)));
+	stat(stats_dict, MP_QSTR_wpan_us, mp_obj_new_int_from_ull(cycles_us(stats.cyc_wpan)));
+	stat(stats_dict, MP_QSTR_generic_us, mp_obj_new_int_from_ull(cycles_us(stats.cyc_generic)));
+	stat(stats_dict, MP_QSTR_det_us, mp_obj_new_int_from_ull(cycles_us(state->det_cycles)));
+	stat(stats_dict, MP_QSTR_pool_full, mp_obj_new_int_from_uint(stats.pool_full));
+	stat(stats_dict, MP_QSTR_lapped, mp_obj_new_int_from_uint(state->lapped));
+	stat(stats_dict, MP_QSTR_bad, mp_obj_new_int_from_uint(state->bad));
+	stat(stats_dict, MP_QSTR_pending, mp_obj_new_int_from_uint(esdr_pcap_pending(state->core)));
+	stat(stats_dict, MP_QSTR_dec_us, mp_obj_new_int_from_ull(cycles_us(state->dec_cycles)));
+	stat(stats_dict, MP_QSTR_ring_lost, mp_obj_new_int_from_uint(state->ring_lost));
+	stat(stats_dict, MP_QSTR_ring_waits, mp_obj_new_int_from_uint(state->ring_waits));
+	stat(stats_dict, MP_QSTR_shed, mp_obj_new_int_from_uint(state->shed));
+	stat(stats_dict, MP_QSTR_det_cpu, MP_OBJ_NEW_SMALL_INT(state->det_cpu));
+	stat(stats_dict, MP_QSTR_dec_cpu, MP_OBJ_NEW_SMALL_INT(state->dec_cpu));
+	return stats_dict;
 }
 MP_DEFINE_CONST_FUN_OBJ_1(esdr_pcap_stats_obj, esdr_pcap_stats_fn);
 
 /* ---- the table's fields (esdr_pcap_dissect.c: pcap_view.py's dissector in C) ---- */
 
 /* A str of the text, without mp_obj_new_str()'s look for an equal qstr (it walks every pool). */
-static mp_obj_t text(const struct esdr_pcap_text *t)
+static mp_obj_t text(const struct esdr_pcap_text *field)
 {
-	if (t->len == 0U) {
+	if (field->len == 0U) {
 		return MP_OBJ_NEW_QSTR(MP_QSTR_);
 	}
-	return mp_obj_new_str_copy(&mp_type_str, (const byte *)t->s, t->len);
+	return mp_obj_new_str_copy(&mp_type_str, (const byte *)field->s, field->len);
 }
 
 /*
@@ -927,46 +947,54 @@ static const mp_obj_str_t channels[] = {
 	ROM_STR("36"), ROM_STR("37"), ROM_STR("38"), ROM_STR("39"),
 };
 
-static mp_obj_t word(const struct esdr_pcap_text *t)
+static mp_obj_t word(const struct esdr_pcap_text *field)
 {
 	for (size_t k = 0; k < MP_ARRAY_SIZE(words); k++) {
-		if (words[k].len == t->len && memcmp(words[k].data, t->s, t->len) == 0) {
+		if (words[k].len == field->len &&
+		    memcmp(words[k].data, field->s, field->len) == 0) {
 			return MP_OBJ_FROM_PTR(&words[k]);
 		}
 	}
-	return text(t);
+	return text(field);
 }
 
-static mp_obj_t channel(const struct esdr_pcap_text *t)
+static mp_obj_t channel(const struct esdr_pcap_text *field)
 {
-	uint32_t v = 0;
+	uint32_t number = 0;
 
-	if (t->len == 0U || t->len > 2U || (t->len == 2U && t->s[0] == '0')) {
-		return text(t);
+	if (field->len == 0U || field->len > 2U || (field->len == 2U && field->s[0] == '0')) {
+		return text(field);
 	}
-	for (size_t k = 0; k < t->len; k++) {
-		if (t->s[k] < '0' || t->s[k] > '9') {
-			return text(t);
+	for (size_t k = 0; k < field->len; k++) {
+		if (field->s[k] < '0' || field->s[k] > '9') {
+			return text(field);
 		}
-		v = v * 10U + (uint32_t)(t->s[k] - '0');
+		number = number * 10U + (uint32_t)(field->s[k] - '0');
 	}
-	return v < MP_ARRAY_SIZE(channels) ? MP_OBJ_FROM_PTR(&channels[v]) : text(t);
+	return number < MP_ARRAY_SIZE(channels) ? MP_OBJ_FROM_PTR(&channels[number]) : text(field);
 }
 
 static mp_obj_t esdr_pcap_dissect_fn(mp_obj_t iface, mp_obj_t rec)
 {
-	mp_buffer_info_t bi;
-	struct esdr_pcap_fields f;
+	mp_buffer_info_t buffer_info;
+	struct esdr_pcap_fields fields;
 
-	mp_get_buffer_raise(rec, &bi, MP_BUFFER_READ);
-	esdr_pcap_dissect((uint32_t)mp_obj_get_int(iface), bi.buf, bi.len, &f);
-	mp_obj_t t[9] = {
-		channel(&f.channel), word(&f.phy), word(&f.kind), text(&f.src), text(&f.dst),
-		mp_obj_new_bool(f.random), text(&f.info), mp_obj_new_int_from_uint(f.length),
-		f.ok < 0 ? mp_const_none : mp_obj_new_bool(f.ok),
+	mp_get_buffer_raise(rec, &buffer_info, MP_BUFFER_READ);
+	esdr_pcap_dissect((uint32_t)mp_obj_get_int(iface), buffer_info.buf, buffer_info.len,
+			  &fields);
+	mp_obj_t items[9] = {
+		channel(&fields.channel),
+		word(&fields.phy),
+		word(&fields.kind),
+		text(&fields.src),
+		text(&fields.dst),
+		mp_obj_new_bool(fields.random),
+		text(&fields.info),
+		mp_obj_new_int_from_uint(fields.length),
+		fields.ok < 0 ? mp_const_none : mp_obj_new_bool(fields.ok),
 	};
 
-	return mp_obj_new_tuple(9, t);
+	return mp_obj_new_tuple(9, items);
 }
 MP_DEFINE_CONST_FUN_OBJ_2(esdr_pcap_dissect_obj, esdr_pcap_dissect_fn);
 
@@ -981,90 +1009,93 @@ MP_DEFINE_CONST_FUN_OBJ_2(esdr_pcap_dissect_obj, esdr_pcap_dissect_fn);
 #define PKT_FIELDS 20U
 #define PKT_SLOTS  23U
 
-static void pkt_put(mp_obj_instance_t *o, qstr q, mp_obj_t v)
+static void pkt_put(mp_obj_instance_t *instance, qstr q, mp_obj_t value)
 {
-	mp_map_lookup(&o->members, MP_OBJ_NEW_QSTR(q), MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)->value = v;
+	mp_map_lookup(&instance->members, MP_OBJ_NEW_QSTR(q), MP_MAP_LOOKUP_ADD_IF_NOT_FOUND)
+		->value = value;
 }
 
 /*
  * pcap_take_pkts(state, n, cls, no, t0, at0, rate, freq) -> [Pkt]: up to n packets the
  * decoders made, numbered from no + 1, at t0 + (at - at0) / rate seconds, freq their channel's.
  */
-static mp_obj_t esdr_pcap_take_pkts_fn(size_t n_args, const mp_obj_t *a)
+static mp_obj_t esdr_pcap_take_pkts_fn(size_t n_args, const mp_obj_t *args)
 {
-	struct pcap_obj *o = pcap_of(a[0]);
-	const uint32_t most = (uint32_t)mp_obj_get_int(a[1]);
-	mp_int_t no = mp_obj_get_int(a[3]);
-	const mp_float_t t0 = mp_obj_get_float(a[4]);
-	const long long at0 = mp_obj_get_ll(a[5]);
-	const mp_float_t rate = mp_obj_get_float(a[6]);
-	const uint32_t c0 = k_cycle_get_32();
-	uint32_t rd = o->rd, got = 0;
+	struct pcap_obj *state = pcap_of(args[0]);
+	const uint32_t most = (uint32_t)mp_obj_get_int(args[1]);
+	mp_int_t packet_no = mp_obj_get_int(args[3]);
+	const mp_float_t base_time = mp_obj_get_float(args[4]);
+	const long long at0 = mp_obj_get_ll(args[5]);
+	const mp_float_t rate = mp_obj_get_float(args[6]);
+	const uint32_t start_cycles = k_cycle_get_32();
+	uint32_t read_at = state->rd, got = 0;
 	mp_obj_t out;
 
 	ARG_UNUSED(n_args);
 	/* A class of the egg's (not a native type, whose instances look otherwise). */
-	if (!mp_obj_is_type(a[2], &mp_type_type) ||
-	    ((mp_obj_type_t *)MP_OBJ_TO_PTR(a[2]))->name != MP_QSTR_Pkt) {
+	if (!mp_obj_is_type(args[2], &mp_type_type) ||
+	    ((mp_obj_type_t *)MP_OBJ_TO_PTR(args[2]))->name != MP_QSTR_Pkt) {
 		mp_raise_TypeError(MP_ERROR_TEXT("pcap_take_pkts: pcap_view.Pkt"));
 	}
-	if (!engine_runs(o)) {
+	if (!engine_runs(state)) {
 		mp_raise_OSError(EINVAL);
 	}
 	out = mp_obj_new_list(0, NULL);
-	while (got < most && o->ring != NULL) {
-		const uint32_t wr = __atomic_load_n(&o->wr, __ATOMIC_ACQUIRE);
-		const uint32_t pos = rd & (o->ring_size - 1U);
-		const uint8_t *at = &o->ring[pos];
+	while (got < most && state->ring != NULL) {
+		const uint32_t write_at = __atomic_load_n(&state->wr, __ATOMIC_ACQUIRE);
+		const uint32_t pos = read_at & (state->ring_size - 1U);
+		const uint8_t *src = &state->ring[pos];
 		const mp_obj_type_t *native_base = NULL;
-		struct esdr_pcap_fields f;
-		mp_obj_instance_t *p;
-		struct ring_hdr h;
+		struct esdr_pcap_fields fields;
+		mp_obj_instance_t *pkt_obj;
+		struct ring_hdr hdr;
 
-		if (rd == wr) {
+		if (read_at == write_at) {
 			break;
 		}
-		memcpy(&h.size, at, sizeof(h.size));
-		if (h.size == RING_PAD) {
-			rd += o->ring_size - pos;
+		memcpy(&hdr.size, src, sizeof(hdr.size));
+		if (hdr.size == RING_PAD) {
+			read_at += state->ring_size - pos;
 			continue;
 		}
-		memcpy(&h, at, sizeof(h));
-		esdr_pcap_dissect(h.iface, at + sizeof(h), h.len, &f);
-		p = mp_obj_new_instance(MP_OBJ_TO_PTR(a[2]), &native_base);
-		mp_map_init(&p->members, PKT_SLOTS);
-		pkt_put(p, MP_QSTR_iface, MP_OBJ_NEW_SMALL_INT(h.iface));
-		pkt_put(p, MP_QSTR_at, mp_obj_new_int_from_ll(h.at));
-		pkt_put(p, MP_QSTR_ok, mp_obj_new_bool(f.ok >= 0 ? f.ok != 0 : h.ok != 0U));
-		pkt_put(p, MP_QSTR_offset, mp_obj_new_int(h.offset_hz));
-		pkt_put(p, MP_QSTR_us, mp_obj_new_int_from_uint(h.duration_us));
-		pkt_put(p, MP_QSTR_rec, mp_obj_new_bytes(at + sizeof(h), h.len));
-		pkt_put(p, MP_QSTR_comment,
-			h.comment_len != 0U
-				? mp_obj_new_str_copy(&mp_type_str,
-						      at + sizeof(h) + h.len, h.comment_len)
+		memcpy(&hdr, src, sizeof(hdr));
+		esdr_pcap_dissect(hdr.iface, src + sizeof(hdr), hdr.len, &fields);
+		pkt_obj = mp_obj_new_instance(MP_OBJ_TO_PTR(args[2]), &native_base);
+		mp_map_init(&pkt_obj->members, PKT_SLOTS);
+		pkt_put(pkt_obj, MP_QSTR_iface, MP_OBJ_NEW_SMALL_INT(hdr.iface));
+		pkt_put(pkt_obj, MP_QSTR_at, mp_obj_new_int_from_ll(hdr.at));
+		pkt_put(pkt_obj, MP_QSTR_ok,
+			mp_obj_new_bool(fields.ok >= 0 ? fields.ok != 0 : hdr.ok != 0U));
+		pkt_put(pkt_obj, MP_QSTR_offset, mp_obj_new_int(hdr.offset_hz));
+		pkt_put(pkt_obj, MP_QSTR_us, mp_obj_new_int_from_uint(hdr.duration_us));
+		pkt_put(pkt_obj, MP_QSTR_rec, mp_obj_new_bytes(src + sizeof(hdr), hdr.len));
+		pkt_put(pkt_obj, MP_QSTR_comment,
+			hdr.comment_len != 0U
+				? mp_obj_new_str_copy(&mp_type_str, src + sizeof(hdr) + hdr.len,
+						      hdr.comment_len)
 				: mp_const_none);
-		pkt_put(p, MP_QSTR_no, mp_obj_new_int(++no));
-		pkt_put(p, MP_QSTR_t, mp_obj_new_float(t0 + (mp_float_t)(h.at - at0) / rate));
-		pkt_put(p, MP_QSTR_freq, a[7]);
-		pkt_put(p, MP_QSTR_power, mp_obj_new_float((mp_float_t)h.power_x10 / 10));
-		pkt_put(p, MP_QSTR_floor, mp_obj_new_float((mp_float_t)h.floor_x10 / 10));
-		pkt_put(p, MP_QSTR_channel, channel(&f.channel));
-		pkt_put(p, MP_QSTR_phy, word(&f.phy));
-		pkt_put(p, MP_QSTR_kind, word(&f.kind));
-		pkt_put(p, MP_QSTR_src, text(&f.src));
-		pkt_put(p, MP_QSTR_dst, text(&f.dst));
-		pkt_put(p, MP_QSTR_random, mp_obj_new_bool(f.random));
-		pkt_put(p, MP_QSTR_info, text(&f.info));
-		pkt_put(p, MP_QSTR_length, mp_obj_new_int_from_uint(f.length));
-		mp_obj_list_append(out, MP_OBJ_FROM_PTR(p));
-		rd += h.size;
-		__atomic_store_n(&o->rd, rd, __ATOMIC_RELEASE);
+		pkt_put(pkt_obj, MP_QSTR_no, mp_obj_new_int(++packet_no));
+		pkt_put(pkt_obj, MP_QSTR_t,
+			mp_obj_new_float(base_time + (mp_float_t)(hdr.at - at0) / rate));
+		pkt_put(pkt_obj, MP_QSTR_freq, args[7]);
+		pkt_put(pkt_obj, MP_QSTR_power, mp_obj_new_float((mp_float_t)hdr.power_x10 / 10));
+		pkt_put(pkt_obj, MP_QSTR_floor, mp_obj_new_float((mp_float_t)hdr.floor_x10 / 10));
+		pkt_put(pkt_obj, MP_QSTR_channel, channel(&fields.channel));
+		pkt_put(pkt_obj, MP_QSTR_phy, word(&fields.phy));
+		pkt_put(pkt_obj, MP_QSTR_kind, word(&fields.kind));
+		pkt_put(pkt_obj, MP_QSTR_src, text(&fields.src));
+		pkt_put(pkt_obj, MP_QSTR_dst, text(&fields.dst));
+		pkt_put(pkt_obj, MP_QSTR_random, mp_obj_new_bool(fields.random));
+		pkt_put(pkt_obj, MP_QSTR_info, text(&fields.info));
+		pkt_put(pkt_obj, MP_QSTR_length, mp_obj_new_int_from_uint(fields.length));
+		mp_obj_list_append(out, MP_OBJ_FROM_PTR(pkt_obj));
+		read_at += hdr.size;
+		__atomic_store_n(&state->rd, read_at, __ATOMIC_RELEASE);
 		got++;
 	}
 	k_sem_give(&eng.room);
-	o->busy_cycles += k_cycle_get_32() - c0;
-	o->calls++;
+	state->busy_cycles += k_cycle_get_32() - start_cycles;
+	state->calls++;
 	return out;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcap_take_pkts_obj, 8, 8, esdr_pcap_take_pkts_fn);
@@ -1072,44 +1103,45 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcap_take_pkts_obj, 8, 8, esdr_pcap_tak
 
 /* ---- pcapng (esdr_pcap_core.c: apps/pcap's writer and interfaces) ---- */
 
-static mp_obj_t esdr_pcapng_head_fn(mp_obj_t hw, mp_obj_t os, mp_obj_t appl)
+static mp_obj_t esdr_pcapng_head_fn(mp_obj_t hardware, mp_obj_t os_name, mp_obj_t appl)
 {
-	vstr_t v;
-	int n;
+	vstr_t text;
+	int written;
 
-	vstr_init(&v, 1024);
-	n = esdr_pcap_head((uint8_t *)v.buf, v.alloc, mp_obj_str_get_str(hw),
-			   mp_obj_str_get_str(os), mp_obj_str_get_str(appl));
-	if (n < 0) {
+	vstr_init(&text, 1024);
+	written = esdr_pcap_head((uint8_t *)text.buf, text.alloc, mp_obj_str_get_str(hardware),
+				 mp_obj_str_get_str(os_name), mp_obj_str_get_str(appl));
+	if (written < 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("pcapng: names too long"));
 	}
-	v.len = (size_t)n;
-	return mp_obj_new_bytes_from_vstr(&v);
+	text.len = (size_t)written;
+	return mp_obj_new_bytes_from_vstr(&text);
 }
 MP_DEFINE_CONST_FUN_OBJ_3(esdr_pcapng_head_obj, esdr_pcapng_head_fn);
 
 static mp_obj_t esdr_pcapng_epb_fn(size_t n_args, const mp_obj_t *args)
 {
-	mp_buffer_info_t bi;
+	mp_buffer_info_t buffer_info;
 	const char *comment = NULL;
 	uint32_t iface = (uint32_t)mp_obj_get_int(args[0]);
 	uint64_t t_ns = (uint64_t)mp_obj_get_ll(args[1]);
-	vstr_t v;
-	int n;
+	vstr_t text;
+	int written;
 
-	mp_get_buffer_raise(args[2], &bi, MP_BUFFER_READ);
+	mp_get_buffer_raise(args[2], &buffer_info, MP_BUFFER_READ);
 	if (n_args > 3 && args[3] != mp_const_none) {
 		comment = mp_obj_str_get_str(args[3]);
 	}
-	if (iface >= PCAP_IF_COUNT || bi.len > UINT16_MAX) {
+	if (iface >= PCAP_IF_COUNT || buffer_info.len > UINT16_MAX) {
 		mp_raise_ValueError(MP_ERROR_TEXT("pcapng_epb: interface or length"));
 	}
-	vstr_init(&v, esdr_pcap_epb_size((uint32_t)bi.len, comment));
-	n = esdr_pcap_epb((uint8_t *)v.buf, v.alloc, iface, t_ns, bi.buf, (uint32_t)bi.len, comment);
-	if (n < 0) {
+	vstr_init(&text, esdr_pcap_epb_size((uint32_t)buffer_info.len, comment));
+	written = esdr_pcap_epb((uint8_t *)text.buf, text.alloc, iface, t_ns, buffer_info.buf,
+				(uint32_t)buffer_info.len, comment);
+	if (written < 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("pcapng_epb"));
 	}
-	v.len = (size_t)n;
-	return mp_obj_new_bytes_from_vstr(&v);
+	text.len = (size_t)written;
+	return mp_obj_new_bytes_from_vstr(&text);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_pcapng_epb_obj, 3, 4, esdr_pcapng_epb_fn);

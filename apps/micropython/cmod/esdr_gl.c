@@ -145,9 +145,9 @@ K_THREAD_STACK_DEFINE(gl_stack, GL_STACK);
 static struct k_thread gl_thread;
 static bool started;
 
-static inline float db(float p)
+static inline float db(float power)
 {
-	return 10.0f * log10f(p + 1e-12f) - GL_FS_DB;
+	return 10.0f * log10f(power + 1e-12f) - GL_FS_DB;
 }
 
 /* Words, four at a time: the P4's memcpy() is the ROM's, some 5.5 cycles a byte. */
@@ -155,12 +155,13 @@ __attribute__((optimize("no-tree-loop-distribute-patterns")))
 static void copy_block(uint32_t *dst, const uint32_t *src)
 {
 	for (size_t i = 0; i < ESDR_BLOCK_BYTES / 4U; i += 4U) {
-		uint32_t a = src[i], b = src[i + 1U], c = src[i + 2U], d = src[i + 3U];
+		uint32_t word0 = src[i], word1 = src[i + 1U], word2 = src[i + 2U],
+			 word3 = src[i + 3U];
 
-		dst[i] = a;
-		dst[i + 1U] = b;
-		dst[i + 2U] = c;
-		dst[i + 3U] = d;
+		dst[i] = word0;
+		dst[i + 1U] = word1;
+		dst[i + 2U] = word2;
+		dst[i + 3U] = word3;
 	}
 }
 
@@ -181,18 +182,19 @@ BUILD_ASSERT(GL_BLOCK == 16U && GL_SPEC_BINS == ESDR_GL_SPEC_BINS, "spec_dft() a
 
 static void spec_init(void)
 {
-	float sw = 0.0f;
+	float window_sum = 0.0f;
 
-	for (unsigned int t = 0; t < GL_BLOCK; t++) {
-		spec.win[t] = 0.5f - 0.5f * cosf(ESP_SDR_TAU_F * ((float)t + 0.5f) / GL_BLOCK);
-		sw += spec.win[t];
+	for (unsigned int sample = 0; sample < GL_BLOCK; sample++) {
+		spec.win[sample] =
+			0.5f - 0.5f * cosf(ESP_SDR_TAU_F * ((float)sample + 0.5f) / GL_BLOCK);
+		window_sum += spec.win[sample];
 	}
-	for (unsigned int e = 0; e < ARRAY_SIZE(spec.cos); e++) {
-		spec.cos[e] = cosf(ESP_SDR_TAU_F * (float)e / GL_BLOCK);
-		spec.sin[e] = sinf(ESP_SDR_TAU_F * (float)e / GL_BLOCK);
+	for (unsigned int angle_index = 0; angle_index < ARRAY_SIZE(spec.cos); angle_index++) {
+		spec.cos[angle_index] = cosf(ESP_SDR_TAU_F * (float)angle_index / GL_BLOCK);
+		spec.sin[angle_index] = sinf(ESP_SDR_TAU_F * (float)angle_index / GL_BLOCK);
 	}
 	/* A carrier of amplitude a at a bin's centre reads a^2. */
-	spec.norm = 1.0f / (sw * sw);
+	spec.norm = 1.0f / (window_sum * window_sum);
 	memset(spec.sum, 0, sizeof(spec.sum));
 	memset(spec.n, 0, sizeof(spec.n));
 	memset(spec.row, 0, sizeof(spec.row));
@@ -210,52 +212,61 @@ static void spec_init(void)
  * transforms over t1, the twiddles W16^(t2 b1), then of the second pass only b2 = 0 (bins
  * 0 .. 3) and b2 = 3 (bins 12 .. 15, that is -4 .. -1).
  */
-static void spec_dft(unsigned int k, const int16_t *iq)
+static void spec_dft(unsigned int k, const int16_t *iq_samples)
 {
-	float xr[GL_BLOCK], xi[GL_BLOCK], ar[4][4], ai[4][4];
+	float x_re[GL_BLOCK], x_im[GL_BLOCK], stage_re[4][4], stage_im[4][4];
 	float *const sum = spec.sum[k];
 
-	for (unsigned int t = 0; t < GL_BLOCK; t++) {
-		xr[t] = (float)iq[2U * t] * spec.win[t];
-		xi[t] = (float)iq[2U * t + 1U] * spec.win[t];
+	for (unsigned int sample = 0; sample < GL_BLOCK; sample++) {
+		x_re[sample] = (float)iq_samples[2U * sample] * spec.win[sample];
+		x_im[sample] = (float)iq_samples[2U * sample + 1U] * spec.win[sample];
 	}
-	for (unsigned int t2 = 0; t2 < 4U; t2++) {
-		const float s02r = xr[t2] + xr[t2 + 8U], s02i = xi[t2] + xi[t2 + 8U];
-		const float d02r = xr[t2] - xr[t2 + 8U], d02i = xi[t2] - xi[t2 + 8U];
-		const float s13r = xr[t2 + 4U] + xr[t2 + 12U], s13i = xi[t2 + 4U] + xi[t2 + 12U];
-		const float d13r = xr[t2 + 4U] - xr[t2 + 12U], d13i = xi[t2 + 4U] - xi[t2 + 12U];
+	for (unsigned int group = 0; group < 4U; group++) {
+		const float s02r = x_re[group] + x_re[group + 8U],
+			    s02i = x_im[group] + x_im[group + 8U];
+		const float d02r = x_re[group] - x_re[group + 8U],
+			    d02i = x_im[group] - x_im[group + 8U];
+		const float s13r = x_re[group + 4U] + x_re[group + 12U],
+			    s13i = x_im[group + 4U] + x_im[group + 12U];
+		const float d13r = x_re[group + 4U] - x_re[group + 12U],
+			    d13i = x_im[group + 4U] - x_im[group + 12U];
 
-		ar[t2][0] = s02r + s13r;
-		ai[t2][0] = s02i + s13i;
+		stage_re[group][0] = s02r + s13r;
+		stage_im[group][0] = s02i + s13i;
 		/* d02 - j d13, d02 + j d13 */
-		ar[t2][1] = d02r + d13i;
-		ai[t2][1] = d02i - d13r;
-		ar[t2][2] = s02r - s13r;
-		ai[t2][2] = s02i - s13i;
-		ar[t2][3] = d02r - d13i;
-		ai[t2][3] = d02i + d13r;
+		stage_re[group][1] = d02r + d13i;
+		stage_im[group][1] = d02i - d13r;
+		stage_re[group][2] = s02r - s13r;
+		stage_im[group][2] = s02i - s13i;
+		stage_re[group][3] = d02r - d13i;
+		stage_im[group][3] = d02i + d13r;
 	}
-	for (unsigned int t2 = 1; t2 < 4U; t2++) {
-		for (unsigned int b1 = 1; b1 < 4U; b1++) {
-			const float c = spec.cos[t2 * b1], sn = spec.sin[t2 * b1];
-			const float r = ar[t2][b1], i = ai[t2][b1];
+	for (unsigned int group = 1; group < 4U; group++) {
+		for (unsigned int bin = 1; bin < 4U; bin++) {
+			const float twiddle_cos = spec.cos[group * bin],
+				    twiddle_sin = spec.sin[group * bin];
+			const float in_re = stage_re[group][bin], i = stage_im[group][bin];
 
 			/* (r + j i)(c - j sn) */
-			ar[t2][b1] = r * c + i * sn;
-			ai[t2][b1] = i * c - r * sn;
+			stage_re[group][bin] = in_re * twiddle_cos + i * twiddle_sin;
+			stage_im[group][bin] = i * twiddle_cos - in_re * twiddle_sin;
 		}
 	}
-	for (unsigned int b1 = 0; b1 < 4U; b1++) {
-		const float s02r = ar[0][b1] + ar[2][b1], s02i = ai[0][b1] + ai[2][b1];
-		const float d02r = ar[0][b1] - ar[2][b1], d02i = ai[0][b1] - ai[2][b1];
-		const float s13r = ar[1][b1] + ar[3][b1], s13i = ai[1][b1] + ai[3][b1];
-		const float d13r = ar[1][b1] - ar[3][b1], d13i = ai[1][b1] - ai[3][b1];
+	for (unsigned int bin = 0; bin < 4U; bin++) {
+		const float s02r = stage_re[0][bin] + stage_re[2][bin],
+			    s02i = stage_im[0][bin] + stage_im[2][bin];
+		const float d02r = stage_re[0][bin] - stage_re[2][bin],
+			    d02i = stage_im[0][bin] - stage_im[2][bin];
+		const float s13r = stage_re[1][bin] + stage_re[3][bin],
+			    s13i = stage_im[1][bin] + stage_im[3][bin];
+		const float d13r = stage_re[1][bin] - stage_re[3][bin],
+			    d13i = stage_im[1][bin] - stage_im[3][bin];
 		/* X[b1] = s02 + s13; X[b1 + 12] = d02 + j d13 */
-		const float pr = s02r + s13r, pi = s02i + s13i;
-		const float nr = d02r - d13i, ni = d02i + d13r;
+		const float pos_re = s02r + s13r, pos_im = s02i + s13i;
+		const float neg_re = d02r - d13i, neg_im = d02i + d13r;
 
-		sum[b1] += nr * nr + ni * ni;
-		sum[b1 + 4U] += pr * pr + pi * pi;
+		sum[bin] += neg_re * neg_re + neg_im * neg_im;
+		sum[bin + 4U] += pos_re * pos_re + pos_im * pos_im;
 	}
 	spec.n[k]++;
 }
@@ -265,23 +276,24 @@ static void spec_dft(unsigned int k, const int16_t *iq)
  * the channel's turn. The first one of a block counts the block's loud channels; one in
  * stride of them in callback order, from a phase that moves every block, is transformed.
  */
-static void spec_block(const struct esdr_detq *d, unsigned int k)
+static void spec_block(const struct esdr_detq *detector, unsigned int k)
 {
 	int16_t iq[2U * GL_BLOCK] __aligned(4);
 
-	if (d->cur_start != spec.blk) {
-		const float *pw = esdr_detq_power(d), *fl = esdr_detq_floor(d);
+	if (detector->cur_start != spec.blk) {
+		const float *powers = esdr_detq_power(detector),
+			    *floors = esdr_detq_floor(detector);
 		unsigned int loud = 0;
 
-		for (unsigned int c = 0; c < gl.m; c++) {
-			loud += pw[c] > fl[c] * d->ratio;
+		for (unsigned int channel = 0; channel < gl.m; channel++) {
+			loud += powers[channel] > floors[channel] * detector->ratio;
 		}
-		spec.blk = d->cur_start;
+		spec.blk = detector->cur_start;
 		spec.idx = 0;
 		spec.stride = MAX(1U, DIV_ROUND_UP(loud, GL_SPEC_PER_BLOCK));
 		spec.phase++;
 	}
-	if ((spec.idx++ + spec.phase) % spec.stride == 0U && esdr_detq_block(d, k, iq)) {
+	if ((spec.idx++ + spec.phase) % spec.stride == 0U && esdr_detq_block(detector, k, iq)) {
 		spec_dft(k, iq);
 	}
 }
@@ -289,28 +301,28 @@ static void spec_block(const struct esdr_detq *d, unsigned int k)
 /* Channel @p k's burst so far, its mean, into the row's peak hold. */
 static void spec_fold(unsigned int k)
 {
-	float s;
+	float scale;
 
 	if (spec.n[k] == 0U) {
 		return;
 	}
-	s = spec.norm / (float)spec.n[k];
+	scale = spec.norm / (float)spec.n[k];
 	for (unsigned int i = 0; i < GL_SPEC_BINS; i++) {
-		spec.row[k][i] = MAX(spec.row[k][i], spec.sum[k][i] * s);
+		spec.row[k][i] = MAX(spec.row[k][i], spec.sum[k][i] * scale);
 		spec.sum[k][i] = 0.0f;
 	}
 	spec.n[k] = 0;
 	spec.has[k] = true;
 }
 
-static void push_burst(unsigned int k, uint64_t from, uint64_t to, float peak)
+static void push_burst(unsigned int k, uint64_t from, uint64_t to_block, float peak)
 {
 	const float frame_s = (float)(gl.m / 2U) / (float)gl.rate_hz;
 	const int off = (int)k - (k > gl.m / 2U ? (int)gl.m : 0);
-	struct esdr_gl_burst b = {
+	struct esdr_gl_burst burst = {
 		.offset_hz = (float)off * (float)gl.rate_hz / (float)gl.m,
 		.start_s = (float)(int64_t)(from - gl.m_ref) * frame_s,
-		.length_s = (float)(to - from) * frame_s,
+		.length_s = (float)(to_block - from) * frame_s,
 		.peak_db = db(peak),
 	};
 	k_spinlock_key_t key = k_spin_lock(&acc_lock);
@@ -320,7 +332,7 @@ static void push_burst(unsigned int k, uint64_t from, uint64_t to, float peak)
 		acc.count--;
 		acc.st.bursts_lost++;
 	}
-	acc.burst[(acc.first + acc.count++) % ESDR_GL_BURSTS] = b;
+	acc.burst[(acc.first + acc.count++) % ESDR_GL_BURSTS] = burst;
 	acc.st.bursts++;
 	k_spin_unlock(&acc_lock, key);
 }
@@ -330,36 +342,36 @@ static void push_burst(unsigned int k, uint64_t from, uint64_t to, float peak)
  * runs from the block that opened it to the end of its last loud block (not the hang after it,
  * nor a stretch the radio kept nothing of).
  */
-static void det_cb(const struct esdr_detq *d, const struct esdr_detq_ev *ev, void *user)
+static void det_cb(const struct esdr_detq *detector, const struct esdr_detq_ev *event, void *user)
 {
-	const unsigned int k = ev->chan;
-	const bool loud = ev->power > ev->floor * d->ratio;
+	const unsigned int k = event->chan;
+	const bool loud = event->power > event->floor * detector->ratio;
 
 	ARG_UNUSED(user);
-	if ((ev->flags & ESDR_DET_OPEN) != 0U || (!gl.in_burst[k] && loud)) {
+	if ((event->flags & ESDR_DET_OPEN) != 0U || (!gl.in_burst[k] && loud)) {
 		/* Opened, or loud again after a hole ended the burst while it stayed open. */
-		gl.start[k] = d->cur_start;
-		gl.end[k] = d->cur_start + d->b;
-		gl.peak[k] = ev->power;
+		gl.start[k] = detector->cur_start;
+		gl.end[k] = detector->cur_start + detector->b;
+		gl.peak[k] = event->power;
 		gl.in_burst[k] = true;
 	} else if (loud) {
-		gl.end[k] = d->cur_start + d->b;
-		gl.peak[k] = MAX(gl.peak[k], ev->power);
+		gl.end[k] = detector->cur_start + detector->b;
+		gl.peak[k] = MAX(gl.peak[k], event->power);
 	}
 	if (loud && spec.live) {
-		spec_block(d, k);
+		spec_block(detector, k);
 	}
-	if ((ev->flags & ESDR_DET_CLOSE) != 0U && gl.in_burst[k]) {
+	if ((event->flags & ESDR_DET_CLOSE) != 0U && gl.in_burst[k]) {
 		push_burst(k, gl.start[k], gl.end[k], gl.peak[k]);
 		spec_fold(k);
 		gl.in_burst[k] = false;
 	}
 }
 
-/* A hole in the stream before frame @p m0: the bursts end at their last loud block. */
-static void hole(uint64_t m0)
+/* A hole in the stream before frame @p m_start: the bursts end at their last loud block. */
+static void hole(uint64_t m_start)
 {
-	const uint64_t pairs = m0 > gl.next_m ? (m0 - gl.next_m) * (gl.m / 2U) : 0U;
+	const uint64_t pairs = m_start > gl.next_m ? (m_start - gl.next_m) * (gl.m / 2U) : 0U;
 
 	if (gl.have_next &&
 	    pairs > (gl.after_drops ? GL_DROP_HOLE_PAIRS : GL_HOLE_PAIRS)) {
@@ -371,43 +383,44 @@ static void hole(uint64_t m0)
 			}
 		}
 	}
-	gl.next_m = m0 + ESDR_PFBQ_FRAMES;
+	gl.next_m = m_start + ESDR_PFBQ_FRAMES;
 	gl.have_next = true;
 }
 
 /* A block decided since the last look: its powers, the floors, who is open, into the sums. */
 static void account(void)
 {
-	uint32_t n = esdr_detq_decided(&gl.det, NULL);
-	const float *pw, *fl;
-	const uint8_t *op;
+	uint32_t decided = esdr_detq_decided(&gl.det, NULL);
+	const float *powers, *floors;
+	const uint8_t *opens;
 	k_spinlock_key_t key;
 
-	if (n == gl.decided) {
+	if (decided == gl.decided) {
 		return;
 	}
-	gl.decided = n;
-	pw = esdr_detq_power(&gl.det);
-	fl = esdr_detq_floor(&gl.det);
-	op = esdr_detq_open(&gl.det);
+	gl.decided = decided;
+	powers = esdr_detq_power(&gl.det);
+	floors = esdr_detq_floor(&gl.det);
+	opens = esdr_detq_open(&gl.det);
 	key = k_spin_lock(&acc_lock);
 	acc.n++;
 	for (unsigned int k = 0; k < gl.m; k++) {
-		acc.sum[k] += pw[k];
-		acc.big[k] = MAX(acc.big[k], pw[k]);
-		acc.floor[k] = fl[k];
-		acc.open[k] += op[k];
+		acc.sum[k] += powers[k];
+		acc.big[k] = MAX(acc.big[k], powers[k]);
+		acc.floor[k] = floors[k];
+		acc.open[k] += opens[k];
 	}
 	k_spin_unlock(&acc_lock, key);
 }
 
-static void quad_cb(uint64_t m0, const int16_t *iq, uint8_t valid, uint8_t complete, void *user)
+static void quad_cb(uint64_t m_start, const int16_t *iq_samples, uint8_t valid, uint8_t complete,
+		    void *user)
 {
 	ARG_UNUSED(user);
 	/* After the detector: a quad in a new block decides the block before it first. */
-	esdr_detq_quad(&gl.det, m0, iq, valid, complete, det_cb, NULL);
+	esdr_detq_quad(&gl.det, m_start, iq_samples, valid, complete, det_cb, NULL);
 	account();
-	hole(m0);
+	hole(m_start);
 }
 
 static int seg_cb(const struct esdr_seg *seg, void *user)
@@ -428,11 +441,11 @@ static int seg_cb(const struct esdr_seg *seg, void *user)
 	return 0;
 }
 
-static void gl_fn(void *a, void *b, void *c)
+static void gl_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	/* The bank was set up on MicroPython's CPU: PIE on on this one. */
 	esdr_pfbq_core_init();
 	for (;;) {
@@ -450,7 +463,7 @@ static void gl_fn(void *a, void *b, void *c)
 		}
 		k_mutex_lock(&gl_lock, K_FOREVER);
 		if (gl.run) {
-			uint64_t t0 = esdr_pfbq_cycles();
+			uint64_t start_cycles = esdr_pfbq_cycles();
 			k_spinlock_key_t key;
 
 			spec.live = spec.want && k_uptime_get_32() - spec.seen < GL_SPEC_IDLE_MS;
@@ -461,7 +474,7 @@ static void gl_fn(void *a, void *b, void *c)
 			key = k_spin_lock(&acc_lock);
 			acc.st.blocks++;
 			acc.st.pairs += gl.pairs;
-			acc.st.cycles += esdr_pfbq_cycles() - t0;
+			acc.st.cycles += esdr_pfbq_cycles() - start_cycles;
 			k_spin_unlock(&acc_lock, key);
 		}
 		k_mutex_unlock(&gl_lock);
@@ -471,21 +484,22 @@ static void gl_fn(void *a, void *b, void *c)
 
 int esdr_gl_start(unsigned int channels, uint32_t rate_hz, float open_db)
 {
-	const struct esdr_pfbq_cfg pc = {
+	const struct esdr_pfbq_cfg pfb_cfg = {
 		.channels = (uint16_t)channels,
 		.quads = ESDR_DETQ_QUADS(GL_BLOCK),
 		.gain = GL_GAIN,
 	};
-	const struct esdr_detq_cfg dc = {
+	const struct esdr_detq_cfg det_cfg = {
 		.channels = (uint16_t)channels,
 		.block = GL_BLOCK,
 		.open_ratio = powf(10.0f, open_db / 10.0f),
 	};
-	size_t pn = esdr_pfbq_mem_size(&pc), dn = esdr_detq_mem_size(&dc);
+	size_t pfb_bytes = esdr_pfbq_mem_size(&pfb_cfg), det_bytes = esdr_detq_mem_size(&det_cfg);
 	k_spinlock_key_t key;
 	int ret;
 
-	if (pn == 0U || dn == 0U || ROUND_UP(pn, 16U) + dn > sizeof(mem) || !(open_db > 0.0f)) {
+	if (pfb_bytes == 0U || det_bytes == 0U ||
+	    ROUND_UP(pfb_bytes, 16U) + det_bytes > sizeof(mem) || !(open_db > 0.0f)) {
 		return -EINVAL;
 	}
 	esdr_gl_stop();
@@ -505,9 +519,9 @@ int esdr_gl_start(unsigned int channels, uint32_t rate_hz, float open_db)
 		started = true;
 	}
 	k_mutex_lock(&gl_lock, K_FOREVER);
-	ret = esdr_pfbq_init(&gl.pfb, &pc, mem, pn);
+	ret = esdr_pfbq_init(&gl.pfb, &pfb_cfg, mem, pfb_bytes);
 	if (ret == 0) {
-		ret = esdr_detq_init(&gl.det, &dc, mem + ROUND_UP(pn, 16U), dn);
+		ret = esdr_detq_init(&gl.det, &det_cfg, mem + ROUND_UP(pfb_bytes, 16U), det_bytes);
 	}
 	if (ret == 0) {
 		gl.m = channels;
@@ -545,95 +559,95 @@ unsigned int esdr_gl_channels(void)
 
 uint32_t esdr_gl_power(float *power, float *floor, float *peak, float *open)
 {
-	const unsigned int m = gl.m;
-	float sum[ESDR_PFB_M_MAX], big[ESDR_PFB_M_MAX], fl[ESDR_PFB_M_MAX];
-	uint32_t op[ESDR_PFB_M_MAX], n;
+	const unsigned int channels = gl.m;
+	float sum[ESDR_PFB_M_MAX], big[ESDR_PFB_M_MAX], floors[ESDR_PFB_M_MAX];
+	uint32_t opens[ESDR_PFB_M_MAX], count;
 	/* Copied and cleared under the lock, turned into dB outside it. */
 	k_spinlock_key_t key = k_spin_lock(&acc_lock);
 
-	n = acc.n;
+	count = acc.n;
 	memcpy(sum, acc.sum, sizeof(sum));
 	memcpy(big, acc.big, sizeof(big));
-	memcpy(fl, acc.floor, sizeof(fl));
-	memcpy(op, acc.open, sizeof(op));
+	memcpy(floors, acc.floor, sizeof(floors));
+	memcpy(opens, acc.open, sizeof(opens));
 	memset(acc.sum, 0, sizeof(acc.sum));
 	memset(acc.big, 0, sizeof(acc.big));
 	memset(acc.open, 0, sizeof(acc.open));
 	acc.n = 0;
 	k_spin_unlock(&acc_lock, key);
-	for (unsigned int i = 0; i < m; i++) {
-		unsigned int k = (i + m / 2U) % m;
+	for (unsigned int i = 0; i < channels; i++) {
+		unsigned int k = (i + channels / 2U) % channels;
 
 		if (power != NULL) {
-			power[i] = n != 0U ? db(sum[k] / (float)n) : -200.0f;
+			power[i] = count != 0U ? db(sum[k] / (float)count) : -200.0f;
 		}
 		if (floor != NULL) {
-			floor[i] = db(fl[k]);
+			floor[i] = db(floors[k]);
 		}
 		if (peak != NULL) {
-			peak[i] = n != 0U ? db(big[k]) : -200.0f;
+			peak[i] = count != 0U ? db(big[k]) : -200.0f;
 		}
 		if (open != NULL) {
-			open[i] = n != 0U ? (float)op[k] / (float)n : 0.0f;
+			open[i] = count != 0U ? (float)opens[k] / (float)count : 0.0f;
 		}
 	}
-	return n;
+	return count;
 }
 
 unsigned int esdr_gl_bursts(struct esdr_gl_burst *out, unsigned int max)
 {
 	k_spinlock_key_t key = k_spin_lock(&acc_lock);
-	unsigned int n = MIN(max, acc.count);
+	unsigned int count = MIN(max, acc.count);
 
-	for (unsigned int i = 0; i < n; i++) {
+	for (unsigned int i = 0; i < count; i++) {
 		out[i] = acc.burst[(acc.first + i) % ESDR_GL_BURSTS];
 	}
-	acc.first = (acc.first + n) % ESDR_GL_BURSTS;
-	acc.count -= n;
+	acc.first = (acc.first + count) % ESDR_GL_BURSTS;
+	acc.count -= count;
 	k_spin_unlock(&acc_lock, key);
-	return n;
+	return count;
 }
 
-void esdr_gl_stats(struct esdr_gl_stats *st)
+void esdr_gl_stats(struct esdr_gl_stats *stats)
 {
 	k_spinlock_key_t key = k_spin_lock(&acc_lock);
 	size_t unused = 0;
 
-	*st = acc.st;
+	*stats = acc.st;
 	k_spin_unlock(&acc_lock, key);
 	if (started && k_thread_stack_space_get(&gl_thread, &unused) == 0) {
-		st->stack_free = (uint32_t)unused;
+		stats->stack_free = (uint32_t)unused;
 	}
 }
 
 /* Uniform in [-1, 1) (xorshift32). */
 static float jitter(void)
 {
-	uint32_t x = spec.seed;
+	uint32_t state = spec.seed;
 
-	x ^= x << 13;
-	x ^= x >> 17;
-	x ^= x << 5;
-	spec.seed = x;
-	return (float)(int32_t)x * (1.0f / 2147483648.0f);
+	state ^= state << 13;
+	state ^= state >> 17;
+	state ^= state << 5;
+	spec.seed = state;
+	return (float)(int32_t)state * (1.0f / 2147483648.0f);
 }
 
 int esdr_gl_spectrum(float *out, unsigned int max)
 {
-	float fl[ESDR_PFB_M_MAX], sorted[ESDR_PFB_M_MAX], fallback = -200.0f;
-	unsigned int m, n, nf = 0;
+	float floors[ESDR_PFB_M_MAX], sorted[ESDR_PFB_M_MAX], fallback = -200.0f;
+	unsigned int channels, bin_count, known_count = 0;
 
 	k_mutex_lock(&gl_lock, K_FOREVER);
-	m = gl.m;
-	n = m * GL_SPEC_BINS;
-	if (!gl.run || max < n) {
+	channels = gl.m;
+	bin_count = channels * GL_SPEC_BINS;
+	if (!gl.run || max < bin_count) {
 		k_mutex_unlock(&gl_lock);
 		return !gl.run ? -ENODEV : -EINVAL;
 	}
 	spec.want = true;
 	spec.seen = k_uptime_get_32();
-	memcpy(fl, esdr_detq_floor(&gl.det), m * sizeof(float));
-	for (unsigned int k = 0; k < m; k++) {
+	memcpy(floors, esdr_detq_floor(&gl.det), channels * sizeof(float));
+	for (unsigned int k = 0; k < channels; k++) {
 		spec_fold(k);
 	}
 	/*
@@ -641,9 +655,9 @@ int esdr_gl_spectrum(float *out, unsigned int max)
 	 * at (i - M / 2) fs / M) holds bins 8 i - 4 .. 8 i + 3, the lowest channel's lower half at
 	 * the top (fs / 2 and -fs / 2 are one frequency).
 	 */
-	for (unsigned int j = 0; j < n; j++) {
-		const unsigned int i = ((j + GL_SPEC_BINS / 2U) / GL_SPEC_BINS) % m;
-		const unsigned int k = (i + m / 2U) % m;
+	for (unsigned int j = 0; j < bin_count; j++) {
+		const unsigned int i = ((j + GL_SPEC_BINS / 2U) / GL_SPEC_BINS) % channels;
+		const unsigned int k = (i + channels / 2U) % channels;
 
 		out[j] = spec.has[k] ? spec.row[k][(j + GL_SPEC_BINS / 2U) % GL_SPEC_BINS] : 0.0f;
 	}
@@ -652,28 +666,30 @@ int esdr_gl_spectrum(float *out, unsigned int max)
 	k_mutex_unlock(&gl_lock);
 
 	/* Channels still learning take the median floor of the others. */
-	for (unsigned int k = 0; k < m; k++) {
-		if (fl[k] > 0.0f) {
-			unsigned int at = nf++;
+	for (unsigned int k = 0; k < channels; k++) {
+		if (floors[k] > 0.0f) {
+			unsigned int slot = known_count++;
 
-			while (at > 0U && sorted[at - 1U] > fl[k]) {
-				sorted[at] = sorted[at - 1U];
-				at--;
+			while (slot > 0U && sorted[slot - 1U] > floors[k]) {
+				sorted[slot] = sorted[slot - 1U];
+				slot--;
 			}
-			sorted[at] = fl[k];
+			sorted[slot] = floors[k];
 		}
 	}
-	if (nf > 0U) {
-		fallback = db(sorted[nf / 2U]) + GL_BIN_DB;
+	if (known_count > 0U) {
+		fallback = db(sorted[known_count / 2U]) + GL_BIN_DB;
 	}
-	for (unsigned int k = 0; k < m; k++) {
-		fl[k] = fl[k] > 0.0f ? db(fl[k]) + GL_BIN_DB : fallback;
+	for (unsigned int k = 0; k < channels; k++) {
+		floors[k] = floors[k] > 0.0f ? db(floors[k]) + GL_BIN_DB : fallback;
 	}
-	for (unsigned int j = 0; j < n; j++) {
-		const unsigned int k = (((j + GL_SPEC_BINS / 2U) / GL_SPEC_BINS) % m + m / 2U) % m;
-		const float fill = fl[k] + GL_FILL_DB * 0.5f * (jitter() + jitter());
+	for (unsigned int j = 0; j < bin_count; j++) {
+		const unsigned int k =
+			(((j + GL_SPEC_BINS / 2U) / GL_SPEC_BINS) % channels + channels / 2U) %
+			channels;
+		const float fill = floors[k] + GL_FILL_DB * 0.5f * (jitter() + jitter());
 
 		out[j] = out[j] > 0.0f ? MAX(db(out[j]), fill) : fill;
 	}
-	return (int)n;
+	return (int)bin_count;
 }

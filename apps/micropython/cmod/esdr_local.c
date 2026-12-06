@@ -202,12 +202,12 @@ volatile bool esdr_panel_quiet = true;
 static const struct device *const panel =
 	DEVICE_DT_GET(DT_COMPAT_GET_ANY_STATUS_OKAY(espressif_esp32_lcd_cam_rgb));
 
-/* A multiple of the PSRAM's clock within @p half_hz of @p hz. */
-static bool panel_line_at(uint64_t hz, uint32_t half_hz)
+/* A multiple of the PSRAM's clock within @p half_hz of @p freq_hz. */
+static bool panel_line_at(uint64_t freq_hz, uint32_t half_hz)
 {
-	uint64_t near = (hz + PANEL_PSRAM_HZ / 2U) / PANEL_PSRAM_HZ * PANEL_PSRAM_HZ;
+	uint64_t near = (freq_hz + PANEL_PSRAM_HZ / 2U) / PANEL_PSRAM_HZ * PANEL_PSRAM_HZ;
 
-	return (hz > near ? hz - near : near - hz) <= half_hz;
+	return (freq_hz > near ? freq_hz - near : near - freq_hz) <= half_hz;
 }
 
 /*
@@ -270,11 +270,11 @@ static struct {
 static int8_t trg_snap[2U * ESDR_TRIG_SAMPLES] ESP_SDR_DATA(BULK, trg_snap);
 static K_MUTEX_DEFINE(trg_lock);
 
-static int cmp_u32(const void *a, const void *b)
+static int cmp_u32(const void *left_ptr, const void *right_ptr)
 {
-	uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+	uint32_t left = *(const uint32_t *)left_ptr, right = *(const uint32_t *)right_ptr;
 
-	return (x > y) - (x < y);
+	return (left > right) - (left < right);
 }
 
 /* One 80 MS/s burst; a snapshot if a window passes the threshold. */
@@ -283,43 +283,43 @@ static void trig_burst(void)
 	/* In PSRAM: internal RAM is full on the S31 (a trigger burst comes every few ms). */
 	static uint32_t pw[TRIG_WINS] ESP_SDR_DATA(BULK, pw),
 		sorted[TRIG_WINS] ESP_SDR_DATA(BULK, sorted);
-	struct esp_sdr_rx_burst b;
-	uint32_t base, w;
+	struct esp_sdr_rx_burst burst;
+	uint32_t base, window;
 
 	/* What the filter, as wide as the rate, passes from a rate away folds in. */
 	panel_blank(esp_sdr_rx_rate_hz(ESP_SDR_RATE_80MSPS), false);
-	if (esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, ESDR_TRIG_SAMPLES, &b) != 0) {
+	if (esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, ESDR_TRIG_SAMPLES, &burst) != 0) {
 		trg.st.broken++;
 		return;
 	}
-	for (w = 0; w < TRIG_WINS; w++) {
+	for (window = 0; window < TRIG_WINS; window++) {
 		uint32_t sum = 0;
 
-		for (uint32_t k = w * TRIG_WIN; k < (w + 1U) * TRIG_WIN; k++) {
-			int32_t i = esp_sdr_rx_i(b.words[k]), q = esp_sdr_rx_q(b.words[k]);
+		for (uint32_t k = window * TRIG_WIN; k < (window + 1U) * TRIG_WIN; k++) {
+			int32_t i = esp_sdr_rx_i(burst.words[k]), q = esp_sdr_rx_q(burst.words[k]);
 
 			sum += (uint32_t)(i * i + q * q);
 		}
-		pw[w] = sum;
+		pw[window] = sum;
 	}
 	memcpy(sorted, pw, sizeof(pw));
 	qsort(sorted, TRIG_WINS, sizeof(sorted[0]), cmp_u32);
 	base = MAX(sorted[TRIG_WINS / 4U], 1U);
 	trg.base16 = trg.base16 == 0U ? 16U * base : trg.base16 - trg.base16 / 16U + base;
-	for (w = 0; w < TRIG_WINS; w++) {
-		if ((uint64_t)pw[w] * 256U > (uint64_t)trg.ratio_x16 * trg.base16) {
+	for (window = 0; window < TRIG_WINS; window++) {
+		if ((uint64_t)pw[window] * 256U > (uint64_t)trg.ratio_x16 * trg.base16) {
 			break;
 		}
 	}
-	if (w == TRIG_WINS) {
+	if (window == TRIG_WINS) {
 		return;
 	}
 	k_mutex_lock(&trg_lock, K_FOREVER);
 	for (uint32_t k = 0; k < ESDR_TRIG_SAMPLES; k++) {
-		trg_snap[2U * k] = (int8_t)(esp_sdr_rx_i(b.words[k]) >> 2);
-		trg_snap[2U * k + 1U] = (int8_t)(esp_sdr_rx_q(b.words[k]) >> 2);
+		trg_snap[2U * k] = (int8_t)(esp_sdr_rx_i(burst.words[k]) >> 2);
+		trg_snap[2U * k + 1U] = (int8_t)(esp_sdr_rx_q(burst.words[k]) >> 2);
 	}
-	trg.trig = w * TRIG_WIN;
+	trg.trig = window * TRIG_WIN;
 	trg.seq++;
 	trg.st.snapshots++;
 	k_mutex_unlock(&trg_lock);
@@ -341,7 +341,7 @@ static void center_update(void)
 static int32_t gl_retune_offset(uint64_t hz);
 #endif
 
-static int tune(uint64_t hz)
+static int tune(uint64_t freq_hz)
 {
 	const int32_t offset = set.lo_offset_hz;
 	uint32_t mhz;
@@ -350,9 +350,9 @@ static int tune(uint64_t hz)
 
 #if defined(GAPLESS)
 	/* A 2 MS/s run without gaps takes the LO to the side its new centre wants. */
-	set.lo_offset_hz = gl_retune_offset(hz);
+	set.lo_offset_hz = gl_retune_offset(freq_hz);
 #endif
-	esdr_split_hz((double)hz - set.lo_offset_hz, &mhz, &khz);
+	esdr_split_hz((double)freq_hz - set.lo_offset_hz, &mhz, &khz);
 	/* Refused before the radio moves: esp_sdr_set_lo() would leave the PLL out of its window. */
 	if (mhz < LO_MIN_MHZ || mhz > LO_MAX_MHZ) {
 		set.lo_offset_hz = offset;
@@ -366,7 +366,7 @@ static int tune(uint64_t hz)
 		set.lo_offset_hz = offset;
 		return ret;
 	}
-	set.freq_hz = hz;
+	set.freq_hz = freq_hz;
 	set.lo_mhz = mhz;
 	set.lo_khz = khz;
 	center_update();
@@ -389,10 +389,10 @@ static int lpf_auto(void)
 				      : esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO);
 }
 
-static int set_bandwidth(uint32_t hz)
+static int set_bandwidth(uint32_t bandwidth_hz)
 {
-	set.bandwidth_hz = hz;
-	return hz == 0U ? lpf_auto() : lpf_set_mhz(hz / 1000000U);
+	set.bandwidth_hz = bandwidth_hz;
+	return bandwidth_hz == 0U ? lpf_auto() : lpf_set_mhz(bandwidth_hz / 1000000U);
 }
 
 static uint32_t stream_rate(void)
@@ -426,19 +426,26 @@ struct cal_call {
 
 static int cal_call_fn(void *arg)
 {
-	struct cal_call *c = arg;
+	struct cal_call *call = arg;
 
-	return c->set ? esdr_cal_set(c->op, c->data, c->len) : esdr_cal_get(c->reply, c->reply_max);
+	return call->set ? esdr_cal_set(call->op, call->data, call->len)
+			 : esdr_cal_get(call->reply, call->reply_max);
 }
 
-static int cal_run(bool set, uint16_t op, const uint8_t *data, size_t len, uint8_t *reply, size_t reply_max)
+static int cal_run(bool set, uint16_t op_code, const uint8_t *data, size_t len, uint8_t *reply,
+		   size_t reply_max)
 {
-	struct cal_call c = {.set = set, .op = op, .data = data, .len = len, .reply = reply, .reply_max = reply_max};
+	struct cal_call call = {.set = set,
+				.op = op_code,
+				.data = data,
+				.len = len,
+				.reply = reply,
+				.reply_max = reply_max};
 
 #if defined(ESDR_FLASH_CALL)
-	return ESDR_FLASH_CALL(cal_call_fn, &c);
+	return ESDR_FLASH_CALL(cal_call_fn, &call);
 #else
-	return cal_call_fn(&c);
+	return cal_call_fn(&call);
 #endif
 }
 
@@ -456,7 +463,7 @@ int esdr_remote_request(uint8_t req, uint16_t value, const void *data, uint16_t 
 static int request(uint8_t req, uint16_t value, const void *data, uint16_t len, void *reply,
 		   uint16_t reply_max)
 {
-	struct esdr_state st;
+	struct esdr_state state;
 
 	switch (req) {
 	case ESDR_REQ_SET_FREQ:
@@ -483,7 +490,7 @@ static int request(uint8_t req, uint16_t value, const void *data, uint16_t len, 
 		}
 		return set_bandwidth(sys_get_le32(data));
 	case ESDR_REQ_GET_STATE:
-		st = (struct esdr_state){
+		state = (struct esdr_state){
 			.mode = rx.active ? ESDR_MODE_RX : ESDR_MODE_OFF,
 			.bits = 16,
 			.rx_gain = set.rx_gain,
@@ -497,11 +504,11 @@ static int request(uint8_t req, uint16_t value, const void *data, uint16_t len, 
 			/* tune() refuses an LO out of the window and goes back: never unlocked. */
 			.status = esp_sdr_freq_window_checked() ? ESDR_STATUS_LO_CHECKED : 0U,
 		};
-		memcpy(reply, &st, MIN(reply_max, sizeof(st)));
-		return MIN(reply_max, sizeof(st));
+		memcpy(reply, &state, MIN(reply_max, sizeof(state)));
+		return MIN(reply_max, sizeof(state));
 	case ESDR_REQ_GET_TEMP: {
-		int16_t dc;
-		int ret = esp_sdr_get_temp_dc(&dc);
+		int16_t temp_dc;
+		int ret = esp_sdr_get_temp_dc(&temp_dc);
 
 		if (ret != 0) {
 			return ret;
@@ -509,7 +516,7 @@ static int request(uint8_t req, uint16_t value, const void *data, uint16_t len, 
 		if (reply_max < 2U) {
 			return -EINVAL;
 		}
-		sys_put_le16((uint16_t)dc, reply);
+		sys_put_le16((uint16_t)temp_dc, reply);
 		return 2;
 	}
 	case ESDR_REQ_GET_CAL:
@@ -528,12 +535,12 @@ static int request(uint8_t req, uint16_t value, const void *data, uint16_t len, 
 
 /* ---- receive ---- */
 
-/* @p n pairs into the monitor (esdr_mon.c, the newest of them) and the run's buffer. */
-static void rx_store_block(const struct esp_sdr_iq16 *iq, uint32_t n)
+/* @p sample_count pairs into the monitor (esdr_mon.c, the newest of them) and the run's buffer. */
+static void rx_store_block(const struct esp_sdr_iq16 *samples, uint32_t sample_count)
 {
-	uint32_t take = n;
+	uint32_t take = sample_count;
 
-	esdr_mon_put_s16((const int16_t *)iq, n);
+	esdr_mon_put_s16((const int16_t *)samples, sample_count);
 
 	if (rx.count != 0U) {
 		take = (uint32_t)MIN((uint64_t)take,
@@ -544,16 +551,16 @@ static void rx_store_block(const struct esp_sdr_iq16 *iq, uint32_t n)
 		return;
 	}
 	for (uint32_t k = 0; k < take;) {
-		uint64_t at = rx.wrap ? rx.st.samples % rx.cap : rx.st.samples;
-		uint32_t m;
+		uint64_t store_at = rx.wrap ? rx.st.samples % rx.cap : rx.st.samples;
+		uint32_t chunk_samples;
 
-		if (at >= rx.cap) {
+		if (store_at >= rx.cap) {
 			return;
 		}
-		m = (uint32_t)MIN((uint64_t)(take - k), rx.cap - at);
-		memcpy(&rx.buf[2U * at], &iq[k], m * sizeof(*iq));
-		rx.st.samples += m;
-		k += m;
+		chunk_samples = (uint32_t)MIN((uint64_t)(take - k), rx.cap - store_at);
+		memcpy(&rx.buf[2U * store_at], &samples[k], chunk_samples * sizeof(*samples));
+		rx.st.samples += chunk_samples;
+		k += chunk_samples;
 	}
 }
 
@@ -636,18 +643,20 @@ static uint32_t dec_snap_i[DEC_SNAPS], dec_snap_q[DEC_SNAPS];
 #define DEC_SH_Q 22U
 
 /* A decimation by box m4 (box 1: to the CIC straight), its first @p settle notes dropped. */
-static void dec_reset(uint32_t box, uint32_t m4, uint32_t settle, struct esp_sdr_iq16 *out,
+static void dec_reset(uint32_t box, uint32_t note_every, uint32_t settle, struct esp_sdr_iq16 *out,
 		      uint32_t out_cap)
 {
 	memset(&dec, 0, sizeof(dec));
-	dec.st[6] = m4;
-	dec.st[7] = m4;
+	dec.st[6] = note_every;
+	dec.st[7] = note_every;
 	dec.box = box;
 	dec.sh_i = DEC_SH_I;
 	dec.sh_q = DEC_SH_Q;
 	dec.settle = settle;
-	/* Gain box m4^3 to the scale of NATIVE_SHIFT, in Q32: m4 may have a factor of 5. */
-	int64_t scale = (INT64_C(1) << (32 + NATIVE_SHIFT)) / ((int64_t)box * m4 * m4 * m4);
+	/* Gain box note_every^3 to the scale of NATIVE_SHIFT, in Q32: note_every may have a factor
+	 * of 5. */
+	int64_t scale = (INT64_C(1) << (32 + NATIVE_SHIFT)) /
+			((int64_t)box * note_every * note_every * note_every);
 
 	while (scale > INT32_MAX) {
 		scale >>= 1;
@@ -693,19 +702,19 @@ ESP_SDR_CODE(PACED_SAMPLE, dec_hb)
 static __attribute__((optimize("O2"))) void dec_hb(void)
 {
 	/* Kaiser windowed, beta 6, in Q15; every other tap but the middle one is zero. */
-	uint32_t c = dec.hb_mid;
+	uint32_t centre = dec.hb_mid;
 
-	for (; c + HB_TAPS / 2U < dec.hn; c += 2U) {
-		const int16_t *i = &dec.hi[c], *q = &dec.hq[c];
-		const int32_t vi = 16392 * i[0] + 10086 * (i[-1] + i[1]) - 2546 * (i[-3] + i[3]) +
-				   837 * (i[-5] + i[5]) - 206 * (i[-7] + i[7]) +
-				   17 * (i[-9] + i[9]);
-		const int32_t vq = 16392 * q[0] + 10086 * (q[-1] + q[1]) - 2546 * (q[-3] + q[3]) +
-				   837 * (q[-5] + q[5]) - 206 * (q[-7] + q[7]) +
-				   17 * (q[-9] + q[9]);
+	for (; centre + HB_TAPS / 2U < dec.hn; centre += 2U) {
+		const int16_t *i = &dec.hi[centre], *q = &dec.hq[centre];
+		const int32_t sum_i = 16392 * i[0] + 10086 * (i[-1] + i[1]) -
+				      2546 * (i[-3] + i[3]) + 837 * (i[-5] + i[5]) -
+				      206 * (i[-7] + i[7]) + 17 * (i[-9] + i[9]);
+		const int32_t sum_q = 16392 * q[0] + 10086 * (q[-1] + q[1]) -
+				      2546 * (q[-3] + q[3]) + 837 * (q[-5] + q[5]) -
+				      206 * (q[-7] + q[7]) + 17 * (q[-9] + q[9]);
 
-		dec.out[dec.nout].i = (int16_t)CLAMP(vi >> 15, INT16_MIN, INT16_MAX);
-		dec.out[dec.nout].q = (int16_t)CLAMP(vq >> 15, INT16_MIN, INT16_MAX);
+		dec.out[dec.nout].i = (int16_t)CLAMP(sum_i >> 15, INT16_MIN, INT16_MAX);
+		dec.out[dec.nout].q = (int16_t)CLAMP(sum_q >> 15, INT16_MIN, INT16_MAX);
 		if (++dec.nout == dec.out_cap) {
 			dec_flush();
 		}
@@ -716,48 +725,51 @@ static __attribute__((optimize("O2"))) void dec_hb(void)
 		memmove(dec.hi, &dec.hi[drop], DEC_HIST * sizeof(dec.hi[0]));
 		memmove(dec.hq, &dec.hq[drop], DEC_HIST * sizeof(dec.hq[0]));
 		dec.hn = DEC_HIST;
-		c -= drop;
+		centre -= drop;
 	}
-	dec.hb_mid = c;
+	dec.hb_mid = centre;
 }
+
+/* One note through the combs into oi, oq; uses dec_combs()'s locals (kept out of its body). */
+#define DEC_COMB()                                                                                 \
+	const uint32_t note_i = notes_i[k], note_q = notes_q[k];                                   \
+	const uint32_t diff1_i = note_i - ic0, diff1_q = note_q - qc0, diff2_i = diff1_i - ic1,    \
+		       diff2_q = diff1_q - qc1;                                                    \
+	const uint32_t diff3_i = diff2_i - ic2, diff3_q = diff2_q - qc2;                           \
+	const int16_t oi = (int16_t)(((int64_t)(int32_t)(diff3_i << pre) * scale) >> 32);          \
+	const int16_t oq = (int16_t)(((int64_t)(int32_t)(diff3_q << pre) * scale) >> 32);          \
+                                                                                                   \
+	ic0 = note_i;                                                                              \
+	qc0 = note_q;                                                                              \
+	ic1 = diff1_i;                                                                             \
+	qc1 = diff1_q;                                                                             \
+	ic2 = diff2_i;                                                                             \
+	qc2 = diff2_q
 
 /* The noted values through the combs (their state in registers) into the half-band's input. */
 ESP_SDR_CODE(PACED_SAMPLE, dec_combs)
-static __attribute__((optimize("O2"))) void dec_combs(const uint32_t *ni,
-								 const uint32_t *nq, uint32_t snaps)
+static __attribute__((optimize("O2"))) void dec_combs(const uint32_t *notes_i,
+						      const uint32_t *notes_q, uint32_t snaps)
 {
 	uint32_t ic0 = dec.ic0, ic1 = dec.ic1, ic2 = dec.ic2, qc0 = dec.qc0, qc1 = dec.qc1,
 		 qc2 = dec.qc2;
 	const int32_t scale = dec.scale;
 	const uint32_t pre = dec.pre;
-	uint32_t k = 0, hn = dec.hn;
+	uint32_t k = 0, hist_count = dec.hn;
 
 	/* The first outputs still see the integrators settling. */
 	for (; k < snaps && dec.settle > 0U; k++, dec.settle--) {
-		const uint32_t yi = ni[k], yq = nq[k];
-		const uint32_t ai = yi - ic0, aq = yq - qc0, bi = ai - ic1, bq = aq - qc1;
+		const uint32_t note_i = notes_i[k], note_q = notes_q[k];
+		const uint32_t diff1_i = note_i - ic0, diff1_q = note_q - qc0,
+			       diff2_i = diff1_i - ic1, diff2_q = diff1_q - qc1;
 
-		ic0 = yi;
-		qc0 = yq;
-		ic1 = ai;
-		qc1 = aq;
-		ic2 = bi;
-		qc2 = bq;
+		ic0 = note_i;
+		qc0 = note_q;
+		ic1 = diff1_i;
+		qc1 = diff1_q;
+		ic2 = diff2_i;
+		qc2 = diff2_q;
 	}
-#define DEC_COMB()                                                                                 \
-	const uint32_t yi = ni[k], yq = nq[k];                                                     \
-	const uint32_t ai = yi - ic0, aq = yq - qc0, bi = ai - ic1, bq = aq - qc1;                 \
-	const uint32_t ci = bi - ic2, cq = bq - qc2;                                               \
-	const int16_t oi = (int16_t)(((int64_t)(int32_t)(ci << pre) * scale) >> 32);               \
-	const int16_t oq = (int16_t)(((int64_t)(int32_t)(cq << pre) * scale) >> 32);               \
-                                                                                                   \
-	ic0 = yi;                                                                                  \
-	qc0 = yq;                                                                                  \
-	ic1 = ai;                                                                                  \
-	qc1 = aq;                                                                                  \
-	ic2 = bi;                                                                                  \
-	qc2 = bq
-
 	/*
 	 * The output's pointer and room in registers (through dec, GCC read them again at every
 	 * output: the stores might alias), the next notes loaded a step ahead (a TCM load stalls
@@ -766,51 +778,53 @@ static __attribute__((optimize("O2"))) void dec_combs(const uint32_t *ni,
 	 * (dec_snap_i, dec_snap_q) are DEC_SNAPS long and gl.chunk keeps them below that.
 	 */
 	while (dec.direct && k < snaps) {
-		struct esp_sdr_iq16 *o = &dec.out[dec.nout];
-		const uint32_t m = MIN(snaps - k, dec.out_cap - dec.nout);
-		const uint32_t *ri = &ni[k], *rq = &nq[k], *const end = &ni[k + m];
-		uint32_t yi = ri[0], yq = rq[0];
+		struct esp_sdr_iq16 *out = &dec.out[dec.nout];
+		const uint32_t run_len = MIN(snaps - k, dec.out_cap - dec.nout);
+		const uint32_t *read_i = &notes_i[k],
+			       *read_q = &notes_q[k], *const end = &notes_i[k + run_len];
+		uint32_t note_i = read_i[0], note_q = read_q[0];
 
-		for (; ri < end; ri++, rq++, o++) {
-			const uint32_t ai = yi - ic0, aq = yq - qc0, bi = ai - ic1, bq = aq - qc1;
-			const uint32_t ci = bi - ic2, cq = bq - qc2;
+		for (; read_i < end; read_i++, read_q++, out++) {
+			const uint32_t diff1_i = note_i - ic0, diff1_q = note_q - qc0,
+				       diff2_i = diff1_i - ic1, diff2_q = diff1_q - qc1;
+			const uint32_t diff3_i = diff2_i - ic2, diff3_q = diff2_q - qc2;
 
-			ic0 = yi;
-			qc0 = yq;
-			yi = ri[1];
-			yq = rq[1];
-			ic1 = ai;
-			qc1 = aq;
-			ic2 = bi;
-			qc2 = bq;
-			o->i = (int16_t)(((int64_t)(int32_t)(ci << pre) * scale) >> 32);
-			o->q = (int16_t)(((int64_t)(int32_t)(cq << pre) * scale) >> 32);
+			ic0 = note_i;
+			qc0 = note_q;
+			note_i = read_i[1];
+			note_q = read_q[1];
+			ic1 = diff1_i;
+			qc1 = diff1_q;
+			ic2 = diff2_i;
+			qc2 = diff2_q;
+			out->i = (int16_t)(((int64_t)(int32_t)(diff3_i << pre) * scale) >> 32);
+			out->q = (int16_t)(((int64_t)(int32_t)(diff3_q << pre) * scale) >> 32);
 		}
-		k += m;
-		dec.nout += m;
+		k += run_len;
+		dec.nout += run_len;
 		if (dec.nout == dec.out_cap) {
 			dec_flush();
 		}
 	}
 	for (; k < snaps; k++) {
 		DEC_COMB();
-		dec.hi[hn] = oi;
-		dec.hq[hn] = oq;
-		if (++hn == DEC_HIST + DEC_BATCH) {
-			dec.hn = hn;
+		dec.hi[hist_count] = oi;
+		dec.hq[hist_count] = oq;
+		if (++hist_count == DEC_HIST + DEC_BATCH) {
+			dec.hn = hist_count;
 			dec_hb();
-			hn = dec.hn;
+			hist_count = dec.hn;
 		}
 	}
-#undef DEC_COMB
 	dec.ic0 = ic0;
 	dec.ic1 = ic1;
 	dec.ic2 = ic2;
 	dec.qc0 = qc0;
 	dec.qc1 = qc1;
 	dec.qc2 = qc2;
-	dec.hn = hn;
+	dec.hn = hist_count;
 }
+#undef DEC_COMB
 
 #define DEC_INTEGRATE(si, sq)                                                                      \
 	do {                                                                                       \
@@ -880,25 +894,27 @@ static __attribute__((optimize("O2"))) void dec_combs(const uint32_t *ni,
  * The loop is the same 41 instructions every 4 words either way.
  */
 ESP_SDR_CODE(PACED_SAMPLE, dec_run1)
-static __noinline __attribute__((optimize("O2"))) void
-dec_run1(const uint32_t *p, uint32_t groups, uint32_t *ni, uint32_t *nq, uint32_t *snaps)
+static __noinline __attribute__((optimize("O2"))) void dec_run1(const uint32_t *words,
+								uint32_t groups, uint32_t *notes_i,
+								uint32_t *notes_q, uint32_t *snaps)
 {
-	DEC_LOAD_ST(ni, nq);
+	DEC_LOAD_ST(notes_i, notes_q);
 	const uint32_t sh_i = dec.sh_i, sh_q = dec.sh_q;
-	uint32_t w0 = p[0], w1 = p[1], w2 = p[2], w3 = p[3];
+	uint32_t word0 = words[0], word1 = words[1], word2 = words[2], word3 = words[3];
 
-	for (uint32_t g = 1; g < groups; g++) {
-		const uint32_t n0 = p[4], n1 = p[5], n2 = p[6], n3 = p[7];
+	for (uint32_t group = 1; group < groups; group++) {
+		const uint32_t next0 = words[4], next1 = words[5], next2 = words[6],
+			       next3 = words[7];
 
-		DEC_ONE4(w0, w1, w2, w3);
-		w0 = n0;
-		w1 = n1;
-		w2 = n2;
-		w3 = n3;
-		p += 4;
+		DEC_ONE4(word0, word1, word2, word3);
+		word0 = next0;
+		word1 = next1;
+		word2 = next2;
+		word3 = next3;
+		words += 4;
 	}
-	DEC_ONE4(w0, w1, w2, w3);
-	DEC_SAVE_ST(ni);
+	DEC_ONE4(word0, word1, word2, word3);
+	DEC_SAVE_ST(notes_i);
 }
 
 /*
@@ -921,28 +937,28 @@ static struct {
 } bp;
 
 /* A burst's words, a multiple of 4 (esp_sdr_rx_capture_with()): its notes, or all of it. */
-static void burst_words(void *user, const uint32_t *w, size_t count)
+static void burst_words(void *user, const uint32_t *words, size_t count)
 {
-	const uint32_t m = (uint32_t)(uintptr_t)user;
+	const uint32_t note_every = (uint32_t)(uintptr_t)user;
 
-	dec_reset(1U, m, CIC_STAGES, burst, ARRAY_SIZE(burst));
-	if (m >= BURST_HOOK_M) {
+	dec_reset(1U, note_every, CIC_STAGES, burst, ARRAY_SIZE(burst));
+	if (note_every >= BURST_HOOK_M) {
 		uint32_t snaps = 0U;
 
 		if (count >= 4U) {
-			dec_run1(w, (uint32_t)(count / 4U), burst_ni, burst_nq, &snaps);
+			dec_run1(words, (uint32_t)(count / 4U), burst_ni, burst_nq, &snaps);
 		}
 		bp.n = snaps;
 		bp.notes = true;
 		return;
 	}
 	/* Words a call of dec_run1() takes: whole groups of 4, fewer notes than DEC_SNAPS. */
-	const size_t chunk = (DEC_SNAPS - 1U) * m / 4U * 4U;
+	const size_t chunk = (DEC_SNAPS - 1U) * note_every / 4U * 4U;
 
 	for (size_t k = 0; k + 4U <= count; k += chunk) {
 		uint32_t snaps = 0U;
 
-		dec_run1(&w[k], (uint32_t)(MIN(chunk, count - k) / 4U), dec_snap_i, dec_snap_q,
+		dec_run1(&words[k], (uint32_t)(MIN(chunk, count - k) / 4U), dec_snap_i, dec_snap_q,
 			 &snaps);
 		dec_combs(dec_snap_i, dec_snap_q, snaps);
 		dec_hb();
@@ -971,26 +987,26 @@ static void bp_hook(void *user)
 /* The waiting outputs, their mean off, into the run. */
 static void bp_store(void)
 {
-	const uint32_t n = bp.n_out;
+	const uint32_t out_count = bp.n_out;
 	int32_t sum_i = 0, sum_q = 0;
 
 	if (!bp.outputs) {
 		return;
 	}
 	bp.outputs = false;
-	if (n > 0U) {
-		for (uint32_t t = 0; t < n; t++) {
-			sum_i += burst[t].i;
-			sum_q += burst[t].q;
+	if (out_count > 0U) {
+		for (uint32_t index = 0; index < out_count; index++) {
+			sum_i += burst[index].i;
+			sum_q += burst[index].q;
 		}
-		sum_i /= (int32_t)n;
-		sum_q /= (int32_t)n;
-		for (uint32_t t = 0; t < n; t++) {
-			burst[t].i = (int16_t)(burst[t].i - sum_i);
-			burst[t].q = (int16_t)(burst[t].q - sum_q);
+		sum_i /= (int32_t)out_count;
+		sum_q /= (int32_t)out_count;
+		for (uint32_t index = 0; index < out_count; index++) {
+			burst[index].i = (int16_t)(burst[index].i - sum_i);
+			burst[index].q = (int16_t)(burst[index].q - sum_q);
 		}
 	}
-	rx_store_burst(bp.first_ns, n, bp.rate);
+	rx_store_burst(bp.first_ns, out_count, bp.rate);
 }
 
 /* Whatever of the waiting burst is left, into the run (the worker about to wait). */
@@ -1006,44 +1022,46 @@ static bool rx_burst(void)
 {
 	uint32_t rate = stream_rate();
 	uint64_t first_ns;
-	size_t n;
+	size_t count_samples;
 	int ret;
 
 	panel_blank(rx.native >= 0 ? rate : rate / 2U, rx.native < 0);
 
 	if (rx.native >= 0) {
-		n = ESP_SDR_SAMPLES_MAX;
-		ret = esp_sdr_rx_capture_iq((enum esp_sdr_rate)rx.native, n, burst, &first_ns);
-		for (size_t k = 0; ret == 0 && k < n; k++) {
+		count_samples = ESP_SDR_SAMPLES_MAX;
+		ret = esp_sdr_rx_capture_iq((enum esp_sdr_rate)rx.native, count_samples, burst,
+					    &first_ns);
+		for (size_t k = 0; ret == 0 && k < count_samples; k++) {
 			burst[k].i = (int16_t)(burst[k].i << NATIVE_SHIFT);
 			burst[k].q = (int16_t)(burst[k].q << NATIVE_SHIFT);
 		}
 	} else {
 #if STREAM_LO_OFFSET_HZ != 0U
-		const uint32_t m = rx.decim / 2U;
+		const uint32_t note_every = rx.decim / 2U;
 		uint64_t at_ns;
 
 		/* The last burst's combs and half-band run during this capture (bp_hook()). */
 		ret = esp_sdr_rx_capture_with(STREAM_IN_RATE, ESP_SDR_SAMPLES_MAX, burst_words,
-					      (void *)(uintptr_t)m, &at_ns);
+					      (void *)(uintptr_t)note_every, &at_ns);
 		/* What of it the hook left (none, unless the hook ran out of time). */
-		if (m >= BURST_HOOK_M) {
+		if (note_every >= BURST_HOOK_M) {
 			bp_store();
 		}
 		if (ret == 0) {
-			bp.first_ns = at_ns + (uint64_t)HB_SETTLE * m * NSEC_PER_SEC / STREAM_IN_HZ;
+			bp.first_ns = at_ns + (uint64_t)HB_SETTLE * note_every * NSEC_PER_SEC /
+						      STREAM_IN_HZ;
 			bp.rate = rate;
 			/* Through as a whole (CIC ratios below 5): stored now. */
-			if (m < BURST_HOOK_M) {
+			if (note_every < BURST_HOOK_M) {
 				bp_store();
 			}
 		}
-		n = 0U;
+		count_samples = 0U;
 		first_ns = 0U;
 #else
-		ret = esp_sdr_rx_capture_decimated(STREAM_IN_RATE, ESP_SDR_SAMPLES_MAX,
-						   rx.decim, burst, DECIM_OUT_MAX, &n, &first_ns);
-		for (size_t k = 0; ret == 0 && k < n; k++) {
+		ret = esp_sdr_rx_capture_decimated(STREAM_IN_RATE, ESP_SDR_SAMPLES_MAX, rx.decim,
+						   burst, DECIM_OUT_MAX, &count_samples, &first_ns);
+		for (size_t k = 0; ret == 0 && k < count_samples; k++) {
 			burst[k].i >>= DECIM_SHIFT;
 			burst[k].q >>= DECIM_SHIFT;
 		}
@@ -1055,7 +1073,7 @@ static bool rx_burst(void)
 	}
 	/* On the S31 bp_post() stores a stream's burst, during the next capture. */
 	if (STREAM_LO_OFFSET_HZ == 0U || rx.native >= 0) {
-		rx_store_burst(first_ns, n, rate);
+		rx_store_burst(first_ns, count_samples, rate);
 	}
 
 	k_mutex_lock(&rx_lock, K_FOREVER);
@@ -1065,7 +1083,7 @@ static bool rx_burst(void)
 	return more;
 }
 
-static void rx_store_burst(uint64_t first_ns, size_t n, uint32_t rate)
+static void rx_store_burst(uint64_t first_ns, size_t count_samples, uint32_t rate)
 {
 	k_mutex_lock(&rx_lock, K_FOREVER);
 	if (rx.active) {
@@ -1074,8 +1092,8 @@ static void rx_store_burst(uint64_t first_ns, size_t n, uint32_t rate)
 			rx.st.gap_samples += (first_ns - rx.last_end_ns) * rate / NSEC_PER_SEC;
 		}
 		rx.have_burst = true;
-		rx.last_end_ns = first_ns + (uint64_t)n * NSEC_PER_SEC / rate;
-		rx_store_block(burst, (uint32_t)n);
+		rx.last_end_ns = first_ns + (uint64_t)count_samples * NSEC_PER_SEC / rate;
+		rx_store_block(burst, (uint32_t)count_samples);
 	}
 	k_mutex_unlock(&rx_lock);
 }
@@ -1133,42 +1151,44 @@ static bool gl_decim(unsigned int decim)
 
 /*
  * The crystal's harmonics (every 40 MHz, 2400 MHz the chip's own line among them) within the
- * band's half width of @p hz: a weak image there would bring the line in on the stream.
+ * band's half width of @p freq_hz: a weak image there would bring the line in on the stream.
  */
-static bool gl_spur_near(uint64_t hz)
+static bool gl_spur_near(uint64_t freq_hz)
 {
-	const uint64_t step = 40000000U, near = (hz + step / 2U) / step * step;
+	const uint64_t step = 40000000U, near = (freq_hz + step / 2U) / step * step;
 
-	return (hz > near ? hz - near : near - hz) <= 1000000U;
+	return (freq_hz > near ? freq_hz - near : near - freq_hz) <= 1000000U;
 }
 
 /*
  * The stream's centre over the LO: a quarter of the capture rate, at 2 MS/s with the LO above a
- * centre @p hz in the band's upper half (where the LO's range has room), unless the weak image
+ * centre @p freq_hz in the band's upper half (where the LO's range has room), unless the weak image
  * that side (GL_FAST_HZ away, on the LO's side) holds a crystal harmonic and the other does
  * not (802.15.4's 12: 2400 MHz below; its 24: 2480 MHz above).
  */
-static int32_t gl_lo_offset(unsigned int decim, uint64_t hz)
+static int32_t gl_lo_offset(unsigned int decim, uint64_t freq_hz)
 {
 	const int32_t offset = (int32_t)((decim == GL_FAST_DECIM ? GL_FAST_HZ : GL_IN_HZ) / 4U);
 	bool above;
 
-	if (decim != GL_FAST_DECIM || hz + (uint64_t)offset >= (uint64_t)LO_MAX_MHZ * 1000000U) {
+	if (decim != GL_FAST_DECIM ||
+	    freq_hz + (uint64_t)offset >= (uint64_t)LO_MAX_MHZ * 1000000U) {
 		return offset;
 	}
-	above = hz > GL_SIDE_HZ;
-	if (gl_spur_near(above ? hz + GL_FAST_HZ : hz - GL_FAST_HZ) &&
-	    !gl_spur_near(above ? hz - GL_FAST_HZ : hz + GL_FAST_HZ)) {
+	above = freq_hz > GL_SIDE_HZ;
+	if (gl_spur_near(above ? freq_hz + GL_FAST_HZ : freq_hz - GL_FAST_HZ) &&
+	    !gl_spur_near(above ? freq_hz - GL_FAST_HZ : freq_hz + GL_FAST_HZ)) {
 		above = !above;
 	}
 	return above ? -offset : offset;
 }
 
-/* For tune(): the LO's side for a new centre @p hz while a 2 MS/s run goes on, else as it is. */
-static int32_t gl_retune_offset(uint64_t hz)
+/* For tune(): the LO's side for a new centre @p freq_hz while a 2 MS/s run goes on, else as it is.
+ */
+static int32_t gl_retune_offset(uint64_t freq_hz)
 {
 	return rx.active && rx.gapless && rx.decim == GL_FAST_DECIM
-		       ? gl_lo_offset(GL_FAST_DECIM, hz)
+		       ? gl_lo_offset(GL_FAST_DECIM, freq_hz)
 		       : set.lo_offset_hz;
 }
 
@@ -1229,30 +1249,31 @@ static void gl_reset(unsigned int decim)
  * either way: the unpacking is most of it).
  */
 ESP_SDR_CODE(PACED_SAMPLE, dec_run4)
-static __noinline __attribute__((optimize("O2"))) void
-dec_run4(const uint32_t *p, uint32_t sums, uint32_t *snaps)
+static __noinline __attribute__((optimize("O2"))) void dec_run4(const uint32_t *words,
+								uint32_t sums, uint32_t *snaps)
 {
 	DEC_LOAD_ST(dec_snap_i, dec_snap_q);
-	uint32_t w0 = p[0], w1 = p[1], w2 = p[2], w3 = p[3];
+	uint32_t word0 = words[0], word1 = words[1], word2 = words[2], word3 = words[3];
 
-	for (uint32_t b = 1; b < sums; b++) {
-		const uint32_t n0 = p[4], n1 = p[5], n2 = p[6], n3 = p[7];
-		int32_t si, sq;
+	for (uint32_t sum_index = 1; sum_index < sums; sum_index++) {
+		const uint32_t next0 = words[4], next1 = words[5], next2 = words[6],
+			       next3 = words[7];
+		int32_t sum_i, sum_q;
 
-		DEC_SUM(w0, w1, w2, w3, si, sq);
-		DEC_INTEGRATE(si, sq);
+		DEC_SUM(word0, word1, word2, word3, sum_i, sum_q);
+		DEC_INTEGRATE(sum_i, sum_q);
 		DEC_NOTE();
-		w0 = n0;
-		w1 = n1;
-		w2 = n2;
-		w3 = n3;
-		p += 4;
+		word0 = next0;
+		word1 = next1;
+		word2 = next2;
+		word3 = next3;
+		words += 4;
 	}
 	{
-		int32_t si, sq;
+		int32_t sum_i, sum_q;
 
-		DEC_SUM(w0, w1, w2, w3, si, sq);
-		DEC_INTEGRATE(si, sq);
+		DEC_SUM(word0, word1, word2, word3, sum_i, sum_q);
+		DEC_INTEGRATE(sum_i, sum_q);
 		DEC_NOTE();
 	}
 	DEC_SAVE_ST(dec_snap_i);
@@ -1260,27 +1281,28 @@ dec_run4(const uint32_t *p, uint32_t sums, uint32_t *snaps)
 
 /* Reads 4 words past its last sum (the next one's first): the caller makes sure they exist. */
 ESP_SDR_CODE(PACED_SAMPLE, dec_run8)
-static __noinline __attribute__((optimize("O2"))) void
-dec_run8(const uint32_t *p, uint32_t sums, uint32_t *snaps)
+static __noinline __attribute__((optimize("O2"))) void dec_run8(const uint32_t *words,
+								uint32_t sums, uint32_t *snaps)
 {
 	DEC_LOAD_ST(dec_snap_i, dec_snap_q);
-	uint32_t w0 = p[0], w1 = p[1], w2 = p[2], w3 = p[3];
+	uint32_t word0 = words[0], word1 = words[1], word2 = words[2], word3 = words[3];
 
-	for (uint32_t b = 0; b < sums; b++) {
-		const uint32_t w4 = p[4], w5 = p[5], w6 = p[6], w7 = p[7];
-		int32_t si, sq, ti, tq;
+	for (uint32_t sum_index = 0; sum_index < sums; sum_index++) {
+		const uint32_t word4 = words[4], word5 = words[5], word6 = words[6],
+			       word7 = words[7];
+		int32_t sum_i, sum_q, tail_i, tail_q;
 
-		DEC_SUM(w0, w1, w2, w3, si, sq);
-		w0 = p[8];
-		w1 = p[9];
-		w2 = p[10];
-		w3 = p[11];
+		DEC_SUM(word0, word1, word2, word3, sum_i, sum_q);
+		word0 = words[8];
+		word1 = words[9];
+		word2 = words[10];
+		word3 = words[11];
 		/* A scheduling barrier: else the halves interleave, w4..w7 used as they load. */
 		__asm__ volatile("");
-		DEC_SUM(w4, w5, w6, w7, ti, tq);
-		DEC_INTEGRATE(si + ti, sq + tq);
+		DEC_SUM(word4, word5, word6, word7, tail_i, tail_q);
+		DEC_INTEGRATE(sum_i + tail_i, sum_q + tail_q);
 		DEC_NOTE();
-		p += 8;
+		words += 8;
 	}
 	DEC_SAVE_ST(dec_snap_i);
 }
@@ -1288,23 +1310,23 @@ dec_run8(const uint32_t *p, uint32_t sums, uint32_t *snaps)
 /* Sums of box words (box 1: groups of 4) over w: dec_run8's over-read kept inside w (the last sum
  * through a copy). */
 ESP_SDR_CODE(PACED_SAMPLE, gl_sums)
-static void gl_sums(const uint32_t *w, uint32_t sums, uint32_t *snaps)
+static void gl_sums(const uint32_t *words, uint32_t sums, uint32_t *snaps)
 {
 	if (dec.box == 1U) {
-		dec_run1(w, sums, dec_snap_i, dec_snap_q, snaps);
+		dec_run1(words, sums, dec_snap_i, dec_snap_q, snaps);
 		return;
 	}
 	if (dec.box == 4U) {
-		dec_run4(w, sums, snaps);
+		dec_run4(words, sums, snaps);
 		return;
 	}
 	if (sums > 1U) {
-		dec_run8(w, sums - 1U, snaps);
+		dec_run8(words, sums - 1U, snaps);
 	}
 	uint32_t pad[12];
 
 	for (unsigned int k = 0; k < 8U; k++) {
-		pad[k] = w[8U * (sums - 1U) + k];
+		pad[k] = words[8U * (sums - 1U) + k];
 	}
 	dec_run8(pad, 1U, snaps);
 }
@@ -1325,7 +1347,7 @@ static void gl_notes(uint32_t *snaps)
 }
 
 ESP_SDR_CODE(PACED_CHUNK, gl_sink)
-static void gl_sink(void *user, const uint32_t *w, size_t n)
+static void gl_sink(void *user, const uint32_t *words, size_t word_count)
 {
 	const uint32_t box = gl.group;
 	uint32_t snaps = 0U, sums;
@@ -1333,28 +1355,28 @@ static void gl_sink(void *user, const uint32_t *w, size_t n)
 
 	ARG_UNUSED(user);
 	/* A sum the last call split: completed first. */
-	while (gl.ncarry > 0U && gl.ncarry < box && k < n) {
-		gl.carry[gl.ncarry++] = w[k++];
+	while (gl.ncarry > 0U && gl.ncarry < box && k < word_count) {
+		gl.carry[gl.ncarry++] = words[k++];
 	}
 	if (gl.ncarry == box) {
 		gl_sums(gl.carry, 1U, &snaps);
 		gl.ncarry = 0U;
 	}
 	if (gl.ncarry == 0U) {
-		sums = (uint32_t)((n - k) / box);
+		sums = (uint32_t)((word_count - k) / box);
 		while (sums > 0U) {
-			const uint32_t m = MIN(sums, gl.chunk);
+			const uint32_t chunk_sums = MIN(sums, gl.chunk);
 
-			gl_sums(&w[k], m, &snaps);
-			k += box * m;
-			sums -= m;
+			gl_sums(&words[k], chunk_sums, &snaps);
+			k += box * chunk_sums;
+			sums -= chunk_sums;
 			if (sums > 0U) {
 				gl_notes(&snaps);
 			}
 		}
 	}
-	for (; k < n; k++) {
-		gl.carry[gl.ncarry++] = w[k];
+	for (; k < word_count; k++) {
+		gl.carry[gl.ncarry++] = words[k];
 	}
 	gl_notes(&snaps);
 	/* The buffer's lock and its PSRAM a few times a millisecond, not twice a turn. */
@@ -1456,14 +1478,33 @@ static void gl_resume_run(bool paused)
 }
 #endif /* GAPLESS */
 
-static void worker_fn(void *a, void *b, void *c)
+/* A display-only run: what a monitor read needs to be new, up to MON_BURSTS. True when it waits
+ * instead. */
+static bool display_only_wait(uint64_t read_from, unsigned int read_bursts)
+{
+	if (rx.buf != NULL || rx.count != 0U || esdr_mon_read ||
+	    (read_bursts < MON_BURSTS && esdr_mon_total - read_from < esdr_mon_want)) {
+		return false;
+	}
+#if STREAM_LO_OFFSET_HZ != 0U
+	/* The last burst to the monitor now, not with the next capture. */
+	if (bp.notes || bp.outputs) {
+		bp_post();
+		return true;
+	}
+#endif
+	k_sleep(K_MSEC(2));
+	return true;
+}
+
+static void worker_fn(void *p1, void *p2, void *p3)
 {
 	uint64_t read_from = 0U;
 	unsigned int read_bursts = 0U;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 #if STREAM_LO_OFFSET_HZ != 0U
 	/* Every capture finishes the burst before it meanwhile, where one waits. */
 	esp_sdr_rx_set_capture_hook(bp_hook, NULL);
@@ -1486,18 +1527,7 @@ static void worker_fn(void *a, void *b, void *c)
 		}
 #endif
 		while (rx.active) {
-			/* A display-only run: what a monitor read needs to be new, up to MON_BURSTS. */
-			if (rx.buf == NULL && rx.count == 0U && !esdr_mon_read &&
-			    (read_bursts >= MON_BURSTS ||
-			     esdr_mon_total - read_from >= esdr_mon_want)) {
-#if STREAM_LO_OFFSET_HZ != 0U
-				/* The last burst to the monitor now, not with the next capture. */
-				if (bp.notes || bp.outputs) {
-					bp_post();
-					continue;
-				}
-#endif
-				k_sleep(K_MSEC(2));
+			if (display_only_wait(read_from, read_bursts)) {
 				continue;
 			}
 			if (esdr_mon_read) {
@@ -1668,9 +1698,9 @@ uint64_t esdr_remote_rx_count(void)
 	return rx.st.samples;
 }
 
-void esdr_remote_rx_stats(struct esdr_remote_rx_stats *st)
+void esdr_remote_rx_stats(struct esdr_remote_rx_stats *stats)
 {
-	*st = rx.st;
+	*stats = rx.st;
 }
 
 int esdr_remote_trig_start(uint16_t ratio_x16, uint32_t post)
@@ -1728,9 +1758,9 @@ bool esdr_remote_trig_get(int8_t *dst, uint32_t after, uint32_t *seq, uint32_t *
 	return fresh;
 }
 
-void esdr_remote_trig_stats(struct esdr_remote_trig_stats *st)
+void esdr_remote_trig_stats(struct esdr_remote_trig_stats *stats)
 {
-	*st = trg.st;
+	*stats = trg.st;
 }
 
 /* ---- transmit: a carrier ---- */
@@ -1835,15 +1865,15 @@ static struct {
 ESP_SDR_CODE(PACED_SAMPLE, txb_input)
 static bool txb_input(void *user, int16_t *i, int16_t *q)
 {
-	uint32_t w = 0;
+	uint32_t word = 0;
 
 	ARG_UNUSED(user);
 	txb.calls++;
 	if (txb.pos < txb.n) {
-		w = txb.words[txb.pos++];
+		word = txb.words[txb.pos++];
 	}
-	*i = (int16_t)(w & 0xffffU);
-	*q = (int16_t)(w >> 16);
+	*i = (int16_t)(word & 0xffffU);
+	*q = (int16_t)(word >> 16);
 	return true;
 }
 
@@ -1921,37 +1951,52 @@ static struct {
 	enum esp_sdr_rate rate;
 } lp;
 
-/* The loop's words at the DAC rate, k DAC counts per input unit. */
-static void loop_fill(uint32_t *w, float k)
+/* The taps of phase phase_index / L between input pairs j and j + 1: j - 7 .. j + 8, summing to k.
+ */
+static void loop_taps(float *taps, uint32_t phase_index, float k)
 {
 	const float half_turn = (float)(ESP_SDR_TAU / 2.0);
+	float sum = 0.0f;
 
-	for (uint32_t p = 0; p < lp.l; p++) {
-		/* Phase p / L between input pairs j and j + 1: taps at j - 7 .. j + 8. */
-		float h[LOOP_TAPS], sum = 0.0f;
+	for (int tap = 0; tap < LOOP_TAPS; tap++) {
+		float tap_pos = (float)(tap - (LOOP_HALF - 1)) - (float)phase_index / (float)lp.l;
+		float win = 0.5f + 0.5f * cosf(half_turn * tap_pos / (float)LOOP_HALF);
 
-		for (int t = 0; t < LOOP_TAPS; t++) {
-			float x = (float)(t - (LOOP_HALF - 1)) - (float)p / (float)lp.l;
-			float win = 0.5f + 0.5f * cosf(half_turn * x / (float)LOOP_HALF);
+		taps[tap] = (tap_pos == 0.0f ? 1.0f
+					     : sinf(half_turn * tap_pos) / (half_turn * tap_pos)) *
+			    win;
+		sum += taps[tap];
+	}
+	for (int tap = 0; tap < LOOP_TAPS; tap++) {
+		taps[tap] *= k / sum;
+	}
+}
 
-			h[t] = (x == 0.0f ? 1.0f : sinf(half_turn * x) / (half_turn * x)) * win;
-			sum += h[t];
+/* The DAC word of input pair j through the taps (the loop wraps). */
+static uint32_t loop_word(const float *taps, uint32_t j)
+{
+	uint32_t src_index = (j + lp.n * LOOP_TAPS - (LOOP_HALF - 1)) % lp.n;
+	float i = 0.0f, q = 0.0f;
+
+	for (int tap = 0; tap < LOOP_TAPS; tap++) {
+		i += taps[tap] * (float)lp.buf[2U * src_index];
+		q += taps[tap] * (float)lp.buf[2U * src_index + 1U];
+		if (++src_index == lp.n) {
+			src_index = 0U;
 		}
-		for (int t = 0; t < LOOP_TAPS; t++) {
-			h[t] *= k / sum;
-		}
+	}
+	return esp_sdr_replay_word(lroundf(i), lroundf(q));
+}
+
+/* The loop's words at the DAC rate, k DAC counts per input unit. */
+static void loop_fill(uint32_t *out_words, float k)
+{
+	for (uint32_t phase_index = 0; phase_index < lp.l; phase_index++) {
+		float taps[LOOP_TAPS];
+
+		loop_taps(taps, phase_index, k);
 		for (uint32_t j = 0; j < lp.n; j++) {
-			uint32_t at = (j + lp.n * LOOP_TAPS - (LOOP_HALF - 1)) % lp.n;
-			float i = 0.0f, q = 0.0f;
-
-			for (int t = 0; t < LOOP_TAPS; t++) {
-				i += h[t] * (float)lp.buf[2U * at];
-				q += h[t] * (float)lp.buf[2U * at + 1U];
-				if (++at == lp.n) {
-					at = 0U;
-				}
-			}
-			w[j * lp.l + p] = esp_sdr_replay_word(lroundf(i), lroundf(q));
+			out_words[j * lp.l + phase_index] = loop_word(taps, j);
 		}
 	}
 }
@@ -1968,13 +2013,14 @@ static int loop_play(float scale)
 	return esp_sdr_replay_start(&cfg);
 }
 
-static int tx_loop(uint32_t rate, const int16_t *buf, size_t n, uint64_t count, float scale)
+static int tx_loop(uint32_t rate, const int16_t *buf, size_t count_samples, uint64_t count,
+		   float scale)
 {
 	size_t words;
 	int ret;
 
 	(void)esp_sdr_replay_buf(&words);
-	if (n == 0U || rate == 0U) {
+	if (count_samples == 0U || rate == 0U) {
 		return -EINVAL;
 	}
 	lp.l = 0U;
@@ -1982,7 +2028,7 @@ static int tx_loop(uint32_t rate, const int16_t *buf, size_t n, uint64_t count, 
 		if (loop_rates[k].hz % rate == 0U) {
 			lp.l = loop_rates[k].hz / rate;
 			lp.rate = loop_rates[k].rate;
-			if ((uint64_t)n * lp.l > words) {
+			if ((uint64_t)count_samples * lp.l > words) {
 				lp.l = 0U;
 			}
 		}
@@ -1998,7 +2044,7 @@ static int tx_loop(uint32_t rate, const int16_t *buf, size_t n, uint64_t count, 
 	ret = tx_tune();
 	if (ret == 0) {
 		lp.buf = buf;
-		lp.n = (uint32_t)n;
+		lp.n = (uint32_t)count_samples;
 		ret = loop_play(scale);
 	}
 	if (ret != 0) {
@@ -2015,34 +2061,35 @@ static int tx_loop(uint32_t rate, const int16_t *buf, size_t n, uint64_t count, 
 }
 #endif /* TX_LOOPS */
 
-static int tx_burst(uint32_t rate, const int16_t *buf, size_t n, bool repeat, uint64_t count,
-		    float scale)
+static int tx_burst(uint32_t rate, const int16_t *buf, size_t count_samples, bool repeat,
+		    uint64_t count, float scale)
 {
 	const size_t bank = (size_t)(__esp_sdr_bank_end - __esp_sdr_bank_start);
-	unsigned int l = 8U;
-	float s;
+	unsigned int factor = 8U;
+	float level;
 	int32_t k;
 	int ret;
 
 	if (repeat) {
 #if defined(TX_LOOPS)
-		return tx_loop(rate, buf, n, count, scale);
+		return tx_loop(rate, buf, count_samples, count, scale);
 #else
 		return -ENOTSUP;
 #endif
 	}
-	if (count != 0U && count < n) {
-		n = (size_t)count;
+	if (count != 0U && count < count_samples) {
+		count_samples = (size_t)count;
 	}
-	if (n == 0U || rate == 0U) {
+	if (count_samples == 0U || rate == 0U) {
 		return -EINVAL;
 	}
-	if (n > bank) {
+	if (count_samples > bank) {
 		return -E2BIG;
 	}
 	/* The largest factor that keeps the poll on time and an integer step. */
-	while (l > 1U && ((uint64_t)rate * l > TX_WRITE_MAX || ESP_SDR_CPU_HZ % (rate * l) != 0U)) {
-		l /= 2U;
+	while (factor > 1U &&
+	       ((uint64_t)rate * factor > TX_WRITE_MAX || ESP_SDR_CPU_HZ % (rate * factor) != 0U)) {
+		factor /= 2U;
 	}
 	esdr_remote_tx_stop();
 	esdr_remote_trig_stop();
@@ -2053,16 +2100,16 @@ static int tx_burst(uint32_t rate, const int16_t *buf, size_t n, bool repeat, ui
 		(void)tune(set.freq_hz);
 		return ret;
 	}
-	s = tx_level(scale);
+	level = tx_level(scale);
 	/* Q15 of the factor from 32767 at the input to TX_FULL at the DAC's input. */
-	k = (int32_t)(s * (float)TX_FULL * 32768.0f / 32767.0f);
+	k = (int32_t)(level * (float)TX_FULL * 32768.0f / 32767.0f);
 	memset(&txb, 0, sizeof(txb));
 	txb.words = __esp_sdr_bank_start;
-	txb.n = (uint32_t)n;
-	ret = esp_sdr_tx_paced_start(rate, l, tx.power, txb_input, NULL);
+	txb.n = (uint32_t)count_samples;
+	ret = esp_sdr_tx_paced_start(rate, factor, tx.power, txb_input, NULL);
 	if (ret == 0) {
 		/* Under the stream's radio lock: no capture uses the bank meanwhile. */
-		for (size_t j = 0; j < n; j++) {
+		for (size_t j = 0; j < count_samples; j++) {
 			uint16_t i = (uint16_t)((buf[2U * j] * k) >> 15);
 			uint16_t q = (uint16_t)((buf[2U * j + 1U] * k) >> 15);
 
@@ -2071,7 +2118,7 @@ static int tx_burst(uint32_t rate, const int16_t *buf, size_t n, bool repeat, ui
 		ret = txb_run(rate);
 		esp_sdr_paced_get_stats(&txb.stats);
 		esp_sdr_tx_paced_stop();
-		txb.played = ret == 0 ? n : 0;
+		txb.played = ret == 0 ? count_samples : 0;
 	}
 	/* Back to receive at the settings' frequency. */
 	(void)tune(set.freq_hz);
@@ -2088,16 +2135,16 @@ void esdr_local_tx_pacing(uint32_t *late, uint32_t *late_max, uint32_t *missing,
 }
 #endif /* ESDR_LOCAL_TX_BURSTS */
 
-int esdr_remote_tx_start(uint32_t rate, const int16_t *buf, size_t n, bool repeat,
+int esdr_remote_tx_start(uint32_t rate, const int16_t *buf, size_t sample_count, bool repeat,
 			 const struct esdr_gen *gen, uint64_t count, float scale)
 {
 #if defined(ESDR_LOCAL_TX_BURSTS)
 	if (buf != NULL) {
-		return tx_burst(rate, buf, n, repeat, count, scale);
+		return tx_burst(rate, buf, sample_count, repeat, count, scale);
 	}
 	txb.played = 0;
 #endif
-	ARG_UNUSED(n);
+	ARG_UNUSED(sample_count);
 	ARG_UNUSED(repeat);
 	ARG_UNUSED(scale);
 	if (!HAVE_TX || buf != NULL || gen == NULL ||

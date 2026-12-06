@@ -49,10 +49,10 @@ static MP_DEFINE_CONST_FUN_OBJ_0(fpga_ok_obj, fpga_ok);
 /* palette(colours): up to 256 RGB565 entries (array 'H'). */
 static mp_obj_t fpga_palette(mp_obj_t pal_in)
 {
-	mp_buffer_info_t bi;
+	mp_buffer_info_t buffer_info;
 
-	mp_get_buffer_raise(pal_in, &bi, MP_BUFFER_READ);
-	check(esdr_fpga_palette(fpga, 0, bi.buf, MIN(bi.len / 2, 256)));
+	mp_get_buffer_raise(pal_in, &buffer_info, MP_BUFFER_READ);
+	check(esdr_fpga_palette(fpga, 0, buffer_info.buf, MIN(buffer_info.len / 2, 256)));
 	return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(fpga_palette_obj, fpga_palette);
@@ -69,12 +69,12 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(fpga_waterfall_obj, 4, 4, fpga_waterf
 /* spectrum(x, y, w, h, centre): the trace's plot area; w = 0 turns it off. */
 static mp_obj_t fpga_spectrum(size_t n_args, const mp_obj_t *args)
 {
-	struct esdr_fpga_trace t = {
+	struct esdr_fpga_trace trace = {
 		.flags = mp_obj_is_true(args[4]) ? ESDR_FPGA_SP_CENTER : 0,
 	};
 
 	check(esdr_fpga_spectrum(fpga, mp_obj_get_int(args[0]), mp_obj_get_int(args[1]),
-				 mp_obj_get_int(args[2]), mp_obj_get_int(args[3]), &t));
+				 mp_obj_get_int(args[2]), mp_obj_get_int(args[3]), &trace));
 	return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(fpga_spectrum_obj, 5, 5, fpga_spectrum);
@@ -131,25 +131,25 @@ static mp_obj_t fpga_feed(void)
 {
 	uint64_t total = esdr_rx_latest((int16_t *)feed_buf, 0);
 	uint64_t fresh = total - fed;
-	size_t n = (size_t)MIN(fresh, (uint64_t)ESDR_MON_SAMPLES);
+	size_t fresh_samples = (size_t)MIN(fresh, (uint64_t)ESDR_MON_SAMPLES);
 	bool gap = fresh > ESDR_MON_SAMPLES || fed == 0;
 
-	if (n == 0) {
+	if (fresh_samples == 0) {
 		return MP_OBJ_NEW_SMALL_INT(0);
 	}
-	total = esdr_rx_latest((int16_t *)feed_buf, n);
+	total = esdr_rx_latest((int16_t *)feed_buf, fresh_samples);
 	/* Whatever came between the two calls goes next time. */
-	n = (size_t)MIN((uint64_t)n, total - fed);
+	fresh_samples = (size_t)MIN((uint64_t)fresh_samples, total - fed);
 	fed = total;
-	check(esdr_fpga_samples(fpga, ESDR_FPGA_FMT_IQ16, gap, feed_buf, n * 4));
-	since_line += n;
+	check(esdr_fpga_samples(fpga, ESDR_FPGA_FMT_IQ16, gap, feed_buf, fresh_samples * 4));
+	since_line += fresh_samples;
 	if (dsp.frames_per_line == 0 && since_line >= (1U << dsp.log2n)) {
 		const uint16_t emit = 1;
 
 		check(esdr_fpga_reg_write(fpga, ESDR_FPGA_REG_EMIT, &emit, 1));
 		since_line = 0;
 	}
-	return MP_OBJ_NEW_SMALL_INT(n);
+	return MP_OBJ_NEW_SMALL_INT(fresh_samples);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(fpga_feed_obj, fpga_feed);
 
@@ -157,14 +157,14 @@ static MP_DEFINE_CONST_FUN_OBJ_0(fpga_feed_obj, fpga_feed);
 static mp_obj_t fpga_levels(mp_obj_t out_in)
 {
 	static int16_t l[320] __aligned(4);
-	mp_buffer_info_t bi;
-	size_t n;
+	mp_buffer_info_t buffer_info;
+	size_t count;
 
-	mp_get_buffer_raise(out_in, &bi, MP_BUFFER_WRITE);
-	n = MIN(bi.len / sizeof(float), ARRAY_SIZE(l));
-	check(esdr_fpga_dsp_columns(fpga, l, n));
-	for (size_t c = 0; c < n; c++) {
-		((float *)bi.buf)[c] = esdr_fpga_l_to_db(l[c]);
+	mp_get_buffer_raise(out_in, &buffer_info, MP_BUFFER_WRITE);
+	count = MIN(buffer_info.len / sizeof(float), ARRAY_SIZE(l));
+	check(esdr_fpga_dsp_columns(fpga, l, count));
+	for (size_t col = 0; col < count; col++) {
+		((float *)buffer_info.buf)[col] = esdr_fpga_l_to_db(l[col]);
 	}
 	return out_in;
 }
@@ -180,10 +180,10 @@ static mp_obj_t fpga_counters(void)
 	mp_obj_t out[ARRAY_SIZE(regs)];
 
 	for (size_t k = 0; k < ARRAY_SIZE(regs); k++) {
-		uint16_t v;
+		uint16_t value;
 
-		check(esdr_fpga_reg_read(fpga, regs[k], &v, 1));
-		out[k] = MP_OBJ_NEW_SMALL_INT(v);
+		check(esdr_fpga_reg_read(fpga, regs[k], &value, 1));
+		out[k] = MP_OBJ_NEW_SMALL_INT(value);
 	}
 	return mp_obj_new_tuple(ARRAY_SIZE(out), out);
 }
@@ -193,15 +193,15 @@ static MP_DEFINE_CONST_FUN_OBJ_0(fpga_counters_obj, fpga_counters);
 static mp_obj_t fpga_reg(size_t n_args, const mp_obj_t *args)
 {
 	uint16_t addr = mp_obj_get_int(args[0]);
-	uint16_t v;
+	uint16_t value;
 
 	if (n_args > 1) {
-		v = mp_obj_get_int(args[1]);
-		check(esdr_fpga_reg_write(fpga, addr, &v, 1));
+		value = mp_obj_get_int(args[1]);
+		check(esdr_fpga_reg_write(fpga, addr, &value, 1));
 		return mp_const_none;
 	}
-	check(esdr_fpga_reg_read(fpga, addr, &v, 1));
-	return MP_OBJ_NEW_SMALL_INT(v);
+	check(esdr_fpga_reg_read(fpga, addr, &value, 1));
+	return MP_OBJ_NEW_SMALL_INT(value);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(fpga_reg_obj, 1, 2, fpga_reg);
 

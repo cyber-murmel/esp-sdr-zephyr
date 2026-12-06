@@ -28,9 +28,9 @@ void esdr_scan_window_pie(const int16_t *x, int16_t *d, const int16_t *w2, const
  */
 __attribute__((visibility("hidden"))) uint8_t dsps_fft2r_sc16_initialized = 1;
 
-__attribute__((visibility("hidden"))) int dsp_is_power_of_two(int x)
+__attribute__((visibility("hidden"))) int dsp_is_power_of_two(int value)
 {
-	return x > 0 && (x & (x - 1)) == 0;
+	return value > 0 && (value & (value - 1)) == 0;
 }
 
 /*
@@ -38,45 +38,46 @@ __attribute__((visibility("hidden"))) int dsp_is_power_of_two(int x)
  * while they are live, so interrupts stay masked here for the kernel's 15 to 20 us (3500 to 4900
  * cycles on the XIAO; a scheduler lock would take an SMP kernel's global lock).
  */
-void esdr_scan_fft16(int16_t *data, const int16_t *tw)
+void esdr_scan_fft16(int16_t *data, const int16_t *twiddles)
 {
 	unsigned int key = arch_irq_lock();
 
 	esp_sdr_pie_enable();
-	(void)dsps_fft2r_sc16_aes3_(data, (int)ESDR_SCAN_N, (int16_t *)tw);
+	(void)dsps_fft2r_sc16_aes3_(data, (int)ESDR_SCAN_N, (int16_t *)twiddles);
 	arch_irq_unlock(key);
 }
 
-static bool aligned16(const void *p)
+static bool aligned16(const void *address)
 {
-	return ((uintptr_t)p & 15U) == 0U;
+	return ((uintptr_t)address & 15U) == 0U;
 }
 
 /* A frame from a buffer the caller passed: in C where it is not 16-byte aligned. */
-void esdr_scan_minmax(const int16_t *x, int16_t *mm)
+void esdr_scan_minmax(const int16_t *frame, int16_t *minmax_out)
 {
 	unsigned int key;
 
-	if (!aligned16(x) || !aligned16(mm)) {
-		esdr_scan_minmax_c(x, mm);
+	if (!aligned16(frame) || !aligned16(minmax_out)) {
+		esdr_scan_minmax_c(frame, minmax_out);
 		return;
 	}
 	key = arch_irq_lock();
 	esp_sdr_pie_enable();
-	esdr_scan_minmax_pie(x, mm);
+	esdr_scan_minmax_pie(frame, minmax_out);
 	arch_irq_unlock(key);
 }
 
-void esdr_scan_window(const int16_t *x, int16_t *d, const int16_t *w2, uint32_t c, uint32_t sar)
+void esdr_scan_window(const int16_t *frame, int16_t *dst, const int16_t *window_pairs,
+		      uint32_t centre, uint32_t sar)
 {
 	unsigned int key;
 
-	if (!aligned16(x) || !aligned16(d) || !aligned16(w2)) {
-		esdr_scan_window_c(x, d, w2, c, sar);
+	if (!aligned16(frame) || !aligned16(dst) || !aligned16(window_pairs)) {
+		esdr_scan_window_c(frame, dst, window_pairs, centre, sar);
 		return;
 	}
 	key = arch_irq_lock();
 	esp_sdr_pie_enable();
-	esdr_scan_window_pie(x, d, w2, &c, sar);
+	esdr_scan_window_pie(frame, dst, window_pairs, &centre, sar);
 	arch_irq_unlock(key);
 }

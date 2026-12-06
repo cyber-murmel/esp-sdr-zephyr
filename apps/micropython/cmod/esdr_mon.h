@@ -40,15 +40,15 @@ static inline uint32_t *esdr_mon_slot(uint32_t k)
 	return &esdr_mon[(esdr_mon_total + k) % ESDR_MON_SAMPLES];
 }
 
-static inline void esdr_mon_advance(uint32_t n)
+static inline void esdr_mon_advance(uint32_t sample_count)
 {
-	esdr_mon_total += n;
+	esdr_mon_total += sample_count;
 }
 
 /* 8-bit pairs to 16-bit ones. */
-static inline void esdr_widen(int16_t *dst, const int8_t *src, uint32_t n)
+static inline void esdr_widen(int16_t *dst, const int8_t *src, uint32_t sample_count)
 {
-	for (uint32_t k = 0; k < 2U * n; k++) {
+	for (uint32_t k = 0; k < 2U * sample_count; k++) {
 		dst[k] = src[k];
 	}
 }

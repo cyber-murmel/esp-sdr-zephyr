@@ -52,11 +52,11 @@ static const struct name wpan_cmds[] = {
 	{0x09, "GtsReq"},
 };
 
-static const char *lookup(const struct name *t, size_t n, uint32_t id)
+static const char *lookup(const struct name *table, size_t count, uint32_t id)
 {
-	for (size_t k = 0; k < n; k++) {
-		if (t[k].id == id) {
-			return t[k].s;
+	for (size_t k = 0; k < count; k++) {
+		if (table[k].id == id) {
+			return table[k].s;
 		}
 	}
 	return NULL;
@@ -64,40 +64,40 @@ static const char *lookup(const struct name *t, size_t n, uint32_t id)
 
 /* ---- text ---- */
 
-static void t_clear(struct esdr_pcap_text *t)
+static void t_clear(struct esdr_pcap_text *out)
 {
-	t->len = 0U;
+	out->len = 0U;
 }
 
-static void t_add(struct esdr_pcap_text *t, const char *s, size_t n)
+static void t_add(struct esdr_pcap_text *out, const char *src, size_t length)
 {
-	n = n < ESDR_PCAP_FIELD_MAX - t->len ? n : ESDR_PCAP_FIELD_MAX - t->len;
-	memcpy(&t->s[t->len], s, n);
-	t->len = (uint16_t)(t->len + n);
+	length = length < ESDR_PCAP_FIELD_MAX - out->len ? length : ESDR_PCAP_FIELD_MAX - out->len;
+	memcpy(&out->s[out->len], src, length);
+	out->len = (uint16_t)(out->len + length);
 }
 
-static void t_str(struct esdr_pcap_text *t, const char *s)
+static void t_str(struct esdr_pcap_text *out, const char *src)
 {
-	t_add(t, s, strlen(s));
+	t_add(out, src, strlen(src));
 }
 
-static void t_fmt(struct esdr_pcap_text *t, const char *fmt, ...)
+static void t_fmt(struct esdr_pcap_text *out, const char *fmt, ...)
 {
 	char buf[64];
 	va_list ap;
-	int n;
+	int written;
 
 	va_start(ap, fmt);
-	n = vsnprintf(buf, sizeof(buf), fmt, ap);
+	written = vsnprintf(buf, sizeof(buf), fmt, ap);
 	va_end(ap);
-	if (n > 0) {
-		t_add(t, buf, (size_t)n < sizeof(buf) ? (size_t)n : sizeof(buf) - 1U);
+	if (written > 0) {
+		t_add(out, buf, (size_t)written < sizeof(buf) ? (size_t)written : sizeof(buf) - 1U);
 	}
 }
 
-static void t_set(struct esdr_pcap_text *t, const struct esdr_pcap_text *from)
+static void t_set(struct esdr_pcap_text *out, const struct esdr_pcap_text *from)
 {
-	*t = *from;
+	*out = *from;
 }
 
 /*
@@ -106,92 +106,93 @@ static void t_set(struct esdr_pcap_text *t, const struct esdr_pcap_text *from)
  */
 static const char hexd[] = "0123456789abcdef";
 
-static void t_x2(struct esdr_pcap_text *t, uint32_t b)
+static void t_x2(struct esdr_pcap_text *out, uint32_t byte)
 {
-	const char s[2] = {hexd[(b >> 4) & 15U], hexd[b & 15U]};
+	const char chars[2] = {hexd[(byte >> 4) & 15U], hexd[byte & 15U]};
 
-	t_add(t, s, 2U);
+	t_add(out, chars, 2U);
 }
 
 /* "%0*x": at least width digits. */
-static void t_x(struct esdr_pcap_text *t, uint32_t v, unsigned int width)
+static void t_x(struct esdr_pcap_text *out, uint32_t value, unsigned int width)
 {
-	char s[8];
-	unsigned int n = 0;
+	char digits[8];
+	unsigned int count = 0;
 
 	do {
-		s[7U - n++] = hexd[v & 15U];
-		v >>= 4;
-	} while (v != 0U || n < width);
-	t_add(t, &s[8U - n], n);
+		digits[7U - count++] = hexd[value & 15U];
+		value >>= 4;
+	} while (value != 0U || count < width);
+	t_add(out, &digits[8U - count], count);
 }
 
-static void t_u(struct esdr_pcap_text *t, uint32_t v)
+static void t_u(struct esdr_pcap_text *out, uint32_t value)
 {
-	char s[10];
-	unsigned int n = 0;
+	char digits[10];
+	unsigned int count = 0;
 
 	do {
-		s[9U - n++] = (char)('0' + v % 10U);
-		v /= 10U;
-	} while (v != 0U);
-	t_add(t, &s[10U - n], n);
+		digits[9U - count++] = (char)('0' + value % 10U);
+		value /= 10U;
+	} while (value != 0U);
+	t_add(out, &digits[10U - count], count);
 }
 
 /* binascii.hexlify(bytes(reversed(b)), ":"): an address, least significant byte first. */
-static void t_mac(struct esdr_pcap_text *t, const uint8_t *b, size_t n)
+static void t_mac(struct esdr_pcap_text *out, const uint8_t *bytes, size_t count)
 {
-	t_clear(t);
-	for (size_t k = n; k > 0; k--) {
-		if (k != n) {
-			t_add(t, ":", 1U);
+	t_clear(out);
+	for (size_t k = count; k > 0; k--) {
+		if (k != count) {
+			t_add(out, ":", 1U);
 		}
-		t_x2(t, b[k - 1U]);
+		t_x2(out, bytes[k - 1U]);
 	}
 }
 
-static void t_hex(struct esdr_pcap_text *t, const uint8_t *b, size_t n)
+static void t_hex(struct esdr_pcap_text *out, const uint8_t *bytes, size_t count)
 {
-	for (size_t k = 0; k < n; k++) {
-		t_x2(t, b[k]);
+	for (size_t k = 0; k < count; k++) {
+		t_x2(out, bytes[k]);
 	}
 }
 
 /* bytes.decode()'s check: well-formed UTF-8, no overlong form, surrogate or code past U+10FFFF. */
-static bool utf8_ok(const uint8_t *s, size_t n)
+static bool utf8_ok(const uint8_t *bytes, size_t length)
 {
 	size_t k = 0;
 
-	while (k < n) {
-		uint8_t c = s[k];
+	while (k < length) {
+		uint8_t lead = bytes[k];
 		size_t more;
-		uint32_t cp, min;
+		uint32_t codepoint, min;
 
-		if (c < 0x80U) {
+		if (lead < 0x80U) {
 			k++;
 			continue;
-		} else if ((c & 0xE0U) == 0xC0U) {
+		} else if ((lead & 0xE0U) == 0xC0U) {
 			more = 1U;
-			cp = c & 0x1FU;
+			codepoint = lead & 0x1FU;
 			min = 0x80U;
-		} else if ((c & 0xF0U) == 0xE0U) {
+		} else if ((lead & 0xF0U) == 0xE0U) {
 			more = 2U;
-			cp = c & 0x0FU;
+			codepoint = lead & 0x0FU;
 			min = 0x800U;
-		} else if ((c & 0xF8U) == 0xF0U) {
+		} else if ((lead & 0xF8U) == 0xF0U) {
 			more = 3U;
-			cp = c & 0x07U;
+			codepoint = lead & 0x07U;
 			min = 0x10000U;
 		} else {
 			return false;
 		}
 		for (size_t j = 1; j <= more; j++) {
-			if (k + j >= n || (s[k + j] & 0xC0U) != 0x80U) {
+			if (k + j >= length || (bytes[k + j] & 0xC0U) != 0x80U) {
 				return false;
 			}
-			cp = (cp << 6) | (s[k + j] & 0x3FU);
+			codepoint = (codepoint << 6) | (bytes[k + j] & 0x3FU);
 		}
-		if (cp < min || cp > 0x10FFFFU || (cp >= 0xD800U && cp <= 0xDFFFU)) {
+		if (codepoint < min || codepoint > 0x10FFFFU ||
+		    (codepoint >= 0xD800U && codepoint <= 0xDFFFU)) {
 			return false;
 		}
 		k += 1U + more;
@@ -204,7 +205,38 @@ static bool utf8_ok(const uint8_t *s, size_t n)
  * The hundredths in integers: rounded as printf rounds the double v / div unless v / div lies
  * exactly halfway, where only the double's own error decides (printf then).
  */
-static void t_eng(struct esdr_pcap_text *t, uint32_t v, const char *unit, bool space)
+static int eng_digits(char *buf, size_t cap, uint32_t value, uint32_t div)
+{
+	const uint64_t scaled = (uint64_t)value * 100U;
+	uint64_t hundredths = scaled / div;
+	const uint64_t rem = scaled % div;
+	int length;
+
+	if (2U * rem == div) {
+		length = snprintf(buf, cap, "%.2f", (double)value / (double)div);
+	} else {
+		struct esdr_pcap_text digits = {0};
+
+		if (2U * rem > div) {
+			hundredths++;
+		}
+		t_u(&digits, (uint32_t)(hundredths / 100U));
+		t_add(&digits, ".", 1U);
+		t_add(&digits, &"0123456789"[hundredths % 100U / 10U], 1U);
+		t_add(&digits, &"0123456789"[hundredths % 10U], 1U);
+		memcpy(buf, digits.s, digits.len);
+		length = digits.len;
+	}
+	while (length > 0 && buf[length - 1] == '0') {
+		length--;
+	}
+	while (length > 0 && buf[length - 1] == '.') {
+		length--;
+	}
+	return length;
+}
+
+static void t_eng(struct esdr_pcap_text *out, uint32_t value, const char *unit, bool space)
 {
 	static const struct {
 		uint32_t div;
@@ -212,46 +244,20 @@ static void t_eng(struct esdr_pcap_text *t, uint32_t v, const char *unit, bool s
 	} steps[] = {{1000000U, "M"}, {1000U, "k"}};
 
 	for (size_t k = 0; k < 2U; k++) {
-		const uint32_t div = steps[k].div;
-
-		if (v >= div) {
-			const uint64_t x = (uint64_t)v * 100U;
-			uint64_t h = x / div;
-			const uint64_t rem = x % div;
+		if (value >= steps[k].div) {
 			char buf[32];
-			int n;
+			int length = eng_digits(buf, sizeof(buf), value, steps[k].div);
 
-			if (2U * rem == div) {
-				n = snprintf(buf, sizeof(buf), "%.2f", (double)v / (double)div);
-			} else {
-				struct esdr_pcap_text d = {0};
-
-				if (2U * rem > div) {
-					h++;
-				}
-				t_u(&d, (uint32_t)(h / 100U));
-				t_add(&d, ".", 1U);
-				t_add(&d, &"0123456789"[h % 100U / 10U], 1U);
-				t_add(&d, &"0123456789"[h % 10U], 1U);
-				memcpy(buf, d.s, d.len);
-				n = d.len;
-			}
-			while (n > 0 && buf[n - 1] == '0') {
-				n--;
-			}
-			while (n > 0 && buf[n - 1] == '.') {
-				n--;
-			}
-			t_add(t, buf, (size_t)n);
-			t_str(t, space ? " " : "");
-			t_str(t, steps[k].pre);
-			t_str(t, unit);
+			t_add(out, buf, (size_t)length);
+			t_str(out, space ? " " : "");
+			t_str(out, steps[k].pre);
+			t_str(out, unit);
 			return;
 		}
 	}
-	t_u(t, v);
-	t_str(t, space ? " " : "");
-	t_str(t, unit);
+	t_u(out, value);
+	t_str(out, space ? " " : "");
+	t_str(out, unit);
 }
 
 /* ---- reads that may run past the end ---- */
@@ -262,84 +268,85 @@ struct rd {
 	bool bad;
 };
 
-static uint32_t u8(struct rd *r, size_t at)
+static uint32_t u8(struct rd *reader, size_t offset)
 {
-	if (at >= r->len) {
-		r->bad = true;
+	if (offset >= reader->len) {
+		reader->bad = true;
 		return 0U;
 	}
-	return r->p[at];
+	return reader->p[offset];
 }
 
-static uint32_t u16(struct rd *r, size_t at)
+static uint32_t u16(struct rd *reader, size_t offset)
 {
-	return u8(r, at) | (u8(r, at + 1U) << 8);
+	return u8(reader, offset) | (u8(reader, offset + 1U) << 8);
 }
 
-static uint32_t u32(struct rd *r, size_t at)
+static uint32_t u32(struct rd *reader, size_t offset)
 {
-	return u16(r, at) | (u16(r, at + 2U) << 16);
+	return u16(reader, offset) | (u16(reader, offset + 2U) << 16);
 }
 
 /* A slice: from at, n bytes at most (none past the end). */
-static size_t span(const struct rd *r, size_t at, size_t n)
+static size_t span(const struct rd *reader, size_t offset, size_t want)
 {
-	if (at >= r->len) {
+	if (offset >= reader->len) {
 		return 0U;
 	}
-	return r->len - at < n ? r->len - at : n;
+	return reader->len - offset < want ? reader->len - offset : want;
 }
 
 /* ---- Bluetooth LE ---- */
 
-static uint32_t ble_channel(uint32_t rf)
+static uint32_t ble_channel(uint32_t rf_index)
 {
-	if (rf == 0U) {
+	if (rf_index == 0U) {
 		return 37U;
 	}
-	if (rf == 12U) {
+	if (rf_index == 12U) {
 		return 38U;
 	}
-	if (rf == 39U) {
+	if (rf_index == 39U) {
 		return 39U;
 	}
-	return rf < 12U ? rf - 1U : rf - 2U;
+	return rf_index < 12U ? rf_index - 1U : rf_index - 2U;
 }
 
-static void ad(const uint8_t *d, size_t n, struct esdr_pcap_text *info)
+static void ad(const uint8_t *data, size_t length, struct esdr_pcap_text *info)
 {
 	struct esdr_pcap_text name = {0}, maker = {0};
 	size_t k = 0;
 
-	while (k + 1U < n) {
-		const size_t m = d[k];
-		const uint8_t t = d[k + 1U];
-		const uint8_t *v = &d[k + 2U];
-		const size_t vn = m - 1U;
+	while (k + 1U < length) {
+		const size_t entry_len = data[k];
+		const uint8_t entry_type = data[k + 1U];
+		const uint8_t *payload = &data[k + 2U];
+		const size_t payload_len = entry_len - 1U;
 
-		if (m == 0U || k + 1U + m > n) {
+		if (entry_len == 0U || k + 1U + entry_len > length) {
 			break;
 		}
-		if (t == 0x08U || t == 0x09U) {
+		if (entry_type == 0x08U || entry_type == 0x09U) {
 			t_clear(&name);
-			if (utf8_ok(v, vn)) {
-				t_add(&name, (const char *)v, vn);
+			if (utf8_ok(payload, payload_len)) {
+				t_add(&name, (const char *)payload, payload_len);
 			} else {
-				t_hex(&name, v, vn);
+				t_hex(&name, payload, payload_len);
 			}
-		} else if (t == 0xFFU && vn >= 2U) {
-			const uint32_t cid = v[0] | ((uint32_t)v[1] << 8);
-			const char *s = lookup(companies, sizeof(companies) / sizeof(companies[0]), cid);
+		} else if (entry_type == 0xFFU && payload_len >= 2U) {
+			const uint32_t cid = payload[0] | ((uint32_t)payload[1] << 8);
+			const char *company =
+				lookup(companies, sizeof(companies) / sizeof(companies[0]), cid);
 
 			t_clear(&maker);
-			if (s != NULL) {
-				t_str(&maker, s);
+			if (company != NULL) {
+				t_str(&maker, company);
 			} else {
 				t_str(&maker, "0x");
 				t_x(&maker, cid, 4U);
 			}
 		}
-		k += 1U + m;
+		k += 1U + entry_len;
 	}
 	t_clear(info);
 	if (name.len != 0U) {
@@ -355,136 +362,140 @@ static void ad(const uint8_t *d, size_t n, struct esdr_pcap_text *info)
 	}
 }
 
-static void ble_ext(const uint8_t *pl, size_t n, struct esdr_pcap_fields *f)
+static void ble_ext(const uint8_t *payload, size_t length, struct esdr_pcap_fields *fields)
 {
-	const size_t hl = n > 0U ? (pl[0] & 0x3FU) : 0U;
-	struct rd r = {pl, n, false};
-	uint32_t fl;
+	const size_t header_len = length > 0U ? (payload[0] & 0x3FU) : 0U;
+	struct rd reader = {payload, length, false};
+	uint32_t ext_flags;
 	size_t k = 2;
 
-	if (hl == 0U || n < 1U + hl) {
+	if (header_len == 0U || length < 1U + header_len) {
 		return;
 	}
-	fl = pl[1];
-	if ((fl & 0x01U) != 0U) {
-		t_mac(&f->src, &pl[k < n ? k : n], span(&r, k, 6U));
+	ext_flags = payload[1];
+	if ((ext_flags & 0x01U) != 0U) {
+		t_mac(&fields->src, &payload[k < length ? k : length], span(&reader, k, 6U));
 		k += 6U;
 	}
-	if ((fl & 0x02U) != 0U) {
-		t_mac(&f->dst, &pl[k < n ? k : n], span(&r, k, 6U));
+	if ((ext_flags & 0x02U) != 0U) {
+		t_mac(&fields->dst, &payload[k < length ? k : length], span(&reader, k, 6U));
 		k += 6U;
 	}
-	if ((fl & 0x04U) != 0U) {
+	if ((ext_flags & 0x04U) != 0U) {
 		k += 1U;
 	}
-	if ((fl & 0x08U) != 0U) {
+	if ((ext_flags & 0x08U) != 0U) {
 		k += 2U;
 	}
-	if ((fl & 0x10U) != 0U && k + 3U <= 1U + hl) {
-		t_clear(&f->info);
-		t_str(&f->info, "aux ch ");
-		t_u(&f->info, pl[k] & 0x3FU);
-		t_str(&f->info, " ");
-		t_str(&f->info, aux_phys[(pl[k + 2U] >> 5) & 3U]);
+	if ((ext_flags & 0x10U) != 0U && k + 3U <= 1U + header_len) {
+		t_clear(&fields->info);
+		t_str(&fields->info, "aux ch ");
+		t_u(&fields->info, payload[k] & 0x3FU);
+		t_str(&fields->info, " ");
+		t_str(&fields->info, aux_phys[(payload[k + 2U] >> 5) & 3U]);
 	}
 }
 
-static void ble_data(struct esdr_pcap_fields *f, uint32_t aa, uint32_t h0, uint32_t n,
-		     struct rd *pl)
+static void ble_data(struct esdr_pcap_fields *fields, uint32_t access_addr, uint32_t header0,
+		     uint32_t length_field, struct rd *payload)
 {
-	const uint32_t llid = h0 & 3U;
+	const uint32_t llid = header0 & 3U;
 
-	t_clear(&f->src);
-	t_str(&f->src, "AA ");
-	t_x(&f->src, aa, 8U);
-	if (llid == 3U && n != 0U) {
-		const uint32_t op = u8(pl, 0);
-		const char *s = lookup(ll_ctrl, sizeof(ll_ctrl) / sizeof(ll_ctrl[0]), op);
+	t_clear(&fields->src);
+	t_str(&fields->src, "AA ");
+	t_x(&fields->src, access_addr, 8U);
+	if (llid == 3U && length_field != 0U) {
+		const uint32_t ctrl_opcode = u8(payload, 0);
+		const char *ctrl_name =
+			lookup(ll_ctrl, sizeof(ll_ctrl) / sizeof(ll_ctrl[0]), ctrl_opcode);
 
-		if (pl->bad) {
+		if (payload->bad) {
 			return;
 		}
-		t_clear(&f->kind);
-		t_str(&f->kind, "LL_");
-		if (s != NULL) {
-			t_str(&f->kind, s);
+		t_clear(&fields->kind);
+		t_str(&fields->kind, "LL_");
+		if (ctrl_name != NULL) {
+			t_str(&fields->kind, ctrl_name);
 		} else {
-			t_str(&f->kind, "CTRL 0x");
-			t_x(&f->kind, op, 2U);
+			t_str(&fields->kind, "CTRL 0x");
+			t_x(&fields->kind, ctrl_opcode, 2U);
 		}
 	} else {
-		t_clear(&f->kind);
-		t_str(&f->kind, n == 0U ? "Empty" : llid == 2U ? "L2CAP" : "L2CAP+");
+		t_clear(&fields->kind);
+		t_str(&fields->kind, length_field == 0U ? "Empty"
+				     : llid == 2U       ? "L2CAP"
+							: "L2CAP+");
 	}
-	t_clear(&f->info);
-	t_str(&f->info, ((h0 >> 3) & 1U) != 0U ? "SN 1" : "SN 0");
-	t_str(&f->info, ((h0 >> 2) & 1U) != 0U ? " NESN 1" : " NESN 0");
-	t_str(&f->info, (h0 & 0x10U) != 0U ? " MD" : "");
+	t_clear(&fields->info);
+	t_str(&fields->info, ((header0 >> 3) & 1U) != 0U ? "SN 1" : "SN 0");
+	t_str(&fields->info, ((header0 >> 2) & 1U) != 0U ? " NESN 1" : " NESN 0");
+	t_str(&fields->info, (header0 & 0x10U) != 0U ? " MD" : "");
 }
 
 /* False: a read past the end. */
-static bool ble(struct rd *r, struct esdr_pcap_fields *f)
+static bool ble(struct rd *reader, struct esdr_pcap_fields *fields)
 {
-	uint32_t rf, flags, aa, h0, n, t;
-	size_t pn;
-	const uint8_t *pl;
+	uint32_t rf_index, flags, access_addr, header0, length_field, adv_type;
+	size_t payload_len;
+	const uint8_t *payload;
 
-	rf = u8(r, 0);
-	flags = u16(r, 8);
-	if (r->bad) {
+	rf_index = u8(reader, 0);
+	flags = u16(reader, 8);
+	if (reader->bad) {
 		return false;
 	}
-	aa = u32(r, 10);
-	if (r->bad) {
+	access_addr = u32(reader, 10);
+	if (reader->bad) {
 		return false;
 	}
-	t_clear(&f->channel);
-	t_u(&f->channel, ble_channel(rf));
-	t_clear(&f->phy);
-	t_str(&f->phy, phys[(flags >> 14) & 3U]);
+	t_clear(&fields->channel);
+	t_u(&fields->channel, ble_channel(rf_index));
+	t_clear(&fields->phy);
+	t_str(&fields->phy, phys[(flags >> 14) & 3U]);
 	if ((flags & 0x0400U) != 0U) {
-		f->ok = (flags & 0x0800U) != 0U ? 1 : 0;
+		fields->ok = (flags & 0x0800U) != 0U ? 1 : 0;
 	}
-	h0 = u8(r, 14);
-	n = u8(r, 15);
-	if (r->bad) {
+	header0 = u8(reader, 14);
+	length_field = u8(reader, 15);
+	if (reader->bad) {
 		return false;
 	}
-	pn = span(r, 16, n);
-	pl = &r->p[16U < r->len ? 16U : r->len];
-	f->length = n + 2U;
-	if (aa != ADV_AA) {
-		struct rd prd = {pl, pn, false};
+	payload_len = span(reader, 16, length_field);
+	payload = &reader->p[16U < reader->len ? 16U : reader->len];
+	fields->length = length_field + 2U;
+	if (access_addr != ADV_AA) {
+		struct rd prd = {payload, payload_len, false};
 
-		ble_data(f, aa, h0, n, &prd);
+		ble_data(fields, access_addr, header0, length_field, &prd);
 		return !prd.bad;
 	}
-	t = h0 & 0x0FU;
-	t_clear(&f->kind);
-	if (t < sizeof(adv_types) / sizeof(adv_types[0])) {
-		t_str(&f->kind, adv_types[t]);
+	adv_type = header0 & 0x0FU;
+	t_clear(&fields->kind);
+	if (adv_type < sizeof(adv_types) / sizeof(adv_types[0])) {
+		t_str(&fields->kind, adv_types[adv_type]);
 	} else {
-		t_str(&f->kind, "ADV 0x");
-		t_x(&f->kind, t, 1U);
+		t_str(&fields->kind, "ADV 0x");
+		t_x(&fields->kind, adv_type, 1U);
 	}
-	f->random = (h0 & 0x40U) != 0U ? 1U : 0U;
-	if ((t == 0U || t == 2U || t == 4U || t == 6U) && pn >= 6U) {
-		t_mac(&f->src, pl, 6U);
-		ad(pl + 6U, pn - 6U, &f->info);
-	} else if ((t == 1U || t == 3U) && pn >= 12U) {
-		t_mac(&f->src, pl, 6U);
-		t_mac(&f->dst, pl + 6U, 6U);
-	} else if (t == 5U && pn >= 34U) {
-		struct rd prd = {pl, pn, false};
+	fields->random = (header0 & 0x40U) != 0U ? 1U : 0U;
+	if ((adv_type == 0U || adv_type == 2U || adv_type == 4U || adv_type == 6U) &&
+	    payload_len >= 6U) {
+		t_mac(&fields->src, payload, 6U);
+		ad(payload + 6U, payload_len - 6U, &fields->info);
+	} else if ((adv_type == 1U || adv_type == 3U) && payload_len >= 12U) {
+		t_mac(&fields->src, payload, 6U);
+		t_mac(&fields->dst, payload + 6U, 6U);
+	} else if (adv_type == 5U && payload_len >= 34U) {
+		struct rd prd = {payload, payload_len, false};
 		const uint32_t caa = u32(&prd, 12);
 		const double interval = u16(&prd, 22) * 1.25;
 
-		t_mac(&f->src, pl, 6U);
-		t_mac(&f->dst, pl + 6U, 6U);
-		t_clear(&f->info);
-		t_fmt(&f->info, "AA %08x %g ms", (unsigned int)caa, interval);
-	} else if (t == 7U && pn >= 2U) {
-		ble_ext(pl, pn, f);
+		t_mac(&fields->src, payload, 6U);
+		t_mac(&fields->dst, payload + 6U, 6U);
+		t_clear(&fields->info);
+		t_fmt(&fields->info, "AA %08x %g ms", (unsigned int)caa, interval);
+	} else if (adv_type == 7U && payload_len >= 2U) {
+		ble_ext(payload, payload_len, fields);
 	}
 	return true;
 }
@@ -492,243 +503,263 @@ static bool ble(struct rd *r, struct esdr_pcap_fields *f)
 /* ---- IEEE 802.15.4 ---- */
 
 /* _wpan_addr(): the address of a mode at k, and where the next field starts; false past the end. */
-static bool wpan_addr(struct rd *p, size_t *k, uint32_t mode, struct esdr_pcap_text *out)
+static bool wpan_addr(struct rd *mac_reader, size_t *k, uint32_t mode, struct esdr_pcap_text *out)
 {
 	t_clear(out);
 	if (mode == 2U) {
-		const uint32_t a = u8(p, *k) | (u8(p, *k + 1U) << 8);
+		const uint32_t short_addr = u8(mac_reader, *k) | (u8(mac_reader, *k + 1U) << 8);
 
-		if (p->bad) {
+		if (mac_reader->bad) {
 			return false;
 		}
-		t_x(out, a, 4U);
+		t_x(out, short_addr, 4U);
 		*k += 2U;
 	} else if (mode == 3U) {
-		uint8_t b[8];
+		uint8_t ext_addr[8];
 
 		for (int j = 7; j >= 0; j--) {
-			b[7 - j] = (uint8_t)u8(p, *k + (size_t)j);
-			if (p->bad) {
+			ext_addr[7 - j] = (uint8_t)u8(mac_reader, *k + (size_t)j);
+			if (mac_reader->bad) {
 				return false;
 			}
 		}
-		t_hex(out, b, 8U);
+		t_hex(out, ext_addr, 8U);
 		*k += 8U;
 	}
 	return true;
 }
 
-static bool wpan(struct rd *r, struct esdr_pcap_fields *f)
+/* Header IEs: only the channel IE (type 3) is shown; false when the header is cut off. */
+static bool wpan_header_ies(struct rd *reader, uint32_t hlen, struct esdr_pcap_fields *fields)
 {
-	const uint32_t hlen = u16(r, 2);
+	size_t k = 4;
+
+	while (k + 4U <= hlen) {
+		const uint32_t ie_type = u16(reader, k), ie_len = u16(reader, k + 2U);
+
+		if (reader->bad) {
+			return false;
+		}
+		if (ie_type == 3U && ie_len >= 2U) {
+			const uint32_t channel_no = u16(reader, k + 4U);
+
+			if (reader->bad) {
+				return false;
+			}
+			t_clear(&fields->channel);
+			t_u(&fields->channel, channel_no);
+		}
+		k += 4U + (ie_len + 3U) / 4U * 4U;
+	}
+	return true;
+}
+
+/* A PAN id at k as hex text, and where the next field starts; false past the end. */
+static bool wpan_pan(struct rd *mac_reader, size_t *k, struct esdr_pcap_text *out)
+{
+	const uint32_t pan_id = u8(mac_reader, *k) | (u8(mac_reader, *k + 1U) << 8);
+
+	if (mac_reader->bad) {
+		return false;
+	}
+	t_x(out, pan_id, 4U);
+	*k += 2U;
+	return true;
+}
+
+/* "pan:addr" (or just the address without a PAN) into one endpoint field, when there is an address.
+ */
+static void wpan_endpoint(struct esdr_pcap_text *field, const struct esdr_pcap_text *pan,
+			  const struct esdr_pcap_text *addr)
+{
+	if (addr->len == 0U) {
+		return;
+	}
+	t_clear(field);
+	if (pan->len != 0U) {
+		t_add(field, pan->s, pan->len);
+		t_str(field, ":");
+	}
+	t_add(field, addr->s, addr->len);
+}
+
+/* The command name of a MAC command frame (no security) as the kind. */
+static void wpan_command(const struct rd *mac_reader, size_t k, uint32_t fcf, uint32_t frame_type,
+			 struct esdr_pcap_fields *fields)
+{
+	if (frame_type == 3U && (fcf & 0x08U) == 0U && (long)k < (long)mac_reader->len - 2L) {
+		const uint32_t command_id = mac_reader->p[k];
+		const char *command_name =
+			lookup(wpan_cmds, sizeof(wpan_cmds) / sizeof(wpan_cmds[0]), command_id);
+
+		t_clear(&fields->kind);
+		if (command_name != NULL) {
+			t_str(&fields->kind, command_name);
+		} else {
+			t_str(&fields->kind, "Cmd 0x");
+			t_x(&fields->kind, command_id, 2U);
+		}
+	}
+}
+
+static bool wpan(struct rd *reader, struct esdr_pcap_fields *fields)
+{
+	const uint32_t hlen = u16(reader, 2);
 	struct esdr_pcap_text dpan = {0}, span_ = {0}, dst = {0}, src = {0};
-	struct rd p;
-	uint32_t fcf, ft, ver, dmode, smode;
+	struct rd mac_reader;
+	uint32_t fcf, frame_type, ver, dmode, smode;
 	size_t k = 4;
 	bool seq_on = false;
 	uint32_t seq = 0;
 
-	if (r->bad) {
+	if (reader->bad || !wpan_header_ies(reader, hlen, fields)) {
 		return false;
 	}
-	while (k + 4U <= hlen) {
-		const uint32_t t = u16(r, k), n = u16(r, k + 2U);
-
-		if (r->bad) {
-			return false;
-		}
-		if (t == 3U && n >= 2U) {
-			const uint32_t ch = u16(r, k + 4U);
-
-			if (r->bad) {
-				return false;
-			}
-			t_clear(&f->channel);
-			t_u(&f->channel, ch);
-		}
-		k += 4U + (n + 3U) / 4U * 4U;
-	}
-	p.p = &r->p[hlen < r->len ? hlen : r->len];
-	p.len = hlen < r->len ? r->len - hlen : 0U;
-	p.bad = false;
-	t_clear(&f->phy);
-	t_str(&f->phy, "O-QPSK");
-	f->length = (uint32_t)p.len;
-	fcf = u8(&p, 0) | (u8(&p, 1) << 8);
-	if (p.bad) {
+	mac_reader.p = &reader->p[hlen < reader->len ? hlen : reader->len];
+	mac_reader.len = hlen < reader->len ? reader->len - hlen : 0U;
+	mac_reader.bad = false;
+	t_clear(&fields->phy);
+	t_str(&fields->phy, "O-QPSK");
+	fields->length = (uint32_t)mac_reader.len;
+	fcf = u8(&mac_reader, 0) | (u8(&mac_reader, 1) << 8);
+	if (mac_reader.bad) {
 		return false;
 	}
-	ft = fcf & 7U;
-	t_clear(&f->kind);
-	t_str(&f->kind, wpan_types[ft]);
+	frame_type = fcf & 7U;
+	t_clear(&fields->kind);
+	t_str(&fields->kind, wpan_types[frame_type]);
 	ver = (fcf >> 12) & 3U;
 	dmode = (fcf >> 10) & 3U;
 	smode = (fcf >> 14) & 3U;
 	k = 2;
 	if (!(ver == 2U && (fcf & 0x100U) != 0U)) {
-		seq = u8(&p, 2);
-		if (p.bad) {
+		seq = u8(&mac_reader, 2);
+		if (mac_reader.bad) {
 			return false;
 		}
 		seq_on = true;
 		k = 3;
 	}
-	if (dmode != 0U) {
-		const uint32_t v = u8(&p, k) | (u8(&p, k + 1U) << 8);
-
-		if (p.bad) {
-			return false;
-		}
-		t_x(&dpan, v, 4U);
-		k += 2U;
+	if (dmode != 0U && !wpan_pan(&mac_reader, &k, &dpan)) {
+		return false;
 	}
-	if (!wpan_addr(&p, &k, dmode, &dst)) {
+	if (!wpan_addr(&mac_reader, &k, dmode, &dst)) {
 		return false;
 	}
 	if (smode != 0U) {
-		if ((fcf & 0x40U) == 0U) {
-			const uint32_t v = u8(&p, k) | (u8(&p, k + 1U) << 8);
-
-			if (p.bad) {
-				return false;
-			}
-			t_x(&span_, v, 4U);
-			k += 2U;
-		} else {
+		if ((fcf & 0x40U) != 0U) {
 			t_set(&span_, &dpan);
+		} else if (!wpan_pan(&mac_reader, &k, &span_)) {
+			return false;
 		}
 	}
-	if (!wpan_addr(&p, &k, smode, &src)) {
+	if (!wpan_addr(&mac_reader, &k, smode, &src)) {
 		return false;
 	}
-	if (src.len != 0U) {
-		t_clear(&f->src);
-		if (span_.len != 0U) {
-			t_add(&f->src, span_.s, span_.len);
-			t_str(&f->src, ":");
-		}
-		t_add(&f->src, src.s, src.len);
-	}
-	if (dst.len != 0U) {
-		t_clear(&f->dst);
-		if (dpan.len != 0U) {
-			t_add(&f->dst, dpan.s, dpan.len);
-			t_str(&f->dst, ":");
-		}
-		t_add(&f->dst, dst.s, dst.len);
-	}
-	if (ft == 3U && (fcf & 0x08U) == 0U && (long)k < (long)p.len - 2L) {
-		const uint32_t c = p.p[k];
-		const char *s = lookup(wpan_cmds, sizeof(wpan_cmds) / sizeof(wpan_cmds[0]), c);
-
-		t_clear(&f->kind);
-		if (s != NULL) {
-			t_str(&f->kind, s);
-		} else {
-			t_str(&f->kind, "Cmd 0x");
-			t_x(&f->kind, c, 2U);
-		}
-	}
-	t_clear(&f->info);
+	wpan_endpoint(&fields->src, &span_, &src);
+	wpan_endpoint(&fields->dst, &dpan, &dst);
+	wpan_command(&mac_reader, k, fcf, frame_type, fields);
+	t_clear(&fields->info);
 	if (seq_on) {
-		t_str(&f->info, "#");
-		t_u(&f->info, seq);
+		t_str(&fields->info, "#");
+		t_u(&fields->info, seq);
 	}
 	if ((fcf & 0x20U) != 0U) {
-		t_str(&f->info, f->info.len != 0U ? " ack?" : "ack?");
+		t_str(&fields->info, fields->info.len != 0U ? " ack?" : "ack?");
 	}
 	if ((fcf & 0x08U) != 0U) {
-		t_str(&f->info, f->info.len != 0U ? " sec" : "sec");
+		t_str(&fields->info, fields->info.len != 0U ? " sec" : "sec");
 	}
 	if ((fcf & 0x10U) != 0U) {
-		t_str(&f->info, f->info.len != 0U ? " pending" : "pending");
+		t_str(&fields->info, fields->info.len != 0U ? " pending" : "pending");
 	}
 	return true;
 }
 
 /* ---- burst records ---- */
 
-static bool burst(struct rd *r, struct esdr_pcap_fields *f)
+static bool burst(struct rd *reader, struct esdr_pcap_fields *fields)
 {
-	uint32_t flags, bw, rate, dev, mod, nbits;
+	uint32_t flags, bandwidth, rate, dev, mod, nbits;
 
-	if (r->len < BURST_HDR_LEN) {
+	if (reader->len < BURST_HDR_LEN) {
 		return false;
 	}
-	flags = u16(r, 2);
-	bw = u32(r, 16);
-	rate = u32(r, 24);
-	dev = u32(r, 28);
-	mod = u8(r, 32);
-	nbits = u32(r, 48);
-	t_clear(&f->phy);
-	t_str(&f->phy, mod < sizeof(modulations) / sizeof(modulations[0]) ? modulations[mod] : "?");
-	t_set(&f->kind, &f->phy);
-	f->length = (uint32_t)(((uint64_t)nbits + 7U) / 8U);
+	flags = u16(reader, 2);
+	bandwidth = u32(reader, 16);
+	rate = u32(reader, 24);
+	dev = u32(reader, 28);
+	mod = u8(reader, 32);
+	nbits = u32(reader, 48);
+	t_clear(&fields->phy);
+	t_str(&fields->phy,
+	      mod < sizeof(modulations) / sizeof(modulations[0]) ? modulations[mod] : "?");
+	t_set(&fields->kind, &fields->phy);
+	fields->length = (uint32_t)(((uint64_t)nbits + 7U) / 8U);
 	if ((flags & BF_SKIPPED) != 0U) {
-		t_clear(&f->kind);
-		t_str(&f->kind, "?");
+		t_clear(&fields->kind);
+		t_str(&fields->kind, "?");
 	}
-	t_clear(&f->info);
-	t_clear(&f->src);
+	t_clear(&fields->info);
+	t_clear(&fields->src);
 	if (rate != 0U) {
-		t_eng(&f->info, rate, "Bd", true);
-		t_add(&f->src, f->kind.s, f->kind.len);
-		t_str(&f->src, " ");
-		t_eng(&f->src, rate, "Bd", false);
+		t_eng(&fields->info, rate, "Bd", true);
+		t_add(&fields->src, fields->kind.s, fields->kind.len);
+		t_str(&fields->src, " ");
+		t_eng(&fields->src, rate, "Bd", false);
 	} else {
-		t_set(&f->src, &f->kind);
+		t_set(&fields->src, &fields->kind);
 	}
-	if (bw != 0U) {
-		t_str(&f->info, f->info.len != 0U ? " bw " : "bw ");
-		t_eng(&f->info, bw, "Hz", true);
+	if (bandwidth != 0U) {
+		t_str(&fields->info, fields->info.len != 0U ? " bw " : "bw ");
+		t_eng(&fields->info, bandwidth, "Hz", true);
 	}
 	if (dev != 0U) {
-		t_str(&f->info, f->info.len != 0U ? " dev " : "dev ");
-		t_eng(&f->info, dev, "Hz", true);
+		t_str(&fields->info, fields->info.len != 0U ? " dev " : "dev ");
+		t_eng(&fields->info, dev, "Hz", true);
 	}
 	if (nbits != 0U) {
-		t_str(&f->info, f->info.len != 0U ? " " : "");
-		t_u(&f->info, nbits);
-		t_str(&f->info, " bits");
+		t_str(&fields->info, fields->info.len != 0U ? " " : "");
+		t_u(&fields->info, nbits);
+		t_str(&fields->info, " bits");
 	}
 	if ((flags & BF_SKIPPED) != 0U) {
-		t_str(&f->info, f->info.len != 0U ? " not analysed" : "not analysed");
+		t_str(&fields->info, fields->info.len != 0U ? " not analysed" : "not analysed");
 	}
 	return true;
 }
 
 void esdr_pcap_dissect(uint32_t iface, const uint8_t *rec, size_t len,
-		       struct esdr_pcap_fields *f)
+		       struct esdr_pcap_fields *fields)
 {
-	struct rd r = {rec, len, false};
+	struct rd reader = {rec, len, false};
 	bool good;
 
-	t_clear(&f->channel);
-	t_clear(&f->phy);
-	t_clear(&f->kind);
-	t_clear(&f->src);
-	t_clear(&f->dst);
-	t_clear(&f->info);
-	f->length = 0U;
-	f->ok = -1;
-	f->random = 0U;
+	t_clear(&fields->channel);
+	t_clear(&fields->phy);
+	t_clear(&fields->kind);
+	t_clear(&fields->src);
+	t_clear(&fields->dst);
+	t_clear(&fields->info);
+	fields->length = 0U;
+	fields->ok = -1;
+	fields->random = 0U;
 	switch (iface) {
 	case IF_BLE:
-		good = ble(&r, f);
+		good = ble(&reader, fields);
 		break;
 	case IF_WPAN:
-		good = wpan(&r, f);
+		good = wpan(&reader, fields);
 		break;
 	case IF_BURST:
-		good = burst(&r, f);
+		good = burst(&reader, fields);
 		break;
 	default:
 		good = false;
 		break;
 	}
 	if (!good) {
-		t_clear(&f->kind);
-		t_str(&f->kind, "malformed");
+		t_clear(&fields->kind);
+		t_str(&fields->kind, "malformed");
 	}
 }

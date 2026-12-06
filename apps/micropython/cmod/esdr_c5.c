@@ -121,7 +121,7 @@ static struct esdr_fsk_frame frames[FRAMES];
 static volatile unsigned int fr_head, fr_tail;
 static uint32_t fr_dropped, fr_count;
 
-static void emit(void *user, const struct esdr_fsk_frame *f)
+static void emit(void *user, const struct esdr_fsk_frame *frame)
 {
 	unsigned int next = (fr_head + 1U) % FRAMES;
 
@@ -130,64 +130,65 @@ static void emit(void *user, const struct esdr_fsk_frame *f)
 		fr_dropped++;
 		return;
 	}
-	frames[fr_head] = *f;
-	frames[fr_head].end = f->end * job.slow;
+	frames[fr_head] = *frame;
+	frames[fr_head].end = frame->end * job.slow;
 	barrier_dmem_fence_full();
 	fr_head = next;
 	fr_count++;
 }
 
-static void iq_sink(void *user, const int32_t *iq, size_t n, uint64_t index)
+static void iq_sink(void *user, const int32_t *iq_pairs, size_t sample_count, uint64_t index)
 {
-	int16_t s[2U * 24U];
+	int16_t clipped[2U * 24U];
 
 	ARG_UNUSED(user);
 	if (index != rx_expect && rx_samples != 0U) {
 		rx_gaps++;
 	}
-	rx_expect = index + n;
-	n = MIN(n, (size_t)24U);
-	for (size_t k = 0; k < n; k++) {
-		int32_t i = iq[2U * k], q = iq[2U * k + 1U];
+	rx_expect = index + sample_count;
+	sample_count = MIN(sample_count, (size_t)24U);
+	for (size_t k = 0; k < sample_count; k++) {
+		int32_t i = iq_pairs[2U * k], q = iq_pairs[2U * k + 1U];
 
 		/* The LO's own DC sits in the band: a slow high-pass takes it out. */
 		dc_i += (i * 256 - dc_i) >> DC_SHIFT;
 		dc_q += (q * 256 - dc_q) >> DC_SHIFT;
 		i -= dc_i / 256;
 		q -= dc_q / 256;
-		s[2U * k] = (int16_t)CLAMP(i, -32767, 32767);
-		s[2U * k + 1U] = (int16_t)CLAMP(q, -32767, 32767);
+		clipped[2U * k] = (int16_t)CLAMP(i, -32767, 32767);
+		clipped[2U * k + 1U] = (int16_t)CLAMP(q, -32767, 32767);
 		peak = MAX(peak, (int16_t)MAX(i < 0 ? -i : i, q < 0 ? -q : q));
 	}
 	if (job.fsk != NULL) {
-		esdr_fsk_rx_process(job.fsk, s, n, emit, NULL);
+		esdr_fsk_rx_process(job.fsk, clipped, sample_count, emit, NULL);
 	} else if (job.buf != NULL) {
-		size_t m = n;
+		size_t copy_count = sample_count;
 
 		if (!job.wrap) {
-			m = (size_t)MIN((uint64_t)m, (uint64_t)(job.cap - job.wpos));
+			copy_count =
+				(size_t)MIN((uint64_t)copy_count, (uint64_t)(job.cap - job.wpos));
 		}
-		for (size_t k = 0; k < m; k++) {
-			job.buf[2U * job.wpos] = s[2U * k];
-			job.buf[2U * job.wpos + 1U] = s[2U * k + 1U];
+		for (size_t k = 0; k < copy_count; k++) {
+			job.buf[2U * job.wpos] = clipped[2U * k];
+			job.buf[2U * job.wpos + 1U] = clipped[2U * k + 1U];
 			if (++job.wpos == job.cap) {
 				job.wpos = 0;
 			}
 		}
-		n = m;
+		sample_count = copy_count;
 	}
 	barrier_dmem_fence_full();
-	rx_samples += n * job.slow;
+	rx_samples += sample_count * job.slow;
 	if (rx_samples >= job.want || (job.buf != NULL && !job.wrap && rx_samples >= job.cap)) {
 		esp_sdr_diag_stop();
 	}
 }
 
-static void rx_thread_fn(void *a, void *b, void *c)
+static void rx_thread_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		(void)k_sem_take(&rx_start_sem, K_FOREVER);
 
@@ -272,12 +273,13 @@ static void check_idle(void)
 	}
 }
 
-static void tune_to(double hz, uint32_t *mhz, int32_t *khz)
+static void tune_to(double freq_hz, uint32_t *mhz, int32_t *khz)
 {
-	if (hz < ESP_SDR_FREQ_MIN_MHZ * 1e6 - 0.5e6 || hz > ESP_SDR_FREQ_MAX_MHZ * 1e6 + 0.5e6) {
+	if (freq_hz < ESP_SDR_FREQ_MIN_MHZ * 1e6 - 0.5e6 ||
+	    freq_hz > ESP_SDR_FREQ_MAX_MHZ * 1e6 + 0.5e6) {
 		mp_raise_ValueError(MP_ERROR_TEXT("frequency out of range"));
 	}
-	esdr_split_hz(hz, mhz, khz);
+	esdr_split_hz(freq_hz, mhz, khz);
 	esdr_check(esp_sdr_set_lo(*mhz, *khz));
 }
 
@@ -328,16 +330,16 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_rx_gain_max_obj, esdr_rx_gain_max);
 
 static mp_obj_t esdr_rx_bandwidth(mp_obj_t hz_in)
 {
-	mp_float_t hz = mp_obj_get_float(hz_in);
+	mp_float_t bandwidth_hz = mp_obj_get_float(hz_in);
 
 	check_idle();
-	if (hz <= 0) {
+	if (bandwidth_hz <= 0) {
 		esdr_check(esp_sdr_rx_set_lpf(ESP_SDR_RX_LPF_AUTO));
 	} else {
-		uint32_t lo, hi, mhz = (uint32_t)ceilf((float)hz / 1e6f);
+		uint32_t low_mhz, high_mhz, mhz = (uint32_t)ceilf((float)bandwidth_hz / 1e6f);
 
-		esp_sdr_rx_bandwidth_range(&lo, &hi);
-		esdr_check(esp_sdr_rx_set_bandwidth(CLAMP(mhz, lo, hi)));
+		esp_sdr_rx_bandwidth_range(&low_mhz, &high_mhz);
+		esdr_check(esp_sdr_rx_set_bandwidth(CLAMP(mhz, low_mhz, high_mhz)));
 	}
 	return mp_const_none;
 }
@@ -354,12 +356,12 @@ static MP_DEFINE_CONST_FUN_OBJ_1(esdr_channel_bw_obj, esdr_channel_bw);
 static mp_obj_t esdr_rx_lsb(size_t n_args, const mp_obj_t *args)
 {
 	if (n_args > 0) {
-		mp_int_t v = mp_obj_get_int(args[0]);
+		mp_int_t lsb_value = mp_obj_get_int(args[0]);
 
-		if (v < 0 || v > ESP_SDR_DIAG_LSB_MAX) {
+		if (lsb_value < 0 || lsb_value > ESP_SDR_DIAG_LSB_MAX) {
 			mp_raise_ValueError(MP_ERROR_TEXT("lsb 0..6"));
 		}
-		rx_lsb = (uint8_t)v;
+		rx_lsb = (uint8_t)lsb_value;
 	}
 	return mp_obj_new_int(rx_lsb);
 }
@@ -398,30 +400,31 @@ static mp_obj_t esdr_rx_start_fn(size_t n_args, const mp_obj_t *pos_args, mp_map
 	memset(&job, 0, sizeof(job));
 	job.slow = 1;
 	if (args[ARG_fsk].u_obj != mp_const_none) {
-		mp_buffer_info_t bi;
-		struct esdr_fsk_rx *rx;
+		mp_buffer_info_t buffer_info;
+		struct esdr_fsk_rx *fsk_state;
 
-		mp_get_buffer_raise(args[ARG_fsk].u_obj, &bi, MP_BUFFER_RW);
-		rx = bi.buf;
-		if (bi.len < sizeof(*rx) || ((uintptr_t)bi.buf & 7U) != 0U ||
-		    bi.len < esdr_fsk_rx_size(rx->sps, rx->code_len)) {
+		mp_get_buffer_raise(args[ARG_fsk].u_obj, &buffer_info, MP_BUFFER_RW);
+		fsk_state = buffer_info.buf;
+		if (buffer_info.len < sizeof(*fsk_state) ||
+		    ((uintptr_t)buffer_info.buf & 7U) != 0U ||
+		    buffer_info.len < esdr_fsk_rx_size(fsk_state->sps, fsk_state->code_len)) {
 			mp_raise_ValueError(MP_ERROR_TEXT("fsk: an fsk_rx_init() state"));
 		}
-		job.fsk = rx;
+		job.fsk = fsk_state;
 		job.slow = (uint32_t)args[ARG_slow].u_int;
 		if ((job.slow != 1U && job.slow != 2U) || decim * job.slow > ESP_SDR_DIAG_DECIM_MAX) {
 			mp_raise_ValueError(MP_ERROR_TEXT("slow: 1 or 2"));
 		}
 		decim *= job.slow;
 	} else if (args[ARG_buf].u_obj != mp_const_none) {
-		mp_buffer_info_t bi;
+		mp_buffer_info_t buffer_info;
 
-		mp_get_buffer_raise(args[ARG_buf].u_obj, &bi, MP_BUFFER_WRITE);
-		if (((uintptr_t)bi.buf & 1U) != 0U || bi.len < 4) {
+		mp_get_buffer_raise(args[ARG_buf].u_obj, &buffer_info, MP_BUFFER_WRITE);
+		if (((uintptr_t)buffer_info.buf & 1U) != 0U || buffer_info.len < 4) {
 			mp_raise_ValueError(MP_ERROR_TEXT("buf: 16-bit aligned, one sample at least"));
 		}
-		job.buf = bi.buf;
-		job.cap = bi.len / 4U;
+		job.buf = buffer_info.buf;
+		job.cap = buffer_info.len / 4U;
 		job.wrap = args[ARG_wrap].u_bool;
 	}
 	job.want = args[ARG_count].u_int != 0 ? (uint64_t)args[ARG_count].u_int : UINT64_MAX;
@@ -460,10 +463,10 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_rx_busy_obj, esdr_rx_busy_fn);
 static mp_obj_t esdr_rx_wait_fn(size_t n_args, const mp_obj_t *args)
 {
 	mp_int_t timeout = n_args > 0 ? mp_obj_get_int(args[0]) : -1;
-	mp_uint_t t0 = mp_hal_ticks_ms();
+	mp_uint_t start_ms = mp_hal_ticks_ms();
 
 	while (atomic_get(&rx_busy_flag)) {
-		if (timeout >= 0 && mp_hal_ticks_ms() - t0 >= (mp_uint_t)timeout) {
+		if (timeout >= 0 && mp_hal_ticks_ms() - start_ms >= (mp_uint_t)timeout) {
 			return mp_const_false;
 		}
 		mp_event_wait_ms(5);
@@ -475,10 +478,10 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_rx_wait_obj, 0, 1, esdr_rx_wait_
 static uint64_t rx_count(void)
 {
 	unsigned int key = irq_lock();
-	uint64_t n = rx_samples;
+	uint64_t count_samples = rx_samples;
 
 	irq_unlock(key);
-	return n;
+	return count_samples;
 }
 
 static mp_obj_t esdr_rx_count_fn(void)
@@ -489,9 +492,9 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_rx_count_obj, esdr_rx_count_fn);
 
 static mp_obj_t esdr_rx_stats_fn(void)
 {
-	mp_obj_t d = mp_obj_new_dict(12);
+	mp_obj_t stats = mp_obj_new_dict(12);
 
-#define PUT(name, val) mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
+#define PUT(name, val) mp_obj_dict_store(stats, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
 	PUT(samples, mp_obj_new_int_from_ull(rx_count()));
 	PUT(gaps, mp_obj_new_int_from_uint(rx_gaps));
 	PUT(peak, mp_obj_new_int(peak));
@@ -504,7 +507,7 @@ static mp_obj_t esdr_rx_stats_fn(void)
 	PUT(sink_cycles, mp_obj_new_float((mp_float_t)diag_stats.sink_cycles_x100 / 100));
 	PUT(iq_rate, mp_obj_new_int_from_uint(diag_stats.iq_rate));
 #undef PUT
-	return d;
+	return stats;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_rx_stats_obj, esdr_rx_stats_fn);
 
@@ -513,20 +516,20 @@ static mp_obj_t esdr_fsk_frames_fn(void)
 	mp_obj_t out = mp_obj_new_list(0, NULL);
 
 	while (fr_tail != fr_head) {
-		const struct esdr_fsk_frame *f = &frames[fr_tail];
-		mp_obj_t t[9] = {
-			mp_obj_new_bytes(f->data, f->len),
-			mp_obj_new_int_from_uint(f->errors),
-			mp_obj_new_int_from_uint(f->end),
-			mp_obj_new_int_from_uint(f->phase),
-			mp_obj_new_float((mp_float_t)f->dc),
-			mp_obj_new_float((mp_float_t)f->amp),
-			mp_obj_new_float((mp_float_t)f->var),
-			mp_obj_new_float((mp_float_t)f->power),
-			mp_obj_new_int_from_uint(f->floor),
+		const struct esdr_fsk_frame *frame = &frames[fr_tail];
+		mp_obj_t items[9] = {
+			mp_obj_new_bytes(frame->data, frame->len),
+			mp_obj_new_int_from_uint(frame->errors),
+			mp_obj_new_int_from_uint(frame->end),
+			mp_obj_new_int_from_uint(frame->phase),
+			mp_obj_new_float((mp_float_t)frame->dc),
+			mp_obj_new_float((mp_float_t)frame->amp),
+			mp_obj_new_float((mp_float_t)frame->var),
+			mp_obj_new_float((mp_float_t)frame->power),
+			mp_obj_new_int_from_uint(frame->floor),
 		};
 
-		mp_obj_list_append(out, mp_obj_new_tuple(9, t));
+		mp_obj_list_append(out, mp_obj_new_tuple(9, items));
 		barrier_dmem_fence_full();
 		fr_tail = (fr_tail + 1U) % FRAMES;
 	}
@@ -549,7 +552,7 @@ static mp_obj_t esdr_tx_start_fn(size_t n_args, const mp_obj_t *pos_args, mp_map
 		{MP_QSTR_gen, MP_ARG_OBJ, {.u_obj = mp_const_none}},
 	};
 	mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
-	mp_buffer_info_t bi;
+	mp_buffer_info_t buffer_info;
 	uint32_t mhz;
 	int32_t khz;
 	unsigned int key;
@@ -564,28 +567,29 @@ static mp_obj_t esdr_tx_start_fn(size_t n_args, const mp_obj_t *pos_args, mp_map
 	if (rate <= 0 || (240000000 % (rate * TX_INTERP)) != 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("rate: 4 times it must divide 240 MHz"));
 	}
-	mp_get_buffer_raise(args[ARG_buf].u_obj, &bi, MP_BUFFER_READ);
-	if (((uintptr_t)bi.buf & 1U) != 0U || bi.len < 4) {
+	mp_get_buffer_raise(args[ARG_buf].u_obj, &buffer_info, MP_BUFFER_READ);
+	if (((uintptr_t)buffer_info.buf & 1U) != 0U || buffer_info.len < 4) {
 		mp_raise_ValueError(MP_ERROR_TEXT("buf: 16-bit aligned, one sample at least"));
 	}
 	esdr_check(rx_init());
 	check_idle();
 
-	size_t n = bi.len / 4U;
+	size_t sample_count = buffer_info.len / 4U;
 
-	if (args[ARG_count].u_int > 0 && (size_t)args[ARG_count].u_int < n) {
-		n = (size_t)args[ARG_count].u_int;
+	if (args[ARG_count].u_int > 0 && (size_t)args[ARG_count].u_int < sample_count) {
+		sample_count = (size_t)args[ARG_count].u_int;
 	}
-	mp_int_t g = CLAMP(args[ARG_gain].u_int, 0, TX_GAIN_MAX);
-	float s = args[ARG_scale].u_obj == mp_const_none ? 1.0f
-							  : (float)mp_obj_get_float(args[ARG_scale].u_obj);
+	mp_int_t gain = CLAMP(args[ARG_gain].u_int, 0, TX_GAIN_MAX);
+	float scale = args[ARG_scale].u_obj == mp_const_none
+			      ? 1.0f
+			      : (float)mp_obj_get_float(args[ARG_scale].u_obj);
 
-	s *= powf(10.0f, (float)(g - TX_GAIN_MAX) / 20.0f);
+	scale *= powf(10.0f, (float)(gain - TX_GAIN_MAX) / 20.0f);
 	tune_to(mp_obj_get_float(args[ARG_hz].u_obj), &mhz, &khz);
 	memset(&tx, 0, sizeof(tx));
-	tx.buf = bi.buf;
-	tx.n = n;
-	tx.scale = (int32_t)(CLAMP(s, 0.0f, 1.0f) * 32767.0f);
+	tx.buf = buffer_info.buf;
+	tx.n = sample_count;
+	tx.scale = (int32_t)(CLAMP(scale, 0.0f, 1.0f) * 32767.0f);
 	tx.ret = esp_sdr_tx_paced_start((uint32_t)rate, TX_INTERP, 0, tx_input, NULL);
 	if (tx.ret == 0) {
 		key = irq_lock();
@@ -625,16 +629,16 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_tx_wait_obj, 0, 1, esdr_tx_wait_
 
 static mp_obj_t esdr_tx_stats_fn(void)
 {
-	mp_obj_t d = mp_obj_new_dict(6);
+	mp_obj_t stats = mp_obj_new_dict(6);
 
-#define PUT(name, val) mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
+#define PUT(name, val) mp_obj_dict_store(stats, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
 	PUT(played, mp_obj_new_int_from_uint(tx.pos));
 	PUT(fed, mp_obj_new_int_from_uint(tx.n));
 	PUT(late, mp_obj_new_int_from_uint(tx.stats.late));
 	PUT(late_max, mp_obj_new_int_from_uint(tx.stats.late_max));
 	PUT(last_error, mp_obj_new_int(tx.ret));
 #undef PUT
-	return d;
+	return stats;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_tx_stats_obj, esdr_tx_stats_fn);
 
@@ -668,10 +672,10 @@ void esdr_port_init(void)
 	if (libc_area == NULL) {
 		/* The largest block the libc heap gives, less what it keeps for others. */
 		for (size_t len = 64U * 1024U; len >= 2U * LIBC_KEEP; len -= 1024U) {
-			void *p = malloc(len);
+			void *probe = malloc(len);
 
-			if (p != NULL) {
-				free(p);
+			if (probe != NULL) {
+				free(probe);
 				libc_len = len - LIBC_KEEP;
 				libc_area = malloc(libc_len);
 				break;

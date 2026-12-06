@@ -103,15 +103,15 @@ INPUT_CALLBACK_DEFINE(NULL, knob_input, NULL);
 #if DT_NODE_EXISTS(POINTER_NODE)
 static void corner_input(struct input_event *evt, void *user_data)
 {
-	static int32_t x, y;
+	static int32_t touch_x_px, touch_y_px;
 	static bool held;
 
 	ARG_UNUSED(user_data);
 	if (evt->type == INPUT_EV_ABS) {
 		if (evt->code == INPUT_ABS_X) {
-			x = evt->value;
+			touch_x_px = evt->value;
 		} else if (evt->code == INPUT_ABS_Y) {
-			y = evt->value;
+			touch_y_px = evt->value;
 		}
 		return;
 	}
@@ -119,14 +119,15 @@ static void corner_input(struct input_event *evt, void *user_data)
 		return;
 	}
 	/* A touch repeats while it lasts: a finger that slides out cancels. */
-	bool in = evt->value != 0 && x < HOME_CORNER_PX && y < HOME_CORNER_PX;
+	bool in_corner =
+		evt->value != 0 && touch_x_px < HOME_CORNER_PX && touch_y_px < HOME_CORNER_PX;
 
-	if (in && !held) {
+	if (in_corner && !held) {
 		(void)k_work_reschedule(&knob_work, K_MSEC(KNOB_HOME_MS));
-	} else if (!in && held) {
+	} else if (!in_corner && held) {
 		(void)k_work_cancel_delayable(&knob_work);
 	}
-	held = in;
+	held = in_corner;
 }
 INPUT_CALLBACK_DEFINE(NULL, corner_input, NULL);
 #endif
@@ -166,33 +167,33 @@ void esdr_check(int ret)
 
 void *esdr_buffer(mp_obj_t obj, size_t *len, mp_uint_t flags, size_t align)
 {
-	mp_buffer_info_t bi;
+	mp_buffer_info_t buffer_info;
 
-	mp_get_buffer_raise(obj, &bi, flags);
-	if (((uintptr_t)bi.buf & (align - 1U)) != 0U) {
+	mp_get_buffer_raise(obj, &buffer_info, flags);
+	if (((uintptr_t)buffer_info.buf & (align - 1U)) != 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("unaligned buffer"));
 	}
-	*len = bi.len;
-	return bi.buf;
+	*len = buffer_info.len;
+	return buffer_info.buf;
 }
 
-void esdr_gen_from(struct esdr_gen *g, mp_obj_t t)
+void esdr_gen_from(struct esdr_gen *gen, mp_obj_t tuple_obj)
 {
 	mp_obj_t *items;
 	size_t len;
 
-	mp_obj_get_array(t, &len, &items);
+	mp_obj_get_array(tuple_obj, &len, &items);
 	if (len != 5) {
 		mp_raise_ValueError(MP_ERROR_TEXT("gen: (wave, cycles, amp, dc_i, dc_q)"));
 	}
 	mp_int_t wave = mp_obj_get_int(items[0]);
 
 	/* gnuradio.analog's GR_CONST_WAVE .. GR_SAW_WAVE are 100 .. 105. */
-	g->wave = (enum esdr_wave)(wave >= 100 ? wave - 100 : wave);
-	g->cycles = (float)mp_obj_get_float(items[1]);
-	g->amp = (float)mp_obj_get_float(items[2]);
-	g->dc_i = (float)mp_obj_get_float(items[3]);
-	g->dc_q = (float)mp_obj_get_float(items[4]);
+	gen->wave = (enum esdr_wave)(wave >= 100 ? wave - 100 : wave);
+	gen->cycles = (float)mp_obj_get_float(items[1]);
+	gen->amp = (float)mp_obj_get_float(items[2]);
+	gen->dc_i = (float)mp_obj_get_float(items[3]);
+	gen->dc_q = (float)mp_obj_get_float(items[4]);
 }
 
 /* fc32_to_sc16(src, dst, scale): float32 pairs times scale to clipped int16 pairs, as many as
@@ -204,19 +205,21 @@ static mp_obj_t esdr_fc32_to_sc16(mp_obj_t src_in, mp_obj_t dst_in, mp_obj_t sca
 
 	mp_get_buffer_raise(src_in, &src, MP_BUFFER_READ);
 	mp_get_buffer_raise(dst_in, &dst, MP_BUFFER_WRITE);
-	size_t n = MIN(src.len / 4U, dst.len / 2U) & ~1U;
-	const float *s = src.buf;
-	int16_t *o = dst.buf;
+	size_t element_count = MIN(src.len / 4U, dst.len / 2U) & ~1U;
+	const float *src_floats = src.buf;
+	int16_t *dst_samples = dst.buf;
 
-	if ((((uintptr_t)s) & 3U) != 0U || (((uintptr_t)o) & 1U) != 0U) {
+	if ((((uintptr_t)src_floats) & 3U) != 0U || (((uintptr_t)dst_samples) & 1U) != 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("unaligned buffer"));
 	}
-	for (size_t k = 0; k < n; k++) {
-		float v = s[k] * scale;
+	for (size_t k = 0; k < element_count; k++) {
+		float scaled = src_floats[k] * scale;
 
-		o[k] = (int16_t)(v > 32767.0f ? 32767 : (v < -32767.0f ? -32767 : (int)v));
+		dst_samples[k] =
+			(int16_t)(scaled > 32767.0f ? 32767
+						    : (scaled < -32767.0f ? -32767 : (int)scaled));
 	}
-	return mp_obj_new_int_from_uint(n / 2U);
+	return mp_obj_new_int_from_uint(element_count / 2U);
 }
 MP_DEFINE_CONST_FUN_OBJ_3(esdr_fc32_to_sc16_obj, esdr_fc32_to_sc16);
 
@@ -228,17 +231,17 @@ static mp_obj_t esdr_sc16_to_fc32(mp_obj_t src_in, mp_obj_t dst_in, mp_obj_t sca
 
 	mp_get_buffer_raise(src_in, &src, MP_BUFFER_READ);
 	mp_get_buffer_raise(dst_in, &dst, MP_BUFFER_WRITE);
-	size_t n = MIN(src.len / 2U, dst.len / 4U);
-	const int16_t *s = src.buf;
-	float *o = dst.buf;
+	size_t element_count = MIN(src.len / 2U, dst.len / 4U);
+	const int16_t *src_samples = src.buf;
+	float *dst_floats = dst.buf;
 
-	if ((((uintptr_t)s) & 1U) != 0U || (((uintptr_t)o) & 3U) != 0U) {
+	if ((((uintptr_t)src_samples) & 1U) != 0U || (((uintptr_t)dst_floats) & 3U) != 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("unaligned buffer"));
 	}
-	for (size_t k = 0; k < n; k++) {
-		o[k] = (float)s[k] * scale;
+	for (size_t k = 0; k < element_count; k++) {
+		dst_floats[k] = (float)src_samples[k] * scale;
 	}
-	return mp_obj_new_int_from_uint(n / 2U);
+	return mp_obj_new_int_from_uint(element_count / 2U);
 }
 MP_DEFINE_CONST_FUN_OBJ_3(esdr_sc16_to_fc32_obj, esdr_sc16_to_fc32);
 
@@ -292,9 +295,9 @@ static mp_obj_t esdr_reset_reason(void)
 		"task watchdog", "other watchdog", "deep sleep", "brownout", "sdio", "usb", "jtag",
 		"efuse", "power glitch", "cpu lockup",
 	};
-	unsigned int r = (unsigned int)esp_reset_reason();
+	unsigned int reason = (unsigned int)esp_reset_reason();
 
-	return mp_obj_new_str_from_cstr(r < ARRAY_SIZE(names) ? names[r] : "?");
+	return mp_obj_new_str_from_cstr(reason < ARRAY_SIZE(names) ? names[reason] : "?");
 }
 MP_DEFINE_CONST_FUN_OBJ_0(esdr_reset_reason_obj, esdr_reset_reason);
 
@@ -378,12 +381,12 @@ MP_DEFINE_CONST_FUN_OBJ_0(esdr_shift_obj, esdr_shift);
  * the numbers the stack sizes and the arena's use come from */
 static mp_obj_t esdr_stacks(void)
 {
-	size_t v[6] = {0};
+	size_t stack_sizes[6] = {0};
 	mp_obj_t items[6];
 
-	ESDR_STACKS(v);
+	ESDR_STACKS(stack_sizes);
 	for (int i = 0; i < 6; i++) {
-		items[i] = mp_obj_new_int_from_uint(v[i]);
+		items[i] = mp_obj_new_int_from_uint(stack_sizes[i]);
 	}
 	return mp_obj_new_tuple(6, items);
 }

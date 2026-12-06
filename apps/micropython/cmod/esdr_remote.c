@@ -90,26 +90,26 @@ static const struct device *const sdhc = DEVICE_DT_GET(LINK_SDIO);
 static uint8_t chunk[SDIO_CHUNK] __aligned(64);
 
 /* What the radio offers, into the ring as it has room (else the radio's blocks wait). */
-static void reader_fn(void *a, void *b, void *c)
+static void reader_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		uint32_t room = RING_BYTES - (ring_head - ring_tail);
-		int n = esdr_sdio_read(chunk, MIN((uint32_t)SDIO_CHUNK, room));
+		int read_bytes = esdr_sdio_read(chunk, MIN((uint32_t)SDIO_CHUNK, room));
 
-		if (n <= 0) {
+		if (read_bytes <= 0) {
 			k_sleep(K_TICKS(1));
 			continue;
 		}
-		for (uint32_t k = 0; k < (uint32_t)n;) {
-			uint32_t at = ring_head % RING_BYTES;
-			uint32_t m = MIN((uint32_t)n - k, RING_BYTES - at);
+		for (uint32_t k = 0; k < (uint32_t)read_bytes;) {
+			uint32_t ring_at = ring_head % RING_BYTES;
+			uint32_t chunk_bytes = MIN((uint32_t)read_bytes - k, RING_BYTES - ring_at);
 
-			memcpy(&ring[at], chunk + k, m);
-			ring_head += m;
-			k += m;
+			memcpy(&ring[ring_at], chunk + k, chunk_bytes);
+			ring_head += chunk_bytes;
+			k += chunk_bytes;
 		}
 		k_sem_give(&ring_sem);
 	}
@@ -117,9 +117,9 @@ static void reader_fn(void *a, void *b, void *c)
 K_THREAD_STACK_DEFINE(reader_stack, READER_STACK);
 static struct k_thread reader_thread;
 
-static int link_send(const void *a, size_t na, const void *b, size_t nb)
+static int link_send(const void *first, size_t first_bytes, const void *second, size_t second_bytes)
 {
-	return esdr_sdio_send(a, na, b, nb, ESDR_LINK_TIMEOUT_MS);
+	return esdr_sdio_send(first, first_bytes, second, second_bytes, ESDR_LINK_TIMEOUT_MS);
 }
 
 static int link_open(void)
@@ -155,30 +155,30 @@ static void link_isr(const struct device *dev, void *user_data)
 		k_sem_give(&tx_room);
 	}
 	while (uart_irq_rx_ready(dev) != 0) {
-		int n = uart_fifo_read(dev, tmp, sizeof(tmp));
+		int read_count = uart_fifo_read(dev, tmp, sizeof(tmp));
 
-		if (n <= 0) {
+		if (read_count <= 0) {
 			break;
 		}
-		for (int i = 0; i < n; i++) {
-			uint32_t h = ring_head;
+		for (int i = 0; i < read_count; i++) {
+			uint32_t head = ring_head;
 
-			if (h - ring_tail >= RING_BYTES) {
+			if (head - ring_tail >= RING_BYTES) {
 				/* Counted as lost by the parser through the resync. */
 				break;
 			}
-			ring[h % RING_BYTES] = tmp[i];
-			ring_head = h + 1U;
+			ring[head % RING_BYTES] = tmp[i];
+			ring_head = head + 1U;
 		}
 	}
 	k_sem_give(&ring_sem);
 }
 
-static void link_write(const void *p, size_t n)
+static void link_write(const void *data, size_t remaining)
 {
-	const uint8_t *b = p;
+	const uint8_t *cursor = data;
 
-	while (n > 0U) {
+	while (remaining > 0U) {
 		uint32_t room = uart_ll_get_txfifo_len(link_hw);
 
 		if (room == 0U) {
@@ -189,19 +189,19 @@ static void link_write(const void *p, size_t n)
 			(void)k_sem_take(&tx_room, TX_ROOM_WAIT);
 			continue;
 		}
-		room = MIN(room, (uint32_t)n);
-		uart_ll_write_txfifo(link_hw, b, room);
-		b += room;
-		n -= room;
+		room = MIN(room, (uint32_t)remaining);
+		uart_ll_write_txfifo(link_hw, cursor, room);
+		cursor += room;
+		remaining -= room;
 	}
 }
 
-static int link_send(const void *a, size_t na, const void *b, size_t nb)
+static int link_send(const void *first, size_t first_len, const void *second, size_t second_len)
 {
 	k_mutex_lock(&write_lock, K_FOREVER);
-	link_write(a, na);
-	if (nb > 0U) {
-		link_write(b, nb);
+	link_write(first, first_len);
+	if (second_len > 0U) {
+		link_write(second, second_len);
 	}
 	k_mutex_unlock(&write_lock);
 	return 0;
@@ -337,10 +337,10 @@ static void rd_hole(uint64_t lost)
 	__atomic_store_n(&rd.holes, k + 1U, __ATOMIC_RELEASE);
 }
 
-/* The parser: @p n samples stored, readable now. */
-static void rd_publish(uint32_t n)
+/* The parser: @p sample_count samples stored, readable now. */
+static void rd_publish(uint32_t sample_count)
 {
-	rd.next += n;
+	rd.next += sample_count;
 	__atomic_store_n(&rd.written, (uint32_t)rx.st.samples, __ATOMIC_RELEASE);
 	/*
 	 * The next block's stores after this count, for a reader on the other CPU: one that saw
@@ -351,18 +351,18 @@ static void rd_publish(uint32_t n)
 }
 
 /*
- * @p n pairs (int16 with @p wide, else int8) in runs: into the buffer (up to its wrap or its end,
- * and up to the run's count), and the newest into the monitor (esdr_mon.c). 2 MS/s over SDIO did
- * not fit one sample at a time.
+ * @p sample_count pairs (int16 with @p wide, else int8) in runs: into the buffer (up to its wrap or
+ * its end, and up to the run's count), and the newest into the monitor (esdr_mon.c). 2 MS/s over
+ * SDIO did not fit one sample at a time.
  */
-static void rx_store_block(const void *iq, uint32_t n, bool wide)
+static void rx_store_block(const void *iq_samples, uint32_t sample_count, bool wide)
 {
-	uint32_t take = n;
+	uint32_t take = sample_count;
 
 	if (wide) {
-		esdr_mon_put_s16(iq, n);
+		esdr_mon_put_s16(iq_samples, sample_count);
 	} else {
-		esdr_mon_put_s8(iq, n);
+		esdr_mon_put_s8(iq_samples, sample_count);
 	}
 
 	if (rx.count != 0U) {
@@ -374,21 +374,22 @@ static void rx_store_block(const void *iq, uint32_t n, bool wide)
 		return;
 	}
 	for (uint32_t k = 0; k < take;) {
-		uint64_t at = rx.wrap ? rx.st.samples % rx.cap : rx.st.samples;
-		uint32_t m;
+		uint64_t store_at = rx.wrap ? rx.st.samples % rx.cap : rx.st.samples;
+		uint32_t chunk_samples;
 
-		if (at >= rx.cap) {
+		if (store_at >= rx.cap) {
 			return;
 		}
-		m = (uint32_t)MIN((uint64_t)(take - k), rx.cap - at);
+		chunk_samples = (uint32_t)MIN((uint64_t)(take - k), rx.cap - store_at);
 		if (wide) {
-			memcpy(&rx.buf[2U * at], (const int16_t *)iq + 2U * k,
-			       m * 2U * sizeof(int16_t));
+			memcpy(&rx.buf[2U * store_at], (const int16_t *)iq_samples + 2U * k,
+			       chunk_samples * 2U * sizeof(int16_t));
 		} else {
-			esdr_widen(&rx.buf[2U * at], (const int8_t *)iq + 2U * k, m);
+			esdr_widen(&rx.buf[2U * store_at], (const int8_t *)iq_samples + 2U * k,
+				   chunk_samples);
 		}
-		rx.st.samples += m;
-		k += m;
+		rx.st.samples += chunk_samples;
+		k += chunk_samples;
 	}
 }
 
@@ -396,11 +397,12 @@ static void rx_store_block(const void *iq, uint32_t n, bool wide)
  * A burst's block: as it is, or halved by the half-band filter (-1 0 9 16 9 0 -1) / 32, the
  * burst's own (a new burst starts it again). Bursts follow each other with gaps.
  */
-static void on_burst_block(const struct esdr_block_hdr *h, const uint8_t *p, uint32_t n)
+static void on_burst_block(const struct esdr_block_hdr *header, const uint8_t *payload,
+			   uint32_t sample_count)
 {
-	bool wide = (sys_le16_to_cpu(h->flags) & ESDR_BLK_16BIT) != 0U;
+	bool wide = (sys_le16_to_cpu(header->flags) & ESDR_BLK_16BIT) != 0U;
 
-	if (h->index == 0U) {
+	if (header->index == 0U) {
 		if (rx.have_index) {
 			rx.st.gaps++;
 		}
@@ -408,12 +410,12 @@ static void on_burst_block(const struct esdr_block_hdr *h, const uint8_t *p, uin
 		memset(&rx.hb, 0, sizeof(rx.hb));
 	}
 	if (rx.decim == 1U) {
-		rx_store_block(p, n, wide);
+		rx_store_block(payload, sample_count, wide);
 	} else {
 		/* A pair per two inputs at most, of 2 bytes each at the narrowest. */
 		static int16_t out[ESDR_BLOCK_PAYLOAD / 2U + 2U];
 
-		rx_store_block(out, esdr_hb_block(&rx.hb, p, n, wide, out), true);
+		rx_store_block(out, esdr_hb_block(&rx.hb, payload, sample_count, wide, out), true);
 	}
 }
 
@@ -443,15 +445,16 @@ static struct {
 	struct esdr_remote_gl_stats st;
 } gl;
 
-static void on_trig_block(const struct esdr_block_hdr *h, const uint8_t *p, uint32_t n)
+static void on_trig_block(const struct esdr_block_hdr *header, const uint8_t *payload,
+			  uint32_t sample_count)
 {
-	int64_t index = (int64_t)h->index;
+	int64_t index = (int64_t)header->index;
 
-	if (!trg.active || n > ESDR_BLOCK_PAYLOAD / 2U) {
+	if (!trg.active || sample_count > ESDR_BLOCK_PAYLOAD / 2U) {
 		return;
 	}
 	k_mutex_lock(&trg_lock, K_FOREVER);
-	if ((sys_le16_to_cpu(h->flags) & ESDR_BLK_GAP) != 0U) {
+	if ((sys_le16_to_cpu(header->flags) & ESDR_BLK_GAP) != 0U) {
 		if (trg.got != 0U) {
 			trg.st.broken++;
 		}
@@ -459,7 +462,7 @@ static void on_trig_block(const struct esdr_block_hdr *h, const uint8_t *p, uint
 		trg.got = 0;
 		trg.first = index;
 	}
-	if (index != trg.first + (int64_t)trg.got || trg.got + n > ESDR_TRIG_SAMPLES) {
+	if (index != trg.first + (int64_t)trg.got || trg.got + sample_count > ESDR_TRIG_SAMPLES) {
 		/* A block missing: this snapshot is lost, the next starts with ESDR_BLK_GAP. */
 		if (trg.got != 0U) {
 			trg.st.broken++;
@@ -469,8 +472,8 @@ static void on_trig_block(const struct esdr_block_hdr *h, const uint8_t *p, uint
 		k_mutex_unlock(&trg_lock);
 		return;
 	}
-	memcpy(&trg_buf[trg.fill][2U * trg.got], p, 2U * n);
-	trg.got += n;
+	memcpy(&trg_buf[trg.fill][2U * trg.got], payload, 2U * sample_count);
+	trg.got += sample_count;
 	if (trg.got == ESDR_TRIG_SAMPLES) {
 		trg.done = (int8_t)trg.fill;
 		trg.seq++;
@@ -484,12 +487,13 @@ static void on_trig_block(const struct esdr_block_hdr *h, const uint8_t *p, uint
 
 int esdr_remote_trig_start(uint16_t ratio_x16, uint32_t post)
 {
-	uint8_t le[4];
+	uint8_t post_le[4];
 	int ret;
 
 	esdr_remote_rx_stop();
-	sys_put_le32(post, le);
-	ret = esdr_remote_request(ESDR_REQ_SET_TRIGGER, ratio_x16, le, sizeof(le), NULL, 0);
+	sys_put_le32(post, post_le);
+	ret = esdr_remote_request(ESDR_REQ_SET_TRIGGER, ratio_x16, post_le, sizeof(post_le), NULL,
+				  0);
 	if (ret < 0) {
 		return ret;
 	}
@@ -544,10 +548,10 @@ bool esdr_remote_trig_get(int8_t *dst, uint32_t after, uint32_t *seq, uint32_t *
 	return fresh;
 }
 
-void esdr_remote_trig_stats(struct esdr_remote_trig_stats *st)
+void esdr_remote_trig_stats(struct esdr_remote_trig_stats *stats)
 {
 	k_mutex_lock(&trg_lock, K_FOREVER);
-	*st = trg.st;
+	*stats = trg.st;
 	k_mutex_unlock(&trg_lock);
 }
 
@@ -561,26 +565,30 @@ static int gl_seg_cb(const struct esdr_seg *seg, void *user)
 {
 	const unsigned int sh = MIN(seg->shift, 9U) + 5U;
 	const int32_t half = 16 * (int32_t)((1U << seg->shift) - 1U);
-	const int32_t oi = half - 32 * (int32_t)seg->dc_i, oq = half - 32 * (int32_t)seg->dc_q;
-	const uint32_t n = seg->pairs, skip = n > ESDR_MON_SAMPLES ? n - ESDR_MON_SAMPLES : 0U;
+	const int32_t offset_i = half - 32 * (int32_t)seg->dc_i,
+		      offset_q = half - 32 * (int32_t)seg->dc_q;
+	const uint32_t pairs = seg->pairs,
+		       skip = pairs > ESDR_MON_SAMPLES ? pairs - ESDR_MON_SAMPLES : 0U;
 	uint64_t gap = esdr_seg_track_gap(&gl.track, seg);
 
 	ARG_UNUSED(user);
 	gl.st.segments++;
-	gl.st.pairs += n;
+	gl.st.pairs += pairs;
 	if (gap != 0U && gap != ESDR_SEG_GAP_START) {
 		gl.st.gaps++;
 	}
 	if (!gl.monitor) {
 		return 0;
 	}
-	for (uint32_t k = skip; k < n; k++) {
-		int32_t i = CLAMP(((int32_t)seg->iq[2U * k] << sh) + oi, INT16_MIN, INT16_MAX);
-		int32_t q = CLAMP(((int32_t)seg->iq[2U * k + 1U] << sh) + oq, INT16_MIN, INT16_MAX);
+	for (uint32_t k = skip; k < pairs; k++) {
+		int32_t i =
+			CLAMP(((int32_t)seg->iq[2U * k] << sh) + offset_i, INT16_MIN, INT16_MAX);
+		int32_t q = CLAMP(((int32_t)seg->iq[2U * k + 1U] << sh) + offset_q, INT16_MIN,
+				  INT16_MAX);
 
 		*esdr_mon_slot(k) = (uint16_t)i | ((uint32_t)(uint16_t)q << 16);
 	}
-	esdr_mon_advance(n);
+	esdr_mon_advance(pairs);
 	return 0;
 }
 
@@ -639,20 +647,20 @@ bool esdr_remote_gl_busy(void)
 	return gl.active;
 }
 
-void esdr_remote_gl_stats(struct esdr_remote_gl_stats *st)
+void esdr_remote_gl_stats(struct esdr_remote_gl_stats *stats)
 {
 	k_mutex_lock(&rx_lock, K_FOREVER);
-	*st = gl.st;
+	*stats = gl.st;
 	k_mutex_unlock(&rx_lock);
 }
 
-int esdr_remote_gl_radio_stats(struct esdr_gapless_stats *st)
+int esdr_remote_gl_radio_stats(struct esdr_gapless_stats *stats)
 {
 	int ret;
 
 	/* An older radio sends fewer fields: the rest read 0. */
-	memset(st, 0, sizeof(*st));
-	ret = esdr_remote_request(ESDR_REQ_GET_GAPLESS_STATS, 0, NULL, 0, st, sizeof(*st));
+	memset(stats, 0, sizeof(*stats));
+	ret = esdr_remote_request(ESDR_REQ_GET_GAPLESS_STATS, 0, NULL, 0, stats, sizeof(*stats));
 	if (ret < 0) {
 		return ret;
 	}
@@ -666,26 +674,26 @@ void esdr_remote_gl_hook(void (*hook)(const uint8_t *blk))
 
 static void on_block(const uint8_t *blk)
 {
-	struct esdr_block_hdr h;
-	const int8_t *iq = (const int8_t *)(blk + sizeof(h));
-	uint32_t n;
+	struct esdr_block_hdr header;
+	const int8_t *iq_bytes = (const int8_t *)(blk + sizeof(header));
+	uint32_t sample_count;
 
-	memcpy(&h, blk, sizeof(h));
-	n = sys_le16_to_cpu(h.samples);
-	h.index = sys_le64_to_cpu(h.index);
-	if ((sys_le16_to_cpu(h.flags) & ESDR_BLK_SEG) != 0U) {
+	memcpy(&header, blk, sizeof(header));
+	sample_count = sys_le16_to_cpu(header.samples);
+	header.index = sys_le64_to_cpu(header.index);
+	if ((sys_le16_to_cpu(header.flags) & ESDR_BLK_SEG) != 0U) {
 		on_seg_block(blk);
 		return;
 	}
-	if ((sys_le16_to_cpu(h.flags) & ESDR_BLK_TRIGGER) != 0U) {
-		on_trig_block(&h, blk + sizeof(h), n);
+	if ((sys_le16_to_cpu(header.flags) & ESDR_BLK_TRIGGER) != 0U) {
+		on_trig_block(&header, blk + sizeof(header), sample_count);
 		return;
 	}
-	if ((sys_le16_to_cpu(h.flags) & ESDR_BLK_BURST) != 0U) {
-		uint32_t item = (sys_le16_to_cpu(h.flags) & ESDR_BLK_16BIT) != 0U ? 4U : 2U;
+	if ((sys_le16_to_cpu(header.flags) & ESDR_BLK_BURST) != 0U) {
+		uint32_t item = (sys_le16_to_cpu(header.flags) & ESDR_BLK_16BIT) != 0U ? 4U : 2U;
 
-		if (rx.active && rx.burst_mhz != 0U && n <= ESDR_BLOCK_PAYLOAD / item) {
-			on_burst_block(&h, blk + sizeof(h), n);
+		if (rx.active && rx.burst_mhz != 0U && sample_count <= ESDR_BLOCK_PAYLOAD / item) {
+			on_burst_block(&header, blk + sizeof(header), sample_count);
 			if ((rx.count != 0U && rx.st.samples >= rx.count) ||
 			    (rx.buf != NULL && !rx.wrap && rx.st.samples >= rx.cap)) {
 				rx.active = false;
@@ -693,30 +701,31 @@ static void on_block(const uint8_t *blk)
 		}
 		return;
 	}
-	if (!rx.active || rx.burst_mhz != 0U || (sys_le16_to_cpu(h.flags) & ESDR_BLK_16BIT) != 0U ||
-	    n > ESDR_BLOCK_PAYLOAD / 2U) {
+	if (!rx.active || rx.burst_mhz != 0U ||
+	    (sys_le16_to_cpu(header.flags) & ESDR_BLK_16BIT) != 0U ||
+	    sample_count > ESDR_BLOCK_PAYLOAD / 2U) {
 		return;
 	}
-	bool flagged = (sys_le16_to_cpu(h.flags) & (ESDR_BLK_GAP | ESDR_BLK_OVERFLOW)) != 0U;
+	bool flagged = (sys_le16_to_cpu(header.flags) & (ESDR_BLK_GAP | ESDR_BLK_OVERFLOW)) != 0U;
 	uint64_t stored = rx.st.samples;
 
-	if (rx.have_index && h.index != rx.next_index) {
+	if (rx.have_index && header.index != rx.next_index) {
 		rx.st.gaps++;
-		if (h.index > rx.next_index) {
-			rx.st.gap_samples += h.index - rx.next_index;
+		if (header.index > rx.next_index) {
+			rx.st.gap_samples += header.index - rx.next_index;
 		}
 	}
-	if (rx.have_index && (h.index != rx.next_index || flagged)) {
+	if (rx.have_index && (header.index != rx.next_index || flagged)) {
 		/* The radio's index jumps over what it dropped; a request's restart (rx_end() on
 		 * the radio) keeps it and only flags the block: one sample then. */
-		rd_hole(h.index > rx.next_index ? h.index - rx.next_index : 1U);
+		rd_hole(header.index > rx.next_index ? header.index - rx.next_index : 1U);
 	}
 	rx.have_index = true;
-	rx.next_index = h.index + n;
+	rx.next_index = header.index + sample_count;
 	if (flagged) {
 		rx.st.overflows++;
 	}
-	rx_store_block(iq, n, false);
+	rx_store_block(iq_bytes, sample_count, false);
 	rd_publish((uint32_t)(rx.st.samples - stored));
 	if ((rx.count != 0U && rx.st.samples >= rx.count) ||
 	    (rx.buf != NULL && !rx.wrap && rx.st.samples >= rx.cap)) {
@@ -744,11 +753,11 @@ static void frame_done(uint8_t *blk, void *user)
 	k_mutex_unlock(&rx_lock);
 }
 
-static void parser_fn(void *a, void *b, void *c)
+static void parser_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		if (k_sem_take(&ring_sem, K_MSEC(20)) != 0 && esdr_link_busy(&link)) {
 			/* 20 ms without a byte inside a frame: it lost bytes (the radio sends a
@@ -758,11 +767,11 @@ static void parser_fn(void *a, void *b, void *c)
 		/* What the ring holds, a block's worth at a time (up to its wrap): the room goes
 		 * back to the reader as it is parsed. */
 		while (ring_tail != ring_head) {
-			uint32_t at = ring_tail % RING_BYTES;
-			uint32_t k = MIN(MIN(ring_head - ring_tail, RING_BYTES - at),
+			uint32_t ring_at = ring_tail % RING_BYTES;
+			uint32_t k = MIN(MIN(ring_head - ring_tail, RING_BYTES - ring_at),
 					 (uint32_t)ESDR_BLOCK_BYTES);
 
-			esdr_link_feed(&link, &ring[at], k);
+			esdr_link_feed(&link, &ring[ring_at], k);
 			ring_tail += k;
 		}
 	}
@@ -787,36 +796,36 @@ static struct {
 static K_SEM_DEFINE(tx_go, 0, 1);
 static struct k_spinlock gen_lock;
 
-static int8_t to_s8(float v)
+static int8_t to_s8(float value)
 {
-	float f = v / 256.0f;
+	float scaled = value / 256.0f;
 
-	return (int8_t)(f > 127.0f ? 127 : (f < -127.0f ? -127 : (int)f));
+	return (int8_t)(scaled > 127.0f ? 127 : (scaled < -127.0f ? -127 : (int)scaled));
 }
 
-/* The waveform at phase @p ph (turns, 0 to 1), full scale +-32767, as esdr_tx.c on the S3. */
-static void wave_at(enum esdr_wave wave, float ph, float *i, float *q)
+/* The waveform at phase @p phase (turns, 0 to 1), full scale +-32767, as esdr_tx.c on the S3. */
+static void wave_at(enum esdr_wave wave, float phase, float *i, float *q)
 {
 	const float tau = 6.2831853f;
 
 	*q = 0.0f;
 	switch (wave) {
 	case ESDR_WAVE_SIN:
-		*i = 32767.0f * sinf(tau * ph);
-		*q = -32767.0f * cosf(tau * ph);
+		*i = 32767.0f * sinf(tau * phase);
+		*q = -32767.0f * cosf(tau * phase);
 		break;
 	case ESDR_WAVE_COS:
-		*i = 32767.0f * cosf(tau * ph);
-		*q = 32767.0f * sinf(tau * ph);
+		*i = 32767.0f * cosf(tau * phase);
+		*q = 32767.0f * sinf(tau * phase);
 		break;
 	case ESDR_WAVE_SQR:
-		*i = ph < 0.5f ? 32767.0f : -32767.0f;
+		*i = phase < 0.5f ? 32767.0f : -32767.0f;
 		break;
 	case ESDR_WAVE_TRI:
-		*i = (ph < 0.5f ? ph : 1.0f - ph) * 4.0f * 32767.0f - 32767.0f;
+		*i = (phase < 0.5f ? phase : 1.0f - phase) * 4.0f * 32767.0f - 32767.0f;
 		break;
 	case ESDR_WAVE_SAW:
-		*i = (ph * 2.0f - 1.0f) * 32767.0f;
+		*i = (phase * 2.0f - 1.0f) * 32767.0f;
 		break;
 	default:
 		*i = 32767.0f;
@@ -824,15 +833,15 @@ static void wave_at(enum esdr_wave wave, float ph, float *i, float *q)
 	}
 }
 
-/* The next @p k pairs into @p p (8 bit), from the buffer at *@p pos or the generator. */
-static void tx_fill(int8_t *p, size_t k, size_t *pos, float *phase)
+/* The next @p k pairs into @p out (8 bit), from the buffer at *@p pos or the generator. */
+static void tx_fill(int8_t *out, size_t k, size_t *pos, float *phase)
 {
 	float scale = tx.scale;
 
 	if (!tx.use_gen) {
 		for (size_t j = 0; j < k; j++) {
-			p[2U * j] = to_s8((float)tx.buf[2U * *pos] * scale);
-			p[2U * j + 1U] = to_s8((float)tx.buf[2U * *pos + 1U] * scale);
+			out[2U * j] = to_s8((float)tx.buf[2U * *pos] * scale);
+			out[2U * j + 1U] = to_s8((float)tx.buf[2U * *pos + 1U] * scale);
 			if (++*pos == tx.n && tx.repeat) {
 				*pos = 0;
 			}
@@ -841,27 +850,27 @@ static void tx_fill(int8_t *p, size_t k, size_t *pos, float *phase)
 	}
 
 	k_spinlock_key_t key = k_spin_lock(&gen_lock);
-	struct esdr_gen g = tx.gen;
+	struct esdr_gen settings = tx.gen;
 
 	k_spin_unlock(&gen_lock, key);
 	for (size_t j = 0; j < k; j++) {
 		float i, q;
 
-		wave_at(g.wave, *phase, &i, &q);
-		p[2U * j] = to_s8((i * g.amp + g.dc_i * 32767.0f) * scale);
-		p[2U * j + 1U] = to_s8((q * g.amp + g.dc_q * 32767.0f) * scale);
-		*phase += g.cycles;
+		wave_at(settings.wave, *phase, &i, &q);
+		out[2U * j] = to_s8((i * settings.amp + settings.dc_i * 32767.0f) * scale);
+		out[2U * j + 1U] = to_s8((q * settings.amp + settings.dc_q * 32767.0f) * scale);
+		*phase += settings.cycles;
 		*phase -= floorf(*phase);
 	}
 }
 
-static void feeder_fn(void *a, void *b, void *c)
+static void feeder_fn(void *p1, void *p2, void *p3)
 {
 	static int8_t out[ESDR_BLOCK_BYTES];
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		size_t pos = 0;
 		float phase = 0.0f;
@@ -902,15 +911,15 @@ static struct k_thread feeder_thread;
 static K_SEM_DEFINE(burst_go, 0, 1);
 static volatile bool burst_running;
 
-static void burst_fn(void *a, void *b, void *c)
+static void burst_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		(void)k_sem_take(&burst_go, K_FOREVER);
 		while (rx.active && rx.burst_mhz != 0U) {
-			uint8_t le[4];
+			uint8_t count_le[4];
 
 			/* A display-only run: a burst per monitor read, no more. */
 			if (rx.buf == NULL && rx.count == 0U && !esdr_mon_read) {
@@ -918,9 +927,9 @@ static void burst_fn(void *a, void *b, void *c)
 				continue;
 			}
 			esdr_mon_read = false;
-			sys_put_le32(ESDR_BURST_MAX, le);
-			if (esdr_remote_request(ESDR_REQ_CAPTURE_BURST, rx.burst_mhz, le, sizeof(le),
-						NULL, 0) < 0) {
+			sys_put_le32(ESDR_BURST_MAX, count_le);
+			if (esdr_remote_request(ESDR_REQ_CAPTURE_BURST, rx.burst_mhz, count_le,
+						sizeof(count_le), NULL, 0) < 0) {
 				rx.st.overflows++;
 				k_msleep(10);
 			}
@@ -977,7 +986,7 @@ int esdr_remote_init(const struct esdr_info **out)
 
 int esdr_remote_rx_start(uint32_t rate, int16_t *buf, size_t cap, uint64_t count, bool wrap)
 {
-	uint8_t le[4];
+	uint8_t rate_le[4];
 	int ret;
 
 	esdr_remote_rx_stop();
@@ -985,8 +994,8 @@ int esdr_remote_rx_start(uint32_t rate, int16_t *buf, size_t cap, uint64_t count
 	if (ret < 0) {
 		return ret;
 	}
-	sys_put_le32(rate, le);
-	ret = esdr_remote_request(ESDR_REQ_SET_SAMPLE_RATE, 0, le, sizeof(le), NULL, 0);
+	sys_put_le32(rate, rate_le);
+	ret = esdr_remote_request(ESDR_REQ_SET_SAMPLE_RATE, 0, rate_le, sizeof(rate_le), NULL, 0);
 	if (ret < 0) {
 		return ret;
 	}
@@ -1057,10 +1066,32 @@ uint64_t esdr_remote_rx_count(void)
 	return rx.st.samples;
 }
 
-void esdr_remote_rx_stats(struct esdr_remote_rx_stats *st)
+void esdr_remote_rx_stats(struct esdr_remote_rx_stats *stats)
 {
-	*st = rx.st;
-	st->resyncs = link.resyncs - rx.resyncs0;
+	*stats = rx.st;
+	stats->resyncs = link.resyncs - rx.resyncs0;
+}
+
+/* The index and the applied hole count of a reader moved on to pos, with no hole lost: the newest
+ * hole at or before pos that it has not applied gives them, else it moves on by the distance. */
+static void rd_follow(const struct esdr_remote_rx_reader *reader, uint32_t holes, uint32_t pos,
+		      uint64_t *index, uint32_t *applied)
+{
+	uint32_t hole_index;
+
+	for (hole_index = holes; hole_index > reader->holes; hole_index--) {
+		if (rd.hole[(hole_index - 1U) % RD_HOLES].at - reader->pos <= pos - reader->pos) {
+			break;
+		}
+	}
+	if (hole_index > reader->holes) {
+		*index = rd.hole[(hole_index - 1U) % RD_HOLES].index +
+			 (pos - rd.hole[(hole_index - 1U) % RD_HOLES].at);
+		*applied = hole_index;
+	} else {
+		*index = reader->index + (pos - reader->pos);
+		*applied = reader->holes;
+	}
 }
 
 /*
@@ -1071,49 +1102,39 @@ void esdr_remote_rx_stats(struct esdr_remote_rx_stats *st)
  * it goes to the oldest one kept. Slot k of the log holds hole k until the parser logs hole
  * k + RD_HOLES: what was read is good while the count stays below that afterwards.
  */
-static void rd_place(struct esdr_remote_rx_reader *r, uint32_t back)
+static void rd_place(struct esdr_remote_rx_reader *reader, uint32_t back)
 {
 	for (;;) {
-		uint32_t wr = __atomic_load_n(&rd.written, __ATOMIC_ACQUIRE);
+		uint32_t written = __atomic_load_n(&rd.written, __ATOMIC_ACQUIRE);
 		uint32_t holes = __atomic_load_n(&rd.holes, __ATOMIC_ACQUIRE);
 		uint32_t first = holes >= RD_HOLES ? holes - RD_HOLES + 1U : 0U;
-		uint32_t pos = wr - back, k, lo, applied;
+		uint32_t pos = written - back, hole_floor, applied;
 		uint64_t index;
 
-		if (r->holes < first) {
-			lo = first;
+		if (reader->holes < first) {
+			hole_floor = first;
 			pos = rd.hole[first % RD_HOLES].at;
 			index = rd.hole[first % RD_HOLES].index;
 			applied = first + 1U;
 		} else {
-			lo = r->holes;
-			for (k = holes; k > r->holes; k--) {
-				if (rd.hole[(k - 1U) % RD_HOLES].at - r->pos <= pos - r->pos) {
-					break;
-				}
-			}
-			if (k > r->holes) {
-				index = rd.hole[(k - 1U) % RD_HOLES].index +
-					(pos - rd.hole[(k - 1U) % RD_HOLES].at);
-				applied = k;
-			} else {
-				index = r->index + (pos - r->pos);
-				applied = r->holes;
-			}
+			hole_floor = reader->holes;
+			rd_follow(reader, holes, pos, &index, &applied);
 		}
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
-		if (__atomic_load_n(&rd.holes, __ATOMIC_RELAXED) - lo >= RD_HOLES) {
+		if (__atomic_load_n(&rd.holes, __ATOMIC_RELAXED) - hole_floor >= RD_HOLES) {
 			continue;
 		}
-		r->rpos = (uint32_t)(((uint64_t)r->rpos + (pos - r->pos) % r->cap) % r->cap);
-		r->pos = pos;
-		r->index = index;
-		r->holes = applied;
+		reader->rpos =
+			(uint32_t)(((uint64_t)reader->rpos + (pos - reader->pos) % reader->cap) %
+				   reader->cap);
+		reader->pos = pos;
+		reader->index = index;
+		reader->holes = applied;
 		return;
 	}
 }
 
-int esdr_remote_rx_reader_init(struct esdr_remote_rx_reader *r)
+int esdr_remote_rx_reader_init(struct esdr_remote_rx_reader *reader)
 {
 	int ret = 0;
 
@@ -1124,7 +1145,7 @@ int esdr_remote_rx_reader_init(struct esdr_remote_rx_reader *r)
 	    rx.cap <= 2U * RD_SLACK || rx.cap > INT32_MAX) {
 		ret = -ENODEV;
 	} else {
-		*r = (struct esdr_remote_rx_reader){
+		*reader = (struct esdr_remote_rx_reader){
 			.w = (const uint32_t *)(const void *)rx.buf,
 			.cap = (uint32_t)rx.cap,
 			.pos = rd.written,
@@ -1138,78 +1159,79 @@ int esdr_remote_rx_reader_init(struct esdr_remote_rx_reader *r)
 	return ret;
 }
 
-uint32_t esdr_remote_rx_peek(struct esdr_remote_rx_reader *r, const uint32_t **w, uint64_t *index,
-			     uint32_t max)
+uint32_t esdr_remote_rx_peek(struct esdr_remote_rx_reader *reader, const uint32_t **words,
+			     uint64_t *index, uint32_t max)
 {
 	/* A second try after a lap or a log slot reused under it; a third gives up for now. */
 	for (uint32_t tries = 0; tries < 3U; tries++) {
-		uint32_t wr = __atomic_load_n(&rd.written, __ATOMIC_ACQUIRE);
+		uint32_t written = __atomic_load_n(&rd.written, __ATOMIC_ACQUIRE);
 		uint32_t holes = __atomic_load_n(&rd.holes, __ATOMIC_ACQUIRE);
 		uint32_t avail;
 		bool reused = false;
 
-		if (__atomic_load_n(&rd.gen, __ATOMIC_ACQUIRE) != r->gen) {
+		if (__atomic_load_n(&rd.gen, __ATOMIC_ACQUIRE) != reader->gen) {
 			return 0U;
 		}
-		avail = wr - r->pos;
-		if (avail > r->cap - RD_SLACK || holes - r->holes >= RD_HOLES) {
+		avail = written - reader->pos;
+		if (avail > reader->cap - RD_SLACK || holes - reader->holes >= RD_HOLES) {
 			/* Lapped (or too many holes to follow): on from half a ring back. */
-			r->lapped++;
-			rd_place(r, r->cap / 2U);
+			reader->lapped++;
+			rd_place(reader, reader->cap / 2U);
 			continue;
 		}
 		/* Holes at this position: the index jumps; the next one ends the run. */
-		while (r->holes < holes) {
-			uint32_t at = rd.hole[r->holes % RD_HOLES].at;
-			uint64_t to_index = rd.hole[r->holes % RD_HOLES].index;
+		while (reader->holes < holes) {
+			uint32_t hole_at = rd.hole[reader->holes % RD_HOLES].at;
+			uint64_t to_index = rd.hole[reader->holes % RD_HOLES].index;
 
 			__atomic_thread_fence(__ATOMIC_ACQUIRE);
-			if (__atomic_load_n(&rd.holes, __ATOMIC_RELAXED) - r->holes >= RD_HOLES) {
+			if (__atomic_load_n(&rd.holes, __ATOMIC_RELAXED) - reader->holes >=
+			    RD_HOLES) {
 				reused = true;
 				break;
 			}
-			if (at != r->pos) {
-				avail = MIN(avail, at - r->pos);
+			if (hole_at != reader->pos) {
+				avail = MIN(avail, hole_at - reader->pos);
 				break;
 			}
-			r->index = to_index;
-			r->holes++;
+			reader->index = to_index;
+			reader->holes++;
 		}
 		if (reused) {
 			continue;
 		}
-		avail = MIN(avail, MIN(max, r->cap - r->rpos));
-		*w = &r->w[r->rpos];
-		*index = r->index;
+		avail = MIN(avail, MIN(max, reader->cap - reader->rpos));
+		*words = &reader->w[reader->rpos];
+		*index = reader->index;
 		return avail;
 	}
 	return 0U;
 }
 
-bool esdr_remote_rx_advance(struct esdr_remote_rx_reader *r, uint32_t n)
+bool esdr_remote_rx_advance(struct esdr_remote_rx_reader *reader, uint32_t count)
 {
-	uint32_t wr;
+	uint32_t written;
 
 	/* The samples read before the count (an acquire load would not hold earlier loads back). */
 	__atomic_thread_fence(__ATOMIC_ACQUIRE);
-	wr = __atomic_load_n(&rd.written, __ATOMIC_ACQUIRE);
+	written = __atomic_load_n(&rd.written, __ATOMIC_ACQUIRE);
 	/* Good while the parser has not come round to them, a block it may be storing included. */
-	const bool ok = wr - r->pos + RD_BLOCK <= r->cap &&
-			__atomic_load_n(&rd.gen, __ATOMIC_ACQUIRE) == r->gen;
+	const bool still_valid = written - reader->pos + RD_BLOCK <= reader->cap &&
+				 __atomic_load_n(&rd.gen, __ATOMIC_ACQUIRE) == reader->gen;
 
-	r->pos += n;
-	r->index += n;
-	r->rpos += n;
-	if (r->rpos >= r->cap) {
-		r->rpos -= r->cap;
+	reader->pos += count;
+	reader->index += count;
+	reader->rpos += count;
+	if (reader->rpos >= reader->cap) {
+		reader->rpos -= reader->cap;
 	}
-	return ok;
+	return still_valid;
 }
 
-int esdr_remote_tx_start(uint32_t rate, const int16_t *buf, size_t n, bool repeat,
+int esdr_remote_tx_start(uint32_t rate, const int16_t *buf, size_t sample_count, bool repeat,
 			 const struct esdr_gen *gen, uint64_t count, float scale)
 {
-	uint8_t le[4];
+	uint8_t rate_le[4];
 	int ret;
 
 	esdr_remote_tx_stop();
@@ -1218,8 +1240,8 @@ int esdr_remote_tx_start(uint32_t rate, const int16_t *buf, size_t n, bool repea
 	if (ret < 0) {
 		return ret;
 	}
-	sys_put_le32(rate, le);
-	ret = esdr_remote_request(ESDR_REQ_SET_SAMPLE_RATE, 0, le, sizeof(le), NULL, 0);
+	sys_put_le32(rate, rate_le);
+	ret = esdr_remote_request(ESDR_REQ_SET_SAMPLE_RATE, 0, rate_le, sizeof(rate_le), NULL, 0);
 	if (ret < 0) {
 		return ret;
 	}
@@ -1228,7 +1250,7 @@ int esdr_remote_tx_start(uint32_t rate, const int16_t *buf, size_t n, bool repea
 		return ret;
 	}
 	tx.buf = buf;
-	tx.n = n;
+	tx.n = sample_count;
 	tx.repeat = repeat;
 	tx.use_gen = buf == NULL;
 	if (gen != NULL) {

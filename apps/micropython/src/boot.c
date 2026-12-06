@@ -33,11 +33,11 @@ int mp_usbd_init(void)
 ESP_SDR_STACK_DEFINE(mp_stack, CONFIG_APP_MP_STACK_SIZE);
 static struct k_thread mp_thread;
 
-static void mp_entry(void *a, void *b, void *c)
+static void mp_entry(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	(void)real_main();
 }
 

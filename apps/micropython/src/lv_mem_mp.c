@@ -37,14 +37,14 @@ void *lv_malloc_core(size_t size)
 	return m_malloc_maybe(size);
 }
 
-void *lv_realloc_core(void *p, size_t new_size)
+void *lv_realloc_core(void *block, size_t new_size)
 {
-	return m_realloc_maybe(p, new_size, true);
+	return m_realloc_maybe(block, new_size, true);
 }
 
-void lv_free_core(void *p)
+void lv_free_core(void *block)
 {
-	m_free(p);
+	m_free(block);
 }
 
 void lv_mem_monitor_core(lv_mem_monitor_t *mon_p)

@@ -234,10 +234,11 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_init_obj, esdr_init);
  * 2404999936) to the nearest kHz, the LO's step: truncated, the C6 tuned 2404 MHz plus a 1000 kHz
  * offset, a second retune.
  */
-static uint64_t hz_of(mp_obj_t hz)
+static uint64_t hz_of(mp_obj_t freq_obj)
 {
-	int64_t want = mp_obj_is_int(hz) ? mp_obj_get_ll(hz)
-					 : (int64_t)llroundf((float)mp_obj_get_float(hz) / 1e3f) * 1000;
+	int64_t want = mp_obj_is_int(freq_obj)
+			       ? mp_obj_get_ll(freq_obj)
+			       : (int64_t)llroundf((float)mp_obj_get_float(freq_obj) / 1e3f) * 1000;
 
 	if (want < 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("frequency out of range"));
@@ -251,27 +252,27 @@ static uint64_t hz_of(mp_obj_t hz)
  */
 static uint64_t took_hz;
 
-static int set_freq(uint64_t hz)
+static int set_freq(uint64_t freq_hz)
 {
-	uint8_t le[8];
+	uint8_t freq_le[8];
 
-	sys_put_le64(hz, le);
-	return esdr_remote_request(ESDR_REQ_SET_FREQ, 0, le, sizeof(le), NULL, 0);
+	sys_put_le64(freq_hz, freq_le);
+	return esdr_remote_request(ESDR_REQ_SET_FREQ, 0, freq_le, sizeof(freq_le), NULL, 0);
 }
 
 /*
  * The radio's state, status 0 from a device that sends none (ESDR_STATE_MIN_SIZE): nothing known
  * of the lock.
  */
-static void get_state(struct esdr_state *st)
+static void get_state(struct esdr_state *state)
 {
 	int ret;
 
-	memset(st, 0, sizeof(*st));
-	ret = esdr_remote_request(ESDR_REQ_GET_STATE, 0, NULL, 0, st, sizeof(*st));
+	memset(state, 0, sizeof(*state));
+	ret = esdr_remote_request(ESDR_REQ_GET_STATE, 0, NULL, 0, state, sizeof(*state));
 	esdr_check(ret < 0 ? ret : ret >= (int)ESDR_STATE_MIN_SIZE ? 0 : -EPROTO);
-	if (ret < (int)sizeof(*st)) {
-		st->status = 0;
+	if (ret < (int)sizeof(*state)) {
+		state->status = 0;
 	}
 }
 
@@ -282,81 +283,82 @@ static mp_obj_t esdr_tune(size_t n_args, const mp_obj_t *pos_args, mp_map_t *kw_
 		{MP_QSTR_offset, MP_ARG_KW_ONLY | MP_ARG_BOOL, {.u_bool = true}},
 	};
 	mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
-	struct esdr_state st;
-	uint64_t hz;
+	struct esdr_state state;
+	uint64_t freq_hz;
 
 	mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, args);
 	need_radio();
-	hz = hz_of(args[0].u_obj);
+	freq_hz = hz_of(args[0].u_obj);
 	if (took_hz == 0U) {
 		/* Where the radio is: one request an app, not one a tune. */
-		get_state(&st);
-		if ((st.status & ESDR_STATUS_LO_UNLOCKED) == 0U) {
-			took_hz = sys_le64_to_cpu(st.freq_hz);
+		get_state(&state);
+		if ((state.status & ESDR_STATUS_LO_UNLOCKED) == 0U) {
+			took_hz = sys_le64_to_cpu(state.freq_hz);
 		}
 	}
-	esdr_check(set_freq(hz));
-	get_state(&st);
+	esdr_check(set_freq(freq_hz));
+	get_state(&state);
 	/*
 	 * A radio behind a link tunes as asked and tells: back to where it was, as a radio on the
 	 * chip goes back after a refusal (esdr_local.c).
 	 */
-	if ((st.status & ESDR_STATUS_LO_UNLOCKED) != 0U) {
+	if ((state.status & ESDR_STATUS_LO_UNLOCKED) != 0U) {
 		if (took_hz != 0U) {
 			(void)set_freq(took_hz);
 		}
 		esdr_check(-ERANGE);
 	}
-	took_hz = hz;
-	return mp_obj_new_float((mp_float_t)sys_le64_to_cpu(st.center_hz));
+	took_hz = freq_hz;
+	return mp_obj_new_float((mp_float_t)sys_le64_to_cpu(state.center_hz));
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(esdr_tune_obj, 1, esdr_tune);
 
 static mp_obj_t esdr_freq_range(void)
 {
-	mp_obj_t hz[2];
+	mp_obj_t range[2];
 
 	need_radio();
-	hz[0] = mp_obj_new_int_from_ull(radio->freq_min_hz);
-	hz[1] = mp_obj_new_int_from_ull(radio->freq_max_hz);
-	return mp_obj_new_tuple(2, hz);
+	range[0] = mp_obj_new_int_from_ull(radio->freq_min_hz);
+	range[1] = mp_obj_new_int_from_ull(radio->freq_max_hz);
+	return mp_obj_new_tuple(2, range);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_freq_range_obj, esdr_freq_range);
 
 /* radio_state() -> dict: the radio's settings (struct esdr_state), as it reports them. */
 static mp_obj_t esdr_radio_state_fn(void)
 {
-	struct esdr_state st;
-	mp_obj_t d = mp_obj_new_dict(8);
+	struct esdr_state state;
+	mp_obj_t state_dict = mp_obj_new_dict(8);
 
 	need_radio();
-	get_state(&st);
-#define PUT(name, val) mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
-	PUT(mode, MP_OBJ_NEW_SMALL_INT(st.mode));
-	PUT(bits, MP_OBJ_NEW_SMALL_INT(st.bits));
-	PUT(rx_gain, MP_OBJ_NEW_SMALL_INT(st.rx_gain == ESDR_GAIN_AUTO ? -1 : st.rx_gain));
-	PUT(tx_gain, MP_OBJ_NEW_SMALL_INT(st.tx_gain));
-	PUT(freq, mp_obj_new_int_from_ull(st.freq_hz));
-	PUT(centre, mp_obj_new_int_from_ull(st.center_hz));
-	PUT(rate, mp_obj_new_int_from_uint(st.sample_rate_hz));
-	PUT(bandwidth, mp_obj_new_int_from_uint(st.bandwidth_hz));
-	PUT(locked, (st.status & ESDR_STATUS_LO_CHECKED) == 0U ? mp_const_none
-		    : mp_obj_new_bool((st.status & ESDR_STATUS_LO_UNLOCKED) == 0U));
+	get_state(&state);
+#define PUT(name, val) mp_obj_dict_store(state_dict, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
+	PUT(mode, MP_OBJ_NEW_SMALL_INT(state.mode));
+	PUT(bits, MP_OBJ_NEW_SMALL_INT(state.bits));
+	PUT(rx_gain, MP_OBJ_NEW_SMALL_INT(state.rx_gain == ESDR_GAIN_AUTO ? -1 : state.rx_gain));
+	PUT(tx_gain, MP_OBJ_NEW_SMALL_INT(state.tx_gain));
+	PUT(freq, mp_obj_new_int_from_ull(state.freq_hz));
+	PUT(centre, mp_obj_new_int_from_ull(state.center_hz));
+	PUT(rate, mp_obj_new_int_from_uint(state.sample_rate_hz));
+	PUT(bandwidth, mp_obj_new_int_from_uint(state.bandwidth_hz));
+	PUT(locked, (state.status & ESDR_STATUS_LO_CHECKED) == 0U
+			    ? mp_const_none
+			    : mp_obj_new_bool((state.status & ESDR_STATUS_LO_UNLOCKED) == 0U));
 #undef PUT
-	return d;
+	return state_dict;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_radio_state_obj, esdr_radio_state_fn);
 
 /* temp() -> float: the radio chip's die temperature in degC. */
 static mp_obj_t esdr_temp_fn(void)
 {
-	uint8_t b[2];
+	uint8_t temp_le[2];
 	int ret;
 
 	need_radio();
-	ret = esdr_remote_request(ESDR_REQ_GET_TEMP, 0, NULL, 0, b, sizeof(b));
-	esdr_check(ret < 0 ? ret : ret == (int)sizeof(b) ? 0 : -EPROTO);
-	return mp_obj_new_float((mp_float_t)(int16_t)sys_get_le16(b) / 10);
+	ret = esdr_remote_request(ESDR_REQ_GET_TEMP, 0, NULL, 0, temp_le, sizeof(temp_le));
+	esdr_check(ret < 0 ? ret : ret == (int)sizeof(temp_le) ? 0 : -EPROTO);
+	return mp_obj_new_float((mp_float_t)(int16_t)sys_get_le16(temp_le) / 10);
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_temp_obj, esdr_temp_fn);
 
@@ -364,15 +366,17 @@ static mp_obj_t esdr_rx_gain(size_t n_args, const mp_obj_t *args)
 {
 	need_radio();
 	if (n_args == 0) {
-		struct esdr_state st;
+		struct esdr_state state;
 
-		esdr_check(esdr_remote_request(ESDR_REQ_GET_STATE, 0, NULL, 0, &st, sizeof(st)));
-		return MP_OBJ_NEW_SMALL_INT(st.rx_gain == ESDR_GAIN_AUTO ? -1 : st.rx_gain);
+		esdr_check(
+			esdr_remote_request(ESDR_REQ_GET_STATE, 0, NULL, 0, &state, sizeof(state)));
+		return MP_OBJ_NEW_SMALL_INT(state.rx_gain == ESDR_GAIN_AUTO ? -1 : state.rx_gain);
 	}
-	mp_int_t g = mp_obj_get_int(args[0]);
+	mp_int_t gain = mp_obj_get_int(args[0]);
 
-	esdr_check(esdr_remote_request(ESDR_REQ_SET_RX_GAIN, g < 0 ? ESDR_GAIN_AUTO : (uint16_t)g,
-				       NULL, 0, NULL, 0));
+	esdr_check(esdr_remote_request(ESDR_REQ_SET_RX_GAIN,
+				       gain < 0 ? ESDR_GAIN_AUTO : (uint16_t)gain, NULL, 0, NULL,
+				       0));
 	return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_rx_gain_obj, 0, 1, esdr_rx_gain);
@@ -393,11 +397,12 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_tx_gain_max_obj, esdr_tx_gain_max);
 
 static mp_obj_t esdr_rx_bandwidth(mp_obj_t hz_in)
 {
-	uint8_t le[4];
+	uint8_t bandwidth_le[4];
 
 	need_radio();
-	sys_put_le32((uint32_t)mp_obj_get_int(hz_in), le);
-	esdr_check(esdr_remote_request(ESDR_REQ_SET_BANDWIDTH, 0, le, sizeof(le), NULL, 0));
+	sys_put_le32((uint32_t)mp_obj_get_int(hz_in), bandwidth_le);
+	esdr_check(esdr_remote_request(ESDR_REQ_SET_BANDWIDTH, 0, bandwidth_le,
+				       sizeof(bandwidth_le), NULL, 0));
 	return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(esdr_rx_bandwidth_obj, esdr_rx_bandwidth);
@@ -425,7 +430,7 @@ static mp_obj_t esdr_rx_start_fn(size_t n_args, const mp_obj_t *pos_args, mp_map
 		{MP_QSTR_fsk, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_const_none}},
 	};
 	mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
-	mp_buffer_info_t bi = {0};
+	mp_buffer_info_t buffer_info = {0};
 	int16_t *buf = NULL;
 	size_t cap = 0;
 
@@ -449,12 +454,12 @@ static mp_obj_t esdr_rx_start_fn(size_t n_args, const mp_obj_t *pos_args, mp_map
 	}
 	need_radio();
 	if (args[ARG_buf].u_obj != mp_const_none) {
-		mp_get_buffer_raise(args[ARG_buf].u_obj, &bi, MP_BUFFER_WRITE);
-		if ((((uintptr_t)bi.buf) & 3U) != 0U || bi.len < 4U) {
+		mp_get_buffer_raise(args[ARG_buf].u_obj, &buffer_info, MP_BUFFER_WRITE);
+		if ((((uintptr_t)buffer_info.buf) & 3U) != 0U || buffer_info.len < 4U) {
 			mp_raise_ValueError(MP_ERROR_TEXT("buf: aligned, at least one sample"));
 		}
-		buf = bi.buf;
-		cap = bi.len / 4U;
+		buf = buffer_info.buf;
+		cap = buffer_info.len / 4U;
 	}
 	MP_STATE_PORT(esdr_rx_buf) = args[ARG_buf].u_obj;
 	if (burst) {
@@ -498,14 +503,14 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_rx_count_obj, esdr_rx_count_fn);
 static mp_obj_t esdr_rx_wait_fn(size_t n_args, const mp_obj_t *args)
 {
 	mp_int_t timeout = n_args > 0 ? mp_obj_get_int(args[0]) : -1;
-	mp_uint_t t0 = mp_hal_ticks_ms();
+	mp_uint_t start_ms = mp_hal_ticks_ms();
 	nlr_buf_t nlr;
 
 	if (nlr_push(&nlr) == 0) {
 		/* 1 ms a look: nothing wakes the wait when a capture ends (the Scan app waits on
 		 * each hop's). */
 		while (esdr_remote_rx_busy() &&
-		       (timeout < 0 || mp_hal_ticks_ms() - t0 < (mp_uint_t)timeout)) {
+		       (timeout < 0 || mp_hal_ticks_ms() - start_ms < (mp_uint_t)timeout)) {
 			mp_event_wait_ms(1);
 		}
 		nlr_pop();
@@ -524,24 +529,24 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_rx_wait_obj, 0, 1, esdr_rx_wait_
 
 static mp_obj_t esdr_rx_stats_fn(void)
 {
-	struct esdr_remote_rx_stats st;
-	mp_obj_t d = mp_obj_new_dict(5);
+	struct esdr_remote_rx_stats stats;
+	mp_obj_t stats_dict = mp_obj_new_dict(5);
 
-	esdr_remote_rx_stats(&st);
-#define PUT(name, val) mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
-	PUT(samples, mp_obj_new_int_from_ull(st.samples));
-	PUT(gaps, mp_obj_new_int_from_uint(st.gaps));
-	PUT(gap_samples, mp_obj_new_int_from_ull(st.gap_samples));
-	PUT(overflows, mp_obj_new_int_from_uint(st.overflows));
-	PUT(resyncs, mp_obj_new_int_from_uint(st.resyncs));
+	esdr_remote_rx_stats(&stats);
+#define PUT(name, val) mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
+	PUT(samples, mp_obj_new_int_from_ull(stats.samples));
+	PUT(gaps, mp_obj_new_int_from_uint(stats.gaps));
+	PUT(gap_samples, mp_obj_new_int_from_ull(stats.gap_samples));
+	PUT(overflows, mp_obj_new_int_from_uint(stats.overflows));
+	PUT(resyncs, mp_obj_new_int_from_uint(stats.resyncs));
 #undef PUT
-	return d;
+	return stats_dict;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_rx_stats_obj, esdr_rx_stats_fn);
 
 /* ---- triggered snapshots ---- */
 
-static mp_obj_t esdr_trig_start_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *kw)
+static mp_obj_t esdr_trig_start_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *kwargs)
 {
 	enum { ARG_ratio, ARG_post };
 	static const mp_arg_t allowed[] = {
@@ -551,7 +556,7 @@ static mp_obj_t esdr_trig_start_fn(size_t n_args, const mp_obj_t *pos, mp_map_t 
 	mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
 	float ratio = 8.0f;
 
-	mp_arg_parse_all(n_args, pos, kw, MP_ARRAY_SIZE(allowed), allowed, args);
+	mp_arg_parse_all(n_args, pos, kwargs, MP_ARRAY_SIZE(allowed), allowed, args);
 	if (args[ARG_ratio].u_obj != MP_OBJ_NULL) {
 		ratio = (float)mp_obj_get_float(args[ARG_ratio].u_obj);
 	}
@@ -575,32 +580,33 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_trig_stop_obj, esdr_trig_stop_fn);
 
 static mp_obj_t esdr_trig_get_fn(size_t n_args, const mp_obj_t *args)
 {
-	mp_buffer_info_t bi;
+	mp_buffer_info_t buffer_info;
 	uint32_t after = n_args > 1 ? (uint32_t)mp_obj_get_int(args[1]) : 0U, seq, trig;
 
-	mp_get_buffer_raise(args[0], &bi, MP_BUFFER_WRITE);
-	if (bi.len < 2U * ESDR_TRIG_SAMPLES) {
+	mp_get_buffer_raise(args[0], &buffer_info, MP_BUFFER_WRITE);
+	if (buffer_info.len < 2U * ESDR_TRIG_SAMPLES) {
 		mp_raise_ValueError(MP_ERROR_TEXT("trig_get: buf of 2 * TRIG_SAMPLES bytes"));
 	}
-	if (!esdr_remote_trig_get(bi.buf, after, &seq, &trig)) {
+	if (!esdr_remote_trig_get(buffer_info.buf, after, &seq, &trig)) {
 		return mp_const_none;
 	}
-	mp_obj_t t[2] = {mp_obj_new_int_from_uint(seq), mp_obj_new_int_from_uint(trig)};
+	mp_obj_t items[2] = {mp_obj_new_int_from_uint(seq), mp_obj_new_int_from_uint(trig)};
 
-	return mp_obj_new_tuple(2, t);
+	return mp_obj_new_tuple(2, items);
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_trig_get_obj, 1, 2, esdr_trig_get_fn);
 
 static mp_obj_t esdr_trig_stats_fn(void)
 {
-	struct esdr_remote_trig_stats st;
-	mp_obj_t d = mp_obj_new_dict(2);
+	struct esdr_remote_trig_stats stats;
+	mp_obj_t stats_dict = mp_obj_new_dict(2);
 
-	esdr_remote_trig_stats(&st);
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_snapshots),
-			  mp_obj_new_int_from_uint(st.snapshots));
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_broken), mp_obj_new_int_from_uint(st.broken));
-	return d;
+	esdr_remote_trig_stats(&stats);
+	mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_snapshots),
+			  mp_obj_new_int_from_uint(stats.snapshots));
+	mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_broken),
+			  mp_obj_new_int_from_uint(stats.broken));
+	return stats_dict;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_trig_stats_obj, esdr_trig_stats_fn);
 
@@ -611,7 +617,7 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_trig_stats_obj, esdr_trig_stats_fn);
  * gapless_start(ratio=8, level=0, pre=1, post=1, budget=2000000, gain_servo=False,
  *               monitor=True, channels=0, open_db=6)
  */
-static mp_obj_t esdr_gapless_start_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *kw)
+static mp_obj_t esdr_gapless_start_fn(size_t n_args, const mp_obj_t *pos, mp_map_t *kwargs)
 {
 	enum {
 		ARG_ratio, ARG_level, ARG_pre, ARG_post, ARG_budget, ARG_gain_servo, ARG_monitor,
@@ -636,7 +642,7 @@ static mp_obj_t esdr_gapless_start_fn(size_t n_args, const mp_obj_t *pos, mp_map
 	bool half;
 	int ret;
 
-	mp_arg_parse_all(n_args, pos, kw, MP_ARRAY_SIZE(allowed), allowed, args);
+	mp_arg_parse_all(n_args, pos, kwargs, MP_ARRAY_SIZE(allowed), allowed, args);
 	if (args[ARG_ratio].u_obj != MP_OBJ_NULL) {
 		ratio = (float)mp_obj_get_float(args[ARG_ratio].u_obj);
 	}
@@ -691,90 +697,95 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_gapless_stop_obj, esdr_gapless_stop_fn);
 
 static mp_obj_t esdr_gapless_stats_fn(void)
 {
-	struct esdr_remote_gl_stats st;
-	struct esdr_gapless_stats rs;
-	struct esdr_gl_stats cs;
-	mp_obj_t d = mp_obj_new_dict(20);
+	struct esdr_remote_gl_stats remote_stats;
+	struct esdr_gapless_stats radio_stats;
+	struct esdr_gl_stats chan_stats;
+	mp_obj_t stats_dict = mp_obj_new_dict(20);
 
-	esdr_remote_gl_stats(&st);
-	esdr_gl_stats(&cs);
-#define PUT(name, val) mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
-	PUT(blocks, mp_obj_new_int_from_uint(st.blocks));
-	PUT(segments, mp_obj_new_int_from_uint(st.segments));
-	PUT(bad, mp_obj_new_int_from_uint(st.bad));
-	PUT(gaps, mp_obj_new_int_from_uint(st.gaps));
-	PUT(pairs, mp_obj_new_int_from_ull(st.pairs));
-	PUT(chan_blocks, mp_obj_new_int_from_uint(cs.blocks));
-	PUT(chan_dropped, mp_obj_new_int_from_uint(cs.dropped));
-	PUT(chan_pairs, mp_obj_new_int_from_ull(cs.pairs));
-	PUT(chan_cycles, mp_obj_new_int_from_ull(cs.cycles));
-	PUT(bursts, mp_obj_new_int_from_uint(cs.bursts));
-	PUT(bursts_lost, mp_obj_new_int_from_uint(cs.bursts_lost));
-	PUT(chan_stack_free, mp_obj_new_int_from_uint(cs.stack_free));
+	esdr_remote_gl_stats(&remote_stats);
+	esdr_gl_stats(&chan_stats);
+#define PUT(name, val) mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
+	PUT(blocks, mp_obj_new_int_from_uint(remote_stats.blocks));
+	PUT(segments, mp_obj_new_int_from_uint(remote_stats.segments));
+	PUT(bad, mp_obj_new_int_from_uint(remote_stats.bad));
+	PUT(gaps, mp_obj_new_int_from_uint(remote_stats.gaps));
+	PUT(pairs, mp_obj_new_int_from_ull(remote_stats.pairs));
+	PUT(chan_blocks, mp_obj_new_int_from_uint(chan_stats.blocks));
+	PUT(chan_dropped, mp_obj_new_int_from_uint(chan_stats.dropped));
+	PUT(chan_pairs, mp_obj_new_int_from_ull(chan_stats.pairs));
+	PUT(chan_cycles, mp_obj_new_int_from_ull(chan_stats.cycles));
+	PUT(bursts, mp_obj_new_int_from_uint(chan_stats.bursts));
+	PUT(bursts_lost, mp_obj_new_int_from_uint(chan_stats.bursts_lost));
+	PUT(chan_stack_free, mp_obj_new_int_from_uint(chan_stats.stack_free));
 	/* The radio's own counters, the run it is in included (it answers without a restart). */
-	int ret = esdr_remote_gl_busy() ? esdr_remote_gl_radio_stats(&rs) : -ENODEV;
+	int ret = esdr_remote_gl_busy() ? esdr_remote_gl_radio_stats(&radio_stats) : -ENODEV;
 
 	if (ret != 0) {
 		PUT(radio_error, MP_OBJ_NEW_SMALL_INT(-ret));
 	} else {
-		PUT(radio_pairs, mp_obj_new_int_from_ull(sys_le64_to_cpu(rs.pairs)));
-		PUT(kept_pairs, mp_obj_new_int_from_ull(sys_le64_to_cpu(rs.kept_pairs)));
-		PUT(dropped_pairs, mp_obj_new_int_from_ull(sys_le64_to_cpu(rs.dropped_pairs)));
-		PUT(ring_errors, mp_obj_new_int_from_uint(sys_le32_to_cpu(rs.ring_errors)));
-		PUT(ratio, mp_obj_new_float(sys_le32_to_cpu(rs.ratio_x16) / 16.0f));
-		PUT(gain, mp_obj_new_int_from_uint(sys_le32_to_cpu(rs.gain)));
-		PUT(blocks_sent, mp_obj_new_int_from_uint(sys_le32_to_cpu(rs.blocks_sent)));
+		PUT(radio_pairs, mp_obj_new_int_from_ull(sys_le64_to_cpu(radio_stats.pairs)));
+		PUT(kept_pairs, mp_obj_new_int_from_ull(sys_le64_to_cpu(radio_stats.kept_pairs)));
+		PUT(dropped_pairs,
+		    mp_obj_new_int_from_ull(sys_le64_to_cpu(radio_stats.dropped_pairs)));
+		PUT(ring_errors,
+		    mp_obj_new_int_from_uint(sys_le32_to_cpu(radio_stats.ring_errors)));
+		PUT(ratio, mp_obj_new_float(sys_le32_to_cpu(radio_stats.ratio_x16) / 16.0f));
+		PUT(gain, mp_obj_new_int_from_uint(sys_le32_to_cpu(radio_stats.gain)));
+		PUT(blocks_sent,
+		    mp_obj_new_int_from_uint(sys_le32_to_cpu(radio_stats.blocks_sent)));
 	}
 #undef PUT
-	return d;
+	return stats_dict;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_gapless_stats_obj, esdr_gapless_stats_fn);
 
 /* A float32 buffer for the channels, or NULL for None. */
-static float *chan_buf(mp_obj_t o)
+static float *chan_buf(mp_obj_t obj)
 {
-	mp_buffer_info_t bi;
+	mp_buffer_info_t buffer_info;
 
-	if (o == mp_const_none) {
+	if (obj == mp_const_none) {
 		return NULL;
 	}
-	mp_get_buffer_raise(o, &bi, MP_BUFFER_WRITE);
-	if (bi.len < 4U * esdr_gl_channels() || ((uintptr_t)bi.buf & 3U) != 0U) {
+	mp_get_buffer_raise(obj, &buffer_info, MP_BUFFER_WRITE);
+	if (buffer_info.len < 4U * esdr_gl_channels() || ((uintptr_t)buffer_info.buf & 3U) != 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("chan_power: float32 arrays of the channels"));
 	}
-	return bi.buf;
+	return buffer_info.buf;
 }
 
 /* chan_power(power, floor=None, peak=None, open=None) -> blocks */
 static mp_obj_t esdr_chan_power_fn(size_t n_args, const mp_obj_t *args)
 {
-	float *v[4] = {NULL, NULL, NULL, NULL};
+	float *floats[4] = {NULL, NULL, NULL, NULL};
 
 	if (esdr_gl_channels() == 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("chan_power: no channelizer (gapless_start)"));
 	}
 	for (size_t i = 0; i < n_args; i++) {
-		v[i] = chan_buf(args[i]);
+		floats[i] = chan_buf(args[i]);
 	}
-	return mp_obj_new_int_from_uint(esdr_gl_power(v[0], v[1], v[2], v[3]));
+	return mp_obj_new_int_from_uint(esdr_gl_power(floats[0], floats[1], floats[2], floats[3]));
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_chan_power_obj, 1, 4, esdr_chan_power_fn);
 
 /* chan_bursts() -> [(offset_hz, start_s, length_s, peak_db), ...] */
 static mp_obj_t esdr_chan_bursts_fn(void)
 {
-	struct esdr_gl_burst b[16];
+	struct esdr_gl_burst bursts[16];
 	mp_obj_t list = mp_obj_new_list(0, NULL);
-	unsigned int n;
+	unsigned int count;
 
-	while ((n = esdr_gl_bursts(b, ARRAY_SIZE(b))) > 0U) {
-		for (unsigned int i = 0; i < n; i++) {
-			mp_obj_t t[4] = {
-				mp_obj_new_float(b[i].offset_hz), mp_obj_new_float(b[i].start_s),
-				mp_obj_new_float(b[i].length_s), mp_obj_new_float(b[i].peak_db),
+	while ((count = esdr_gl_bursts(bursts, ARRAY_SIZE(bursts))) > 0U) {
+		for (unsigned int i = 0; i < count; i++) {
+			mp_obj_t items[4] = {
+				mp_obj_new_float(bursts[i].offset_hz),
+				mp_obj_new_float(bursts[i].start_s),
+				mp_obj_new_float(bursts[i].length_s),
+				mp_obj_new_float(bursts[i].peak_db),
 			};
 
-			mp_obj_list_append(list, mp_obj_new_tuple(4, t));
+			mp_obj_list_append(list, mp_obj_new_tuple(4, items));
 		}
 	}
 	return list;
@@ -784,21 +795,21 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_chan_bursts_obj, esdr_chan_bursts_fn);
 /* chan_spectrum(out) -> bins */
 static mp_obj_t esdr_chan_spectrum_fn(mp_obj_t out_in)
 {
-	mp_buffer_info_t bi;
-	int n;
+	mp_buffer_info_t buffer_info;
+	int channel_count;
 
-	mp_get_buffer_raise(out_in, &bi, MP_BUFFER_WRITE);
-	if (((uintptr_t)bi.buf & 3U) != 0U) {
+	mp_get_buffer_raise(out_in, &buffer_info, MP_BUFFER_WRITE);
+	if (((uintptr_t)buffer_info.buf & 3U) != 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("chan_spectrum: an aligned float32 array"));
 	}
-	n = esdr_gl_spectrum(bi.buf, bi.len / 4U);
-	if (n == -ENODEV) {
+	channel_count = esdr_gl_spectrum(buffer_info.buf, buffer_info.len / 4U);
+	if (channel_count == -ENODEV) {
 		return MP_OBJ_NEW_SMALL_INT(0);
 	}
-	if (n < 0) {
+	if (channel_count < 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("chan_spectrum: 8 float32 entries a channel"));
 	}
-	return MP_OBJ_NEW_SMALL_INT(n);
+	return MP_OBJ_NEW_SMALL_INT(channel_count);
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(esdr_chan_spectrum_obj, esdr_chan_spectrum_fn);
 #endif
@@ -820,10 +831,10 @@ static mp_obj_t esdr_tx_start_fn(size_t n_args, const mp_obj_t *pos_args, mp_map
 	};
 	mp_arg_val_t args[MP_ARRAY_SIZE(allowed)];
 	struct esdr_gen gen;
-	mp_buffer_info_t bi = {0};
-	struct esdr_state st;
-	uint64_t hz;
-	size_t n = 0;
+	mp_buffer_info_t buffer_info = {0};
+	struct esdr_state state;
+	uint64_t freq_hz;
+	size_t sample_count = 0;
 	float scale = 1.0f;
 
 	mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, args);
@@ -839,36 +850,36 @@ static mp_obj_t esdr_tx_start_fn(size_t n_args, const mp_obj_t *pos_args, mp_map
 	if (args[ARG_gen].u_obj != mp_const_none) {
 		esdr_gen_from(&gen, args[ARG_gen].u_obj);
 	} else {
-		mp_get_buffer_raise(args[ARG_buf].u_obj, &bi, MP_BUFFER_READ);
-		if ((((uintptr_t)bi.buf) & 1U) != 0U || bi.len < 4U) {
+		mp_get_buffer_raise(args[ARG_buf].u_obj, &buffer_info, MP_BUFFER_READ);
+		if ((((uintptr_t)buffer_info.buf) & 1U) != 0U || buffer_info.len < 4U) {
 			mp_raise_ValueError(MP_ERROR_TEXT("buf: aligned, at least one sample"));
 		}
-		n = bi.len / 4U;
+		sample_count = buffer_info.len / 4U;
 	}
 	need_radio();
 	esdr_remote_tx_stop();
-	hz = hz_of(args[ARG_hz].u_obj);
-	esdr_check(set_freq(hz));
+	freq_hz = hz_of(args[ARG_hz].u_obj);
+	esdr_check(set_freq(freq_hz));
 	esdr_check(esdr_remote_request(ESDR_REQ_SET_TX_GAIN, (uint16_t)args[ARG_gain].u_int, NULL,
 				       0, NULL, 0));
-	get_state(&st);
-	took_hz = (st.status & ESDR_STATUS_LO_UNLOCKED) != 0U ? 0U : hz;
+	get_state(&state);
+	took_hz = (state.status & ESDR_STATUS_LO_UNLOCKED) != 0U ? 0U : freq_hz;
 	MP_STATE_PORT(esdr_tx_buf) = args[ARG_buf].u_obj;
-	esdr_check(esdr_remote_tx_start((uint32_t)args[ARG_rate].u_int, bi.buf, n,
-					args[ARG_repeat].u_bool,
+	esdr_check(esdr_remote_tx_start((uint32_t)args[ARG_rate].u_int, buffer_info.buf,
+					sample_count, args[ARG_repeat].u_bool,
 					args[ARG_gen].u_obj != mp_const_none ? &gen : NULL,
 					(uint64_t)MAX(args[ARG_count].u_int, 0), scale));
-	return mp_obj_new_float((mp_float_t)sys_le64_to_cpu(st.center_hz));
+	return mp_obj_new_float((mp_float_t)sys_le64_to_cpu(state.center_hz));
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(esdr_tx_start_obj, 3, esdr_tx_start_fn);
 
 /* tx_gen(wave, cycles, amp, dc_i, dc_q): the generator changes while it plays. */
 static mp_obj_t esdr_tx_gen_fn(size_t n_args, const mp_obj_t *args)
 {
-	struct esdr_gen g;
+	struct esdr_gen gen;
 
-	esdr_gen_from(&g, mp_obj_new_tuple(n_args, args));
-	esdr_remote_tx_set_gen(&g);
+	esdr_gen_from(&gen, mp_obj_new_tuple(n_args, args));
+	esdr_remote_tx_set_gen(&gen);
 	return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_tx_gen_obj, 5, 5, esdr_tx_gen_fn);
@@ -898,10 +909,10 @@ static MP_DEFINE_CONST_FUN_OBJ_0(esdr_tx_busy_obj, esdr_tx_busy_fn);
 static mp_obj_t esdr_tx_wait_fn(size_t n_args, const mp_obj_t *args)
 {
 	mp_int_t timeout = n_args > 0 ? mp_obj_get_int(args[0]) : -1;
-	mp_uint_t t0 = mp_hal_ticks_ms();
+	mp_uint_t start_ms = mp_hal_ticks_ms();
 
 	while (esdr_remote_tx_busy() &&
-	       (timeout < 0 || mp_hal_ticks_ms() - t0 < (mp_uint_t)timeout)) {
+	       (timeout < 0 || mp_hal_ticks_ms() - start_ms < (mp_uint_t)timeout)) {
 		mp_event_wait_ms(10);
 	}
 	if (!esdr_remote_tx_busy()) {
@@ -914,20 +925,24 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_tx_wait_obj, 0, 1, esdr_tx_wait_
 
 static mp_obj_t esdr_tx_stats_fn(void)
 {
-	mp_obj_t d = mp_obj_new_dict(5);
+	mp_obj_t stats_dict = mp_obj_new_dict(5);
 
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_played),
+	mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_played),
 			  mp_obj_new_int_from_ull(esdr_remote_tx_played()));
 #if defined(ESDR_LOCAL_TX_BURSTS)
 	uint32_t late, late_max, missing, starved;
 
 	esdr_local_tx_pacing(&late, &late_max, &missing, &starved);
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_late), mp_obj_new_int_from_uint(late));
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_late_max), mp_obj_new_int_from_uint(late_max));
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_missing), mp_obj_new_int_from_uint(missing));
-	mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_starved), mp_obj_new_int_from_uint(starved));
+	mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_late),
+			  mp_obj_new_int_from_uint(late));
+	mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_late_max),
+			  mp_obj_new_int_from_uint(late_max));
+	mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_missing),
+			  mp_obj_new_int_from_uint(missing));
+	mp_obj_dict_store(stats_dict, MP_OBJ_NEW_QSTR(MP_QSTR_starved),
+			  mp_obj_new_int_from_uint(starved));
 #endif
-	return d;
+	return stats_dict;
 }
 static MP_DEFINE_CONST_FUN_OBJ_0(esdr_tx_stats_obj, esdr_tx_stats_fn);
 
@@ -1055,13 +1070,13 @@ static const mp_rom_obj_tuple_t esdr_burst_rates_obj = {
 /* usb_to_c6(seconds=60): J8 to the C6 for a while (esdr_usb.c). */
 static mp_obj_t esdr_usb_to_c6_fn(size_t n_args, const mp_obj_t *args)
 {
-	mp_int_t s = n_args > 0 ? mp_obj_get_int(args[0]) : 60;
+	mp_int_t seconds = n_args > 0 ? mp_obj_get_int(args[0]) : 60;
 	int ret;
 
-	if (s < 1 || s > 3600) {
+	if (seconds < 1 || seconds > 3600) {
 		mp_raise_ValueError(MP_ERROR_TEXT("seconds: 1 to 3600"));
 	}
-	ret = esdr_usb_to_c6((uint32_t)s);
+	ret = esdr_usb_to_c6((uint32_t)seconds);
 	/* The host may have tuned it. */
 	took_hz = 0U;
 	if (ret != 0) {
@@ -1114,21 +1129,23 @@ static mp_obj_t esdr_request_fn(size_t n_args, const mp_obj_t *pos_args, mp_map_
 		{MP_QSTR_n_in, MP_ARG_INT, {.u_int = 0}},
 	};
 	mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
-	mp_buffer_info_t bi = {.buf = NULL, .len = 0};
-	uint8_t in[ESDR_SER_MAX_DATA];
+	mp_buffer_info_t buffer_info = {.buf = NULL, .len = 0};
+	uint8_t reply[ESDR_SER_MAX_DATA];
 	int ret;
 
 	mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, a);
 	need_radio();
 	if (a[ARG_data].u_obj != mp_const_none) {
-		mp_get_buffer_raise(a[ARG_data].u_obj, &bi, MP_BUFFER_READ);
+		mp_get_buffer_raise(a[ARG_data].u_obj, &buffer_info, MP_BUFFER_READ);
 	}
-	if (bi.len > ESDR_SER_MAX_DATA || a[ARG_n_in].u_int < 0 ||
-	    a[ARG_n_in].u_int > (mp_int_t)sizeof(in) || (a[ARG_n_in].u_int > 0 && bi.len > 0)) {
+	if (buffer_info.len > ESDR_SER_MAX_DATA || a[ARG_n_in].u_int < 0 ||
+	    a[ARG_n_in].u_int > (mp_int_t)sizeof(reply) ||
+	    (a[ARG_n_in].u_int > 0 && buffer_info.len > 0)) {
 		mp_raise_ValueError(MP_ERROR_TEXT("data or n_in, up to 512 bytes"));
 	}
-	ret = esdr_remote_request((uint8_t)a[ARG_req].u_int, (uint16_t)a[ARG_value].u_int, bi.buf,
-				  (uint16_t)bi.len, a[ARG_n_in].u_int > 0 ? in : NULL,
+	ret = esdr_remote_request((uint8_t)a[ARG_req].u_int, (uint16_t)a[ARG_value].u_int,
+				  buffer_info.buf, (uint16_t)buffer_info.len,
+				  a[ARG_n_in].u_int > 0 ? reply : NULL,
 				  (uint16_t)a[ARG_n_in].u_int);
 	if (a[ARG_req].u_int == ESDR_REQ_SET_FREQ || a[ARG_req].u_int == ESDR_REQ_RESET) {
 		took_hz = 0U;
@@ -1136,7 +1153,7 @@ static mp_obj_t esdr_request_fn(size_t n_args, const mp_obj_t *pos_args, mp_map_
 	if (ret < 0) {
 		mp_raise_OSError(-ret);
 	}
-	return a[ARG_n_in].u_int > 0 ? mp_obj_new_bytes(in, ret) : mp_const_none;
+	return a[ARG_n_in].u_int > 0 ? mp_obj_new_bytes(reply, ret) : mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_KW(esdr_request_obj, 1, esdr_request_fn);
 

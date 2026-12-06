@@ -22,19 +22,20 @@
 
 #include "esdr_fsk.h"
 
-static struct esdr_fsk_rx *rx_of(mp_obj_t st)
+static struct esdr_fsk_rx *rx_of(mp_obj_t state_buf)
 {
-	mp_buffer_info_t bi;
-	struct esdr_fsk_rx *rx;
+	mp_buffer_info_t buffer_info;
+	struct esdr_fsk_rx *fsk_state;
 
-	mp_get_buffer_raise(st, &bi, MP_BUFFER_RW);
-	rx = bi.buf;
-	if (bi.len < sizeof(*rx) || ((uintptr_t)bi.buf & 7U) != 0U || rx->sps < 2U ||
-	    rx->sps > ESDR_FSK_SPS_MAX || rx->code_len < 8U || rx->code_len > 64U ||
-	    bi.len < esdr_fsk_rx_size(rx->sps, rx->code_len)) {
+	mp_get_buffer_raise(state_buf, &buffer_info, MP_BUFFER_RW);
+	fsk_state = buffer_info.buf;
+	if (buffer_info.len < sizeof(*fsk_state) || ((uintptr_t)buffer_info.buf & 7U) != 0U ||
+	    fsk_state->sps < 2U || fsk_state->sps > ESDR_FSK_SPS_MAX || fsk_state->code_len < 8U ||
+	    fsk_state->code_len > 64U ||
+	    buffer_info.len < esdr_fsk_rx_size(fsk_state->sps, fsk_state->code_len)) {
 		mp_raise_ValueError(MP_ERROR_TEXT("not an fsk_rx state"));
 	}
-	return rx;
+	return fsk_state;
 }
 
 static mp_obj_t esdr_fsk_rx_init_fn(size_t n_args, const mp_obj_t *args)
@@ -42,7 +43,7 @@ static mp_obj_t esdr_fsk_rx_init_fn(size_t n_args, const mp_obj_t *args)
 	mp_buffer_info_t code;
 	uint32_t sps = (uint32_t)mp_obj_get_int(args[0]);
 	uint32_t code_len = (uint32_t)mp_obj_get_int(args[2]);
-	uint64_t c = 0;
+	uint64_t code_word = 0;
 
 	ARG_UNUSED(n_args);
 	mp_get_buffer_raise(args[1], &code, MP_BUFFER_READ);
@@ -50,7 +51,7 @@ static mp_obj_t esdr_fsk_rx_init_fn(size_t n_args, const mp_obj_t *args)
 		mp_raise_ValueError(MP_ERROR_TEXT("code: 8 bytes"));
 	}
 	for (size_t k = 0; k < 8U; k++) {
-		c = (c << 8) | ((const uint8_t *)code.buf)[k];
+		code_word = (code_word << 8) | ((const uint8_t *)code.buf)[k];
 	}
 	if (sps < 2U || sps > ESDR_FSK_SPS_MAX || code_len < 8U || code_len > 64U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("sps 2..32, code 8..64 bits"));
@@ -58,60 +59,61 @@ static mp_obj_t esdr_fsk_rx_init_fn(size_t n_args, const mp_obj_t *args)
 	size_t size = esdr_fsk_rx_size(sps, code_len);
 	uint8_t *mem = m_new0(uint8_t, size);
 
-	if (esdr_fsk_rx_init((struct esdr_fsk_rx *)mem, size, sps, c, code_len,
-			     (uint32_t)mp_obj_get_int(args[3]), (uint32_t)mp_obj_get_int(args[4])) != 0) {
+	if (esdr_fsk_rx_init((struct esdr_fsk_rx *)mem, size, sps, code_word, code_len,
+			     (uint32_t)mp_obj_get_int(args[3]),
+			     (uint32_t)mp_obj_get_int(args[4])) != 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fsk_rx settings"));
 	}
 	return mp_obj_new_bytearray_by_ref(size, mem);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fsk_rx_init_obj, 5, 5, esdr_fsk_rx_init_fn);
 
-static void emit(void *user, const struct esdr_fsk_frame *f)
+static void emit(void *user, const struct esdr_fsk_frame *frame)
 {
-	mp_obj_t t[9] = {
-		mp_obj_new_bytes(f->data, f->len),
-		mp_obj_new_int_from_uint(f->errors),
-		mp_obj_new_int_from_uint(f->end),
-		mp_obj_new_int_from_uint(f->phase),
-		mp_obj_new_float((mp_float_t)f->dc),
-		mp_obj_new_float((mp_float_t)f->amp),
-		mp_obj_new_float((mp_float_t)f->var),
-		mp_obj_new_float((mp_float_t)f->power),
-		mp_obj_new_int_from_uint(f->floor),
+	mp_obj_t items[9] = {
+		mp_obj_new_bytes(frame->data, frame->len),
+		mp_obj_new_int_from_uint(frame->errors),
+		mp_obj_new_int_from_uint(frame->end),
+		mp_obj_new_int_from_uint(frame->phase),
+		mp_obj_new_float((mp_float_t)frame->dc),
+		mp_obj_new_float((mp_float_t)frame->amp),
+		mp_obj_new_float((mp_float_t)frame->var),
+		mp_obj_new_float((mp_float_t)frame->power),
+		mp_obj_new_int_from_uint(frame->floor),
 	};
 
-	mp_obj_list_append(MP_OBJ_FROM_PTR(user), mp_obj_new_tuple(9, t));
+	mp_obj_list_append(MP_OBJ_FROM_PTR(user), mp_obj_new_tuple(9, items));
 }
 
 static mp_obj_t esdr_fsk_rx_fn(size_t n_args, const mp_obj_t *args)
 {
-	struct esdr_fsk_rx *rx = rx_of(args[0]);
-	mp_buffer_info_t bi;
-	mp_int_t start = mp_obj_get_int(args[2]), n = mp_obj_get_int(args[3]);
+	struct esdr_fsk_rx *fsk_state = rx_of(args[0]);
+	mp_buffer_info_t buffer_info;
+	mp_int_t start = mp_obj_get_int(args[2]), count_samples = mp_obj_get_int(args[3]);
 	mp_obj_t out = mp_obj_new_list(0, NULL);
 
 	ARG_UNUSED(n_args);
-	mp_get_buffer_raise(args[1], &bi, MP_BUFFER_READ);
-	if (((uintptr_t)bi.buf & 1U) != 0U || start < 0 || n < 0 ||
-	    (size_t)(start + n) > bi.len / 4U) {
+	mp_get_buffer_raise(args[1], &buffer_info, MP_BUFFER_READ);
+	if (((uintptr_t)buffer_info.buf & 1U) != 0U || start < 0 || count_samples < 0 ||
+	    (size_t)(start + count_samples) > buffer_info.len / 4U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fsk_rx: samples outside the buffer"));
 	}
-	esdr_fsk_rx_process(rx, (const int16_t *)bi.buf + 2 * start, (size_t)n, emit,
-			    MP_OBJ_TO_PTR(out));
+	esdr_fsk_rx_process(fsk_state, (const int16_t *)buffer_info.buf + 2 * start,
+			    (size_t)count_samples, emit, MP_OBJ_TO_PTR(out));
 	return out;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fsk_rx_obj, 4, 4, esdr_fsk_rx_fn);
 
-static mp_obj_t esdr_fsk_rx_reset_fn(mp_obj_t st)
+static mp_obj_t esdr_fsk_rx_reset_fn(mp_obj_t state_buf)
 {
-	esdr_fsk_rx_reset(rx_of(st));
+	esdr_fsk_rx_reset(rx_of(state_buf));
 	return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_1(esdr_fsk_rx_reset_obj, esdr_fsk_rx_reset_fn);
 
-static mp_obj_t esdr_fsk_rx_state_fn(mp_obj_t st)
+static mp_obj_t esdr_fsk_rx_state_fn(mp_obj_t state_buf)
 {
-	return mp_obj_new_int_from_uint(esdr_fsk_rx_state(rx_of(st)));
+	return mp_obj_new_int_from_uint(esdr_fsk_rx_state(rx_of(state_buf)));
 }
 MP_DEFINE_CONST_FUN_OBJ_1(esdr_fsk_rx_state_obj, esdr_fsk_rx_state_fn);
 
@@ -130,16 +132,18 @@ static mp_obj_t esdr_fsk_mod_fn(size_t n_args, const mp_obj_t *args)
 	    ((uintptr_t)out.buf & 1U) != 0U) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fsk_mod arguments"));
 	}
-	size_t n = esdr_fsk_mod(data.buf, (size_t)nbits, (uint32_t)sps, taps.buf, taps.len / 4U,
-				(float)mp_obj_get_float(args[4]), (float)mp_obj_get_float(args[5]),
-				out.buf, out.len / 4U, &phase);
+	size_t written_samples =
+		esdr_fsk_mod(data.buf, (size_t)nbits, (uint32_t)sps, taps.buf, taps.len / 4U,
+			     (float)mp_obj_get_float(args[4]), (float)mp_obj_get_float(args[5]),
+			     out.buf, out.len / 4U, &phase);
 
-	if (n == 0U && nbits > 0) {
+	if (written_samples == 0U && nbits > 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fsk_mod: out too small"));
 	}
-	memset((uint8_t *)out.buf + 4U * n, 0, out.len - 4U * n);
-	mp_obj_t t[2] = {mp_obj_new_int_from_uint(n), mp_obj_new_float((mp_float_t)phase)};
+	memset((uint8_t *)out.buf + 4U * written_samples, 0, out.len - 4U * written_samples);
+	mp_obj_t items[2] = {mp_obj_new_int_from_uint(written_samples),
+			     mp_obj_new_float((mp_float_t)phase)};
 
-	return mp_obj_new_tuple(2, t);
+	return mp_obj_new_tuple(2, items);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_fsk_mod_obj, 8, 8, esdr_fsk_mod_fn);

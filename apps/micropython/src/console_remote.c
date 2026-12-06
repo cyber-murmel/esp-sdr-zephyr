@@ -83,7 +83,7 @@ static enum display_event_result count_event(const struct device *dev, uint32_t 
 	return DISPLAY_EVENT_RESULT_CONTINUE;
 }
 
-static int input_filter(uint8_t c)
+static int input_filter(uint8_t byte)
 {
 	static char cmd[CMD_MAX];
 	static size_t cmd_len;
@@ -91,19 +91,19 @@ static int input_filter(uint8_t c)
 	static uint32_t last_ms;
 	const uint32_t now_ms = k_uptime_get_32();
 
-	if (in_cmd && (c == CTRL_C || now_ms - last_ms > CMD_GAP_MS)) {
+	if (in_cmd && (byte == CTRL_C || now_ms - last_ms > CMD_GAP_MS)) {
 		in_cmd = false;
 	}
 	last_ms = now_ms;
 	if (!in_cmd) {
-		if (c == START_BYTE) {
+		if (byte == START_BYTE) {
 			in_cmd = true;
 			cmd_len = 0U;
 			return 1;
 		}
-		return port_hook != NULL ? port_hook(c) : 0;
+		return port_hook != NULL ? port_hook(byte) : 0;
 	}
-	if (c == '\n' || c == '\r') {
+	if (byte == '\n' || byte == '\r') {
 		in_cmd = false;
 		memset(&cmd[cmd_len], 0, CMD_MAX - cmd_len);
 		if (k_msgq_put(&cmd_queue, cmd, K_NO_WAIT) != 0) {
@@ -114,7 +114,7 @@ static int input_filter(uint8_t c)
 			(void)k_msgq_put(&cmd_queue, cmd, K_NO_WAIT);
 		}
 	} else if (cmd_len < CMD_MAX - 1U) {
-		cmd[cmd_len++] = (char)c;
+		cmd[cmd_len++] = (char)byte;
 	}
 	return 1;
 }
@@ -128,16 +128,16 @@ void __wrap_uart_console_in_debug_hook_install(uart_console_in_debug_hook_t hook
 	__real_uart_console_in_debug_hook_install(input_filter);
 }
 
-static void put(const char *s, size_t n)
+static void put(const char *text, size_t length_bytes)
 {
-	for (size_t k = 0; k < n; k++) {
-		uart_poll_out(uart, (unsigned char)s[k]);
+	for (size_t k = 0; k < length_bytes; k++) {
+		uart_poll_out(uart, (unsigned char)text[k]);
 	}
 }
 
-static void puts_uart(const char *s)
+static void puts_uart(const char *text)
 {
-	put(s, strlen(s));
+	put(text, strlen(text));
 }
 
 static struct {
@@ -146,19 +146,19 @@ static struct {
 	uint8_t sum;
 } b64;
 
-static void b64_char(uint32_t v)
+static void b64_char(uint32_t sextet)
 {
 	static const char table[] =
 		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-	char c = table[v & 0x3fU];
+	char symbol = table[sextet & 0x3fU];
 
-	b64.sum += (uint8_t)c;
-	put(&c, 1U);
+	b64.sum += (uint8_t)symbol;
+	put(&symbol, 1U);
 }
 
-static void b64_byte(uint8_t v)
+static void b64_byte(uint8_t byte)
 {
-	b64.bits = (b64.bits << 8) | v;
+	b64.bits = (b64.bits << 8) | byte;
 	if (++b64.count == 3U) {
 		b64_char(b64.bits >> 18);
 		b64_char(b64.bits >> 12);
@@ -169,10 +169,10 @@ static void b64_byte(uint8_t v)
 	}
 }
 
-static void b64_word(uint16_t v)
+static void b64_word(uint16_t word)
 {
-	b64_byte((uint8_t)v);
-	b64_byte((uint8_t)(v >> 8));
+	b64_byte((uint8_t)word);
+	b64_byte((uint8_t)(word >> 8));
 }
 
 static void b64_end(void)
@@ -211,23 +211,24 @@ static uint32_t set_baud(uint32_t baud)
 	return uart_configure(uart, &cfg) == 0 ? before : 0U;
 }
 
-static void send_row(uint32_t y, const uint16_t *pixels, size_t n)
+static void send_row(uint32_t screen_row, const uint16_t *pixels, size_t pixel_count)
 {
 	char text[24];
 	size_t runs = 1U;
 
-	for (size_t k = 1U; k < n; k++) {
+	for (size_t k = 1U; k < pixel_count; k++) {
 		runs += pixels[k] != pixels[k - 1U];
 	}
 	/* A run is two words, a pixel one. */
-	(void)snprintf(text, sizeof(text), "%u %c ", y, runs * 2U < n ? 'R' : 'L');
+	(void)snprintf(text, sizeof(text), "%u %c ", screen_row,
+		       runs * 2U < pixel_count ? 'R' : 'L');
 	puts_uart(text);
 	b64.sum = 0U;
-	if (runs * 2U < n) {
+	if (runs * 2U < pixel_count) {
 		uint16_t count = 1U;
 
-		for (size_t k = 1U; k <= n; k++) {
-			if (k < n && pixels[k] == pixels[k - 1U]) {
+		for (size_t k = 1U; k <= pixel_count; k++) {
+			if (k < pixel_count && pixels[k] == pixels[k - 1U]) {
 				count++;
 			} else {
 				b64_word(count);
@@ -236,7 +237,7 @@ static void send_row(uint32_t y, const uint16_t *pixels, size_t n)
 			}
 		}
 	} else {
-		for (size_t k = 0U; k < n; k++) {
+		for (size_t k = 0U; k < pixel_count; k++) {
 			b64_word(pixels[k]);
 		}
 	}
@@ -253,7 +254,7 @@ static void send_screen(uint32_t step)
 		.height = 1U,
 		.pitch = WIDTH,
 	};
-	const size_t n = WIDTH / step;
+	const size_t column_count = WIDTH / step;
 	char text[32];
 	bool have_last = false;
 	uint32_t baud;
@@ -264,26 +265,28 @@ static void send_screen(uint32_t step)
 		return;
 	}
 	k_msleep(BAUD_MS);
-	(void)snprintf(text, sizeof(text), "\x1e" "FB %u %u\n", (unsigned int)n,
-		       HEIGHT / step);
+	(void)snprintf(text, sizeof(text),
+		       "\x1e"
+		       "FB %u %u\n",
+		       (unsigned int)column_count, HEIGHT / step);
 	puts_uart(text);
-	for (uint32_t y = 0U; y < HEIGHT; y += step) {
-		if (y / step >= HEIGHT / step) {
+	for (uint32_t y_px = 0U; y_px < HEIGHT; y_px += step) {
+		if (y_px / step >= HEIGHT / step) {
 			break;
 		}
-		if (display_read(disp, 0U, (uint16_t)y, &desc, row) != 0) {
+		if (display_read(disp, 0U, (uint16_t)y_px, &desc, row) != 0) {
 			break;
 		}
-		for (size_t k = 0U; k < n; k++) {
+		for (size_t k = 0U; k < column_count; k++) {
 			row[k] = row[k * step];
 		}
-		if (have_last && memcmp(row, last, n * sizeof(row[0])) == 0) {
-			(void)snprintf(text, sizeof(text), "%u = 0\n", y / step);
+		if (have_last && memcmp(row, last, column_count * sizeof(row[0])) == 0) {
+			(void)snprintf(text, sizeof(text), "%u = 0\n", y_px / step);
 			puts_uart(text);
 			continue;
 		}
-		send_row(y / step, row, n);
-		memcpy(last, row, n * sizeof(row[0]));
+		send_row(y_px / step, row, column_count);
+		memcpy(last, row, column_count * sizeof(row[0]));
 		have_last = true;
 	}
 	puts_uart("\x1e" "END\n");
@@ -291,13 +294,13 @@ static void send_screen(uint32_t step)
 	(void)set_baud(baud);
 }
 
-static void remote_thread(void *a, void *b, void *c)
+static void remote_thread(void *p1, void *p2, void *p3)
 {
 	uint32_t handle;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 
 	/* Only a panel with events has these to tell. */
 	(void)display_register_event_cb(disp, count_event, NULL,
@@ -305,29 +308,33 @@ static void remote_thread(void *a, void *b, void *c)
 					&handle);
 	for (;;) {
 		char copy[CMD_MAX];
-		int v[3] = {0, 0, 0};
-		char *p;
+		int numbers[3] = {0, 0, 0};
+		char *cursor;
 		char kind;
 
 		(void)k_msgq_get(&cmd_queue, copy, K_FOREVER);
 		kind = copy[0];
-		p = copy + 1;
-		for (size_t k = 0U; k < ARRAY_SIZE(v) && *p != '\0'; k++) {
-			v[k] = (int)strtol(p, &p, 10);
+		cursor = copy + 1;
+		for (size_t k = 0U; k < ARRAY_SIZE(numbers) && *cursor != '\0'; k++) {
+			numbers[k] = (int)strtol(cursor, &cursor, 10);
 		}
 		switch (kind) {
 		case 's':
-			send_screen(CLAMP(v[0], 1, 16));
+			send_screen(CLAMP(numbers[0], 1, 16));
 			break;
 #if DT_NODE_EXISTS(POINTER_NODE)
 		case 't':
-			(void)input_report_abs(TOUCH_DEV, INPUT_ABS_X, v[0], false, K_FOREVER);
-			(void)input_report_abs(TOUCH_DEV, INPUT_ABS_Y, v[1], false, K_FOREVER);
-			(void)input_report_key(TOUCH_DEV, INPUT_BTN_TOUCH, v[2], true, K_FOREVER);
+			(void)input_report_abs(TOUCH_DEV, INPUT_ABS_X, numbers[0], false,
+					       K_FOREVER);
+			(void)input_report_abs(TOUCH_DEV, INPUT_ABS_Y, numbers[1], false,
+					       K_FOREVER);
+			(void)input_report_key(TOUCH_DEV, INPUT_BTN_TOUCH, numbers[2], true,
+					       K_FOREVER);
 			break;
 #endif
 		case 'k':
-			(void)input_report_key(NULL, (uint16_t)v[0], v[1], true, K_FOREVER);
+			(void)input_report_key(NULL, (uint16_t)numbers[0], numbers[1], true,
+					       K_FOREVER);
 			break;
 		case 'c':
 			(void)snprintf(copy, sizeof(copy), "\x1e" "COUNT %ld %ld\n",

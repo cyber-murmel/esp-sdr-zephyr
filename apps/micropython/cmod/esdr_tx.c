@@ -69,43 +69,43 @@ static K_SEM_DEFINE(start_sem, 0, 1);
 static K_SEM_DEFINE(ready_sem, 0, 1);
 static K_SEM_DEFINE(done_sem, 0, 1);
 
-static inline int32_t sine(uint32_t ph)
+static inline int32_t sine(uint32_t phase)
 {
-	uint32_t idx = ph >> 22;
-	int32_t a = sine_tab[idx], b = sine_tab[idx + 1U];
+	uint32_t idx = phase >> 22;
+	int32_t sample_lo = sine_tab[idx], sample_hi = sine_tab[idx + 1U];
 
-	return a + (((b - a) * (int32_t)((ph >> 6) & 0xFFFFU)) >> 16);
+	return sample_lo + (((sample_hi - sample_lo) * (int32_t)((phase >> 6) & 0xFFFFU)) >> 16);
 }
 
-static inline int16_t clip(int32_t v)
+static inline int16_t clip(int32_t value)
 {
-	return (int16_t)(v > 32767 ? 32767 : (v < -32767 ? -32767 : v));
+	return (int16_t)(value > 32767 ? 32767 : (value < -32767 ? -32767 : value));
 }
 
-/* The waveform at phase @p ph (a full turn is 2^32), full scale +-32767. */
-static inline void wave_at(enum esdr_wave w, uint32_t ph, int32_t *i, int32_t *q)
+/* The waveform at phase @p phase (a full turn is 2^32), full scale +-32767. */
+static inline void wave_at(enum esdr_wave wave, uint32_t phase, int32_t *i, int32_t *q)
 {
 	*q = 0;
-	switch (w) {
+	switch (wave) {
 	case ESDR_WAVE_SIN:
-		*i = sine(ph);
-		*q = -sine(ph + 0x40000000U);
+		*i = sine(phase);
+		*q = -sine(phase + 0x40000000U);
 		break;
 	case ESDR_WAVE_COS:
-		*i = sine(ph + 0x40000000U);
-		*q = sine(ph);
+		*i = sine(phase + 0x40000000U);
+		*q = sine(phase);
 		break;
 	case ESDR_WAVE_SQR:
-		*i = ph < 0x80000000U ? 32767 : -32767;
+		*i = phase < 0x80000000U ? 32767 : -32767;
 		break;
 	case ESDR_WAVE_TRI: {
-		int32_t t = (int32_t)(ph >> 16) - 32768;   /* -32768 .. 32767 sawtooth */
+		int32_t sawtooth = (int32_t)(phase >> 16) - 32768; /* -32768 .. 32767 sawtooth */
 
-		*i = (t < 0 ? -t : t) * 2 - 32767;
+		*i = (sawtooth < 0 ? -sawtooth : sawtooth) * 2 - 32767;
 		break;
 	}
 	case ESDR_WAVE_SAW:
-		*i = (int32_t)(ph >> 16) - 32768;
+		*i = (int32_t)(phase >> 16) - 32768;
 		break;
 	default:
 		*i = 32767;
@@ -113,40 +113,41 @@ static inline void wave_at(enum esdr_wave w, uint32_t ph, int32_t *i, int32_t *q
 	}
 }
 
-/* Next @p n generator samples. */
-static void generate(struct esp_sdr_iq16 *out, size_t n)
+/* Next @p count_samples generator samples. */
+static void generate(struct esp_sdr_iq16 *out, size_t count_samples)
 {
-	struct esdr_gen g = gen;
+	struct esdr_gen settings = gen;
 	/* Q14, so that a 16 bit sample times it fits 32 bits (amplitudes up to 2). */
-	int32_t amp = (int32_t)(MIN(g.amp, 1.99f) * 16384.0f);
-	int32_t dci = (int32_t)(g.dc_i * 32767.0f), dcq = (int32_t)(g.dc_q * 32767.0f);
-	uint32_t inc = (uint32_t)(int32_t)(int64_t)(g.cycles * 4294967296.0f);
+	int32_t amp = (int32_t)(MIN(settings.amp, 1.99f) * 16384.0f);
+	int32_t dci = (int32_t)(settings.dc_i * 32767.0f),
+		dcq = (int32_t)(settings.dc_q * 32767.0f);
+	uint32_t inc = (uint32_t)(int32_t)(int64_t)(settings.cycles * 4294967296.0f);
 
-	for (size_t k = 0; k < n; k++) {
+	for (size_t k = 0; k < count_samples; k++) {
 		int32_t i, q;
 
-		wave_at(g.wave, phase, &i, &q);
+		wave_at(settings.wave, phase, &i, &q);
 		out[k].i = clip(((i * amp) >> 14) + dci);
 		out[k].q = clip(((q * amp) >> 14) + dcq);
 		phase += inc;
 	}
 }
 
-/* Next samples of the buffer; fewer than @p n when it ends. */
-static size_t from_buffer(struct esp_sdr_iq16 *out, size_t n)
+/* Next samples of the buffer; fewer than @p count_samples when it ends. */
+static size_t from_buffer(struct esp_sdr_iq16 *out, size_t count_samples)
 {
-	int32_t s = (int32_t)(MIN(scale, 1.99f) * 16384.0f);
+	int32_t gain_q14 = (int32_t)(MIN(scale, 1.99f) * 16384.0f);
 	size_t k = 0;
 
-	while (k < n) {
+	while (k < count_samples) {
 		if (job.pos >= job.len) {
 			if (!job.repeat || job.len == 0U) {
 				break;
 			}
 			job.pos = 0;
 		}
-		out[k].i = clip((job.buf[2U * job.pos] * s) >> 14);
-		out[k].q = clip((job.buf[2U * job.pos + 1U] * s) >> 14);
+		out[k].i = clip((job.buf[2U * job.pos] * gain_q14) >> 14);
+		out[k].q = clip((job.buf[2U * job.pos + 1U] * gain_q14) >> 14);
 		job.pos++;
 		k++;
 	}
@@ -155,7 +156,7 @@ static size_t from_buffer(struct esp_sdr_iq16 *out, size_t n)
 
 static void tx_run(void)
 {
-	struct esp_sdr_tx_dac_stats ds;
+	struct esp_sdr_tx_dac_stats dac_stats;
 	uint32_t target = MIN(job.rate / 20U + CHUNK, CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES / 2U);
 	bool done = false;
 	int ret;
@@ -187,21 +188,22 @@ static void tx_run(void)
 			continue;
 		}
 
-		size_t n = CHUNK;
+		size_t chunk_samples = CHUNK;
 
-		if (job.count != 0U && job.count - job.sent < n) {
-			n = (size_t)(job.count - job.sent);
+		if (job.count != 0U && job.count - job.sent < chunk_samples) {
+			chunk_samples = (size_t)(job.count - job.sent);
 		}
 		if (job.buf != NULL) {
-			n = from_buffer(chunk, n);
+			chunk_samples = from_buffer(chunk, chunk_samples);
 		} else {
-			generate(chunk, n);
+			generate(chunk, chunk_samples);
 		}
-		if (n == 0U || (job.count != 0U && job.sent + n >= job.count)) {
+		if (chunk_samples == 0U ||
+		    (job.count != 0U && job.sent + chunk_samples >= job.count)) {
 			done = true;
 		}
-		for (size_t off = 0; off < n && !atomic_get(&stop_req);) {
-			ret = esp_sdr_tx_write(&chunk[off], n - off);
+		for (size_t off = 0; off < chunk_samples && !atomic_get(&stop_req);) {
+			ret = esp_sdr_tx_write(&chunk[off], chunk_samples - off);
 			if (ret < 0) {
 				stats.last_error = ret;
 				atomic_set(&stop_req, 1);
@@ -215,29 +217,29 @@ static void tx_run(void)
 		}
 	}
 
-	esp_sdr_tx_dac_get_stats(&ds);
+	esp_sdr_tx_dac_get_stats(&dac_stats);
 	stats.fed = job.sent;
-	stats.played = ds.played;
-	stats.dropped = ds.dropped;
-	stats.underruns = ds.underruns;
-	stats.restarts = ds.restarts;
-	stats.errors = ds.errors;
-	stats.switches = ds.switches;
-	stats.fill_us_max = ds.fill_us_max;
-	stats.wake_late_us_max = ds.wake_late_us_max;
-	stats.idle_us_max = ds.idle_us_max;
-	stats.switch_us_max = ds.switch_us_max;
-	stats.slack_us_min = ds.slack_us_min;
-	stats.start_margin_us = ds.start_margin_us;
-	stats.simd = ds.simd;
+	stats.played = dac_stats.played;
+	stats.dropped = dac_stats.dropped;
+	stats.underruns = dac_stats.underruns;
+	stats.restarts = dac_stats.restarts;
+	stats.errors = dac_stats.errors;
+	stats.switches = dac_stats.switches;
+	stats.fill_us_max = dac_stats.fill_us_max;
+	stats.wake_late_us_max = dac_stats.wake_late_us_max;
+	stats.idle_us_max = dac_stats.idle_us_max;
+	stats.switch_us_max = dac_stats.switch_us_max;
+	stats.slack_us_min = dac_stats.slack_us_min;
+	stats.start_margin_us = dac_stats.start_margin_us;
+	stats.simd = dac_stats.simd;
 	(void)esp_sdr_tx_stop();
 }
 
-static void tx_thread_fn(void *a, void *b, void *c)
+static void tx_thread_fn(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 
 	for (;;) {
 		(void)k_sem_take(&start_sem, K_FOREVER);
@@ -265,7 +267,7 @@ static void tables(void)
 }
 
 int esdr_tx_start(uint32_t mhz, int32_t khz, uint32_t rate_hz, int gain, const int16_t *buf,
-		  size_t len, bool repeat, const struct esdr_gen *g, float scale_in,
+		  size_t len, bool repeat, const struct esdr_gen *generator, float scale_in,
 		  uint64_t count)
 {
 	static bool started;
@@ -303,8 +305,8 @@ int esdr_tx_start(uint32_t mhz, int32_t khz, uint32_t rate_hz, int gain, const i
 	job.repeat = repeat;
 	job.count = count;
 	job.sent = 0;
-	if (g != NULL) {
-		gen = *g;
+	if (generator != NULL) {
+		gen = *generator;
 	}
 	scale = scale_in;
 	phase = 0;
@@ -322,14 +324,14 @@ int esdr_tx_start(uint32_t mhz, int32_t khz, uint32_t rate_hz, int gain, const i
 	return 0;
 }
 
-void esdr_tx_set_gen(const struct esdr_gen *g)
+void esdr_tx_set_gen(const struct esdr_gen *generator)
 {
-	gen = *g;
+	gen = *generator;
 }
 
-void esdr_tx_set_scale(float s)
+void esdr_tx_set_scale(float new_scale)
 {
-	scale = s;
+	scale = new_scale;
 }
 
 void esdr_tx_stop(void)
@@ -361,23 +363,23 @@ void esdr_tx_get_stats(struct esdr_tx_stats *out)
 	*out = stats;
 	/* A loop does not go through the DAC stream: its counters are another session's. */
 	if (atomic_get(&busy) && !loop_on) {
-		struct esp_sdr_tx_dac_stats ds;
+		struct esp_sdr_tx_dac_stats dac_stats;
 
-		esp_sdr_tx_dac_get_stats(&ds);
+		esp_sdr_tx_dac_get_stats(&dac_stats);
 		out->fed = job.sent;
-		out->played = ds.played;
-		out->dropped = ds.dropped;
-		out->underruns = ds.underruns;
-		out->restarts = ds.restarts;
-		out->errors = ds.errors;
-		out->switches = ds.switches;
-		out->fill_us_max = ds.fill_us_max;
-		out->wake_late_us_max = ds.wake_late_us_max;
-		out->idle_us_max = ds.idle_us_max;
-		out->switch_us_max = ds.switch_us_max;
-		out->slack_us_min = ds.slack_us_min;
-		out->start_margin_us = ds.start_margin_us;
-		out->simd = ds.simd;
+		out->played = dac_stats.played;
+		out->dropped = dac_stats.dropped;
+		out->underruns = dac_stats.underruns;
+		out->restarts = dac_stats.restarts;
+		out->errors = dac_stats.errors;
+		out->switches = dac_stats.switches;
+		out->fill_us_max = dac_stats.fill_us_max;
+		out->wake_late_us_max = dac_stats.wake_late_us_max;
+		out->idle_us_max = dac_stats.idle_us_max;
+		out->switch_us_max = dac_stats.switch_us_max;
+		out->slack_us_min = dac_stats.slack_us_min;
+		out->start_margin_us = dac_stats.start_margin_us;
+		out->simd = dac_stats.simd;
 	}
 	out->queued = esp_sdr_tx_dac_queued();
 }
@@ -395,123 +397,136 @@ void esdr_tx_period(float cycles, int32_t *k_out, uint32_t *n_out)
 	/* Best k / n with n <= ESP_SDR_SAMPLES_MAX: continued fraction convergents of |cycles|,
 	 * then the best semiconvergent below the limit. */
 	const int64_t nmax = ESP_SDR_SAMPLES_MAX;
-	double x = fabs((double)cycles), target = x;
-	int64_t h0 = 0, h1 = 1, k0 = 1, k1 = 0;
-	int64_t bh = 0, bk = 1;
+	double remainder = fabs((double)cycles), target = remainder;
+	int64_t num_prev2 = 0, num_prev = 1, den_prev2 = 1, den_prev = 0;
+	int64_t best_num = 0, best_den = 1;
 
-	for (int it = 0; it < 40; it++) {
-		int64_t a = (int64_t)floor(x);
-		int64_t h2 = a * h1 + h0, k2 = a * k1 + k0;
+	for (int iteration = 0; iteration < 40; iteration++) {
+		int64_t term = (int64_t)floor(remainder);
+		int64_t num_next = term * num_prev + num_prev2,
+			den_next = term * den_prev + den_prev2;
 
-		if (k2 > nmax) {
-			int64_t t = (nmax - k0) / k1;
-			int64_t sh = t * h1 + h0, sk = t * k1 + k0;
+		if (den_next > nmax) {
+			int64_t steps = (nmax - den_prev2) / den_prev;
+			int64_t sh = steps * num_prev + num_prev2,
+				semi_den = steps * den_prev + den_prev2;
 
-			if (t > 0 && fabs((double)sh / (double)sk - target) <
-					     fabs((double)bh / (double)bk - target)) {
-				bh = sh;
-				bk = sk;
+			if (steps > 0 &&
+			    fabs((double)sh / (double)semi_den - target) <
+				    fabs((double)best_num / (double)best_den - target)) {
+				best_num = sh;
+				best_den = semi_den;
 			}
 			break;
 		}
-		h0 = h1;
-		k0 = k1;
-		h1 = h2;
-		k1 = k2;
-		bh = h1;
-		bk = k1;
-		double frac = x - (double)a;
+		num_prev2 = num_prev;
+		den_prev2 = den_prev;
+		num_prev = num_next;
+		den_prev = den_next;
+		best_num = num_prev;
+		best_den = den_prev;
+		double frac = remainder - (double)term;
 
 		if (frac < 1e-12) {
 			break;
 		}
-		x = 1.0 / frac;
+		remainder = 1.0 / frac;
 	}
 	/* At least ESP_SDR_SAMPLES_MIN samples, a multiple of 4: whole repeats of the period. */
-	int64_t m = 1;
+	int64_t repeats = 1;
 
-	while (bk * m < ESP_SDR_SAMPLES_MIN || (bk * m) % 4 != 0) {
-		m++;
+	while (best_den * repeats < ESP_SDR_SAMPLES_MIN || (best_den * repeats) % 4 != 0) {
+		repeats++;
 	}
-	if (bk * m > nmax) {
-		m = 1;
-		while (bk * m < ESP_SDR_SAMPLES_MIN) {
-			m++;
+	if (best_den * repeats > nmax) {
+		repeats = 1;
+		while (best_den * repeats < ESP_SDR_SAMPLES_MIN) {
+			repeats++;
 		}
 	}
-	*k_out = (int32_t)(cycles < 0 ? -bh * m : bh * m);
-	*n_out = (uint32_t)(bk * m);
+	*k_out = (int32_t)(cycles < 0 ? -best_num * repeats : best_num * repeats);
+	*n_out = (uint32_t)(best_den * repeats);
 }
 
-/* One period of the generator: @p k whole cycles in @p n samples, exact phases. */
-static void loop_fill_gen(uint32_t *w, uint32_t n, int32_t k)
+/* One period of the generator: @p k whole cycles in @p period_samples samples, exact phases. */
+static void loop_fill_gen(uint32_t *words, uint32_t period_samples, int32_t k)
 {
-	struct esdr_gen g = gen;
-	int32_t amp = (int32_t)(MIN(g.amp * scale, 1.99f) * 16384.0f);
-	int32_t dci = (int32_t)(g.dc_i * 32767.0f), dcq = (int32_t)(g.dc_q * 32767.0f);
+	struct esdr_gen settings = gen;
+	int32_t amp = (int32_t)(MIN(settings.amp * scale, 1.99f) * 16384.0f);
+	int32_t dci = (int32_t)(settings.dc_i * 32767.0f),
+		dcq = (int32_t)(settings.dc_q * 32767.0f);
 	/* The phase step k / n turns, as 2^32 * k / n = step + rest / n, accumulated exactly. */
-	uint64_t turn = ((uint64_t)((int64_t)k % (int64_t)n + (int64_t)n) % n) << 32;
-	uint32_t step = (uint32_t)(turn / n), rest = (uint32_t)(turn % n);
-	uint32_t ph = 0, acc = 0;
+	uint64_t turn =
+		((uint64_t)((int64_t)k % (int64_t)period_samples + (int64_t)period_samples) %
+		 period_samples)
+		<< 32;
+	uint32_t step = (uint32_t)(turn / period_samples), rest = (uint32_t)(turn % period_samples);
+	uint32_t turn_phase = 0, acc = 0;
 
-	for (uint32_t j = 0; j < n; j++) {
+	for (uint32_t j = 0; j < period_samples; j++) {
 		int32_t i, q;
 
-		wave_at(g.wave, ph, &i, &q);
-		w[j] = esp_sdr_tx_word(clip(((i * amp) >> 14) + dci) >> 6,
-				       clip(((q * amp) >> 14) + dcq) >> 6);
-		ph += step;
+		wave_at(settings.wave, turn_phase, &i, &q);
+		words[j] = esp_sdr_tx_word(clip(((i * amp) >> 14) + dci) >> 6,
+					   clip(((q * amp) >> 14) + dcq) >> 6);
+		turn_phase += step;
 		acc += rest;
-		if (acc >= n) {
-			acc -= n;
-			ph++;
+		if (acc >= period_samples) {
+			acc -= period_samples;
+			turn_phase++;
 		}
 	}
 }
 
 /* The buffer interpolated linearly by loop_interp, cyclically. */
-static uint32_t loop_fill_buf(uint32_t *w)
+static uint32_t loop_fill_buf(uint32_t *words)
 {
-	int32_t s = (int32_t)(MIN(scale, 1.99f) * 16384.0f);
-	uint32_t L = loop_interp, o = 0;
+	int32_t gain_q14 = (int32_t)(MIN(scale, 1.99f) * 16384.0f);
+	uint32_t interp = loop_interp, out_words = 0;
 
 	for (size_t j = 0; j < loop_len; j++) {
-		size_t j1 = j + 1U == loop_len ? 0U : j + 1U;
-		int32_t i0 = (loop_src[2U * j] * s) >> 14, q0 = (loop_src[2U * j + 1U] * s) >> 14;
-		int32_t i1 = (loop_src[2U * j1] * s) >> 14, q1 = (loop_src[2U * j1 + 1U] * s) >> 14;
+		size_t next_index = j + 1U == loop_len ? 0U : j + 1U;
+		int32_t i_from = (loop_src[2U * j] * gain_q14) >> 14,
+			q_from = (loop_src[2U * j + 1U] * gain_q14) >> 14;
+		int32_t i_to = (loop_src[2U * next_index] * gain_q14) >> 14,
+			q_to = (loop_src[2U * next_index + 1U] * gain_q14) >> 14;
 
-		for (uint32_t t = 0; t < L; t++) {
-			w[o++] = esp_sdr_tx_word(clip(i0 + (i1 - i0) * (int32_t)t / (int32_t)L) >> 6,
-						 clip(q0 + (q1 - q0) * (int32_t)t / (int32_t)L) >> 6);
+		for (uint32_t step = 0; step < interp; step++) {
+			words[out_words++] = esp_sdr_tx_word(
+				clip(i_from + (i_to - i_from) * (int32_t)step / (int32_t)interp) >>
+					6,
+				clip(q_from + (q_to - q_from) * (int32_t)step / (int32_t)interp) >>
+					6);
 		}
 	}
-	return o;
+	return out_words;
 }
 
 static int loop_play(int bank)
 {
 	size_t words;
-	uint32_t *w = esp_sdr_tx_loop_buf(bank, &words);
-	uint32_t n;
+	uint32_t *loop_buf = esp_sdr_tx_loop_buf(bank, &words);
+	uint32_t period_samples;
 
-	if (w == NULL) {
+	if (loop_buf == NULL) {
 		return -EINVAL;
 	}
 	if (loop_src != NULL) {
-		n = loop_fill_buf(w);
+		period_samples = loop_fill_buf(loop_buf);
 	} else {
 		int32_t k;
 
-		esdr_tx_period(gen.cycles, &k, &n);
-		loop_fill_gen(w, n, k);
+		esdr_tx_period(gen.cycles, &k, &period_samples);
+		loop_fill_gen(loop_buf, period_samples, k);
 	}
-	return esp_sdr_tx_loop_start(bank, n);
+	return esp_sdr_tx_loop_start(bank, period_samples);
 }
 
-int esdr_tx_loop_start(uint32_t mhz, int32_t khz, uint32_t fs, int gain, const int16_t *buf,
-		       size_t len, uint32_t interp, const struct esdr_gen *g, float scale_in)
+int esdr_tx_loop_start(uint32_t mhz, int32_t khz, uint32_t fs_hz, int gain, const int16_t *buf,
+		       size_t len, uint32_t interp, const struct esdr_gen *generator,
+		       float scale_in)
 {
-	enum esp_sdr_rate rate = fs == 80000000U ? ESP_SDR_RATE_80MSPS : ESP_SDR_RATE_40MSPS;
+	enum esp_sdr_rate rate = fs_hz == 80000000U ? ESP_SDR_RATE_80MSPS : ESP_SDR_RATE_40MSPS;
 	int ret = esdr_rx_init();
 
 	if (ret != 0) {
@@ -529,8 +544,8 @@ int esdr_tx_loop_start(uint32_t mhz, int32_t khz, uint32_t fs, int gain, const i
 	loop_src = buf;
 	loop_len = len;
 	loop_interp = interp;
-	if (g != NULL) {
-		gen = *g;
+	if (generator != NULL) {
+		gen = *generator;
 	}
 	scale = scale_in;
 	memset(&stats, 0, sizeof(stats));
@@ -566,13 +581,13 @@ int esdr_tx_loop_update(void)
 		return -ENOTCONN;
 	}
 	/* The idle bank, then playback moves over to it. */
-	int b = ESP_SDR_BANKS > 1 ? 1 - loop_bank : 0;
+	int next_bank = ESP_SDR_BANKS > 1 ? 1 - loop_bank : 0;
 
 	if (ESP_SDR_BANKS == 1) {
 		esp_sdr_tx_loop_halt();
 	}
-	loop_bank = b;
-	return loop_play(b);
+	loop_bank = next_bank;
+	return loop_play(next_bank);
 }
 
 void esdr_tx_loop_stop(void)

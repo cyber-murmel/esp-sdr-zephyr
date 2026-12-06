@@ -41,35 +41,36 @@ static mp_obj_t esdr_lte_detect_fn(size_t n_args, const mp_obj_t *pos_args, mp_m
 		{MP_QSTR_nfft, MP_ARG_INT, {.u_int = 4096}},
 	};
 	mp_arg_val_t a[MP_ARRAY_SIZE(allowed)];
-	mp_buffer_info_t bi;
-	struct esp_sdr_lte_work w;
-	struct esp_sdr_lte_cell c;
+	mp_buffer_info_t buffer_info;
+	struct esp_sdr_lte_work work;
+	struct esp_sdr_lte_cell lte_cell;
 	double raster, ppb;
 	float min_ratio = 15.0f;
 	int ret;
 
 	mp_arg_parse_all(n_args, pos_args, kw_args, MP_ARRAY_SIZE(allowed), allowed, a);
-	mp_get_buffer_raise(a[ARG_buf].u_obj, &bi, MP_BUFFER_READ);
-	size_t n = bi.len / sizeof(struct esp_sdr_lte_iq);
-	double fs = (double)a[ARG_fs].u_int;
+	mp_get_buffer_raise(a[ARG_buf].u_obj, &buffer_info, MP_BUFFER_READ);
+	size_t sample_count = buffer_info.len / sizeof(struct esp_sdr_lte_iq);
+	double rate_hz = (double)a[ARG_fs].u_int;
 	double lo_hz = (double)mp_obj_get_ll(a[ARG_lo_hz].u_obj);
 	uint32_t nfft = (uint32_t)a[ARG_nfft].u_int;
-	size_t len = esp_sdr_lte_symbol_len(fs);
+	size_t len = esp_sdr_lte_symbol_len(rate_hz);
 
 	if (a[ARG_min_ratio].u_obj != MP_OBJ_NULL) {
 		min_ratio = (float)mp_obj_get_float(a[ARG_min_ratio].u_obj);
 	}
-	if (fs < 1.92e6 || fs > 4e6 || len > ESP_SDR_LTE_L_MAX || nfft < 512U ||
-	    nfft > 65536U || (nfft & (nfft - 1U)) != 0U || n < 2U * len + 1U ||
+	if (rate_hz < 1.92e6 || rate_hz > 4e6 || len > ESP_SDR_LTE_L_MAX || nfft < 512U ||
+	    nfft > 65536U || (nfft & (nfft - 1U)) != 0U || sample_count < 2U * len + 1U ||
 	    a[ARG_max_offset].u_int <= 0) {
 		mp_raise_ValueError(MP_ERROR_TEXT("fs 1.92 to 4 MS/s, nfft a power of two, "
 						  "buf over two symbols"));
 	}
 	float *mem = m_new(float, ESP_SDR_LTE_WORK_FLOATS(nfft));
 
-	esp_sdr_lte_work_init(&w, mem, nfft);
-	ret = esp_sdr_lte_detect((const struct esp_sdr_lte_iq *)bi.buf, n, fs,
-				 (double)a[ARG_max_offset].u_int, min_ratio, &w, &c);
+	esp_sdr_lte_work_init(&work, mem, nfft);
+	ret = esp_sdr_lte_detect((const struct esp_sdr_lte_iq *)buffer_info.buf, sample_count,
+				 rate_hz, (double)a[ARG_max_offset].u_int, min_ratio, &work,
+				 &lte_cell);
 	m_del(float, mem, ESP_SDR_LTE_WORK_FLOATS(nfft));
 	if (ret == -ENOENT) {
 		return mp_const_none;
@@ -77,45 +78,47 @@ static mp_obj_t esdr_lte_detect_fn(size_t n_args, const mp_obj_t *pos_args, mp_m
 	if (ret != 0) {
 		mp_raise_OSError(-ret);
 	}
-	ppb = esp_sdr_lte_ppb(lo_hz, c.offset_hz, &raster);
+	ppb = esp_sdr_lte_ppb(lo_hz, lte_cell.offset_hz, &raster);
 
-	mp_obj_t d = mp_obj_new_dict(14);
+	mp_obj_t result = mp_obj_new_dict(14);
 
-#define PUT(name, val) mp_obj_dict_store(d, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
-	PUT(cell, MP_OBJ_NEW_SMALL_INT(c.cell_id));
-	PUT(valid, mp_obj_new_bool(c.valid));
-	PUT(offset, mp_obj_new_float((mp_float_t)c.offset_hz));
-	PUT(offset_sync, mp_obj_new_float((mp_float_t)c.offset_sync_hz));
-	PUT(timing, mp_obj_new_float((mp_float_t)c.timing));
-	PUT(pss_ratio, mp_obj_new_float((mp_float_t)c.pss_ratio));
-	PUT(pss_metric, mp_obj_new_float((mp_float_t)c.pss_metric));
-	PUT(sss, mp_obj_new_float((mp_float_t)c.sss_metric));
-	PUT(sss_second, mp_obj_new_float((mp_float_t)c.sss_second));
-	PUT(pairs, MP_OBJ_NEW_SMALL_INT(c.pairs));
-	PUT(crs_symbols, MP_OBJ_NEW_SMALL_INT(c.crs_symbols));
-	PUT(crs_metric, mp_obj_new_float((mp_float_t)c.crs_metric));
+#define PUT(name, val) mp_obj_dict_store(result, MP_OBJ_NEW_QSTR(MP_QSTR_##name), (val))
+	PUT(cell, MP_OBJ_NEW_SMALL_INT(lte_cell.cell_id));
+	PUT(valid, mp_obj_new_bool(lte_cell.valid));
+	PUT(offset, mp_obj_new_float((mp_float_t)lte_cell.offset_hz));
+	PUT(offset_sync, mp_obj_new_float((mp_float_t)lte_cell.offset_sync_hz));
+	PUT(timing, mp_obj_new_float((mp_float_t)lte_cell.timing));
+	PUT(pss_ratio, mp_obj_new_float((mp_float_t)lte_cell.pss_ratio));
+	PUT(pss_metric, mp_obj_new_float((mp_float_t)lte_cell.pss_metric));
+	PUT(sss, mp_obj_new_float((mp_float_t)lte_cell.sss_metric));
+	PUT(sss_second, mp_obj_new_float((mp_float_t)lte_cell.sss_second));
+	PUT(pairs, MP_OBJ_NEW_SMALL_INT(lte_cell.pairs));
+	PUT(crs_symbols, MP_OBJ_NEW_SMALL_INT(lte_cell.crs_symbols));
+	PUT(crs_metric, mp_obj_new_float((mp_float_t)lte_cell.crs_metric));
 	PUT(ppb, mp_obj_new_float((mp_float_t)ppb));
 	PUT(raster_khz, mp_obj_new_int_from_uint((mp_uint_t)(raster / 1e3 + 0.5)));
 #undef PUT
-	return d;
+	return result;
 }
 MP_DEFINE_CONST_FUN_OBJ_KW(esdr_lte_detect_obj, 1, esdr_lte_detect_fn);
 
 static mp_obj_t esdr_iq_power_fn(size_t n_args, const mp_obj_t *args)
 {
-	mp_buffer_info_t bi;
-	double p = 0.0;
+	mp_buffer_info_t buffer_info;
+	double power = 0.0;
 
-	mp_get_buffer_raise(args[0], &bi, MP_BUFFER_READ);
-	const struct esp_sdr_lte_iq *x = bi.buf;
-	size_t n = bi.len / sizeof(*x);
+	mp_get_buffer_raise(args[0], &buffer_info, MP_BUFFER_READ);
+	const struct esp_sdr_lte_iq *samples = buffer_info.buf;
+	size_t sample_count = buffer_info.len / sizeof(*samples);
 
-	if (n_args > 1 && mp_obj_get_int(args[1]) > 0 && (size_t)mp_obj_get_int(args[1]) < n) {
-		n = (size_t)mp_obj_get_int(args[1]);
+	if (n_args > 1 && mp_obj_get_int(args[1]) > 0 &&
+	    (size_t)mp_obj_get_int(args[1]) < sample_count) {
+		sample_count = (size_t)mp_obj_get_int(args[1]);
 	}
-	for (size_t i = 0; i < n; i++) {
-		p += (double)x[i].i * x[i].i + (double)x[i].q * x[i].q;
+	for (size_t i = 0; i < sample_count; i++) {
+		power += (double)samples[i].i * samples[i].i + (double)samples[i].q * samples[i].q;
 	}
-	return mp_obj_new_float((mp_float_t)(n > 0U ? p / (double)n : 0.0));
+	return mp_obj_new_float(
+		(mp_float_t)(sample_count > 0U ? power / (double)sample_count : 0.0));
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(esdr_iq_power_obj, 1, 2, esdr_iq_power_fn);

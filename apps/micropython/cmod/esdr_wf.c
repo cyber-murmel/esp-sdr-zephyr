@@ -14,62 +14,65 @@
 #define LINE_COLUMN 0x7FFFU
 
 /* Half way from px to colour: a line never hides what it crosses. */
-static inline uint16_t lean(uint16_t px, uint16_t colour)
+static inline uint16_t lean(uint16_t pixel, uint16_t colour)
 {
-	return (uint16_t)(((px & 0xF7DEU) >> 1) + ((colour & 0xF7DEU) >> 1));
+	return (uint16_t)(((pixel & 0xF7DEU) >> 1) + ((colour & 0xF7DEU) >> 1));
 }
 
-static void copy_row(uint16_t *dst, const uint16_t *src, int w, int shift, uint16_t fill)
+static void copy_row(uint16_t *dst, const uint16_t *src, int width_px, int shift, uint16_t fill)
 {
 	int from = shift > 0 ? shift : 0;
-	int to = shift < 0 ? w + shift : w;
-	int c;
+	int to_col = shift < 0 ? width_px + shift : width_px;
+	int column;
 
-	for (c = 0; c < from; c++) {
-		dst[c] = fill;
+	for (column = 0; column < from; column++) {
+		dst[column] = fill;
 	}
-	if (to > from) {
-		memcpy(&dst[from], &src[from - shift], (size_t)(to - from) * sizeof(*dst));
+	if (to_col > from) {
+		memcpy(&dst[from], &src[from - shift], (size_t)(to_col - from) * sizeof(*dst));
 	}
-	for (c = to > from ? to : from; c < w; c++) {
-		dst[c] = fill;
+	for (column = to_col > from ? to_col : from; column < width_px; column++) {
+		dst[column] = fill;
 	}
 }
 
-void esdr_wf_compose(uint16_t *dst, int stride, const struct esdr_wf_src *s)
+void esdr_wf_compose(uint16_t *dst, int stride, const struct esdr_wf_src *source)
 {
-	const int w = s->w;
-	int r = s->head;
+	const int width_px = source->w;
+	int ring_row = source->head;
 
-	for (int row = 0; row < s->rows; row++, dst += stride) {
+	for (int row = 0; row < source->rows; row++, dst += stride) {
 		/* Clamped: a row a whole width away or more shows nothing, however far. */
-		int64_t far = (int64_t)s->col0[r] - (int64_t)s->view;
-		int shift = far <= -(int64_t)w ? -w : far >= (int64_t)w ? w : (int)far;
+		int64_t far = (int64_t)source->col0[ring_row] - (int64_t)source->view;
+		int shift = far <= -(int64_t)width_px  ? -width_px
+			    : far >= (int64_t)width_px ? width_px
+						       : (int)far;
 
-		copy_row(dst, &s->img[(size_t)r * (size_t)w], w, shift, s->fill);
+		copy_row(dst, &source->img[(size_t)ring_row * (size_t)width_px], width_px, shift,
+			 source->fill);
 
-		if (s->marks[r] == ESDR_WF_MARK_COARSE) {
-			for (int c = 0; c < w; c++) {
-				dst[c] = lean(dst[c], s->coarse);
+		if (source->marks[ring_row] == ESDR_WF_MARK_COARSE) {
+			for (int column = 0; column < width_px; column++) {
+				dst[column] = lean(dst[column], source->coarse);
 			}
-		} else if (s->marks[r] == ESDR_WF_MARK_FINE) {
-			for (int c = 0; c < w; c += 2) {
-				dst[c] = lean(dst[c], s->fine);
+		} else if (source->marks[ring_row] == ESDR_WF_MARK_FINE) {
+			for (int column = 0; column < width_px; column += 2) {
+				dst[column] = lean(dst[column], source->fine);
 			}
 		}
-		for (int k = 0; k < s->nlines; k++) {
-			uint16_t line = s->lines[k];
-			int c = (int)(line & LINE_COLUMN);
+		for (int k = 0; k < source->nlines; k++) {
+			uint16_t line = source->lines[k];
+			int column = (int)(line & LINE_COLUMN);
 
-			if (c >= w) {
+			if (column >= width_px) {
 				continue;
 			}
 			if ((line & ESDR_WF_LINE_COARSE) != 0U) {
-				dst[c] = lean(dst[c], s->coarse);
+				dst[column] = lean(dst[column], source->coarse);
 			} else if ((row & 1) == 0) {
-				dst[c] = lean(dst[c], s->fine);
+				dst[column] = lean(dst[column], source->fine);
 			}
 		}
-		r = r + 1 == s->rows ? 0 : r + 1;
+		ring_row = ring_row + 1 == source->rows ? 0 : ring_row + 1;
 	}
 }

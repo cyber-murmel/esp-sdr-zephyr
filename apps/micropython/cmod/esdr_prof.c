@@ -34,21 +34,21 @@ static volatile uint32_t taken;
 static void prof_tick(struct k_timer *timer)
 {
 	_cpu_t *cpu = arch_curr_cpu();
-	uint32_t pc, ra = 0U;
+	uint32_t program_counter, return_address = 0U;
 
 	if (cpu->nested == 1U) {
 		/* A thread was interrupted: the entry left its stack pointer, the frame, there. */
 		const struct arch_esf *esf =
 			*(const struct arch_esf *const *)((uintptr_t)cpu->irq_stack - 16U);
 
-		pc = (uint32_t)esf->mepc;
-		ra = (uint32_t)esf->ra;
+		program_counter = (uint32_t)esf->mepc;
+		return_address = (uint32_t)esf->ra;
 	} else {
-		__asm__ volatile("csrr %0, mepc" : "=r"(pc));
+		__asm__ volatile("csrr %0, mepc" : "=r"(program_counter));
 	}
 	if (taken < PROF_SAMPLES) {
-		samples[2U * taken] = pc;
-		samples[2U * taken + 1U] = ra;
+		samples[2U * taken] = program_counter;
+		samples[2U * taken + 1U] = return_address;
 		taken = taken + 1U;
 	} else {
 		k_timer_stop(timer);
@@ -70,12 +70,12 @@ MP_DEFINE_CONST_FUN_OBJ_0(esdr_prof_start_obj, esdr_prof_start_fn);
 /* prof_stop() -> the number of samples, and the tick rate: (n, hz). */
 static mp_obj_t esdr_prof_stop_fn(void)
 {
-	mp_obj_t t[2];
+	mp_obj_t items[2];
 
 	k_timer_stop(&prof_timer);
-	t[0] = mp_obj_new_int_from_uint(taken);
-	t[1] = mp_obj_new_int_from_uint(CONFIG_SYS_CLOCK_TICKS_PER_SEC);
-	return mp_obj_new_tuple(2, t);
+	items[0] = mp_obj_new_int_from_uint(taken);
+	items[1] = mp_obj_new_int_from_uint(CONFIG_SYS_CLOCK_TICKS_PER_SEC);
+	return mp_obj_new_tuple(2, items);
 }
 MP_DEFINE_CONST_FUN_OBJ_0(esdr_prof_stop_obj, esdr_prof_stop_fn);
 
@@ -114,10 +114,10 @@ static volatile bool locks_on;
 
 static inline uint32_t prof_cycles(void)
 {
-	uint32_t v;
+	uint32_t cycle_count;
 
-	__asm__ volatile("csrr %0, mcycle" : "=r"(v));
-	return v;
+	__asm__ volatile("csrr %0, mcycle" : "=r"(cycle_count));
+	return cycle_count;
 }
 
 unsigned int __wrap_z_smp_global_lock(void)
@@ -159,14 +159,14 @@ static mp_obj_t esdr_prof_locks_fn(mp_obj_t on_in)
 	mp_obj_t out = mp_obj_new_list(0, NULL);
 
 	for (uint32_t k = 0; k < LOCK_SLOTS && locks[k].ra != 0U; k++) {
-		mp_obj_t t[4] = {
+		mp_obj_t items[4] = {
 			mp_obj_new_int_from_uint(locks[k].ra),
 			mp_obj_new_int_from_uint(locks[k].calls),
 			mp_obj_new_int_from_ull(locks[k].wait),
 			mp_obj_new_int_from_ull(locks[k].held),
 		};
 
-		mp_obj_list_append(out, mp_obj_new_tuple(4, t));
+		mp_obj_list_append(out, mp_obj_new_tuple(4, items));
 	}
 	if (mp_obj_is_true(on_in)) {
 		locks_on = false;

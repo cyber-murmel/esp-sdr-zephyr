@@ -9,58 +9,61 @@
 
 #include "esdr_hb.h"
 
-uint32_t esdr_hb_block(struct esdr_hb *hb, const uint8_t *p, uint32_t n, bool wide, int16_t *out)
+uint32_t esdr_hb_block(struct esdr_hb *half_band, const uint8_t *samples, uint32_t sample_count,
+		       bool wide, int16_t *out)
 {
-	int32_t i0 = hb->i[0], i1 = hb->i[1], i2 = hb->i[2], i3 = hb->i[3];
-	int32_t i4 = hb->i[4], i5 = hb->i[5], i6 = hb->i[6];
-	int32_t q0 = hb->q[0], q1 = hb->q[1], q2 = hb->q[2], q3 = hb->q[3];
-	int32_t q4 = hb->q[4], q5 = hb->q[5], q6 = hb->q[6];
-	uint32_t count = hb->n;
+	int32_t i_tap0 = half_band->i[0], i_tap1 = half_band->i[1], i_tap2 = half_band->i[2],
+		i_tap3 = half_band->i[3];
+	int32_t i_tap4 = half_band->i[4], i_tap5 = half_band->i[5], i_tap6 = half_band->i[6];
+	int32_t q_tap0 = half_band->q[0], q_tap1 = half_band->q[1], q_tap2 = half_band->q[2],
+		q_tap3 = half_band->q[3];
+	int32_t q_tap4 = half_band->q[4], q_tap5 = half_band->q[5], q_tap6 = half_band->q[6];
+	uint32_t count = half_band->n;
 	uint32_t made = 0;
 
-	for (uint32_t k = 0; k < n; k++) {
-		i6 = i5;
-		i5 = i4;
-		i4 = i3;
-		i3 = i2;
-		i2 = i1;
-		i1 = i0;
-		q6 = q5;
-		q5 = q4;
-		q4 = q3;
-		q3 = q2;
-		q2 = q1;
-		q1 = q0;
+	for (uint32_t k = 0; k < sample_count; k++) {
+		i_tap6 = i_tap5;
+		i_tap5 = i_tap4;
+		i_tap4 = i_tap3;
+		i_tap3 = i_tap2;
+		i_tap2 = i_tap1;
+		i_tap1 = i_tap0;
+		q_tap6 = q_tap5;
+		q_tap5 = q_tap4;
+		q_tap4 = q_tap3;
+		q_tap3 = q_tap2;
+		q_tap2 = q_tap1;
+		q_tap1 = q_tap0;
 		if (wide) {
-			i0 = (int16_t)(p[0] | (uint16_t)p[1] << 8);
-			q0 = (int16_t)(p[2] | (uint16_t)p[3] << 8);
-			p += 4;
+			i_tap0 = (int16_t)(samples[0] | (uint16_t)samples[1] << 8);
+			q_tap0 = (int16_t)(samples[2] | (uint16_t)samples[3] << 8);
+			samples += 4;
 		} else {
-			i0 = (int8_t)p[0];
-			q0 = (int8_t)p[1];
-			p += 2;
+			i_tap0 = (int8_t)samples[0];
+			q_tap0 = (int8_t)samples[1];
+			samples += 2;
 		}
 		if ((++count & 1U) != 0U || count < 7U) {
 			continue;
 		}
-		*out++ = (int16_t)((16 * i3 + 9 * (i2 + i4) - (i0 + i6)) / 32);
-		*out++ = (int16_t)((16 * q3 + 9 * (q2 + q4) - (q0 + q6)) / 32);
+		*out++ = (int16_t)((16 * i_tap3 + 9 * (i_tap2 + i_tap4) - (i_tap0 + i_tap6)) / 32);
+		*out++ = (int16_t)((16 * q_tap3 + 9 * (q_tap2 + q_tap4) - (q_tap0 + q_tap6)) / 32);
 		made++;
 	}
-	hb->i[0] = i0;
-	hb->i[1] = i1;
-	hb->i[2] = i2;
-	hb->i[3] = i3;
-	hb->i[4] = i4;
-	hb->i[5] = i5;
-	hb->i[6] = i6;
-	hb->q[0] = q0;
-	hb->q[1] = q1;
-	hb->q[2] = q2;
-	hb->q[3] = q3;
-	hb->q[4] = q4;
-	hb->q[5] = q5;
-	hb->q[6] = q6;
-	hb->n = count;
+	half_band->i[0] = i_tap0;
+	half_band->i[1] = i_tap1;
+	half_band->i[2] = i_tap2;
+	half_band->i[3] = i_tap3;
+	half_band->i[4] = i_tap4;
+	half_band->i[5] = i_tap5;
+	half_band->i[6] = i_tap6;
+	half_band->q[0] = q_tap0;
+	half_band->q[1] = q_tap1;
+	half_band->q[2] = q_tap2;
+	half_band->q[3] = q_tap3;
+	half_band->q[4] = q_tap4;
+	half_band->q[5] = q_tap5;
+	half_band->q[6] = q_tap6;
+	half_band->n = count;
 	return made;
 }

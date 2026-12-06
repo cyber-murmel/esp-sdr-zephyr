@@ -61,38 +61,38 @@ static int proxy_init(struct disk_info *disk)
 
 static int proxy_status(struct disk_info *disk)
 {
-	struct usb_disk *u = to_usb_disk(disk);
+	struct usb_disk *entry = to_usb_disk(disk);
 
-	if (!u->shared) {
+	if (!entry->shared) {
 		return DISK_STATUS_NOMEDIA;
 	}
-	return disk_access_status(u->target);
+	return disk_access_status(entry->target);
 }
 
 static int proxy_read(struct disk_info *disk, uint8_t *buf, uint32_t sector, uint32_t count)
 {
-	struct usb_disk *u = to_usb_disk(disk);
+	struct usb_disk *entry = to_usb_disk(disk);
 	int ret = -EIO;
 
-	k_mutex_lock(&u->lock, K_FOREVER);
-	if (u->shared && disk_access_status(u->target) == DISK_STATUS_OK) {
-		ret = disk_access_read(u->target, buf, sector, count);
+	k_mutex_lock(&entry->lock, K_FOREVER);
+	if (entry->shared && disk_access_status(entry->target) == DISK_STATUS_OK) {
+		ret = disk_access_read(entry->target, buf, sector, count);
 	}
-	k_mutex_unlock(&u->lock);
+	k_mutex_unlock(&entry->lock);
 	return ret;
 }
 
 static int proxy_write(struct disk_info *disk, const uint8_t *buf, uint32_t sector,
 		       uint32_t count)
 {
-	struct usb_disk *u = to_usb_disk(disk);
+	struct usb_disk *entry = to_usb_disk(disk);
 	int ret = -EIO;
 
-	k_mutex_lock(&u->lock, K_FOREVER);
-	if (u->shared && disk_access_status(u->target) == DISK_STATUS_OK) {
-		ret = disk_access_write(u->target, buf, sector, count);
+	k_mutex_lock(&entry->lock, K_FOREVER);
+	if (entry->shared && disk_access_status(entry->target) == DISK_STATUS_OK) {
+		ret = disk_access_write(entry->target, buf, sector, count);
 	}
-	k_mutex_unlock(&u->lock);
+	k_mutex_unlock(&entry->lock);
 	return ret;
 }
 
@@ -153,49 +153,51 @@ static struct usb_disk *find(const char *mnt)
 
 int usb_disk_claim(const char *mnt)
 {
-	struct usb_disk *u = find(mnt);
+	struct usb_disk *entry = find(mnt);
 
-	if (u == NULL) {
+	if (entry == NULL) {
 		return -ENOENT;
 	}
-	k_mutex_lock(&u->lock, K_FOREVER);
-	if (u->shared) {
-		u->shared = false;
-		u->hidden_at = k_uptime_get();
+	k_mutex_lock(&entry->lock, K_FOREVER);
+	if (entry->shared) {
+		entry->shared = false;
+		entry->hidden_at = k_uptime_get();
 	}
-	k_mutex_unlock(&u->lock);
+	k_mutex_unlock(&entry->lock);
 	/*
 	 * No host access from here on: drop what FatFs cached and read the volume afresh. A
 	 * remount through the fs API would power the disk off and on, and the SD card does not
 	 * always come back from that; registering the work area again keeps the disk as it is.
 	 */
-	return f_mount((FATFS *)u->mount->fs_data, &u->mount->mnt_point[1], 1) == FR_OK ? 0 : -EIO;
+	return f_mount((FATFS *)entry->mount->fs_data, &entry->mount->mnt_point[1], 1) == FR_OK
+		       ? 0
+		       : -EIO;
 }
 
 int usb_disk_release(const char *mnt)
 {
-	struct usb_disk *u = find(mnt);
+	struct usb_disk *entry = find(mnt);
 	int64_t wait;
 
-	if (u == NULL) {
+	if (entry == NULL) {
 		return -ENOENT;
 	}
-	(void)disk_access_ioctl(u->target, DISK_IOCTL_CTRL_SYNC, NULL);
-	wait = u->hidden_at + HIDE_MIN_MS - k_uptime_get();
+	(void)disk_access_ioctl(entry->target, DISK_IOCTL_CTRL_SYNC, NULL);
+	wait = entry->hidden_at + HIDE_MIN_MS - k_uptime_get();
 	if (wait > 0) {
 		k_msleep((int32_t)wait);
 	}
-	k_mutex_lock(&u->lock, K_FOREVER);
-	u->shared = true;
-	k_mutex_unlock(&u->lock);
+	k_mutex_lock(&entry->lock, K_FOREVER);
+	entry->shared = true;
+	k_mutex_unlock(&entry->lock);
 	return 0;
 }
 
 bool usb_disk_shared(const char *mnt)
 {
-	struct usb_disk *u = find(mnt);
+	struct usb_disk *entry = find(mnt);
 
-	return u != NULL && u->shared;
+	return entry != NULL && entry->shared;
 }
 
 static int usb_disks_init(void)
