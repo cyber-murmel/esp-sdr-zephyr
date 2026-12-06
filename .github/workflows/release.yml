@@ -2,10 +2,10 @@
 #
 # A version tag (v<major>.<minor>.<patch>[-<extra>], as in VERSION; with an EXTRAVERSION it is a
 # pre-release) gets a GitHub release with every image
-# default.nix builds (every app on every board it allows, see nix/release.py): per image one
-# esptool image to write at 0x0 (a .uf2 for the RP2040), per board the MCUboot of its sysbuild
-# images on its own (a file per variant, to write at the offset firmware.json gives), a zip with
-# the ELF files, the USB DFU images and flash_args, and firmware.json, which lists them for the
+# default.nix builds (every app on every board it allows, see nix/release.py): per board and chip
+# one front runner image as an esptool image to write at 0x0 (a .uf2 for the RP2040), a zip with
+# every image of the board (ELF, map and RAM/ROM report files, the USB DFU images, MCUboot and
+# flash_args), and firmware.json, which lists the front runners for the
 # web flasher. Besides them the SoapySDR module for osmosdr, Espressif's SVDs with this project's
 # radio registers, the host tools for a Linux PC without Nix and the MCH2022 badge's FPGA
 # bitstreams (default.nix releaseExtras), notes from release-notes.md. Then the documentation is
@@ -218,30 +218,8 @@ jobs:
         run: |
           sed -e "s/@PLUGIN@/$PLUGIN/g" -e "s/@ABI@/$SOAPY_ABI/g" -e "s/@TAG@/$TAG/g" \
             .github/release-notes.md > notes.md
-          {
-            echo
-            echo "## Every image"
-            echo
-            echo "Per board, recommended first; \`esp-sdr-$TAG-<board>.zip\` holds the ELF files,"
-            echo "USB DFU images and \`flash_args\` of all of them."
-            echo
-            jq -r '.images | group_by(.board)[] |
-              "- `\(.[0].board)`: " + (sort_by(.chip, .rank, .name) |
-                map(.name + (if .devKey then " (bench only: MCUboot development key)"
-                             elif .rank < 2 then " (recommended)" else "" end)) | join(", "))' \
-              firmware.json
-            echo
-            echo "## Bootloaders"
-            echo
-            echo "MCUboot of the images that have one, to write at the offset given (\`esptool --chip <chip>"
-            echo "write-flash <offset> <file>\`), with the images that carry that very MCUboot:"
-            echo
-            jq -r '.images | map(select(.bootloader)) | group_by(.board)[] | group_by(.bootloader.file)[] |
-              "- `\(.[0].bootloader.file)` (\(.[0].chip), offset `\(.[0].bootloader.offset)`" +
-                (if any(.[]; .devKey) then ", MCUboot development key" else "" end) + "): " +
-                (map(.name) | sort | join(", "))' \
-              firmware.json
-          } >> notes.md
+          echo >> notes.md
+          python3 nix/release_notes.py assets "$TAG" >> notes.md
           cat notes.md
 
       - name: Keep the release files

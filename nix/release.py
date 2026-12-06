@@ -5,27 +5,24 @@
     release.py RESULT_DIR APPS_DIR TAG OUT_DIR
 
 RESULT_DIR holds <board>/<name>/ per image as default.nix's firmware (nix/collect.py) writes
-them, for one board (firmwareByBoard.<board>) or several. Per board, OUT_DIR gets:
+them, for one board (firmwareByBoard.<board>) or several. Every board needs an entry in
+FRONT_RUNNERS (one image per chip), and every image it names has to be built: the release
+publishes only these, so a new board or a missing image stops here. Per board, OUT_DIR gets:
 
-- esp-sdr-<name>-<tag>-<board>.bin: the image's merged.bin, written at 0x0 with esptool or
-  the web flasher; for the RP2040 esp-sdr-<name>-<tag>-<board>.uf2 instead.
-- esp-sdr-mcuboot-<tag>-<board>.bin: the board's MCUboot (the image's mcuboot.bin), to write at
-  the offset firmware.json gives, to repair a bootloader or to pair it with a DFU-only update.
-  The images of a board can differ in their MCUboot (the partition overlays, the signing key):
-  one file per variant then, esp-sdr-mcuboot-<name>-<tag>-<board>.bin, <name> the first image
-  that uses it. Only sysbuild images have one.
-- esp-sdr-<tag>-<board>.zip: everything collect.py wrote for the board's images (ELF files, the
-  signed USB DFU images, flash_args, configs, multiapp's llext files).
-- firmware-<board>.json: one entry per image for the web flasher (doc/_extra/flasher), which
-  lists a board's images per chip by rank: 0 multiapp, 1 the board's osmosdr image when its
-  multiapp does not carry it already, 2 the rest. Which apps a multiapp image carries comes from
-  its llext files. "devKey" is set for an image whose app opts into the project's own signing
-  key (nix/images.py) and is built here without that key, so MCUboot's public development key
-  signs it: anybody can sign what its bootloader boots, so it is marked for the bench only. Such
-  an image is never recommended (rank 2), and the apps it carries still count as separate images.
-  An app that does not opt in (apps/vrt_49_2: the development key by decision) is signed with
-  the same key and is not marked.
-  "bootloader" is {file, offset, sha256} of the image's MCUboot asset, null without sysbuild.
+- esp-sdr-<name>-<tag>-<board>.bin per front runner: the image's merged.bin, written at 0x0 with
+  esptool or the web flasher; for the RP2040 esp-sdr-<name>-<tag>-<board>.uf2 instead.
+- esp-sdr-<tag>-<board>.zip: everything collect.py wrote for all of the board's images: ELF
+  files, map files, RAM and ROM reports, the signed USB DFU images, MCUboot (mcuboot.bin, its
+  offset in flash_args), configs and multiapp's llext files.
+- firmware-<board>.json: one entry per front runner for the web flasher (doc/_extra/flasher) and
+  the release notes (nix/release_notes.py): board, chip, app, name, description, file, size,
+  sha256, "flash" (how to install it, as text), rank 0, inMultiapp false and "devKey". "devKey"
+  is set for an image whose app opts into the project's own signing key (nix/images.py) and is
+  built here without that key, so MCUboot's public development key signs it: anybody can sign
+  what its bootloader boots, so it is marked for the bench only. An app that does not opt in
+  (apps/vrt_49_2: the development key by decision) is signed with the same key and is not marked.
+- images-<board>.json: every image of the board (name, chip, app, description, devKey, the
+  zip's directory of it), for the release notes. Not an asset.
 """
 
 import hashlib
@@ -38,26 +35,37 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from images import list_images  # noqa: E402
 
-# The apps that make a board an SDR for a host (osmosdr / GNU Radio / SoapySDR), one per chip.
-# The app osmosdr has them as images named osmosdr (and osmosdr-serial).
-OSMOSDR_IMAGES = ("osmosdr", "osmosdr-serial")
+# The images a release publishes loose, per board: one per chip (user decision, 2026-12-09). The rest
+# of a board's images are in its zip only. A board of two MCUs has one per MCU.
+FRONT_RUNNERS = {
+    "xiao_esp32s3": ("multiapp",),
+    "communicator_badge": ("multiapp",),
+    "esp32s31_function_coreboard": ("vrt_49_2",),
+    "ues31s043h800v480c_u": ("micropython",),
+    "why2025_badge": ("micropython", "osmosdr-serial"),
+    "mch2022": ("micropython",),
+    "mch2022_rp2040": ("mch2022_coproc",),
+    "esp32p4_function_ev_board": ("osmosdr", "osmosdr-serial"),
+    "waveshare_esp32c5_zero": ("osmosdr-serial",),
+    "xiao_esp32c6": ("osmosdr-serial",),
+    "t3_s3_sx1280pa": ("lora",),
+    "esp32s3_devkitc": ("lora",),
+}
 
 
-def multiapp_apps(image_dir):
-    """The apps a multiapp image carries: its llext files' names."""
-    return {f.stem for f in (image_dir / "llext").glob("*.llext")}
-
-
-def rank(img, carried):
-    """The image's place in the flasher's list for its board and chip."""
-    if img["devKey"]:
-        return 2
-    if img["name"] == "multiapp":
-        return 0
-    sdr = img["app"] == "osmosdr" and img["name"] in OSMOSDR_IMAGES
-    if sdr and img["name"] not in carried:
-        return 1
-    return 2
+def flash_text(board, img, file):
+    """How to install a front runner: the command line, or what to do where esptool does not reach."""
+    chip = img["chip"]
+    if chip == "rp2040":
+        return (f"Hold SELECT while plugging the badge in, then copy {file} onto the RPI-RP2 drive.")
+    if board == "esp32p4_function_ev_board" and chip == "esp32c6":
+        return ("The C6 has no USB port of its own: build apps/c6_bootstrap for the P4 with "
+                f"-DC6_IMAGE=<{img['name']}.bin from the board's zip> and flash that to the P4; "
+                "it installs the C6 image through esp-hosted-mcu over SDIO.")
+    text = f"esptool --chip {chip} write-flash 0x0 {file}"
+    if board == "why2025_badge" and chip == "esp32c6":
+        text += ("  (connect to USB-C port J8 after running esdr.usb_to_c6() in the P4's MicroPython)")
+    return text
 
 
 def sha256(path):
@@ -66,18 +74,6 @@ def sha256(path):
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
-
-
-def mcuboot(image_dir):
-    """(sha256, flash offset) of the image's mcuboot.bin (nix/collect.py), None without sysbuild."""
-    if not (image_dir / "mcuboot.bin").exists():
-        return None
-    # The first line of flash_args has esptool's flash options, then "<offset> <file>" per segment.
-    for line in (image_dir / "flash_args").read_text().splitlines()[1:]:
-        offset, file = line.split()
-        if file == "mcuboot.bin":
-            return sha256(image_dir / "mcuboot.bin"), offset
-    sys.exit(f"{image_dir}: flash_args has no line for mcuboot.bin")
 
 
 def write_zip(board_dir, root, out):
@@ -101,30 +97,15 @@ def release_board(board_dir, images, tag, out):
     unknown = [name for name in built if name not in by_name]
     if unknown:
         sys.exit(f"{board}: no sample.yaml test for {', '.join(unknown)}")
-
-    carried = {}
-    for name in built:
-        if name == "multiapp" and not by_name[name]["devKey"]:
-            carried[by_name[name]["chip"]] = multiapp_apps(board_dir / name)
-
-    # The board's MCUboot variants, named after the first image (sorted) that uses each.
-    own = {name: mcuboot(board_dir / name) for name in built}
-    first = {}
-    for name in built:
-        if own[name]:
-            first.setdefault(own[name], name)
-    bootloaders = {}
-    for variant, name in first.items():
-        digest, offset = variant
-        stem = "mcuboot" if len(first) == 1 else f"mcuboot-{name}"
-        asset = out / f"esp-sdr-{stem}-{tag}-{board}.bin"
-        asset.write_bytes((board_dir / name / "mcuboot.bin").read_bytes())
-        bootloaders[variant] = {"file": asset.name, "offset": offset, "sha256": digest}
+    if board not in FRONT_RUNNERS:
+        sys.exit(f"{board}: not in FRONT_RUNNERS (nix/release.py): decide which image to publish")
+    missing = [name for name in FRONT_RUNNERS[board] if name not in built]
+    if missing:
+        sys.exit(f"{board}: front runner {', '.join(missing)} was not built")
 
     entries = []
-    for name in built:
+    for name in FRONT_RUNNERS[board]:
         img, src = by_name[name], board_dir / name
-        chip_carries = carried.get(img["chip"], set())
         if img["chip"] == "rp2040":
             image, ext = next(src.glob("*.uf2")), "uf2"
         else:
@@ -140,15 +121,20 @@ def release_board(board_dir, images, tag, out):
             "file": asset.name,
             "size": asset.stat().st_size,
             "sha256": sha256(asset),
-            "rank": rank(img, chip_carries),
-            "inMultiapp": name == img["app"] and img["app"] in chip_carries,
+            "flash": flash_text(board, img, asset.name),
+            "rank": 0,
+            "inMultiapp": False,
             "devKey": img["devKey"],
-            "bootloader": bootloaders.get(own[name]),
         })
-    entries.sort(key=lambda e: (e["chip"], e["rank"], e["name"]))
+    entries.sort(key=lambda e: (e["chip"], e["name"]))
 
-    write_zip(board_dir, f"esp-sdr-{tag}-{board}", out / f"esp-sdr-{tag}-{board}.zip")
+    zip_root = f"esp-sdr-{tag}-{board}"
+    write_zip(board_dir, zip_root, out / f"{zip_root}.zip")
     (out / f"firmware-{board}.json").write_text(json.dumps(entries, indent=1) + "\n")
+    every = [{"name": name, "chip": by_name[name]["chip"], "app": by_name[name]["app"],
+              "description": by_name[name]["description"], "devKey": by_name[name]["devKey"],
+              "path": f"{zip_root}/{name}"} for name in built]
+    (out / f"images-{board}.json").write_text(json.dumps(every, indent=1) + "\n")
     return entries
 
 
@@ -161,7 +147,7 @@ def main():
         if not board_images:
             continue
         for e in release_board(board_dir, board_images, tag, out):
-            print(f"{e['file']}  rank {e['rank']}{'  (in multiapp)' if e['inMultiapp'] else ''}")
+            print(e["file"])
 
 
 if __name__ == "__main__":

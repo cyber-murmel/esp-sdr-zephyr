@@ -1,20 +1,21 @@
 Every app for every board it runs on, built with Nix. Flash them from Chrome or Edge with the
 [web flasher](https://zsdr.computer-in.love/flasher/), or with esptool:
 
-- `esp-sdr-<app>-@TAG@-<board>.bin`: one app's whole flash image (bootloader or MCUboot, the
-  app, multiapp's FAT volume), written at 0x0:
-  `esptool --chip <chip> write-flash 0x0 esp-sdr-<app>-@TAG@-<board>.bin`.
-  The MCH2022 badge's RP2040 gets a `.uf2` instead.
-- `esp-sdr-mcuboot-@TAG@-<board>.bin`: MCUboot alone, for the images that have one (the list of
-  bootloaders at the end names them and the offset). Write it with
-  `esptool --chip <chip> write-flash <offset> esp-sdr-mcuboot-@TAG@-<board>.bin` to repair a
-  bootloader that no longer boots, or to bring a board that was updated over USB DFU (`west dfu`
-  writes the app's slot only) to this release's bootloader. It must be the MCUboot of the image on
-  the board: the slot layout and the public key are part of it, and a bootloader of another
-  layout does not find the app. Where a board's images differ in their MCUboot, there is one file
-  per variant, `esp-sdr-mcuboot-<app>-@TAG@-<board>.bin`, <app> the first image that uses it.
-- `esp-sdr-@TAG@-<board>.zip`: the board's images one by one, with their ELF files, the signed
-  images for USB DFU (`west dfu`) and `flash_args`.
+- `esp-sdr-<app>-@TAG@-<board>.bin`: the board's front runner, one app's whole flash image
+  (bootloader or MCUboot, the app, multiapp's FAT volume), written at 0x0:
+  `esptool --chip <chip> write-flash 0x0 esp-sdr-<app>-@TAG@-<board>.bin`. A board has one per
+  chip (the WHY2025 badge and the ESP32-P4-Function-EV-Board have an ESP32-P4 and an ESP32-C6;
+  the MCH2022 badge's RP2040 gets a `.uf2` instead). The sections at the end give each board's
+  command.
+- `esp-sdr-@TAG@-<board>.zip`: every image built for the board, one directory each: the ELF
+  files, the linker's `.map` files, the RAM and ROM reports (`<app>.ram_report.txt`,
+  `<app>.rom_report.txt` and their `.json`), the signed images for USB DFU (`west dfu`), the
+  FAT volume and llext files of multiapp, and `flash_args`. The MCUboot of an image that has one
+  is its `mcuboot.bin`, and its offset is in `flash_args`: write it with
+  `esptool --chip <chip> write-flash <offset> mcuboot.bin` to repair a bootloader that no longer
+  boots, or to bring a board that was updated over USB DFU (`west dfu` writes the app's slot
+  only) to this release's bootloader. It must be the MCUboot of the image on the board: the slot
+  layout and the public key are part of it.
 - `firmware.json`: the list of images, as the web flasher reads it.
 - `esp-sdr-tools-@TAG@-x86_64-linux.tar.gz`: the host tools for a Linux PC without Nix (glibc 2.38
   or newer, as Ubuntu 24.04): the C programs `esdr_usb`, `vrt_udp`, `vrt_tx`, `udp_tx` and the
@@ -25,11 +26,11 @@ Every app for every board it runs on, built with Nix. Flash them from Chrome or 
   link (osmosdr-serial). The images of these apps carry them already; the files are for loading
   them by other means.
 
-The lists of every image and of the bootloaders are at the end. The rest of these notes is for the Seeed XIAO ESP32S3
+The boards and their commands are at the end. The rest of these notes is for the Seeed XIAO ESP32S3
 (8 MB flash) and an x86_64 Linux PC:
 
 - `esp-sdr-multiapp-@TAG@-xiao_esp32s3.bin`: multiapp, with MCUboot and every app on its FAT
-  volume.
+  volume. It starts `osmosdr` at every boot.
 - `@PLUGIN@`: the SoapySDR module for the board's osmosdr app (`driver=esdr`), built on
   Ubuntu 24.04 for SoapySDR ABI @ABI@ and libusb 1.0. Elsewhere, build it from
   `apps/osmosdr/soapy`.
@@ -66,10 +67,13 @@ what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
   `west dfu --storage multiapp_fat.img` (the file is in the board's release zip), or flash the whole
   `multiapp` image. The old `osmosdr_hs.llext` or `stream.llext` stays on the drive until you delete it;
   that is only tidying.
-- The MCUboot asset of a variant is named after the first image that uses it (sorted by name). On the
-  VIEWE board `esp-sdr-mcuboot-capture-@TAG@-ues31s043h800v480c_u.bin` is now
-  `esp-sdr-mcuboot-osmosdr-@TAG@-ues31s043h800v480c_u.bin`. The CoreBoard's images share one MCUboot,
-  whose file keeps its name `esp-sdr-mcuboot-@TAG@-esp32s31_function_coreboard.bin`.
+- Release assets: only one front runner per board and chip is a loose file now (the sections at the
+  end list them), and the `esp-sdr-mcuboot-*` files are gone: every image's `mcuboot.bin` is in the
+  board's zip with its offset in `flash_args`. The zip holds all of the board's images, with their
+  `.map` files and RAM and ROM reports. The images that are not front runners (for example
+  `osmosdr` on the XIAO ESP32S3, or `multiapp` on the ESP32-S31 CoreBoard) are in the zip only.
+- The XIAO ESP32S3's multiapp starts `osmosdr` at every boot now, no longer MicroPython's
+  launcher: `multiapp run micropython` starts it.
 
 ## Host setup
 
@@ -91,12 +95,9 @@ what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
    mkdir -p ~/.local/lib/esdr && cp @PLUGIN@ ~/.local/lib/esdr/
    export SOAPY_SDR_PLUGIN_PATH=~/.local/lib/esdr
    ```
-3. Start osmosdr on the board. multiapp boots into MicroPython's launcher (again after every
-   power cycle), whose REPL runs the shell's `multiapp run osmosdr`: Ctrl-C stops the launcher,
-   the board reboots into osmosdr, and `SoapySDRUtil --find=driver=esdr` then lists it:
-   ```
-   printf '\x03\rimport esdr; esdr.shell("multiapp run osmosdr")\r' > /dev/serial/by-id/usb-Zephyr_Project_ESP-SDR*-if00
-   ```
+3. multiapp boots into osmosdr (again after every power cycle), and
+   `SoapySDRUtil --find=driver=esdr` lists it. `multiapp run micropython` on its shell starts
+   MicroPython's launcher instead.
 4. Run `gqrx` from the same shell. In its I/O device configuration: device string
    `driver=esdr,soapy=1`, input rate 250000 (the most USB full speed carries).
 
@@ -109,10 +110,11 @@ The other apps: `multiapp list` and `multiapp run <name>` on the board's USB she
 
 Flash through the UART bridge's USB-C port (a CP2102N, which esptool and the web flasher reset
 into download mode over RTS and DTR; hold BOOT while pressing RST when nothing answers):
-`esptool --chip esp32s31 write-flash 0x0 esp-sdr-<app>-@TAG@-esp32s31_function_coreboard.bin`.
+`esptool --chip esp32s31 write-flash 0x0 esp-sdr-vrt_49_2-@TAG@-esp32s31_function_coreboard.bin` (the front runner;
+the other images are in the zip as `<image>/merged.bin`).
 Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
 
-- `osmosdr` (the recommended image): the board as an osmosdr SDR over USB high speed on the
+- `osmosdr` (in the zip only): the board as an osmosdr SDR over USB high speed on the
   USB-A socket J4, receive only, 8 bit I and Q up to 20 MS/s. The SoapySDR module above and
   `esdr_usb` from the tools tarball work with it unchanged: after flashing it starts as an osmosdr
   device (there is no launcher), `SoapySDRUtil --find=driver=esdr` lists it, and in gqrx the device

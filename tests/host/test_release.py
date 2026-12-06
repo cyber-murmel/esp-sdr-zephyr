@@ -1,7 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """nix/release.py: the release assets and the web flasher's list from a nix result tree."""
 
-import hashlib
 import json
 import os
 import re
@@ -57,9 +56,9 @@ tests:
     platform_allow: [ues31s043h800v480c_u/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=loadlog.conf
   sample.esp_sdr.osmosdr.p4:
-    platform_allow: [why2025_badge/esp32p4/hpcore]
+    platform_allow: [why2025_badge/esp32p4/hpcore, esp32p4_function_ev_board/esp32p4/hpcore]
   sample.esp_sdr.osmosdr.serial:
-    platform_allow: [why2025_badge/esp32c6/hpcore]
+    platform_allow: [why2025_badge/esp32c6/hpcore, esp32p4_function_ev_board/esp32c6/hpcore]
 """,
     "vrt_49_2": """
 sample: {name: vrt_49_2, description: Half duplex VITA 49.2 over gigabit Ethernet}
@@ -76,6 +75,12 @@ tests:
     platform_allow: [esp32s31_function_coreboard/esp32s31/hpcore]
     extra_args: EXTRA_CONF_FILE=injector.conf
 """,
+    "micropython": """
+sample: {name: micropython, description: MicroPython}
+tests:
+  sample.esp_sdr.micropython:
+    platform_allow: [why2025_badge/esp32p4/hpcore]
+""",
     "capture": """
 sample: {name: capture, description: Bursts}
 tests:
@@ -91,7 +96,7 @@ tests:
 }
 
 
-def tree(tmp_path, built, llext, mcuboot=None):
+def tree(tmp_path, built, llext=None, mcuboot=None):
     """apps/<app>/sample.yaml and result/<board>/<name>/ as collect.py writes them. MCUBOOT maps
     (board, name) to the (bytes, offset) of the image's mcuboot.bin."""
     apps, result = tmp_path / "apps", tmp_path / "result"
@@ -105,11 +110,15 @@ def tree(tmp_path, built, llext, mcuboot=None):
         for name in names:
             d = result / board / name
             d.mkdir(parents=True)
+            app = name.split("-")[0]
             if board == "mch2022_rp2040":
                 (d / "mch2022_coproc.uf2").write_bytes(b"uf2")
             else:
                 (d / "merged.bin").write_bytes(name.encode())
                 (d / f"{name}.elf").write_bytes(b"\x7fELF")
+            (d / f"{app}.map").write_text("map")
+            (d / f"{app}.ram_report.txt").write_text("ram")
+            (d / f"{app}.rom_report.txt").write_text("rom")
             if mcuboot and (board, name) in mcuboot:
                 data, offset = mcuboot[board, name]
                 (d / "mcuboot.bin").write_bytes(data)
@@ -118,7 +127,7 @@ def tree(tmp_path, built, llext, mcuboot=None):
                     f"{offset} mcuboot.bin\n0x10000 {name}.signed.confirmed.bin\n")
             if name == "multiapp":
                 (d / "llext").mkdir()
-                for app in llext.get(board, ()):
+                for app in (llext or {}).get(board, ()):
                     (d / "llext" / f"{app}.llext").write_bytes(b"")
     (result / "bin").mkdir(parents=True)
     return apps, result
@@ -128,166 +137,117 @@ def entries(out, board):
     return {e["name"]: e for e in json.loads((out / f"firmware-{board}.json").read_text())}
 
 
-def test_multiapp_first_and_its_osmosdr_stays_down(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp", "osmosdr", "capture"]},
-                        {"xiao_esp32s3": ["osmosdr", "capture", "hello"]})
+def loose(out):
+    return sorted(p.name for p in out.iterdir() if p.suffix in (".bin", ".uf2"))
+
+
+def test_only_the_front_runner_is_loose_and_the_zip_has_all(tmp_path, run_main):
+    apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp", "osmosdr", "capture"],
+                                   "esp32s31_function_coreboard": ["multiapp", "osmosdr", "vrt_49_2",
+                                                                   "vrt_49_2-onecore"]},
+                        {"xiao_esp32s3": ["osmosdr"]},
+                        {("xiao_esp32s3", "multiapp"): (b"mcuboot", "0x0")})
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
 
+    assert loose(out) == ["esp-sdr-multiapp-v1.2.3-xiao_esp32s3.bin",
+                          "esp-sdr-vrt_49_2-v1.2.3-esp32s31_function_coreboard.bin"]
+    assert not list(out.glob("esp-sdr-mcuboot-*"))
+    assert sorted(p.name for p in out.glob("*.json")) == [
+        "firmware-esp32s31_function_coreboard.json", "firmware-xiao_esp32s3.json",
+        "images-esp32s31_function_coreboard.json", "images-xiao_esp32s3.json"]
+
     got = entries(out, "xiao_esp32s3")
-    assert {n: (e["rank"], e["inMultiapp"]) for n, e in got.items()} == {
-        "multiapp": (0, False), "osmosdr": (2, True), "capture": (2, True)}
-    listed = json.loads((out / "firmware-xiao_esp32s3.json").read_text())
-    assert [e["name"] for e in listed][0] == "multiapp"
-    assert got["multiapp"]["description"] == "Runs the other apps"
-    assert got["osmosdr"]["file"] == "esp-sdr-osmosdr-v1.2.3-xiao_esp32s3.bin"
-    assert (out / got["osmosdr"]["file"]).read_bytes() == b"osmosdr"
-    assert got["osmosdr"]["size"] == 7
-    assert len(got["osmosdr"]["sha256"]) == 64
+    assert list(got) == ["multiapp"]
+    e = got["multiapp"]
+    assert (e["rank"], e["inMultiapp"], e["devKey"]) == (0, False, False)
+    assert e["description"] == "Runs the other apps"
+    assert e["file"] == "esp-sdr-multiapp-v1.2.3-xiao_esp32s3.bin"
+    assert (out / e["file"]).read_bytes() == b"multiapp"
+    assert e["size"] == 8 and len(e["sha256"]) == 64
+    assert e["flash"] == f"esptool --chip esp32s3 write-flash 0x0 {e['file']}"
+
+    # The CoreBoard's front runner is the plain vrt_49_2: not the dev key multiapp.
+    core = entries(out, "esp32s31_function_coreboard")
+    assert list(core) == ["vrt_49_2"] and core["vrt_49_2"]["devKey"] is False
 
     with zipfile.ZipFile(out / "esp-sdr-v1.2.3-xiao_esp32s3.zip") as z:
         names = set(z.namelist())
-    assert "esp-sdr-v1.2.3-xiao_esp32s3/multiapp/llext/hello.llext" in names
-    assert "esp-sdr-v1.2.3-xiao_esp32s3/osmosdr/osmosdr.elf" in names
+    root = "esp-sdr-v1.2.3-xiao_esp32s3"
+    for want in ("multiapp/llext/osmosdr.llext", "osmosdr/osmosdr.elf", "capture/capture.elf",
+                 "multiapp/mcuboot.bin", "multiapp/flash_args", "osmosdr/osmosdr.map",
+                 "capture/capture.ram_report.txt", "capture/capture.rom_report.txt"):
+        assert f"{root}/{want}" in names, want
+
+    every = json.loads((out / "images-xiao_esp32s3.json").read_text())
+    assert [i["name"] for i in every] == ["capture", "multiapp", "osmosdr"]
+    assert every[1] == {"name": "multiapp", "chip": "esp32s3", "app": "multiapp",
+                        "description": "Runs the other apps", "devKey": False,
+                        "path": f"{root}/multiapp"}
 
 
-def test_one_mcuboot_is_one_bootloader_asset(tmp_path, run_main):
-    mcuboot = {("xiao_esp32s3", n): (b"mcuboot A", "0x0") for n in ("multiapp", "osmosdr")}
-    apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp", "osmosdr", "capture"]},
-                        {"xiao_esp32s3": ["osmosdr"]}, mcuboot)
-    out = tmp_path / "out"
-    run_main(release, result, apps, "v1.2.3", out)
-
-    got = entries(out, "xiao_esp32s3")
-    boot = got["multiapp"]["bootloader"]
-    assert boot == got["osmosdr"]["bootloader"]
-    assert boot["file"] == "esp-sdr-mcuboot-v1.2.3-xiao_esp32s3.bin"
-    assert boot["offset"] == "0x0"
-    assert (out / boot["file"]).read_bytes() == b"mcuboot A"
-    assert boot["sha256"] == hashlib.sha256(b"mcuboot A").hexdigest()
-    # An image without sysbuild has none.
-    assert got["capture"]["bootloader"] is None
-
-
-def test_mcuboots_that_differ_are_named_after_their_first_image(tmp_path, run_main):
-    mcuboot = {("xiao_esp32s3", "multiapp"): (b"mcuboot A", "0x0"),
-               ("xiao_esp32s3", "osmosdr"): (b"mcuboot B", "0x0"),
-               ("xiao_esp32s3", "capture"): (b"mcuboot A", "0x0"),
-               # The same bytes at another offset are another bootloader to write.
-               ("why2025_badge", "osmosdr-serial"): (b"mcuboot A", "0x0"),
-               ("why2025_badge", "osmosdr"): (b"mcuboot A", "0x2000")}
-    apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp", "osmosdr", "capture"],
-                                   "why2025_badge": ["osmosdr-serial", "osmosdr"]},
-                        {}, mcuboot)
-    out = tmp_path / "out"
-    run_main(release, result, apps, "v1.2.3", out)
-
-    got = entries(out, "xiao_esp32s3")
-    # Sorted, capture is the first image of the variant it shares with multiapp.
-    assert got["multiapp"]["bootloader"]["file"] == "esp-sdr-mcuboot-capture-v1.2.3-xiao_esp32s3.bin"
-    assert got["capture"]["bootloader"] == got["multiapp"]["bootloader"]
-    assert got["osmosdr"]["bootloader"]["file"] == (
-        "esp-sdr-mcuboot-osmosdr-v1.2.3-xiao_esp32s3.bin")
-    assert (out / got["osmosdr"]["bootloader"]["file"]).read_bytes() == b"mcuboot B"
-    assert not (out / "esp-sdr-mcuboot-v1.2.3-xiao_esp32s3.bin").exists()
-
-    badge = entries(out, "why2025_badge")
-    assert {n: (e["bootloader"]["file"], e["bootloader"]["offset"]) for n, e in badge.items()} == {
-        "osmosdr": ("esp-sdr-mcuboot-osmosdr-v1.2.3-why2025_badge.bin", "0x2000"),
-        "osmosdr-serial": ("esp-sdr-mcuboot-osmosdr-serial-v1.2.3-why2025_badge.bin", "0x0")}
-
-
-def test_a_dev_key_image_keeps_its_bootloader_and_flag(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"esp32s31_function_coreboard": ["multiapp", "osmosdr"]},
-                        {}, {("esp32s31_function_coreboard", "multiapp"): (b"S31 MCUboot", "0x2000")})
-    out = tmp_path / "out"
-    run_main(release, result, apps, "v1.2.3", out)
-
-    got = entries(out, "esp32s31_function_coreboard")
-    assert got["multiapp"]["devKey"] is True
-    assert got["multiapp"]["bootloader"]["offset"] == "0x2000"
-    assert got["multiapp"]["bootloader"]["file"] == (
-        "esp-sdr-mcuboot-v1.2.3-esp32s31_function_coreboard.bin")
-    assert got["osmosdr"]["bootloader"] is None
-
-
-def test_a_flash_args_without_mcuboot_stops(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"xiao_esp32s3": ["osmosdr"]}, {},
-                        {("xiao_esp32s3", "osmosdr"): (b"mcuboot A", "0x0")})
-    (result / "xiao_esp32s3/osmosdr/flash_args").write_text("--flash-mode dio\n0x10000 osmosdr.bin\n")
+def test_a_board_without_a_front_runner_entry_stops(tmp_path, run_main, monkeypatch):
+    apps, result = tree(tmp_path, {"xiao_esp32s3": ["multiapp"]})
+    monkeypatch.delitem(release.FRONT_RUNNERS, "xiao_esp32s3")
     with pytest.raises(SystemExit) as stop:
         run_main(release, result, apps, "v1", tmp_path / "out")
-    assert "mcuboot.bin" in str(stop.value)
+    assert "FRONT_RUNNERS" in str(stop.value)
 
 
-def test_osmosdr_second_when_multiapp_lacks_it(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"ues31s043h800v480c_u": [
-        "multiapp", "osmosdr", "osmosdr-loadlog", "capture"]},
-        {"ues31s043h800v480c_u": ["capture"]})
+def test_a_front_runner_that_was_not_built_stops(tmp_path, run_main):
+    apps, result = tree(tmp_path, {"xiao_esp32s3": ["osmosdr", "capture"]})
+    with pytest.raises(SystemExit) as stop:
+        run_main(release, result, apps, "v1", tmp_path / "out")
+    assert "multiapp" in str(stop.value) and "not built" in str(stop.value)
+
+
+def test_every_front_runner_is_an_image_of_its_board():
+    # Against the repository's own images: a renamed image stops here and not in the release.
+    listed = {(i["board"], i["name"]) for i in images.list_images(REPO / "apps")}
+    for board, names in release.FRONT_RUNNERS.items():
+        for name in names:
+            assert (board, name) in listed, (board, name)
+
+
+def test_two_mcu_boards_have_a_front_runner_per_chip(tmp_path, run_main):
+    apps, result = tree(tmp_path, {"why2025_badge": ["osmosdr-serial", "osmosdr", "micropython"],
+                                   "mch2022_rp2040": ["mch2022_coproc"],
+                                   "esp32p4_function_ev_board": ["osmosdr-serial", "osmosdr"]})
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
 
-    got = entries(out, "ues31s043h800v480c_u")
-    assert {n: e["rank"] for n, e in got.items()} == {
-        "multiapp": 0, "osmosdr": 1, "osmosdr-loadlog": 2, "capture": 2}
-    assert not got["osmosdr"]["inMultiapp"]
-    assert got["capture"]["inMultiapp"]
-    listed = json.loads((out / "firmware-ues31s043h800v480c_u.json").read_text())
-    assert [e["name"] for e in listed] == ["multiapp", "osmosdr", "capture",
-                                           "osmosdr-loadlog"]
-
-
-def test_two_chips_rank_apart_and_rp2040_is_uf2(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"why2025_badge": ["osmosdr-serial", "osmosdr"],
-                                   "mch2022_rp2040": ["mch2022_coproc"]}, {})
-    out = tmp_path / "out"
-    run_main(release, result, apps, "v1.2.3", out)
-
-    got = entries(out, "why2025_badge")
-    assert {n: (e["chip"], e["rank"]) for n, e in got.items()} == {
-        "osmosdr-serial": ("esp32c6", 1), "osmosdr": ("esp32p4", 1)}
+    assert loose(out) == [
+        "esp-sdr-mch2022_coproc-v1.2.3-mch2022_rp2040.uf2",
+        "esp-sdr-micropython-v1.2.3-why2025_badge.bin",
+        "esp-sdr-osmosdr-serial-v1.2.3-esp32p4_function_ev_board.bin",
+        "esp-sdr-osmosdr-serial-v1.2.3-why2025_badge.bin",
+        "esp-sdr-osmosdr-v1.2.3-esp32p4_function_ev_board.bin"]
+    badge = entries(out, "why2025_badge")
+    assert {n: e["chip"] for n, e in badge.items()} == {"micropython": "esp32p4",
+                                                        "osmosdr-serial": "esp32c6"}
+    assert "J8" in badge["osmosdr-serial"]["flash"] and "usb_to_c6" in badge["osmosdr-serial"]["flash"]
+    assert badge["micropython"]["flash"].startswith("esptool --chip esp32p4 write-flash 0x0 ")
+    ev = entries(out, "esp32p4_function_ev_board")
+    assert "c6_bootstrap" in ev["osmosdr-serial"]["flash"]
+    assert "esptool" not in ev["osmosdr-serial"]["flash"]
     rp = entries(out, "mch2022_rp2040")["mch2022_coproc"]
-    assert rp["file"] == "esp-sdr-mch2022_coproc-v1.2.3-mch2022_rp2040.uf2"
-    assert rp["chip"] == "rp2040"
+    assert rp["chip"] == "rp2040" and "SELECT" in rp["flash"] and "RPI-RP2" in rp["flash"]
+    assert (out / rp["file"]).read_bytes() == b"uf2"
 
 
 def test_an_image_without_a_test_stops(tmp_path, run_main):
-    apps, result = tree(tmp_path, {"xiao_esp32s3": ["osmosdr", "stray"]}, {})
-    try:
+    apps, result = tree(tmp_path, {"xiao_esp32s3": ["osmosdr", "stray"]})
+    with pytest.raises(SystemExit) as stop:
         run_main(release, result, apps, "v1", tmp_path / "out")
-    except SystemExit as e:
-        assert "stray" in str(e)
-    else:
-        raise AssertionError("no exit")
+    assert "stray" in str(stop.value)
 
 
-def test_dev_key_multiapp_is_bench_only_and_never_recommended(tmp_path, run_main):
-    apps, result = tree(tmp_path, {
-        "esp32s31_function_coreboard": ["multiapp", "osmosdr", "vrt_49_2",
-                                        "vrt_49_2-onecore", "vrt_49_2-injector"],
-        "xiao_esp32s3": ["multiapp", "osmosdr"]},
-        {"esp32s31_function_coreboard": ["osmosdr"], "xiao_esp32s3": ["osmosdr"]})
+def test_a_dev_key_front_runner_is_marked(tmp_path, run_main, monkeypatch):
+    monkeypatch.setitem(release.FRONT_RUNNERS, "esp32s31_function_coreboard", ("multiapp",))
+    apps, result = tree(tmp_path, {"esp32s31_function_coreboard": ["multiapp"]})
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
-
-    got = entries(out, "esp32s31_function_coreboard")
-    assert {n: e["devKey"] for n, e in got.items()} == {
-        "multiapp": True, "osmosdr": False, "vrt_49_2": False,
-        "vrt_49_2-onecore": False, "vrt_49_2-injector": False}
-    # The bench only multiapp is no recommendation, and what it carries stands on its own.
-    assert {n: (e["rank"], e["inMultiapp"]) for n, e in got.items()} == {
-        "multiapp": (2, False), "osmosdr": (1, False), "vrt_49_2": (2, False),
-        "vrt_49_2-onecore": (2, False), "vrt_49_2-injector": (2, False)}
-    assert got["vrt_49_2"]["description"] == "Half duplex VITA 49.2 over gigabit Ethernet"
-    assert got["vrt_49_2-onecore"]["file"] == (
-        "esp-sdr-vrt_49_2-onecore-v1.2.3-esp32s31_function_coreboard.bin")
-    listed = json.loads((out / "firmware-esp32s31_function_coreboard.json").read_text())
-    assert [e["name"] for e in listed][0] == "osmosdr"
-
-    # The same app on a board whose sysbuild does not sign stays the board's first image.
-    xiao = entries(out, "xiao_esp32s3")
-    assert xiao["multiapp"]["devKey"] is False
-    assert (xiao["multiapp"]["rank"], xiao["osmosdr"]["inMultiapp"]) == (0, True)
+    assert entries(out, "esp32s31_function_coreboard")["multiapp"]["devKey"] is True
 
 
 def test_extra_args_are_read_as_a_shell_does(tmp_path):
