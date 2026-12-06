@@ -11,33 +11,33 @@
 
 static const struct multiapp_console *repl;
 
-int multiapp_console_register(const struct multiapp_console *c)
+int multiapp_console_register(const struct multiapp_console *console)
 {
 	int ret = 0;
 
-	if (c == NULL || c->name == NULL || c->open == NULL || c->rx_ready == NULL || c->closed == NULL) {
+	if (console == NULL || console->name == NULL || console->open == NULL || console->rx_ready == NULL || console->closed == NULL) {
 		return -EINVAL;
 	}
 	cmux_lock();
 	if (repl != NULL) {
 		ret = -EBUSY;
 	} else {
-		repl = c;
+		repl = console;
 	}
 	cmux_unlock();
 	return ret;
 }
 
-int multiapp_console_unregister(const struct multiapp_console *c)
+int multiapp_console_unregister(const struct multiapp_console *console)
 {
 	int ret = 0;
 
 	cmux_lock();
-	if (c == NULL || repl != c) {
+	if (console == NULL || repl != console) {
 		ret = -ENOENT;
 	} else {
 		repl = NULL;
-		cmux_removed(c);
+		cmux_removed(console);
 	}
 	cmux_unlock();
 	return ret;

@@ -18,9 +18,9 @@ static void __attribute__((constructor)) hellofast_init(void)
 	hellofast_value++;
 }
 
-IRAM_ATTR int hellofast_twice(int v)
+IRAM_ATTR int hellofast_twice(int value)
 {
-	return constructed != 0 ? 2 * v : -1;
+	return constructed != 0 ? 2 * value : -1;
 }
 
 IRAM_ATTR uint32_t hellofast_loop(uint32_t rounds)

@@ -44,13 +44,13 @@ static struct {
 	int ok;
 } job;
 
-static void verify_thread(void *a, void *b, void *c)
+static void verify_thread(void *p1, void *p2, void *p3)
 {
 	uint8_t digest[32];
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	for (;;) {
 		k_sem_take(&verify_start, K_FOREVER);
 		if (job.name != NULL) {
@@ -67,7 +67,7 @@ K_THREAD_DEFINE(verify_tid, VERIFY_STACK, verify_thread, NULL, NULL, NULL, 5, 0,
 
 static bool verify(const char *name, const uint8_t *data, size_t len, const uint8_t *sig)
 {
-	bool ok;
+	bool verified;
 
 	k_mutex_lock(&verify_lock, K_FOREVER);
 	job.name = name;
@@ -77,15 +77,15 @@ static bool verify(const char *name, const uint8_t *data, size_t len, const uint
 	job.pub = multiapp_ext_pubkey;
 	k_sem_give(&verify_start);
 	k_sem_take(&verify_done, K_FOREVER);
-	ok = job.ok != 0;
+	verified = job.ok != 0;
 	k_mutex_unlock(&verify_lock);
-	return ok;
+	return verified;
 }
 
 /* A signature of the SSH server's users (src/sshd.c), on the same worker, below the streams' threads. */
 bool multiapp_ed25519_verify(const uint8_t pub[32], const uint8_t *msg, size_t len, const uint8_t sig[64])
 {
-	bool ok;
+	bool verified;
 
 	k_mutex_lock(&verify_lock, K_FOREVER);
 	job.name = NULL;
@@ -98,9 +98,9 @@ bool multiapp_ed25519_verify(const uint8_t pub[32], const uint8_t *msg, size_t l
 	k_sem_give(&verify_start);
 	k_sem_take(&verify_done, K_FOREVER);
 	k_thread_priority_set(verify_tid, 5);
-	ok = job.ok != 0;
+	verified = job.ok != 0;
 	k_mutex_unlock(&verify_lock);
-	return ok;
+	return verified;
 }
 #else
 bool multiapp_ed25519_verify(const uint8_t pub[32], const uint8_t *msg, size_t len, const uint8_t sig[64])
@@ -121,27 +121,27 @@ bool multiapp_sig_verifies(void)
 int multiapp_sig_check(const char *name, const char *source, const uint8_t *data, size_t *len)
 {
 	const uint8_t *sig = extsig_strip(data, len);
-	size_t n = *len;
+	size_t image_bytes = *len;
 
 #if defined(MULTIAPP_EXT_VERIFY)
 	if (extsig_needed(source)) {
-		uint32_t t0;
-		bool ok;
+		uint32_t start_cycles;
+		bool verified;
 
 		if (sig == NULL) {
-			LOG_ERR("%s (%s): no signature block in %zu bytes", name, source, n);
+			LOG_ERR("%s (%s): no signature block in %zu bytes", name, source, image_bytes);
 			return -EACCES;
 		}
-		if (n == 0U) {
+		if (image_bytes == 0U) {
 			LOG_ERR("%s (%s): nothing to verify", name, source);
 			return -EACCES;
 		}
-		LOG_INF("%s (%s): verifying %zu bytes", name, source, n);
-		t0 = k_cycle_get_32();
-		ok = verify(name, data, n, sig);
-		LOG_INF("%s (%s): signature %s after %u us", name, source, ok ? "ok" : "BAD",
-			(unsigned int)k_cyc_to_us_floor32(k_cycle_get_32() - t0));
-		if (!ok) {
+		LOG_INF("%s (%s): verifying %zu bytes", name, source, image_bytes);
+		start_cycles = k_cycle_get_32();
+		verified = verify(name, data, image_bytes, sig);
+		LOG_INF("%s (%s): signature %s after %u us", name, source, verified ? "ok" : "BAD",
+			(unsigned int)k_cyc_to_us_floor32(k_cycle_get_32() - start_cycles));
+		if (!verified) {
 			LOG_ERR("%s (%s): the signature does not match the host's key, or is for another name",
 				name, source);
 			return -EACCES;
@@ -151,7 +151,7 @@ int multiapp_sig_check(const char *name, const char *source, const uint8_t *data
 	ARG_UNUSED(name);
 	ARG_UNUSED(source);
 	ARG_UNUSED(sig);
-	ARG_UNUSED(n);
+	ARG_UNUSED(image_bytes);
 #endif
 	return 0;
 }

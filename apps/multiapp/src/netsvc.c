@@ -207,18 +207,18 @@ static void refused(const char *what, const char *why)
 		(long)atomic_set(&refused_quiet, 0));
 }
 
-static enum mgmt_cb_return fs_lock(int32_t *rc, uint8_t id, uint8_t op);
-static enum mgmt_cb_return fs_fresh(int32_t *rc, enum fs_mgmt_file_access_types access);
+static enum mgmt_cb_return fs_lock(int32_t *result_code, uint8_t id, uint8_t operation);
+static enum mgmt_cb_return fs_fresh(int32_t *result_code, enum fs_mgmt_file_access_types access);
 
 
-static enum mgmt_cb_return deny(int32_t *rc, int code)
+static enum mgmt_cb_return deny(int32_t *result_code, int code)
 {
-	*rc = code;
+	*result_code = code;
 	return MGMT_CB_ERROR_RC;
 }
 
 /* Every command: a closed gate answers nothing but "access denied". */
-static enum mgmt_cb_return cmd_recv(uint32_t event, enum mgmt_cb_return prev, int32_t *rc,
+static enum mgmt_cb_return cmd_recv(uint32_t event, enum mgmt_cb_return prev, int32_t *result_code,
 				    uint16_t *group, bool *abort_more, void *data, size_t size)
 {
 	ARG_UNUSED(event);
@@ -240,10 +240,10 @@ static enum mgmt_cb_return cmd_recv(uint32_t event, enum mgmt_cb_return prev, in
 		    stream_busy()) {
 			refused("flash access", "streaming");
 			hold_release_soon();
-			return deny(rc, MGMT_ERR_STREAMING);
+			return deny(result_code, MGMT_ERR_STREAMING);
 		}
 		if (arg != NULL && arg->group == MGMT_GROUP_ID_FS) {
-			return fs_lock(rc, arg->id, arg->op);
+			return fs_lock(result_code, arg->id, arg->op);
 		}
 		return prev;
 	}
@@ -254,11 +254,11 @@ static enum mgmt_cb_return cmd_recv(uint32_t event, enum mgmt_cb_return prev, in
 		snprintf(what, sizeof(what), "group %u id %u", arg->group, arg->id);
 		refused(what, "disarmed");
 	}
-	return deny(rc, MGMT_ERR_EACCESSDENIED);
+	return deny(result_code, MGMT_ERR_EACCESSDENIED);
 }
 
 /* Each upload chunk: not while a stream runs. */
-static enum mgmt_cb_return img_chunk(uint32_t event, enum mgmt_cb_return prev, int32_t *rc,
+static enum mgmt_cb_return img_chunk(uint32_t event, enum mgmt_cb_return prev, int32_t *result_code,
 				     uint16_t *group, bool *abort_more, void *data, size_t size)
 {
 	ARG_UNUSED(event);
@@ -270,13 +270,13 @@ static enum mgmt_cb_return img_chunk(uint32_t event, enum mgmt_cb_return prev, i
 		return prev;
 	}
 	refused("image upload", "streaming");
-	return deny(rc, MGMT_ERR_STREAMING);
+	return deny(result_code, MGMT_ERR_STREAMING);
 }
 
-static enum mgmt_cb_return file_access(uint32_t event, enum mgmt_cb_return prev, int32_t *rc,
+static enum mgmt_cb_return file_access(uint32_t event, enum mgmt_cb_return prev, int32_t *result_code,
 				       uint16_t *group, bool *abort_more, void *data, size_t size)
 {
-	const struct fs_mgmt_file_access *fa = data;
+	const struct fs_mgmt_file_access *access_request = data;
 
 	ARG_UNUSED(event);
 	ARG_UNUSED(group);
@@ -285,18 +285,18 @@ static enum mgmt_cb_return file_access(uint32_t event, enum mgmt_cb_return prev,
 	if (prev != MGMT_CB_OK) {
 		return prev;
 	}
-	if (!netpath_ok(fa->filename)) {
+	if (!netpath_ok(access_request->filename)) {
 		refused("file access", "path outside " VOLUME);
-		return deny(rc, MGMT_ERR_EACCESSDENIED);
+		return deny(result_code, MGMT_ERR_EACCESSDENIED);
 	}
 	/* Written extensions are loaded only after their signature checks (src/extsig.c) */
-	if (fa->access == FS_MGMT_FILE_ACCESS_WRITE && !multiapp_sig_verifies() &&
-	    netpath_is_extension(fa->filename)) {
+	if (access_request->access == FS_MGMT_FILE_ACCESS_WRITE && !multiapp_sig_verifies() &&
+	    netpath_is_extension(access_request->filename)) {
 		refused("file write", "this build does not verify extension signatures");
-		return deny(rc, MGMT_ERR_EACCESSDENIED);
+		return deny(result_code, MGMT_ERR_EACCESSDENIED);
 	}
 	/* A new transfer (a new path): a mount of its own, see fs_fresh() */
-	return fs_fresh(rc, fa->access);
+	return fs_fresh(result_code, access_request->access);
 }
 
 /*
@@ -407,7 +407,7 @@ static void hold_release_soon(void)
  * transfer open: dropped and claimed afresh, the MCUmgr thread (the caller) waiting for each step, so
  * that fs_mgmt opens its file on a mount that is there and stays.
  */
-static enum mgmt_cb_return fs_claim(int32_t *rc, bool write, bool hide, bool fresh)
+static enum mgmt_cb_return fs_claim(int32_t *result_code, bool write, bool hide, bool fresh)
 {
 	bool covers = held && (held_write || !write) && (held_hide || !hide);
 
@@ -415,7 +415,7 @@ static enum mgmt_cb_return fs_claim(int32_t *rc, bool write, bool hide, bool fre
 		if (xfer_open()) {
 			if (!covers) {
 				refused("file command", "a transfer is open: try again in a few seconds");
-				return deny(rc, MGMT_ERR_EBUSY);
+				return deny(result_code, MGMT_ERR_EBUSY);
 			}
 			/* Enough as it is: fs_mgmt closes its old file under this mount */
 		} else {
@@ -438,7 +438,7 @@ static enum mgmt_cb_return fs_claim(int32_t *rc, bool write, bool hide, bool fre
 			 * or the volume would not mount */
 			refused("file command", ret == -EBUSY ? "the PC is copying to the drive"
 					       : ret == -EAGAIN ? "volume busy" : "volume not usable");
-			return deny(rc, ret == -EBUSY || ret == -EAGAIN ? MGMT_ERR_EBUSY
+			return deny(result_code, ret == -EBUSY || ret == -EAGAIN ? MGMT_ERR_EBUSY
 									: MGMT_ERR_EUNKNOWN);
 		}
 	}
@@ -447,8 +447,8 @@ static enum mgmt_cb_return fs_claim(int32_t *rc, bool write, bool hide, bool fre
 	return MGMT_CB_OK;
 }
 
-/* Every file command (CMD_RECV): @p id is its command, @p op its direction */
-static enum mgmt_cb_return fs_lock(int32_t *rc, uint8_t id, uint8_t op)
+/* Every file command (CMD_RECV): @p id is its command, @p operation its direction */
+static enum mgmt_cb_return fs_lock(int32_t *result_code, uint8_t id, uint8_t operation)
 {
 	if (cmd_locked) {
 		/* The end of the last command did not come */
@@ -460,7 +460,7 @@ static enum mgmt_cb_return fs_lock(int32_t *rc, uint8_t id, uint8_t op)
 	cmd_transfer = id == FS_MGMT_ID_FILE;
 	cmd_close = id == FS_MGMT_ID_OPENED_FILE;
 	xfer_ended = false;
-	return fs_claim(rc, cmd_transfer && op == MGMT_OP_WRITE, cmd_transfer, false);
+	return fs_claim(result_code, cmd_transfer && operation == MGMT_OP_WRITE, cmd_transfer, false);
 }
 
 /*
@@ -468,19 +468,19 @@ static enum mgmt_cb_return fs_lock(int32_t *rc, uint8_t id, uint8_t op)
  * new): a fresh claim and mount when no transfer can be open; a stat or a hash needs nothing more
  * than fs_lock() gave it.
  */
-static enum mgmt_cb_return fs_fresh(int32_t *rc, enum fs_mgmt_file_access_types access)
+static enum mgmt_cb_return fs_fresh(int32_t *result_code, enum fs_mgmt_file_access_types access)
 {
 	if (!cmd_locked || (access != FS_MGMT_FILE_ACCESS_READ && access != FS_MGMT_FILE_ACCESS_WRITE)) {
 		return MGMT_CB_OK;
 	}
-	return fs_claim(rc, access == FS_MGMT_FILE_ACCESS_WRITE, true, true);
+	return fs_claim(result_code, access == FS_MGMT_FILE_ACCESS_WRITE, true, true);
 }
 
-static enum mgmt_cb_return cmd_done(uint32_t event, enum mgmt_cb_return prev, int32_t *rc,
+static enum mgmt_cb_return cmd_done(uint32_t event, enum mgmt_cb_return prev, int32_t *result_code,
 				    uint16_t *group, bool *abort_more, void *data, size_t size)
 {
 	ARG_UNUSED(event);
-	ARG_UNUSED(rc);
+	ARG_UNUSED(result_code);
 	ARG_UNUSED(group);
 	ARG_UNUSED(abort_more);
 	ARG_UNUSED(data);
@@ -507,11 +507,11 @@ static enum mgmt_cb_return cmd_done(uint32_t event, enum mgmt_cb_return prev, in
 }
 
 /* fs_mgmt closed the file (a transfer's last chunk): cmd_done() frees the volume */
-static enum mgmt_cb_return file_done(uint32_t event, enum mgmt_cb_return prev, int32_t *rc,
+static enum mgmt_cb_return file_done(uint32_t event, enum mgmt_cb_return prev, int32_t *result_code,
 				     uint16_t *group, bool *abort_more, void *data, size_t size)
 {
 	ARG_UNUSED(event);
-	ARG_UNUSED(rc);
+	ARG_UNUSED(result_code);
 	ARG_UNUSED(group);
 	ARG_UNUSED(abort_more);
 	ARG_UNUSED(data);

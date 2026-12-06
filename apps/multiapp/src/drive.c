@@ -75,7 +75,7 @@ static void file_path(char *path, size_t len, const char *name)
 }
 
 /* Read the open file into @p buf (up to @p max), or compare it with @p ref; bytes or -errno. */
-static ssize_t read_file(struct fs_file_t *f, uint8_t *buf, size_t max, const uint8_t *ref,
+static ssize_t read_file(struct fs_file_t *file, uint8_t *buf, size_t max, const uint8_t *ref,
 			 bool *same)
 {
 	size_t done = 0;
@@ -84,24 +84,25 @@ static ssize_t read_file(struct fs_file_t *f, uint8_t *buf, size_t max, const ui
 		*same = true;
 	}
 	for (;;) {
-		ssize_t n = fs_read(f, chunk, sizeof(chunk));
+		ssize_t read_bytes = fs_read(file, chunk, sizeof(chunk));
 
-		if (n < 0) {
-			return n;
+		if (read_bytes < 0) {
+			return read_bytes;
 		}
-		if (n == 0) {
+		if (read_bytes == 0) {
 			return (ssize_t)done;
 		}
 		if (buf != NULL) {
-			if (done + (size_t)n > max) {
+			if (done + (size_t)read_bytes > max) {
 				return -EFBIG;
 			}
-			memcpy(buf + done, chunk, (size_t)n);
+			memcpy(buf + done, chunk, (size_t)read_bytes);
 		}
-		if (same != NULL && (done + (size_t)n > max || memcmp(ref + done, chunk, n) != 0)) {
+		if (same != NULL && (done + (size_t)read_bytes > max ||
+				     memcmp(ref + done, chunk, read_bytes) != 0)) {
 			*same = false;
 		}
-		done += (size_t)n;
+		done += (size_t)read_bytes;
 	}
 }
 
@@ -186,17 +187,17 @@ int multiapp_drive_scan(void)
 	}
 	for (size_t i = 0; i < multiapp_embedded_count && i < MAX_APPS; i++) {
 		const struct multiapp_embedded *app = &multiapp_embedded[i];
-		struct fs_file_t f;
+		struct fs_file_t file;
 
-		fs_file_t_init(&f);
+		fs_file_t_init(&file);
 		file_path(path, sizeof(path), app->name);
-		ret = fs_open(&f, path, FS_O_READ);
+		ret = fs_open(&file, path, FS_O_READ);
 		if (ret != 0) {
 			file_size[i] = ret;
 			continue;
 		}
 		if (app->elf != NULL) {
-			file_size[i] = read_file(&f, NULL, app->size, app->elf, &file_same[i]);
+			file_size[i] = read_file(&file, NULL, app->size, app->elf, &file_same[i]);
 		} else {
 			/* Nothing to compare it with, and it may be big: no reading it each boot. */
 			struct fs_dirent entry;
@@ -204,7 +205,7 @@ int multiapp_drive_scan(void)
 			ret = fs_stat(path, &entry);
 			file_size[i] = ret == 0 ? (ssize_t)entry.size : ret;
 		}
-		(void)fs_close(&f);
+		(void)fs_close(&file);
 	}
 	(void)fs_unmount(&fat_mount);
 	drive_ret = 0;
@@ -353,7 +354,7 @@ void multiapp_drive_msc_set(bool on_bus)
  */
 static ssize_t read_path(const char *path, uint8_t *buf, size_t max)
 {
-	struct fs_file_t f;
+	struct fs_file_t file;
 	ssize_t ret;
 
 	/* -EAGAIN: another device user has the lock (MCUmgr's fs commands, 4 s at most after a transfer):
@@ -369,11 +370,11 @@ static ssize_t read_path(const char *path, uint8_t *buf, size_t max)
 	}
 	ret = fs_mount(&fat_mount);
 	if (ret == 0) {
-		fs_file_t_init(&f);
-		ret = fs_open(&f, path, FS_O_READ);
+		fs_file_t_init(&file);
+		ret = fs_open(&file, path, FS_O_READ);
 		if (ret == 0) {
-			ret = read_file(&f, buf, max, NULL, NULL);
-			(void)fs_close(&f);
+			ret = read_file(&file, buf, max, NULL, NULL);
+			(void)fs_close(&file);
 		}
 		(void)fs_unmount(&fat_mount);
 	}
@@ -419,14 +420,14 @@ void multiapp_drive_fs_end(bool write, bool hide)
 ssize_t multiapp_drive_read_file(const char *file, uint8_t *buf, size_t max)
 {
 	char path[48];
-	int n;
+	int path_bytes;
 
 	/* A name in the volume's root: no path, no hidden file. */
 	if (file[0] == '\0' || file[0] == '.' || strpbrk(file, "/\\:") != NULL) {
 		return -EINVAL;
 	}
-	n = snprintf(path, sizeof(path), "%s/%s", MOUNT_POINT, file);
-	if (n < 0 || (size_t)n >= sizeof(path)) {
+	path_bytes = snprintf(path, sizeof(path), "%s/%s", MOUNT_POINT, file);
+	if (path_bytes < 0 || (size_t)path_bytes >= sizeof(path)) {
 		return -ENAMETOOLONG;
 	}
 	return read_path(path, buf, max);
@@ -452,7 +453,7 @@ static struct {
 static int fat_dfu_read(void *const priv, const uint32_t block, const uint16_t size,
 			uint8_t buf[static CONFIG_USBD_DFU_TRANSFER_SIZE])
 {
-	const struct flash_area *fa;
+	const struct flash_area *partition;
 	uint32_t len;
 	int ret;
 
@@ -465,13 +466,13 @@ static int fat_dfu_read(void *const priv, const uint32_t block, const uint16_t s
 	} else if (dfu.last_block + 1U != block) {
 		return -EINVAL;
 	}
-	ret = flash_area_open(PARTITION_ID(fat_partition), &fa);
+	ret = flash_area_open(PARTITION_ID(fat_partition), &partition);
 	if (ret != 0) {
 		return ret;
 	}
-	len = MIN((uint32_t)size, fa->fa_size - dfu.uploaded);
-	ret = flash_area_read(fa, dfu.uploaded, buf, len);
-	flash_area_close(fa);
+	len = MIN((uint32_t)size, partition->fa_size - dfu.uploaded);
+	ret = flash_area_read(partition, dfu.uploaded, buf, len);
+	flash_area_close(partition);
 	if (ret != 0) {
 		return ret;
 	}
@@ -485,15 +486,15 @@ static int fat_dfu_write(void *const priv, const uint32_t block, const uint16_t 
 {
 	ARG_UNUSED(priv);
 	if (block == 0U) {
-		const struct flash_area *fa;
-		int ret = flash_area_open(PARTITION_ID(fat_partition), &fa);
+		const struct flash_area *partition;
+		int ret = flash_area_open(PARTITION_ID(fat_partition), &partition);
 
 		if (ret != 0) {
 			return ret;
 		}
-		ret = stream_flash_init(&dfu.sf, flash_area_get_device(fa), dfu.buf,
-					sizeof(dfu.buf), fa->fa_off, fa->fa_size, NULL);
-		flash_area_close(fa);
+		ret = stream_flash_init(&dfu.sf, flash_area_get_device(partition), dfu.buf,
+					sizeof(dfu.buf), partition->fa_off, partition->fa_size, NULL);
+		flash_area_close(partition);
 		if (ret != 0) {
 			return ret;
 		}

@@ -92,7 +92,7 @@ ESP_SDR_STACK_DEFINE(sdr_stack, 3072);
 
 #if defined(CONFIG_ESP_SDR_RING)
 ESP_SDR_CODE(PACED_SAMPLE, ring_sink)
-static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t n, uint64_t index)
+static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t sample_count, uint64_t index)
 {
 	ARG_UNUSED(user);
 	ARG_UNUSED(i);
@@ -101,8 +101,8 @@ static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t n, 
 		sink_gaps++;
 	}
 	sink_first = false;
-	sink_next = index + n;
-	sink_samples += n;
+	sink_next = index + sample_count;
+	sink_samples += sample_count;
 }
 #endif
 
@@ -125,21 +125,21 @@ static void window_ring(void)
 		.spare_bank_app = true,
 		.sink = ring_sink,
 	};
-	struct esp_sdr_ring_stats st;
+	struct esp_sdr_ring_stats ring_stats;
 	int ret;
 
 	sink_first = true;
 	sink_samples = 0U;
 	sink_gaps = 0U;
-	ret = esp_sdr_ring_run(&cfg, &st);
+	ret = esp_sdr_ring_run(&cfg, &ring_stats);
 	res.ring_runs++;
 	res.samples += sink_samples;
 	res.gaps += sink_gaps;
-	res.late_max = MAX(res.late_max, st.late_max);
-	res.ring_status_last = (int)st.status;
-	if (st.status == ESP_SDR_RING_WINDOW) {
+	res.late_max = MAX(res.late_max, ring_stats.late_max);
+	res.ring_status_last = (int)ring_stats.status;
+	if (ring_stats.status == ESP_SDR_RING_WINDOW) {
 		res.ring_window_ends++;
-	} else if (ret != 0 || st.status != ESP_SDR_RING_OK) {
+	} else if (ret != 0 || ring_stats.status != ESP_SDR_RING_OK) {
 		res.ring_fail++;
 	}
 #endif
@@ -148,22 +148,22 @@ static void window_ring(void)
 static void window_burst(void)
 {
 	while (!esp_sdr_arb_window_over() && !run_over) {
-		struct esp_sdr_rx_burst b;
+		struct esp_sdr_rx_burst burst;
 
-		if (esp_sdr_rx_capture(CAP_RATE, CAP_SAMPLES, &b) == 0) {
+		if (esp_sdr_rx_capture(CAP_RATE, CAP_SAMPLES, &burst) == 0) {
 			res.bursts++;
-			res.samples += b.count;
+			res.samples += burst.count;
 		} else {
 			res.burst_err++;
 		}
 	}
 }
 
-static void sdr_worker(void *a, void *b, void *c)
+static void sdr_worker(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 
 	if (start_delay_s != 0U) {
 		k_sleep(K_SECONDS(start_delay_s));
@@ -218,7 +218,7 @@ static int64_t run_t0;
 static int sdr_report(const struct shell *sh, bool wait)
 {
 	struct esp_sdr_arb_stats arb;
-	int64_t t0;
+	int64_t elapsed_ms;
 
 	if (!running) {
 		shell_error(sh, "no run");
@@ -236,17 +236,17 @@ static int sdr_report(const struct shell *sh, bool wait)
 	running = false;
 	k_timer_stop(&end_timer);
 	(void)k_thread_join(&sdr_thread, K_SECONDS(2));
-	t0 = k_uptime_get() - run_t0;
+	elapsed_ms = k_uptime_get() - run_t0;
 	(void)esp_sdr_rx_set_passive(true);
 
 	esp_sdr_arb_get_stats(&arb);
-	shell_print(sh, "ring %u MHz, %lld ms", run_mhz, t0);
+	shell_print(sh, "ring %u MHz, %lld ms", run_mhz, elapsed_ms);
 	shell_print(sh, "windows %u (claims failed: busy %u again %u other %u canceled %u)",
 		    res.windows, res.claim_ebusy, res.claim_eagain, res.claim_other,
 		    res.claim_canceled);
 	shell_print(sh, "SDR time %llu us, duty %u.%02u %%, hold max %u us, per window %u us",
-		    arb.sdr_us, (uint32_t)(arb.sdr_us * 100U / (uint64_t)(t0 * 1000)),
-		    (uint32_t)(arb.sdr_us * 10000U / (uint64_t)(t0 * 1000)) % 100U,
+		    arb.sdr_us, (uint32_t)(arb.sdr_us * 100U / (uint64_t)(elapsed_ms * 1000)),
+		    (uint32_t)(arb.sdr_us * 10000U / (uint64_t)(elapsed_ms * 1000)) % 100U,
 		    arb.hold_max_us, arb.windows != 0U ? (uint32_t)(arb.sdr_us / arb.windows) : 0U);
 	shell_print(sh, "samples %llu", res.samples);
 	shell_print(sh, "ring runs %u: window ends %u, failures %u (last status %d), "
@@ -259,17 +259,38 @@ static int sdr_report(const struct shell *sh, bool wait)
 	return 0;
 }
 
+/* ring or burst, from the argument after the seconds: sets use_ring; 0 or -errno (already told). */
+static int sdr_choose_ring(const struct shell *sh, size_t argc, char **argv)
+{
+	use_ring = IS_ENABLED(CONFIG_ESP_SDR_RING);
+	if (argc > 2) {
+		if (strcmp(argv[2], "burst") == 0) {
+			use_ring = false;
+		} else if (strcmp(argv[2], "ring") != 0) {
+			return -EINVAL;
+		} else if (!IS_ENABLED(CONFIG_ESP_SDR_RING)) {
+			shell_error(sh, "built without the ring: burst only");
+			return -ENOTSUP;
+		}
+	}
+	if (!use_ring) {
+		shell_error(sh, "bursts need dump bank 2, which holds the modules here: ring only");
+		return -ENOTSUP;
+	}
+	return 0;
+}
+
 /* coex sdr <seconds> [ring] [freq_mhz] [bg [delay_s]]; coex sdr result */
 static int cmd_sdr(const struct shell *sh, size_t argc, char **argv)
 {
-	bool bg = false;
+	bool background = false;
 	uint32_t mhz = 0U;
 	int secs, ret;
 
 	start_delay_s = 0U;
 	for (size_t i = 2; i < argc; i++) {
 		if (strcmp(argv[i], "bg") == 0) {
-			bg = true;
+			background = true;
 			if (i + 1 < argc) {
 				start_delay_s = (uint32_t)atoi(argv[i + 1]);
 			}
@@ -286,20 +307,9 @@ static int cmd_sdr(const struct shell *sh, size_t argc, char **argv)
 		return -EBUSY;
 	}
 	secs = atoi(argv[1]);
-	use_ring = IS_ENABLED(CONFIG_ESP_SDR_RING);
-	if (argc > 2) {
-		if (strcmp(argv[2], "burst") == 0) {
-			use_ring = false;
-		} else if (strcmp(argv[2], "ring") != 0) {
-			return -EINVAL;
-		} else if (!IS_ENABLED(CONFIG_ESP_SDR_RING)) {
-			shell_error(sh, "built without the ring: burst only");
-			return -ENOTSUP;
-		}
-	}
-	if (!use_ring) {
-		shell_error(sh, "bursts need dump bank 2, which holds the modules here: ring only");
-		return -ENOTSUP;
+	ret = sdr_choose_ring(sh, argc, argv);
+	if (ret != 0) {
+		return ret;
 	}
 	if (secs < 1) {
 		return -EINVAL;
@@ -340,7 +350,7 @@ static int cmd_sdr(const struct shell *sh, size_t argc, char **argv)
 	run_t0 = k_uptime_get();
 	k_timer_start(&end_timer, K_SECONDS(secs + start_delay_s), K_NO_WAIT);
 	k_thread_start(&sdr_thread);
-	if (bg) {
+	if (background) {
 		shell_print(sh, "started: %d s at %u MHz, \"coex sdr result\" or \"coex arb\" later", secs,
 			    mhz);
 		return 0;
@@ -350,20 +360,21 @@ static int cmd_sdr(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_arb(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_arb_stats s;
+	struct esp_sdr_arb_stats arb_stats;
 
-	esp_sdr_arb_get_stats(&s);
+	esp_sdr_arb_get_stats(&arb_stats);
 	shell_print(sh, "Wi-Fi: awake %d, enables %u, disables %u, learned period %u us, "
 			"interval error %d..%d us",
-		    esp_sdr_arb_wifi_awake(), s.wifi_on, s.wifi_off, s.period_us,
-		    s.jitter_min_us == INT32_MAX ? 0 : s.jitter_min_us,
-		    s.jitter_max_us == INT32_MIN ? 0 : s.jitter_max_us);
+		    esp_sdr_arb_wifi_awake(), arb_stats.wifi_on, arb_stats.wifi_off, arb_stats.period_us,
+		    arb_stats.jitter_min_us == INT32_MAX ? 0 : arb_stats.jitter_min_us,
+		    arb_stats.jitter_max_us == INT32_MIN ? 0 : arb_stats.jitter_max_us);
 	shell_print(sh, "SDR: holds %d, windows %u, total %llu us, longest %u us, claim wait max %u us, "
 			"own PHY power-up %llu us",
-		    esp_sdr_arb_holds(), s.windows, s.sdr_us, s.hold_max_us, s.claim_wait_max_us,
-		    s.powerup_us);
-	shell_print(sh, "preemptions %u, timeouts %u, wait max %u us, deadline misses %u", s.preempts,
-		    s.preempt_timeouts, s.preempt_wait_max_us, s.deadline_misses);
+		    esp_sdr_arb_holds(), arb_stats.windows, arb_stats.sdr_us, arb_stats.hold_max_us,
+		    arb_stats.claim_wait_max_us,
+		    arb_stats.powerup_us);
+	shell_print(sh, "preemptions %u, timeouts %u, wait max %u us, deadline misses %u", arb_stats.preempts,
+		    arb_stats.preempt_timeouts, arb_stats.preempt_wait_max_us, arb_stats.deadline_misses);
 	if (argc > 1 && strcmp(argv[1], "clear") == 0) {
 		esp_sdr_arb_reset_stats();
 		shell_print(sh, "counters cleared");

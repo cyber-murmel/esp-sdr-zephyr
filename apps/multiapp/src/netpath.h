@@ -21,9 +21,9 @@ static inline bool netpath_ok(const char *path)
 	if (strncmp(path, NETPATH_VOLUME, strlen(NETPATH_VOLUME)) != 0 || strchr(path, '\\') != NULL) {
 		return false;
 	}
-	for (const char *p = path; (p = strstr(p, "..")) != NULL; p += 2) {
-		bool start = p == path || p[-1] == '/';
-		bool end = p[2] == '\0' || p[2] == '/';
+	for (const char *cursor = path; (cursor = strstr(cursor, "..")) != NULL; cursor += 2) {
+		bool start = cursor == path || cursor[-1] == '/';
+		bool end = cursor[2] == '\0' || cursor[2] == '/';
 
 		if (start && end) {
 			return false;
@@ -38,15 +38,15 @@ static inline bool netpath_ok(const char *path)
  */
 static inline bool netpath_is_extension(const char *path)
 {
-	size_t n = strlen(path);
+	size_t path_bytes = strlen(path);
 
 	if (strchr(path, '~') != NULL) {
 		return true;
 	}
-	while (n > 0 && (path[n - 1] == '.' || path[n - 1] == ' ')) {
-		n--;
+	while (path_bytes > 0 && (path[path_bytes - 1] == '.' || path[path_bytes - 1] == ' ')) {
+		path_bytes--;
 	}
-	return n >= 6 && strncasecmp(path + n - 6, ".llext", 6) == 0;
+	return path_bytes >= 6 && strncasecmp(path + path_bytes - 6, ".llext", 6) == 0;
 }
 
 #endif /* MULTIAPP_NETPATH_H_ */

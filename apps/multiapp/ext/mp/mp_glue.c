@@ -26,13 +26,13 @@ static uart_console_in_debug_hook_t input_hook;
 
 static void repl_uart_cb(const struct device *dev, void *user_data)
 {
-	uint8_t c;
+	uint8_t byte;
 
 	ARG_UNUSED(user_data);
 	uart_irq_update(dev);
-	while (uart_irq_rx_ready(dev) > 0 && uart_fifo_read(dev, &c, 1) == 1) {
+	while (uart_irq_rx_ready(dev) > 0 && uart_fifo_read(dev, &byte, 1) == 1) {
 		if (input_hook != NULL) {
-			(void)input_hook(c);
+			(void)input_hook(byte);
 		}
 	}
 }

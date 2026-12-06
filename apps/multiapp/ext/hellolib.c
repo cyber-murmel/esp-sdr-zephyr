@@ -26,9 +26,9 @@ int hellolib_dev_inits(void)
 	return dev_inits;
 }
 
-int hellolib_chain(int v)
+int hellolib_chain(int value)
 {
-	return hellofast_twice(v) + hellofast_value;
+	return hellofast_twice(value) + hellofast_value;
 }
 
 uint32_t hellolib_loop(uint32_t rounds)

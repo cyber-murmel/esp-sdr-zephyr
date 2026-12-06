@@ -75,20 +75,20 @@ static void pull_locked(void)
 
 static int hook_rx(void)
 {
-	int c;
+	int byte;
 
 	if (!atomic_get(&sess_on)) {
 		return MP_HAL_STDIO_HOOK_INACTIVE;
 	}
-	c = repl_ring_get(&ring);
-	if (c < 0) {
+	byte = repl_ring_get(&ring);
+	if (byte < 0) {
 		/* Whatever the server's notification has not brought yet */
 		k_mutex_lock(&io_lock, K_FOREVER);
 		pull_locked();
 		k_mutex_unlock(&io_lock);
-		c = repl_ring_get(&ring);
+		byte = repl_ring_get(&ring);
 	}
-	return atomic_get(&sess_on) ? c : MP_HAL_STDIO_HOOK_INACTIVE;
+	return atomic_get(&sess_on) ? byte : MP_HAL_STDIO_HOOK_INACTIVE;
 }
 
 static int hook_poll(void)
@@ -109,21 +109,22 @@ static mp_uint_t hook_tx(const char *str, mp_uint_t len)
 	mp_uint_t done = 0;
 
 	while (done < len && atomic_get(&sess_on)) {
-		const struct multiapp_console_io *io;
-		int n = -ECONNRESET;
+		const struct multiapp_console_io *console_io;
+		int written_bytes = -ECONNRESET;
 
 		k_mutex_lock(&io_lock, K_FOREVER);
-		io = sess_io;
-		if (io != NULL) {
-			n = io->write(io->ctx, str + done, len - done);
+		console_io = sess_io;
+		if (console_io != NULL) {
+			written_bytes = console_io->write(console_io->ctx, str + done, len - done);
 		}
 		k_mutex_unlock(&io_lock);
-		if (io == NULL || n == -ECONNRESET) {
+		if (console_io == NULL || written_bytes == -ECONNRESET) {
 			break;
 		}
-		if (n > 0) {
-			done += (mp_uint_t)n;
-		} else if (n == 0 || n == -EAGAIN || n == -ENOBUFS || n == -EWOULDBLOCK) {
+		if (written_bytes > 0) {
+			done += (mp_uint_t)written_bytes;
+		} else if (written_bytes == 0 || written_bytes == -EAGAIN ||
+			   written_bytes == -ENOBUFS || written_bytes == -EWOULDBLOCK) {
 			/* The channel is full: tx_ready() comes; the timeout covers a missed one */
 			(void)k_sem_take(&tx_sem, K_MSEC(20));
 		} else {
@@ -141,7 +142,7 @@ static const struct mp_hal_stdio_hook repl_hook = {
 
 /* ---- the mux's console ---- */
 
-static int con_open(const struct multiapp_console_io *io, void **session)
+static int con_open(const struct multiapp_console_io *console_io, void **session)
 {
 	int ret = 0;
 
@@ -150,7 +151,7 @@ static int con_open(const struct multiapp_console_io *io, void **session)
 		/* A REPL has one session: the next client gets the Zephyr shell */
 		ret = -EBUSY;
 	} else {
-		sess_io = io;
+		sess_io = console_io;
 		repl_ring_reset(&ring);
 		/* An empty line: the REPL answers with a prompt, which is what the client waits for */
 		(void)repl_ring_put(&ring, '\r');
@@ -211,11 +212,11 @@ static const struct multiapp_console repl_console = {
 /* ---- MicroPython's thread ---- */
 
 /* The port's main() ends here only when the REPL is left for good (machine.reset() does not return). */
-static void mp_entry(void *a, void *b, void *c)
+static void mp_entry(void *p1, void *p2, void *p3)
 {
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	mp_hal_stdio_hook = &repl_hook;
 	if (multiapp_console_register(&repl_console) != 0) {
 		LOG_WRN("the REPL is not on SSH: another console is registered");
@@ -257,9 +258,9 @@ int malloc_runtime_stats_get(struct sys_memory_stats *stats);
 
 static size_t arena_free(void)
 {
-	struct sys_memory_stats st = {0};
+	struct sys_memory_stats stats = {0};
 
-	return malloc_runtime_stats_get(&st) == 0 ? st.free_bytes : 0U;
+	return malloc_runtime_stats_get(&stats) == 0 ? stats.free_bytes : 0U;
 }
 
 /* Priority of the worker: not above MicroPython's own thread */
@@ -341,21 +342,21 @@ struct shell_job {
 
 static void shell_sink(const void *data, size_t len, void *ctx)
 {
-	struct shell_job *sj = ctx;
-	const char *p = data;
+	struct shell_job *job = ctx;
+	const char *text = data;
 
-	for (size_t i = 0; i < len && sj->len < sj->cap; i++) {
-		if (p[i] != '\r') {
-			sj->buf[sj->len++] = p[i];
+	for (size_t i = 0; i < len && job->len < job->cap; i++) {
+		if (text[i] != '\r') {
+			job->buf[job->len++] = text[i];
 		}
 	}
 }
 
 static int shell_job_fn(void *arg)
 {
-	struct shell_job *sj = arg;
+	struct shell_job *job = arg;
 
-	return multiapp_shell_exec(sj->cmd, shell_sink, sj);
+	return multiapp_shell_exec(job->cmd, shell_sink, job);
 }
 
 /*
@@ -369,7 +370,7 @@ bool multiapp_net_stream_busy(void);
 
 int multiapp_mp_shell_exec(const char *cmd, char *buf, size_t cap, size_t *len)
 {
-	struct shell_job sj = {.cmd = cmd, .buf = buf, .cap = cap};
+	struct shell_job job = {.cmd = cmd, .buf = buf, .cap = cap};
 	int ret;
 
 #if defined(CONFIG_MCUMGR)
@@ -377,8 +378,8 @@ int multiapp_mp_shell_exec(const char *cmd, char *buf, size_t cap, size_t *len)
 		return -EBUSY;
 	}
 #endif
-	ret = mp_flash_run(shell_job_fn, &sj);
-	*len = sj.len;
+	ret = mp_flash_run(shell_job_fn, &job);
+	*len = job.len;
 	return ret;
 }
 
@@ -469,22 +470,22 @@ void __wrap_sys_reboot(int type)
  * free and allocated now (the worker's stack is in the allocated, from its first use), to measure what the rest of the
  * host takes of it (CONFIG_MULTIAPP_MICROPYTHON_ARENA_USE).
  */
-void multiapp_mp_stacks(size_t v[6])
+void multiapp_mp_stacks(size_t sizes[6])
 {
 	size_t unused = 0;
-	struct sys_memory_stats st = {0};
+	struct sys_memory_stats stats = {0};
 
-	v[0] = sizeof(mp_stack_mem);
+	sizes[0] = sizeof(mp_stack_mem);
 	if (k_thread_stack_space_get(&mp_thread, &unused) == 0) {
-		v[1] = sizeof(mp_stack_mem) - unused;
+		sizes[1] = sizeof(mp_stack_mem) - unused;
 	}
-	v[2] = fw_size;
+	sizes[2] = fw_size;
 	if (fw_stack != NULL && k_thread_stack_space_get(k_work_queue_thread_get(&fw_q), &unused) == 0) {
-		v[3] = fw_size - unused;
+		sizes[3] = fw_size - unused;
 	}
-	if (malloc_runtime_stats_get(&st) == 0) {
-		v[4] = st.free_bytes;
-		v[5] = st.allocated_bytes;
+	if (malloc_runtime_stats_get(&stats) == 0) {
+		sizes[4] = stats.free_bytes;
+		sizes[5] = stats.allocated_bytes;
 	}
 }
 

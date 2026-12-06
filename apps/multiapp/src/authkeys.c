@@ -24,40 +24,47 @@ static const uint32_t K256[64] = {
 
 #define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
 
-static void sha256_block(uint32_t h[8], const uint8_t *p)
+static void sha256_block(uint32_t state[8], const uint8_t *block)
 {
-	uint32_t w[64], a, b, c, d, e, f, g, hh;
+	uint32_t schedule[64], work_a, work_b, work_c, work_d, work_e, work_f, work_g, work_h;
 
 	for (int i = 0; i < 16; i++) {
-		w[i] = (uint32_t)p[4 * i] << 24 | (uint32_t)p[4 * i + 1] << 16 |
-		       (uint32_t)p[4 * i + 2] << 8 | p[4 * i + 3];
+		schedule[i] = (uint32_t)block[4 * i] << 24 | (uint32_t)block[4 * i + 1] << 16 |
+			      (uint32_t)block[4 * i + 2] << 8 | block[4 * i + 3];
 	}
 	for (int i = 16; i < 64; i++) {
-		uint32_t s0 = ROR(w[i - 15], 7) ^ ROR(w[i - 15], 18) ^ (w[i - 15] >> 3);
-		uint32_t s1 = ROR(w[i - 2], 17) ^ ROR(w[i - 2], 19) ^ (w[i - 2] >> 10);
+		uint32_t sigma0 = ROR(schedule[i - 15], 7) ^ ROR(schedule[i - 15], 18) ^
+				  (schedule[i - 15] >> 3);
+		uint32_t sigma1 = ROR(schedule[i - 2], 17) ^ ROR(schedule[i - 2], 19) ^
+				  (schedule[i - 2] >> 10);
 
-		w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+		schedule[i] = schedule[i - 16] + sigma0 + schedule[i - 7] + sigma1;
 	}
-	a = h[0]; b = h[1]; c = h[2]; d = h[3]; e = h[4]; f = h[5]; g = h[6]; hh = h[7];
+	work_a = state[0]; work_b = state[1]; work_c = state[2]; work_d = state[3];
+	work_e = state[4]; work_f = state[5]; work_g = state[6]; work_h = state[7];
 	for (int i = 0; i < 64; i++) {
-		uint32_t t1 = hh + (ROR(e, 6) ^ ROR(e, 11) ^ ROR(e, 25)) + ((e & f) ^ (~e & g)) + K256[i] + w[i];
-		uint32_t t2 = (ROR(a, 2) ^ ROR(a, 13) ^ ROR(a, 22)) + ((a & b) ^ (a & c) ^ (b & c));
+		uint32_t temp1 = work_h + (ROR(work_e, 6) ^ ROR(work_e, 11) ^ ROR(work_e, 25)) +
+				 ((work_e & work_f) ^ (~work_e & work_g)) + K256[i] + schedule[i];
+		uint32_t temp2 = (ROR(work_a, 2) ^ ROR(work_a, 13) ^ ROR(work_a, 22)) +
+				 ((work_a & work_b) ^ (work_a & work_c) ^ (work_b & work_c));
 
-		hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2;
+		work_h = work_g; work_g = work_f; work_f = work_e; work_e = work_d + temp1;
+		work_d = work_c; work_c = work_b; work_b = work_a; work_a = temp1 + temp2;
 	}
-	h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
+	state[0] += work_a; state[1] += work_b; state[2] += work_c; state[3] += work_d;
+	state[4] += work_e; state[5] += work_f; state[6] += work_g; state[7] += work_h;
 }
 
 void ak_sha256(const uint8_t *data, size_t len, uint8_t out[32])
 {
-	uint32_t h[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+	uint32_t state[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
 			 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
 	uint8_t tail[128];
 	size_t full = len / 64, rem = len % 64, tail_len;
 	uint64_t bits = (uint64_t)len * 8;
 
 	for (size_t i = 0; i < full; i++) {
-		sha256_block(h, data + 64 * i);
+		sha256_block(state, data + 64 * i);
 	}
 	memset(tail, 0, sizeof(tail));
 	if (rem != 0) {
@@ -68,15 +75,15 @@ void ak_sha256(const uint8_t *data, size_t len, uint8_t out[32])
 	for (int i = 0; i < 8; i++) {
 		tail[tail_len - 1 - i] = (uint8_t)(bits >> (8 * i));
 	}
-	sha256_block(h, tail);
+	sha256_block(state, tail);
 	if (tail_len == 128) {
-		sha256_block(h, tail + 64);
+		sha256_block(state, tail + 64);
 	}
 	for (int i = 0; i < 8; i++) {
-		out[4 * i] = (uint8_t)(h[i] >> 24);
-		out[4 * i + 1] = (uint8_t)(h[i] >> 16);
-		out[4 * i + 2] = (uint8_t)(h[i] >> 8);
-		out[4 * i + 3] = (uint8_t)h[i];
+		out[4 * i] = (uint8_t)(state[i] >> 24);
+		out[4 * i + 1] = (uint8_t)(state[i] >> 16);
+		out[4 * i + 2] = (uint8_t)(state[i] >> 8);
+		out[4 * i + 3] = (uint8_t)state[i];
 	}
 }
 
@@ -84,173 +91,240 @@ void ak_sha256(const uint8_t *data, size_t len, uint8_t out[32])
 
 static const char B64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-static int b64_val(char c)
+static int b64_val(char character)
 {
-	if (c >= 'A' && c <= 'Z') {
-		return c - 'A';
+	if (character >= 'A' && character <= 'Z') {
+		return character - 'A';
 	}
-	if (c >= 'a' && c <= 'z') {
-		return c - 'a' + 26;
+	if (character >= 'a' && character <= 'z') {
+		return character - 'a' + 26;
 	}
-	if (c >= '0' && c <= '9') {
-		return c - '0' + 52;
+	if (character >= '0' && character <= '9') {
+		return character - '0' + 52;
 	}
-	return c == '+' ? 62 : c == '/' ? 63 : -1;
+	return character == '+' ? 62 : character == '/' ? 63 : -1;
 }
 
 /* The decoded length, or -1 (not base64) or -2 (does not fit in @p max). Padding is optional. */
-static int b64_decode(const char *s, size_t len, uint8_t *out, size_t max)
+static int b64_decode(const char *text, size_t len, uint8_t *out, size_t max)
 {
-	size_t n = 0;
+	size_t decoded_bytes = 0;
 	uint32_t acc = 0;
 	int bits = 0;
 
-	while (len > 0 && s[len - 1] == '=') {
+	while (len > 0 && text[len - 1] == '=') {
 		len--;
 	}
 	if (len == 0 || len % 4 == 1) {
 		return -1;
 	}
 	for (size_t i = 0; i < len; i++) {
-		int v = b64_val(s[i]);
+		int sextet = b64_val(text[i]);
 
-		if (v < 0) {
+		if (sextet < 0) {
 			return -1;
 		}
-		acc = (acc << 6) | (uint32_t)v;
+		acc = (acc << 6) | (uint32_t)sextet;
 		bits += 6;
 		if (bits >= 8) {
 			bits -= 8;
-			if (n >= max) {
+			if (decoded_bytes >= max) {
 				return -2;
 			}
-			out[n++] = (uint8_t)(acc >> bits);
+			out[decoded_bytes++] = (uint8_t)(acc >> bits);
 		}
 	}
-	return (int)n;
+	return (int)decoded_bytes;
 }
 
 void ak_fingerprint(const uint8_t *blob, size_t len, char out[AK_FP_LEN])
 {
-	uint8_t d[32];
-	size_t o = 0;
+	uint8_t digest[32];
+	size_t out_pos = 0;
 
-	ak_sha256(blob, len, d);
+	ak_sha256(blob, len, digest);
 	memcpy(out, "SHA256:", 7);
-	o = 7;
+	out_pos = 7;
 	for (size_t i = 0; i < 32; i += 3) {
-		uint32_t v = (uint32_t)d[i] << 16 | (i + 1 < 32 ? (uint32_t)d[i + 1] << 8 : 0U) |
-			     (i + 2 < 32 ? d[i + 2] : 0U);
+		uint32_t group = (uint32_t)digest[i] << 16 | (i + 1 < 32 ? (uint32_t)digest[i + 1] << 8 : 0U) |
+			     (i + 2 < 32 ? digest[i + 2] : 0U);
 		size_t chars = i + 2 < 32 ? 4 : 3; /* the last group: 2 bytes, 3 characters, no padding */
 
-		for (size_t c = 0; c < chars; c++) {
-			out[o++] = B64[(v >> (18 - 6 * c)) & 63U];
+		for (size_t char_index = 0; char_index < chars; char_index++) {
+			out[out_pos++] = B64[(group >> (18 - 6 * char_index)) & 63U];
 		}
 	}
-	out[o] = '\0';
+	out[out_pos] = '\0';
 }
 
 /* ---- the wire blob of an RSA key: string "ssh-rsa", mpint e, mpint n ---- */
 
-static bool rd_u32(const uint8_t *p, size_t len, size_t *off, uint32_t *v)
+static bool rd_u32(const uint8_t *data, size_t len, size_t *off, uint32_t *value)
 {
 	if (len - *off < 4) {
 		return false;
 	}
-	*v = (uint32_t)p[*off] << 24 | (uint32_t)p[*off + 1] << 16 | (uint32_t)p[*off + 2] << 8 | p[*off + 3];
+	*value = (uint32_t)data[*off] << 24 | (uint32_t)data[*off + 1] << 16 |
+		 (uint32_t)data[*off + 2] << 8 | data[*off + 3];
 	*off += 4;
 	return true;
 }
 
-/* A string: points into @p p. */
-static bool rd_str(const uint8_t *p, size_t len, size_t *off, const uint8_t **s, size_t *slen)
+/* A string: points into @p data. */
+static bool rd_str(const uint8_t *data, size_t len, size_t *off, const uint8_t **str, size_t *slen)
 {
-	uint32_t n;
+	uint32_t str_bytes;
 
-	if (!rd_u32(p, len, off, &n) || n > len - *off) {
+	if (!rd_u32(data, len, off, &str_bytes) || str_bytes > len - *off) {
 		return false;
 	}
-	*s = p + *off;
-	*slen = n;
-	*off += n;
+	*str = data + *off;
+	*slen = str_bytes;
+	*off += str_bytes;
 	return true;
 }
 
 /* An unsigned big-endian number without its leading zeros. */
-static void strip0(const uint8_t **s, size_t *n)
+static void strip0(const uint8_t **number, size_t *number_bytes)
 {
-	while (*n > 0 && **s == 0) {
-		(*s)++;
-		(*n)--;
+	while (*number_bytes > 0 && **number == 0) {
+		(*number)++;
+		(*number_bytes)--;
 	}
 }
 
-static unsigned int bit_length(const uint8_t *s, size_t n)
+static unsigned int bit_length(const uint8_t *number, size_t number_bytes)
 {
-	unsigned int b = 0;
+	unsigned int top_bits = 0;
 
-	if (n == 0) {
+	if (number_bytes == 0) {
 		return 0;
 	}
-	for (uint8_t top = s[0]; top != 0; top >>= 1) {
-		b++;
+	for (uint8_t top = number[0]; top != 0; top >>= 1) {
+		top_bits++;
 	}
-	return (unsigned int)(n - 1) * 8U + b;
+	return (unsigned int)(number_bytes - 1) * 8U + top_bits;
 }
 
 /* Type, e and n of an ssh-rsa blob, the numbers stripped. false: malformed. */
-static bool rsa_parts(const uint8_t *blob, size_t len, const uint8_t **e, size_t *elen,
-		      const uint8_t **n, size_t *nlen)
+static bool rsa_parts(const uint8_t *blob, size_t len, const uint8_t **exponent, size_t *elen,
+		      const uint8_t **modulus, size_t *nlen)
 {
-	const uint8_t *t;
+	const uint8_t *type_str;
 	size_t off = 0, tlen;
 
-	if (!rd_str(blob, len, &off, &t, &tlen) || tlen != 7 || memcmp(t, "ssh-rsa", 7) != 0 ||
-	    !rd_str(blob, len, &off, e, elen) || !rd_str(blob, len, &off, n, nlen) || off != len) {
+	if (!rd_str(blob, len, &off, &type_str, &tlen) || tlen != 7 || memcmp(type_str, "ssh-rsa", 7) != 0 ||
+	    !rd_str(blob, len, &off, exponent, elen) || !rd_str(blob, len, &off, modulus, nlen) || off != len) {
 		return false;
 	}
-	strip0(e, elen);
-	strip0(n, nlen);
+	strip0(exponent, elen);
+	strip0(modulus, nlen);
 	return *elen >= 1 && *elen <= 8 && *nlen >= 1;
 }
 
 /* ---- authorized_keys lines ---- */
 
-static bool is_blank(char c)
+static bool is_blank(char character)
 {
-	return c == ' ' || c == '\t';
+	return character == ' ' || character == '\t';
 }
 
-static size_t token(const char *s, size_t len)
+static size_t token(const char *text, size_t len)
 {
-	size_t n = 0;
+	size_t token_bytes = 0;
 
-	while (n < len && !is_blank(s[n])) {
-		n++;
+	while (token_bytes < len && !is_blank(text[token_bytes])) {
+		token_bytes++;
 	}
-	return n;
+	return token_bytes;
 }
 
-static bool has_prefix(const char *s, size_t len, const char *prefix)
+static bool has_prefix(const char *text, size_t len, const char *prefix)
 {
-	size_t n = strlen(prefix);
+	size_t prefix_bytes = strlen(prefix);
 
-	return len >= n && memcmp(s, prefix, n) == 0;
+	return len >= prefix_bytes && memcmp(text, prefix, prefix_bytes) == 0;
+}
+
+static void skip_blanks(const char **line, size_t *len)
+{
+	while (*len > 0 && is_blank(**line)) {
+		(*line)++;
+		(*len)--;
+	}
+}
+
+static bool has_control_byte(const char *line, size_t len)
+{
+	for (size_t i = 0; i < len; i++) {
+		unsigned char byte = (unsigned char)line[i];
+
+		if ((byte < 0x20 && byte != '\t') || byte == 0x7f) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* The blob starts with the type again: a key of another type under this name is no key. */
+static bool blob_type_matches(const struct ak_key *k)
+{
+	const uint8_t *type_str;
+	size_t off = 0, type_len;
+
+	return rd_str(k->blob, k->blob_len, &off, &type_str, &type_len) &&
+	       type_len == strlen(k->type) && memcmp(type_str, k->type, type_len) == 0;
+}
+
+/* A raw key (ed25519 or ECDSA P-256): its kind, size and the check that its blob parses. */
+static int set_raw_key(struct ak_key *k, int kind)
+{
+	const uint8_t *key;
+
+	k->kind = kind;
+	if (ak_raw_pubkey(k, &key) < 0) {
+		return AK_E_BLOB;
+	}
+	k->bits = 256;
+	k->supported = true;
+	return 0;
+}
+
+static int set_key_kind(struct ak_key *k)
+{
+	if (strcmp(k->type, "ssh-rsa") == 0) {
+		const uint8_t *exponent, *modulus;
+		size_t exponent_len, modulus_len;
+
+		/* Listed (with its size) but never used: this build has no RSA */
+		k->kind = AK_KIND_RSA;
+		if (!rsa_parts(k->blob, k->blob_len, &exponent, &exponent_len, &modulus, &modulus_len)) {
+			return AK_E_BLOB;
+		}
+		k->bits = bit_length(modulus, modulus_len);
+		k->why = "RSA keys are not supported (use ssh-ed25519 or ecdsa-sha2-nistp256)";
+		return 0;
+	}
+	if (strcmp(k->type, "ssh-ed25519") == 0) {
+		return set_raw_key(k, AK_KIND_ED25519);
+	}
+	if (strcmp(k->type, "ecdsa-sha2-nistp256") == 0) {
+		return set_raw_key(k, AK_KIND_ECDSA_P256);
+	}
+	k->why = "the server takes ssh-ed25519 and ecdsa-sha2-nistp256 keys only";
+	return 0;
 }
 
 int ak_parse_line(const char *line, size_t len, struct ak_key *k)
 {
-	size_t n;
+	size_t token_bytes;
 	int blob;
 
 	memset(k, 0, sizeof(*k));
 	while (len > 0 && (line[len - 1] == '\n' || line[len - 1] == '\r' || is_blank(line[len - 1]))) {
 		len--;
 	}
-	while (len > 0 && is_blank(*line)) {
-		line++;
-		len--;
-	}
+	skip_blanks(&line, &len);
 	if (len == 0 || *line == '#') {
 		return AK_SKIP;
 	}
@@ -258,34 +332,27 @@ int ak_parse_line(const char *line, size_t len, struct ak_key *k)
 	 * No control bytes: the line is written to the key file as it is, and a newline in it (an exec command
 	 * with a quoted \n) would make a second line that nothing has checked.
 	 */
-	for (size_t i = 0; i < len; i++) {
-		unsigned char c = (unsigned char)line[i];
-
-		if ((c < 0x20 && c != '\t') || c == 0x7f) {
-			return AK_E_SYNTAX;
-		}
+	if (has_control_byte(line, len)) {
+		return AK_E_SYNTAX;
 	}
-	n = token(line, len);
-	if (!has_prefix(line, n, "ssh-") && !has_prefix(line, n, "ecdsa-sha2-") &&
-	    !has_prefix(line, n, "sk-")) {
+	token_bytes = token(line, len);
+	if (!has_prefix(line, token_bytes, "ssh-") && !has_prefix(line, token_bytes, "ecdsa-sha2-") &&
+	    !has_prefix(line, token_bytes, "sk-")) {
 		/* command="...", from="...", restrict, no-pty: not honoured, so not accepted */
 		return AK_E_OPTIONS;
 	}
-	if (n >= sizeof(k->type)) {
+	if (token_bytes >= sizeof(k->type)) {
 		return AK_E_SYNTAX;
 	}
-	memcpy(k->type, line, n);
-	line += n;
-	len -= n;
-	while (len > 0 && is_blank(*line)) {
-		line++;
-		len--;
-	}
-	n = token(line, len);
-	if (n == 0) {
+	memcpy(k->type, line, token_bytes);
+	line += token_bytes;
+	len -= token_bytes;
+	skip_blanks(&line, &len);
+	token_bytes = token(line, len);
+	if (token_bytes == 0) {
 		return AK_E_SYNTAX;
 	}
-	blob = b64_decode(line, n, k->blob, sizeof(k->blob));
+	blob = b64_decode(line, token_bytes, k->blob, sizeof(k->blob));
 	if (blob == -2) {
 		return AK_E_SIZE;
 	}
@@ -293,64 +360,17 @@ int ak_parse_line(const char *line, size_t len, struct ak_key *k)
 		return AK_E_BLOB;
 	}
 	k->blob_len = (size_t)blob;
-	line += n;
-	len -= n;
-	while (len > 0 && is_blank(*line)) {
-		line++;
-		len--;
-	}
+	line += token_bytes;
+	len -= token_bytes;
+	skip_blanks(&line, &len);
 	if (len >= sizeof(k->comment)) {
 		len = sizeof(k->comment) - 1;
 	}
 	memcpy(k->comment, line, len);
-
-	/* The blob starts with the type again: a key of another type under this name is no key. */
-	{
-		const uint8_t *t;
-		size_t off = 0, tlen;
-
-		if (!rd_str(k->blob, k->blob_len, &off, &t, &tlen) || tlen != strlen(k->type) ||
-		    memcmp(t, k->type, tlen) != 0) {
-			return AK_E_BLOB;
-		}
+	if (!blob_type_matches(k)) {
+		return AK_E_BLOB;
 	}
-	if (strcmp(k->type, "ssh-rsa") == 0) {
-		const uint8_t *e, *m;
-		size_t elen, mlen;
-
-		/* Listed (with its size) but never used: this build has no RSA */
-		k->kind = AK_KIND_RSA;
-		if (!rsa_parts(k->blob, k->blob_len, &e, &elen, &m, &mlen)) {
-			return AK_E_BLOB;
-		}
-		k->bits = bit_length(m, mlen);
-		k->why = "RSA keys are not supported (use ssh-ed25519 or ecdsa-sha2-nistp256)";
-		return 0;
-	}
-	if (strcmp(k->type, "ssh-ed25519") == 0) {
-		const uint8_t *key;
-
-		k->kind = AK_KIND_ED25519;
-		if (ak_raw_pubkey(k, &key) < 0) {
-			return AK_E_BLOB;
-		}
-		k->bits = 256;
-		k->supported = true;
-		return 0;
-	}
-	if (strcmp(k->type, "ecdsa-sha2-nistp256") == 0) {
-		const uint8_t *key;
-
-		k->kind = AK_KIND_ECDSA_P256;
-		if (ak_raw_pubkey(k, &key) < 0) {
-			return AK_E_BLOB;
-		}
-		k->bits = 256;
-		k->supported = true;
-		return 0;
-	}
-	k->why = "the server takes ssh-ed25519 and ecdsa-sha2-nistp256 keys only";
-	return 0;
+	return set_key_kind(k);
 }
 
 const char *ak_strerror(int err)
@@ -371,21 +391,21 @@ const char *ak_strerror(int err)
 
 /* ---- raw keys ---- */
 
-static uint8_t *put_u32(uint8_t *p, size_t v)
+static uint8_t *put_u32(uint8_t *out, size_t value)
 {
-	*p++ = (uint8_t)(v >> 24);
-	*p++ = (uint8_t)(v >> 16);
-	*p++ = (uint8_t)(v >> 8);
-	*p++ = (uint8_t)v;
-	return p;
+	*out++ = (uint8_t)(value >> 24);
+	*out++ = (uint8_t)(value >> 16);
+	*out++ = (uint8_t)(value >> 8);
+	*out++ = (uint8_t)value;
+	return out;
 }
 
 int ak_raw_pubkey(const struct ak_key *k, const uint8_t **raw)
 {
-	const uint8_t *t, *curve, *key;
+	const uint8_t *type_str, *curve, *key;
 	size_t off = 0, tlen, clen, klen;
 
-	if (!rd_str(k->blob, k->blob_len, &off, &t, &tlen)) {
+	if (!rd_str(k->blob, k->blob_len, &off, &type_str, &tlen)) {
 		return -EINVAL;
 	}
 	if (k->kind == AK_KIND_ED25519) {
@@ -408,23 +428,23 @@ int ak_raw_pubkey(const struct ak_key *k, const uint8_t **raw)
 
 int ak_from_ecdsa_point(const uint8_t *point, size_t len, struct ak_key *k)
 {
-	uint8_t *p;
+	uint8_t *cursor;
 
 	memset(k, 0, sizeof(*k));
 	if (len != AK_ECDSA_POINT_LEN || point[0] != 0x04) {
 		return -EINVAL;
 	}
-	p = k->blob;
-	p = put_u32(p, 19);
-	memcpy(p, "ecdsa-sha2-nistp256", 19);
-	p += 19;
-	p = put_u32(p, 8);
-	memcpy(p, "nistp256", 8);
-	p += 8;
-	p = put_u32(p, len);
-	memcpy(p, point, len);
-	p += len;
-	k->blob_len = (size_t)(p - k->blob);
+	cursor = k->blob;
+	cursor = put_u32(cursor, 19);
+	memcpy(cursor, "ecdsa-sha2-nistp256", 19);
+	cursor += 19;
+	cursor = put_u32(cursor, 8);
+	memcpy(cursor, "nistp256", 8);
+	cursor += 8;
+	cursor = put_u32(cursor, len);
+	memcpy(cursor, point, len);
+	cursor += len;
+	k->blob_len = (size_t)(cursor - k->blob);
 	strcpy(k->type, "ecdsa-sha2-nistp256");
 	k->kind = AK_KIND_ECDSA_P256;
 	k->bits = 256;

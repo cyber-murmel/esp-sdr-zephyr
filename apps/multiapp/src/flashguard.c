@@ -20,14 +20,14 @@ LOG_MODULE_REGISTER(flashguard, LOG_LEVEL_INF);
 
 static bool refused_here(const char *what)
 {
-	const struct k_thread *t = k_current_get();
+	const struct k_thread *thread = k_current_get();
 	uintptr_t base;
 
 	/* Early boot and interrupts have no thread of their own to judge */
-	if (t == NULL || k_is_in_isr()) {
+	if (thread == NULL || k_is_in_isr()) {
 		return false;
 	}
-	base = t->stack_info.start;
+	base = thread->stack_info.start;
 	if (base < PSRAM_LO || base >= PSRAM_HI) {
 		return false;
 	}

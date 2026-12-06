@@ -13,9 +13,9 @@
 #include "hello_stage.h"
 
 ESP_SDR_CODE(PACED_SAMPLE, hello_x2_op)
-static int hello_x2_op(int v)
+static int hello_x2_op(int value)
 {
-	return 2 * v + hello_stage_bias;
+	return 2 * value + hello_stage_bias;
 }
 
 MULTIAPP_KERNEL_DEFINE(hello_op, hello_op_t, hello_x2_op);

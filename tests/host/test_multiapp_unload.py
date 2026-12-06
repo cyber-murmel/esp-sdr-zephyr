@@ -457,7 +457,7 @@ def test_the_stage_abi_is_one_hash_for_the_app_and_its_kernels():
     assert "DEFINES MULTIAPP_STAGE_ABI_hello_op=${stage_abi_hello_op}" in CMAKE
     assert "ring_stage.h" in CMAKE[CMAKE.index("multiapp_stage_abi(ring_sink"):][:200]
     stage = (MULTIAPP / "src/stage.c").read_text()
-    assert "k->desc->abi != s->st->abi" in stage
+    assert "k->desc->abi != slot->st->abi" in stage
     header = (MULTIAPP / "include/multiapp/stage.h").read_text()
     assert header.count("MULTIAPP_STAGE_ABI_##") == 2
     # No accessor that reads the stage's function without a sync.
@@ -631,7 +631,7 @@ def test_the_load_check_takes_the_app_and_the_stages_owner_and_no_other_extensio
     # ... and the owner is where the stage's object is.
     stage = (MULTIAPP / "src/stage.c").read_text()
     owned = function_body(stage, "bool multiapp_stage_owned_by")
-    assert "holds(ext, (uintptr_t)s->st)" in owned
+    assert "holds(ext, (uintptr_t)slot->st)" in owned
 
 
 def test_a_stage_in_internal_ram_takes_only_internal_kernels():
@@ -649,7 +649,7 @@ def test_a_stage_in_internal_ram_takes_only_internal_kernels():
     # ... and the host refuses one whose function is not in the region the loader made internal.
     stage = (MULTIAPP / "src/stage.c").read_text()
     install = function_body(stage, "int multiapp_stage_install")
-    assert "s->st->internal && !kernel_in_internal_ram(k)" in install
+    assert "slot->st->internal && !kernel_in_internal_ram(k)" in install
     inside = function_body(stage, "static bool kernel_in_internal_ram")
     assert "k->fast_size" in inside and "k->fast" in inside
 
@@ -657,10 +657,10 @@ def test_a_stage_in_internal_ram_takes_only_internal_kernels():
 def test_the_drop_of_a_stages_kernels_closes_the_stage_and_waits_for_its_owner():
     stage = (MULTIAPP / "src/stage.c").read_text()
     drop = function_body(stage, "int multiapp_stage_drop_kernels")
-    assert (drop.index("s->closed = true") < drop.index("stage_wait_quiet(s)")
-            < drop.index("multiapp_kernel_unload(KERNEL(s))") < drop.index("s->closed = false"))
+    assert (drop.index("slot->closed = true") < drop.index("stage_wait_quiet(slot)")
+            < drop.index("multiapp_kernel_unload(KERNEL(slot))") < drop.index("slot->closed = false"))
     sync = function_body(stage, "void *multiapp_stage_sync")
-    assert sync.index("s->closed") < sync.index("s->owner = me")
+    assert sync.index("slot->closed") < sync.index("slot->owner = current_thread")
     assert "return -EBUSY" in function_body(stage, "static int stage_wait_quiet")
     # The app's unload fails (the caller reboots) when the drop does.
     apps = (MULTIAPP / "src/apps.c").read_text()

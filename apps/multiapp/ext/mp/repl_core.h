@@ -22,50 +22,50 @@ struct repl_ring {
 	uint32_t dropped;
 };
 
-static inline void repl_ring_reset(struct repl_ring *r)
+static inline void repl_ring_reset(struct repl_ring *ring)
 {
-	__atomic_store_n(&r->head, 0U, __ATOMIC_RELAXED);
-	__atomic_store_n(&r->tail, 0U, __ATOMIC_RELAXED);
-	r->dropped = 0U;
+	__atomic_store_n(&ring->head, 0U, __ATOMIC_RELAXED);
+	__atomic_store_n(&ring->tail, 0U, __ATOMIC_RELAXED);
+	ring->dropped = 0U;
 }
 
-static inline size_t repl_ring_count(const struct repl_ring *r)
+static inline size_t repl_ring_count(const struct repl_ring *ring)
 {
-	return (size_t)(__atomic_load_n(&r->tail, __ATOMIC_ACQUIRE) - __atomic_load_n(&r->head, __ATOMIC_ACQUIRE));
+	return (size_t)(__atomic_load_n(&ring->tail, __ATOMIC_ACQUIRE) - __atomic_load_n(&ring->head, __ATOMIC_ACQUIRE));
 }
 
 /* Producer: 0, or -1 when full (the byte is counted in dropped). */
-static inline int repl_ring_put(struct repl_ring *r, uint8_t c)
+static inline int repl_ring_put(struct repl_ring *ring, uint8_t byte)
 {
-	uint32_t tail = __atomic_load_n(&r->tail, __ATOMIC_RELAXED);
+	uint32_t tail = __atomic_load_n(&ring->tail, __ATOMIC_RELAXED);
 
-	if (tail - __atomic_load_n(&r->head, __ATOMIC_ACQUIRE) >= REPL_RING_SIZE) {
-		r->dropped++;
+	if (tail - __atomic_load_n(&ring->head, __ATOMIC_ACQUIRE) >= REPL_RING_SIZE) {
+		ring->dropped++;
 		return -1;
 	}
-	r->buf[tail & (REPL_RING_SIZE - 1U)] = c;
-	__atomic_store_n(&r->tail, tail + 1U, __ATOMIC_RELEASE);
+	ring->buf[tail & (REPL_RING_SIZE - 1U)] = byte;
+	__atomic_store_n(&ring->tail, tail + 1U, __ATOMIC_RELEASE);
 	return 0;
 }
 
 /* Consumer: the next byte, or -1 when empty. */
-static inline int repl_ring_get(struct repl_ring *r)
+static inline int repl_ring_get(struct repl_ring *ring)
 {
-	uint32_t head = __atomic_load_n(&r->head, __ATOMIC_RELAXED);
-	int c;
+	uint32_t head = __atomic_load_n(&ring->head, __ATOMIC_RELAXED);
+	int byte;
 
-	if (head == __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE)) {
+	if (head == __atomic_load_n(&ring->tail, __ATOMIC_ACQUIRE)) {
 		return -1;
 	}
-	c = r->buf[head & (REPL_RING_SIZE - 1U)];
-	__atomic_store_n(&r->head, head + 1U, __ATOMIC_RELEASE);
-	return c;
+	byte = ring->buf[head & (REPL_RING_SIZE - 1U)];
+	__atomic_store_n(&ring->head, head + 1U, __ATOMIC_RELEASE);
+	return byte;
 }
 
 /* Free slots */
-static inline size_t repl_ring_space(const struct repl_ring *r)
+static inline size_t repl_ring_space(const struct repl_ring *ring)
 {
-	return REPL_RING_SIZE - repl_ring_count(r);
+	return REPL_RING_SIZE - repl_ring_count(ring);
 }
 
 /*
@@ -78,21 +78,21 @@ static inline size_t repl_ring_space(const struct repl_ring *r)
  * REPL has read up to it.)
  * Returns the interrupts seen; *got is the bytes read in all.
  */
-static inline unsigned int repl_feed(struct repl_ring *r, int (*read)(void *ctx, void *data, size_t len),
+static inline unsigned int repl_feed(struct repl_ring *ring, int (*read)(void *ctx, void *data, size_t len),
 				     void *ctx, int intr, size_t *got)
 {
 	uint8_t chunk[64];
 	unsigned int ints = 0U;
 	size_t total = 0U;
-	int n;
+	int read_bytes;
 
-	while (repl_ring_space(r) >= sizeof(chunk) && (n = read(ctx, chunk, sizeof(chunk))) > 0) {
-		total += (size_t)n;
-		for (int i = 0; i < n; i++) {
+	while (repl_ring_space(ring) >= sizeof(chunk) && (read_bytes = read(ctx, chunk, sizeof(chunk))) > 0) {
+		total += (size_t)read_bytes;
+		for (int i = 0; i < read_bytes; i++) {
 			if ((int)chunk[i] == intr) {
 				ints++;
 			} else {
-				(void)repl_ring_put(r, chunk[i]);
+				(void)repl_ring_put(ring, chunk[i]);
 			}
 		}
 	}

@@ -24,14 +24,14 @@
 
 static inline void gitver_text(char *buf, size_t size)
 {
-	const char *v = GITVER_STRING;
-	const char *plus = strchr(v, '+');
+	const char *text = GITVER_STRING;
+	const char *plus = strchr(text, '+');
 	unsigned long build = plus != NULL ? strtoul(plus + 1, NULL, 10) : 0UL;
 	unsigned long maj, min = 0, patch = 0;
 	char *end;
 
 	/* strtoul, not sscanf: this runs on the S3's main stack too, which has little to spare */
-	maj = strtoul(v, &end, 10);
+	maj = strtoul(text, &end, 10);
 	if (*end == '.') {
 		min = strtoul(end + 1, &end, 10);
 	}

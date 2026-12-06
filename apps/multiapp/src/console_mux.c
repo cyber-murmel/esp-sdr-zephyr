@@ -81,62 +81,62 @@ static K_MUTEX_DEFINE(ch_lock);
 /* The session that has the Zephyr shell: where tp_write() and tp_read() go (under ch_lock) */
 static struct session *shell_sess;
 
-static int sess_write(struct session *s, const void *data, size_t len)
+static int sess_write(struct session *session, const void *data, size_t len)
 {
 	int ret = -ECONNRESET;
 
 	k_mutex_lock(&ch_lock, K_FOREVER);
-	if (s != NULL && s->used && !s->closing) {
-		ret = ssh_channel_write(s->ch, data, len);
+	if (session != NULL && session->used && !session->closing) {
+		ret = ssh_channel_write(session->ch, data, len);
 	}
 	k_mutex_unlock(&ch_lock);
 	return ret;
 }
 
-static int sess_write_stderr_g(struct session *s, const char *text, uint32_t gen)
+static int sess_write_stderr_g(struct session *session, const char *text, uint32_t gen)
 {
 	int ret = -ECONNRESET;
 
 	k_mutex_lock(&ch_lock, K_FOREVER);
-	if (s != NULL && s->used && !s->closing && (gen == 0U || s->gen == gen)) {
-		ret = ssh_channel_write_stderr(s->ch, text, strlen(text));
+	if (session != NULL && session->used && !session->closing && (gen == 0U || session->gen == gen)) {
+		ret = ssh_channel_write_stderr(session->ch, text, strlen(text));
 	}
 	k_mutex_unlock(&ch_lock);
 	return ret;
 }
 
-static int sess_read(struct session *s, void *data, size_t len)
+static int sess_read(struct session *session, void *data, size_t len)
 {
 	int ret = -ECONNRESET;
 
 	k_mutex_lock(&ch_lock, K_FOREVER);
-	if (s != NULL && s->used && !s->closing) {
-		ret = ssh_channel_read(s->ch, data, len);
+	if (session != NULL && session->used && !session->closing) {
+		ret = ssh_channel_read(session->ch, data, len);
 	}
 	k_mutex_unlock(&ch_lock);
 	return ret;
 }
 
-static int sess_exit_g(struct session *s, uint32_t status, uint32_t gen)
+static int sess_exit_g(struct session *session, uint32_t status, uint32_t gen)
 {
 	int ret = -ECONNRESET;
 
 	k_mutex_lock(&ch_lock, K_FOREVER);
-	if (s != NULL && s->used && !s->closing && (gen == 0U || s->gen == gen)) {
-		ret = ssh_channel_exit(s->ch, status);
+	if (session != NULL && session->used && !session->closing && (gen == 0U || session->gen == gen)) {
+		ret = ssh_channel_exit(session->ch, status);
 	}
 	k_mutex_unlock(&ch_lock);
 	return ret;
 }
 
-static int sess_write_stderr(struct session *s, const char *text)
+static int sess_write_stderr(struct session *session, const char *text)
 {
-	return sess_write_stderr_g(s, text, 0U);
+	return sess_write_stderr_g(session, text, 0U);
 }
 
-static int sess_exit(struct session *s, uint32_t status)
+static int sess_exit(struct session *session, uint32_t status)
 {
-	return sess_exit_g(s, status, 0U);
+	return sess_exit_g(session, status, 0U);
 }
 
 /* The Zephyr shell's side: the session is looked up under the lock, so that a session that went is never used */
@@ -164,13 +164,13 @@ static int shell_chan_read(void *data, size_t len)
 	return ret;
 }
 
-static int sess_close(struct session *s)
+static int sess_close(struct session *session)
 {
 	int ret = -ECONNRESET;
 
 	k_mutex_lock(&ch_lock, K_FOREVER);
-	if (s != NULL && s->used && !s->closing) {
-		ret = ssh_channel_close(s->ch);
+	if (session != NULL && session->used && !session->closing) {
+		ret = ssh_channel_close(session->ch);
 	}
 	k_mutex_unlock(&ch_lock);
 	return ret;
@@ -212,25 +212,25 @@ static struct session *eof_session;
 static void eof_check(struct k_work *work);
 static K_WORK_DELAYABLE_DEFINE(eof_work, eof_check);
 
-static int tp_init(const struct shell_transport *t, const void *config, shell_transport_handler_t handler,
+static int tp_init(const struct shell_transport *transport, const void *config, shell_transport_handler_t handler,
 		   void *context)
 {
-	ARG_UNUSED(t);
+	ARG_UNUSED(transport);
 	shell_tp.handler = handler;
 	shell_tp.context = context;
 	ARG_UNUSED(config);
 	return 0;
 }
 
-static int tp_uninit(const struct shell_transport *t)
+static int tp_uninit(const struct shell_transport *transport)
 {
-	ARG_UNUSED(t);
+	ARG_UNUSED(transport);
 	return 0;
 }
 
-static int tp_enable(const struct shell_transport *t, bool blocking)
+static int tp_enable(const struct shell_transport *transport, bool blocking)
 {
-	ARG_UNUSED(t);
+	ARG_UNUSED(transport);
 	ARG_UNUSED(blocking);
 	return 0;
 }
@@ -246,11 +246,11 @@ static bool tx_waiting;
 static multiapp_shell_out_fn local_out;
 static void *local_ctx;
 
-static int tp_write(const struct shell_transport *t, const void *data, size_t length, size_t *cnt)
+static int tp_write(const struct shell_transport *transport, const void *data, size_t length, size_t *cnt)
 {
 	int ret;
 
-	ARG_UNUSED(t);
+	ARG_UNUSED(transport);
 	if (local_out != NULL) {
 		local_out(data, length, local_ctx);
 		shell_out_bytes += (uint32_t)length;
@@ -279,11 +279,11 @@ static int tp_write(const struct shell_transport *t, const void *data, size_t le
 	return 0;
 }
 
-static int tp_read(const struct shell_transport *t, void *data, size_t length, size_t *cnt)
+static int tp_read(const struct shell_transport *transport, void *data, size_t length, size_t *cnt)
 {
 	int ret;
 
-	ARG_UNUSED(t);
+	ARG_UNUSED(transport);
 	if (shell_sess == NULL || shell_exec) {
 		*cnt = 0;
 		return 0;
@@ -336,7 +336,7 @@ static int32_t slot_busy_ms = -1, shell_gone_ms = -1;
 /* Last peak of the server thread's stack (bytes never used), taken when a session ends */
 static size_t server_stack_unused;
 
-static int ssh_sh_start(struct session *s, bool exec)
+static int ssh_sh_start(struct session *session, bool exec)
 {
 	static const struct shell_backend_config_flags flags = SHELL_DEFAULT_BACKEND_CONFIG_FLAGS;
 	/* A command's output is for a program: no echo, no colours, no cursor movements */
@@ -360,8 +360,8 @@ static int ssh_sh_start(struct session *s, bool exec)
 		return -EBUSY;
 	}
 	shell_exec = exec;
-	shell_sess = s;
-	ret = shell_init(&ssh_sh, s != NULL ? s->ch : NULL, exec ? exec_flags : flags, false, LOG_LEVEL_NONE);
+	shell_sess = session;
+	ret = shell_init(&ssh_sh, session != NULL ? session->ch : NULL, exec ? exec_flags : flags, false, LOG_LEVEL_NONE);
 	if (ret != 0) {
 		LOG_ERR("shell_init: %d", ret);
 		shell_sess = NULL;
@@ -373,8 +373,8 @@ static int ssh_sh_start(struct session *s, bool exec)
 	}
 	shell_thread_made = true;
 	shell_taken = true;
-	if (s != NULL) {
-		s->shell = true;
+	if (session != NULL) {
+		session->shell = true;
 	}
 	return 0;
 }
@@ -409,10 +409,10 @@ static void ssh_sh_kill(void)
 	shell_uninit(&ssh_sh, ssh_sh_gone);
 }
 
-static void ssh_sh_stop(struct session *s)
+static void ssh_sh_stop(struct session *session)
 {
-	if (s->shell) {
-		s->shell = false;
+	if (session->shell) {
+		session->shell = false;
 		ssh_sh_kill();
 	}
 }
@@ -421,50 +421,50 @@ static void ssh_sh_stop(struct session *s)
 
 static int io_read(void *ctx, void *data, size_t len)
 {
-	struct session *s = ctx;
+	struct session *session = ctx;
 
-	return sess_read(s, data, len);
+	return sess_read(session, data, len);
 }
 
 static int io_write(void *ctx, const void *data, size_t len)
 {
-	struct session *s = ctx;
+	struct session *session = ctx;
 
 	last_write_ms = k_uptime_get();
-	return sess_write(s, data, len);
+	return sess_write(session, data, len);
 }
 
 static void io_close(void *ctx)
 {
-	struct session *s = ctx;
+	struct session *session = ctx;
 
-	(void)sess_close(s);
+	(void)sess_close(session);
 }
 
 /* A console left (unregistered, under the lock): its sessions end. */
-void cmux_removed(const struct multiapp_console *c)
+void cmux_removed(const struct multiapp_console *console)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(sessions); i++) {
-		struct session *s = &sessions[i];
+		struct session *session = &sessions[i];
 
-		if (s->used && s->repl == c) {
-			void *handle = s->repl_handle;
+		if (session->used && session->repl == console) {
+			void *handle = session->repl_handle;
 
-			s->repl = NULL;
-			c->closed(handle);
-			(void)sess_close(s);
+			session->repl = NULL;
+			console->closed(handle);
+			(void)sess_close(session);
 		}
 	}
 }
 
 int cmux_sessions(void)
 {
-	int n = 0;
+	int count = 0;
 
 	for (size_t i = 0; i < ARRAY_SIZE(sessions); i++) {
-		n += sessions[i].used ? 1 : 0;
+		count += sessions[i].used ? 1 : 0;
 	}
-	return n;
+	return count;
 }
 
 bool cmux_shell_busy(void)
@@ -474,38 +474,38 @@ bool cmux_shell_busy(void)
 
 /* ---- the server's callbacks ---- */
 
-static void say(struct ssh_channel *ch, const char *text)
+static void say(struct ssh_channel *channel, const char *text)
 {
-	(void)ssh_channel_write(ch, text, strlen(text));
+	(void)ssh_channel_write(channel, text, strlen(text));
 }
 
 /* A shell or exec request: the console of the session. 0 or -errno (the request fails). */
-static int start_console(struct session *s, enum cmux_request req)
+static int start_console(struct session *session, enum cmux_request req)
 {
-	const struct multiapp_console *c;
+	const struct multiapp_console *console;
 	int ret = -ENOENT;
 
 	cmux_lock();
-	c = cmux_pick(req);
-	if (c != NULL) {
-		s->io = (struct multiapp_console_io){
-			.read = io_read, .write = io_write, .close = io_close, .ctx = s,
+	console = cmux_pick(req);
+	if (console != NULL) {
+		session->io = (struct multiapp_console_io){
+			.read = io_read, .write = io_write, .close = io_close, .ctx = session,
 		};
-		ret = c->open(&s->io, &s->repl_handle);
+		ret = console->open(&session->io, &session->repl_handle);
 		if (ret == 0) {
-			s->repl = c;
-			LOG_INF("session on console %s", c->name);
+			session->repl = console;
+			LOG_INF("session on console %s", console->name);
 		} else {
-			LOG_WRN("console %s declined the session (%d): Zephyr shell", c->name, ret);
+			LOG_WRN("console %s declined the session (%d): Zephyr shell", console->name, ret);
 		}
 	}
 	cmux_unlock();
 	if (ret == 0) {
 		return 0;
 	}
-	ret = ssh_sh_start(s, false);
+	ret = ssh_sh_start(session, false);
 	if (ret == -EBUSY) {
-		say(s->ch, BUSY_TEXT);
+		say(session->ch, BUSY_TEXT);
 	}
 	return ret;
 }
@@ -533,21 +533,21 @@ static K_SEM_DEFINE(exec_done, 0, 1);
  */
 static bool exec_shell_idle(void)
 {
-	int64_t t0 = k_uptime_get();
-	char st[48];
+	int64_t start_ms = k_uptime_get();
+	char state_text[48];
 
-	while (!exec_cancel && k_uptime_get() - t0 < EXEC_IDLE_MS) {
+	while (!exec_cancel && k_uptime_get() - start_ms < EXEC_IDLE_MS) {
 		if (ssh_sh.ctx->state == SHELL_STATE_ACTIVE && k_sem_count_get(&ssh_sh.ctx->lock_sem) > 0) {
-			if (k_uptime_get() - t0 >= 100) {
-				LOG_INF("exec: the shell was idle after %d ms", (int)(k_uptime_get() - t0));
+			if (k_uptime_get() - start_ms >= 100) {
+				LOG_INF("exec: the shell was idle after %d ms", (int)(k_uptime_get() - start_ms));
 			}
 			return true;
 		}
 		k_sleep(K_MSEC(10));
 	}
-	(void)k_thread_state_str(&ssh_sh_thread, st, sizeof(st));
+	(void)k_thread_state_str(&ssh_sh_thread, state_text, sizeof(state_text));
 	LOG_WRN("exec: the shell is not idle after %d ms: state %d, lock %u, thread %s", EXEC_IDLE_MS,
-		(int)ssh_sh.ctx->state, k_sem_count_get(&ssh_sh.ctx->lock_sem), st);
+		(int)ssh_sh.ctx->state, k_sem_count_get(&ssh_sh.ctx->lock_sem), state_text);
 	return false;
 }
 
@@ -558,8 +558,8 @@ static bool exec_shell_idle(void)
  */
 static void exec_run(void *arg)
 {
-	struct session *s = arg;
-	int rc = -ECANCELED;
+	struct session *session = arg;
+	int result = -ECANCELED;
 	int tries = 0;
 
 	atomic_set(&exec_running, 1);
@@ -567,26 +567,26 @@ static void exec_run(void *arg)
 	(void)exec_shell_idle();
 	while (!exec_cancel) {
 		shell_out_bytes = 0;
-		rc = shell_execute_cmd(&ssh_sh, exec_cmd);
-		if (rc != -ENOEXEC || shell_out_bytes != 0 || ++tries > 20) {
+		result = shell_execute_cmd(&ssh_sh, exec_cmd);
+		if (result != -ENOEXEC || shell_out_bytes != 0 || ++tries > 20) {
 			break;
 		}
 		LOG_WRN("exec: no lock for the shell, again (%d): state %d, lock %u", tries, (int)ssh_sh.ctx->state,
 			k_sem_count_get(&ssh_sh.ctx->lock_sem));
 		k_sleep(K_MSEC(50));
 	}
-	if (!exec_cancel && s->used && !s->closing && s->gen == exec_gen) {
+	if (!exec_cancel && session->used && !session->closing && session->gen == exec_gen) {
 		/* the shell's errors are negative errnos */
-		uint32_t status = rc == 0 ? 0U : (uint32_t)MIN(rc < 0 ? -rc : rc, 255);
+		uint32_t status = result == 0 ? 0U : (uint32_t)MIN(result < 0 ? -result : result, 255);
 
-		LOG_INF("exec: \"%s\" ended with %d after %d tries", exec_cmd, rc, tries + 1);
-		if (rc != 0 && shell_out_bytes == 0) {
+		LOG_INF("exec: \"%s\" ended with %d after %d tries", exec_cmd, result, tries + 1);
+		if (result != 0 && shell_out_bytes == 0) {
 			/* a failure always says something */
 			static const char none[] = "ssh: the command failed without a message\n";
 
-			(void)sess_write_stderr_g(s, none, exec_gen);
+			(void)sess_write_stderr_g(session, none, exec_gen);
 		}
-		(void)sess_exit_g(s, status, exec_gen);
+		(void)sess_exit_g(session, status, exec_gen);
 	}
 	atomic_set(&exec_running, 0);
 	if (exec_orphan) {
@@ -635,7 +635,7 @@ int multiapp_shell_exec(const char *cmd, multiapp_shell_out_fn out, void *ctx)
 }
 
 /* The command of an exec request, trimmed; "shell" asks for the interactive Zephyr shell. */
-static int start_exec(struct session *s, const uint8_t *data, uint32_t len)
+static int start_exec(struct session *session, const uint8_t *data, uint32_t len)
 {
 	int ret;
 
@@ -648,61 +648,61 @@ static int start_exec(struct session *s, const uint8_t *data, uint32_t len)
 	}
 	if (len == 0 || (len == 5 && memcmp(data, "shell", 5) == 0)) {
 		/* never a registered console: this is how to reach the Zephyr shell when a REPL runs */
-		return start_console(s, CMUX_EXEC);
+		return start_console(session, CMUX_EXEC);
 	}
 	if (atomic_get(&exec_pending) != 0) {
 		/* the last command is still ending (exec_cmd is its): answered, not run */
-		s->exec_err = "ssh: the previous command is still ending\n";
-		s->exec = true;
+		session->exec_err = "ssh: the previous command is still ending\n";
+		session->exec = true;
 		return 0;
 	}
 	if (len >= sizeof(exec_cmd)) {
 		/* Accepted and answered on stderr with a status: a refusal would only show as a dropped connection */
-		s->exec_err = "ssh: the command is longer than " STRINGIFY(EXEC_MAX_TEXT) " characters\n";
-		s->exec = true;
+		session->exec_err = "ssh: the command is longer than " STRINGIFY(EXEC_MAX_TEXT) " characters\n";
+		session->exec = true;
 		return 0;
 	}
-	ret = ssh_sh_start(s, true);
+	ret = ssh_sh_start(session, true);
 	if (ret != 0) {
-		s->exec_err = ret == -EBUSY ? "ssh: the shell is in use by another session\n"
+		session->exec_err = ret == -EBUSY ? "ssh: the shell is in use by another session\n"
 					    : "ssh: the shell could not be started\n";
-		s->exec = true;
+		session->exec = true;
 		return 0;
 	}
 	memcpy(exec_cmd, data, len);
 	exec_cmd[len] = '\0';
 	exec_cancel = false;
-	exec_gen = s->gen;
+	exec_gen = session->gen;
 	k_sem_reset(&exec_done);
-	s->exec = true;
+	session->exec = true;
 	return 0;
 }
 
 static void eof_check(struct k_work *work)
 {
-	struct session *s = eof_session;
+	struct session *session = eof_session;
 	int64_t now = k_uptime_get();
 	int64_t quiet = now - MAX(eof_t0, last_write_ms);
 
 	ARG_UNUSED(work);
-	if (s == NULL || !s->used || s->closing || !eof_pending) {
+	if (session == NULL || !session->used || session->closing || !eof_pending) {
 		return;
 	}
 	if ((eof_drained && quiet >= EOF_QUIET_MS) || now - eof_t0 >= EOF_MAX_MS) {
 		eof_pending = false;
 		LOG_INF("session: input ended, the shell is done (%d ms)", (int)(now - eof_t0));
 		/* sends what the shell wrote, then the status, EOF and close */
-		(void)sess_exit(s, 0);
+		(void)sess_exit(session, 0);
 		return;
 	}
-	if (s->repl != NULL) {
+	if (session->repl != NULL) {
 		/* a registered console (the REPL): let it read what the channel still has, and say when it has it all */
 		cmux_lock();
-		if (s->repl != NULL) {
-			if (s->repl->rx_ready != NULL) {
-				s->repl->rx_ready(s->repl_handle);
+		if (session->repl != NULL) {
+			if (session->repl->rx_ready != NULL) {
+				session->repl->rx_ready(session->repl_handle);
 			}
-			eof_drained = s->repl->input_empty == NULL || s->repl->input_empty(s->repl_handle);
+			eof_drained = session->repl->input_empty == NULL || session->repl->input_empty(session->repl_handle);
 		}
 		cmux_unlock();
 	} else if (!eof_drained && shell_tp.handler != NULL) {
@@ -712,161 +712,208 @@ static void eof_check(struct k_work *work)
 	k_work_reschedule(&eof_work, K_MSEC(100));
 }
 
-static int channel_event(struct ssh_channel *ch, const struct ssh_channel_event *event, void *user_data)
+/* What the channel request asks for: @p accepted when it is served, @p refuse when the channel closes after the reply. */
+static void request_serve(struct session *session, const struct ssh_channel_event *event, bool *accepted,
+			  bool *refuse)
 {
-	struct session *s = user_data;
+	bool served = false;
+
+	switch (event->channel_request.type) {
+	case SSH_CHANNEL_REQUEST_SHELL:
+		if (!session->started) {
+			served = start_console(session, CMUX_SHELL) == 0;
+			session->started = served;
+		}
+		*refuse = !served;
+		break;
+	case SSH_CHANNEL_REQUEST_EXEC:
+		if (!session->started) {
+			served = start_exec(session, event->channel_request.data, event->channel_request.data_len) == 0;
+			session->started = served;
+		}
+		*refuse = !served;
+		break;
+	case SSH_CHANNEL_REQUEST_SUBSYSTEM:
+		/* sftp is phase 5 */
+		LOG_WRN("subsystem \"%.*s\" refused", (int)MIN(event->channel_request.data_len, 32U),
+			(const char *)event->channel_request.data);
+		*refuse = true;
+		break;
+	case SSH_CHANNEL_REQUEST_PSEUDO_TERMINAL:
+	case SSH_CHANNEL_REQUEST_ENV_VAR:
+	case SSH_CHANNEL_REQUEST_WINDOW_CHANGE:
+		/* No terminal to set up: the client's does the editing */
+		served = true;
+		break;
+	default:
+		/* x11, signals */
+		break;
+	}
+	*accepted = served;
+}
+
+/* After the reply to a request: the refusal, an exec error, or the exec job. */
+static void request_follow_up(struct ssh_channel *channel, struct session *session, bool accepted, bool refuse)
+{
+	if (refuse) {
+		(void)ssh_channel_close(channel);
+	} else if (accepted && session->exec_err != NULL) {
+		(void)sess_write_stderr(session, session->exec_err);
+		(void)sess_exit(session, 1);
+	} else if (accepted && session->exec && !session->exec_queued) {
+		/* after the reply: its output must not overtake it */
+		session->exec_queued = true;
+		atomic_set(&exec_pending, 1);
+		if (sshd_run_job(exec_run, session) != 0) {
+			atomic_set(&exec_pending, 0);
+			say(channel, "The SSH server is busy.\r\n");
+			session->exec_queued = false;
+			(void)sess_exit(session, 1);
+		}
+	}
+}
+
+static void channel_rx_ready(struct session *session)
+{
+	if (session->shell && !session->exec && shell_tp.handler != NULL) {
+		shell_tp.handler(SHELL_TRANSPORT_EVT_RX_RDY, shell_tp.context);
+		return;
+	}
+	/* a registered console may be unregistered by another thread: look under the lock */
+	cmux_lock();
+	if (session->repl != NULL) {
+		session->repl->rx_ready(session->repl_handle);
+	}
+	cmux_unlock();
+}
+
+static void channel_tx_ready(struct session *session)
+{
+	if (session->shell && shell_tp.handler != NULL) {
+		if (tx_waiting) {
+			tx_waiting = false;
+			LOG_INF("tx_ready");
+		}
+		shell_tp.handler(SHELL_TRANSPORT_EVT_TX_RDY, shell_tp.context);
+		return;
+	}
+	cmux_lock();
+	if (session->repl != NULL && session->repl->tx_ready != NULL) {
+		session->repl->tx_ready(session->repl_handle);
+	}
+	cmux_unlock();
+}
+
+static void channel_eof(struct ssh_channel *channel, struct session *session)
+{
+	if (!session->exec && (session->shell || session->repl != NULL)) {
+		/*
+		 * The client's input ended (echo ... | ssh <host> shell, or `| ssh <host>` into the REPL): the shell or
+		 * the console finishes what it was sent, and the channel ends once its output is quiet (eof_check())
+		 */
+		LOG_INF("session: end of input");
+		eof_session = session;
+		eof_t0 = k_uptime_get();
+		eof_pending = true;
+		eof_drained = false;
+		k_work_reschedule(&eof_work, K_MSEC(100));
+	} else if (!session->exec) {
+		(void)ssh_channel_close(channel);
+	}
+	/* An exec command goes on to its end whatever the input does (ssh -n) */
+}
+
+/* The registered console of a session that ends: it is let go under the lock. */
+static void session_release_console(struct session *session)
+{
+	cmux_lock();
+	if (session->repl != NULL) {
+		const struct multiapp_console *console = session->repl;
+
+		session->repl = NULL;
+		console->closed(session->repl_handle);
+	}
+	cmux_unlock();
+}
+
+/* The exec command of an ended session may still write: its output goes nowhere from now, and it gets a while to end */
+static void session_cancel_exec(struct session *session)
+{
+	if (!session->exec || !session->shell) {
+		return;
+	}
+	exec_cancel = true;
+	if (session->exec_queued && k_sem_take(&exec_done, K_SECONDS(5)) != 0 &&
+	    atomic_get(&exec_running) != 0) {
+		LOG_WRN("exec: the command still runs, its shell stays until it ends");
+		exec_orphan = true;
+		session->shell = false;
+	}
+}
+
+static void channel_closed(struct session *session)
+{
+	size_t unused_bytes;
+
+	LOG_INF("session closed");
+	t_chan_closed = k_uptime_get();
+	/* This runs on the server thread, which has done the key exchange and the login of this connection */
+	if (k_thread_stack_space_get(k_current_get(), &unused_bytes) == 0) {
+		server_stack_unused = unused_bytes;
+	}
+	k_mutex_lock(&ch_lock, K_FOREVER);
+	session->closing = true;
+	if (shell_sess == session) {
+		/* The slot goes to the next client: what is still written for this one must not follow it */
+		shell_sess = NULL;
+	}
+	k_mutex_unlock(&ch_lock);
+	/* A shell writer waiting for room in the channel would wait for ever: it drops its output now */
+	wake_shell_writers();
+	eof_pending = false;
+	(void)k_work_cancel_delayable(&eof_work);
+	session_release_console(session);
+	session_cancel_exec(session);
+	ssh_sh_stop(session);
+	session->used = false;
+}
+
+static int channel_event(struct ssh_channel *channel, const struct ssh_channel_event *event, void *user_data)
+{
+	struct session *session = user_data;
 
 	switch (event->type) {
 	case SSH_CHANNEL_EVENT_REQUEST: {
-		bool ok = false;
+		bool accepted = false;
 		bool refuse = false;
 
-		switch (event->channel_request.type) {
-		case SSH_CHANNEL_REQUEST_SHELL:
-			if (!s->started) {
-				ok = start_console(s, CMUX_SHELL) == 0;
-				s->started = ok;
-			}
-			refuse = !ok;
-			break;
-		case SSH_CHANNEL_REQUEST_EXEC:
-			if (!s->started) {
-				ok = start_exec(s, event->channel_request.data, event->channel_request.data_len) == 0;
-				s->started = ok;
-			}
-			refuse = !ok;
-			break;
-		case SSH_CHANNEL_REQUEST_SUBSYSTEM:
-			/* sftp is phase 5 */
-			LOG_WRN("subsystem \"%.*s\" refused", (int)MIN(event->channel_request.data_len, 32U),
-				(const char *)event->channel_request.data);
-			refuse = true;
-			break;
-		case SSH_CHANNEL_REQUEST_PSEUDO_TERMINAL:
-		case SSH_CHANNEL_REQUEST_ENV_VAR:
-		case SSH_CHANNEL_REQUEST_WINDOW_CHANGE:
-			/* No terminal to set up: the client's does the editing */
-			ok = true;
-			break;
-		default:
-			/* x11, signals */
-			break;
-		}
+		request_serve(session, event, &accepted, &refuse);
 		if (event->channel_request.want_reply) {
-			(void)ssh_channel_request_result(ch, ok);
+			(void)ssh_channel_request_result(channel, accepted);
 		}
-		if (refuse) {
-			(void)ssh_channel_close(ch);
-		} else if (ok && s->exec_err != NULL) {
-			(void)sess_write_stderr(s, s->exec_err);
-			(void)sess_exit(s, 1);
-		} else if (ok && s->exec && !s->exec_queued) {
-			/* after the reply: its output must not overtake it */
-			s->exec_queued = true;
-			atomic_set(&exec_pending, 1);
-			if (sshd_run_job(exec_run, s) != 0) {
-				atomic_set(&exec_pending, 0);
-				say(ch, "The SSH server is busy.\r\n");
-				s->exec_queued = false;
-				(void)sess_exit(s, 1);
-			}
-		}
+		request_follow_up(channel, session, accepted, refuse);
 		return 0;
 	}
 	case SSH_CHANNEL_EVENT_RX_DATA_READY:
-		if (s->shell && !s->exec && shell_tp.handler != NULL) {
-			shell_tp.handler(SHELL_TRANSPORT_EVT_RX_RDY, shell_tp.context);
-		} else {
-			/* a registered console may be unregistered by another thread: look under the lock */
-			cmux_lock();
-			if (s->repl != NULL) {
-				s->repl->rx_ready(s->repl_handle);
-			}
-			cmux_unlock();
-		}
+		channel_rx_ready(session);
 		return 0;
 	case SSH_CHANNEL_EVENT_TX_DATA_READY:
-		if (s->shell && shell_tp.handler != NULL) {
-			if (tx_waiting) {
-				tx_waiting = false;
-				LOG_INF("tx_ready");
-			}
-			shell_tp.handler(SHELL_TRANSPORT_EVT_TX_RDY, shell_tp.context);
-		} else {
-			cmux_lock();
-			if (s->repl != NULL && s->repl->tx_ready != NULL) {
-				s->repl->tx_ready(s->repl_handle);
-			}
-			cmux_unlock();
-		}
+		channel_tx_ready(session);
 		return 0;
 	case SSH_CHANNEL_EVENT_RX_STDERR_DATA_READY: {
 		uint8_t sink[32];
 
 		/* A client has nothing to say on stderr: drop it so that the window does not fill */
-		while (ssh_channel_read_stderr(ch, sink, sizeof(sink)) > 0) {
+		while (ssh_channel_read_stderr(channel, sink, sizeof(sink)) > 0) {
 		}
 		return 0;
 	}
 	case SSH_CHANNEL_EVENT_EOF:
-		if (!s->exec && (s->shell || s->repl != NULL)) {
-			/*
-			 * The client's input ended (echo ... | ssh <host> shell, or `| ssh <host>` into the REPL): the shell or
-			 * the console finishes what it was sent, and the channel ends once its output is quiet (eof_check())
-			 */
-			LOG_INF("session: end of input");
-			eof_session = s;
-			eof_t0 = k_uptime_get();
-			eof_pending = true;
-			eof_drained = false;
-			k_work_reschedule(&eof_work, K_MSEC(100));
-		} else if (!s->exec) {
-			(void)ssh_channel_close(ch);
-		}
-		/* An exec command goes on to its end whatever the input does (ssh -n) */
+		channel_eof(channel, session);
 		return 0;
-	case SSH_CHANNEL_EVENT_CLOSED: {
-		size_t unused;
-
-		LOG_INF("session closed");
-		t_chan_closed = k_uptime_get();
-		/* This runs on the server thread, which has done the key exchange and the login of this connection */
-		if (k_thread_stack_space_get(k_current_get(), &unused) == 0) {
-			server_stack_unused = unused;
-		}
-		k_mutex_lock(&ch_lock, K_FOREVER);
-		s->closing = true;
-		if (shell_sess == s) {
-			/* The slot goes to the next client: what is still written for this one must not follow it */
-			shell_sess = NULL;
-		}
-		k_mutex_unlock(&ch_lock);
-		/* A shell writer waiting for room in the channel would wait for ever: it drops its output now */
-		wake_shell_writers();
-		eof_pending = false;
-		(void)k_work_cancel_delayable(&eof_work);
-		cmux_lock();
-		if (s->repl != NULL) {
-			const struct multiapp_console *c = s->repl;
-
-			s->repl = NULL;
-			c->closed(s->repl_handle);
-		}
-		cmux_unlock();
-		if (s->exec && s->shell) {
-			/* the command may still write: its output goes nowhere from now, and it gets a while to end */
-			exec_cancel = true;
-			if (s->exec_queued && k_sem_take(&exec_done, K_SECONDS(5)) != 0 &&
-			    atomic_get(&exec_running) != 0) {
-				LOG_WRN("exec: the command still runs, its shell stays until it ends");
-				exec_orphan = true;
-				s->shell = false;
-			}
-		}
-		ssh_sh_stop(s);
-		s->used = false;
+	case SSH_CHANNEL_EVENT_CLOSED:
+		channel_closed(session);
 		return 0;
-	}
 	default:
 		return -1;
 	}
@@ -943,30 +990,30 @@ int cmux_transport_event(struct ssh_transport *transport, const struct ssh_trans
 		return 0;
 	}
 	if (event->type == SSH_TRANSPORT_EVENT_CHANNEL_OPEN) {
-		struct ssh_channel *ch = event->channel_open.channel;
-		struct session *s = NULL;
+		struct ssh_channel *channel = event->channel_open.channel;
+		struct session *session = NULL;
 
 		sessions_sweep();
 		/* The server thread is the only one that opens channels: no race between the free slots */
 		for (size_t i = 0; i < ARRAY_SIZE(sessions); i++) {
 			if (!sessions[i].used) {
-				s = &sessions[i];
+				session = &sessions[i];
 				break;
 			}
 		}
-		if (s == NULL) {
+		if (session == NULL) {
 			LOG_WRN("no session left");
-			return ssh_channel_open_result(ch, false, NULL, NULL);
+			return ssh_channel_open_result(channel, false, NULL, NULL);
 		}
-		memset(s, 0, sizeof(*s));
-		s->used = true;
-		s->ch = ch;
-		s->transport = transport;
-		s->gen = ++session_gen;
-		if (s->gen == 0U) {
-			s->gen = ++session_gen;
+		memset(session, 0, sizeof(*session));
+		session->used = true;
+		session->ch = channel;
+		session->transport = transport;
+		session->gen = ++session_gen;
+		if (session->gen == 0U) {
+			session->gen = ++session_gen;
 		}
-		return ssh_channel_open_result(ch, true, channel_event, s);
+		return ssh_channel_open_result(channel, true, channel_event, session);
 	}
 	return 0;
 }

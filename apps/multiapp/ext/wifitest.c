@@ -28,13 +28,13 @@ static volatile int connect_status;
 static K_SEM_DEFINE(scan_done, 0, 1);
 static K_SEM_DEFINE(connected, 0, 1);
 
-static void wifi_event(struct net_mgmt_event_callback *cb, uint64_t event, struct net_if *iface)
+static void wifi_event(struct net_mgmt_event_callback *callback, uint64_t event, struct net_if *iface)
 {
 	ARG_UNUSED(iface);
 
 	if (event == NET_EVENT_WIFI_SCAN_RESULT) {
 		if (result_count < SCAN_MAX) {
-			memcpy(&results[result_count], cb->info, sizeof(results[0]));
+			memcpy(&results[result_count], callback->info, sizeof(results[0]));
 			result_count++;
 		} else {
 			result_dropped++;
@@ -42,7 +42,7 @@ static void wifi_event(struct net_mgmt_event_callback *cb, uint64_t event, struc
 	} else if (event == NET_EVENT_WIFI_SCAN_DONE) {
 		k_sem_give(&scan_done);
 	} else if (event == NET_EVENT_WIFI_CONNECT_RESULT) {
-		connect_status = ((const struct wifi_status *)cb->info)->status;
+		connect_status = ((const struct wifi_status *)callback->info)->status;
 		k_sem_give(&connected);
 	}
 }
@@ -81,10 +81,10 @@ static int cmd_scan(const struct shell *sh, size_t argc, char **argv)
 	}
 	shell_print(sh, "%d access points%s", result_count, result_dropped != 0 ? ", more dropped" : "");
 	for (int i = 0; i < result_count; i++) {
-		const struct wifi_scan_result *r = &results[i];
+		const struct wifi_scan_result *result = &results[i];
 
-		shell_print(sh, "%2d: chan %3u rssi %4d %-16s %.*s", i, r->channel, r->rssi,
-			    wifi_security_txt(r->security), r->ssid_length, r->ssid);
+		shell_print(sh, "%2d: chan %3u rssi %4d %-16s %.*s", i, result->channel, result->rssi,
+			    wifi_security_txt(result->security), result->ssid_length, result->ssid);
 	}
 	return 0;
 }
@@ -93,7 +93,7 @@ static int cmd_scan(const struct shell *sh, size_t argc, char **argv)
 static int cmd_connect(const struct shell *sh, size_t argc, char **argv)
 {
 	struct net_if *iface = wifi_iface(sh);
-	struct wifi_connect_req_params p = {
+	struct wifi_connect_req_params params = {
 		.ssid = (const uint8_t *)argv[1],
 		.ssid_length = strlen(argv[1]),
 		.channel = WIFI_CHANNEL_ANY,
@@ -108,11 +108,11 @@ static int cmd_connect(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 	if (argc > 2) {
-		p.psk = (const uint8_t *)argv[2];
-		p.psk_length = strlen(argv[2]);
+		params.psk = (const uint8_t *)argv[2];
+		params.psk_length = strlen(argv[2]);
 	}
 	k_sem_reset(&connected);
-	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface, &p, sizeof(p));
+	ret = net_mgmt(NET_REQUEST_WIFI_CONNECT, iface, &params, sizeof(params));
 	if (ret != 0) {
 		shell_error(sh, "connect failed (%d)", ret);
 		return ret;
@@ -145,7 +145,7 @@ static int cmd_disconnect(const struct shell *sh, size_t argc, char **argv)
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
 	struct net_if *iface = wifi_iface(sh);
-	struct wifi_iface_status st = {0};
+	struct wifi_iface_status status = {0};
 	const struct in_addr *addr;
 	char text[NET_IPV4_ADDR_LEN] = "none";
 	int ret;
@@ -155,7 +155,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	if (iface == NULL) {
 		return -ENODEV;
 	}
-	ret = net_mgmt(NET_REQUEST_WIFI_IFACE_STATUS, iface, &st, sizeof(st));
+	ret = net_mgmt(NET_REQUEST_WIFI_IFACE_STATUS, iface, &status, sizeof(status));
 	if (ret != 0) {
 		shell_error(sh, "status failed (%d)", ret);
 		return ret;
@@ -165,7 +165,7 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 		(void)net_addr_ntop(AF_INET, addr, text, sizeof(text));
 	}
 	shell_print(sh, "state %s, ssid %.*s, chan %d, rssi %d, address %s, interface %s",
-		    wifi_state_txt(st.state), st.ssid_len, st.ssid, st.channel, st.rssi, text,
+		    wifi_state_txt(status.state), status.ssid_len, status.ssid, status.channel, status.rssi, text,
 		    net_if_is_up(iface) ? "up" : "down");
 	return 0;
 }

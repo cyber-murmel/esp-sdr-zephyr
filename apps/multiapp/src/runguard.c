@@ -12,39 +12,39 @@
 static void handler(struct k_work *work)
 {
 	struct k_work_delayable *dwork = k_work_delayable_from_work(work);
-	struct runguard *g = CONTAINER_OF(dwork, struct runguard, work);
-	k_spinlock_key_t key = k_spin_lock(&g->lock);
-	bool fire = g->armed;
+	struct runguard *guard = CONTAINER_OF(dwork, struct runguard, work);
+	k_spinlock_key_t key = k_spin_lock(&guard->lock);
+	bool fire = guard->armed;
 
-	g->armed = false;
-	k_spin_unlock(&g->lock, key);
+	guard->armed = false;
+	k_spin_unlock(&guard->lock, key);
 	if (fire) {
-		g->mark();
+		guard->mark();
 	}
 }
 
-void runguard_init(struct runguard *g, void (*mark)(void))
+void runguard_init(struct runguard *guard, void (*mark)(void))
 {
-	g->mark = mark;
-	g->armed = false;
-	k_work_init_delayable(&g->work, handler);
+	guard->mark = mark;
+	guard->armed = false;
+	k_work_init_delayable(&guard->work, handler);
 }
 
-void runguard_arm(struct runguard *g, uint32_t delay_ms)
+void runguard_arm(struct runguard *guard, uint32_t delay_ms)
 {
-	k_spinlock_key_t key = k_spin_lock(&g->lock);
+	k_spinlock_key_t key = k_spin_lock(&guard->lock);
 
-	g->armed = true;
-	k_spin_unlock(&g->lock, key);
-	(void)k_work_reschedule(&g->work, K_MSEC(delay_ms));
+	guard->armed = true;
+	k_spin_unlock(&guard->lock, key);
+	(void)k_work_reschedule(&guard->work, K_MSEC(delay_ms));
 }
 
-void runguard_cancel(struct runguard *g)
+void runguard_cancel(struct runguard *guard)
 {
 	struct k_work_sync sync;
-	k_spinlock_key_t key = k_spin_lock(&g->lock);
+	k_spinlock_key_t key = k_spin_lock(&guard->lock);
 
-	g->armed = false;
-	k_spin_unlock(&g->lock, key);
-	(void)k_work_cancel_delayable_sync(&g->work, &sync);
+	guard->armed = false;
+	k_spin_unlock(&guard->lock, key);
+	(void)k_work_cancel_delayable_sync(&guard->work, &sync);
 }

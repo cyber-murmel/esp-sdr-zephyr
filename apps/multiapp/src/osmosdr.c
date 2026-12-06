@@ -59,8 +59,8 @@ static void forget(void)
 int multiapp_osmosdr_drop(void)
 {
 	forget();
-	for (int ms = 0; atomic_get(&calls) != 0; ms++) {
-		if (ms == 1000) {
+	for (int waited_ms = 0; atomic_get(&calls) != 0; waited_ms++) {
+		if (waited_ms == 1000) {
 			return -EBUSY;
 		}
 		k_msleep(1);
@@ -85,9 +85,9 @@ void usb_sdr_in_done(uint8_t *data, size_t len, int err)
 		/* The exact uptime (0 is "no transfer yet", so the first millisecond counts as 1): never in the future
 		 * of a caller's "now", whose age would wrap (streamgate.h)
 		 */
-		uint32_t t = k_uptime_get_32();
+		uint32_t now_ms = k_uptime_get_32();
 
-		atomic_set(&last_in_ms, (atomic_val_t)(t != 0U ? t : 1U));
+		atomic_set(&last_in_ms, (atomic_val_t)(now_ms != 0U ? now_ms : 1U));
 	}
 	atomic_inc(&calls);
 	fn = HANDLER(in_done, "usb_sdr_in_done");
@@ -109,14 +109,14 @@ void usb_sdr_out_done(uint8_t *data, size_t len, int err)
 	atomic_dec(&calls);
 }
 
-void usb_sdr_link(bool up)
+void usb_sdr_link(bool link_up)
 {
 	__typeof__(app.link) fn;
 
 	atomic_inc(&calls);
 	fn = HANDLER(link, "usb_sdr_link");
 	if (fn != NULL) {
-		fn(up);
+		fn(link_up);
 	}
 	atomic_dec(&calls);
 }
@@ -137,9 +137,9 @@ int usb_sdr_control_out(uint8_t req, uint16_t value, const uint8_t *data, size_t
 {
 	__typeof__(app.control_out) fn;
 	int ret = -ENOTSUP;
-	uint32_t t = k_uptime_get_32();
+	uint32_t now_ms = k_uptime_get_32();
 
-	atomic_set(&last_ctl_ms, (atomic_val_t)(t != 0U ? t : 1U));
+	atomic_set(&last_ctl_ms, (atomic_val_t)(now_ms != 0U ? now_ms : 1U));
 
 	atomic_inc(&calls);
 	fn = HANDLER(control_out, "usb_sdr_control_out");

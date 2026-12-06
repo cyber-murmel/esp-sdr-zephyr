@@ -113,10 +113,10 @@ static void print_swap(const struct shell *sh)
 
 static uint32_t timeout_arg(size_t argc, char **argv, size_t i)
 {
-	uint32_t ms = argc > i ? (uint32_t)strtoul(argv[i], NULL, 0) : 0U;
+	uint32_t timeout_ms = argc > i ? (uint32_t)strtoul(argv[i], NULL, 0) : 0U;
 
 	/* Absent or 0: the default (a 0 lets a caller name a kernel without a timeout) */
-	return ms != 0U ? ms : CONFIG_MULTIAPP_STAGE_TIMEOUT_MS;
+	return timeout_ms != 0U ? timeout_ms : CONFIG_MULTIAPP_STAGE_TIMEOUT_MS;
 }
 
 /* Take the command lock, or say the shell is busy: nothing of the upload changes then. */
@@ -131,18 +131,18 @@ static bool lock(const struct shell *sh)
 
 static int cmd_list(const struct shell *sh, size_t argc, char **argv)
 {
-	size_t n;
+	size_t stage_count;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	if (!lock(sh)) {
 		return -EBUSY;
 	}
-	n = multiapp_stage_count();
-	if (n == 0U) {
+	stage_count = multiapp_stage_count();
+	if (stage_count == 0U) {
 		shell_print(sh, "no stages: no app is running, or it has none");
 	}
-	for (size_t i = 0; i < n && multiapp_stage_view(i, &view); i++) {
+	for (size_t i = 0; i < stage_count && multiapp_stage_view(i, &view); i++) {
 		const char *origin = view.cur == view.dflt ? "the app's own function"
 				    : view.has_kernel && view.cur == view.kernel.fn ? "a kernel"
 										      : "unknown";
@@ -168,7 +168,7 @@ static int cmd_list(const struct shell *sh, size_t argc, char **argv)
 /* put <stage> <size> <crc32> [timeout_ms]: start an upload; the data follows (data, end). */
 static int cmd_put(const struct shell *sh, size_t argc, char **argv)
 {
-	size_t n;
+	size_t stage_count;
 	size_t size = (size_t)strtoul(argv[2], NULL, 0);
 	int ret = 0;
 
@@ -176,9 +176,9 @@ static int cmd_put(const struct shell *sh, size_t argc, char **argv)
 		return -EBUSY;
 	}
 	up.active = false;
-	n = multiapp_stage_count();
+	stage_count = multiapp_stage_count();
 	ret = -ENOENT;
-	for (size_t i = 0; i < n && multiapp_stage_view(i, &view); i++) {
+	for (size_t i = 0; i < stage_count && multiapp_stage_view(i, &view); i++) {
 		if (strcmp(view.name, argv[1]) == 0) {
 			ret = 0;
 		}
@@ -288,7 +288,7 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
 {
 	char file[48], name[48];
 	char *dot;
-	ssize_t n;
+	ssize_t read_bytes;
 	int ret;
 
 	if (!lock(sh)) {
@@ -309,11 +309,11 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
 	 * after a pause then.
 	 */
 	for (int attempt = 0;; attempt++) {
-		n = multiapp_drive_read_file(file, kernel_buf, KERNEL_BUF_SIZE);
-		if (n < 0) {
-			ret = (int)n;
+		read_bytes = multiapp_drive_read_file(file, kernel_buf, KERNEL_BUF_SIZE);
+		if (read_bytes < 0) {
+			ret = (int)read_bytes;
 		} else {
-			ret = multiapp_stage_install(argv[1], name, kernel_buf, (size_t)n, "file",
+			ret = multiapp_stage_install(argv[1], name, kernel_buf, (size_t)read_bytes, "file",
 						     timeout_arg(argc, argv, 3), &res);
 		}
 		if (attempt > 0 || !multiapp_drive_on_bus() ||
@@ -322,8 +322,8 @@ static int cmd_load(const struct shell *sh, size_t argc, char **argv)
 		}
 		k_msleep(DRIVE_RETRY_MS);
 	}
-	if (n < 0) {
-		shell_error(sh, "stage: %s: %d", file, (int)n);
+	if (read_bytes < 0) {
+		shell_error(sh, "stage: %s: %d", file, (int)read_bytes);
 	}
 	if (ret != 0) {
 		k_mutex_unlock(&cmd_lock);

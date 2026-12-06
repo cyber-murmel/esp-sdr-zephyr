@@ -31,14 +31,14 @@ static const char greeting[] = "hello from an extension";
 static int constructed;
 
 /* IRAM_ATTR code lands in the extension's text like the rest. */
-static IRAM_ATTR int twice(int v)
+static IRAM_ATTR int twice(int value)
 {
-	return 2 * v;
+	return 2 * value;
 }
 
-static int thrice(int v)
+static int thrice(int value)
 {
-	return 3 * v;
+	return 3 * value;
 }
 
 /* Code addresses in data: relocated to where the code executes. */
@@ -51,9 +51,9 @@ static void __attribute__((constructor)) hello_init(void)
 
 static int cmd_hello(const struct shell *sh, size_t argc, char **argv)
 {
-	int v = argc > 1 ? atoi(argv[1]) : 21;
+	int value = argc > 1 ? atoi(argv[1]) : 21;
 
-	shell_print(sh, "hello: ops %d %d, direct %d", ops[0](v), ops[1](v), thrice(v));
+	shell_print(sh, "hello: ops %d %d, direct %d", ops[0](value), ops[1](value), thrice(value));
 	return 0;
 }
 
@@ -132,9 +132,9 @@ static int cmd_mod(const struct shell *sh, size_t argc, char **argv)
  */
 int hello_stage_bias = 100;
 
-static int hello_op_default(int v)
+static int hello_op_default(int value)
 {
-	return v + 1;
+	return value + 1;
 }
 
 MULTIAPP_STAGE_DEFINE(hello_op, hello_op_t, hello_op_default);
@@ -148,16 +148,16 @@ static volatile int stage_last, stage_in_flight;
 static void stage_worker(void *p1, void *p2, void *p3)
 {
 	int64_t end = k_uptime_get() + (intptr_t)p1;
-	int v = 0;
+	int value = 0;
 
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 	while (!stage_quit && k_uptime_get() < end) {
 		/* The quiescent point of this thread: a swap that is asked for lands here. */
-		hello_op_t op = hello_op_stage_sync();
+		hello_op_t operation = hello_op_stage_sync();
 
 		stage_in_flight = 1;
-		stage_last = op(v++);
+		stage_last = operation(value++);
 		stage_in_flight = 0;
 		stage_calls++;
 		k_msleep(1);
@@ -197,18 +197,18 @@ static int cmd_stage(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "stage: %s, %u calls, last result %d", stage_run ? "running" : "idle",
 			    stage_calls, stage_last);
 	} else {
-		int v = argc > 1 ? atoi(argv[1]) : 21;
-		hello_op_t op;
-		int r;
+		int value = argc > 1 ? atoi(argv[1]) : 21;
+		hello_op_t operation;
+		int result;
 
 		if (stage_run) {
 			shell_error(sh, "stage: a run is going (hello stage stop)");
 			return -EBUSY;
 		}
-		op = hello_op_stage_sync();
-		r = op(v);
+		operation = hello_op_stage_sync();
+		result = operation(value);
 		hello_op_stage_idle();
-		shell_print(sh, "stage: op(%d) = %d, op at %p, bias %d", v, r, (void *)op,
+		shell_print(sh, "stage: op(%d) = %d, op at %p, bias %d", value, result, (void *)operation,
 			    hello_stage_bias);
 	}
 	return 0;

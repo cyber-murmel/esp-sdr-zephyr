@@ -254,13 +254,13 @@ static int area_claim(const struct multiapp_embedded *def)
 /* No region of a loaded extension may lie in the area, whoever owns it (a loader placement bug). */
 static int area_check(const char *name, const struct llext *ext)
 {
-	uintptr_t lo = (uintptr_t)multiapp_area, hi = lo + sizeof(multiapp_area);
+	uintptr_t start_address = (uintptr_t)multiapp_area, end_address = start_address + sizeof(multiapp_area);
 
 	for (int i = 0; i < LLEXT_MEM_COUNT; i++) {
-		uintptr_t at = (uintptr_t)ext->mem[i];
+		uintptr_t address = (uintptr_t)ext->mem[i];
 
-		if (ext->mem[i] != NULL && ext->mem_size[i] != 0 && at < hi &&
-		    at + ext->mem_size[i] > lo) {
+		if (ext->mem[i] != NULL && ext->mem_size[i] != 0 && address < end_address &&
+		    address + ext->mem_size[i] > start_address) {
 			LOG_ERR("%s: region %d (%p, %zu bytes) is in the area", name, i,
 				ext->mem[i], (size_t)ext->mem_size[i]);
 			return -EFAULT;
@@ -497,47 +497,49 @@ static void app_main(void *p1, void *p2, void *p3)
 static int check_trailer(const char *name, const char *source, const uint8_t *data, size_t len,
 			 uint32_t magic, size_t *elf_size, uint32_t *stack_need)
 {
-	struct multiapp_trailer t;
+	struct multiapp_trailer trailer;
 	int sig = multiapp_sig_check(name, source, data, &len);
 
 	if (sig != 0) {
 		return sig;
 	}
-	if (len < sizeof(t)) {
+	if (len < sizeof(trailer)) {
 		LOG_ERR("%s (%s): %zu bytes, no trailer", name, source, len);
 		return -ENOEXEC;
 	}
-	memcpy(&t, data + len - sizeof(t), sizeof(t));
-	if (t.magic != magic || t.elf_size != len - sizeof(t)) {
+	memcpy(&trailer, data + len - sizeof(trailer), sizeof(trailer));
+	if (trailer.magic != magic || trailer.elf_size != len - sizeof(trailer)) {
 		LOG_ERR("%s (%s): no trailer for %zu bytes", name, source, len);
 		return -ENOEXEC;
 	}
-	if (crc32_ieee(data, t.elf_size) != t.crc32) {
+	if (crc32_ieee(data, trailer.elf_size) != trailer.crc32) {
 		LOG_ERR("%s (%s): CRC mismatch", name, source);
 		return -EBADMSG;
 	}
-	BUILD_ASSERT(sizeof(build_id) == sizeof(t.build_id));
-	if (memcmp(t.build_id, build_id, sizeof(build_id)) != 0) {
+	BUILD_ASSERT(sizeof(build_id) == sizeof(trailer.build_id));
+	if (memcmp(trailer.build_id, build_id, sizeof(build_id)) != 0) {
 		LOG_ERR("%s (%s): built for host %02x%02x%02x%02x, this is %02x%02x%02x%02x", name,
-			source, t.build_id[0], t.build_id[1], t.build_id[2], t.build_id[3],
+			source, trailer.build_id[0], trailer.build_id[1], trailer.build_id[2], trailer.build_id[3],
 			build_id[0], build_id[1], build_id[2], build_id[3]);
 		return -ENOEXEC;
 	}
-	*elf_size = t.elf_size;
-	*stack_need = t.stack_size;
+	*elf_size = trailer.elf_size;
+	*stack_need = trailer.stack_size;
 	return 0;
 }
 
-/* Read the app's file and check its trailer: 0, or -errno with the bytes read (or the error) in @p n. */
-static int read_checked(const struct multiapp_embedded *app, ssize_t *n, size_t *elf_size,
+/* Read the app's file and check its trailer: 0, or -errno with the bytes read (or the error)
+ * in @p read_bytes.
+ */
+static int read_checked(const struct multiapp_embedded *app, ssize_t *read_bytes, size_t *elf_size,
 			uint32_t *stack_need)
 {
-	*n = multiapp_drive_status() == 0 ? multiapp_drive_read(app->name, FILE_BUF, FILE_BUF_SIZE)
+	*read_bytes = multiapp_drive_status() == 0 ? multiapp_drive_read(app->name, FILE_BUF, FILE_BUF_SIZE)
 					  : multiapp_drive_status();
-	if (*n < 0) {
-		return (int)*n;
+	if (*read_bytes < 0) {
+		return (int)*read_bytes;
 	}
-	return check_trailer(app->name, "file", FILE_BUF, *n, MULTIAPP_TRAILER_MAGIC, elf_size,
+	return check_trailer(app->name, "file", FILE_BUF, *read_bytes, MULTIAPP_TRAILER_MAGIC, elf_size,
 			     stack_need);
 }
 
@@ -548,15 +550,15 @@ static int load_extension(const struct multiapp_embedded *app, struct llext **ex
 	struct llext_load_param param = LLEXT_LOAD_PARAM_DEFAULT;
 	const uint8_t *data;
 	size_t elf_size;
-	ssize_t n;
+	ssize_t read_bytes;
 	int ret;
 
-	ret = read_checked(app, &n, &elf_size, stack_need);
+	ret = read_checked(app, &read_bytes, &elf_size, stack_need);
 	if ((ret == -EBADMSG || ret == -ENOEXEC || ret == -EIO || ret == -EINVAL) &&
 	    multiapp_drive_on_bus()) {
 		/* The PC may be copying the file, or the FAT is half written: once more after a pause. */
 		k_msleep(DRIVE_RETRY_MS);
-		ret = read_checked(app, &n, &elf_size, stack_need);
+		ret = read_checked(app, &read_bytes, &elf_size, stack_need);
 	}
 	if (ret == 0) {
 		data = FILE_BUF;
@@ -564,16 +566,16 @@ static int load_extension(const struct multiapp_embedded *app, struct llext **ex
 	} else if (app->elf != NULL &&
 		   check_trailer(app->name, "built-in", app->elf, app->size,
 				 MULTIAPP_TRAILER_MAGIC, &elf_size, stack_need) == 0) {
-		if (n != -ENOENT && n != -ENODEV) {
+		if (read_bytes != -ENOENT && read_bytes != -ENODEV) {
 			LOG_WRN("%s: the file is not usable (%d), the built-in copy runs",
-				app->name, (int)n);
+				app->name, (int)read_bytes);
 		}
 		data = app->elf;
 		*source = "built-in";
 	} else {
-		LOG_ERR("%s: no usable file (%d)%s", app->name, (int)n,
+		LOG_ERR("%s: no usable file (%d)%s", app->name, (int)read_bytes,
 			app->elf != NULL ? " or built-in copy" : "");
-		return n < 0 ? (int)n : -ENOEXEC;
+		return read_bytes < 0 ? (int)read_bytes : -ENOEXEC;
 	}
 	if (app->place != MULTIAPP_PLACE_PSRAM) {
 		param.region_heaps = region_heaps[app->place];
@@ -676,18 +678,18 @@ const struct device *multiapp_device_get_binding(const char *name)
 static bool ext_has(const struct llext *ext, uintptr_t addr)
 {
 	for (int i = 0; i < LLEXT_MEM_COUNT; i++) {
-		uintptr_t lo = (uintptr_t)ext->mem[i];
+		uintptr_t start_address = (uintptr_t)ext->mem[i];
 		size_t size = ext->mem_size[i];
 
 		if (ext->mem[i] == NULL || size == 0U) {
 			continue;
 		}
-		if (addr >= lo && addr < lo + size) {
+		if (addr >= start_address && addr < start_address + size) {
 			return true;
 		}
 #if defined(CONFIG_LLEXT_EXEC_ALIAS)
-		lo += ext->mem_exec_offset[i];
-		if (addr >= lo && addr < lo + size) {
+		start_address += ext->mem_exec_offset[i];
+		if (addr >= start_address && addr < start_address + size) {
 			return true;
 		}
 #endif
@@ -698,13 +700,13 @@ static bool ext_has(const struct llext *ext, uintptr_t addr)
 /* An app's hook by name, refused (NULL, logged) if it lies outside the extension's regions. */
 static void *ext_hook(const struct llext *ext, const char *name)
 {
-	const void *fn = llext_find_sym(&ext->exp_tab, name);
+	const void *hook = llext_find_sym(&ext->exp_tab, name);
 
-	if (fn != NULL && !ext_has(ext, (uintptr_t)fn)) {
-		LOG_ERR("%s: not inside the extension (%p), not called", name, fn);
+	if (hook != NULL && !ext_has(ext, (uintptr_t)hook)) {
+		LOG_ERR("%s: not inside the extension (%p), not called", name, hook);
 		return NULL;
 	}
-	return (void *)fn;
+	return (void *)hook;
 }
 
 #if defined(CONFIG_THREAD_MONITOR)
@@ -718,16 +720,16 @@ struct sweep {
 
 static void sweep_one(const struct k_thread *thread, void *data)
 {
-	struct sweep *sw = data;
+	struct sweep *sweep_state = data;
 
-	if (thread == k_current_get() || sw->count == SWEEP_MAX) {
+	if (thread == k_current_get() || sweep_state->count == SWEEP_MAX) {
 		return;
 	}
 	/* The thread, its stack or its entry function is in the extension. */
-	if (ext_has(sw->ext, (uintptr_t)thread) ||
-	    ext_has(sw->ext, (uintptr_t)thread->stack_info.start) ||
-	    ext_has(sw->ext, (uintptr_t)thread->entry.pEntry)) {
-		sw->found[sw->count++] = (k_tid_t)thread;
+	if (ext_has(sweep_state->ext, (uintptr_t)thread) ||
+	    ext_has(sweep_state->ext, (uintptr_t)thread->stack_info.start) ||
+	    ext_has(sweep_state->ext, (uintptr_t)thread->entry.pEntry)) {
+		sweep_state->found[sweep_state->count++] = (k_tid_t)thread;
 	}
 }
 
@@ -738,14 +740,14 @@ static void sweep_one(const struct k_thread *thread, void *data)
  */
 static void threads_sweep(const char *name, const struct llext *ext)
 {
-	struct sweep sw = {.ext = ext};
+	struct sweep sweep_state = {.ext = ext};
 
-	k_thread_foreach_unlocked(sweep_one, &sw);
-	for (size_t i = 0; i < sw.count; i++) {
+	k_thread_foreach_unlocked(sweep_one, &sweep_state);
+	for (size_t i = 0; i < sweep_state.count; i++) {
 		LOG_WRN("%s: thread %s still runs, aborted", name,
-			k_thread_name_get(sw.found[i]) != NULL ? k_thread_name_get(sw.found[i])
+			k_thread_name_get(sweep_state.found[i]) != NULL ? k_thread_name_get(sweep_state.found[i])
 							       : "(unnamed)");
-		k_thread_abort(sw.found[i]);
+		k_thread_abort(sweep_state.found[i]);
 	}
 }
 #else
@@ -789,25 +791,25 @@ static void stages_drop(const struct llext *ext)
 /*
  * Unload one extension, an app or a module (the same steps for the one-kernel swap of
  * doc/apps/multiapp-internals.md): its destructors, what it left running, its shell roots, then
- * the regions. @p up: its constructors have run, so its destructors must. llext_unload() counts
- * down even when the extension is in use, so the count is checked first: -EBUSY if another
+ * the regions. @p constructors_ran: its constructors have run, so its destructors must.
+ * llext_unload() counts down even when the extension is in use, so the count is checked first: -EBUSY if another
  * extension imports from this one (an app with a kernel loaded: the kernel goes first, src/stage.c).
  * Whatever refers into it must be gone before this is called.
  */
-static int ext_unload(const char *name, struct llext **ext, bool up)
+static int ext_unload(const char *name, struct llext **ext, bool constructors_ran)
 {
-	struct llext *e = *ext;
+	struct llext *target = *ext;
 
-	if (e->use_count != 1U) {
-		LOG_ERR("%s: %u users, not unloaded", name, e->use_count - 1U);
+	if (target->use_count != 1U) {
+		LOG_ERR("%s: %u users, not unloaded", name, target->use_count - 1U);
 		return -EBUSY;
 	}
-	if (up) {
-		(void)llext_teardown(e);
+	if (constructors_ran) {
+		(void)llext_teardown(target);
 	}
-	threads_sweep(name, e);
-	roots_drop(e);
-	stages_drop(e);
+	threads_sweep(name, target);
+	roots_drop(target);
+	stages_drop(target);
 	return llext_unload(ext);
 }
 
@@ -1046,8 +1048,8 @@ static int app_cutoff(const struct multiapp_embedded *def)
 	__atomic_store_n(&loaded_info, NULL, __ATOMIC_SEQ_CST);
 #if defined(CONFIG_APP_USB_MSG_HOOK)
 	__atomic_store_n(&app_msg_cb, NULL, __ATOMIC_SEQ_CST);
-	for (int ms = 0; atomic_get(&app_msg_users) != 0; ms++) {
-		if (ms == 1000) {
+	for (int waited_ms = 0; atomic_get(&app_msg_users) != 0; waited_ms++) {
+		if (waited_ms == 1000) {
 			LOG_ERR("%s: a USB message callback does not return", def->name);
 			ret = -EBUSY;
 			break;
@@ -1090,6 +1092,31 @@ static int console_take(void)
 	return ret;
 }
 
+/* The loaded extension's descriptor and main(), after the checks of its stack need and ABI:
+ * 0, or -errno.
+ */
+static int entry_find(const char *name, uint32_t stack_need, size_t stack_bytes,
+		      const struct multiapp_info **info, int (**entry)(void))
+{
+	if (stack_need > stack_bytes) {
+		LOG_ERR("%s: needs a %u byte stack, the host has %zu (CONFIG_MULTIAPP_STACK_SIZE)",
+			name, stack_need, stack_bytes);
+		return -ENOMEM;
+	}
+	*info = llext_find_sym(&loaded->exp_tab, "multiapp_info");
+	if (*info == NULL || (*info)->abi != MULTIAPP_ABI) {
+		LOG_ERR("%s: built for ABI %d, the host has %u", name,
+			*info != NULL ? (int)(*info)->abi : -1, MULTIAPP_ABI);
+		return -ENOEXEC;
+	}
+	*entry = (*info)->main;
+	if (*entry == NULL) {
+		LOG_ERR("%s: no main()", name);
+		return -ENOEXEC;
+	}
+	return 0;
+}
+
 int multiapp_start(const char *name)
 {
 	const struct multiapp_embedded *app = multiapp_embedded_find(name);
@@ -1097,7 +1124,7 @@ int multiapp_start(const char *name)
 	int (*entry)(void);
 	size_t stack;
 	uint32_t stack_need, started;
-	bool up = false;
+	bool constructors_ran = false;
 	int ret;
 
 	if (app == NULL || app->module) {
@@ -1123,23 +1150,8 @@ int multiapp_start(const char *name)
 		return ret;
 	}
 	stack = K_THREAD_STACK_SIZEOF(app_stack);
-	if (stack_need > stack) {
-		LOG_ERR("%s: needs a %u byte stack, the host has %zu (CONFIG_MULTIAPP_STACK_SIZE)",
-			name, stack_need, stack);
-		ret = -ENOMEM;
-		goto unload;
-	}
-	info = llext_find_sym(&loaded->exp_tab, "multiapp_info");
-	if (info == NULL || info->abi != MULTIAPP_ABI) {
-		LOG_ERR("%s: built for ABI %d, the host has %u", name,
-			info != NULL ? (int)info->abi : -1, MULTIAPP_ABI);
-		ret = -ENOEXEC;
-		goto unload;
-	}
-	entry = info->main;
-	if (entry == NULL) {
-		LOG_ERR("%s: no main()", name);
-		ret = -ENOEXEC;
+	ret = entry_find(name, stack_need, stack, &info, &entry);
+	if (ret != 0) {
 		goto unload;
 	}
 	if (app->console) {
@@ -1157,7 +1169,7 @@ int multiapp_start(const char *name)
 		LOG_ERR("%s: constructors failed (%d)", name, ret);
 		goto unload;
 	}
-	up = true;
+	constructors_ran = true;
 	/* A device that fails stays not ready, as in a standalone image: the app can still run. */
 	(void)module_init_table(app, loaded);
 	app_ms = k_uptime_get_32() - started;
@@ -1183,7 +1195,7 @@ unload:
 		return -EBUSY;
 	}
 	loaded_def = NULL;
-	ext_unload(app->name, &loaded, up);
+	ext_unload(app->name, &loaded, constructors_ran);
 	loaded = NULL;
 	return ret;
 }
@@ -1385,11 +1397,11 @@ static int multiapp_switch(const struct multiapp_embedded *app)
 	const struct multiapp_embedded *want[MODULES_MAX];
 	bool bank2_flip = (bank2_app != NULL) != app->bank2;
 	size_t keep = 0;
-	int n, ret;
+	int closure_count, ret;
 
-	n = closure(app, want, 0, ARRAY_SIZE(want));
-	if (n < 0) {
-		return n;
+	closure_count = closure(app, want, 0, ARRAY_SIZE(want));
+	if (closure_count < 0) {
+		return closure_count;
 	}
 	if (loaded != NULL) {
 		ret = app_unload();
@@ -1398,7 +1410,7 @@ static int multiapp_switch(const struct multiapp_embedded *app)
 		}
 	}
 	/* What the SDR learned at load (bank 2 reserved) is not redone for a kept module. */
-	while (!bank2_flip && keep < module_count && keep < (size_t)n &&
+	while (!bank2_flip && keep < module_count && keep < (size_t)closure_count &&
 	       modules[keep].def == want[keep]) {
 		keep++;
 	}
@@ -1408,13 +1420,13 @@ static int multiapp_switch(const struct multiapp_embedded *app)
 	}
 #if defined(MULTIAPP_BANK2)
 	if (bank2_flip) {
-		struct sys_memory_stats st;
+		struct sys_memory_stats heap_stats;
 
 		/* Nothing is loaded now: what is left in the bank-2 heap is a leak. */
 		if (bank2_app != NULL &&
-		    sys_heap_runtime_stats_get(&bank2_heap.heap, &st) == 0 &&
-		    st.allocated_bytes != 0U) {
-			LOG_WRN("bank 2: %zu bytes still allocated", st.allocated_bytes);
+		    sys_heap_runtime_stats_get(&bank2_heap.heap, &heap_stats) == 0 &&
+		    heap_stats.allocated_bytes != 0U) {
+			LOG_WRN("bank 2: %zu bytes still allocated", heap_stats.allocated_bytes);
 		}
 		bank2_app = app->bank2 ? app : NULL;
 		if (bank2_app != NULL) {
@@ -1538,7 +1550,8 @@ struct usbd_context *multiapp_usbd(usbd_msg_cb_t msg_cb)
 	struct usbd_context *ctx;
 
 	/* The app's main() may start before the host's USB does (src/main.c). */
-	for (int ms = 0; (ctx = app_usb_context()) == NULL && ms < USBD_WAIT_MS; ms += 10) {
+	for (int waited_ms = 0; (ctx = app_usb_context()) == NULL && waited_ms < USBD_WAIT_MS;
+	     waited_ms += 10) {
 		k_msleep(10);
 	}
 	__atomic_store_n(&app_msg_cb, msg_cb, __ATOMIC_SEQ_CST);
@@ -1554,13 +1567,13 @@ int multiapp_usbd_enable(struct usbd_context *ctx)
 
 void app_usb_msg(struct usbd_context *ctx, const struct usbd_msg *msg)
 {
-	usbd_msg_cb_t cb;
+	usbd_msg_cb_t callback;
 
 	/* Counted, so that an unload waits for a callback that is inside the app. */
 	atomic_inc(&app_msg_users);
-	cb = __atomic_load_n(&app_msg_cb, __ATOMIC_SEQ_CST);
-	if (cb != NULL) {
-		cb(ctx, msg);
+	callback = __atomic_load_n(&app_msg_cb, __ATOMIC_SEQ_CST);
+	if (callback != NULL) {
+		callback(ctx, msg);
 	}
 	atomic_dec(&app_msg_users);
 }
@@ -1750,20 +1763,20 @@ static int cmd_run(const struct shell *sh, size_t argc, char **argv)
 /* The largest block a heap could hand out now, by trying: a heap's statistics have no such number. */
 static size_t heap_largest(struct k_heap *heap, size_t free_bytes)
 {
-	size_t lo = 0, hi = free_bytes;
+	size_t low_bytes = 0, high_bytes = free_bytes;
 
-	while (hi - lo > 16U) {
-		size_t mid = lo + (hi - lo) / 2;
-		void *p = k_heap_alloc(heap, mid, K_NO_WAIT);
+	while (high_bytes - low_bytes > 16U) {
+		size_t mid = low_bytes + (high_bytes - low_bytes) / 2;
+		void *block = k_heap_alloc(heap, mid, K_NO_WAIT);
 
-		if (p != NULL) {
-			k_heap_free(heap, p);
-			lo = mid;
+		if (block != NULL) {
+			k_heap_free(heap, block);
+			low_bytes = mid;
 		} else {
-			hi = mid;
+			high_bytes = mid;
 		}
 	}
-	return lo;
+	return low_bytes;
 }
 
 /*
@@ -1772,13 +1785,14 @@ static size_t heap_largest(struct k_heap *heap, size_t free_bytes)
  */
 static void heap_line(const struct shell *sh, const char *name, struct k_heap *heap)
 {
-	struct sys_memory_stats st;
+	struct sys_memory_stats stats;
 
-	if (sys_heap_runtime_stats_get(&heap->heap, &st) != 0) {
+	if (sys_heap_runtime_stats_get(&heap->heap, &stats) != 0) {
 		return;
 	}
-	shell_print(sh, "heap %s: free %zu largest %zu used %zu peak %zu", name, st.free_bytes,
-		    heap_largest(heap, st.free_bytes), st.allocated_bytes, st.max_allocated_bytes);
+	shell_print(sh, "heap %s: free %zu largest %zu used %zu peak %zu", name, stats.free_bytes,
+		    heap_largest(heap, stats.free_bytes), stats.allocated_bytes,
+		    stats.max_allocated_bytes);
 }
 #else
 #define heap_line(sh, name, heap)

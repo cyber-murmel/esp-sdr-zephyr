@@ -145,14 +145,14 @@ static void psa_leave(int old)
 static int key_import(int slot, const struct ak_key *k)
 {
 	const uint8_t *raw;
-	int old, ret, n;
+	int old, ret, key_bytes;
 
-	n = ak_raw_pubkey(k, &raw);
-	if (n <= 0) {
+	key_bytes = ak_raw_pubkey(k, &raw);
+	if (key_bytes <= 0) {
 		return -EINVAL;
 	}
 	old = psa_enter();
-	ret = ssh_keygen_import(slot, false, SSH_HOST_KEY_FORMAT_RAW, raw, (size_t)n);
+	ret = ssh_keygen_import(slot, false, SSH_HOST_KEY_FORMAT_RAW, raw, (size_t)key_bytes);
 	psa_leave(old);
 	return ret;
 }
@@ -170,12 +170,12 @@ int ssh_ed25519_verify(const uint8_t pub_key[32], const uint8_t *msg, size_t msg
 
 static int hk_load_cb(const char *key, size_t len, settings_read_cb read_cb, void *cb_arg, void *param)
 {
-	int *n = param;
+	int *stored_bytes = param;
 
 	ARG_UNUSED(key);
-	*n = (int)len;
+	*stored_bytes = (int)len;
 	if (len <= sizeof(der) && read_cb(cb_arg, der, sizeof(der)) != (ssize_t)len) {
-		*n = -EIO;
+		*stored_bytes = -EIO;
 	}
 	return 0;
 }
@@ -184,10 +184,10 @@ static void hk_fingerprint(void)
 {
 	struct ak_key k;
 	uint8_t point[AK_ECDSA_POINT_LEN];
-	int n = ssh_keygen_export(HOST_SLOT, false, SSH_HOST_KEY_FORMAT_RAW, point, sizeof(point));
+	int point_bytes = ssh_keygen_export(HOST_SLOT, false, SSH_HOST_KEY_FORMAT_RAW, point, sizeof(point));
 
 	host_fp[0] = '\0';
-	if (n == AK_ECDSA_POINT_LEN && ak_from_ecdsa_point(point, (size_t)n, &k) == 0) {
+	if (point_bytes == AK_ECDSA_POINT_LEN && ak_from_ecdsa_point(point, (size_t)point_bytes, &k) == 0) {
 		ak_fingerprint(k.blob, k.blob_len, host_fp);
 	}
 }
@@ -241,7 +241,7 @@ static bool hk_setup(void)
 /* The new key to the settings, when no stream runs (else later: the work loop calls this again). */
 static void hk_save(void)
 {
-	int n, ret;
+	int der_bytes, ret;
 
 	if (hk_state != HK_NEW_UNSAVED || multiapp_net_stream_busy()) {
 		/* nothing to save, or tried again by the work loop: the private key is not even copied out now */
@@ -250,11 +250,11 @@ static void hk_save(void)
 	{
 		int old = psa_enter();
 
-		n = ssh_keygen_export(HOST_SLOT, true, SSH_HOST_KEY_FORMAT_RAW, der, sizeof(der));
+		der_bytes = ssh_keygen_export(HOST_SLOT, true, SSH_HOST_KEY_FORMAT_RAW, der, sizeof(der));
 		psa_leave(old);
 	}
-	if (n <= 0) {
-		LOG_ERR("host key export: %d", n);
+	if (der_bytes <= 0) {
+		LOG_ERR("host key export: %d", der_bytes);
 		mbedtls_platform_zeroize(der, sizeof(der));
 		return;
 	}
@@ -263,7 +263,7 @@ static void hk_save(void)
 		mbedtls_platform_zeroize(der, sizeof(der));
 		return;
 	}
-	ret = settings_save_one(HOSTKEY_NAME, der, (size_t)n);
+	ret = settings_save_one(HOSTKEY_NAME, der, (size_t)der_bytes);
 	mbedtls_platform_zeroize(der, sizeof(der));
 	if (ret != 0) {
 		LOG_ERR("saving the host key: %d (it is lost at the next reset)", ret);
@@ -291,48 +291,48 @@ static void slots_clear(void)
 static void add_line(const uint8_t *line, size_t len)
 {
 	struct ak_key k;
-	int r = ak_parse_line((const char *)line, len, &k);
-	struct entry *e;
+	int parse_result = ak_parse_line((const char *)line, len, &k);
+	struct entry *entry;
 
-	if (r == AK_SKIP) {
+	if (parse_result == AK_SKIP) {
 		return;
 	}
-	if (r < 0) {
+	if (parse_result < 0) {
 		lines_bad++;
-		LOG_WRN("authorized_keys: %s", ak_strerror(r));
+		LOG_WRN("authorized_keys: %s", ak_strerror(parse_result));
 		return;
 	}
 	if (entry_count >= LIST_MAX) {
 		lines_bad++;
 		return;
 	}
-	e = &entries[entry_count];
-	memset(e, 0, sizeof(*e));
-	strncpy(e->type, k.type, sizeof(e->type) - 1);
-	strncpy(e->comment, k.comment, sizeof(e->comment) - 1);
-	ak_fingerprint(k.blob, k.blob_len, e->fp);
-	e->bits = k.bits;
-	e->slot = -1;
+	entry = &entries[entry_count];
+	memset(entry, 0, sizeof(*entry));
+	strncpy(entry->type, k.type, sizeof(entry->type) - 1);
+	strncpy(entry->comment, k.comment, sizeof(entry->comment) - 1);
+	ak_fingerprint(k.blob, k.blob_len, entry->fp);
+	entry->bits = k.bits;
+	entry->slot = -1;
 	if (!k.supported) {
-		e->note = k.why;
+		entry->note = k.why;
 	} else {
 		for (int i = 0; i < entry_count; i++) {
-			if (strcmp(entries[i].fp, e->fp) == 0) {
-				e->note = "same key as an earlier line";
+			if (strcmp(entries[i].fp, entry->fp) == 0) {
+				entry->note = "same key as an earlier line";
 				break;
 			}
 		}
-		if (e->note == NULL && slots_used >= KEY_SLOTS) {
-			e->note = "no free key slot (CONFIG_SSH_MAX_HOST_KEYS)";
+		if (entry->note == NULL && slots_used >= KEY_SLOTS) {
+			entry->note = "no free key slot (CONFIG_SSH_MAX_HOST_KEYS)";
 		}
-		if (e->note == NULL) {
+		if (entry->note == NULL) {
 			int slot = FIRST_KEY_SLOT + slots_used;
 
 			if (key_import(slot, &k) == 0) {
-				e->slot = slot;
+				entry->slot = slot;
 				slots_used++;
 			} else {
-				e->note = "the server refused the key";
+				entry->note = "the server refused the key";
 			}
 		}
 	}
@@ -348,41 +348,55 @@ static bool keys_file_there(void)
 }
 
 /*
- * The lines of the open file, one call of @p cb each (the line without its newline, @p toolong: it was cut at
- * LINE_MAX_LEN). A negative return of @p cb stops it. 0, or the read error.
+ * The lines of the open file, one call of @p callback each (the line without its newline, @p toolong: it was cut at
+ * LINE_MAX_LEN). A negative return of @p callback stops it. 0, or the read error.
  */
 typedef int (*line_cb)(const uint8_t *line, size_t len, bool toolong, void *arg);
 
-static int file_lines(struct fs_file_t *f, line_cb cb, void *arg)
+struct line_split {
+	size_t fill;
+	bool cut;
+};
+
+/* One byte of the file: a newline ends the line (a negative return of the callback stops), else it joins it. */
+static int line_split_byte(struct line_split *split, uint8_t byte, line_cb callback, void *arg)
 {
-	uint8_t chunk[128];
-	size_t fill = 0;
-	bool cut = false;
-	ssize_t n;
 	int ret;
 
-	while ((n = fs_read(f, chunk, sizeof(chunk))) > 0) {
-		for (ssize_t i = 0; i < n; i++) {
-			uint8_t c = chunk[i];
+	if (byte == '\n') {
+		ret = callback(line_buf, split->fill, split->cut, arg);
+		if (ret < 0) {
+			return ret;
+		}
+		split->fill = 0;
+		split->cut = false;
+	} else if (split->fill < sizeof(line_buf)) {
+		line_buf[split->fill++] = byte;
+	} else {
+		split->cut = true;
+	}
+	return 0;
+}
 
-			if (c == '\n') {
-				ret = cb(line_buf, fill, cut, arg);
-				if (ret < 0) {
-					return ret;
-				}
-				fill = 0;
-				cut = false;
-			} else if (fill < sizeof(line_buf)) {
-				line_buf[fill++] = c;
-			} else {
-				cut = true;
+static int file_lines(struct fs_file_t *file, line_cb callback, void *arg)
+{
+	uint8_t chunk[128];
+	struct line_split split = {0};
+	ssize_t read_bytes;
+	int ret;
+
+	while ((read_bytes = fs_read(file, chunk, sizeof(chunk))) > 0) {
+		for (ssize_t i = 0; i < read_bytes; i++) {
+			ret = line_split_byte(&split, chunk[i], callback, arg);
+			if (ret < 0) {
+				return ret;
 			}
 		}
 	}
-	if (n < 0) {
-		return (int)n;
+	if (read_bytes < 0) {
+		return (int)read_bytes;
 	}
-	return fill > 0 ? cb(line_buf, fill, cut, arg) : 0;
+	return split.fill > 0 ? callback(line_buf, split.fill, split.cut, arg) : 0;
 }
 
 static int load_line(const uint8_t *line, size_t len, bool toolong, void *arg)
@@ -400,20 +414,20 @@ static int load_line(const uint8_t *line, size_t len, bool toolong, void *arg)
 /* The file, under a claim of the volume taken by the caller. 0, -ENOENT (no file: no keys) or -errno. */
 static int keys_read_locked(void)
 {
-	struct fs_file_t f;
+	struct fs_file_t file;
 	int ret;
 
 	slots_clear();
 	if (!keys_file_there()) {
 		return -ENOENT;
 	}
-	fs_file_t_init(&f);
-	ret = fs_open(&f, KEYS_FILE, FS_O_READ);
+	fs_file_t_init(&file);
+	ret = fs_open(&file, KEYS_FILE, FS_O_READ);
 	if (ret != 0) {
 		return ret;
 	}
-	ret = file_lines(&f, load_line, NULL);
-	(void)fs_close(&f);
+	ret = file_lines(&file, load_line, NULL);
+	(void)fs_close(&file);
 	return ret;
 }
 
@@ -446,14 +460,14 @@ static int keys_reload(void)
 	return keys_report(ret);
 }
 
-static int file_last_byte_is_newline(struct fs_file_t *f, bool *nl, bool *empty)
+static int file_last_byte_is_newline(struct fs_file_t *file, bool *ends_with_newline, bool *empty)
 {
-	struct fs_dirent st;
-	uint8_t c = '\n';
-	int ret = fs_stat(KEYS_FILE, &st);
+	struct fs_dirent stat_info;
+	uint8_t last_byte = '\n';
+	int ret = fs_stat(KEYS_FILE, &stat_info);
 
 	*empty = false;
-	*nl = true;
+	*ends_with_newline = true;
 	if (ret == -ENOENT) {
 		*empty = true;
 		return 0;
@@ -461,15 +475,15 @@ static int file_last_byte_is_newline(struct fs_file_t *f, bool *nl, bool *empty)
 	if (ret != 0) {
 		return ret;
 	}
-	if (st.size == 0) {
+	if (stat_info.size == 0) {
 		*empty = true;
 		return 0;
 	}
-	ret = fs_seek(f, -1, FS_SEEK_END);
-	if (ret == 0 && fs_read(f, &c, 1) == 1) {
-		*nl = c == '\n';
+	ret = fs_seek(file, -1, FS_SEEK_END);
+	if (ret == 0 && fs_read(file, &last_byte, 1) == 1) {
+		*ends_with_newline = last_byte == '\n';
 	}
-	return fs_seek(f, 0, FS_SEEK_END);
+	return fs_seek(file, 0, FS_SEEK_END);
 }
 
 /*
@@ -478,29 +492,29 @@ static int file_last_byte_is_newline(struct fs_file_t *f, bool *nl, bool *empty)
  */
 static bool dir_has(const char *dir, const char *name)
 {
-	struct fs_dir_t d;
-	struct fs_dirent e;
+	struct fs_dir_t directory;
+	struct fs_dirent dirent;
 	bool found = false;
 
-	fs_dir_t_init(&d);
-	if (fs_opendir(&d, dir) != 0) {
+	fs_dir_t_init(&directory);
+	if (fs_opendir(&directory, dir) != 0) {
 		return false;
 	}
-	while (fs_readdir(&d, &e) == 0 && e.name[0] != '\0') {
-		if (strcasecmp(e.name, name) == 0) {
+	while (fs_readdir(&directory, &dirent) == 0 && dirent.name[0] != '\0') {
+		if (strcasecmp(dirent.name, name) == 0) {
 			found = true;
 			break;
 		}
 	}
-	(void)fs_closedir(&d);
+	(void)fs_closedir(&directory);
 	return found;
 }
 
 /* Append a line (already parsed and found good), then read the file again. */
 static int keys_add(const char *line, size_t len, char *msg, size_t msg_len)
 {
-	struct fs_file_t f;
-	bool nl, empty;
+	struct fs_file_t file;
+	bool ends_with_newline, empty;
 	int ret, written;
 
 	if (multiapp_net_stream_busy()) {
@@ -515,26 +529,26 @@ static int keys_add(const char *line, size_t len, char *msg, size_t msg_len)
 		snprintf(msg, msg_len, "mkdir " KEYS_DIR ": %d", ret);
 		goto out;
 	}
-	fs_file_t_init(&f);
-	ret = fs_open(&f, KEYS_FILE, FS_O_CREATE | FS_O_RDWR);
+	fs_file_t_init(&file);
+	ret = fs_open(&file, KEYS_FILE, FS_O_CREATE | FS_O_RDWR);
 	if (ret != 0) {
 		snprintf(msg, msg_len, "open " KEYS_FILE ": %d", ret);
 		goto out;
 	}
-	ret = file_last_byte_is_newline(&f, &nl, &empty);
+	ret = file_last_byte_is_newline(&file, &ends_with_newline, &empty);
 	if (ret == 0) {
-		if (!nl) {
-			ret = fs_write(&f, "\n", 1) == 1 ? 0 : -EIO;
+		if (!ends_with_newline) {
+			ret = fs_write(&file, "\n", 1) == 1 ? 0 : -EIO;
 		}
 		if (ret == 0) {
-			written = fs_write(&f, line, len);
+			written = fs_write(&file, line, len);
 			ret = written == (int)len ? 0 : (written < 0 ? written : -EIO);
 		}
 		if (ret == 0) {
-			ret = fs_write(&f, "\n", 1) == 1 ? 0 : -EIO;
+			ret = fs_write(&file, "\n", 1) == 1 ? 0 : -EIO;
 		}
 	}
-	(void)fs_close(&f);
+	(void)fs_close(&file);
 	if (ret != 0) {
 		snprintf(msg, msg_len, "write " KEYS_FILE ": %d", ret);
 		goto out;
@@ -558,24 +572,24 @@ struct drop {
 
 static int copy_line(const uint8_t *line, size_t len, bool toolong, void *arg)
 {
-	struct drop *d = arg;
+	struct drop *drop_state = arg;
 	struct ak_key k;
-	int r;
+	int parse_result;
 
 	if (toolong) {
 		return -EFBIG;
 	}
-	r = ak_parse_line((const char *)line, len, &k);
-	if (r == 0) {
-		char fp[AK_FP_LEN];
+	parse_result = ak_parse_line((const char *)line, len, &k);
+	if (parse_result == 0) {
+		char fingerprint[AK_FP_LEN];
 
-		ak_fingerprint(k.blob, k.blob_len, fp);
-		if (strcmp(d->match, fp) == 0 || strcmp(d->match, k.comment) == 0) {
-			d->dropped++;
+		ak_fingerprint(k.blob, k.blob_len, fingerprint);
+		if (strcmp(drop_state->match, fingerprint) == 0 || strcmp(drop_state->match, k.comment) == 0) {
+			drop_state->dropped++;
 			return 0;
 		}
 	}
-	if (fs_write(d->out, line, len) != (ssize_t)len || fs_write(d->out, "\n", 1) != 1) {
+	if (fs_write(drop_state->out, line, len) != (ssize_t)len || fs_write(drop_state->out, "\n", 1) != 1) {
 		return -EIO;
 	}
 	return 0;
@@ -583,8 +597,8 @@ static int copy_line(const uint8_t *line, size_t len, bool toolong, void *arg)
 
 static int keys_remove(const char *match, char *msg, size_t msg_len)
 {
-	struct fs_file_t in, out;
-	struct drop d = {.out = &out, .match = match};
+	struct fs_file_t source, out;
+	struct drop drop_state = {.out = &out, .match = match};
 	int ret;
 
 	if (multiapp_net_stream_busy()) {
@@ -594,9 +608,9 @@ static int keys_remove(const char *match, char *msg, size_t msg_len)
 	if (ret != 0) {
 		return ret == -EAGAIN ? -EBUSY : ret;
 	}
-	fs_file_t_init(&in);
+	fs_file_t_init(&source);
 	fs_file_t_init(&out);
-	ret = keys_file_there() ? fs_open(&in, KEYS_FILE, FS_O_READ) : -ENOENT;
+	ret = keys_file_there() ? fs_open(&source, KEYS_FILE, FS_O_READ) : -ENOENT;
 	if (ret != 0) {
 		snprintf(msg, msg_len, "no key file");
 		ret = -ENOENT;
@@ -607,18 +621,18 @@ static int keys_remove(const char *match, char *msg, size_t msg_len)
 	}
 	ret = fs_open(&out, KEYS_NEW, FS_O_CREATE | FS_O_WRITE);
 	if (ret != 0) {
-		(void)fs_close(&in);
+		(void)fs_close(&source);
 		snprintf(msg, msg_len, "open " KEYS_NEW ": %d", ret);
 		goto out;
 	}
-	ret = file_lines(&in, copy_line, &d);
-	(void)fs_close(&in);
+	ret = file_lines(&source, copy_line, &drop_state);
+	(void)fs_close(&source);
 	(void)fs_close(&out);
 	if (ret == -EFBIG) {
 		snprintf(msg, msg_len, "a line of the file is longer than %d: edit it on the PC", LINE_MAX_LEN);
 	} else if (ret != 0) {
 		snprintf(msg, msg_len, "copying the file: %d", ret);
-	} else if (d.dropped == 0) {
+	} else if (drop_state.dropped == 0) {
 		snprintf(msg, msg_len, "no key matches (a SHA256: fingerprint or a comment)");
 		ret = -ENOENT;
 	} else {
@@ -634,7 +648,7 @@ static int keys_remove(const char *match, char *msg, size_t msg_len)
 	if (ret != 0) {
 		(void)fs_unlink(KEYS_NEW);   /* made above */
 	} else {
-		snprintf(msg, msg_len, "%d key%s removed", d.dropped, d.dropped == 1 ? "" : "s");
+		snprintf(msg, msg_len, "%d key%s removed", drop_state.dropped, drop_state.dropped == 1 ? "" : "s");
 		ret = keys_read_locked();
 		ret = ret == 0 || ret == -ENOENT ? keys_report(0) : ret;
 	}
@@ -661,11 +675,11 @@ static K_SEM_DEFINE(req_done, 0, 1);
 
 static bool key_known(const struct ak_key *k)
 {
-	char fp[AK_FP_LEN];
+	char fingerprint[AK_FP_LEN];
 
-	ak_fingerprint(k->blob, k->blob_len, fp);
+	ak_fingerprint(k->blob, k->blob_len, fingerprint);
 	for (int i = 0; i < entry_count; i++) {
-		if (strcmp(entries[i].fp, fp) == 0) {
+		if (strcmp(entries[i].fp, fingerprint) == 0) {
 			return true;
 		}
 	}
@@ -675,7 +689,7 @@ static bool key_known(const struct ak_key *k)
 static void do_request(void)
 {
 	struct ak_key k;
-	int r;
+	int parse_result;
 
 	req.msg[0] = '\0';
 	switch (req.op) {
@@ -683,12 +697,12 @@ static void do_request(void)
 		req.result = keys_reload();
 		break;
 	case REQ_ADD:
-		r = ak_parse_line(req.line, strlen(req.line), &k);
-		if (r == AK_SKIP) {
+		parse_result = ak_parse_line(req.line, strlen(req.line), &k);
+		if (parse_result == AK_SKIP) {
 			snprintf(req.msg, sizeof(req.msg), "nothing to add");
 			req.result = -EINVAL;
-		} else if (r < 0) {
-			snprintf(req.msg, sizeof(req.msg), "%s", ak_strerror(r));
+		} else if (parse_result < 0) {
+			snprintf(req.msg, sizeof(req.msg), "%s", ak_strerror(parse_result));
 			req.result = -EINVAL;
 		} else if (!k.supported) {
 			snprintf(req.msg, sizeof(req.msg), "%s", k.why);
@@ -719,7 +733,7 @@ static void do_request(void)
  * text. A request that outlasts the wait stays the work thread's until it ends (req_busy): no new one is taken
  * meanwhile (-EBUSY), so that it never reads a request or an answer that is not its own.
  */
-static int submit(enum req_op op, const char *line, char msg[96])
+static int submit(enum req_op operation, const char *line, char msg[96])
 {
 	int ret;
 
@@ -736,7 +750,7 @@ static int submit(enum req_op op, const char *line, char msg[96])
 		return -EBUSY;
 	}
 	atomic_set(&req_busy, 1);
-	req.op = op;
+	req.op = operation;
 	if (line != NULL) {
 		strncpy(req.line, line, sizeof(req.line) - 1);
 		req.line[sizeof(req.line) - 1] = '\0';
@@ -823,13 +837,13 @@ void sshd_server_closed(void)
 	LOG_WRN("the SSH server thread ended: it is started again");
 }
 
-static void work_fn(void *a, void *b, void *c)
+static void work_fn(void *p1, void *p2, void *p3)
 {
 	int tries;
 
-	ARG_UNUSED(a);
-	ARG_UNUSED(b);
-	ARG_UNUSED(c);
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
 	if (!hk_setup()) {
 		return;
 	}
@@ -857,13 +871,13 @@ static void work_fn(void *a, void *b, void *c)
 		}
 	}
 	for (;;) {
-		struct k_poll_event ev[2];
+		struct k_poll_event events[2];
 		bool wait = hk_state == HK_NEW_UNSAVED || !keys_loaded || !server_running;
 
-		k_poll_event_init(&ev[0], K_POLL_TYPE_SEM_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY, &req_go);
-		k_poll_event_init(&ev[1], K_POLL_TYPE_SEM_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY, &job_go);
+		k_poll_event_init(&events[0], K_POLL_TYPE_SEM_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY, &req_go);
+		k_poll_event_init(&events[1], K_POLL_TYPE_SEM_AVAILABLE, K_POLL_MODE_NOTIFY_ONLY, &job_go);
 		/* The host key may still wait for the end of a stream, the key file too: look again every few seconds */
-		(void)k_poll(ev, ARRAY_SIZE(ev), wait ? K_SECONDS(SAVE_RETRY_S) : K_FOREVER);
+		(void)k_poll(events, ARRAY_SIZE(events), wait ? K_SECONDS(SAVE_RETRY_S) : K_FOREVER);
 		if (k_sem_take(&req_go, K_NO_WAIT) == 0) {
 			do_request();
 		}
@@ -980,10 +994,10 @@ static int cmd_key_list(const struct shell *sh, size_t argc, char **argv)
 		return 0;
 	}
 	for (int i = 0; i < entry_count; i++) {
-		const struct entry *e = &entries[i];
+		const struct entry *entry = &entries[i];
 
-		shell_print(sh, "%d %s %u %s %s%s%s", i, e->type, e->bits, e->fp, e->comment,
-			    e->slot >= 0 ? "" : "  NOT USED: ", e->slot >= 0 ? "" : e->note);
+		shell_print(sh, "%d %s %u %s %s%s%s", i, entry->type, entry->bits, entry->fp, entry->comment,
+			    entry->slot >= 0 ? "" : "  NOT USED: ", entry->slot >= 0 ? "" : entry->note);
 	}
 	shell_print(sh, "%d bad lines at the last read of the file%s", lines_bad,
 		    multiapp_net_stream_busy() ? " (a stream runs: the file is not read now, this is the table in RAM; "
@@ -991,16 +1005,16 @@ static int cmd_key_list(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-static int report(const struct shell *sh, int ret, const char *ok, const char *msg)
+static int report(const struct shell *sh, int ret, const char *ok_text, const char *msg)
 {
-	const char *w = why(ret);
+	const char *reason = why(ret);
 
 	if (ret == 0) {
-		shell_print(sh, "%s", ok);
+		shell_print(sh, "%s", ok_text);
 		return 0;
 	}
-	if (w != NULL) {
-		shell_error(sh, "%s", w);
+	if (reason != NULL) {
+		shell_error(sh, "%s", reason);
 	} else if (msg[0] != '\0') {
 		shell_error(sh, "%s", msg);
 	} else {
@@ -1027,18 +1041,19 @@ static int cmd_key_add(const struct shell *sh, size_t argc, char **argv)
 {
 	char line[LINE_MAX_LEN];
 	char msg[96];
-	size_t n = 0;
+	size_t line_bytes = 0;
 	int ret;
 
 	/* The line as one quoted argument, or unquoted: the words joined */
 	for (size_t i = 1; i < argc; i++) {
-		int w = snprintf(line + n, sizeof(line) - n, "%s%s", i > 1 ? " " : "", argv[i]);
+		int written = snprintf(line + line_bytes, sizeof(line) - line_bytes, "%s%s",
+				       i > 1 ? " " : "", argv[i]);
 
-		if (w < 0 || (size_t)w >= sizeof(line) - n) {
+		if (written < 0 || (size_t)written >= sizeof(line) - line_bytes) {
 			shell_error(sh, "the line is longer than %d", LINE_MAX_LEN - 1);
 			return -EINVAL;
 		}
-		n += (size_t)w;
+		line_bytes += (size_t)written;
 	}
 	ret = submit(REQ_ADD, line, msg);
 	return report(sh, ret, "key added", msg);

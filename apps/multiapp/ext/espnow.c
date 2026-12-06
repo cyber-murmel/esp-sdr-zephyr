@@ -48,14 +48,14 @@ static uint32_t last_head;
 static void on_recv(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
 	struct esp_sdr_espnow_msg msg;
-	uint32_t n = len > ESP_SDR_ESPNOW_MAX_DATA ? ESP_SDR_ESPNOW_MAX_DATA : len;
+	uint32_t copy_bytes = len > ESP_SDR_ESPNOW_MAX_DATA ? ESP_SDR_ESPNOW_MAX_DATA : len;
 
 	atomic_inc(&rx_count);
 	atomic_add(&rx_bytes, len);
 	memcpy(msg.src, info->src_addr, sizeof(msg.src));
 	msg.rssi = info->rx_ctrl != NULL ? info->rx_ctrl->rssi : 0;
-	msg.len = n;
-	memcpy(msg.data, data, n);
+	msg.len = copy_bytes;
+	memcpy(msg.data, data, copy_bytes);
 	rx_rssi = msg.rssi;
 	last[last_head++ % LAST_N] = msg;
 	if (rx_q != NULL && k_msgq_put(rx_q, &msg, K_NO_WAIT) != 0) {
@@ -177,10 +177,10 @@ void esp_sdr_espnow_rx_queue(struct k_msgq *q)
 	rx_q = q;
 }
 
-void esp_sdr_espnow_rx_callback(esp_sdr_espnow_rx_cb cb, void *user)
+void esp_sdr_espnow_rx_callback(esp_sdr_espnow_rx_cb callback, void *user)
 {
 	rx_user = user;
-	rx_cb = cb;
+	rx_cb = callback;
 }
 
 /* esp_now.h: the window in ms awake per interval; esp_wifi.h: the interval in ms (1..65535). */
@@ -201,19 +201,19 @@ int esp_sdr_espnow_wake_window(uint16_t window_ms, uint16_t interval_ms)
 	return err_to_errno(err);
 }
 
-int esp_sdr_espnow_channel(uint8_t ch, uint8_t *now)
+int esp_sdr_espnow_channel(uint8_t channel, uint8_t *now)
 {
 	uint8_t primary = 0;
 	wifi_second_chan_t second;
 	esp_err_t err = ESP_OK;
 
-	if (ch < 1 || ch > 14) {
+	if (channel < 1 || channel > 14) {
 		return -EINVAL;
 	}
 	if (!inited) {
 		return -ENODEV;
 	}
-	err = esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
+	err = esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
 	if (esp_wifi_get_channel(&primary, &second) == ESP_OK && now != NULL) {
 		*now = primary;
 	}
@@ -275,19 +275,19 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_peer(const struct shell *sh, size_t argc, char **argv)
 {
-	unsigned int m[6];
+	unsigned int mac_bytes[6];
 	uint8_t mac[6];
 	int ret;
 
 	if (need_init(sh) != 0) {
 		return -ENODEV;
 	}
-	if (sscanf(argv[1], "%x:%x:%x:%x:%x:%x", &m[0], &m[1], &m[2], &m[3], &m[4], &m[5]) != 6) {
+	if (sscanf(argv[1], "%x:%x:%x:%x:%x:%x", &mac_bytes[0], &mac_bytes[1], &mac_bytes[2], &mac_bytes[3], &mac_bytes[4], &mac_bytes[5]) != 6) {
 		shell_error(sh, "mac as aa:bb:cc:dd:ee:ff");
 		return -EINVAL;
 	}
 	for (int i = 0; i < 6; i++) {
-		mac[i] = m[i];
+		mac[i] = mac_bytes[i];
 	}
 	if (have_peer) {
 		(void)esp_sdr_espnow_peer_del(peer_mac);
@@ -309,7 +309,7 @@ static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 	int count = atoi(argv[1]), interval = atoi(argv[2]);
 	int bytes = argc > 3 ? atoi(argv[3]) : 16;
 	int refused = 0;
-	int64_t t0 = k_uptime_get();
+	int64_t start_ms = k_uptime_get();
 	struct esp_sdr_espnow_stats before, after;
 
 	if (need_init(sh) != 0) {
@@ -323,7 +323,7 @@ static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 	}
 	esp_sdr_espnow_stats(&before, false);
 	for (int i = 0; i < count; i++) {
-		int64_t next = t0 + (int64_t)(i + 1) * interval;
+		int64_t next = start_ms + (int64_t)(i + 1) * interval;
 		int64_t left;
 		int ret;
 
@@ -341,18 +341,18 @@ static int cmd_send(const struct shell *sh, size_t argc, char **argv)
 	esp_sdr_espnow_stats(&after, false);
 	shell_print(sh, "sent %d: callback ok %u fail %u, refused %d, %lld ms", count,
 		    after.tx_ok - before.tx_ok, after.tx_fail - before.tx_fail, refused,
-		    k_uptime_get() - t0);
+		    k_uptime_get() - start_ms);
 	return 0;
 }
 
 static int cmd_stats(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_espnow_stats st;
+	struct esp_sdr_espnow_stats stats;
 
-	esp_sdr_espnow_stats(&st, argc > 1);
+	esp_sdr_espnow_stats(&stats, argc > 1);
 	shell_print(sh, "rx %u bytes %u dropped %u last rssi %d, tx ok %u fail %u refused %u",
-		    st.rx, st.rx_bytes, st.rx_dropped, st.rssi, st.tx_ok, st.tx_fail,
-		    st.tx_refused);
+		    stats.rx, stats.rx_bytes, stats.rx_dropped, stats.rssi, stats.tx_ok, stats.tx_fail,
+		    stats.tx_refused);
 	if (argc > 1) {
 		shell_print(sh, "cleared");
 	}
@@ -377,21 +377,21 @@ static int cmd_window(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_rx(const struct shell *sh, size_t argc, char **argv)
 {
-	int n = argc > 1 ? atoi(argv[1]) : 4;
+	int count = argc > 1 ? atoi(argv[1]) : 4;
 	uint32_t total = atomic_get(&rx_count);
 
-	if (n < 1 || n > LAST_N) {
+	if (count < 1 || count > LAST_N) {
 		return -EINVAL;
 	}
-	if ((uint32_t)n > total) {
-		n = total;
+	if ((uint32_t)count > total) {
+		count = total;
 	}
-	for (int i = n; i > 0; i--) {
-		const struct esp_sdr_espnow_msg *m = &last[(last_head - i) % LAST_N];
+	for (int i = count; i > 0; i--) {
+		const struct esp_sdr_espnow_msg *message = &last[(last_head - i) % LAST_N];
 
 		shell_print(sh, "%02x:%02x:%02x:%02x:%02x:%02x rssi %d len %u first %02x %02x %02x %02x",
-			    m->src[0], m->src[1], m->src[2], m->src[3], m->src[4], m->src[5],
-			    m->rssi, m->len, m->data[0], m->data[1], m->data[2], m->data[3]);
+			    message->src[0], message->src[1], message->src[2], message->src[3], message->src[4], message->src[5],
+			    message->rssi, message->len, message->data[0], message->data[1], message->data[2], message->data[3]);
 	}
 	return 0;
 }

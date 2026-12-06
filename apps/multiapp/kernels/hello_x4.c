@@ -12,9 +12,9 @@
 #include "hello_stage.h"
 
 ESP_SDR_CODE(PACED_SAMPLE, hello_x4_op)
-static int hello_x4_op(int v)
+static int hello_x4_op(int value)
 {
-	return 4 * v;
+	return 4 * value;
 }
 
 MULTIAPP_KERNEL_DEFINE(hello_op, hello_op_t, hello_x4_op);

@@ -355,9 +355,9 @@ def test_netsvc_claims_follow_the_command():
     """A put took a read-only mount and failed with -EROFS on the board; a transfer hides the drive (the PC's
     wait for a read claim ends after 10 s with I/O errors), a short command takes a read claim."""
     src = _src("apps/multiapp/src/netsvc.c")
-    lock = _body(src, "static enum mgmt_cb_return fs_lock(int32_t *rc, uint8_t id, uint8_t op)\n{")
+    lock = _body(src, "static enum mgmt_cb_return fs_lock(int32_t *result_code, uint8_t id, uint8_t operation)\n{")
     assert "cmd_transfer = id == FS_MGMT_ID_FILE;" in lock
-    assert "fs_claim(rc, cmd_transfer && op == MGMT_OP_WRITE, cmd_transfer, false)" in lock  # write: only a put
+    assert "fs_claim(result_code, cmd_transfer && operation == MGMT_OP_WRITE, cmd_transfer, false)" in lock  # write: only a put
     assert "MGMT_OP_READ" not in lock
     drive = _src("apps/multiapp/src/drive.c")
     begin = _body(drive, "int multiapp_drive_fs_begin")
@@ -379,12 +379,12 @@ def test_netsvc_remounts_for_a_new_transfer_but_not_under_an_open_one():
     assert claim.index("drop_work") < claim.index("acquire_work")  # dropped first, then claimed afresh
     assert "K_FOREVER" in claim  # the MCUmgr thread waits for each step: fs_mgmt opens on a settled mount
     assert "MGMT_ERR_EBUSY" in claim
-    fresh = _body(src, "static enum mgmt_cb_return fs_fresh(int32_t *rc, enum fs_mgmt_file_access_types access)\n{")
-    assert "fs_claim(rc, access == FS_MGMT_FILE_ACCESS_WRITE, true, true)" in fresh
+    fresh = _body(src, "static enum mgmt_cb_return fs_fresh(int32_t *result_code, enum fs_mgmt_file_access_types access)\n{")
+    assert "fs_claim(result_code, access == FS_MGMT_FILE_ACCESS_WRITE, true, true)" in fresh
     # reads and writes reach it; a stat or a hash keeps what fs_lock() gave it
     assert "access != FS_MGMT_FILE_ACCESS_READ && access != FS_MGMT_FILE_ACCESS_WRITE" in fresh
     hook = _body(src, "static enum mgmt_cb_return file_access(uint32_t")
-    assert "return fs_fresh(rc, fa->access);" in hook
+    assert "return fs_fresh(result_code, access_request->access);" in hook
     drop = _body(src, "static void drop_fn")
     assert "multiapp_drive_fs_end(held_write, held_hide)" in drop and "held = false" in drop
 
