@@ -1,7 +1,7 @@
 ESP-SDR host tools @VERSION@
 
 The host tools of esp-sdr-zephyr (https://github.com/cyber-murmel/esp-sdr-zephyr, documentation
-at https://software.defined.rodeo) for a Linux PC without Nix: x86_64 and glibc 2.38 or newer
+at https://zsdr.computer-in.love) for a Linux PC without Nix: x86_64 and glibc 2.38 or newer
 (Ubuntu 24.04, Debian 13, Fedora 39). GPL-3.0-or-later, see LICENSE.
 
 bin/: C programs, ready to run. libusb is linked in, nothing else is needed.

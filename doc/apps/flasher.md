@@ -4,7 +4,7 @@
 Previous: [Building and flashing](build-and-flash.md) · Up: [Apps](index.md) · Next: [capture](../../samples/capture/README.rst)
 <!-- nav-end -->
 
-The [web flasher](https://software.defined.rodeo/flasher/) writes an image of the latest release onto a board from the browser, over Web Serial. It needs Chrome, Edge or Opera on a desktop. Elsewhere, download the image and use esptool.
+The [web flasher](https://zsdr.computer-in.love/flasher/) writes an image of the latest release onto a board from the browser, over Web Serial. It needs Chrome, Edge or Opera on a desktop. Elsewhere, download the image and use esptool.
 
 ## Goal
 

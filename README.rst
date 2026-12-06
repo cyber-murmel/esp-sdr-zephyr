@@ -71,7 +71,7 @@ This puts multiapp on a XIAO ESP32S3. On its USB shell ``multiapp list`` shows t
 (`multiapp <apps/multiapp/README.rst>`__).
 
 Each app also builds on its own (`Apps <doc/apps/index.md>`__). To skip the build, the
-`web flasher <https://software.defined.rodeo/flasher/>`__ writes a release image from the browser
+`web flasher <https://zsdr.computer-in.love/flasher/>`__ writes a release image from the browser
 (`Web flasher <doc/apps/flasher.md>`__). For gqrx and GNU Radio use the ``osmosdr`` app (`osmosdr <apps/osmosdr/README.rst>`__) and the
 SoapySDR module of the same release.
 
@@ -154,7 +154,7 @@ Chip details are in
 Documentation
 *************
 
-Published at https://software.defined.rodeo.
+Published at https://zsdr.computer-in.love.
 
 Start here
 ==========
@@ -170,7 +170,7 @@ The guides come in five parts, each building on the one before: `The radio <doc/
 `Samples in and out <doc/samples/index.md>`__, `Modulation and coding <doc/modem/index.md>`__,
 `Apps <doc/apps/index.md>`__ and `Reference <doc/dev/index.md>`__.
 
-The `API reference <https://software.defined.rodeo/doxygen/index.html>`__ documents
+The `API reference <https://zsdr.computer-in.love/doxygen/index.html>`__ documents
 the headers.
 
 Repository layout
@@ -219,7 +219,7 @@ API headers
 ===========
 
 - ``include/esp_sdr/``: the API. The
-  `API reference <https://software.defined.rodeo/doxygen/index.html>`__ lists its
+  `API reference <https://zsdr.computer-in.love/doxygen/index.html>`__ lists its
   headers by group.
 - ``include/zigbee/``: the Zigbee stack's headers.
 

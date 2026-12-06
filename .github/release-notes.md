@@ -1,5 +1,5 @@
 Every app for every board it runs on, built with Nix. Flash them from Chrome or Edge with the
-[web flasher](https://software.defined.rodeo/flasher/), or with esptool:
+[web flasher](https://zsdr.computer-in.love/flasher/), or with esptool:
 
 - `esp-sdr-<app>-@TAG@-<board>.bin`: one app's whole flash image (bootloader or MCUboot, the
   app, multiapp's FAT volume), written at 0x0:
@@ -35,8 +35,8 @@ The lists of every image and of the bootloaders are at the end. The rest of thes
   `apps/osmosdr/soapy`.
 - `esp32s3-esp-sdr-@TAG@.svd`, `esp32c6-esp-sdr-@TAG@.svd`: Espressif's SVDs with the radio
   registers this project documents
-  ([ESP32-S3 registers](https://software.defined.rodeo/dev/registers-esp32s3.html),
-  [ESP32-C6 registers](https://software.defined.rodeo/dev/registers-esp32c6.html)),
+  ([ESP32-S3 registers](https://zsdr.computer-in.love/dev/registers-esp32s3.html),
+  [ESP32-C6 registers](https://zsdr.computer-in.love/dev/registers-esp32c6.html)),
   for debuggers.
 
 ## Renamed and removed images in this release
@@ -75,7 +75,7 @@ what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
 
 - On Ubuntu, `apt install gqrx-sdr soapysdr-tools` brings gqrx and SoapySDR.
 - Without root, the PC needs udev rules for the board (USB vendor 2fe3):
-  [USB IDs and host access](https://software.defined.rodeo/apps/build-and-flash.html#usb-ids-and-host-access)
+  [USB IDs and host access](https://zsdr.computer-in.love/apps/build-and-flash.html#usb-ids-and-host-access)
   has them.
 
 ## gqrx
@@ -103,7 +103,7 @@ what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
 ## Other apps
 
 The other apps: `multiapp list` and `multiapp run <name>` on the board's USB shell
-([multiapp](https://software.defined.rodeo/apps/multiapp.html)).
+([multiapp](https://zsdr.computer-in.love/apps/multiapp.html)).
 
 ## ESP32-S31 Function CoreBoard
 
@@ -119,7 +119,7 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   string is the one above (`driver=esdr,soapy=1`) with the input rate `20000000` in place of
   250000. J4's VBUS is always driven: use a cable with VBUS cut (a plain A-to-A cable ties the
   board's 5 V to the PC's) and power the board from a USB-C port
-  ([osmosdr on the ESP32-S31](https://software.defined.rodeo/apps/osmosdr/s31.html)).
+  ([osmosdr on the ESP32-S31](https://zsdr.computer-in.love/apps/osmosdr/s31.html)).
 - `vrt_49_2`: the receive and the transmit side in one image (it replaces `stream_eth` and `txstream_eth` of
   the earlier releases), **one at a time** on one UDP port with one subscriber. Receive: the gapless I/Q, 8 bit I and Q
   up to 40 MS/s, as VITA 49.2 signal data over UDP on the gigabit Ethernet; transmit: 20 or 40 MS/s from the PC to the
@@ -142,7 +142,7 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   this bootloader boots. The web flasher marks it and never preselects it; the apps it carries
   are also listed as images of their own. For a board that others can reach, build
   `apps/multiapp` with your own key (`ESDR_SIGNING_KEY`, see
-  [multiapp](https://software.defined.rodeo/apps/multiapp.html)).
+  [multiapp](https://zsdr.computer-in.love/apps/multiapp.html)).
 - Every other image of this board, and of the VIEWE board, boots through MCUboot too and is signed with the
   same public development key, as decided for this release: the web flasher does not mark them. Anybody can
   sign an image that their bootloader boots. A build with another key names it with
