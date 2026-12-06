@@ -36,6 +36,7 @@ What the shortened cells of the README's shell table leave out:
 - `slora level`: 16 bursts of 16380 raw samples at 16 MS/s: mean (DC removed) and peak power in dBFS (0 dBFS is a full scale complex tone), max `|I|`, `|Q|` of the 10 bit samples, `clip=1` at 511 or more. Wideband: the whole front end, not just the channel.
 - `slora cap <ms> [send <hex>]`: with `send`, the SX1280 sends `CONFIG_APP_CAP_TX_DELAY_MS` (5 ms) after the first sample, from CPU 0 while the ring runs on CPU 1.
 - `slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1] [--dec 0|2]`: the live receiver, below. `slora rx stop` ends it.
+- `slora cal show|run <n> <timeout_s>|set <ppb>|clear`: the crystal correction, see [Crystal correction](#crystal-correction).
 - `slora trace [on|off|clear|n]`: the event trace holds 512 events in PSRAM, is off by default, and its pos restarts at 0 after a GAP.
 - `slora sx <MHz> ...` has subcommands (`ext`, `send`, `sendn`, `show`) next to its own arguments. A `cap` or `level` brings the PHY up on first use (at `CONFIG_APP_RX_FREQ_MHZ`); nothing transmits at boot.
 - The shell takes lines of up to 255 characters and has a 512 byte receive ring. The host tool still sends one short line at a time and checks the echo.
@@ -118,6 +119,26 @@ Result on 2026-12-09, gain step 0, 2475 MHz, 50 frames of 16 bytes each, no CFO 
 
 BW 203 fails on the carrier offset of the S3: with `--cfo -53500` (`+53500` receives nothing) BW 203 receives 20 of 20 at SF7, 9, 11 and 12 (SNR 13.5, 10.6, 7.2, 5.3). The SNR falling with SF is therefore not the offset. SF5 and SF6 failed at every bandwidth until the two extra symbols after the SFD were sent as value 1, the value the SX1280 itself sends. With that fix, SF5 and SF6 at 203, 812 and 1625 kHz receive 20 of 20 each, at gain step 0 with `--cfo -53500` on 2475 MHz. The SNR is 9.3 at SF5 and 10.4 to 11.1 at SF6.
 
+## Crystal correction
+
+The S3's crystal error shifts the whole carrier: the DevKitC's transmit (53.5 kHz off at 2475 MHz) needed `slora tx opt ... -53500` and the XIAO's receiver a prior of -17000. The library already corrects it in ppb: `esp_sdr_tune()` asks the PLL for f / (1 + ppb) (`lib/esp_sdr/src/esp_sdr.c`) on every `esp_sdr_set_freq()`, including the start of each TX ring stream, so receive and transmit move alike. The ppb in force comes from, in this order:
+
+1. The stored calibration (settings key `esp_sdr/cal`, applied by `esp_sdr_init()`), if there is one.
+2. The board's starting value `CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB` (`apps/lora/boards/<board>.conf`): 21600 on the DevKitC, 6900 on the XIAO. Both were measured against the bench T3-S3's SX1280 (53.5 kHz low at 2475 MHz, 17 kHz low at 2450 MHz). The sign is still to be confirmed on air. The T3-S3 has none (0).
+3. 0 (the option's default, so the other apps are unchanged).
+
+With a correction in force `--cfo -53500` is no longer needed; `slora tx opt` `cfo_hz` and `slora rx start --cfo` stay as per run overrides in both directions, both default to 0.
+
+Storage: `apps/lora/calstore.conf` and `calstore.overlay` (DevKitC and XIAO) put the settings on ZMS in the storage partition (192 KiB at 0x3b0000, present in the MCUboot layout of all three boards; the T3-S3 does not store). Not the FAT file of `lib/app_common/calstore.conf`: its flash disk keeps a 4 KiB cache in the DRAM image, which left the XIAO's image 4888 bytes over the start of the ring banks.
+
+`slora cal`:
+
+- `show`: `cal: applied_ppb=<n> source=stored|board default|none`, and the stored record (ppb, spread, carrier, estimates).
+- `run <n 3..64> <timeout_s>`: with `slora rx start` running on the channel of one transmitter, it collects the carrier offset (`cfo_hz`) of `n` frames with a good CRC, prints `n`, mean, sd, min and max, stops the receiver, applies the new correction and stores it. Restart the receiver afterwards. It changes nothing when fewer than `n` frames arrive in time, when the standard deviation exceeds 1000 ppb of the LO (2.4 kHz at 2.45 GHz: frames of one transmitter agree to a few bins; more means two transmitters, decodes on noise or a crystal still warming up) or when the result is beyond +-50000 ppb.
+- `set <ppb>`: apply and store by hand. `clear`: delete the record and go back to the board's value. Both refuse while the receiver runs, because a ring run holds the radio.
+
+The sign (`apps/lora/src/cal.c`): the PLL runs e ppb high, so the LO sits at f (1 + e - ppb) and a ppb equal to e puts it on f. The receiver reports a frame's carrier offset as transmitter minus LO, so with `old` in force the mean is -f (e - old), and `new = old - mean * 1e9 / f_lo` (f_lo is the LO, 4 MHz below the center). A transmitter 17 kHz below the LO at 2450 MHz gives +6939 ppb. The transmitter (the SX1280) is taken as the reference: `run` measures the S3's error against it. The DevKitC has no soft receiver, so it takes the board value or `slora cal set`. The arithmetic is in `apps/lora/src/cal_math.c` with `tests/unit/lora_cal`.
+
 ## Live receive
 
 The XIAO build (`CONFIG_APP_LORA_RX=y` in `boards/xiao_esp32s3_procpu.conf`, which selects
@@ -131,16 +152,15 @@ oldest, `q_drop`) that `slora frames` empties. `lib/lora` is compiled `-O3` (its
 ```console
 slora tune 2450 8
 slora rx start 7 812 --fs 2
-rx: running sf=7 bw_hz=812500 fs=2000000 gain_q8=2987 auto=1 rms_in_x10=1031 mem=19534 in=int cfo=-17000 sync=0x12 inv=1
+rx: running sf=7 bw_hz=812500 fs=2000000 gain_q8=2987 auto=1 rms_in_x10=1031 mem=19534 in=int cfo=0 sync=0x12 inv=1
 slora frames
-RX n=0 len=16 crc=1 sf=7 cr=1 cfo=-17012 snr=11.8 data=00000203...
+RX n=0 len=16 crc=1 sf=7 cr=1 cfo=-12 snr=11.8 data=00000203...
 slora stats
 slora rx stop
 ```
 
 Defaults are the bench's: `--fs 4` (2 halves the stage's rate and the cycles; BW 1625 needs 4),
-`--gain auto`, `--cfo` `CONFIG_APP_LORA_CFO_HZ` (-17000: the XIAO sees the T3-S3's SX1280 about
-17 kHz low), `--sync 0x12` (the byte of the SX1280's 0x1424, `lora_cap.py`'s default), `--inv 1`
+`--gain auto`, `--cfo` `CONFIG_APP_LORA_CFO_HZ` (0: the crystal correction, below, takes out the offset the XIAO needed -17000 for), `--sync 0x12` (the byte of the SX1280's 0x1424, `lora_cap.py`'s default), `--inv 1`
 (`iq_inverted`: the SX1280's standard I/Q falls in the S3's baseband), a DC remover of 2^14 samples.
 `--fe 1` (default with SMP) runs the front end (15 to 25 cycles a sample) in the ring loop's idle polls on CPU 1
 (`esp_sdr_ring_set_idle()`) into a 1024 sample SPSC ring (`lora_phy_fe_*`; an epoch counter keeps a reset from

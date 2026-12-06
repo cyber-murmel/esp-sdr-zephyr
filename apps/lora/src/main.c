@@ -47,6 +47,7 @@
 #include "app_crash.h"
 #include "app_shell.h"
 #include "app_usb.h"
+#include "cal.h"
 #include "s3tx.h"
 
 #define U(x) ((unsigned int)(x))
@@ -686,10 +687,20 @@ int lora_app_radio_restore(const struct shell *sh)
 {
 	return rx.up ? rx_set(sh, rx.centre_khz, rx.gain) : 0;
 }
+#endif
 
+#if IS_ENABLED(CONFIG_APP_LORA_TX) || IS_ENABLED(CONFIG_APP_LORA_RX)
 bool lora_app_rx_running(void)
 {
 	return live_on();
+}
+#endif
+
+#if IS_ENABLED(CONFIG_APP_LORA_RX)
+/* The LO the receiver is tuned to, kHz (`slora cal run`). */
+uint32_t lora_app_lo_khz(void)
+{
+	return rx.centre_khz - LO_BELOW_KHZ;
 }
 #endif
 
@@ -1466,6 +1477,9 @@ static void live_frame_cb(const struct lora_phy_frame *frame, void *user)
 	}
 	live.cfo_hz = live_frame.cfo_hz;
 	live.snr_x10 = live_frame.snr_x10;
+	if (frame->crc_ok) {
+		lora_cal_feed(frame->cfo_hz);
+	}
 	if (k_msgq_put(&live_q, &live_frame, K_NO_WAIT) != 0) {
 		/* Full: the oldest frame goes, the host reads late. */
 		static struct live_frame old;
@@ -2550,6 +2564,11 @@ static int cmd_rx_stop(const struct shell *sh, size_t argc, char **argv)
 	}
 	shell_print(sh, "rx: stopped");
 	return 0;
+}
+
+int lora_app_rx_stop(const struct shell *sh)
+{
+	return cmd_rx_stop(sh, 0, NULL);
 }
 
 /* What `slora rx start` collects from its arguments before the receiver is configured. */
@@ -3941,6 +3960,7 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 #if IS_ENABLED(CONFIG_APP_LORA_TX)
 	SHELL_CMD(tx, &lora_s3tx_cmds, "S3 LoRa transmitter: cfg, opt, show, send, sendn, bench", NULL),
 #endif
+	SHELL_CMD(cal, &lora_cal_cmds, "Crystal correction: show, run, set, clear", NULL),
 	SHELL_CMD(show, NULL, "SX1280 and receiver settings", cmd_show),
 	SHELL_CMD(mem, NULL, "Heap and PSRAM use", cmd_mem),
 	SHELL_CMD(crash, NULL, "Reset cause and last crash", cmd_crash), SHELL_SUBCMD_SET_END);

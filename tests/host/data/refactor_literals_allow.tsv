@@ -85,3 +85,30 @@
 602aa72029c6	lib/lora	#include <math.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
 602aa72029c6	lib/lora	#include <stdlib.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
 602aa72029c6	lib/lora	#include <string.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
+602aa72029c6	apps/lora	"<n 3..64> <timeout_s>: measure n frames, store"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"<ppb>: apply and store by hand"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"Applied ppb, its source, the stored record"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"Crystal correction: show, run, set, clear"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"Drop the stored value, back to the board's"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"board default"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"cal: %d ppb is beyond +-%d"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: %d ppb would be beyond +-%d, nothing changed"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: %s ppb=%d spread_ppb=%d carrier_khz=%u estimates=%u points=%u"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: applied %d ppb, this image cannot store it"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: applied but not stored: %d"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: applied_ppb=%d source=%s"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: cannot clear: %d"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: cleared, applied_ppb=%d"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: n=%u mean_hz=%d sd_hz=%d min_hz=%d max_hz=%d lo_khz=%u"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: old_ppb=%d new_ppb=%d, restart the receiver"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: only %u of %ld frames in %lds, nothing changed"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: spread beyond %d ppb: one transmitter, steady? nothing changed"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"cal: store unreadable: %d"	Diagnostic or result line of slora cal; shown to the user, not parsed by the host tools
+602aa72029c6	apps/lora	"none"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"saved"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"start the receiver first (slora rx start), with the transmitter in range"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"stored"	Shell help or usage string of a slora cal command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	#include "cal.h"	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
+602aa72029c6	apps/lora	#include "cal_math.h"	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
+602aa72029c6	apps/lora	#include <esp_sdr/esp_sdr_cal.h>	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message
+602aa72029c6	apps/lora	#include <stddef.h>	Header for the new crystal calibration code (cal.c, cal_math.c, main.c); no message

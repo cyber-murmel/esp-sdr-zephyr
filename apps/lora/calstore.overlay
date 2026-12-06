@@ -1,0 +1,12 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * The settings (calstore.conf) live on ZMS in the storage partition, which the MCUboot layout
+ * keeps (partitions_0x0_amp_4M.dtsi, 192 KiB at 0x3b0000).
+ */
+
+/ {
+	chosen {
+		zephyr,settings-partition = &storage_partition;
+	};
+};

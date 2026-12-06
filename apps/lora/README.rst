@@ -104,6 +104,8 @@ Shell
      - live soft LoRa receiver (``CONFIG_APP_LORA_RX``, XIAO only); ``slora rx stop`` ends it
    * - ``slora tx cfg|opt|show|send|sendn|bench``
      - the S3 transmits LoRa frames (``CONFIG_APP_LORA_TX``, `S3 transmitter`_)
+   * - ``slora cal show|run <n> <timeout_s>|set <ppb>|clear``
+     - the S3's crystal correction in ppb; ``run`` needs ``slora rx``
    * - ``slora stats``, ``slora frames [n]``, ``slora trace [on|off|clear|n]``
      - counters; print and drop up to n queued frames; event trace (off by default)
 
@@ -111,9 +113,10 @@ Shell
 - ``slora sx rx <n> <timeout_ms>`` receives up to ``n`` frames or until ``timeout_ms`` has passed. It uses the
   ``sx`` and ``sx ext`` settings. A frame prints ``SXRX <idx> len=<n> crc=<ok|bad> rssi=<dBm> snr=<dB> data=<hex>``
   (``len=0`` for a bad CRC), then ``SXRX done rx=<k> crc_bad=<m> hdr_bad=<h> timeout=<0|1>``.
-- The bandwidth is 203, 406, 812 or 1625 kHz, SF is 5 to 12 and the coding rate is 1 to 4, meaning
-  4/5 to 4/8.
+- The bandwidth is 203, 406, 812 or 1625 kHz, SF is 5 to 12 and the coding rate is 1 to 4 (4/5 to 4/8).
 - A ``cap`` or ``level`` brings the PHY up on first use; nothing transmits at boot.
+- The S3's crystal correction (ppb) moves the whole carrier. Each board starts with a measured one, ``slora cal run``
+  stores a better one, and ``--cfo -53500`` is gone (`details <../../doc/apps/lora-internals.md#crystal-correction>`__).
 - The shell takes lines of up to 255 characters. The host tool sends one short line at a time and
   checks the echo.
 
@@ -164,13 +167,13 @@ its oldest). A ``cap`` or ``level`` is refused while the receiver runs.
 
    slora tune 2450 8
    slora rx start 7 812 --fs 2
-   rx: running sf=7 bw_hz=812500 fs=2000000 gain_q8=2987 auto=1 rms_in_x10=1031 mem=19534 in=int cfo=-17000 sync=0x12 inv=1
+   rx: running sf=7 bw_hz=812500 fs=2000000 gain_q8=2987 auto=1 rms_in_x10=1031 mem=19534 in=int cfo=0 sync=0x12 inv=1
    slora frames
-   RX n=0 len=16 crc=1 sf=7 cr=1 cfo=-17012 snr=11.8 data=00000203...
+   RX n=0 len=16 crc=1 sf=7 cr=1 cfo=-12 snr=11.8 data=00000203...
    slora stats
    slora rx stop
 
-- The defaults are the bench's: 4 MS/s, automatic gain, a carrier offset prior of -17 kHz, sync
+- The defaults are the bench's: 4 MS/s, automatic gain, no carrier offset prior (``--cfo``), sync
   byte 0x12 and inverted I/Q.
 - The coding rate argument is accepted and ignored: the explicit header carries it.
 - BW 1625 needs 4 MS/s, and at 4 MS/s it needs both CPUs.
@@ -205,8 +208,7 @@ first reads ``slora show`` back and aborts on any difference or on a power above
    tools/lora_cap.py cap --sx 2425 812 7 1 --hex 0102030405 --ms 60 --out run1 --decode
    tools/lora_cap.py decode run1.json --cfo-ppm 52.7
 
-- It writes ``run1.cs16`` and ``run1.json``.
-- ``--decode`` calls ``lora_ref.py``.
+- It writes ``run1.cs16`` and ``run1.json``. ``--decode`` calls ``lora_ref.py``.
 - With two boards, ``--tx-port`` and ``--rx-port`` name them and ``--switch`` selects the RF path
   (`lora internals <../../doc/apps/lora-internals.md#host-tool>`__).
 - Host tests: ``tests/host/test_lora_cap.py`` and ``tests/host/test_lora_ref.py``.
@@ -257,7 +259,7 @@ The PSRAM write rate of a capture, derived (D) from format and rate:
 - The XIAO's 8 MB octal PSRAM records ``s16`` at 4 MS/s gapless (M); the DevKitC's is not measured.
 - The T3-S3 has quad PSRAM at 40 MHz: ``s16`` at 4 MS/s loses about half of the samples there (M).
 - There ``s16`` at 2 MS/s and ``s8`` at 4 MS/s were gapless in the first captures (M).
-- Whether 80 MHz PSRAM would take 16 MB/s is not measured.
+  Whether 80 MHz PSRAM would take 16 MB/s is not measured.
 - ``lora_cap.py`` defaults to 2 MS/s ``s16``. Times, memory use and dates:
   `lora internals <../../doc/apps/lora-internals.md#capture-path>`__.
 
@@ -268,19 +270,17 @@ Each value was measured (M) on 38 recordings of the T3-S3 at -18 dBm and 2475 MH
 SF 5 to 12 and bandwidth 203 to 1625 kHz, as logged in
 `lora internals <../../doc/apps/lora-internals.md#quirks-of-the-sx1280-air-interface>`__:
 
-- The setting ``iq=0``, called "standard", sends falling chirps in the S3's baseband (M).
-- The setting ``iq=1``, called "inverted", sends rising ones, which is standard LoRa (M).
+- ``iq=0`` sends falling chirps in the S3's baseband, ``iq=1`` rising ones (M).
 - At SF5 and SF6 two extra symbols sit between the SFD and the payload (M).
 - The S3 sees the SX1280 about 52.7 ppm low at every frequency from 2405 to 2480 MHz (M).
-- The default path decodes 21 of 38 recordings. ``--cfo-ppm 52.7`` decodes 38 of 38 (M).
+- The default path decodes 21 of 38 recordings; ``--cfo-ppm 52.7`` decodes 38 of 38 (M).
 - ``--cfo-search 150000`` also decodes 38 of 38, needs no prior knowledge and is slower (M).
 
 Limitations
 ***********
 
 - The recordings do not cover implicit header, CRC off, other sync words, long interleaving, or
-  SF10 to 12 at narrow bandwidth.
-- SF12 was recorded only at BW 1625 kHz, with gaps in that recording.
+  SF10 to 12 at narrow bandwidth. SF12 was recorded only at BW 1625 kHz, with gaps.
 - Real time is not guaranteed in live receive. When the PHY falls behind, the stage is lapped; the
   receiver counts it, restarts its stream and carries on.
 - ``--cfo-ppm`` defaults to 0: nothing is assumed about a link unless asked.

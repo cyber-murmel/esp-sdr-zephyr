@@ -93,7 +93,8 @@ struct esp_sdr_stats esp_sdr_counters;
 bool esp_sdr_ready;
 uint32_t esp_sdr_freq_mhz = CAL_CHANNEL_MHZ;
 int32_t esp_sdr_fofs_khz;
-int32_t esp_sdr_corr_ppb;
+/* Starts at the board's default correction; a stored or set one replaces it. */
+int32_t esp_sdr_corr_ppb = CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB;
 uint32_t esp_sdr_turn_settle_us = SDR_RETUNE_SETTLE_US;
 /* Channel bandwidth flag for the vendor tuning call, 0 = 20 MHz. */
 static unsigned int sdr_cbw;
@@ -209,7 +210,7 @@ static bool pll_in_window(void)
  * esp_sdr_lock. A calibration run freezes it, so that all its estimates are
  * against one correction.
  */
-static int32_t corr_const_ppb;
+static int32_t corr_const_ppb = CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB;
 static struct esp_sdr_cal_record corr_model;
 /* Writers hold esp_sdr_lock too; esp_sdr_get_freq_corr_model() only this (a ring run holds
  * the other throughout). */

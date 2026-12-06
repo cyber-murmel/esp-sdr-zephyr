@@ -162,10 +162,12 @@ config APP_LORA_FRAMES
 
 config APP_LORA_CFO_HZ
 	int "Live receiver: carrier offset prior before any --cfo, Hz"
-	default -17000
+	default 0
 	range -2000000 2000000
 	help
-	  The XIAO ESP32S3 sees the T3-S3's SX1280 about 17 kHz low.
+	  Where the receiver looks for the carrier, relative to the tuned centre. 0: the crystal
+	  correction (ESP_SDR_FREQ_CORR_DEFAULT_PPB, `slora cal`) moves the whole carrier, so the
+	  hand-set offset the XIAO needed (-17000) is gone. --cfo still overrides it per run.
 
 # USB shell and DFU (lib/app_common/), as the other apps.
 rsource "../../lib/app_common/Kconfig"

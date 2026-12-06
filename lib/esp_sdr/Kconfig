@@ -819,6 +819,17 @@ config ESP_SDR_CALSTORE
 	  calstore.overlay set up the file backend on a FAT volume in
 	  the storage partition.
 
+config ESP_SDR_FREQ_CORR_DEFAULT_PPB
+	int "Crystal correction in force until a calibration is applied, ppb"
+	range -50000 50000
+	default 0
+	help
+	  The correction esp_sdr_get_freq_corr_ppb() reports from boot, before
+	  any esp_sdr_set_freq_corr_ppb() or stored calibration (ESP_SDR_CALSTORE)
+	  replaces it. A board's typical crystal error, so that an uncalibrated
+	  unit lands near its carrier. Positive when the LO runs high, as the
+	  records do (esp_sdr_cal.h). 0 leaves the PLL as the crystal gives it.
+
 config ESP_SDR_LTE_CAL
 	bool "Crystal calibration against an LTE cell"
 	depends on ESP_SDR_RX_DECIM
