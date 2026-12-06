@@ -327,3 +327,4 @@ C5	apps/micropython/cmod/esdr_prof.c	prof_cycles	Reads mcycle (CSR 0xB00) on RIS
 C7	apps/micropython/cmod/esdr_local.c	tx_off	Debt: CONFIG_SOC_ selection with #if inside the body; moving each arm into a per-SoC helper changes the call structure and needs a build and run on each SoC, so the user decides
 C7	apps/micropython/cmod/esdr_local.c	tx_on	Debt: CONFIG_SOC_ selection with #if inside the body; moving each arm into a per-SoC helper changes the call structure and needs a build and run on each SoC, so the user decides
 C7	apps/micropython/cmod/esdr_radio.c	esdr_rx_start_fn	Debt: CONFIG_SOC_ selection with #if inside the body; moving each arm into a per-SoC helper changes the call structure and needs a build and run on each SoC, so the user decides
+C5	apps/link/src/rs.c	ALWAYS_INLINE	Only in the #else arm of __ZEPHYR__: the host tools build (host-programs-portable) compiles rs.c without Zephyr headers, where zephyr/toolchain.h does not exist
