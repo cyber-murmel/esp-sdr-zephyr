@@ -39,6 +39,8 @@ struct tx_cfg {
 	uint32_t stream_id;
 	uint32_t msps, seconds;
 	bool rf, verify;
+	/* the tone's cycles (txs_tone_khz()) the RF gate judged; the mode owner asks the gate again at the start */
+	uint32_t rf_k;
 	enum txs_fmt fmt;
 	const struct txs_kern *kern;
 	/* flip: cycles the ownership write takes (0: measured before the start, the mean), and words it may

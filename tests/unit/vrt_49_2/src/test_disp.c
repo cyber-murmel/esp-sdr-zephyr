@@ -677,6 +677,10 @@ ZTEST(vrt_disp, test_an_image_that_cannot_transmit_says_so_to_every_txgo)
 	e.start_ret = -ENODEV;
 	txgo(&a, 6, T0);
 	zassert_equal(e.last_ak.code, TXP_NO_RESOURCE);
+	/* the gate said no at the start (a tx init changed the carrier since it was asked) */
+	e.start_ret = -EACCES;
+	txgo(&a, 7, T0);
+	zassert_equal(e.last_ak.code, TXP_RF_REFUSED);
 }
 
 ZTEST(vrt_disp, test_a_receive_that_does_not_stop_refuses_the_run_and_recovers)

@@ -730,20 +730,17 @@ static void net_done(const struct tx_stats *s)
 
 static bool op_rf_ok(void *ctx, uint8_t rate)
 {
-	uint32_t mhz;
-	int32_t khz;
-
 	ARG_UNUSED(ctx);
-	/* the carrier of tx init: the run retunes to it, the LO may be at the receive frequency now */
-	return tx_net_armed_s() != 0U && tx_shell_inited() && esp_sdr_ready && tx_shell_carrier(&mhz, &khz) &&
-	       txs_rf_ok(mhz, khz, RF_K, rate);
+	/* the carrier of tx init: the run retunes to it, the LO may be at the receive frequency now. The mode owner asks
+	 * again when the run starts (a `tx init` in between) */
+	return tx_net_armed_s() != 0U && tx_shell_inited() && esp_sdr_ready && tx_shell_rf_ok(RF_K, rate);
 }
 
 /* Nothing of the session changes until the stream has started: a refused start leaves the last run as it was. */
 static int op_start(void *ctx, const struct txp_go *go, uint32_t id, bool rf)
 {
 	const bool verify = (go->flags & TXP_GO_VERIFY) != 0U;
-	struct tx_cfg c = {.src = TX_SRC_NET, .stream_id = id, .msps = go->rate_msps,
+	struct tx_cfg c = {.src = TX_SRC_NET, .stream_id = id, .msps = go->rate_msps, .rf_k = RF_K,
 			   .seconds = MIN(go->seconds != 0U ? go->seconds : MAX_RUN_S, MAX_RUN_S), .rf = rf,
 			   .verify = verify, .fmt = go->fmt == TXP_FMT_IQ8 ? TXS_FMT_IQ8 : TXS_FMT_WORD32};
 	const struct peer *p = &net.sub;

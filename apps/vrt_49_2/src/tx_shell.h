@@ -20,8 +20,10 @@ bool tx_shell_inited(void);
  * between tuned it to the receive frequency). 0 when there is nothing to do, else the tuning call's error.
  */
 int tx_shell_retune(void);
-/** The carrier the run will have: what `tx init` tuned (the RF gate looks at this, not at where the LO is now). */
+/** The carrier the run will have: what `tx init` tuned (not where the LO is now); false before a good `tx init`. */
 bool tx_shell_carrier(uint32_t *mhz, int32_t *khz);
+/** The RF gate on that carrier, with a tone of k cycles at msps (txs_rf_ok()): one consistent read of the record. */
+bool tx_shell_rf_ok(uint32_t k, uint32_t msps);
 /** The kernel and the flip tuning the shell holds (`tx kern`, `tx cfg`), into a run's configuration. */
 void tx_shell_cfg(struct tx_cfg *c);
 /** The report at the end of a run, on the UART shell (from the stream's control thread). */

@@ -19,9 +19,9 @@ struct tx_sess_ops {
 	/** Optional: does this image transmit at all? No: every TXGO is answered TXP_UNSUPPORTED, before anything else
 	 * (the RF gate, the values, a retried nonce). */
 	bool (*supported)(void *ctx);
-	/** RF may go on air now: armed on the UART, `tx init` done, the tuned frequency passes txs_rf_ok(). */
+	/** RF may go on air now: armed on the UART, `tx init` done, its carrier passes txs_rf_ok(). */
 	bool (*rf_ok)(void *ctx, uint8_t rate_msps);
-	/** Start the stream; 0, or -errno (-EBUSY: a run goes on or has not been cleaned up). */
+	/** Start the stream; 0, or -errno (-EBUSY: a run goes on or has not been cleaned up; -EACCES: the RF gate refused at the start). */
 	int (*start)(void *ctx, const struct txp_go *go, uint32_t stream_id, bool rf);
 	/** Drain and stop the run. */
 	void (*stop)(void *ctx);

@@ -81,6 +81,8 @@ struct tx_stats;
  * thread at the end of the run, as for tx_stream_start().
  */
 int mode_tx_start(const struct tx_cfg *cfg, void (*done)(const struct tx_stats *s));
+/** A transmit run is asked and not yet started (`tx init` is refused meanwhile: its carrier would change under the gate). */
+bool mode_tx_pending(void);
 /** From the status thread's wake: stamps the engine's start and the first flip. */
 void mode_tx_poll(void);
 #endif

@@ -82,6 +82,11 @@ void tx_sess_go(struct tx_sess *s, const struct tx_sess_ops *o, void *ctx, const
 	} while (id == 0U);
 	ret = o->start(ctx, m, id, rf);
 	if (ret != 0) {
+		if (ret == -EACCES) {
+			/* the gate said no at the start (a `tx init` since it was asked) */
+			ak->code = TXP_RF_REFUSED;
+			return;
+		}
 		ak->code = ret == -EBUSY ? TXP_BUSY : (ret == -ENOTSUP ? TXP_UNSUPPORTED : TXP_NO_RESOURCE);
 		return;
 	}

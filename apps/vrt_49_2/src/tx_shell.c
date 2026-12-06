@@ -55,10 +55,11 @@ bool esp_sdr_s31_dump_ready(void);
 
 static const struct device *eth_dev;
 static struct net_if *eth_iface;
-/* tuned_mhz: what tx init tuned successfully; the RF gate asks the library itself (esp_sdr_get_freq()) */
+/* tuned_mhz: what tx init tuned successfully (for `tx stat`) */
 static unsigned int tuned_mhz;
-/* the same with the LO offset, for the retune before each run (tx_tune.h) */
+/* the carrier of every run, kept under carrier_lock (written by tx init, read by the gates, retuned by the mode owner) */
 static struct tx_tune tx_carrier;
+static K_MUTEX_DEFINE(carrier_lock);
 static bool inited;
 
 struct mac_snap {
@@ -148,15 +149,17 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 	}
 	/* The mode owner is held off for the whole of it (it retunes the radio and owns the canaries): a receive start or
 	 * a transmit run asked meanwhile waits. Refused unless the board is idle. */
-	if (mode_hold() != VRT_MODE_IDLE || tx_stream_active()) {
+	if (mode_hold() != VRT_MODE_IDLE || tx_stream_active() || mode_tx_pending()) {
 		mode_release();
-		shell_error(sh, "tx init: a stream runs (the receive stream: vrt rx stop first)");
+		shell_error(sh, "tx init: a stream runs or a transmit run is asked (the receive stream: vrt rx stop first)");
 		return -EBUSY;
 	}
 	tx_canary_fill(!inited);
 	/* not tuned until the tune succeeds: a failing tune may still have moved the hardware */
 	tuned_mhz = 0U;
+	k_mutex_lock(&carrier_lock, K_FOREVER);
 	tx_tune_clear(&tx_carrier);
+	k_mutex_unlock(&carrier_lock);
 	inited = false;
 	snap(&a);
 	own0 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
@@ -173,14 +176,16 @@ static int cmd_init(const struct shell *sh, size_t argc, char **argv)
 
 		shell_print(sh, "tx init: tune %u MHz (the first tune runs dump_setup() with group 2 as owner)...",
 			    mhz);
-		ret2 = esp_sdr_set_freq(mhz);
+		/* exactly this MHz: set_freq() would keep the offset of the last receive tuning */
+		k_mutex_lock(&carrier_lock, K_FOREVER);
+		ret2 = tx_tune_init(&tx_carrier, mhz, esp_sdr_set_lo);
+		k_mutex_unlock(&carrier_lock);
 		own2 = sys_read32(HP_SYSTEM_TCM_DATA_DUMP_CTRL_REG);
 		dr2 = esp_sdr_s31_dump_ready();
-		shell_print(sh, "tx init: esp_sdr_set_freq() returned %d after %u ms, ownership 0x%08x, "
+		shell_print(sh, "tx init: tx_tune_init() (esp_sdr_set_lo()) returned %d after %u ms, ownership 0x%08x, "
 			    "dump_ready %d", ret2, (unsigned int)(k_uptime_get() - t1), own2, dr2);
 		if (ret2 == 0) {
 			tuned_mhz = mhz;
-			tx_tune_set(&tx_carrier, mhz, esp_sdr_get_freq_offset());
 			inited = true;
 		}
 	}
@@ -209,17 +214,34 @@ bool tx_shell_inited(void)
 
 int tx_shell_retune(void)
 {
-	return tx_tune_apply(&tx_carrier, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
+	int ret;
+
+	k_mutex_lock(&carrier_lock, K_FOREVER);
+	ret = tx_tune_apply(&tx_carrier, esp_sdr_get_freq(), esp_sdr_get_freq_offset(), esp_sdr_set_lo);
+	k_mutex_unlock(&carrier_lock);
+	return ret;
 }
 
 bool tx_shell_carrier(uint32_t *mhz, int32_t *khz)
 {
-	if (!tx_carrier.valid) {
-		return false;
-	}
+	bool ok;
+
+	k_mutex_lock(&carrier_lock, K_FOREVER);
+	ok = tx_carrier.valid;
 	*mhz = tx_carrier.mhz;
 	*khz = tx_carrier.khz;
-	return true;
+	k_mutex_unlock(&carrier_lock);
+	return ok;
+}
+
+bool tx_shell_rf_ok(uint32_t k, uint32_t msps)
+{
+	bool ok;
+
+	k_mutex_lock(&carrier_lock, K_FOREVER);
+	ok = tx_tune_rf_ok(&tx_carrier, txs_rf_ok, k, msps);
+	k_mutex_unlock(&carrier_lock);
+	return ok;
 }
 
 void tx_shell_cfg(struct tx_cfg *c)
@@ -423,10 +445,15 @@ static int cmd_tone(const struct shell *sh, size_t argc, char **argv)
 		return -EAGAIN;
 	}
 	/* the carrier of tx init (the run retunes to it), and the tone on both sides of it */
-	if (c.rf && !txs_rf_ok(tx_carrier.mhz, tx_carrier.khz, (uint32_t)k, c.msps)) {
+	c.rf_k = (uint32_t)k;
+	if (c.rf && !tx_shell_rf_ok((uint32_t)k, c.msps)) {
+		uint32_t cmhz = 0U;
+		int32_t ckhz = 0;
+
+		(void)tx_shell_carrier(&cmhz, &ckhz);
 		shell_error(sh, "tx tone: rf only inside %u to %u MHz with %u kHz guard, carrier %u MHz (LO offset "
 			    "%d kHz) and the tone +-%u kHz", TXS_RF_BAND_LO_KHZ / 1000U, TXS_RF_BAND_HI_KHZ / 1000U,
-			    TXS_RF_GUARD_KHZ, (unsigned int)tx_carrier.mhz, (int)tx_carrier.khz,
+			    TXS_RF_GUARD_KHZ, (unsigned int)cmhz, (int)ckhz,
 			    txs_tone_khz((uint32_t)k, c.msps));
 		return -ERANGE;
 	}

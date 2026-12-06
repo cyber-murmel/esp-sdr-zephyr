@@ -206,6 +206,15 @@ void mode_rx_leave(void)
 }
 
 #if defined(CONFIG_APP_VRT_TX)
+bool mode_tx_pending(void)
+{
+	k_spinlock_key_t key = k_spin_lock(&mlock);
+	const bool p = m.tx_req;
+
+	k_spin_unlock(&mlock, key);
+	return p;
+}
+
 static void tx_done_cb(const struct tx_stats *s)
 {
 	if (tx_user_done != NULL) {
@@ -359,6 +368,13 @@ static int tx_start(void)
 		return -EBUSY;
 	}
 	mode_stamp(MODE_T_TX_QUIET);
+	/* The gate was asked when the run was asked; a `tx init` may have changed the carrier since (it is held off while the
+	 * owner acts, not while a request waits): ask again, under rx_lock, before the LO moves. */
+	if (txc.rf && !tx_shell_rf_ok(txc.rf_k, txc.msps)) {
+		LOG_ERR("transmit: the carrier changed, RF refused: no run");
+		rxs_slots_reset();
+		return -EACCES;
+	}
 	/* the LO is where the last receive start put it: the carrier is the one `tx init` set */
 	ret = tx_shell_retune();
 	if (ret != 0) {
