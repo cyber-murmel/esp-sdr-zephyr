@@ -116,7 +116,7 @@ Result on 2026-12-09, gain step 0, 2475 MHz, 50 frames of 16 bytes each, no CFO 
 | 11 | 100 %  | 0 %, 8.6 | 0 %, 8.9 | 0 %, 7.6 |
 | 12 | 100 %  | 0 %, 6.5 | 0 %, 6.0 | 0 %, 5.1 |
 
-BW 203 fails on the carrier offset of the S3: with `--cfo -53500` (`+53500` receives nothing) BW 203 receives 20 of 20 at SF7, 9, 11 and 12 (SNR 13.5, 10.6, 7.2, 5.3). The SNR falling with SF is therefore not the offset. SF5/6 are still not received at any bandwidth with the compensation: at SF5/BW203 the SX1280 reports CRC-good frames of length 0 (RSSI and SNR 0), elsewhere nothing. The driver writes the SF5/6 register 0x925 (0x1E); the cause is open.
+BW 203 fails on the carrier offset of the S3: with `--cfo -53500` (`+53500` receives nothing) BW 203 receives 20 of 20 at SF7, 9, 11 and 12 (SNR 13.5, 10.6, 7.2, 5.3). The SNR falling with SF is therefore not the offset. SF5 and SF6 failed at every bandwidth until the two extra symbols after the SFD were sent as value 1, the value the SX1280 itself sends. With that fix, SF5 and SF6 at 203, 812 and 1625 kHz receive 20 of 20 each, at gain step 0 with `--cfo -53500` on 2475 MHz. The SNR is 9.3 at SF5 and 10.4 to 11.1 at SF6.
 
 ## Live receive
 
@@ -248,9 +248,11 @@ header, CRC on, sync word 0x12, preamble 12.
   `iq_inverted = not iq` and keeps the fallback that tries both senses.
 - **SF5 and SF6.** The first interleaver block is at full rate (SF words, not SF-2), and two
   extra symbols sit between the 2.25 symbol SFD and the payload (12 of 12 recordings decode with
-  exactly that, 0 of 12 with any other combination). Their content is not known: the modulator
-  sends upchirps of value 0, the demodulator skips them, and the time on air counts them
-  (`Quirks.sf56_sfd_gap`, default 2).
+  exactly that, 0 of 12 with any other combination). Both are upchirps of value 1 in all 12
+  recordings. The modulator sends that, the demodulator skips them, and the time on air counts
+  them (`Quirks.sf56_sfd_gap`, default 2). The SX1280 does not receive frames whose two extra
+  symbols are 0. It fills the unused nibbles of the last interleaver block with values that are
+  not 0 (SF5: A, 3, 8, D; SF6: 3). The modulator sends 0 there, and the SX1280 receives that.
 - **Carrier offset.** The S3 sees the SX1280 about 52.7 ppm low at every frequency from 2405 to
   2480 MHz (about -130 kHz at 2475 MHz; which chip is off is not known). The receiver reaches
   only +-BW/4. The default path (no option) decodes 21 of 38 recordings; the 17 that fail are
