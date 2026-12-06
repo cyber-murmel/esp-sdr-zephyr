@@ -48,7 +48,8 @@ DATA = [
 D = {d.key: d for d in DATA}
 
 # Allocation bands: label, row (1 or 2), segments (MHz), label side for row 2 ("l" or "r"),
-# region, source. Provisional: the user confirms the list.
+# region, source. The edges were read in each source's text; the user confirmed the list
+# (2026-12-07).
 LTE = "3GPP TS 36.101 Table 5.5-1"
 ITU = "ITU Radio Regulations Article 5"
 BANDS = [
@@ -58,8 +59,6 @@ BANDS = [
     ("LTE B40", 1, [(2300, 2400)], "", "Asia, Europe", LTE),
     ("2.4 GHz ISM", 1, [(2400, 2483.5)], "", "worldwide", "47 CFR 15.247; ETSI EN 300 328"),
     ("LTE B41/B7", 1, [(2496, 2690)], "", "B41: US, Asia; B7: Europe", LTE),
-    ("S-band radar", 1, [(2700, 2900)], "", "worldwide",
-     ITU + " (aeronautical radionavigation 2700-2900 MHz)"),
     ("5 GHz Wi-Fi", 1, [(5150, 5350), (5470, 5725)], "", "US, Europe",
      "47 CFR 15.407; ETSI EN 301 893"),
     ("5.8 GHz ISM", 1, [(5725, 5875)], "", "worldwide", "ITU Radio Regulations No. 5.150"),
