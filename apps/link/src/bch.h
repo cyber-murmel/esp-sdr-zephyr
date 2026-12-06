@@ -45,19 +45,20 @@ struct bch_code {
  * The parity bits and bytes and the most data bytes per block of the code
  * (m, t). Returns false for parameters out of range.
  */
-bool bch_params(unsigned int m, unsigned int t, unsigned int *r, unsigned int *rbytes,
-		unsigned int *kmax);
+bool bch_params(unsigned int field_degree, unsigned int max_errors, unsigned int *parity_bits,
+		unsigned int *rbytes, unsigned int *kmax);
 
-/* Set up @p c for (m, t). Returns 0, or -1 for parameters out of range. */
-int bch_init(struct bch_code *c, unsigned int m, unsigned int t);
+/* Set up @p code for (field_degree, max_errors). Returns 0, or -1 for parameters out of range. */
+int bch_init(struct bch_code *code, unsigned int field_degree, unsigned int max_errors);
 
-/* The rbytes parity bytes of @p k data bytes (k <= kmax). */
-void bch_encode(const struct bch_code *c, const uint8_t *data, size_t k, uint8_t *parity);
+/* The rbytes parity bytes of @p data_bytes data bytes (data_bytes <= kmax). */
+void bch_encode(const struct bch_code *code, const uint8_t *data, size_t data_bytes,
+		uint8_t *parity);
 
 /*
  * Correct a block in place. Returns the number of corrected bits (0 for a
  * clean block) or -1 if it is not correctable (left as received).
  */
-int bch_decode(const struct bch_code *c, uint8_t *data, size_t k, uint8_t *parity);
+int bch_decode(const struct bch_code *code, uint8_t *data, size_t data_bytes, uint8_t *parity);
 
 #endif /* LINK_BCH_H_ */

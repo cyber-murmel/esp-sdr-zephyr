@@ -126,8 +126,8 @@ struct mac_stats {
 int link_mac_init(void);
 
 /* Current configuration; link_mac_set_cfg() applies a changed copy while idle. */
-void link_mac_get_cfg(struct mac_cfg *cfg);
-int link_mac_set_cfg(const struct mac_cfg *cfg);
+void link_mac_get_cfg(struct mac_cfg *config);
+int link_mac_set_cfg(const struct mac_cfg *config);
 
 /* Noise floor in raw units squared (re-measured with link_mac_calibrate()). */
 float link_mac_noise_floor(void);
@@ -154,7 +154,7 @@ bool link_mac_client_active(void);
 /* When the client last finished (its last frame done), in ms of uptime. */
 int64_t link_mac_client_end_ms(void);
 
-void link_mac_get_stats(struct mac_stats *st);
+void link_mac_get_stats(struct mac_stats *snapshot);
 void link_mac_clear_stats(void);
 
 /*
@@ -168,11 +168,11 @@ int link_mac_bench_decode(enum qam_mod mod, struct qam_rx_info *info, uint32_t *
 void link_mac_pause(bool pause);
 
 /* The MAC thread helps build a blind stream's next OFDM frame (default on). */
-void link_mac_tx_help(bool on);
+void link_mac_tx_help(bool enable);
 bool link_mac_tx_help_get(void);
 
 /* Split the OFDM preamble search over both CPUs (default on with two). */
-void link_mac_scan_split(bool on);
+void link_mac_scan_split(bool enable);
 bool link_mac_scan_split_get(void);
 
 /*
@@ -188,7 +188,7 @@ int link_mac_run_paused(void (*fn)(void *arg), void *arg);
  * Hand out the next capture that crossed the carrier sense threshold (with
  * @p decoded: that held a data frame that decoded) within @p timeout: the MAC thread then holds the bank until link_mac_dump_release().
  */
-int link_mac_dump_take(const uint32_t **words, size_t *n, bool decoded, k_timeout_t timeout);
+int link_mac_dump_take(const uint32_t **words, size_t *count, bool decoded, k_timeout_t timeout);
 void link_mac_dump_release(void);
 
 /* User bytes per data frame at @p mod with the current PHY settings, 0 if none fit. */

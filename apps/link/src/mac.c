@@ -216,42 +216,42 @@ static inline uint32_t cyc_us(uint32_t cyc)
 }
 
 /* The OFDM modulation of a QAM one (data frames carry it in qam_hdr.mod). */
-static enum ofdm_mod ofdm_mod_of(unsigned int m)
+static enum ofdm_mod ofdm_mod_of(unsigned int qam_mod)
 {
-	return m == QAM_QPSK ? OFDM_QPSK : m == QAM_QAM16 ? OFDM_16QAM
-		: m == QAM_QAM64 ? OFDM_64QAM : OFDM_MODS;
+	return qam_mod == QAM_QPSK ? OFDM_QPSK : qam_mod == QAM_QAM16 ? OFDM_16QAM
+		: qam_mod == QAM_QAM64 ? OFDM_64QAM : OFDM_MODS;
 }
 
-static unsigned int qam_mod_of(enum ofdm_mod m)
+static unsigned int qam_mod_of(enum ofdm_mod mod)
 {
-	return m == OFDM_QPSK ? QAM_QPSK : m == OFDM_16QAM ? QAM_QAM16
-		: m == OFDM_64QAM ? QAM_QAM64 : QAM_MODS;
+	return mod == OFDM_QPSK ? QAM_QPSK : mod == OFDM_16QAM ? QAM_QAM16
+		: mod == OFDM_64QAM ? QAM_QAM64 : QAM_MODS;
 }
 
-/* User bytes of data frame @p h with the PHY in use. */
-static size_t frame_bytes(const struct qam_hdr *h)
+/* User bytes of data frame @p header with the PHY in use. */
+static size_t frame_bytes(const struct qam_hdr *header)
 {
 	if (cfg.phy == MAC_PHY_OFDM) {
-		enum ofdm_mod m = ofdm_mod_of(h->mod);
+		enum ofdm_mod mod = ofdm_mod_of(header->mod);
 
 		/* The OFDM code's id rides in the QAM header's fec field (0: RS for both). */
-		return m < OFDM_MODS ? ofdm_frame_user_bytes(link_ofdm(), m, h->fec) : 0U;
+		return mod < OFDM_MODS ? ofdm_frame_user_bytes(link_ofdm(), mod, header->fec) : 0U;
 	}
-	return qam_hdr_payload_bytes(h);
+	return qam_hdr_payload_bytes(header);
 }
 
 size_t link_mac_frame_bytes_fec(enum qam_mod mod, unsigned int fec)
 {
-	struct qam_hdr h = {.mod = (uint8_t)mod, .fec = (uint8_t)fec, .full = 1};
+	struct qam_hdr header = {.mod = (uint8_t)mod, .fec = (uint8_t)fec, .full = 1};
 
-	return frame_bytes(&h);
+	return frame_bytes(&header);
 }
 
 size_t link_mac_frame_bytes(enum qam_mod mod)
 {
-	struct qam_hdr h = {.mod = (uint8_t)mod, .fec = QAM_FEC_RS, .full = 1};
+	struct qam_hdr header = {.mod = (uint8_t)mod, .fec = QAM_FEC_RS, .full = 1};
 
-	return frame_bytes(&h);
+	return frame_bytes(&header);
 }
 
 static void calibrate(void);
@@ -296,56 +296,56 @@ static void apply_cfg(void)
 /* One sense slot: power of a short capture, or a negative errno. */
 static float sense(void)
 {
-	struct esp_sdr_rx_burst b;
-	uint32_t t0 = now_cyc();
-	float p;
+	struct esp_sdr_rx_burst burst;
+	uint32_t start_cyc = now_cyc();
+	float power;
 
-	if (esp_sdr_rx_capture(RADIO_RATE, SENSE_SAMPLES, &b) != 0) {
+	if (esp_sdr_rx_capture(RADIO_RATE, SENSE_SAMPLES, &burst) != 0) {
 		return -1.0f;
 	}
-	p = qam_rx_power(b.words, b.count);
-	STAT(stats.sense_us_sum += cyc_us(now_cyc() - t0); stats.sense_n++;
-	     stats.sense_engine_us = b.elapsed_us);
-	return p;
+	power = qam_rx_power(burst.words, burst.count);
+	STAT(stats.sense_us_sum += cyc_us(now_cyc() - start_cyc); stats.sense_n++;
+	     stats.sense_engine_us = burst.elapsed_us);
+	return power;
 }
 
 static void calibrate(void)
 {
-	float p[CAL_SLOTS];
+	float powers[CAL_SLOTS];
 
 	for (int i = 0; i < CAL_SLOTS; i++) {
-		p[i] = sense();
+		powers[i] = sense();
 	}
 	/* Median: a frame on air during calibration only moves the top. */
 	for (int i = 1; i < CAL_SLOTS; i++) {
-		for (int j = i; j > 0 && p[j - 1] > p[j]; j--) {
-			float t = p[j];
+		for (int j = i; j > 0 && powers[j - 1] > powers[j]; j--) {
+			float held = powers[j];
 
-			p[j] = p[j - 1];
-			p[j - 1] = t;
+			powers[j] = powers[j - 1];
+			powers[j - 1] = held;
 		}
 	}
-	noise_floor = MAX(p[CAL_SLOTS / 2], 1e-3f);
+	noise_floor = MAX(powers[CAL_SLOTS / 2], 1e-3f);
 	cca_threshold = noise_floor * powf(10.0f, (float)cfg.cca_db / 10.0f);
 	LOG_INF("noise floor %.1f, carrier sense above %.1f (raw units squared)",
 		(double)noise_floor, (double)cca_threshold);
 }
 
-/* Play bank @p bank in a loop for @p us, at @p rate. */
-static void transmit(int bank, size_t len, uint32_t us, enum esp_sdr_rate rate)
+/* Play bank @p bank in a loop for @p air_us, at @p rate. */
+static void transmit(int bank, size_t len, uint32_t air_us, enum esp_sdr_rate rate)
 {
-	uint32_t t0 = now_cyc(), t1, t2;
+	uint32_t start_cyc = now_cyc(), on_cyc, off_cyc;
 
 	if (esp_sdr_tx_loop_begin(rate) != 0) {
 		return;
 	}
-	t1 = now_cyc();
+	on_cyc = now_cyc();
 	(void)esp_sdr_tx_loop_start(bank, len);
-	k_busy_wait(us);
-	t2 = now_cyc();
+	k_busy_wait(air_us);
+	off_cyc = now_cyc();
 	esp_sdr_tx_loop_end();
-	STAT(stats.tx_on_us_sum += cyc_us(t1 - t0);
-	     stats.tx_off_us_sum += cyc_us(now_cyc() - t2); stats.tx_switches++);
+	STAT(stats.tx_on_us_sum += cyc_us(on_cyc - start_cyc);
+	     stats.tx_off_us_sum += cyc_us(now_cyc() - off_cyc); stats.tx_switches++);
 }
 
 /*
@@ -356,7 +356,7 @@ static void transmit(int bank, size_t len, uint32_t us, enum esp_sdr_rate rate)
 
 static void send_ack(uint8_t dst, uint16_t seq, bool other)
 {
-	struct qam_hdr h = {
+	struct qam_hdr header = {
 		.type = MAC_ACK,
 		.mod = other ? ACK_OTHER : 0U,
 		.ncw = 0,
@@ -370,11 +370,11 @@ static void send_ack(uint8_t dst, uint16_t seq, bool other)
 
 	if (cfg.phy == MAC_PHY_OFDM) {
 		/* A header-only OFDM frame: decoded in a fraction of a QAM ACK's time. */
-		struct ofdm_fhdr fh = {.type = MAC_ACK, .mod = OFDM_BPSK, .dst = dst,
+		struct ofdm_fhdr ofdm_hdr = {.type = MAC_ACK, .mod = OFDM_BPSK, .dst = dst,
 				       .src = cfg.addr, .seq = seq};
 
 		ARG_UNUSED(other);
-		len = ofdm_frame_build_hdr(link_ofdm(), &ofdm_ack_tb, &fh, bank);
+		len = ofdm_frame_build_hdr(link_ofdm(), &ofdm_ack_tb, &ofdm_hdr, bank);
 		if (len != 0) {
 			transmit(ACK_BANK, len, cfg.ack_air_us, link_ofdm_tx_rate());
 			STAT(stats.acks_sent++);
@@ -385,8 +385,8 @@ static void send_ack(uint8_t dst, uint16_t seq, bool other)
 		qam_tx_init(&ack_tx_ctx, QAM_QPSK, cfg.amp);
 	}
 	/* The context's modulation must match the header's for the build check. */
-	ack_tx_ctx.mod = h.mod;
-	len = qam_tx_build(&ack_tx_ctx, &h, NULL, bank);
+	ack_tx_ctx.mod = header.mod;
+	len = qam_tx_build(&ack_tx_ctx, &header, NULL, bank);
 	if (len == 0) {
 		return;
 	}
@@ -394,53 +394,53 @@ static void send_ack(uint8_t dst, uint16_t seq, bool other)
 	STAT(stats.acks_sent++);
 }
 
-/* Count a data frame for us; false if it is a duplicate. */
 /* Whether the frame (@p src, @p seq) arrived already. */
 static bool seq_seen(uint8_t src, uint16_t seq)
 {
 	typeof(srcs[0]) *st = &srcs[src];
-	int16_t d = (int16_t)(seq - st->max_seq);
+	int16_t delta = (int16_t)(seq - st->max_seq);
 
-	return st->seen && d <= 0 && -d < SEQ_WINDOW && (st->got & BIT64(-d)) != 0U;
+	return st->seen && delta <= 0 && -delta < SEQ_WINDOW && (st->got & BIT64(-delta)) != 0U;
 }
 
-static bool on_data(const struct qam_hdr *h)
+/* Count a data frame for us; false if it is a duplicate. */
+static bool on_data(const struct qam_hdr *header)
 {
-	size_t bytes = frame_bytes(h);
+	size_t bytes = frame_bytes(header);
 	uint32_t lost = 0;
 	bool dup = false;
-	typeof(srcs[0]) *st = &srcs[h->src];
-	int16_t d = (int16_t)(h->seq - st->max_seq);
+	typeof(srcs[0]) *st = &srcs[header->src];
+	int16_t delta = (int16_t)(header->seq - st->max_seq);
 
 	if (!st->seen) {
 		/* Numbers before the first frame were never expected: mark them received. */
 		st->seen = true;
-		st->max_seq = h->seq;
+		st->max_seq = header->seq;
 		st->got = UINT64_MAX;
-	} else if (d > 0) {
+	} else if (delta > 0) {
 		/*
 		 * Bit k of got: max_seq - k arrived. Advancing by d pushes bits
 		 * SEQ_WINDOW - d .. SEQ_WINDOW - 1 out of the window: those not set
 		 * are lost, as are numbers skipped past the window entirely.
 		 */
-		if (d >= SEQ_WINDOW) {
+		if (delta >= SEQ_WINDOW) {
 			lost = SEQ_WINDOW - (uint32_t)__builtin_popcountll(st->got) +
-			       (uint32_t)(d - SEQ_WINDOW);
+			       (uint32_t)(delta - SEQ_WINDOW);
 			st->got = 1;
 		} else {
-			uint64_t leaving = st->got >> (SEQ_WINDOW - d);
+			uint64_t leaving = st->got >> (SEQ_WINDOW - delta);
 
-			lost = (uint32_t)d - (uint32_t)__builtin_popcountll(leaving);
-			st->got = (st->got << d) | 1;
+			lost = (uint32_t)delta - (uint32_t)__builtin_popcountll(leaving);
+			st->got = (st->got << delta) | 1;
 		}
-		st->max_seq = h->seq;
-	} else if (-d >= SEQ_WINDOW) {
+		st->max_seq = header->seq;
+	} else if (-delta >= SEQ_WINDOW) {
 		/* Far behind: the sender restarted with new numbers. Start over. */
-		st->max_seq = h->seq;
+		st->max_seq = header->seq;
 		st->got = UINT64_MAX;
-	} else if (!(st->got & BIT64(-d))) {
+	} else if (!(st->got & BIT64(-delta))) {
 		/* Late: a resent frame from inside the window. */
-		st->got |= BIT64(-d);
+		st->got |= BIT64(-delta);
 	} else {
 		dup = true;
 	}
@@ -490,10 +490,10 @@ static void rx2_loop(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	for (;;) {
-		uint32_t t0;
+		uint32_t start_cyc;
 
 		(void)k_sem_take(&rx2_req, K_FOREVER);
-		t0 = now_cyc();
+		start_cyc = now_cyc();
 		if (rx2.scan) {
 			ofdm_sc_scan(rx2.sctx, rx2.words, rx2.s_t0, rx2.s_t1, rx2.s_st, rx2.s_dci,
 				     rx2.s_dcq, rx2.s_best);
@@ -501,42 +501,42 @@ static void rx2_loop(void *p1, void *p2, void *p3)
 			continue;
 		}
 		if (rx2.ofdm) {
-			struct ofdm_ctx *o = link_ofdm();
-			size_t off = (size_t)o->mid * o->cfg.channels * ofdm_mod_bits(rx2.mod) / 8U;
+			struct ofdm_ctx *ofdm = link_ofdm();
+			size_t off = (size_t)ofdm->mid * ofdm->cfg.channels * ofdm_mod_bits(rx2.mod) / 8U;
 
 			if (rx2.fec) {
 				/* The second half of the RS units. */
-				rx2.ret = ofdm_frame_fec_units(o, &rx2.fh, &ofdm_rxw, rx2.u0, ~0U,
+				rx2.ret = ofdm_frame_fec_units(ofdm, &rx2.fh, &ofdm_rxw, rx2.u0, ~0U,
 							       &rx2.corr);
 				k_sem_give(&rx2_done);
 				continue;
 			}
 			rx2.err = 0.0f;
-			ofdm_rx_fork(o, &ofdm_wk2, rx2.words);
-			ofdm_rx_part(o, &ofdm_wk2, rx2.words, rx2.mod, o->mid, o->ndata,
+			ofdm_rx_fork(ofdm, &ofdm_wk2, rx2.words);
+			ofdm_rx_part(ofdm, &ofdm_wk2, rx2.words, rx2.mod, ofdm->mid, ofdm->ndata,
 				     ofdm_rxw.bytes + off, &rx2.err);
-			rx2.us = cyc_us(now_cyc() - t0);
+			rx2.us = cyc_us(now_cyc() - start_cyc);
 			k_sem_give(&rx2_done);
 			continue;
 		}
 		rx2.ret = qam_rx_finish(rx2.ctx, &rx2.hdr, &rx2.info);
-		rx2.us = cyc_us(now_cyc() - t0);
+		rx2.us = cyc_us(now_cyc() - start_cyc);
 		k_sem_give(&rx2_done);
 	}
 }
 
-static void scan_async(struct ofdm_ctx *ctx, const uint32_t *w, int t0, int t1, int st, int dci,
-		       int dcq, struct ofdm_sc_best *b)
+static void scan_async(struct ofdm_ctx *ctx, const uint32_t *words, int start, int end, int stride, int dci,
+		       int dcq, struct ofdm_sc_best *best)
 {
 	rx2.scan = true;
 	rx2.sctx = ctx;
-	rx2.words = w;
-	rx2.s_t0 = t0;
-	rx2.s_t1 = t1;
-	rx2.s_st = st;
+	rx2.words = words;
+	rx2.s_t0 = start;
+	rx2.s_t1 = end;
+	rx2.s_st = stride;
 	rx2.s_dci = dci;
 	rx2.s_dcq = dcq;
-	rx2.s_best = b;
+	rx2.s_best = best;
 	k_sem_give(&rx2_req);
 }
 
@@ -546,13 +546,13 @@ static void scan_wait(void)
 	rx2.scan = false;
 }
 
-static void count_decode(int ret, const struct qam_rx_info *info, uint32_t us, uint32_t engine_us)
+static void count_decode(int ret, const struct qam_rx_info *info, uint32_t decode_us, uint32_t engine_us)
 {
 	STAT({
 		stats.rx_triggers++;
-		stats.decode_us_sum += us;
+		stats.decode_us_sum += decode_us;
 		stats.decode_n++;
-		stats.decode_us_max = MAX(stats.decode_us_max, us);
+		stats.decode_us_max = MAX(stats.decode_us_max, decode_us);
 		stats.window_engine_us = engine_us;
 		for (int i = 0; i < ARRAY_SIZE(info->prof); i++) {
 			stats.prof_us[i] += cyc_us(info->prof[i]);
@@ -574,17 +574,17 @@ static void count_decode(int ret, const struct qam_rx_info *info, uint32_t us, u
 }
 
 /* An ACK for what is in flight. */
-static void on_ack(const struct qam_hdr *h)
+static void on_ack(const struct qam_hdr *header)
 {
 	unsigned int done = 0;
 
-	if (h->dst != cfg.addr || !out.wait_ack) {
+	if (header->dst != cfg.addr || !out.wait_ack) {
 		return;
 	}
 	for (unsigned int i = 0; i < out.n; i++) {
-		if (out.f[i].hdr.seq == h->seq && out.f[i].hdr.dst == h->src) {
+		if (out.f[i].hdr.seq == header->seq && out.f[i].hdr.dst == header->src) {
 			out.f[i].acked = true;
-			if (out.n == 2 && (h->mod & ACK_OTHER)) {
+			if (out.n == 2 && (header->mod & ACK_OTHER)) {
 				out.f[i ^ 1U].acked = true;
 			}
 		}
@@ -611,106 +611,36 @@ static void on_ack(const struct qam_hdr *h)
 	}
 }
 
-static void dump_hand_out(const struct esp_sdr_rx_burst *b)
+static void dump_hand_out(const struct esp_sdr_rx_burst *burst)
 {
-	dump_words = b->words;
-	dump_n = b->count;
+	dump_words = burst->words;
+	dump_n = burst->count;
 	k_sem_give(&dump_ready);
 	(void)k_sem_take(&dump_done, K_SECONDS(30));
 }
 
-/*
- * OFDM data frames: a window of one frame and a margin (it loops) at the OFDM receive rate, the
- * header, the payload if the frame is for us, and the ACK (a QAM frame).
- */
-static void receive_ofdm(void)
+/* Count one decoded OFDM window: timings and what became of it. */
+static ALWAYS_INLINE void count_ofdm_decode(const struct esp_sdr_rx_burst *burst,
+					    const struct ofdm_rx_info *rx_info, uint32_t start_cyc,
+					    uint32_t fec_cyc, int ret, int corrected)
 {
-	struct ofdm_ctx *o = link_ofdm();
-	struct esp_sdr_rx_burst b;
-	struct ofdm_fhdr fh;
-	struct ofdm_rx_info oi;
-	uint32_t t0, tf = 0;
-	int ret, corr = 0;
-	bool dupb;
-
-	if (esp_sdr_rx_capture(link_ofdm_rx_rate(), MIN(WINDOW_SAMPLES, ofdm_rx_window(o, o->rlen)),
-			       &b) != 0) {
-		return;
-	}
-	if (atomic_cas(&dump_req, 1, 0)) {
-		dump_hand_out(&b);
-	}
-	t0 = now_cyc();
-	ret = ofdm_frame_begin(o, b.words, b.count, &fh, &oi);
-	/* A blind stream repeats a frame until the next is ready: no second decode for it. */
-	dupb = ret == 0 && fh.type == MAC_DATA && fh.dst == MAC_ADDR_BROADCAST &&
-	       seq_seen(fh.src, fh.seq);
-	if (dupb) {
-		STAT(stats.rx_dup++);
-		ret = 1;
-	} else if (ret == 0 && fh.type == MAC_DATA &&
-		   (fh.dst == cfg.addr || fh.dst == MAC_ADDR_BROADCAST)) {
-		uint32_t t1 = now_cyc(), t2;
-		float err = 0.0f;
-
-		/* Payload on both CPUs: the second half (from the mid pilot) on the other. */
-		if (o->mid < o->ndata && arch_num_cpus() > 1) {
-			rx2.ofdm = true;
-			rx2.fec = false;
-			rx2.words = b.words;
-			rx2.mod = fh.mod;
-			k_sem_give(&rx2_req);
-			ofdm_rx_part(o, &o->w0, b.words, fh.mod, 0, o->mid, ofdm_rxw.bytes, &err);
-			(void)k_sem_take(&rx2_done, K_FOREVER);
-			err += rx2.err;
-			oi.mer_db = ofdm_rx_mer(o, err);
-		} else {
-			ofdm_rx_finish(o, b.words, fh.mod, ofdm_rxw.bytes, &oi);
-		}
-		t2 = now_cyc();
-		oi.prof[2] = t2 - t1;
-		if (arch_num_cpus() > 1 && fh.fec == OFDM_FEC_RS) {
-			/* RS units split between the CPUs, then the CRC. */
-			unsigned int nu = ofdm_frame_units(o, fh.mod);
-
-			rx2.ofdm = true;
-			rx2.fec = true;
-			rx2.fh = fh;
-			rx2.u0 = nu / 2U;
-			k_sem_give(&rx2_req);
-			ret = ofdm_frame_fec_units(o, &fh, &ofdm_rxw, 0, nu / 2U, &corr);
-			(void)k_sem_take(&rx2_done, K_FOREVER);
-			corr += rx2.corr;
-			if (ret == 0 && rx2.ret == 0) {
-				ret = ofdm_frame_check(o, &fh, &ofdm_rxw, ofdm_rx_data);
-			} else {
-				ret = -3;
-			}
-		} else {
-			ret = ofdm_frame_fec(o, &fh, &ofdm_rxw, ofdm_rx_data, &corr);
-		}
-		tf = now_cyc() - t2;
-	} else if (ret == 0) {
-		STAT(stats.rx_other++);
-		ret = 1;
-	}
 	STAT({
-		uint32_t us = cyc_us(now_cyc() - t0);
+		uint32_t decode_us = cyc_us(now_cyc() - start_cyc);
 
 		stats.rx_triggers++;
-		stats.decode_us_sum += us;
+		stats.decode_us_sum += decode_us;
 		stats.decode_n++;
-		stats.decode_us_max = MAX(stats.decode_us_max, us);
-		stats.window_engine_us = b.elapsed_us;
-		stats.prof_us[0] += cyc_us(oi.prof[0]);
-		stats.prof_us[1] += cyc_us(oi.prof[1]);
-		stats.prof_us[4] += cyc_us(oi.prof[2]);
-		stats.prof_us[5] += cyc_us(tf);
+		stats.decode_us_max = MAX(stats.decode_us_max, decode_us);
+		stats.window_engine_us = burst->elapsed_us;
+		stats.prof_us[0] += cyc_us(rx_info->prof[0]);
+		stats.prof_us[1] += cyc_us(rx_info->prof[1]);
+		stats.prof_us[4] += cyc_us(rx_info->prof[2]);
+		stats.prof_us[5] += cyc_us(fec_cyc);
 		if (ret == 0 || ret == -3) {
-			stats.mer_cdb_sum += (int64_t)(oi.mer_db * 100.0f);
-			stats.cfo_hz_sum += (int64_t)oi.cfo_hz;
+			stats.mer_cdb_sum += (int64_t)(rx_info->mer_db * 100.0f);
+			stats.cfo_hz_sum += (int64_t)rx_info->cfo_hz;
 			stats.mer_n++;
-			stats.corrected += (uint32_t)corr;
+			stats.corrected += (uint32_t)corrected;
 		}
 		if (ret == -1) {
 			stats.rx_none++;
@@ -720,19 +650,115 @@ static void receive_ofdm(void)
 			stats.rx_data_err++;
 		}
 	});
+}
+
+/* The payload bits of the OFDM frame, on both CPUs where there are two (from the mid pilot on). */
+static ALWAYS_INLINE void ofdm_payload_bits(struct ofdm_ctx *ofdm,
+					    const struct esp_sdr_rx_burst *burst,
+					    const struct ofdm_fhdr *ofdm_hdr,
+					    struct ofdm_rx_info *rx_info)
+{
+	float err = 0.0f;
+
+	if (ofdm->mid < ofdm->ndata && arch_num_cpus() > 1) {
+		rx2.ofdm = true;
+		rx2.fec = false;
+		rx2.words = burst->words;
+		rx2.mod = ofdm_hdr->mod;
+		k_sem_give(&rx2_req);
+		ofdm_rx_part(ofdm, &ofdm->w0, burst->words, ofdm_hdr->mod, 0, ofdm->mid,
+			     ofdm_rxw.bytes, &err);
+		(void)k_sem_take(&rx2_done, K_FOREVER);
+		err += rx2.err;
+		rx_info->mer_db = ofdm_rx_mer(ofdm, err);
+	} else {
+		ofdm_rx_finish(ofdm, burst->words, ofdm_hdr->mod, ofdm_rxw.bytes, rx_info);
+	}
+}
+
+/* The FEC and CRC of the OFDM frame's payload: 0, or what ofdm_frame_fec() returns. */
+static ALWAYS_INLINE int ofdm_payload_fec(struct ofdm_ctx *ofdm, struct ofdm_fhdr *ofdm_hdr,
+					  int *corrected)
+{
+	unsigned int units;
+	int ret;
+
+	if (arch_num_cpus() <= 1 || ofdm_hdr->fec != OFDM_FEC_RS) {
+		return ofdm_frame_fec(ofdm, ofdm_hdr, &ofdm_rxw, ofdm_rx_data, corrected);
+	}
+	/* RS units split between the CPUs, then the CRC. */
+	units = ofdm_frame_units(ofdm, ofdm_hdr->mod);
+	rx2.ofdm = true;
+	rx2.fec = true;
+	rx2.fh = *ofdm_hdr;
+	rx2.u0 = units / 2U;
+	k_sem_give(&rx2_req);
+	ret = ofdm_frame_fec_units(ofdm, ofdm_hdr, &ofdm_rxw, 0, units / 2U, corrected);
+	(void)k_sem_take(&rx2_done, K_FOREVER);
+	*corrected += rx2.corr;
+	if (ret != 0 || rx2.ret != 0) {
+		return -3;
+	}
+	return ofdm_frame_check(ofdm, ofdm_hdr, &ofdm_rxw, ofdm_rx_data);
+}
+
+/*
+ * OFDM data frames: a window of one frame and a margin (it loops) at the OFDM receive rate, the
+ * header, the payload if the frame is for us, and the ACK (a QAM frame).
+ */
+static void receive_ofdm(void)
+{
+	struct ofdm_ctx *ofdm = link_ofdm();
+	struct esp_sdr_rx_burst burst;
+	struct ofdm_fhdr ofdm_hdr;
+	struct ofdm_rx_info rx_info;
+	uint32_t start_cyc, fec_cyc = 0;
+	int ret, corrected = 0;
+	bool duplicate;
+
+	if (esp_sdr_rx_capture(link_ofdm_rx_rate(),
+			       MIN(WINDOW_SAMPLES, ofdm_rx_window(ofdm, ofdm->rlen)), &burst) != 0) {
+		return;
+	}
+	if (atomic_cas(&dump_req, 1, 0)) {
+		dump_hand_out(&burst);
+	}
+	start_cyc = now_cyc();
+	ret = ofdm_frame_begin(ofdm, burst.words, burst.count, &ofdm_hdr, &rx_info);
+	/* A blind stream repeats a frame until the next is ready: no second decode for it. */
+	duplicate = ret == 0 && ofdm_hdr.type == MAC_DATA && ofdm_hdr.dst == MAC_ADDR_BROADCAST &&
+		    seq_seen(ofdm_hdr.src, ofdm_hdr.seq);
+	if (duplicate) {
+		STAT(stats.rx_dup++);
+		ret = 1;
+	} else if (ret == 0 && ofdm_hdr.type == MAC_DATA &&
+		   (ofdm_hdr.dst == cfg.addr || ofdm_hdr.dst == MAC_ADDR_BROADCAST)) {
+		uint32_t bits_cyc = now_cyc(), payload_cyc;
+
+		ofdm_payload_bits(ofdm, &burst, &ofdm_hdr, &rx_info);
+		payload_cyc = now_cyc();
+		rx_info.prof[2] = payload_cyc - bits_cyc;
+		ret = ofdm_payload_fec(ofdm, &ofdm_hdr, &corrected);
+		fec_cyc = now_cyc() - payload_cyc;
+	} else if (ret == 0) {
+		STAT(stats.rx_other++);
+		ret = 1;
+	}
+	count_ofdm_decode(&burst, &rx_info, start_cyc, fec_cyc, ret, corrected);
 	if (ret != 0) {
 		return;
 	}
 	if (atomic_cas(&dump_req, 2, 0)) {
-		dump_hand_out(&b);
+		dump_hand_out(&burst);
 	}
 	{
-		struct qam_hdr h = {.type = fh.type, .mod = (uint8_t)qam_mod_of(fh.mod),
-				    .fec = fh.fec, .dst = fh.dst, .src = fh.src, .seq = fh.seq};
+		struct qam_hdr header = {.type = ofdm_hdr.type, .mod = (uint8_t)qam_mod_of(ofdm_hdr.mod),
+					 .fec = ofdm_hdr.fec, .dst = ofdm_hdr.dst,
+					 .src = ofdm_hdr.src, .seq = ofdm_hdr.seq};
 
-		(void)on_data(&h);
-		if (h.dst == cfg.addr) {
-			send_ack(h.src, h.seq, false);
+		(void)on_data(&header);
+		if (header.dst == cfg.addr) {
+			send_ack(header.src, header.seq, false);
 		}
 	}
 }
@@ -740,47 +766,113 @@ static void receive_ofdm(void)
 /* An OFDM ACK: a short window, the header only. */
 static void receive_ofdm_ack(void)
 {
-	struct ofdm_ctx *o = link_ofdm();
-	struct esp_sdr_rx_burst b;
-	struct ofdm_fhdr fh;
-	struct ofdm_rx_info oi;
-	uint32_t t0;
+	struct ofdm_ctx *ofdm = link_ofdm();
+	struct esp_sdr_rx_burst burst;
+	struct ofdm_fhdr ofdm_hdr;
+	struct ofdm_rx_info rx_info;
+	uint32_t start_cyc;
 	int ret;
 
 	if (esp_sdr_rx_capture(link_ofdm_rx_rate(),
-			       MIN(WINDOW_SAMPLES, ofdm_rx_window(o, ofdm_hdr_rsamples(o))), &b) != 0) {
+			       MIN(WINDOW_SAMPLES, ofdm_rx_window(ofdm, ofdm_hdr_rsamples(ofdm))), &burst) != 0) {
 		return;
 	}
-	t0 = now_cyc();
-	ret = ofdm_frame_begin_hdr(o, b.words, b.count, &fh, &oi);
+	start_cyc = now_cyc();
+	ret = ofdm_frame_begin_hdr(ofdm, burst.words, burst.count, &ofdm_hdr, &rx_info);
 	STAT({
-		uint32_t us = cyc_us(now_cyc() - t0);
+		uint32_t decode_us = cyc_us(now_cyc() - start_cyc);
 
 		stats.rx_triggers++;
-		stats.decode_us_sum += us;
+		stats.decode_us_sum += decode_us;
 		stats.decode_n++;
-		stats.decode_us_max = MAX(stats.decode_us_max, us);
+		stats.decode_us_max = MAX(stats.decode_us_max, decode_us);
 		if (ret == -1) {
 			stats.rx_none++;
 		} else if (ret == -2) {
 			stats.rx_hdr_err++;
 		}
 	});
-	if (ret == 0 && fh.type == MAC_ACK) {
-		struct qam_hdr h = {.type = MAC_ACK, .dst = fh.dst, .src = fh.src, .seq = fh.seq};
+	if (ret == 0 && ofdm_hdr.type == MAC_ACK) {
+		struct qam_hdr header = {.type = MAC_ACK, .dst = ofdm_hdr.dst, .src = ofdm_hdr.src,
+					 .seq = ofdm_hdr.seq};
 
-		on_ack(&h);
+		on_ack(&header);
+	}
+}
+
+/*
+ * A pair window (two frames, one loop): the first frame's payload goes to the other CPU, the
+ * second is decoded here. Returns the second's result, @p header and @p info are its.
+ */
+static ALWAYS_INLINE int receive_pair(const struct esp_sdr_rx_burst *burst, struct qam_hdr *header,
+				      struct qam_rx_info *info, uint32_t start_cyc)
+{
+	/* The other frame starts one frame length away, within the loop. */
+	int frame_samples = (int)qam_hdr_frame_samples(header);
+	int other = info->start + frame_samples;
+	uint32_t first_us;
+	int ret;
+
+	if (other + QAM_SEARCH_MARGIN > (int)burst->count) {
+		other -= 2 * frame_samples;
+	}
+	if (other < 0) {
+		other = info->start - frame_samples;
+	}
+	/* The first frame's payload on the other CPU; its context stays with it. */
+	rx2.ofdm = false;
+	rx2.ctx = &qam_rx_ctx;
+	rx2.hdr = *header;
+	rx2.info = *info;
+	k_sem_give(&rx2_req);
+	ret = qam_rx_begin_at(&qam_rx2_ctx, burst->words, burst->count, other, info->cfo_hz, header,
+			      info);
+	if (ret == 0) {
+		ret = qam_rx_finish(&qam_rx2_ctx, header, info);
+	}
+	first_us = cyc_us(now_cyc() - start_cyc);
+	(void)k_sem_take(&rx2_done, K_FOREVER);
+	count_decode(ret, info, first_us, burst->elapsed_us);
+	count_decode(rx2.ret, &rx2.info, rx2.us, burst->elapsed_us);
+	STAT(stats.pair_a_us_sum += first_us; stats.pair_b_us_sum += rx2.us;
+	     stats.pair_us_sum += cyc_us(now_cyc() - start_cyc); stats.pair_n++);
+	return ret;
+}
+
+/* Data for us (or broadcast) from both decoders: counted, and one ACK covers them. */
+static ALWAYS_INLINE void deliver_data(const struct qam_hdr *header, int ret, bool pair)
+{
+	bool ok_a = ret == 0 && header->type == MAC_DATA &&
+		    (header->dst == cfg.addr || header->dst == MAC_ADDR_BROADCAST);
+	bool ok_b = pair && rx2.ret == 0 && rx2.hdr.type == MAC_DATA &&
+		    (ret != 0 || rx2.hdr.src == header->src) &&
+		    (rx2.hdr.dst == cfg.addr || rx2.hdr.dst == MAC_ADDR_BROADCAST);
+
+	if ((ret == 0 && !ok_a && header->type == MAC_DATA) ||
+	    (pair && rx2.ret == 0 && !ok_b && rx2.hdr.type == MAC_DATA)) {
+		STAT(stats.rx_other++);
+	}
+	if (ok_a) {
+		(void)on_data(header);
+	}
+	if (ok_b) {
+		(void)on_data(&rx2.hdr);
+	}
+	if (ok_a && header->dst == cfg.addr) {
+		send_ack(header->src, header->seq, ok_b);
+	} else if (ok_b && rx2.hdr.dst == cfg.addr) {
+		send_ack(rx2.hdr.src, rx2.hdr.seq, false);
 	}
 }
 
 /* Capture a full window and act on what it holds. */
 static void receive(void)
 {
-	struct esp_sdr_rx_burst b;
-	struct qam_hdr h;
+	struct esp_sdr_rx_burst burst;
+	struct qam_hdr header;
 	struct qam_rx_info info;
-	bool pair = false, ok_a = false, ok_b = false;
-	uint32_t t0;
+	bool pair = false;
+	uint32_t start_cyc;
 	int ret;
 
 	/* OFDM: data frames, or the ACK a sender waits for. */
@@ -795,89 +887,43 @@ static void receive(void)
 
 	/* An ACK is short: a small window holds a whole copy and decodes faster. */
 	if (esp_sdr_rx_capture(RADIO_RATE, out.wait_ack ? ACK_WINDOW_SAMPLES : WINDOW_SAMPLES,
-			       &b) != 0) {
+			       &burst) != 0) {
 		return;
 	}
 	if (atomic_cas(&dump_req, 1, 0)) {
-		dump_hand_out(&b);
+		dump_hand_out(&burst);
 	}
-	t0 = now_cyc();
-	ret = qam_rx_begin(&qam_rx_ctx, b.words, b.count, &h, &info);
-	if (ret == 0 && h.pair && h.type == MAC_DATA) {
-		/* The other frame starts one frame length away, within the loop. */
-		int lf = (int)qam_hdr_frame_samples(&h);
-		int other = info.start + lf;
-		uint32_t ta;
-
-		if (other + QAM_SEARCH_MARGIN > (int)b.count) {
-			other -= 2 * lf;
-		}
-		if (other < 0) {
-			other = info.start - lf;
-		}
+	start_cyc = now_cyc();
+	ret = qam_rx_begin(&qam_rx_ctx, burst.words, burst.count, &header, &info);
+	if (ret == 0 && header.pair && header.type == MAC_DATA) {
 		pair = true;
-		/* The first frame's payload on the other CPU; its context stays with it. */
-		rx2.ofdm = false;
-		rx2.ctx = &qam_rx_ctx;
-		rx2.hdr = h;
-		rx2.info = info;
-		k_sem_give(&rx2_req);
-		ret = qam_rx_begin_at(&qam_rx2_ctx, b.words, b.count, other, info.cfo_hz, &h, &info);
-		if (ret == 0) {
-			ret = qam_rx_finish(&qam_rx2_ctx, &h, &info);
-		}
-		ta = cyc_us(now_cyc() - t0);
-		(void)k_sem_take(&rx2_done, K_FOREVER);
-		count_decode(ret, &info, ta, b.elapsed_us);
-		count_decode(rx2.ret, &rx2.info, rx2.us, b.elapsed_us);
-		STAT(stats.pair_a_us_sum += ta; stats.pair_b_us_sum += rx2.us;
-		     stats.pair_us_sum += cyc_us(now_cyc() - t0); stats.pair_n++);
+		ret = receive_pair(&burst, &header, &info, start_cyc);
 	} else {
 		if (ret == 0) {
-			ret = qam_rx_finish(&qam_rx_ctx, &h, &info);
+			ret = qam_rx_finish(&qam_rx_ctx, &header, &info);
 		}
-		count_decode(ret, &info, cyc_us(now_cyc() - t0), b.elapsed_us);
+		count_decode(ret, &info, cyc_us(now_cyc() - start_cyc), burst.elapsed_us);
 	}
 	/* "dump ok": a window that decoded, before an ACK reuses the bank. */
-	if (ret == 0 && h.type == MAC_DATA && atomic_cas(&dump_req, 2, 0)) {
-		dump_hand_out(&b);
+	if (ret == 0 && header.type == MAC_DATA && atomic_cas(&dump_req, 2, 0)) {
+		dump_hand_out(&burst);
 	}
-	if (ret == 0 && h.type == MAC_ACK) {
-		on_ack(&h);
+	if (ret == 0 && header.type == MAC_ACK) {
+		on_ack(&header);
 		return;
 	}
-	/* Data for us (or broadcast) from both decoders; one ACK covers them. */
-	ok_a = ret == 0 && h.type == MAC_DATA &&
-	       (h.dst == cfg.addr || h.dst == MAC_ADDR_BROADCAST);
-	ok_b = pair && rx2.ret == 0 && rx2.hdr.type == MAC_DATA &&
-	       (ret != 0 || rx2.hdr.src == h.src) &&
-	       (rx2.hdr.dst == cfg.addr || rx2.hdr.dst == MAC_ADDR_BROADCAST);
-	if ((ret == 0 && !ok_a && h.type == MAC_DATA) ||
-	    (pair && rx2.ret == 0 && !ok_b && rx2.hdr.type == MAC_DATA)) {
-		STAT(stats.rx_other++);
-	}
-	if (ok_a) {
-		(void)on_data(&h);
-	}
-	if (ok_b) {
-		(void)on_data(&rx2.hdr);
-	}
-	if (ok_a && h.dst == cfg.addr) {
-		send_ack(h.src, h.seq, ok_b);
-	} else if (ok_b && rx2.hdr.dst == cfg.addr) {
-		send_ack(rx2.hdr.src, rx2.hdr.seq, false);
-	}
+	deliver_data(&header, ret, pair);
 }
 
-static uint32_t xorshift(uint32_t *s)
+static uint32_t xorshift(uint32_t *state)
 {
-	uint32_t x = *s;
+	uint32_t value = *state;
 
-	x ^= x << 13;
-	x ^= x >> 17;
-	x ^= x << 5;
-	*s = x;
-	return x;
+	value ^= value << 13;
+	value ^= value >> 17;
+	value ^= value << 5;
+	*state = value;
+	return value;
 }
 
 /*
@@ -899,47 +945,47 @@ K_THREAD_STACK_DEFINE(build_stack, BUILD_STACK_SIZE);
 static struct k_thread build_thread;
 
 /* Test data: whitened, a function of the sequence number. */
-static void fill_payload(uint8_t *p, uint16_t seq, size_t n)
+static void fill_payload(uint8_t *bytes, uint16_t seq, size_t length)
 {
-	uint32_t s = 0x9e3779b9U ^ seq;
+	uint32_t state = 0x9e3779b9U ^ seq;
 
-	for (size_t i = 0; i < n; i += 4) {
-		uint32_t v = xorshift(&s);
+	for (size_t i = 0; i < length; i += 4) {
+		uint32_t word = xorshift(&state);
 
-		memcpy(&p[i], &v, MIN(4U, n - i));
+		memcpy(&bytes[i], &word, MIN(4U, length - i));
 	}
 }
 
 /* The bank build() writes: the data bank, or the idle one of a stream. */
 static int build_bank = DATA_BANK;
 
-static size_t build(const struct qam_hdr *h, unsigned int n)
+static size_t build(const struct qam_hdr *headers, unsigned int count)
 {
 	size_t words;
 	uint32_t *bank = esp_sdr_tx_loop_buf(build_bank, &words);
 
 	if (cfg.phy == MAC_PHY_OFDM) {
-		struct ofdm_fhdr fh = {.type = h[0].type, .mod = ofdm_mod_of(h[0].mod),
-				       .fec = h[0].fec, .dst = h[0].dst, .src = h[0].src,
-				       .seq = h[0].seq};
+		struct ofdm_fhdr ofdm_hdr = {.type = headers[0].type, .mod = ofdm_mod_of(headers[0].mod),
+				       .fec = headers[0].fec, .dst = headers[0].dst, .src = headers[0].src,
+				       .seq = headers[0].seq};
 
 		size_t len;
 
-		fill_payload(payload[0], h[0].seq, frame_bytes(&h[0]));
-		len = ofdm_frame_build(link_ofdm(), &ofdm_tb, &ofdm_txw, &fh, payload[0], bank);
+		fill_payload(payload[0], headers[0].seq, frame_bytes(&headers[0]));
+		len = ofdm_frame_build(link_ofdm(), &ofdm_tb, &ofdm_txw, &ofdm_hdr, payload[0], bank);
 		STAT(stats.build_prof_us[0] += cyc_us(ofdm_tb.prof[0]);
 		     stats.build_prof_us[1] += cyc_us(ofdm_tb.prof[1]); stats.build_prof_n++);
 		return len;
 	}
 
-	if (qam_tx_ctx.mod != (int)h[0].mod || qam_tx_ctx.amp != cfg.amp) {
-		qam_tx_init(&qam_tx_ctx, (enum qam_mod)h[0].mod, cfg.amp);
+	if (qam_tx_ctx.mod != (int)headers[0].mod || qam_tx_ctx.amp != cfg.amp) {
+		qam_tx_init(&qam_tx_ctx, (enum qam_mod)headers[0].mod, cfg.amp);
 	}
-	for (unsigned int i = 0; i < n; i++) {
-		fill_payload(payload[i], h[i].seq, frame_bytes(&h[i]));
+	for (unsigned int i = 0; i < count; i++) {
+		fill_payload(payload[i], headers[i].seq, frame_bytes(&headers[i]));
 	}
-	return n == 2 ? qam_tx_build_pair(&qam_tx_ctx, &h[0], payload[0], &h[1], payload[1], bank)
-		      : qam_tx_build(&qam_tx_ctx, &h[0], payload[0], bank);
+	return count == 2 ? qam_tx_build_pair(&qam_tx_ctx, &headers[0], payload[0], &headers[1], payload[1], bank)
+		      : qam_tx_build(&qam_tx_ctx, &headers[0], payload[0], bank);
 }
 
 static void build_loop(void *p1, void *p2, void *p3)
@@ -949,12 +995,12 @@ static void build_loop(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	for (;;) {
-		uint32_t t0;
+		uint32_t start_cyc;
 
 		(void)k_sem_take(&build_req, K_FOREVER);
-		t0 = now_cyc();
+		start_cyc = now_cyc();
 		job.len = build(job.hdr, job.n);
-		STAT(stats.build_us_sum += cyc_us(now_cyc() - t0); stats.build_n++);
+		STAT(stats.build_us_sum += cyc_us(now_cyc() - start_cyc); stats.build_n++);
 		k_sem_give(&build_done);
 	}
 }
@@ -1043,27 +1089,27 @@ static void take_frames(void)
 /* Put what is in flight back into the data bank, now (rare: retries). */
 static void rebuild(void)
 {
-	struct qam_hdr h[WIN_MAX];
-	uint32_t t0;
+	struct qam_hdr headers[WIN_MAX];
+	uint32_t start_cyc;
 
 	build_discard();
 	for (unsigned int i = 0; i < out.n; i++) {
-		h[i] = out.f[i].hdr;
+		headers[i] = out.f[i].hdr;
 	}
-	t0 = now_cyc();
-	out.len = build(h, out.n);
+	start_cyc = now_cyc();
+	out.len = build(headers, out.n);
 	out.built = out.len > 0;
-	STAT(stats.build_us_sum += cyc_us(now_cyc() - t0); stats.build_n++);
+	STAT(stats.build_us_sum += cyc_us(now_cyc() - start_cyc); stats.build_n++);
 	if (!out.built) {
 		out.pending = false;
 	}
 }
 
-/* Charge the rate limiter for @p h's bytes. */
-static void rate_charge(const struct qam_hdr *h)
+/* Charge the rate limiter for @p header's bytes. */
+static void rate_charge(const struct qam_hdr *header)
 {
 	if (client.rate_kbps != 0) {
-		out.next_due_us += (int64_t)frame_bytes(h) * 8000 / client.rate_kbps;
+		out.next_due_us += (int64_t)frame_bytes(header) * 8000 / client.rate_kbps;
 	}
 }
 
@@ -1118,9 +1164,9 @@ static void retry_or_drop(bool timeout)
 /* The MAC thread builds symbols of the next frame while a stream frame plays (ofdm_tx_help()). */
 static bool tx_help = true;
 
-void link_mac_tx_help(bool on)
+void link_mac_tx_help(bool enable)
 {
-	tx_help = on;
+	tx_help = enable;
 }
 
 bool link_mac_tx_help_get(void)
@@ -1201,14 +1247,10 @@ static void stream_run(void)
 	}
 }
 
-ESP_SDR_CODE(EVENT, mac_loop)
-static void mac_loop(void *p1, void *p2, void *p3)
+/* One-time setup of the codecs and the radio on the MAC thread; the radio's error if it fails. */
+static ALWAYS_INLINE int mac_setup(void)
 {
 	int ret;
-
-	ARG_UNUSED(p1);
-	ARG_UNUSED(p2);
-	ARG_UNUSED(p3);
 
 	rs_init();
 	qam_crc_init();
@@ -1226,166 +1268,212 @@ static void mac_loop(void *p1, void *p2, void *p3)
 	ret = esp_sdr_init();
 	if (ret != 0) {
 		LOG_ERR("radio init failed (%d)", ret);
-		return;
+		return ret;
 	}
 	qam_tx_init(&qam_tx_ctx, QAM_QPSK, cfg.amp);
 	apply_cfg();
 	atomic_set(&mac_running, 1);
+	return 0;
+}
+
+/* While paused: hand the banks over and run the job waiting for it. False if not paused. */
+static ALWAYS_INLINE bool service_pause(void)
+{
+	struct paused_job *job;
+
+	if (!atomic_get(&paused)) {
+		pause_acked = false;
+		return false;
+	}
+	/* Hand the data bank and the TX context over: drop builds, rebuild later. */
+	if (!pause_acked) {
+		build_discard();
+		out.built = false;
+		pause_acked = true;
+		k_sem_give(&pause_ack);
+	}
+	/* Taken before it runs: link_mac_run_paused() can only withdraw a waiting one. */
+	job = atomic_ptr_set(&paused_job, NULL);
+	if (job != NULL) {
+		job->fn(job->arg);
+		k_sem_give(&paused_done);
+	} else {
+		k_sleep(K_MSEC(10));
+	}
+	return true;
+}
+
+/* The requests other threads leave for the MAC thread, and the client's end of run. */
+static ALWAYS_INLINE void service_requests(void)
+{
+	if (atomic_cas(&clear_req, 1, 0)) {
+		memset(srcs, 0, sizeof(srcs));
+	}
+	if (atomic_cas(&cfg_dirty, 1, 0)) {
+		k_mutex_lock(&cfg_lock, K_FOREVER);
+		apply_cfg();
+		k_mutex_unlock(&cfg_lock);
+	}
+	if (atomic_cas(&cal_req, 1, 0)) {
+		calibrate();
+		k_sem_give(&cal_done);
+	}
+	if (atomic_cas(&client_dirty, 1, 0)) {
+		client_end_ms = 0;
+		/* Unsent frames: reuse their sequence numbers, the server sees no gap. */
+		build_discard();
+		client = client_req;
+		out.pending = false;
+		out.wait_ack = false;
+		out.next_due_us = k_ticks_to_us_floor64(k_uptime_ticks());
+	}
+	if (client.active && client.end_ms != 0 && k_uptime_get() >= client.end_ms) {
+		client.active = false;
+	}
+	if (!client.active && !out.pending && client_end_ms == 0) {
+		client_end_ms = k_uptime_get();
+	}
+}
+
+/* The client's next frames: built ahead, taken once the rate limiter allows. */
+static ALWAYS_INLINE void feed_client(void)
+{
+	int64_t now;
+
+	build_poll();
+	if (out.pending || !client.active) {
+		return;
+	}
+	now = k_ticks_to_us_floor64(k_uptime_ticks());
+	if (!job.busy && !job.ready) {
+		build_next();
+	}
+	if (job.ready && (client.rate_kbps == 0 || now >= out.next_due_us)) {
+		take_frames();
+		out.next_due_us = MAX(out.next_due_us, now - 100000);
+		for (unsigned int i = 0; i < out.n; i++) {
+			rate_charge(&out.f[i].hdr);
+		}
+	}
+}
+
+/* A quiet channel: wait for the ACK, or back off and, when it is our turn, send the frames. */
+static ALWAYS_INLINE void quiet_turn(void)
+{
+	if (out.wait_ack) {
+		if ((int32_t)(now_cyc() - out.ack_deadline) > 0) {
+			retry_or_drop(true);
+		}
+		return;
+	}
+	if (!out.pending) {
+		/*
+		 * Idle: one tick (100 us) between sense slots leaves the CPU
+		 * mostly free; the airtime covers the longer gap.
+		 */
+		k_usleep(1);
+		return;
+	}
+	if (out.quiet < cfg.difs) {
+		out.quiet++;
+		return;
+	}
+	if (out.backoff < 0) {
+		out.backoff = (int)(sys_rand32_get() % (out.cw + 1U));
+	}
+	if (out.backoff > 0) {
+		out.backoff--;
+		STAT(stats.backoff_slots++);
+		return;
+	}
+	if (!out.built) {
+		rebuild();
+		if (!out.pending) {
+			return;
+		}
+	}
+	transmit(DATA_BANK, out.len, cfg.data_air_us,
+		 cfg.phy == MAC_PHY_OFDM ? link_ofdm_tx_rate() : RADIO_RATE);
+	STAT(stats.tx_attempts++);
+	if (out.f[0].hdr.dst == MAC_ADDR_BROADCAST) {
+		out.pending = false;
+		return;
+	}
+	/* The bank is free until a retry: build the next frames meanwhile. */
+	if (client.active && !job.busy && !job.ready) {
+		build_next();
+		out.built = false;
+	}
+	out.wait_ack = true;
+	out.ack_deadline = now_cyc() + k_us_to_cyc_ceil32(cfg.ack_timeout_us);
+}
+
+/* A busy channel: receive what is on air. */
+static ALWAYS_INLINE void busy_turn(void)
+{
+	STAT(stats.cca_busy++);
+	out.quiet = 0;
+	receive();
+	/* A busy channel must not hold off the ACK timeout forever. */
+	if (out.wait_ack && (int32_t)(now_cyc() - out.ack_deadline) > 0) {
+		retry_or_drop(true);
+		return;
+	}
+	if (out.partial) {
+		out.partial = false;
+		retry_or_drop(false);
+	}
+}
+
+ESP_SDR_CODE(EVENT, mac_loop)
+static void mac_loop(void *p1, void *p2, void *p3)
+{
+	ARG_UNUSED(p1);
+	ARG_UNUSED(p2);
+	ARG_UNUSED(p3);
+
+	if (mac_setup() != 0) {
+		return;
+	}
 
 	for (;;) {
-		float p;
+		float power;
 
-		if (atomic_get(&paused)) {
-			struct paused_job *job;
-
-			/* Hand the data bank and the TX context over: drop builds, rebuild later. */
-			if (!pause_acked) {
-				build_discard();
-				out.built = false;
-				pause_acked = true;
-				k_sem_give(&pause_ack);
-			}
-			/* Taken before it runs: link_mac_run_paused() can only withdraw a waiting one. */
-			job = atomic_ptr_set(&paused_job, NULL);
-			if (job != NULL) {
-				job->fn(job->arg);
-				k_sem_give(&paused_done);
-				continue;
-			}
-			k_sleep(K_MSEC(10));
+		if (service_pause()) {
 			continue;
 		}
-		pause_acked = false;
-		if (atomic_cas(&clear_req, 1, 0)) {
-			memset(srcs, 0, sizeof(srcs));
-		}
-		if (atomic_cas(&cfg_dirty, 1, 0)) {
-			k_mutex_lock(&cfg_lock, K_FOREVER);
-			apply_cfg();
-			k_mutex_unlock(&cfg_lock);
-		}
-		if (atomic_cas(&cal_req, 1, 0)) {
-			calibrate();
-			k_sem_give(&cal_done);
-		}
-		if (atomic_cas(&client_dirty, 1, 0)) {
-			client_end_ms = 0;
-			/* Unsent frames: reuse their sequence numbers, the server sees no gap. */
-			build_discard();
-			client = client_req;
-			out.pending = false;
-			out.wait_ack = false;
-			out.next_due_us = k_ticks_to_us_floor64(k_uptime_ticks());
-		}
-		if (client.active && client.end_ms != 0 && k_uptime_get() >= client.end_ms) {
-			client.active = false;
-		}
-		if (!client.active && !out.pending && client_end_ms == 0) {
-			client_end_ms = k_uptime_get();
-		}
-
+		service_requests();
 		if (client.active && client.stream_us != 0U) {
 			stream_run();
 			continue;
 		}
-		build_poll();
-		if (!out.pending && client.active) {
-			int64_t now = k_ticks_to_us_floor64(k_uptime_ticks());
+		feed_client();
 
-			if (!job.busy && !job.ready) {
-				build_next();
-			}
-			if (job.ready && (client.rate_kbps == 0 || now >= out.next_due_us)) {
-				take_frames();
-				out.next_due_us = MAX(out.next_due_us, now - 100000);
-				for (unsigned int i = 0; i < out.n; i++) {
-					rate_charge(&out.f[i].hdr);
-				}
-			}
-		}
-
-		p = sense();
-		if (p < 0.0f) {
+		power = sense();
+		if (power < 0.0f) {
 			k_sleep(K_MSEC(10));
 			continue;
 		}
-		if (p > cca_threshold) {
-			STAT(stats.cca_busy++);
-			out.quiet = 0;
-			receive();
-			/* A busy channel must not hold off the ACK timeout forever. */
-			if (out.wait_ack && (int32_t)(now_cyc() - out.ack_deadline) > 0) {
-				retry_or_drop(true);
-				continue;
-			}
-			if (out.partial) {
-				out.partial = false;
-				retry_or_drop(false);
-			}
-			continue;
+		if (power > cca_threshold) {
+			busy_turn();
+		} else {
+			quiet_turn();
 		}
-
-		if (out.wait_ack) {
-			if ((int32_t)(now_cyc() - out.ack_deadline) > 0) {
-				retry_or_drop(true);
-			}
-			continue;
-		}
-		if (!out.pending) {
-			/*
-			 * Idle: one tick (100 us) between sense slots leaves the CPU
-			 * mostly free; the airtime covers the longer gap.
-			 */
-			k_usleep(1);
-			continue;
-		}
-		if (out.quiet < cfg.difs) {
-			out.quiet++;
-			continue;
-		}
-		if (out.backoff < 0) {
-			out.backoff = (int)(sys_rand32_get() % (out.cw + 1U));
-		}
-		if (out.backoff > 0) {
-			out.backoff--;
-			STAT(stats.backoff_slots++);
-			continue;
-		}
-		if (!out.built) {
-			rebuild();
-			if (!out.pending) {
-				continue;
-			}
-		}
-		transmit(DATA_BANK, out.len, cfg.data_air_us,
-			 cfg.phy == MAC_PHY_OFDM ? link_ofdm_tx_rate() : RADIO_RATE);
-		STAT(stats.tx_attempts++);
-		if (out.f[0].hdr.dst == MAC_ADDR_BROADCAST) {
-			out.pending = false;
-			continue;
-		}
-		/* The bank is free until a retry: build the next frames meanwhile. */
-		if (client.active && !job.busy && !job.ready) {
-			build_next();
-			out.built = false;
-		}
-		out.wait_ack = true;
-		out.ack_deadline = now_cyc() + k_us_to_cyc_ceil32(cfg.ack_timeout_us);
 	}
 }
 
 int link_mac_init(void)
 {
 	uint8_t id[8];
-	ssize_t n = 0;
+	ssize_t count = 0;
 
 #if defined(CONFIG_HWINFO)
-	n = hwinfo_get_device_id(id, sizeof(id));
+	count = hwinfo_get_device_id(id, sizeof(id));
 #endif
 	/* Zero already (PSRAM .bss is zeroed at boot, an extension's by llext): kept explicit. */
 	memset(srcs, 0, sizeof(srcs));
 	memset(&ack_tx_ctx, 0, sizeof(ack_tx_ctx));
-	cfg.addr = n > 0 ? id[n - 1] : 1U;
+	cfg.addr = count > 0 ? id[count - 1] : 1U;
 	if (cfg.addr == MAC_ADDR_BROADCAST) {
 		cfg.addr = 0xfe;
 	}
@@ -1423,10 +1511,10 @@ int link_mac_init(void)
 	return 0;
 }
 
-void link_mac_scan_split(bool on)
+void link_mac_scan_split(bool enable)
 {
-	ofdm_scan_async = on ? scan_async : NULL;
-	ofdm_scan_wait = on ? scan_wait : NULL;
+	ofdm_scan_async = enable ? scan_async : NULL;
+	ofdm_scan_wait = enable ? scan_wait : NULL;
 }
 
 bool link_mac_scan_split_get(void)
@@ -1434,22 +1522,22 @@ bool link_mac_scan_split_get(void)
 	return ofdm_scan_async != NULL;
 }
 
-void link_mac_get_cfg(struct mac_cfg *c)
+void link_mac_get_cfg(struct mac_cfg *config)
 {
 	k_mutex_lock(&cfg_lock, K_FOREVER);
-	*c = cfg;
+	*config = cfg;
 	k_mutex_unlock(&cfg_lock);
 }
 
-int link_mac_set_cfg(const struct mac_cfg *c)
+int link_mac_set_cfg(const struct mac_cfg *config)
 {
-	if (c->cw_min == 0 || c->cw_max < c->cw_min || c->amp < 1 || c->amp > 300 ||
-	    c->turn_us > 3000 ||
-	    c->data_air_us > 100000 || c->ack_air_us > 100000) {
+	if (config->cw_min == 0 || config->cw_max < config->cw_min || config->amp < 1 ||
+	    config->amp > 300 || config->turn_us > 3000 || config->data_air_us > 100000 ||
+	    config->ack_air_us > 100000) {
 		return -EINVAL;
 	}
 	k_mutex_lock(&cfg_lock, K_FOREVER);
-	cfg = *c;
+	cfg = *config;
 	k_mutex_unlock(&cfg_lock);
 	atomic_set(&cfg_dirty, 1);
 	return 0;
@@ -1471,7 +1559,7 @@ int link_mac_client_start(uint8_t dst, enum qam_mod mod, unsigned int fec, unsig
 			  unsigned int window, uint32_t duration_ms, uint32_t rate_kbps,
 			  uint32_t stream_us)
 {
-	struct qam_hdr h = {.mod = mod, .fec = (uint8_t)fec, .ncw = ncw, .full = ncw == 0,
+	struct qam_hdr header = {.mod = mod, .fec = (uint8_t)fec, .ncw = ncw, .full = ncw == 0,
 			    .pair = window == 2};
 
 	if (stream_us != 0U && (cfg.phy != MAC_PHY_OFDM || stream_us < 500U || stream_us > 100000U)) {
@@ -1482,15 +1570,15 @@ int link_mac_client_start(uint8_t dst, enum qam_mod mod, unsigned int fec, unsig
 		 * One frame per transmission, the layout from "ofdm set"; -n does not apply,
 		 * fec is an OFDM code (ofdm_fec_parse()).
 		 */
-		struct qam_hdr oh = {.mod = (uint8_t)mod, .fec = (uint8_t)fec, .full = 1};
-		size_t bytes = (unsigned int)fec < OFDM_FECS ? frame_bytes(&oh) : 0U;
+		struct qam_hdr sizing_header = {.mod = (uint8_t)mod, .fec = (uint8_t)fec, .full = 1};
+		size_t bytes = (unsigned int)fec < OFDM_FECS ? frame_bytes(&sizing_header) : 0U;
 
 		if (bytes == 0U || bytes > sizeof(payload[0])) {
 			return -EINVAL;
 		}
 		window = 1;
 		ncw = 0;
-	} else if (window < 1 || window > WIN_MAX || qam_hdr_payload_bytes(&h) == 0) {
+	} else if (window < 1 || window > WIN_MAX || qam_hdr_payload_bytes(&header) == 0) {
 		return -EINVAL;
 	}
 	/* ncw 0: full frames (as many units as fit, the last one short). */
@@ -1525,15 +1613,15 @@ bool link_mac_client_active(void)
 	return atomic_get(&client_dirty) ? client_req.active : client.active || out.pending;
 }
 
-void link_mac_get_stats(struct mac_stats *st)
+void link_mac_get_stats(struct mac_stats *snapshot)
 {
 	k_spinlock_key_t key = k_spin_lock(&stats_lock);
 
-	*st = stats;
+	*snapshot = stats;
 	k_spin_unlock(&stats_lock, key);
 }
 
-int link_mac_dump_take(const uint32_t **words, size_t *n, bool decoded, k_timeout_t timeout)
+int link_mac_dump_take(const uint32_t **words, size_t *count, bool decoded, k_timeout_t timeout)
 {
 	atomic_val_t req = decoded ? 2 : 1;
 
@@ -1550,7 +1638,7 @@ int link_mac_dump_take(const uint32_t **words, size_t *n, bool decoded, k_timeou
 		}
 	}
 	*words = dump_words;
-	*n = dump_n;
+	*count = dump_n;
 	return 0;
 }
 
@@ -1614,35 +1702,35 @@ static void bench_decode(void *arg)
 {
 	struct bench_decode *job = arg;
 	size_t words;
-	uint32_t *tx = esp_sdr_tx_loop_buf(DATA_BANK, &words);
-	uint32_t *rx = esp_sdr_tx_loop_buf(ACK_BANK, &words);
-	struct qam_hdr h = {.type = MAC_DATA, .mod = (uint8_t)job->mod, .fec = QAM_FEC_RS,
+	uint32_t *tx_buf = esp_sdr_tx_loop_buf(DATA_BANK, &words);
+	uint32_t *rx_buf = esp_sdr_tx_loop_buf(ACK_BANK, &words);
+	struct qam_hdr header = {.type = MAC_DATA, .mod = (uint8_t)job->mod, .fec = QAM_FEC_RS,
 			    .ncw = (uint8_t)qam_ncw_max(job->mod, QAM_FEC_RS),
 			    .dst = 1, .src = 2, .seq = 7};
-	size_t len, n = WINDOW_SAMPLES;
-	uint32_t t0;
+	size_t len, sample_count = WINDOW_SAMPLES;
+	uint32_t start_cyc;
 
-	for (size_t i = 0; i < qam_payload_bytes(QAM_FEC_RS, h.ncw); i++) {
+	for (size_t i = 0; i < qam_payload_bytes(QAM_FEC_RS, header.ncw); i++) {
 		payload[0][i] = (uint8_t)(i * 37U + 11U);
 	}
 	qam_tx_init(&qam_tx_ctx, job->mod, cfg.amp);
-	t0 = now_cyc();
-	len = qam_tx_build(&qam_tx_ctx, &h, payload[0], tx);
-	job->build_us = cyc_us(now_cyc() - t0);
+	start_cyc = now_cyc();
+	len = qam_tx_build(&qam_tx_ctx, &header, payload[0], tx_buf);
+	job->build_us = cyc_us(now_cyc() - start_cyc);
 	if (len == 0) {
 		job->ret = -EINVAL;
 		return;
 	}
 	/* Loop it into a capture window in receive word order (Q low, I high). */
-	for (size_t i = 0; i < n; i++) {
-		uint32_t w = tx[(i + 1000) % len];
+	for (size_t i = 0; i < sample_count; i++) {
+		uint32_t word = tx_buf[(i + 1000) % len];
 
-		rx[i] = ((w >> 10) & 0x3ffU) | ((w & 0x3ffU) << 10);
+		rx_buf[i] = ((word >> 10) & 0x3ffU) | ((word & 0x3ffU) << 10);
 	}
 	qam_rx_ctx.carrier_hz = 0.0f;
-	t0 = now_cyc();
-	job->ret = qam_rx_decode(&qam_rx_ctx, rx, n, &h, job->info);
-	job->decode_us = cyc_us(now_cyc() - t0);
+	start_cyc = now_cyc();
+	job->ret = qam_rx_decode(&qam_rx_ctx, rx_buf, sample_count, &header, job->info);
+	job->decode_us = cyc_us(now_cyc() - start_cyc);
 	qam_rx_ctx.carrier_hz = (float)cfg.freq_mhz * 1e6f;
 	qam_tx_init(&qam_tx_ctx, QAM_QPSK, cfg.amp);
 }

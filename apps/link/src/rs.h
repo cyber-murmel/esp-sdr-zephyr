@@ -22,13 +22,13 @@
 /* Build the field and encoder tables; call once before the others. */
 void rs_init(void);
 
-/* Append RS_NROOTS parity bytes to cw[0..RS_K) in cw[RS_K..RS_N). */
-void rs_encode(uint8_t *cw);
+/* Append RS_NROOTS parity bytes to codeword[0..RS_K) in codeword[RS_K..RS_N). */
+void rs_encode(uint8_t *codeword);
 
 /*
- * Correct cw in place. Returns the number of corrected bytes (0 for a clean
+ * Correct codeword in place. Returns the number of corrected bytes (0 for a clean
  * codeword) or -1 if it is not correctable.
  */
-int rs_decode(uint8_t *cw);
+int rs_decode(uint8_t *codeword);
 
 #endif /* LINK_RS_H_ */

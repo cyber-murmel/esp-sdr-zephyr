@@ -70,19 +70,19 @@ static uint32_t cyc(void)
  * Longest frame (transmit samples): the DAC bank, and one copy plus the wrap
  * margin in the receive window (ofdm_rx_window()).
  */
-static void layout_limit(struct ofdm_cfg *c)
+static void layout_limit(struct ofdm_cfg *config)
 {
 	size_t bank = WINDOW - 2U * OFDM_NFFT_MAX / 4U;
-	size_t rx = (WINDOW - OFDM_RX_WRAP_MARGIN(OFDM_NFFT_MAX, OFDM_NFFT_MAX / 4U)) * c->rx_div;
+	size_t rx_limit = (WINDOW - OFDM_RX_WRAP_MARGIN(OFDM_NFFT_MAX, OFDM_NFFT_MAX / 4U)) * config->rx_div;
 
-	c->max_samples = MIN(bank, rx);
+	config->max_samples = MIN(bank, rx_limit);
 }
 
 /* 80 or 40 MS/s; the receiver below 40 MS/s has no rate. */
-static bool rates_ok(const struct ofdm_cfg *c)
+static bool rates_ok(const struct ofdm_cfg *config)
 {
-	return (c->sample_rate_hz == 80000000U || c->sample_rate_hz == 40000000U) &&
-	       c->sample_rate_hz / c->rx_div >= 40000000U;
+	return (config->sample_rate_hz == 80000000U || config->sample_rate_hz == 40000000U) &&
+	       config->sample_rate_hz / config->rx_div >= 40000000U;
 }
 
 enum esp_sdr_rate link_ofdm_tx_rate(void)
@@ -123,7 +123,7 @@ static int prepare(const struct shell *sh)
 static void show(const struct shell *sh)
 {
 	size_t bits = ofdm_frame_bits(&ctx, mod);
-	float us = (float)ctx.len * 1e6f / (float)cfg.sample_rate_hz;
+	float frame_us = (float)ctx.len * 1e6f / (float)cfg.sample_rate_hz;
 
 	shell_print(sh, "%s, %u subcarriers, %.3f MHz (asked %.3f), spacing %.1f kHz, fft %u, "
 		    "cp %u, %u pilots%s, %u header + %u data symbols", mod_names[mod],
@@ -132,8 +132,8 @@ static void show(const struct shell *sh)
 		    cfg.smooth ? " smoothed" : "", ctx.nhdr, ctx.ndata);
 	shell_print(sh, "frame %u samples at %u MS/s (%.1f us), %u bits: %.2f Mbit/s on air, "
 		    "tx rms %d, rx at %u MS/s (fft %u)%s",
-		    (unsigned int)ctx.len, cfg.sample_rate_hz / 1000000U, (double)us,
-		    (unsigned int)bits, (double)(bits / us),
+		    (unsigned int)ctx.len, cfg.sample_rate_hz / 1000000U, (double)frame_us,
+		    (unsigned int)bits, (double)(bits / frame_us),
 		    cfg.amp, cfg.sample_rate_hz / cfg.rx_div / 1000000U, ctx.rnfft,
 		    IS_ENABLED(CONFIG_APP_OFDM_ESP_DSP) ? ", esp-dsp fft" : ", C fft");
 }
@@ -155,32 +155,33 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-/* One key into @p c (or @p m); false if unknown. */
-static bool set_key(struct ofdm_cfg *c, enum ofdm_mod *m, const char *k, const char *v)
+/* One key into @p config (or @p mod_out); false if unknown. */
+static bool set_key(struct ofdm_cfg *config, enum ofdm_mod *mod_out, const char *key,
+		    const char *value)
 {
-	if (strcmp(k, "bw") == 0) {
-		c->bandwidth_hz = (uint32_t)(strtof(v, NULL) * 1e6f);
-	} else if (strcmp(k, "ch") == 0) {
-		c->channels = (unsigned int)strtoul(v, NULL, 0);
-	} else if (strcmp(k, "cp") == 0) {
-		c->cp_div = (unsigned int)strtoul(v, NULL, 0);
-	} else if (strcmp(k, "amp") == 0) {
-		c->amp = (int)strtol(v, NULL, 0);
-	} else if (strcmp(k, "fs") == 0) {
-		c->sample_rate_hz = (uint32_t)strtoul(v, NULL, 0) * 1000000U;
-	} else if (strcmp(k, "rxdiv") == 0) {
-		c->rx_div = (unsigned int)strtoul(v, NULL, 0);
-	} else if (strcmp(k, "syms") == 0) {
-		c->symbols = (unsigned int)strtoul(v, NULL, 0);
-	} else if (strcmp(k, "pilots") == 0) {
-		c->pilots = (unsigned int)strtoul(v, NULL, 0);
-	} else if (strcmp(k, "smooth") == 0) {
-		c->smooth = strtoul(v, NULL, 0) != 0U;
-	} else if (strcmp(k, "mod") == 0) {
-		*m = OFDM_MODS;
+	if (strcmp(key, "bw") == 0) {
+		config->bandwidth_hz = (uint32_t)(strtof(value, NULL) * 1e6f);
+	} else if (strcmp(key, "ch") == 0) {
+		config->channels = (unsigned int)strtoul(value, NULL, 0);
+	} else if (strcmp(key, "cp") == 0) {
+		config->cp_div = (unsigned int)strtoul(value, NULL, 0);
+	} else if (strcmp(key, "amp") == 0) {
+		config->amp = (int)strtol(value, NULL, 0);
+	} else if (strcmp(key, "fs") == 0) {
+		config->sample_rate_hz = (uint32_t)strtoul(value, NULL, 0) * 1000000U;
+	} else if (strcmp(key, "rxdiv") == 0) {
+		config->rx_div = (unsigned int)strtoul(value, NULL, 0);
+	} else if (strcmp(key, "syms") == 0) {
+		config->symbols = (unsigned int)strtoul(value, NULL, 0);
+	} else if (strcmp(key, "pilots") == 0) {
+		config->pilots = (unsigned int)strtoul(value, NULL, 0);
+	} else if (strcmp(key, "smooth") == 0) {
+		config->smooth = strtoul(value, NULL, 0) != 0U;
+	} else if (strcmp(key, "mod") == 0) {
+		*mod_out = OFDM_MODS;
 		for (int i = 0; i < OFDM_MODS; i++) {
-			if (strcmp(v, mod_names[i]) == 0) {
-				*m = (enum ofdm_mod)i;
+			if (strcmp(value, mod_names[i]) == 0) {
+				*mod_out = (enum ofdm_mod)i;
 			}
 		}
 	} else {
@@ -192,11 +193,11 @@ static bool set_key(struct ofdm_cfg *c, enum ofdm_mod *m, const char *k, const c
 /* Several pairs at once: the layout is checked on the whole combination. */
 static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 {
-	struct ofdm_cfg c = cfg;
-	enum ofdm_mod m = mod;
+	struct ofdm_cfg trial = cfg;
+	enum ofdm_mod trial_mod = mod;
 
 	for (size_t i = 1; i + 1 < argc; i += 2) {
-		if (!set_key(&c, &m, argv[i], argv[i + 1])) {
+		if (!set_key(&trial, &trial_mod, argv[i], argv[i + 1])) {
 			argc = 0;
 			break;
 		}
@@ -207,19 +208,19 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 			    "rxdiv 1|2 fs 80|40 pilots 1..4 smooth 0|1");
 		return -EINVAL;
 	}
-	layout_limit(&c);
+	layout_limit(&trial);
 	/* The MAC builds and decodes with this context: hold it off meanwhile. */
 	link_mac_pause(true);
-	if (m >= OFDM_MODS || !rates_ok(&c) || ofdm_init(&ctx, &c) != 0 || c.amp < 1 ||
-	    c.amp > 400) {
+	if (trial_mod >= OFDM_MODS || !rates_ok(&trial) || ofdm_init(&ctx, &trial) != 0 || trial.amp < 1 ||
+	    trial.amp > 400) {
 		ready = false;
 		(void)prepare(sh);
 		link_mac_pause(false);
 		shell_error(sh, "no frame layout for that, unchanged");
 		return -EINVAL;
 	}
-	cfg = c;
-	mod = m;
+	cfg = trial;
+	mod = trial_mod;
 	ready = false;
 	(void)prepare(sh);
 	link_mac_pause(false);
@@ -229,14 +230,14 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_tx(const struct shell *sh, size_t argc, char **argv)
 {
-	uint32_t ms = 10000, t0;
+	uint32_t millis = 10000, start, build_us;
 	size_t words;
 	uint32_t *bank;
 	int ret;
 
 	for (size_t i = 1; i + 1 < argc; i += 2) {
 		if (strcmp(argv[i], "-t") == 0) {
-			ms = (uint32_t)(strtof(argv[i + 1], NULL) * 1000.0f);
+			millis = (uint32_t)(strtof(argv[i + 1], NULL) * 1000.0f);
 		}
 	}
 	if (prepare(sh) != 0) {
@@ -244,16 +245,16 @@ static int cmd_tx(const struct shell *sh, size_t argc, char **argv)
 	}
 	link_mac_pause(true);
 	bank = esp_sdr_tx_loop_buf(TX_BANK, &words);
-	t0 = cyc();
+	start = cyc();
 	(void)ofdm_tx_build(&ctx, &txb, mod, ref_hdr, ref_bits, bank);
-	t0 = k_cyc_to_us_floor32(cyc() - t0);
+	build_us = k_cyc_to_us_floor32(cyc() - start);
 	ret = esp_sdr_tx_loop_begin(TX_RATE);
 	if (ret == 0) {
 		ret = esp_sdr_tx_loop_start(TX_BANK, ctx.len);
 		if (ret == 0) {
 			shell_print(sh, "looping %u samples for %u ms (built in %u us, %u clipped)",
-				    (unsigned int)ctx.len, ms, t0, txb.clipped);
-			k_msleep(ms);
+				    (unsigned int)ctx.len, millis, build_us, txb.clipped);
+			k_msleep(millis);
 		}
 		esp_sdr_tx_loop_end();
 	}
@@ -271,184 +272,239 @@ static void print_channel(const struct shell *sh)
 	char line[100];
 	int len = 0;
 
-	for (unsigned int a = 0; a < cfg.channels; a++) {
-		struct ofdm_cf e = ctx.eq[a];
+	for (unsigned int chan = 0; chan < cfg.channels; chan++) {
+		struct ofdm_cf gain = ctx.eq[chan];
 
-		mean += e.re * e.re + e.im * e.im;
+		mean += gain.re * gain.re + gain.im * gain.im;
 	}
 	mean /= (float)cfg.channels;
 	shell_print(sh, "channel |H| dB vs mean, subcarriers from lowest frequency:");
-	for (unsigned int a = 0; a < cfg.channels; a++) {
-		struct ofdm_cf e = ctx.eq[a];
-		float g = e.re * e.re + e.im * e.im;
-		int db = g > 0.0f ? (int)lrintf(10.0f * log10f(mean / g)) : -99;
+	for (unsigned int chan = 0; chan < cfg.channels; chan++) {
+		struct ofdm_cf gain = ctx.eq[chan];
+		float power = gain.re * gain.re + gain.im * gain.im;
+		int rel_db = power > 0.0f ? (int)lrintf(10.0f * log10f(mean / power)) : -99;
 
-		len += snprintf(&line[len], sizeof(line) - len, "%4d", db);
-		if (len > (int)sizeof(line) - 6 || a + 1 == cfg.channels) {
+		len += snprintf(&line[len], sizeof(line) - len, "%4d", rel_db);
+		if (len > (int)sizeof(line) - 6 || chan + 1 == cfg.channels) {
 			shell_print(sh, "%s", line);
 			len = 0;
 		}
 	}
 }
 
+/* Bit errors of the first @p bits bits of rx_bits against @p ref, ignoring the padding of the last byte. */
+ESP_SDR_CODE(COLD, frame_bit_errors)
+static uint32_t frame_bit_errors(const uint8_t *ref, size_t bits)
+{
+	uint32_t errors = 0;
+
+	for (size_t i = 0; i < (bits + 7U) / 8U; i++) {
+		uint8_t diff = rx_bits[i] ^ ref[i];
+
+		if (i == (bits - 1U) / 8U && (bits & 7U) != 0U) {
+			diff &= (uint8_t)(0xffU << (8U - (bits & 7U)));
+		}
+		errors += (uint32_t)__builtin_popcount(diff);
+	}
+	return errors;
+}
+
+struct rx_opts {
+	uint32_t count;
+	bool verbose, full, dump, cmp;
+};
+
+struct rx_totals {
+	uint32_t found, bad, hbad;
+	uint64_t errs, errs_f, errs_d, prof[3], cap_us;
+	float mer, cfo, mer_min;
+};
+
+/* The decoder state after the header, to run the payload decode again on the same samples. */
+struct rx_saved {
+	struct ofdm_cf trk, rate, u;
+	bool wrapped;
+};
+
+ESP_SDR_CODE(COLD, rx_save)
+static void rx_save(struct rx_saved *saved)
+{
+	saved->trk = ctx.w0.trk;
+	saved->rate = ctx.w0.rate;
+	saved->u = ctx.w0.u;
+	saved->wrapped = ctx.w0.wrapped;
+}
+
+ESP_SDR_CODE(COLD, rx_restore)
+static void rx_restore(const struct rx_saved *saved)
+{
+	ctx.w0.trk = saved->trk;
+	ctx.w0.rate = saved->rate;
+	ctx.w0.u = saved->u;
+	ctx.w0.wrapped = saved->wrapped;
+}
+
+ESP_SDR_CODE(COLD, rx_args)
+static void rx_args(size_t argc, char **argv, struct rx_opts *opts)
+{
+	for (size_t i = 1; i < argc; i++) {
+		if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
+			opts->count = (uint32_t)strtoul(argv[++i], NULL, 0);
+		} else if (strcmp(argv[i], "-v") == 0) {
+			opts->verbose = true;
+		} else if (strcmp(argv[i], "-w") == 0) {
+			opts->full = true;
+		} else if (strcmp(argv[i], "-d") == 0) {
+			opts->dump = true;
+		} else if (strcmp(argv[i], "-c") == 0) {
+			opts->cmp = true;
+		}
+	}
+}
+
+/* The same samples through the float decoder (a diagnostic pointer forces it), then through the
+ * vector decoder on the scalar derotation.
+ */
+ESP_SDR_CODE(COLD, rx_compare)
+static void rx_compare(const struct esp_sdr_rx_burst *burst, struct ofdm_rx_info *info,
+		       const struct rx_saved *saved, size_t bits, struct rx_totals *totals)
+{
+	static ESP_SDR_DATA(BULK, dummy) float dummy[OFDM_CH_MAX];
+
+	rx_restore(saved);
+	ctx.sc_err = dummy;
+	ofdm_rx_finish(&ctx, burst->words, mod, rx_bits, info);
+	ctx.sc_err = NULL;
+	totals->errs_f += frame_bit_errors(ref_bits, bits);
+	if (ofdm_vec_derot) {
+		rx_restore(saved);
+		ofdm_vec_derot = false;
+		ofdm_rx_finish(&ctx, burst->words, mod, rx_bits, info);
+		ofdm_vec_derot = true;
+		totals->errs_d += frame_bit_errors(ref_bits, bits);
+	}
+}
+
+/* The capture of a frame with errors, as "link dump" prints it. */
+ESP_SDR_CODE(COLD, rx_dump)
+static void rx_dump(const struct shell *sh, const struct esp_sdr_rx_burst *burst, uint32_t errors,
+		    const struct ofdm_rx_info *info)
+{
+	shell_print(sh, "frame with %u bit errors, start %d, MER %.1f dB", errors, info->start,
+		    (double)info->mer_db);
+	shell_print(sh, "dump %u words", (unsigned int)burst->count);
+	for (size_t i = 0; i < burst->count; i += 8) {
+		char line[96];
+		int len = 0;
+
+		for (size_t j = i; j < MIN(i + 8U, burst->count); j++) {
+			len += snprintf(&line[len], sizeof(line) - len, "%08x ", burst->words[j]);
+		}
+		shell_print(sh, "%s", line);
+	}
+	shell_print(sh, "dump end");
+}
+
+/* The capture and decode loop; with -d it stops at the first frame with errors. */
+ESP_SDR_CODE(COLD, rx_loop)
+static void rx_loop(const struct shell *sh, struct rx_opts *opts, struct rx_totals *totals,
+		    size_t bits)
+{
+	for (uint32_t k = 0; k < opts->count; k++) {
+		struct esp_sdr_rx_burst burst;
+		struct ofdm_rx_info info;
+		struct rx_saved saved;
+		uint32_t start = cyc(), errors;
+
+		/* Two frames hold a whole copy wherever the capture starts. */
+		if (esp_sdr_rx_capture(RX_RATE,
+				       opts->full ? WINDOW : MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)),
+				       &burst) != 0) {
+			continue;
+		}
+		totals->cap_us += k_cyc_to_us_floor32(cyc() - start);
+		if (ofdm_rx_begin(&ctx, burst.words, burst.count, rx_hdr, &info) != 0) {
+			continue;
+		}
+		totals->found++;
+		totals->hbad += memcmp(rx_hdr, ref_hdr, sizeof(rx_hdr)) != 0;
+		rx_save(&saved);
+		ofdm_rx_finish(&ctx, burst.words, mod, rx_bits, &info);
+		errors = frame_bit_errors(ref_bits, bits);
+		totals->errs += errors;
+		totals->bad += errors != 0U;
+		if (opts->cmp) {
+			rx_compare(&burst, &info, &saved, bits, totals);
+		}
+		if (opts->dump && errors != 0U) {
+			rx_dump(sh, &burst, errors, &info);
+			opts->count = k + 1U;
+			break;
+		}
+		totals->mer += info.mer_db;
+		totals->mer_min = MIN(totals->mer_min, info.mer_db);
+		totals->cfo += info.cfo_hz;
+		for (int i = 0; i < 3; i++) {
+			totals->prof[i] += k_cyc_to_us_floor32(info.prof[i]);
+		}
+	}
+}
+
+ESP_SDR_CODE(COLD, rx_summary)
+static void rx_summary(const struct shell *sh, const struct rx_opts *opts,
+		       const struct rx_totals *totals, size_t bits)
+{
+	uint32_t found = totals->found;
+	double frame_bits = (double)found * (double)bits;
+
+	shell_print(sh, "found %u/%u, header errors %u, frame errors %u, bit errors %llu/%llu "
+		    "(BER %.2e)", found, opts->count, totals->hbad, totals->bad, totals->errs,
+		    (uint64_t)found * bits, found ? (double)totals->errs / frame_bits : 0.0);
+	if (opts->cmp) {
+		shell_print(sh, "same samples through the float decoder: bit errors %llu (BER %.2e)",
+			    totals->errs_f, found ? (double)totals->errs_f / frame_bits : 0.0);
+		shell_print(sh, "same samples, scalar derotation: bit errors %llu (BER %.2e)",
+			    totals->errs_d, found ? (double)totals->errs_d / frame_bits : 0.0);
+	}
+	if (found == 0) {
+		return;
+	}
+	shell_print(sh, "MER %.1f dB avg, %.1f min, cfo %.1f kHz; us per frame: search %llu, "
+		    "channel+header %llu, data %llu (capture %llu)",
+		    (double)(totals->mer / found), (double)totals->mer_min,
+		    (double)(totals->cfo / found / 1e3f), totals->prof[0] / found,
+		    totals->prof[1] / found, totals->prof[2] / found, totals->cap_us / opts->count);
+	{
+		float emax = 0.0f;
+
+		for (unsigned int chan = 0; chan < cfg.channels; chan++) {
+			emax = MAX(emax, MAX(fabsf(ctx.eq[chan].re), fabsf(ctx.eq[chan].im)));
+		}
+		shell_print(sh, "vector equalizer: sar 16qam %d, 64qam %d (0: float decoder); "
+			    "max |eq| %.4f, fscale %.3f",
+			    ctx.veq[0].sar, ctx.veq[1].sar, (double)emax, (double)ctx.fscale);
+	}
+	if (opts->verbose) {
+		print_channel(sh);
+	}
+}
+
 ESP_SDR_CODE(COLD, cmd_rx)
 static int cmd_rx(const struct shell *sh, size_t argc, char **argv)
 {
-	uint32_t n = 100, found = 0, bad = 0, hbad = 0;
-	uint64_t errs = 0, prof[3] = {0}, cap_us = 0;
-	float mer = 0.0f, cfo = 0.0f, mer_min = 99.0f;
-	bool verbose = false, full = false, dump = false, cmp = false;
-	uint64_t errs_f = 0, errs_d = 0;
-	struct ofdm_cf sv_trk = {0}, sv_rate = {0}, sv_u = {0};
-	bool sv_wrapped = false;
+	struct rx_opts opts = {.count = 100};
+	struct rx_totals totals = {.mer_min = 99.0f};
 	size_t bits;
 
-	for (size_t i = 1; i < argc; i++) {
-		if (strcmp(argv[i], "-n") == 0 && i + 1 < argc) {
-			n = (uint32_t)strtoul(argv[++i], NULL, 0);
-		} else if (strcmp(argv[i], "-v") == 0) {
-			verbose = true;
-		} else if (strcmp(argv[i], "-w") == 0) {
-			full = true;
-		} else if (strcmp(argv[i], "-d") == 0) {
-			dump = true;
-		} else if (strcmp(argv[i], "-c") == 0) {
-			cmp = true;
-		}
-	}
+	rx_args(argc, argv, &opts);
 	if (prepare(sh) != 0) {
 		return -EINVAL;
 	}
 	bits = ofdm_frame_bits(&ctx, mod);
 	link_mac_pause(true);
-	for (uint32_t k = 0; k < n; k++) {
-		struct esp_sdr_rx_burst b;
-		struct ofdm_rx_info info;
-		uint32_t t0 = cyc(), e = 0;
-
-		/* Two frames hold a whole copy wherever the capture starts. */
-		if (esp_sdr_rx_capture(RX_RATE, full ? WINDOW : MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)),
-				       &b) != 0) {
-			continue;
-		}
-		cap_us += k_cyc_to_us_floor32(cyc() - t0);
-		if (ofdm_rx_begin(&ctx, b.words, b.count, rx_hdr, &info) != 0) {
-			continue;
-		}
-		found++;
-		hbad += memcmp(rx_hdr, ref_hdr, sizeof(rx_hdr)) != 0;
-		sv_trk = ctx.w0.trk;
-		sv_rate = ctx.w0.rate;
-		sv_u = ctx.w0.u;
-		sv_wrapped = ctx.w0.wrapped;
-		ofdm_rx_finish(&ctx, b.words, mod, rx_bits, &info);
-		for (size_t i = 0; i < (bits + 7U) / 8U; i++) {
-			uint8_t d = rx_bits[i] ^ ref_bits[i];
-
-			if (i == (bits - 1U) / 8U && (bits & 7U) != 0U) {
-				d &= (uint8_t)(0xffU << (8U - (bits & 7U)));
-			}
-			e += (uint32_t)__builtin_popcount(d);
-		}
-		errs += e;
-		bad += e != 0U;
-		if (cmp) {
-			/* The same samples through the float decoder (a diagnostic pointer forces it). */
-			static ESP_SDR_DATA(BULK, dummy) float dummy[OFDM_CH_MAX];
-			uint32_t ef = 0;
-
-			ctx.w0.trk = sv_trk;
-			ctx.w0.rate = sv_rate;
-			ctx.w0.u = sv_u;
-			ctx.w0.wrapped = sv_wrapped;
-			ctx.sc_err = dummy;
-			ofdm_rx_finish(&ctx, b.words, mod, rx_bits, &info);
-			ctx.sc_err = NULL;
-			for (size_t i = 0; i < (bits + 7U) / 8U; i++) {
-				uint8_t d = rx_bits[i] ^ ref_bits[i];
-
-				if (i == (bits - 1U) / 8U && (bits & 7U) != 0U) {
-					d &= (uint8_t)(0xffU << (8U - (bits & 7U)));
-				}
-				ef += (uint32_t)__builtin_popcount(d);
-			}
-			errs_f += ef;
-			/* And the vector decoder on the scalar derotation. */
-			if (ofdm_vec_derot) {
-				ef = 0;
-				ctx.w0.trk = sv_trk;
-				ctx.w0.rate = sv_rate;
-				ctx.w0.u = sv_u;
-			ctx.w0.wrapped = sv_wrapped;
-				ofdm_vec_derot = false;
-				ofdm_rx_finish(&ctx, b.words, mod, rx_bits, &info);
-				ofdm_vec_derot = true;
-				for (size_t i = 0; i < (bits + 7U) / 8U; i++) {
-					uint8_t d = rx_bits[i] ^ ref_bits[i];
-
-					if (i == (bits - 1U) / 8U && (bits & 7U) != 0U) {
-						d &= (uint8_t)(0xffU << (8U - (bits & 7U)));
-					}
-					ef += (uint32_t)__builtin_popcount(d);
-				}
-				errs_d += ef;
-			}
-		}
-		if (dump && e != 0U) {
-			/* The capture of this frame, as "link dump" prints it, then stop. */
-			shell_print(sh, "frame with %u bit errors, start %d, MER %.1f dB", e, info.start,
-				    (double)info.mer_db);
-			shell_print(sh, "dump %u words", (unsigned int)b.count);
-			for (size_t i = 0; i < b.count; i += 8) {
-				char line[96];
-				int len = 0;
-
-				for (size_t j = i; j < MIN(i + 8U, b.count); j++) {
-					len += snprintf(&line[len], sizeof(line) - len, "%08x ",
-							b.words[j]);
-				}
-				shell_print(sh, "%s", line);
-			}
-			shell_print(sh, "dump end");
-			n = k + 1U;
-			break;
-		}
-		mer += info.mer_db;
-		mer_min = MIN(mer_min, info.mer_db);
-		cfo += info.cfo_hz;
-		for (int i = 0; i < 3; i++) {
-			prof[i] += k_cyc_to_us_floor32(info.prof[i]);
-		}
-	}
+	rx_loop(sh, &opts, &totals, bits);
 	link_mac_pause(false);
-	shell_print(sh, "found %u/%u, header errors %u, frame errors %u, bit errors %llu/%llu "
-		    "(BER %.2e)", found, n, hbad, bad, errs, (uint64_t)found * bits,
-		    found ? (double)errs / ((double)found * (double)bits) : 0.0);
-	if (cmp) {
-		shell_print(sh, "same samples through the float decoder: bit errors %llu (BER %.2e)",
-			    errs_f, found ? (double)errs_f / ((double)found * (double)bits) : 0.0);
-		shell_print(sh, "same samples, scalar derotation: bit errors %llu (BER %.2e)", errs_d,
-			    found ? (double)errs_d / ((double)found * (double)bits) : 0.0);
-	}
-	if (found > 0) {
-		shell_print(sh, "MER %.1f dB avg, %.1f min, cfo %.1f kHz; us per frame: search %llu, "
-			    "channel+header %llu, data %llu (capture %llu)",
-			    (double)(mer / found), (double)mer_min, (double)(cfo / found / 1e3f),
-			    prof[0] / found, prof[1] / found, prof[2] / found, cap_us / n);
-		{
-			float emax = 0.0f;
-
-			for (unsigned int a = 0; a < cfg.channels; a++) {
-				emax = MAX(emax, MAX(fabsf(ctx.eq[a].re), fabsf(ctx.eq[a].im)));
-			}
-			shell_print(sh, "vector equalizer: sar 16qam %d, 64qam %d (0: float decoder); "
-				    "max |eq| %.4f, fscale %.3f",
-				    ctx.veq[0].sar, ctx.veq[1].sar, (double)emax, (double)ctx.fscale);
-		}
-		if (verbose) {
-			print_channel(sh);
-		}
-	}
+	rx_summary(sh, &opts, &totals, bits);
 	shell_print(sh, "rx done");
 	return 0;
 }
@@ -479,14 +535,14 @@ static void stream_hdr(uint8_t *hdr, uint32_t seq)
 static int cmd_snr(const struct shell *sh, size_t argc, char **argv)
 {
 	static ESP_SDR_DATA(BULK, sc) float sc[OFDM_CH_MAX];
-	uint32_t n = 50, found = 0;
+	uint32_t count = 50, found = 0;
 	enum ofdm_mod keep = mod;
 	char line[100];
 	int len = 0;
 
 	for (size_t i = 1; i + 1 < argc; i += 2) {
 		if (strcmp(argv[i], "-n") == 0) {
-			n = (uint32_t)strtoul(argv[i + 1], NULL, 0);
+			count = (uint32_t)strtoul(argv[i + 1], NULL, 0);
 		}
 	}
 	if (prepare(sh) != 0) {
@@ -496,26 +552,26 @@ static int cmd_snr(const struct shell *sh, size_t argc, char **argv)
 	memset(sc, 0, sizeof(sc));
 	ctx.sc_err = sc;
 	link_mac_pause(true);
-	for (uint32_t k = 0; k < n; k++) {
-		struct esp_sdr_rx_burst b;
+	for (uint32_t k = 0; k < count; k++) {
+		struct esp_sdr_rx_burst burst;
 		struct ofdm_rx_info info;
 
-		if (esp_sdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &b) != 0 ||
-		    ofdm_rx_begin(&ctx, b.words, b.count, rx_hdr, &info) != 0) {
+		if (esp_sdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &burst) != 0 ||
+		    ofdm_rx_begin(&ctx, burst.words, burst.count, rx_hdr, &info) != 0) {
 			continue;
 		}
-		ofdm_rx_finish(&ctx, b.words, OFDM_QPSK, rx_bits, &info);
+		ofdm_rx_finish(&ctx, burst.words, OFDM_QPSK, rx_bits, &info);
 		found++;
 	}
 	link_mac_pause(false);
 	ctx.sc_err = NULL;
 	mod = keep;
 	shell_print(sh, "snr: %u frames, per subcarrier from the lowest frequency (dB):", found);
-	for (unsigned int a = 0; a < cfg.channels && found > 0; a++) {
-		float e = sc[a] / (float)(found * ctx.ndata);
+	for (unsigned int chan = 0; chan < cfg.channels && found > 0; chan++) {
+		float error = sc[chan] / (float)(found * ctx.ndata);
 
-		len += snprintf(&line[len], sizeof(line) - len, "%3d", (int)lrintf(-10.0f * log10f(e)));
-		if (len > (int)sizeof(line) - 6 || a + 1 == cfg.channels) {
+		len += snprintf(&line[len], sizeof(line) - len, "%3d", (int)lrintf(-10.0f * log10f(error)));
+		if (len > (int)sizeof(line) - 6 || chan + 1 == cfg.channels) {
 			shell_print(sh, "%s", line);
 			len = 0;
 		}
@@ -585,14 +641,14 @@ static int cmd_split(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_stx(const struct shell *sh, size_t argc, char **argv)
 {
-	uint32_t ms = 5000, period_us = 8000, seq = 0, over = 0, build_max = 0;
+	uint32_t millis = 5000, period_us = 8000, seq = 0, over = 0, build_max = 0;
 	uint8_t hdr[HDR_BITS / 8U];
 	size_t words;
 	int bank = 0, ret;
 
 	for (size_t i = 1; i + 1 < argc; i += 2) {
 		if (strcmp(argv[i], "-t") == 0) {
-			ms = (uint32_t)(strtof(argv[i + 1], NULL) * 1000.0f);
+			millis = (uint32_t)(strtof(argv[i + 1], NULL) * 1000.0f);
 		} else if (strcmp(argv[i], "-p") == 0) {
 			period_us = (uint32_t)strtoul(argv[i + 1], NULL, 0);
 		}
@@ -610,8 +666,8 @@ static int cmd_stx(const struct shell *sh, size_t argc, char **argv)
 		uint32_t period = k_us_to_cyc_ceil32(period_us);
 
 		ret = esp_sdr_tx_loop_start(bank, ctx.len);
-		while (ret == 0 && k_cyc_to_ms_floor32(cyc() - start) < ms) {
-			uint32_t t0 = cyc(), b;
+		while (ret == 0 && k_cyc_to_ms_floor32(cyc() - start) < millis) {
+			uint32_t began = cyc(), build_us;
 
 			seq++;
 			bank ^= 1;
@@ -619,8 +675,8 @@ static int cmd_stx(const struct shell *sh, size_t argc, char **argv)
 			stream_hdr(hdr, seq);
 			(void)ofdm_tx_build(&ctx, &txb, mod, hdr, stream_bits,
 					    esp_sdr_tx_loop_buf(bank, &words));
-			b = k_cyc_to_us_floor32(cyc() - t0);
-			build_max = MAX(build_max, b);
+			build_us = k_cyc_to_us_floor32(cyc() - began);
+			build_max = MAX(build_max, build_us);
 			deadline += period;
 			if ((int32_t)(cyc() - deadline) > 0) {
 				over++;
@@ -639,9 +695,14 @@ static int cmd_stx(const struct shell *sh, size_t argc, char **argv)
 	return ret;
 }
 
+static uint32_t hdr_word(const uint8_t *bytes)
+{
+	return (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+}
+
 static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 {
-	uint32_t ms = 5000, caps = 0, found = 0, hdr_bad = 0, dup = 0, bad = 0, good = 0, seen = 0;
+	uint32_t millis = 5000, caps = 0, found = 0, hdr_bad = 0, dup = 0, bad = 0, good = 0, seen = 0;
 	uint32_t last = 0, first = 0, lost = 0;
 	uint64_t errs = 0;
 	float mer = 0.0f;
@@ -651,7 +712,7 @@ static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 
 	for (size_t i = 1; i + 1 < argc; i += 2) {
 		if (strcmp(argv[i], "-t") == 0) {
-			ms = (uint32_t)(strtof(argv[i + 1], NULL) * 1000.0f);
+			millis = (uint32_t)(strtof(argv[i + 1], NULL) * 1000.0f);
 		}
 	}
 	if (prepare(sh) != 0) {
@@ -660,23 +721,21 @@ static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 	bits = ofdm_frame_bits(&ctx, mod);
 	link_mac_pause(true);
 	start = cyc();
-	while (k_cyc_to_ms_floor32(cyc() - start) < ms) {
-		struct esp_sdr_rx_burst b;
+	while (k_cyc_to_ms_floor32(cyc() - start) < millis) {
+		struct esp_sdr_rx_burst burst;
 		struct ofdm_rx_info info;
-		uint32_t seq, nseq, e = 0;
+		uint32_t seq, nseq, errors = 0;
 
-		if (esp_sdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &b) != 0) {
+		if (esp_sdr_rx_capture(RX_RATE, MIN(WINDOW, ofdm_rx_window(&ctx, ctx.rlen)), &burst) != 0) {
 			continue;
 		}
 		caps++;
-		if (ofdm_rx_begin(&ctx, b.words, b.count, rx_hdr, &info) != 0) {
+		if (ofdm_rx_begin(&ctx, burst.words, burst.count, rx_hdr, &info) != 0) {
 			continue;
 		}
 		found++;
-		seq = (uint32_t)rx_hdr[0] | (uint32_t)rx_hdr[1] << 8 | (uint32_t)rx_hdr[2] << 16 |
-		      (uint32_t)rx_hdr[3] << 24;
-		nseq = (uint32_t)rx_hdr[4] | (uint32_t)rx_hdr[5] << 8 | (uint32_t)rx_hdr[6] << 16 |
-		       (uint32_t)rx_hdr[7] << 24;
+		seq = hdr_word(&rx_hdr[0]);
+		nseq = hdr_word(&rx_hdr[4]);
 		if (seq != ~nseq) {
 			hdr_bad++;
 			continue;
@@ -685,16 +744,9 @@ static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 			dup++;
 			continue;
 		}
-		ofdm_rx_finish(&ctx, b.words, mod, rx_bits, &info);
+		ofdm_rx_finish(&ctx, burst.words, mod, rx_bits, &info);
 		ofdm_test_bits(stream_bits, bits, stream_seed(seq));
-		for (size_t i = 0; i < (bits + 7U) / 8U; i++) {
-			uint8_t d = rx_bits[i] ^ stream_bits[i];
-
-			if (i == (bits - 1U) / 8U && (bits & 7U) != 0U) {
-				d &= (uint8_t)(0xffU << (8U - (bits & 7U)));
-			}
-			e += (uint32_t)__builtin_popcount(d);
-		}
+		errors = frame_bit_errors(stream_bits, bits);
 		if (!have) {
 			first = seq;
 		} else if (seq > last) {
@@ -703,14 +755,14 @@ static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 		have = true;
 		last = seq;
 		seen++;
-		errs += e;
-		bad += e != 0U;
-		good += e == 0U;
+		errs += errors;
+		bad += errors != 0U;
+		good += errors == 0U;
 		mer += info.mer_db;
 	}
 	link_mac_pause(false);
 	{
-		uint32_t us = k_cyc_to_us_floor32(cyc() - start);
+		uint32_t elapsed_us = k_cyc_to_us_floor32(cyc() - start);
 
 		shell_print(sh, "srx: %u captures, %u with a frame, %u new (seq %u..%u), %u dups, "
 			    "%u header errors, %u frames missed", caps, found, seen, first, last, dup,
@@ -718,8 +770,8 @@ static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 		shell_print(sh, "srx: %u clean, %u with bit errors (%llu bit errors, BER %.2e), "
 			    "MER %.1f dB; %.2f Mbit/s clean, %.2f Mbit/s of frames seen",
 			    good, bad, errs, seen ? (double)errs / ((double)seen * (double)bits) : 0.0,
-			    seen ? (double)(mer / seen) : 0.0, (double)good * (double)bits / (double)us,
-			    (double)seen * (double)bits / (double)us);
+			    seen ? (double)(mer / seen) : 0.0, (double)good * (double)bits / (double)elapsed_us,
+			    (double)seen * (double)bits / (double)elapsed_us);
 	}
 	shell_print(sh, "rx done");
 	return 0;
@@ -728,7 +780,7 @@ static int cmd_srx(const struct shell *sh, size_t argc, char **argv)
 static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 {
 	const unsigned int rounds = 1000;
-	uint32_t t0;
+	uint32_t start, elapsed;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
@@ -738,35 +790,35 @@ static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 	for (unsigned int i = 0; i < ctx.nfft; i++) {
 		ctx.w0.buf[i] = (struct ofdm_cf){(float)(i % 7) - 3.0f, (float)(i % 5) - 2.0f};
 	}
-	t0 = cyc();
-	for (unsigned int r = 0; r < rounds; r++) {
+	start = cyc();
+	for (unsigned int pass = 0; pass < rounds; pass++) {
 		ofdm_test_fft(&ctx);
 	}
-	t0 = cyc() - t0;
+	elapsed = cyc() - start;
 	shell_print(sh, "fft %u (%s): %.2f us", ctx.nfft,
 		    IS_ENABLED(CONFIG_APP_OFDM_ESP_DSP) ? "esp-dsp" : "C",
-		    (double)k_cyc_to_ns_floor64(t0) / 1e3 / rounds);
-	/* RS(255,223) decode with e byte errors, on the stack. */
-	for (unsigned int e = 0; e <= 10; e += (e == 0 ? 2 : (e == 2 ? 3 : 5))) {
-		uint8_t ref[RS_N], cw[RS_N];
+		    (double)k_cyc_to_ns_floor64(elapsed) / 1e3 / rounds);
+	/* RS(255,223) decode with 'injected' byte errors, on the stack. */
+	for (unsigned int injected = 0; injected <= 10; injected += (injected == 0 ? 2 : (injected == 2 ? 3 : 5))) {
+		uint8_t ref[RS_N], codeword[RS_N];
 		uint32_t sum = 0;
-		int r = 0;
+		int decoded = 0;
 
 		for (unsigned int i = 0; i < RS_K; i++) {
 			ref[i] = (uint8_t)(i * 37U + 11U);
 		}
 		rs_encode(ref);
 		for (unsigned int k = 0; k < 50; k++) {
-			memcpy(cw, ref, RS_N);
-			for (unsigned int j = 0; j < e; j++) {
-				cw[(k * 31U + j * 23U) % RS_N] ^= (uint8_t)(j + 1U);
+			memcpy(codeword, ref, RS_N);
+			for (unsigned int j = 0; j < injected; j++) {
+				codeword[(k * 31U + j * 23U) % RS_N] ^= (uint8_t)(j + 1U);
 			}
-			t0 = cyc();
-			r = rs_decode(cw);
-			sum += cyc() - t0;
+			start = cyc();
+			decoded = rs_decode(codeword);
+			sum += cyc() - start;
 		}
-		shell_print(sh, "rs_decode, %u errors: %u us (returned %d)", e,
-			    k_cyc_to_us_floor32(sum / 50U), r);
+		shell_print(sh, "rs_decode, %u errors: %u us (returned %d)", injected,
+			    k_cyc_to_us_floor32(sum / 50U), decoded);
 	}
 	return 0;
 }

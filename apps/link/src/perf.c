@@ -63,69 +63,69 @@ K_THREAD_STACK_DEFINE(report_stack, REPORT_STACK_SIZE);
 static struct k_thread report_thread;
 static K_SEM_DEFINE(report_kick, 0, 1);
 
-static double mbit(uint64_t bytes, int64_t ms)
+static double mbit(uint64_t bytes, int64_t elapsed_ms)
 {
-	return ms > 0 ? (double)bytes * 8.0 / (double)ms / 1000.0 : 0.0;
+	return elapsed_ms > 0 ? (double)bytes * 8.0 / (double)elapsed_ms / 1000.0 : 0.0;
 }
 
-static void print_client(const struct mac_stats *a, const struct mac_stats *b, int64_t t0,
-			 int64_t t1, const char *tag)
+static void print_client(const struct mac_stats *first, const struct mac_stats *last, int64_t from_ms,
+			 int64_t to_ms, const char *tag)
 {
-	uint64_t bytes = b->tx_bytes_acked - a->tx_bytes_acked;
-	uint32_t sent = b->tx_attempts - a->tx_attempts, acked = b->tx_acked - a->tx_acked;
+	uint64_t bytes = last->tx_bytes_acked - first->tx_bytes_acked;
+	uint32_t sent = last->tx_attempts - first->tx_attempts, acked = last->tx_acked - first->tx_acked;
 
 	shell_print(rep.sh,
 		    "[client]%s %5.1f-%5.1f s %8.1f KB %7.3f Mbit/s  acked %u/%u sent, "
 		    "dropped %u, busy %u, backoff %u",
-		    tag, (double)(t0 - rep.start_ms) / 1000.0, (double)(t1 - rep.start_ms) / 1000.0,
-		    (double)bytes / 1000.0, mbit(bytes, t1 - t0), acked, sent,
-		    b->tx_dropped - a->tx_dropped, b->cca_busy - a->cca_busy,
-		    b->backoff_slots - a->backoff_slots);
+		    tag, (double)(from_ms - rep.start_ms) / 1000.0, (double)(to_ms - rep.start_ms) / 1000.0,
+		    (double)bytes / 1000.0, mbit(bytes, to_ms - from_ms), acked, sent,
+		    last->tx_dropped - first->tx_dropped, last->cca_busy - first->cca_busy,
+		    last->backoff_slots - first->backoff_slots);
 }
 
-static void print_server(const struct mac_stats *a, const struct mac_stats *b, int64_t t0,
-			 int64_t t1, const char *tag)
+static void print_server(const struct mac_stats *first, const struct mac_stats *last, int64_t from_ms,
+			 int64_t to_ms, const char *tag)
 {
-	uint64_t bytes = b->rx_bytes - a->rx_bytes;
-	uint32_t ok = b->rx_ok - a->rx_ok, lost = b->rx_lost - a->rx_lost;
-	uint32_t n = b->mer_n - a->mer_n;
-	double mer = n ? (double)(b->mer_cdb_sum - a->mer_cdb_sum) / 100.0 / n : 0.0;
-	double cfo = n ? (double)(b->cfo_hz_sum - a->cfo_hz_sum) / 1000.0 / n : 0.0;
+	uint64_t bytes = last->rx_bytes - first->rx_bytes;
+	uint32_t received = last->rx_ok - first->rx_ok, lost = last->rx_lost - first->rx_lost;
+	uint32_t mer_count = last->mer_n - first->mer_n;
+	double mer = mer_count ? (double)(last->mer_cdb_sum - first->mer_cdb_sum) / 100.0 / mer_count : 0.0;
+	double cfo = mer_count ? (double)(last->cfo_hz_sum - first->cfo_hz_sum) / 1000.0 / mer_count : 0.0;
 
 	shell_print(rep.sh,
 		    "[server]%s %5.1f-%5.1f s %8.1f KB %7.3f Mbit/s  frames %u, lost %u (%.1f%%), "
 		    "dup %u, errors %u hdr %u data, MER %.1f dB, cfo %.1f kHz, FEC fixed %u",
-		    tag, (double)(t0 - rep.start_ms) / 1000.0, (double)(t1 - rep.start_ms) / 1000.0,
-		    (double)bytes / 1000.0, mbit(bytes, t1 - t0), ok, lost,
-		    ok + lost ? 100.0 * lost / (ok + lost) : 0.0, b->rx_dup - a->rx_dup,
-		    b->rx_hdr_err - a->rx_hdr_err, b->rx_data_err - a->rx_data_err, mer, cfo,
-		    b->corrected - a->corrected);
+		    tag, (double)(from_ms - rep.start_ms) / 1000.0, (double)(to_ms - rep.start_ms) / 1000.0,
+		    (double)bytes / 1000.0, mbit(bytes, to_ms - from_ms), received, lost,
+		    received + lost ? 100.0 * lost / (received + lost) : 0.0, last->rx_dup - first->rx_dup,
+		    last->rx_hdr_err - first->rx_hdr_err, last->rx_data_err - first->rx_data_err, mer, cfo,
+		    last->corrected - first->corrected);
 }
 
 /* One report; false once the role has ended. */
 static bool report(void)
 {
 	struct mac_stats now;
-	int64_t t = k_uptime_get();
+	int64_t now_ms = k_uptime_get();
 
 	if (rep.role == ROLE_NONE) {
 		return false;
 	}
 	link_mac_get_stats(&now);
 	if (rep.role == ROLE_CLIENT) {
-		print_client(&rep.prev, &now, rep.last_ms, t, "");
+		print_client(&rep.prev, &now, rep.last_ms, now_ms, "");
 		if (!link_mac_client_active()) {
 			/* The last frame went out before this report: end there. */
 			print_client(&rep.first, &now, rep.start_ms,
-				     MIN(t, link_mac_client_end_ms()), " total");
+				     MIN(now_ms, link_mac_client_end_ms()), " total");
 			rep.role = ROLE_NONE;
 			return false;
 		}
 	} else {
-		print_server(&rep.prev, &now, rep.last_ms, t, "");
+		print_server(&rep.prev, &now, rep.last_ms, now_ms, "");
 	}
 	rep.prev = now;
-	rep.last_ms = t;
+	rep.last_ms = now_ms;
 	return true;
 }
 
@@ -162,35 +162,35 @@ static void report_start(const struct shell *sh, enum role role, uint32_t interv
 	k_sem_give(&report_kick);
 }
 
-static int parse_u32(const char *s, uint32_t *v)
+static int parse_u32(const char *text, uint32_t *value)
 {
 	char *end;
-	unsigned long x = strtoul(s, &end, 0);
+	unsigned long parsed = strtoul(text, &end, 0);
 
-	if (*s == '\0' || *end != '\0') {
+	if (*text == '\0' || *end != '\0') {
 		return -EINVAL;
 	}
-	*v = (uint32_t)x;
+	*value = (uint32_t)parsed;
 	return 0;
 }
 
 /* Seconds with an optional fraction, as ms. */
-static int parse_ms(const char *s, uint32_t *ms)
+static int parse_ms(const char *text, uint32_t *millis)
 {
 	char *end;
-	double x = strtod(s, &end);
+	double seconds = strtod(text, &end);
 
-	if (*s == '\0' || *end != '\0' || x < 0.0 || x > 86400.0) {
+	if (*text == '\0' || *end != '\0' || seconds < 0.0 || seconds > 86400.0) {
 		return -EINVAL;
 	}
-	*ms = (uint32_t)(x * 1000.0);
+	*millis = (uint32_t)(seconds * 1000.0);
 	return 0;
 }
 
 static int cmd_server(const struct shell *sh, size_t argc, char **argv)
 {
 	uint32_t interval = 1000;
-	struct mac_cfg c;
+	struct mac_cfg config;
 
 	if (argc > 1 && strcmp(argv[1], "stop") == 0) {
 		if (rep.role == ROLE_SERVER) {
@@ -213,105 +213,133 @@ static int cmd_server(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "bad argument %s", argv[i]);
 		return -EINVAL;
 	}
-	link_mac_get_cfg(&c);
-	shell_print(sh, "server on address 0x%02x, reports every %u ms", c.addr, interval);
+	link_mac_get_cfg(&config);
+	shell_print(sh, "server on address 0x%02x, reports every %u ms", config.addr, interval);
 	report_start(sh, ROLE_SERVER, interval);
 	return 0;
 }
 
-static int cmd_client(const struct shell *sh, size_t argc, char **argv)
+struct client_opts {
+	uint32_t dst, duration, interval, ncw, rate, window, stream;
+	enum qam_mod mod;
+	unsigned int fec;
+};
+
+static int parse_fec(enum mac_phy phy, const char *val, unsigned int *fec)
 {
-	uint32_t dst, duration = 10000, interval = 1000, ncw = 0, rate = 0, window = 2, stream = 0;
-	enum qam_mod mod = QAM_QAM16;
-	unsigned int fec = QAM_FEC_RS;
-	struct mac_cfg mc;
+	if (phy == MAC_PHY_OFDM) {
+		/* The OFDM codes: rs, none, bch<t>-<bytes> (ofdm_frame.h). */
+		int code = ofdm_fec_parse(val);
+
+		if (code < 0) {
+			return -EINVAL;
+		}
+		*fec = (unsigned int)code;
+		return 0;
+	}
+	for (int code = 0; code < QAM_FECS; code++) {
+		if (strcmp(val, fec_names[code]) == 0) {
+			*fec = (unsigned int)code;
+			return 0;
+		}
+	}
+	return -EINVAL;
+}
+
+static int parse_mod(const char *val, enum qam_mod *mod)
+{
+	for (int index = 0; index < QAM_MODS; index++) {
+		if (strcmp(val, mod_names[index]) == 0) {
+			*mod = (enum qam_mod)index;
+			return 0;
+		}
+	}
+	return -EINVAL;
+}
+
+/* One "-x value" option of "link client". */
+static int parse_client_opt(enum mac_phy phy, const char *opt, const char *val,
+			    struct client_opts *opts)
+{
 	int ret;
 
-	link_mac_get_cfg(&mc);
-	if (argc < 2 || parse_u32(argv[1], &dst) != 0 || dst > 0xff) {
+	if (val == NULL) {
+		return -EINVAL;
+	}
+	if (strcmp(opt, "-t") == 0) {
+		return parse_ms(val, &opts->duration);
+	} else if (strcmp(opt, "-i") == 0) {
+		ret = parse_ms(val, &opts->interval);
+		return ret == 0 && opts->interval < 100 ? -EINVAL : ret;
+	} else if (strcmp(opt, "-n") == 0) {
+		return parse_u32(val, &opts->ncw);
+	} else if (strcmp(opt, "-w") == 0) {
+		return parse_u32(val, &opts->window);
+	} else if (strcmp(opt, "-b") == 0) {
+		return parse_u32(val, &opts->rate);
+	} else if (strcmp(opt, "-s") == 0) {
+		return parse_u32(val, &opts->stream);
+	} else if (strcmp(opt, "-f") == 0) {
+		return parse_fec(phy, val, &opts->fec);
+	} else if (strcmp(opt, "-m") == 0) {
+		return parse_mod(val, &opts->mod);
+	}
+	return -EINVAL;
+}
+
+static void print_client_start(const struct shell *sh, enum mac_phy phy,
+			       const struct client_opts *opts)
+{
+	const char *tail = opts->duration == 0 ? " (until stopped)" : "";
+
+	if (phy == MAC_PHY_OFDM) {
+		shell_print(sh, "client to 0x%02x: OFDM %s, %s, %u B per frame, %u ms%s", opts->dst,
+			    mod_names[opts->mod], ofdm_fec_name(opts->fec),
+			    (unsigned int)link_mac_frame_bytes_fec(opts->mod, opts->fec), opts->duration, tail);
+	} else {
+		struct qam_hdr header = {.mod = opts->mod, .fec = (uint8_t)opts->fec, .ncw = opts->ncw,
+				    .full = opts->ncw == 0, .pair = opts->window == 2};
+
+		shell_print(sh, "client to 0x%02x: %s, %s, %s, %u x %u B per transmission, %u ms%s",
+			    opts->dst, mod_names[opts->mod], fec_names[opts->fec],
+			    opts->ncw == 0 ? "full frames" : "whole units", opts->window,
+			    (unsigned int)qam_hdr_payload_bytes(&header), opts->duration, tail);
+	}
+}
+
+static int cmd_client(const struct shell *sh, size_t argc, char **argv)
+{
+	struct client_opts opts = {.duration = 10000, .interval = 1000, .window = 2,
+				.mod = QAM_QAM16, .fec = QAM_FEC_RS};
+	struct mac_cfg config;
+	int ret;
+
+	link_mac_get_cfg(&config);
+	if (argc < 2 || parse_u32(argv[1], &opts.dst) != 0 || opts.dst > 0xff) {
 		shell_error(sh, "usage: link client <addr> [-t s] [-m mod] [-f fec] [-n units] [-w 1|2] [-b kbit/s] [-s us] [-i s]");
 		return -EINVAL;
 	}
-	for (size_t i = 2; i < argc; i++) {
-		const char *opt = argv[i], *val = i + 1 < argc ? argv[i + 1] : NULL;
+	for (size_t i = 2; i < argc; i += 2) {
+		const char *val = i + 1 < argc ? argv[i + 1] : NULL;
 
-		if (val == NULL) {
-			ret = -EINVAL;
-		} else if (strcmp(opt, "-t") == 0) {
-			ret = parse_ms(val, &duration);
-		} else if (strcmp(opt, "-i") == 0) {
-			ret = parse_ms(val, &interval);
-			ret = ret == 0 && interval < 100 ? -EINVAL : ret;
-		} else if (strcmp(opt, "-n") == 0) {
-			ret = parse_u32(val, &ncw);
-		} else if (strcmp(opt, "-w") == 0) {
-			ret = parse_u32(val, &window);
-		} else if (strcmp(opt, "-b") == 0) {
-			ret = parse_u32(val, &rate);
-		} else if (strcmp(opt, "-s") == 0) {
-			ret = parse_u32(val, &stream);
-		} else if (strcmp(opt, "-f") == 0) {
-			ret = -EINVAL;
-			if (mc.phy == MAC_PHY_OFDM) {
-				/* The OFDM codes: rs, none, bch<t>-<bytes> (ofdm_frame.h). */
-				int f = ofdm_fec_parse(val);
-
-				if (f >= 0) {
-					fec = (unsigned int)f;
-					ret = 0;
-				}
-			}
-			for (int f = 0; mc.phy != MAC_PHY_OFDM && f < QAM_FECS; f++) {
-				if (strcmp(val, fec_names[f]) == 0) {
-					fec = (unsigned int)f;
-					ret = 0;
-				}
-			}
-		} else if (strcmp(opt, "-m") == 0) {
-			ret = -EINVAL;
-			for (int m = 0; m < QAM_MODS; m++) {
-				if (strcmp(val, mod_names[m]) == 0) {
-					mod = (enum qam_mod)m;
-					ret = 0;
-				}
-			}
-		} else {
-			ret = -EINVAL;
-		}
-		if (ret != 0) {
-			shell_error(sh, "bad argument %s", opt);
+		if (parse_client_opt(config.phy, argv[i], val, &opts) != 0) {
+			shell_error(sh, "bad argument %s", argv[i]);
 			return -EINVAL;
 		}
-		i++;
 	}
-	ret = link_mac_client_start((uint8_t)dst, mod, fec, ncw, window, duration, rate, stream);
-	if (ret != 0 && mc.phy == MAC_PHY_OFDM) {
-		shell_error(sh, "no OFDM frame for %s with %s (ofdm set: the layout)", mod_names[mod],
-			    ofdm_fec_name(fec));
+	ret = link_mac_client_start((uint8_t)opts.dst, opts.mod, opts.fec, opts.ncw, opts.window, opts.duration,
+				    opts.rate, opts.stream);
+	if (ret != 0 && config.phy == MAC_PHY_OFDM) {
+		shell_error(sh, "no OFDM frame for %s with %s (ofdm set: the layout)",
+			    mod_names[opts.mod], ofdm_fec_name(opts.fec));
 		return ret;
 	} else if (ret != 0) {
-		shell_error(sh, "%s with %s takes 1 to %u units, window 1 or 2", mod_names[mod],
-			    fec_names[fec], qam_ncw_max(mod, (enum qam_fec)fec));
+		shell_error(sh, "%s with %s takes 1 to %u units, window 1 or 2", mod_names[opts.mod],
+			    fec_names[opts.fec], qam_ncw_max(opts.mod, (enum qam_fec)opts.fec));
 		return ret;
 	}
-	{
-		struct qam_hdr h = {.mod = mod, .fec = (uint8_t)fec, .ncw = ncw, .full = ncw == 0,
-				    .pair = window == 2};
-
-		if (mc.phy == MAC_PHY_OFDM) {
-			shell_print(sh, "client to 0x%02x: OFDM %s, %s, %u B per frame, %u ms%s", dst,
-				    mod_names[mod], ofdm_fec_name(fec),
-				    (unsigned int)link_mac_frame_bytes_fec(mod, fec), duration,
-				    duration == 0 ? " (until stopped)" : "");
-		} else {
-			shell_print(sh, "client to 0x%02x: %s, %s, %s, %u x %u B per transmission, %u ms%s",
-				    dst, mod_names[mod], fec_names[fec],
-				    ncw == 0 ? "full frames" : "whole units", window,
-				    (unsigned int)qam_hdr_payload_bytes(&h), duration,
-				    duration == 0 ? " (until stopped)" : "");
-		}
-	}
-	report_start(sh, ROLE_CLIENT, interval);
+	print_client_start(sh, config.phy, &opts);
+	report_start(sh, ROLE_CLIENT, opts.interval);
 	return 0;
 }
 
@@ -329,82 +357,82 @@ static int cmd_stop(const struct shell *sh, size_t argc, char **argv)
 ESP_SDR_CODE(COLD, cmd_status)
 static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 {
-	struct mac_cfg c;
-	struct mac_stats s;
+	struct mac_cfg config;
+	struct mac_stats stats;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	link_mac_get_cfg(&c);
-	link_mac_get_stats(&s);
+	link_mac_get_cfg(&config);
+	link_mac_get_stats(&stats);
 	uint32_t cause = 0;
 
 	(void)hwinfo_get_reset_cause(&cause);
 	shell_print(sh, "addr 0x%02x, %u MHz, tx gain %d, rx gain %d, bw %d MHz, cbw %d, amp %d, "
 		    "%u samples/symbol, up %lld s, reset cause 0x%x",
-		    c.addr, c.freq_mhz, c.tx_gain, c.rx_gain, c.bw_mhz, c.cbw, c.amp, QAM_SPS,
+		    config.addr, config.freq_mhz, config.tx_gain, config.rx_gain, config.bw_mhz, config.cbw, config.amp, QAM_SPS,
 		    k_uptime_get() / 1000, cause);
 	shell_print(sh, "air data %u us, ack %u us, ack timeout %u us, cca +%d dB over %.1f",
-		    c.data_air_us, c.ack_air_us, c.ack_timeout_us, c.cca_db,
+		    config.data_air_us, config.ack_air_us, config.ack_timeout_us, config.cca_db,
 		    (double)link_mac_noise_floor());
-	shell_print(sh, "difs %u, cw %u..%u, retries %u, turnaround %u us%s", c.difs, c.cw_min,
-		    c.cw_max, c.retries, c.turn_us, c.turn_retune ? " with retune" : "");
+	shell_print(sh, "difs %u, cw %u..%u, retries %u, turnaround %u us%s", config.difs, config.cw_min,
+		    config.cw_max, config.retries, config.turn_us, config.turn_retune ? " with retune" : "");
 	shell_print(sh, "tx: frames %u, sent %u, acked %u, dropped %u, %llu B acked",
-		    s.tx_frames, s.tx_attempts, s.tx_acked, s.tx_dropped, s.tx_bytes_acked);
+		    stats.tx_frames, stats.tx_attempts, stats.tx_acked, stats.tx_dropped, stats.tx_bytes_acked);
 	shell_print(sh, "rx: triggers %u, none %u, hdr err %u, data err %u, ok %u, dup %u, "
 		    "lost %u, other %u, acks sent %u rx %u",
-		    s.rx_triggers, s.rx_none, s.rx_hdr_err, s.rx_data_err, s.rx_ok, s.rx_dup,
-		    s.rx_lost, s.rx_other, s.acks_sent, s.acks_rx);
+		    stats.rx_triggers, stats.rx_none, stats.rx_hdr_err, stats.rx_data_err, stats.rx_ok, stats.rx_dup,
+		    stats.rx_lost, stats.rx_other, stats.acks_sent, stats.acks_rx);
 	shell_print(sh, "timing: build %llu us, decode %llu us avg %u max, tx on %llu off %llu us, "
 		    "sense %llu us",
-		    s.build_n ? s.build_us_sum / s.build_n : 0,
-		    s.decode_n ? s.decode_us_sum / s.decode_n : 0, s.decode_us_max,
-		    s.tx_switches ? s.tx_on_us_sum / s.tx_switches : 0,
-		    s.tx_switches ? s.tx_off_us_sum / s.tx_switches : 0,
-		    s.sense_n ? s.sense_us_sum / s.sense_n : 0);
-	if (s.pair_n > 0) {
-		shell_print(sh, "pairs %u: second frame (this CPU) %llu us, first payload (other CPU) %llu us, both %llu us", s.pair_n,
-			    s.pair_a_us_sum / s.pair_n, s.pair_b_us_sum / s.pair_n,
-			    s.pair_us_sum / s.pair_n);
+		    stats.build_n ? stats.build_us_sum / stats.build_n : 0,
+		    stats.decode_n ? stats.decode_us_sum / stats.decode_n : 0, stats.decode_us_max,
+		    stats.tx_switches ? stats.tx_on_us_sum / stats.tx_switches : 0,
+		    stats.tx_switches ? stats.tx_off_us_sum / stats.tx_switches : 0,
+		    stats.sense_n ? stats.sense_us_sum / stats.sense_n : 0);
+	if (stats.pair_n > 0) {
+		shell_print(sh, "pairs %u: second frame (this CPU) %llu us, first payload (other CPU) %llu us, both %llu us", stats.pair_n,
+			    stats.pair_a_us_sum / stats.pair_n, stats.pair_b_us_sum / stats.pair_n,
+			    stats.pair_us_sum / stats.pair_n);
 	}
 	{
-		struct esp_sdr_stats d;
+		struct esp_sdr_stats engine;
 
-		esp_sdr_get_stats(&d);
+		esp_sdr_get_stats(&engine);
 		shell_print(sh, "engine: %u transmissions, rx gain re-forced %u times (%u us each)",
-			    d.dac_sessions, d.gain_refreshed, d.gain_apply_us);
+			    engine.dac_sessions, engine.gain_refreshed, engine.gain_apply_us);
 	}
-	if (s.build_prof_n > 0 && c.phy == MAC_PHY_OFDM) {
+	if (stats.build_prof_n > 0 && config.phy == MAC_PHY_OFDM) {
 		shell_print(sh, "build stages avg us (OFDM): coding %llu, symbols %llu (the rest of the "
 			    "build: the test data)",
-			    s.build_prof_us[0] / s.build_prof_n, s.build_prof_us[1] / s.build_prof_n);
+			    stats.build_prof_us[0] / stats.build_prof_n, stats.build_prof_us[1] / stats.build_prof_n);
 	}
-	if (s.decode_n > 0 && c.phy == MAC_PHY_OFDM) {
+	if (stats.decode_n > 0 && config.phy == MAC_PHY_OFDM) {
 		shell_print(sh, "decode stages avg us (OFDM): search %llu, channel+header %llu, "
 			    "payload %llu, fec %llu; engine window %u us",
-			    s.prof_us[0] / s.decode_n, s.prof_us[1] / s.decode_n,
-			    s.prof_us[4] / s.decode_n, s.prof_us[5] / s.decode_n,
-			    s.window_engine_us);
-	} else if (s.decode_n > 0) {
+			    stats.prof_us[0] / stats.decode_n, stats.prof_us[1] / stats.decode_n,
+			    stats.prof_us[4] / stats.decode_n, stats.prof_us[5] / stats.decode_n,
+			    stats.window_engine_us);
+	} else if (stats.decode_n > 0) {
 		shell_print(sh, "decode stages avg us: search %llu, fine %llu, train %llu, header %llu, "
 			    "payload %llu, fec %llu; engine sense %u window %u us",
-			    s.prof_us[0] / s.decode_n, s.prof_us[1] / s.decode_n,
-			    s.prof_us[2] / s.decode_n, s.prof_us[3] / s.decode_n,
-			    s.prof_us[4] / s.decode_n, s.prof_us[5] / s.decode_n,
-			    s.sense_engine_us, s.window_engine_us);
+			    stats.prof_us[0] / stats.decode_n, stats.prof_us[1] / stats.decode_n,
+			    stats.prof_us[2] / stats.decode_n, stats.prof_us[3] / stats.decode_n,
+			    stats.prof_us[4] / stats.decode_n, stats.prof_us[5] / stats.decode_n,
+			    stats.sense_engine_us, stats.window_engine_us);
 	}
 	(void)app_crash_print(sh);
-	for (int m = 0; m < QAM_MODS; m++) {
+	for (int mod_index = 0; mod_index < QAM_MODS; mod_index++) {
 		char line[128];
-		int len = snprintf(line, sizeof(line), "%-7s", mod_names[m]);
+		int len = snprintf(line, sizeof(line), "%-7s", mod_names[mod_index]);
 
-		for (int f = 0; f < QAM_FECS && len < (int)sizeof(line); f++) {
-			unsigned int n = qam_ncw_max((enum qam_mod)m, (enum qam_fec)f);
+		for (int fec_index = 0; fec_index < QAM_FECS && len < (int)sizeof(line); fec_index++) {
+			unsigned int units = qam_ncw_max((enum qam_mod)mod_index, (enum qam_fec)fec_index);
 
 			len += snprintf(&line[len], sizeof(line) - len, "  %s %4u B (%u units %u B)",
-					fec_names[f],
-					(unsigned int)qam_full_payload_bytes((enum qam_mod)m,
-									     (enum qam_fec)f),
-					n, (unsigned int)qam_payload_bytes((enum qam_fec)f, n));
+					fec_names[fec_index],
+					(unsigned int)qam_full_payload_bytes((enum qam_mod)mod_index,
+									     (enum qam_fec)fec_index),
+					units, (unsigned int)qam_payload_bytes((enum qam_fec)fec_index, units));
 		}
 		shell_print(sh, "%s", line);
 	}
@@ -434,8 +462,8 @@ static int cmd_cal(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 {
-	struct mac_cfg c;
-	long v;
+	struct mac_cfg config;
+	long value;
 	char *end;
 
 	if (argc == 1 || (argc - 1U) % 2U != 0U) {
@@ -444,67 +472,67 @@ static int cmd_set(const struct shell *sh, size_t argc, char **argv)
 				"txlpf2 amp air ackair acktimeout turn retune cca difs cwmin cwmax retries addr");
 		return argc == 1 ? 0 : -EINVAL;
 	}
-	link_mac_get_cfg(&c);
-	for (size_t a = 1; a + 1U < argc; a += 2U) {
-		const char *key = argv[a], *val = argv[a + 1U];
+	link_mac_get_cfg(&config);
+	for (size_t arg = 1; arg + 1U < argc; arg += 2U) {
+		const char *key = argv[arg], *val = argv[arg + 1U];
 
 		if (strcmp(key, "rxgain") == 0 && strcmp(val, "auto") == 0) {
-			v = -1; /* the hardware AGC */
+			value = -1; /* the hardware AGC */
 		} else {
-			v = strtol(val, &end, 0);
+			value = strtol(val, &end, 0);
 			if (*val == '\0' || *end != '\0') {
 				shell_error(sh, "bad value %s for %s", val, key);
 				return -EINVAL;
 			}
 		}
 		if (strcmp(key, "freq") == 0) {
-			c.freq_mhz = (uint32_t)v;
+			config.freq_mhz = (uint32_t)value;
 		} else if (strcmp(key, "txgain") == 0) {
-			c.tx_gain = (int)v;
+			config.tx_gain = (int)value;
 		} else if (strcmp(key, "rxgain") == 0) {
-			c.rx_gain = (int)v;
+			config.rx_gain = (int)value;
 		} else if (strcmp(key, "txlpf") == 0) {
-			c.tx_lpf_a = (int)v;
+			config.tx_lpf_a = (int)value;
 		} else if (strcmp(key, "txlpf2") == 0) {
-			c.tx_lpf_b = (int)v;
+			config.tx_lpf_b = (int)value;
 		} else if (strcmp(key, "phy") == 0) {
-			c.phy = (int)v;
+			config.phy = (int)value;
 		} else if (strcmp(key, "avg") == 0) {
-			c.avg = (int)v;
+			config.avg = (int)value;
 		} else if (strcmp(key, "cbw") == 0) {
-			c.cbw = (int)v;
+			config.cbw = (int)value;
 		} else if (strcmp(key, "bw") == 0) {
-			c.bw_mhz = (int)v;
+			config.bw_mhz = (int)value;
 		} else if (strcmp(key, "amp") == 0) {
-			c.amp = (int)v;
+			config.amp = (int)value;
 		} else if (strcmp(key, "air") == 0) {
-			c.data_air_us = (uint32_t)v;
+			config.data_air_us = (uint32_t)value;
 		} else if (strcmp(key, "ackair") == 0) {
-			c.ack_air_us = (uint32_t)v;
+			config.ack_air_us = (uint32_t)value;
 		} else if (strcmp(key, "acktimeout") == 0) {
-			c.ack_timeout_us = (uint32_t)v;
+			config.ack_timeout_us = (uint32_t)value;
 		} else if (strcmp(key, "turn") == 0) {
-			c.turn_us = (uint32_t)v;
+			config.turn_us = (uint32_t)value;
 		} else if (strcmp(key, "retune") == 0) {
-			c.turn_retune = v != 0;
+			config.turn_retune = value != 0;
 		} else if (strcmp(key, "cca") == 0) {
-			c.cca_db = (int)v;
+			config.cca_db = (int)value;
 		} else if (strcmp(key, "difs") == 0) {
-			c.difs = (uint8_t)v;
+			config.difs = (uint8_t)value;
 		} else if (strcmp(key, "cwmin") == 0) {
-			c.cw_min = (uint16_t)v;
+			config.cw_min = (uint16_t)value;
 		} else if (strcmp(key, "cwmax") == 0) {
-			c.cw_max = (uint16_t)v;
+			config.cw_max = (uint16_t)value;
 		} else if (strcmp(key, "retries") == 0) {
-			c.retries = (uint8_t)v;
-		} else if (strcmp(key, "addr") == 0 && v >= 0 && v < MAC_ADDR_BROADCAST) {
-			c.addr = (uint8_t)v;
+			config.retries = (uint8_t)value;
+		} else if (strcmp(key, "addr") == 0 && value >= 0 && value < MAC_ADDR_BROADCAST) {
+			config.addr = (uint8_t)value;
 		} else {
 			shell_error(sh, "unknown key %s", key);
 			return -EINVAL;
 		}
 	}
-	if (link_mac_set_cfg(&c) != 0) {
+	if (link_mac_set_cfg(&config) != 0) {
 		shell_error(sh, "rejected");
 		return -EINVAL;
 	}
@@ -529,115 +557,133 @@ static void noise_decode(void *arg)
 	static ESP_SDR_DATA(BULK, rx) struct qam_rx rx;
 	static ESP_SDR_DATA(BULK, cw) uint8_t cw[QAM_RX_CW_BYTES];
 	struct noise_decode *job = arg;
-	struct qam_hdr h;
-	uint32_t t0;
+	struct qam_hdr header;
+	uint32_t start;
 
 	rx.cw = cw;
-	t0 = k_cycle_get_32();
-	job->ret = qam_rx_decode(&rx, job->b->words, job->b->count, &h, &job->info);
-	job->cycles = k_cycle_get_32() - t0;
+	start = k_cycle_get_32();
+	job->ret = qam_rx_decode(&rx, job->b->words, job->b->count, &header, &job->info);
+	job->cycles = k_cycle_get_32() - start;
+}
+
+static uint32_t bench_reads(const struct shell *sh, const char *what, const volatile uint32_t *src,
+			    uint32_t acc)
+{
+	uint32_t start = k_cycle_get_32();
+
+	for (int i = 0; i < 4096; i++) {
+		acc += src[i & 1023];
+	}
+	shell_print(sh, "4096 %s: %u cycles", what, k_cycle_get_32() - start);
+	return acc;
+}
+
+static void bench_capture(const struct shell *sh, struct esp_sdr_rx_burst *burst)
+{
+	uint32_t start = k_cycle_get_32();
+	int ret = esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 1024, burst);
+	uint32_t stop = k_cycle_get_32();
+
+	shell_print(sh, "capture 1024: %u us (engine %u us, ret %d)",
+		    k_cyc_to_us_floor32(stop - start), burst->elapsed_us, ret);
+	start = k_cycle_get_32();
+	(void)esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 16380, burst);
+	stop = k_cycle_get_32();
+	shell_print(sh, "capture 16380: %u us (engine %u us)", k_cyc_to_us_floor32(stop - start),
+		    burst->elapsed_us);
+}
+
+/* Bank, RAM and float timings; the bank and RAM reads sum into one value so they stay live. */
+static void bench_memory(const struct shell *sh, const struct esp_sdr_rx_burst *burst)
+{
+	volatile float factor = 1.0001f;
+	float value = 1.0f;
+	uint32_t acc = 0, start, stop;
+
+	start = k_cycle_get_32();
+	for (int i = 0; i < 4096; i++) {
+		acc += burst->words[i * 4];
+	}
+	stop = k_cycle_get_32();
+	shell_print(sh, "4096 bank reads: %u cycles (%u)", stop - start, acc);
+	acc = bench_reads(sh, "ram reads", (volatile uint32_t *)bench_ram, acc);
+	acc = bench_reads(sh, "high ram reads", (volatile uint32_t *)bench_high, acc);
+	{
+		uint32_t key = arch_irq_lock();
+
+		start = k_cycle_get_32();
+		for (int i = 0; i < 4096; i++) {
+			acc += ((volatile uint32_t *)bench_ram)[i & 1023];
+		}
+		stop = k_cycle_get_32();
+		arch_irq_unlock(key);
+		shell_print(sh, "4096 ram reads, irqs locked: %u cycles", stop - start);
+	}
+	start = k_cycle_get_32();
+	for (int i = 0; i < 4096; i++) {
+		value = value * factor + 0.5f;
+	}
+	stop = k_cycle_get_32();
+	shell_print(sh, "4096 float madd: %u cycles (%d)", stop - start, (int)value);
+	start = k_cycle_get_32();
+	value = qam_rx_power(burst->words, 1024);
+	stop = k_cycle_get_32();
+	shell_print(sh, "power 1024: %u cycles (%d)", stop - start, (int)value);
+	start = k_cycle_get_32();
+	for (int i = 0; i < 4096; i++) {
+		acc += burst->words[i * 4];
+	}
+	stop = k_cycle_get_32();
+	shell_print(sh, "4096 bank reads again: %u cycles (%u)", stop - start, acc);
+}
+
+/* bench <rate 0|1> <us>: one loop session on bank 1 at 80 or 40 MS/s. */
+static void bench_tx_loop(const struct shell *sh, size_t argc, char **argv)
+{
+	enum esp_sdr_rate rate = argv[1][0] == '1' ? ESP_SDR_RATE_40MSPS : ESP_SDR_RATE_80MSPS;
+	uint32_t wait_us = argc > 2 ? (uint32_t)atoi(argv[2]) : 700U;
+	size_t words;
+	uint32_t *bank = esp_sdr_tx_loop_buf(1, &words);
+	uint32_t start, stop;
+	int ret;
+
+	for (size_t i = 0; i < 4096; i++) {
+		bank[i] = 0;
+	}
+	start = k_cycle_get_32();
+	ret = esp_sdr_tx_loop_begin(rate);
+	stop = k_cycle_get_32();
+	shell_print(sh, "tx begin %d: %u us", ret, k_cyc_to_us_floor32(stop - start));
+	if (ret == 0) {
+		(void)esp_sdr_tx_loop_start(1, 4096);
+		k_busy_wait(wait_us);
+		start = k_cycle_get_32();
+		esp_sdr_tx_loop_end();
+		stop = k_cycle_get_32();
+		shell_print(sh, "tx end: %u us", k_cyc_to_us_floor32(stop - start));
+	}
 }
 
 static int cmd_bench(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_rx_burst b;
-	uint32_t t0, t1, acc = 0;
-	volatile float f = 1.0001f;
-	float x = 1.0f;
-
+	struct esp_sdr_rx_burst burst;
+	struct noise_decode job = {.b = &burst};
 	int ret;
 
 	link_mac_pause(true);
-	t0 = k_cycle_get_32();
-	ret = esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 1024, &b);
-	t1 = k_cycle_get_32();
-	shell_print(sh, "capture 1024: %u us (engine %u us, ret %d)", k_cyc_to_us_floor32(t1 - t0),
-		    b.elapsed_us, ret);
-	t0 = k_cycle_get_32();
-	(void)esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 16380, &b);
-	t1 = k_cycle_get_32();
-	shell_print(sh, "capture 16380: %u us (engine %u us)", k_cyc_to_us_floor32(t1 - t0),
-		    b.elapsed_us);
-	t0 = k_cycle_get_32();
-	for (int i = 0; i < 4096; i++) {
-		acc += b.words[i * 4];
+	bench_capture(sh, &burst);
+	bench_memory(sh, &burst);
+	(void)esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 16380, &burst);
+	ret = link_mac_run_paused(noise_decode, &job);
+	if (ret == 0) {
+		ret = job.ret;
 	}
-	t1 = k_cycle_get_32();
-	shell_print(sh, "4096 bank reads: %u cycles (%u)", t1 - t0, acc);
-	t0 = k_cycle_get_32();
-	for (int i = 0; i < 4096; i++) {
-		acc += ((volatile uint32_t *)bench_ram)[i & 1023];
-	}
-	t1 = k_cycle_get_32();
-	shell_print(sh, "4096 ram reads: %u cycles", t1 - t0);
-	t0 = k_cycle_get_32();
-	for (int i = 0; i < 4096; i++) {
-		acc += ((volatile uint32_t *)bench_high)[i & 1023];
-	}
-	t1 = k_cycle_get_32();
-	shell_print(sh, "4096 high ram reads: %u cycles", t1 - t0);
-	{
-		uint32_t key = arch_irq_lock();
-
-		t0 = k_cycle_get_32();
-		for (int i = 0; i < 4096; i++) {
-			acc += ((volatile uint32_t *)bench_ram)[i & 1023];
-		}
-		t1 = k_cycle_get_32();
-		arch_irq_unlock(key);
-		shell_print(sh, "4096 ram reads, irqs locked: %u cycles", t1 - t0);
-	}
-	t0 = k_cycle_get_32();
-	for (int i = 0; i < 4096; i++) {
-		x = x * f + 0.5f;
-	}
-	t1 = k_cycle_get_32();
-	shell_print(sh, "4096 float madd: %u cycles (%d)", t1 - t0, (int)x);
-	t0 = k_cycle_get_32();
-	x = qam_rx_power(b.words, 1024);
-	t1 = k_cycle_get_32();
-	shell_print(sh, "power 1024: %u cycles (%d)", t1 - t0, (int)x);
-	t0 = k_cycle_get_32();
-	for (int i = 0; i < 4096; i++) {
-		acc += b.words[i * 4];
-	}
-	t1 = k_cycle_get_32();
-	shell_print(sh, "4096 bank reads again: %u cycles (%u)", t1 - t0, acc);
-	{
-		struct noise_decode job = {.b = &b};
-
-		(void)esp_sdr_rx_capture(ESP_SDR_RATE_80MSPS, 16380, &b);
-		ret = link_mac_run_paused(noise_decode, &job);
-		if (ret == 0) {
-			ret = job.ret;
-		}
-		shell_print(sh, "decode noise: %u us, ret %d, stages %u %u cycles",
-			    k_cyc_to_us_floor32(job.cycles), ret, job.info.prof[0], job.info.prof[1]);
-	}
+	shell_print(sh, "decode noise: %u us, ret %d, stages %u %u cycles",
+		    k_cyc_to_us_floor32(job.cycles), ret, job.info.prof[0], job.info.prof[1]);
 	shell_print(sh, "cycle clock %u Hz, cpu %d", sys_clock_hw_cycles_per_sec(),
 		    arch_curr_cpu()->id);
 	if (argc > 1) {
-		/* bench <rate 0|1> <us>: one loop session on bank 1 at 80 or 40 MS/s. */
-		enum esp_sdr_rate rate = argv[1][0] == '1' ? ESP_SDR_RATE_40MSPS : ESP_SDR_RATE_80MSPS;
-		uint32_t us = argc > 2 ? (uint32_t)atoi(argv[2]) : 700U;
-		size_t words;
-		uint32_t *bank = esp_sdr_tx_loop_buf(1, &words);
-
-		for (size_t i = 0; i < 4096; i++) {
-			bank[i] = 0;
-		}
-		t0 = k_cycle_get_32();
-		ret = esp_sdr_tx_loop_begin(rate);
-		t1 = k_cycle_get_32();
-		shell_print(sh, "tx begin %d: %u us", ret, k_cyc_to_us_floor32(t1 - t0));
-		if (ret == 0) {
-			(void)esp_sdr_tx_loop_start(1, 4096);
-			k_busy_wait(us);
-			t0 = k_cycle_get_32();
-			esp_sdr_tx_loop_end();
-			t1 = k_cycle_get_32();
-			shell_print(sh, "tx end: %u us", k_cyc_to_us_floor32(t1 - t0));
-		}
+		bench_tx_loop(sh, argc, argv);
 	}
 	link_mac_pause(false);
 	return 0;
@@ -648,10 +694,10 @@ static int cmd_decode(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	link_mac_pause(true);
-	for (int m = 0; m < QAM_MODS; m++) {
+	for (int mod_index = 0; mod_index < QAM_MODS; mod_index++) {
 		struct qam_rx_info info = {0};
-		uint32_t b = 0, d = 0;
-		int ret = link_mac_bench_decode((enum qam_mod)m, &info, &b, &d);
+		uint32_t build_us = 0, decode_us = 0;
+		int ret = link_mac_bench_decode((enum qam_mod)mod_index, &info, &build_us, &decode_us);
 
 		if (ret == -ENODEV || ret == -ETIMEDOUT) {
 			shell_error(sh, "the MAC thread runs the decoder and is not running (%d)", ret);
@@ -659,7 +705,7 @@ static int cmd_decode(const struct shell *sh, size_t argc, char **argv)
 		}
 		shell_print(sh, "%-7s build %5u us, decode %5u us (ret %d, MER %.1f dB): search %u "
 			    "fine %u train %u header %u payload %u fec %u us",
-			    mod_names[m], b, d, ret, (double)info.mer_db,
+			    mod_names[mod_index], build_us, decode_us, ret, (double)info.mer_db,
 			    k_cyc_to_us_floor32(info.prof[0]), k_cyc_to_us_floor32(info.prof[1]),
 			    k_cyc_to_us_floor32(info.prof[2]), k_cyc_to_us_floor32(info.prof[3]),
 			    k_cyc_to_us_floor32(info.prof[4]), k_cyc_to_us_floor32(info.prof[5]));
@@ -670,14 +716,14 @@ static int cmd_decode(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_mem(const struct shell *sh, size_t argc, char **argv)
 {
-	struct sys_memory_stats st;
+	struct sys_memory_stats stats;
 	extern struct sys_heap _system_heap;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	if (sys_heap_runtime_stats_get(&_system_heap, &st) == 0) {
-		shell_print(sh, "system heap: %u used, %u free, %u peak", (unsigned int)st.allocated_bytes,
-			    (unsigned int)st.free_bytes, (unsigned int)st.max_allocated_bytes);
+	if (sys_heap_runtime_stats_get(&_system_heap, &stats) == 0) {
+		shell_print(sh, "system heap: %u used, %u free, %u peak", (unsigned int)stats.allocated_bytes,
+			    (unsigned int)stats.free_bytes, (unsigned int)stats.max_allocated_bytes);
 	}
 	return 0;
 }
@@ -689,11 +735,11 @@ static int cmd_reg(const struct shell *sh, size_t argc, char **argv)
 				    (unsigned int)strtoul(argv[2], NULL, 0));
 		return 0;
 	}
-	for (unsigned int r = 0; r < 0x39; r += 8) {
+	for (unsigned int reg = 0; reg < 0x39; reg += 8) {
 		char line[64];
-		int len = snprintf(line, sizeof(line), "%02x:", r);
+		int len = snprintf(line, sizeof(line), "%02x:", reg);
 
-		for (unsigned int k = r; k < MIN(r + 8U, 0x39U); k++) {
+		for (unsigned int k = reg; k < MIN(reg + 8U, 0x39U); k++) {
 			len += snprintf(&line[len], sizeof(line) - len, " %02x", esp_sdr_bbtop_read(k));
 		}
 		shell_print(sh, "%s", line);
@@ -703,26 +749,26 @@ static int cmd_reg(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_dump(const struct shell *sh, size_t argc, char **argv)
 {
-	uint32_t ms = 2000;
-	const uint32_t *w;
-	size_t n;
+	uint32_t millis = 2000;
+	const uint32_t *words;
+	size_t count;
 	bool decoded = false;
 
 	for (size_t i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "ok") == 0) {
 			decoded = true;
-		} else if (parse_u32(argv[i], &ms) != 0) {
+		} else if (parse_u32(argv[i], &millis) != 0) {
 			return -EINVAL;
 		}
 	}
-	if (link_mac_dump_take(&w, &n, decoded, K_MSEC(ms)) != 0) {
+	if (link_mac_dump_take(&words, &count, decoded, K_MSEC(millis)) != 0) {
 		shell_error(sh, "nothing above the carrier sense threshold");
 		return -EAGAIN;
 	}
-	shell_print(sh, "dump %u words", (unsigned int)n);
-	for (size_t i = 0; i < n; i += 8) {
-		shell_print(sh, "%08x %08x %08x %08x %08x %08x %08x %08x", w[i], w[i + 1], w[i + 2],
-			    w[i + 3], w[i + 4], w[i + 5], w[i + 6], i + 7 < n ? w[i + 7] : 0U);
+	shell_print(sh, "dump %u words", (unsigned int)count);
+	for (size_t i = 0; i < count; i += 8) {
+		shell_print(sh, "%08x %08x %08x %08x %08x %08x %08x %08x", words[i], words[i + 1], words[i + 2],
+			    words[i + 3], words[i + 4], words[i + 5], words[i + 6], i + 7 < count ? words[i + 7] : 0U);
 	}
 	shell_print(sh, "dump end");
 	link_mac_dump_release();

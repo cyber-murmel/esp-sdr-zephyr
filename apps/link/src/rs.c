@@ -8,6 +8,7 @@
  * after Phil Karn's decode_rs().
  */
 
+#include <stdbool.h>
 #include <string.h>
 
 #include "rs.h"
@@ -21,6 +22,9 @@
 #define RS_HOT(cat, fn)
 #endif
 
+/* Helpers of the hot functions: folded into their caller, never called. */
+#define RS_INLINE static inline __attribute__((always_inline))
+
 #define A0     RS_N /* log of zero */
 #define FCR    1
 #define WORDS  (RS_NROOTS / 4)
@@ -33,59 +37,59 @@ static uint8_t genpoly[RS_NROOTS + 1];
 /* Feedback byte times the generator taps, packed for the word-wide register. */
 static ESP_SDR_DATA(TABLE, enc_table) uint32_t enc_table[256][WORDS];
 
-static inline unsigned int modnn(unsigned int x)
+static inline unsigned int modnn(unsigned int value)
 {
-	while (x >= RS_N) {
-		x -= RS_N;
-		x = (x >> 8) + (x & RS_N);
+	while (value >= RS_N) {
+		value -= RS_N;
+		value = (value >> 8) + (value & RS_N);
 	}
-	return x;
+	return value;
 }
 
 /* x mod RS_N for x < 2 RS_N: the sum of two indices, without modnn()'s loop. */
-static inline unsigned int mod2(unsigned int x)
+static inline unsigned int mod2(unsigned int value)
 {
-	return x >= RS_N ? x - RS_N : x;
+	return value >= RS_N ? value - RS_N : value;
 }
 
-static uint8_t gf_mul(uint8_t a, uint8_t b)
+static uint8_t gf_mul(uint8_t factor_a, uint8_t factor_b)
 {
-	if (a == 0 || b == 0) {
+	if (factor_a == 0 || factor_b == 0) {
 		return 0;
 	}
-	return alpha_to[modnn(index_of[a] + index_of[b])];
+	return alpha_to[modnn(index_of[factor_a] + index_of[factor_b])];
 }
 
 void rs_init(void)
 {
-	unsigned int sr = 1;
-	uint8_t g[RS_NROOTS + 1];
+	unsigned int lfsr_state = 1;
+	uint8_t generator[RS_NROOTS + 1];
 
 	index_of[0] = A0;
 	alpha_to[A0] = 0;
 	for (unsigned int i = 0; i < RS_N; i++) {
-		index_of[sr] = (uint8_t)i;
-		alpha_to[i] = (uint8_t)sr;
-		sr <<= 1;
-		if (sr & 0x100) {
-			sr ^= 0x11d;
+		index_of[lfsr_state] = (uint8_t)i;
+		alpha_to[i] = (uint8_t)lfsr_state;
+		lfsr_state <<= 1;
+		if (lfsr_state & 0x100) {
+			lfsr_state ^= 0x11d;
 		}
 	}
 
 	/* g(x) = prod (x - alpha^(FCR + i)), poly form, g[i] the x^i coefficient. */
-	memset(g, 0, sizeof(g));
-	g[0] = 1;
+	memset(generator, 0, sizeof(generator));
+	generator[0] = 1;
 	for (unsigned int i = 0; i < RS_NROOTS; i++) {
 		uint8_t root = alpha_to[FCR + i];
 
-		g[i + 1] = 1;
+		generator[i + 1] = 1;
 		for (unsigned int j = i; j > 0; j--) {
-			g[j] = g[j - 1] ^ gf_mul(g[j], root);
+			generator[j] = generator[j - 1] ^ gf_mul(generator[j], root);
 		}
-		g[0] = gf_mul(g[0], root);
+		generator[0] = gf_mul(generator[0], root);
 	}
 	for (unsigned int i = 0; i <= RS_NROOTS; i++) {
-		genpoly[i] = index_of[g[i]];
+		genpoly[i] = index_of[generator[i]];
 	}
 
 	/*
@@ -93,16 +97,16 @@ void rs_init(void)
 	 * reg[j + 1] ^ fb * g[RS_NROOTS - 1 - j]. Byte j sits in word j / 4,
 	 * bits 8 * (j % 4), so the shift is one byte down across the words.
 	 */
-	for (unsigned int fb = 0; fb < 256; fb++) {
-		for (unsigned int w = 0; w < WORDS; w++) {
-			uint32_t v = 0;
+	for (unsigned int feedback = 0; feedback < 256; feedback++) {
+		for (unsigned int word_index = 0; word_index < WORDS; word_index++) {
+			uint32_t word = 0;
 
-			for (unsigned int b = 0; b < 4; b++) {
-				unsigned int j = 4 * w + b;
+			for (unsigned int byte_index = 0; byte_index < 4; byte_index++) {
+				unsigned int j = 4 * word_index + byte_index;
 
-				v |= (uint32_t)gf_mul((uint8_t)fb, g[RS_NROOTS - 1 - j]) << (8 * b);
+				word |= (uint32_t)gf_mul((uint8_t)feedback, generator[RS_NROOTS - 1 - j]) << (8 * byte_index);
 			}
-			enc_table[fb][w] = v;
+			enc_table[feedback][word_index] = word;
 		}
 	}
 }
@@ -111,177 +115,221 @@ void rs_init(void)
 RS_HOT(CHUNK, parity)
 static void parity(const uint8_t *data, uint32_t reg[WORDS])
 {
-	uint32_t r[WORDS] = {0};
+	uint32_t state[WORDS] = {0};
 
 	for (unsigned int i = 0; i < RS_K; i++) {
-		const uint32_t *t = enc_table[data[i] ^ (r[0] & 0xff)];
+		const uint32_t *taps = enc_table[data[i] ^ (state[0] & 0xff)];
 
 #pragma GCC unroll 16
-		for (unsigned int w = 0; w < WORDS - 1; w++) {
-			r[w] = ((r[w] >> 8) | (r[w + 1] << 24)) ^ t[w];
+		for (unsigned int word_index = 0; word_index < WORDS - 1; word_index++) {
+			state[word_index] = ((state[word_index] >> 8) | (state[word_index + 1] << 24)) ^ taps[word_index];
 		}
-		r[WORDS - 1] = (r[WORDS - 1] >> 8) ^ t[WORDS - 1];
+		state[WORDS - 1] = (state[WORDS - 1] >> 8) ^ taps[WORDS - 1];
 	}
 #pragma GCC unroll 16
-	for (unsigned int w = 0; w < WORDS; w++) {
-		reg[w] = r[w];
+	for (unsigned int word_index = 0; word_index < WORDS; word_index++) {
+		reg[word_index] = state[word_index];
 	}
 }
 
-void rs_encode(uint8_t *cw)
+void rs_encode(uint8_t *codeword)
 {
 	uint32_t reg[WORDS];
 
-	parity(cw, reg);
+	parity(codeword, reg);
 	for (unsigned int j = 0; j < RS_NROOTS; j++) {
-		cw[RS_K + j] = (uint8_t)(reg[j / 4] >> (8 * (j % 4)));
+		codeword[RS_K + j] = (uint8_t)(reg[j / 4] >> (8 * (j % 4)));
 	}
 }
 
-RS_HOT(CHUNK, rs_decode)
-int rs_decode(uint8_t *cw)
+/* Remainder of the received word modulo g(x); zero for a codeword. Returns the OR of all bytes. */
+RS_INLINE unsigned int remainder_of(const uint8_t *codeword, uint8_t remainder[RS_NROOTS])
 {
-	uint8_t rem[RS_NROOTS], s[RS_NROOTS];
-	uint8_t lambda[RS_NROOTS + 1], b[RS_NROOTS + 1], t[RS_NROOTS + 1];
-	uint8_t omega[RS_NROOTS + 1], root[RS_NROOTS], loc[RS_NROOTS], reg[RS_NROOTS + 1];
-	uint32_t pr[WORDS];
+	uint32_t parity_words[WORDS];
 	unsigned int dirty = 0;
-	int deg_lambda, el, deg_omega, count;
 
-	/* Remainder of the received word modulo g(x); zero for a codeword. */
-	parity(cw, pr);
+	parity(codeword, parity_words);
 	for (unsigned int j = 0; j < RS_NROOTS; j++) {
-		rem[j] = (uint8_t)(pr[j / 4] >> (8 * (j % 4))) ^ cw[RS_K + j];
-		dirty |= rem[j];
+		remainder[j] = (uint8_t)(parity_words[j / 4] >> (8 * (j % 4))) ^ codeword[RS_K + j];
+		dirty |= remainder[j];
 	}
-	if (dirty == 0) {
-		return 0;
-	}
+	return dirty;
+}
 
-	/* Syndromes: g(x) vanishes at the roots, so r(alpha^i) = rem(alpha^i). */
+/* Syndromes: g(x) vanishes at the roots, so r(alpha^i) = rem(alpha^i). Index form. */
+RS_INLINE void syndromes_of(const uint8_t remainder[RS_NROOTS], uint8_t syndrome[RS_NROOTS])
+{
 	for (unsigned int i = 0; i < RS_NROOTS; i++) {
-		unsigned int acc = rem[0];
+		unsigned int acc = remainder[0];
 
 		for (unsigned int j = 1; j < RS_NROOTS; j++) {
-			acc = rem[j] ^ (acc == 0 ? 0 : alpha_to[mod2(index_of[acc] + mod2(FCR + i))]);
+			acc = remainder[j] ^
+			      (acc == 0 ? 0 : alpha_to[mod2(index_of[acc] + mod2(FCR + i))]);
 		}
-		s[i] = index_of[acc];
+		syndrome[i] = index_of[acc];
 	}
+}
 
-	/* Berlekamp-Massey. */
+/* Berlekamp-Massey: the error locator lambda, in index form on return, and its degree. */
+RS_INLINE int locator_of(const uint8_t syndrome[RS_NROOTS], uint8_t lambda[RS_NROOTS + 1])
+{
+	uint8_t prev_poly[RS_NROOTS + 1], next_poly[RS_NROOTS + 1];
+	int lfsr_length = 0;
+	int degree = 0;
+
 	memset(lambda + 1, 0, RS_NROOTS);
 	lambda[0] = 1;
 	for (unsigned int i = 0; i <= RS_NROOTS; i++) {
-		b[i] = index_of[lambda[i]];
+		prev_poly[i] = index_of[lambda[i]];
 	}
-	el = 0;
-	for (int r = 1; r <= RS_NROOTS; r++) {
+	for (int step = 1; step <= RS_NROOTS; step++) {
 		unsigned int discr = 0;
 
-		for (int i = 0; i < r; i++) {
-			if (lambda[i] != 0 && s[r - i - 1] != A0) {
-				discr ^= alpha_to[mod2(index_of[lambda[i]] + s[r - i - 1])];
+		for (int i = 0; i < step; i++) {
+			if (lambda[i] != 0 && syndrome[step - i - 1] != A0) {
+				discr ^= alpha_to[mod2(index_of[lambda[i]] + syndrome[step - i - 1])];
 			}
 		}
 		discr = index_of[discr];
 		if (discr == A0) {
-			memmove(&b[1], b, RS_NROOTS);
-			b[0] = A0;
+			memmove(&prev_poly[1], prev_poly, RS_NROOTS);
+			prev_poly[0] = A0;
 			continue;
 		}
-		/* lambda and b have degree below r: the coefficients above stay as they are. */
-		int top = r < RS_NROOTS ? r : RS_NROOTS;
+		/* lambda and prev_poly have degree below step: the coefficients above stay as they are. */
+		int top = step < RS_NROOTS ? step : RS_NROOTS;
 
-		memcpy(t, lambda, RS_NROOTS + 1);
+		memcpy(next_poly, lambda, RS_NROOTS + 1);
 		for (int i = 0; i < top; i++) {
-			if (b[i] != A0) {
-				t[i + 1] = lambda[i + 1] ^ alpha_to[mod2(discr + b[i])];
+			if (prev_poly[i] != A0) {
+				next_poly[i + 1] = lambda[i + 1] ^ alpha_to[mod2(discr + prev_poly[i])];
 			}
 		}
-		if (2 * el <= r - 1) {
-			el = r - el;
+		if (2 * lfsr_length <= step - 1) {
+			lfsr_length = step - lfsr_length;
 			for (int i = 0; i <= RS_NROOTS; i++) {
-				b[i] = lambda[i] == 0 ? A0
-						      : (uint8_t)mod2(index_of[lambda[i]] + RS_N - discr);
+				prev_poly[i] = lambda[i] == 0
+						       ? A0
+						       : (uint8_t)mod2(index_of[lambda[i]] + RS_N - discr);
 			}
 		} else {
-			memmove(&b[1], b, RS_NROOTS);
-			b[0] = A0;
+			memmove(&prev_poly[1], prev_poly, RS_NROOTS);
+			prev_poly[0] = A0;
 		}
-		memcpy(lambda, t, RS_NROOTS + 1);
+		memcpy(lambda, next_poly, RS_NROOTS + 1);
 	}
 
-	deg_lambda = 0;
 	for (int i = 0; i <= RS_NROOTS; i++) {
 		lambda[i] = index_of[lambda[i]];
 		if (lambda[i] != A0) {
-			deg_lambda = i;
+			degree = i;
 		}
 	}
-	if (deg_lambda > RS_NROOTS / 2) {
-		return -1;
-	}
+	return degree;
+}
 
-	/* Chien search for the roots of lambda. */
+/* Chien search for the roots of lambda; returns how many were found. */
+RS_INLINE int roots_of(const uint8_t lambda[RS_NROOTS + 1], int degree_lambda,
+		       uint8_t root[RS_NROOTS], uint8_t location[RS_NROOTS])
+{
+	uint8_t reg[RS_NROOTS + 1];
+	int count = 0;
+
 	memcpy(&reg[1], &lambda[1], RS_NROOTS);
-	count = 0;
 	for (int i = 1, k = 0; i <= RS_N; i++, k++) {
-		unsigned int q = 1;
+		unsigned int sum = 1;
 
-		for (int j = deg_lambda; j > 0; j--) {
+		for (int j = degree_lambda; j > 0; j--) {
 			if (reg[j] != A0) {
 				reg[j] = (uint8_t)mod2(reg[j] + j);
-				q ^= alpha_to[reg[j]];
+				sum ^= alpha_to[reg[j]];
 			}
 		}
-		if (q != 0) {
+		if (sum != 0) {
 			continue;
 		}
 		root[count] = (uint8_t)i;
-		loc[count] = (uint8_t)k;
-		if (++count == deg_lambda) {
+		location[count] = (uint8_t)k;
+		if (++count == degree_lambda) {
 			break;
 		}
 	}
-	if (count != deg_lambda) {
-		return -1;
-	}
+	return count;
+}
 
-	/* omega(x) = s(x) lambda(x) mod x^RS_NROOTS, index form. */
-	deg_omega = deg_lambda - 1;
-	for (int i = 0; i <= deg_omega; i++) {
+/* omega(x) = s(x) lambda(x) mod x^RS_NROOTS, index form. */
+RS_INLINE void evaluator_of(const uint8_t syndrome[RS_NROOTS], const uint8_t lambda[RS_NROOTS + 1],
+			    int degree_omega, uint8_t omega[RS_NROOTS + 1])
+{
+	for (int i = 0; i <= degree_omega; i++) {
 		unsigned int tmp = 0;
 
 		for (int j = i; j >= 0; j--) {
-			if (s[i - j] != A0 && lambda[j] != A0) {
-				tmp ^= alpha_to[mod2(s[i - j] + lambda[j])];
+			if (syndrome[i - j] != A0 && lambda[j] != A0) {
+				tmp ^= alpha_to[mod2(syndrome[i - j] + lambda[j])];
 			}
 		}
 		omega[i] = index_of[tmp];
 	}
+}
 
-	/* Forney: error values, cw[0] is the highest degree coefficient. */
+/* Forney: error values, codeword[0] is the highest degree coefficient. False on a zero denominator. */
+RS_INLINE bool correct_errors(uint8_t *codeword, const uint8_t lambda[RS_NROOTS + 1],
+			      int degree_lambda, const uint8_t omega[RS_NROOTS + 1],
+			      int degree_omega, const uint8_t root[RS_NROOTS],
+			      const uint8_t location[RS_NROOTS], int count)
+{
 	for (int j = count - 1; j >= 0; j--) {
-		unsigned int num1 = 0, num2, den = 0;
+		unsigned int numerator = 0, numerator_scale, denominator = 0;
 
-		for (int i = deg_omega; i >= 0; i--) {
+		for (int i = degree_omega; i >= 0; i--) {
 			if (omega[i] != A0) {
-				num1 ^= alpha_to[modnn(omega[i] + i * root[j])];
+				numerator ^= alpha_to[modnn(omega[i] + i * root[j])];
 			}
 		}
-		num2 = alpha_to[modnn(root[j] * (FCR - 1) + RS_N)];
-		for (int i = MIN_EVEN(deg_lambda, RS_NROOTS - 1); i >= 0; i -= 2) {
+		numerator_scale = alpha_to[modnn(root[j] * (FCR - 1) + RS_N)];
+		for (int i = MIN_EVEN(degree_lambda, RS_NROOTS - 1); i >= 0; i -= 2) {
 			if (lambda[i + 1] != A0) {
-				den ^= alpha_to[modnn(lambda[i + 1] + i * root[j])];
+				denominator ^= alpha_to[modnn(lambda[i + 1] + i * root[j])];
 			}
 		}
-		if (den == 0) {
-			return -1;
+		if (denominator == 0) {
+			return false;
 		}
-		if (num1 != 0) {
-			cw[loc[j]] ^= alpha_to[modnn(index_of[num1] + index_of[num2] + RS_N -
-						     index_of[den])];
+		if (numerator != 0) {
+			codeword[location[j]] ^= alpha_to[modnn(index_of[numerator] +
+								index_of[numerator_scale] + RS_N -
+								index_of[denominator])];
 		}
+	}
+	return true;
+}
+
+RS_HOT(CHUNK, rs_decode)
+int rs_decode(uint8_t *codeword)
+{
+	uint8_t remainder[RS_NROOTS], syndrome[RS_NROOTS];
+	uint8_t lambda[RS_NROOTS + 1], omega[RS_NROOTS + 1];
+	uint8_t root[RS_NROOTS], location[RS_NROOTS];
+	int degree_lambda, degree_omega, count;
+
+	if (remainder_of(codeword, remainder) == 0) {
+		return 0;
+	}
+	syndromes_of(remainder, syndrome);
+	degree_lambda = locator_of(syndrome, lambda);
+	if (degree_lambda > RS_NROOTS / 2) {
+		return -1;
+	}
+	count = roots_of(lambda, degree_lambda, root, location);
+	if (count != degree_lambda) {
+		return -1;
+	}
+	degree_omega = degree_lambda - 1;
+	evaluator_of(syndrome, lambda, degree_omega, omega);
+	if (!correct_errors(codeword, lambda, degree_lambda, omega, degree_omega, root, location,
+			    count)) {
+		return -1;
 	}
 	return count;
 }

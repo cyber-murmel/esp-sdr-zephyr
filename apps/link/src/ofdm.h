@@ -255,25 +255,25 @@ void ofdm_test_bits(uint8_t *bits, size_t nbits, uint32_t seed);
  *
  * @return Its length in samples, 0 for a bad modulation.
  */
-size_t ofdm_tx_build(const struct ofdm_ctx *ctx, struct ofdm_txbuf *tb, enum ofdm_mod mod,
+size_t ofdm_tx_build(const struct ofdm_ctx *ctx, struct ofdm_txbuf *txbuf, enum ofdm_mod mod,
 		     const uint8_t *hdr, const uint8_t *bits, uint32_t *out);
 
 /*
- * Frames built with @p tb (one work buffer, in internal RAM) take help from other CPUs: a
+ * Frames built with @p txbuf (one work buffer, in internal RAM) take help from other CPUs: a
  * thread there that calls ofdm_tx_help() builds symbols of the frame while it is being built.
  * The 16-bit transmit path (CONFIG_APP_OFDM_ESP_DSP) only. The hand-over uses compare and
  * swap (S32C1I), which is atomic in internal RAM only: not for a build whose statics are in
  * PSRAM (a multiapp extension). Other builds use no atomics.
  */
-void ofdm_tx_share(struct ofdm_txbuf *tb);
+void ofdm_tx_share(struct ofdm_txbuf *txbuf);
 
 /*
- * Wait for the next shared build (ofdm_tx_share()) and build its symbols with it, in @p tb's
+ * Wait for the next shared build (ofdm_tx_share()) and build its symbols with it, in @p txbuf's
  * buffer (the caller's own, internal RAM), until none are left: returns then, or once
  * @p keep_going(@p arg) is false (asked before each symbol, about 30 us apart; it may spin
  * until then).
  */
-void ofdm_tx_help(struct ofdm_txbuf *tb, bool (*keep_going)(void *), void *arg);
+void ofdm_tx_help(struct ofdm_txbuf *txbuf, bool (*keep_going)(void *), void *arg);
 
 struct ofdm_rx_info {
 	/* Frame start in the window, sample index. */
@@ -307,34 +307,34 @@ struct ofdm_sc_best {
 };
 
 /*
- * Schmidl-Cox scan over t = t0, t0 + st, .. t1 (the coarse scan of the preamble search, st > 1).
+ * Schmidl-Cox scan over t = start, start + stride, .. end (the coarse scan of the preamble search, stride > 1).
  * The search splits it in two when ofdm_scan_async is set: that starts the scan of
- * [t0, t1] on another CPU (it calls ofdm_sc_scan() there) and ofdm_scan_wait() returns once it
+ * [start, end] on another CPU (it calls ofdm_sc_scan() there) and ofdm_scan_wait() returns once it
  * is done. Both stay NULL when there is no second CPU to use.
  */
-void ofdm_sc_scan(struct ofdm_ctx *ctx, const uint32_t *w, int t0, int t1, int st, int dci,
-		  int dcq, struct ofdm_sc_best *b);
-extern void (*ofdm_scan_async)(struct ofdm_ctx *ctx, const uint32_t *w, int t0, int t1, int st,
-				int dci, int dcq, struct ofdm_sc_best *b);
+void ofdm_sc_scan(struct ofdm_ctx *ctx, const uint32_t *words, int start, int end, int stride,
+		  int dci, int dcq, struct ofdm_sc_best *best);
+extern void (*ofdm_scan_async)(struct ofdm_ctx *ctx, const uint32_t *words, int start, int end,
+				int stride, int dci, int dcq, struct ofdm_sc_best *best);
 extern void (*ofdm_scan_wait)(void);
 
 /* Optional cycle counter for ofdm_rx_info.prof. */
 extern uint32_t (*ofdm_clock)(void);
 
 /*
- * Find a whole frame copy in @p n receive words (at the receive rate), set up
+ * Find a whole frame copy in @p sample_count receive words (at the receive rate), set up
  * the channel and decode the header into @p hdr (cfg.hdr_bits bits). The frame
- * loops: n >= ofdm_rx_window(ctx, ctx->rlen) holds it (read around the period).
+ * loops: sample_count >= ofdm_rx_window(ctx, ctx->rlen) holds it (read around the period).
  *
  * @retval 0 on success.
  * @retval -1 if no preamble was found.
  */
-int ofdm_rx_begin(struct ofdm_ctx *ctx, const uint32_t *words, size_t n, uint8_t *hdr,
-		  struct ofdm_rx_info *info);
+int ofdm_rx_begin(struct ofdm_ctx *ctx, const uint32_t *words, size_t sample_count,
+		  uint8_t *hdr, struct ofdm_rx_info *info);
 
 /* The same for a frame looping with @p period receive samples (header-only: ofdm_hdr_rsamples()). */
-int ofdm_rx_begin_period(struct ofdm_ctx *ctx, const uint32_t *words, size_t n, size_t period,
-			 uint8_t *hdr, struct ofdm_rx_info *info);
+int ofdm_rx_begin_period(struct ofdm_ctx *ctx, const uint32_t *words, size_t sample_count,
+			 size_t period, uint8_t *hdr, struct ofdm_rx_info *info);
 
 /* Then the ofdm_frame_bits(mod) payload bits into @p bits, from the same words. */
 void ofdm_rx_finish(struct ofdm_ctx *ctx, const uint32_t *words, enum ofdm_mod mod, uint8_t *bits,
@@ -344,13 +344,14 @@ void ofdm_rx_finish(struct ofdm_ctx *ctx, const uint32_t *words, enum ofdm_mod m
  * The payload in two parts, e.g. on two CPUs: ctx->w0 decodes payload
  * symbols 0 .. mid - 1, a second worker set up by ofdm_rx_fork() (which
  * measures the phase on the mid pilot) symbols mid .. ndata - 1.
- * ofdm_rx_part() decodes s0 .. s1 - 1 into @p bits (the frame's bits from
- * symbol s0 on; mid starts a byte) and adds their squared error to @p err.
+ * ofdm_rx_part() decodes first_symbol .. end_symbol - 1 into @p bits (the frame's bits from
+ * symbol first_symbol on; mid starts a byte) and adds their squared error to @p err.
  * Only the workers are written.
  */
-void ofdm_rx_fork(const struct ofdm_ctx *ctx, struct ofdm_worker *wk, const uint32_t *words);
-void ofdm_rx_part(const struct ofdm_ctx *ctx, struct ofdm_worker *wk, const uint32_t *words,
-		  enum ofdm_mod mod, unsigned int s0, unsigned int s1, uint8_t *bits, float *err);
+void ofdm_rx_fork(const struct ofdm_ctx *ctx, struct ofdm_worker *worker, const uint32_t *words);
+void ofdm_rx_part(const struct ofdm_ctx *ctx, struct ofdm_worker *worker, const uint32_t *words,
+		  enum ofdm_mod mod, unsigned int first_symbol, unsigned int end_symbol,
+		  uint8_t *bits, float *err);
 
 /* MER of a payload from its squared error. */
 float ofdm_rx_mer(const struct ofdm_ctx *ctx, float err);

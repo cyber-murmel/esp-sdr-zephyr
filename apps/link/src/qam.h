@@ -111,8 +111,8 @@ static inline size_t qam_payload_bytes(enum qam_fec fec, unsigned int ncw)
 }
 
 /* Frame length in samples and user data bytes for a header (whole or full frames), 0 if invalid. */
-size_t qam_hdr_frame_samples(const struct qam_hdr *h);
-size_t qam_hdr_payload_bytes(const struct qam_hdr *h);
+size_t qam_hdr_frame_samples(const struct qam_hdr *header);
+size_t qam_hdr_payload_bytes(const struct qam_hdr *header);
 
 /* User data bytes of a full frame at @p mod and @p fec. */
 size_t qam_full_payload_bytes(enum qam_mod mod, enum qam_fec fec);
@@ -146,10 +146,10 @@ struct qam_tx {
 };
 
 /*
- * Prepare @p tx for @p mod at RMS amplitude @p amp (DAC steps per axis,
+ * Prepare @p transmitter for @p mod at RMS amplitude @p amp (DAC steps per axis,
  * 1 to 300; the DAC clips at 511).
  */
-void qam_tx_init(struct qam_tx *tx, enum qam_mod mod, int amp);
+void qam_tx_init(struct qam_tx *transmitter, enum qam_mod mod, int amp);
 
 /*
  * Build one frame into @p out (at least qam_frame_samples() words). @p data
@@ -158,7 +158,7 @@ void qam_tx_init(struct qam_tx *tx, enum qam_mod mod, int amp);
  *
  * @return Frame length in samples, 0 on a bad header.
  */
-size_t qam_tx_build(struct qam_tx *tx, const struct qam_hdr *hdr, const uint8_t *data,
+size_t qam_tx_build(struct qam_tx *transmitter, const struct qam_hdr *hdr, const uint8_t *data,
 		    uint32_t *out);
 
 /* What the receiver measured on the last frame. */
@@ -216,12 +216,12 @@ struct qam_rx {
 #define QAM_RX_DATA   (-3) /* payload RS or CRC-32 */
 
 /*
- * Find and decode one frame in @p n receive words captured at 80 MS/s.
+ * Find and decode one frame in @p window_samples receive words captured at 80 MS/s.
  * On 0 the header is in @p hdr and the data at qam_rx_data().
  *
  * @return 0, QAM_RX_NONE, QAM_RX_HEADER or QAM_RX_DATA (hdr valid).
  */
-int qam_rx_decode(struct qam_rx *rx, const uint32_t *words, size_t n, struct qam_hdr *hdr,
+int qam_rx_decode(struct qam_rx *receiver, const uint32_t *words, size_t window_samples, struct qam_hdr *hdr,
 		  struct qam_rx_info *info);
 
 
@@ -230,37 +230,38 @@ int qam_rx_decode(struct qam_rx *rx, const uint32_t *words, size_t n, struct qam
  * payload. qam_rx_decode() is both. Two contexts can decode the two frames
  * of a pair from one window at once (the window is only read).
  */
-int qam_rx_begin(struct qam_rx *rx, const uint32_t *words, size_t n, struct qam_hdr *hdr,
+int qam_rx_begin(struct qam_rx *receiver, const uint32_t *words, size_t window_samples, struct qam_hdr *hdr,
 		 struct qam_rx_info *info);
 
 /* Like qam_rx_begin() for a frame known to start near sample @p start (+-QAM_FINE_RANGE). */
-int qam_rx_begin_at(struct qam_rx *rx, const uint32_t *words, size_t n, int start, float cfo_hz,
+int qam_rx_begin_at(struct qam_rx *receiver, const uint32_t *words, size_t window_samples, int start, float cfo_hz,
 		    struct qam_hdr *hdr, struct qam_rx_info *info);
 
-int qam_rx_finish(struct qam_rx *rx, const struct qam_hdr *hdr, struct qam_rx_info *info);
+int qam_rx_finish(struct qam_rx *receiver, const struct qam_hdr *hdr, struct qam_rx_info *info);
 
 /*
  * Build two frames looped as one (both with hdr->pair set, same mod, fec,
- * ncw and full): any window then holds both. @p a and @p b are their data.
+ * ncw and full): any window then holds both. @p data_a and @p data_b are their data.
  *
  * @return Total length in samples, 0 on a bad header.
  */
-size_t qam_tx_build_pair(struct qam_tx *tx, const struct qam_hdr *ha, const uint8_t *a,
-			 const struct qam_hdr *hb, const uint8_t *b, uint32_t *out);
+size_t qam_tx_build_pair(struct qam_tx *transmitter, const struct qam_hdr *header_a,
+			 const uint8_t *data_a, const struct qam_hdr *header_b,
+			 const uint8_t *data_b, uint32_t *out);
 
 /* Copy the decoded user data (qam_payload_bytes() bytes) to @p out. */
-void qam_rx_data(const struct qam_rx *rx, const struct qam_hdr *hdr, uint8_t *out);
+void qam_rx_data(const struct qam_rx *receiver, const struct qam_hdr *hdr, uint8_t *out);
 
-/* Mean power of @p n receive words in raw units squared, DC removed. */
-float qam_rx_power(const uint32_t *words, size_t n);
+/* Mean power of @p sample_count receive words in raw units squared, DC removed. */
+float qam_rx_power(const uint32_t *words, size_t sample_count);
 
 /* CRC-16-CCITT (0xffff start), as in the frame headers. */
-uint16_t qam_crc16(const uint8_t *p, size_t n);
+uint16_t qam_crc16(const uint8_t *bytes, size_t length_bytes);
 
-uint32_t qam_crc32(const uint8_t *p, size_t n);
+uint32_t qam_crc32(const uint8_t *bytes, size_t length_bytes);
 
 /* The CRC-32 of a stream in parts: qam_crc32_cont(qam_crc32(a), b) = CRC-32 of a, b; 0 starts one. */
-uint32_t qam_crc32_cont(uint32_t crc, const uint8_t *p, size_t n);
+uint32_t qam_crc32_cont(uint32_t crc, const uint8_t *bytes, size_t length_bytes);
 
 /* Build the CRC-32 tables (else on first use, which two CPUs must not race). */
 void qam_crc_init(void);

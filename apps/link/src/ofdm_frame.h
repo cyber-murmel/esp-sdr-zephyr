@@ -66,62 +66,62 @@ struct ofdm_fwork {
 size_t ofdm_frame_user_bytes(const struct ofdm_ctx *ctx, enum ofdm_mod mod, unsigned int fec);
 
 /*
- * Build a frame of ofdm_frame_user_bytes(h->mod, h->fec) bytes from @p data into
+ * Build a frame of ofdm_frame_user_bytes(header->mod, header->fec) bytes from @p data into
  * @p out (ctx->len words). Only reads @p ctx.
  *
  * @return ctx->len, 0 for a bad modulation or a frame too short to code.
  */
-size_t ofdm_frame_build(const struct ofdm_ctx *ctx, struct ofdm_txbuf *tb, struct ofdm_fwork *wk,
-			const struct ofdm_fhdr *h, const uint8_t *data, uint32_t *out);
+size_t ofdm_frame_build(const struct ofdm_ctx *ctx, struct ofdm_txbuf *txbuf, struct ofdm_fwork *work,
+			const struct ofdm_fhdr *header, const uint8_t *data, uint32_t *out);
 
 /*
- * A header-only frame (an ACK; ofdm_hdr_samples() long) from @p h, and its
+ * A header-only frame (an ACK; ofdm_hdr_samples() long) from @p header, and its
  * reception (a window of at least 2 ofdm_hdr_rsamples() + rcp words).
  */
-size_t ofdm_frame_build_hdr(const struct ofdm_ctx *ctx, struct ofdm_txbuf *tb,
-			    const struct ofdm_fhdr *h, uint32_t *out);
-int ofdm_frame_begin_hdr(struct ofdm_ctx *ctx, const uint32_t *words, size_t n,
-			 struct ofdm_fhdr *h, struct ofdm_rx_info *info);
+size_t ofdm_frame_build_hdr(const struct ofdm_ctx *ctx, struct ofdm_txbuf *txbuf,
+			    const struct ofdm_fhdr *header, uint32_t *out);
+int ofdm_frame_begin_hdr(struct ofdm_ctx *ctx, const uint32_t *words, size_t word_count,
+			 struct ofdm_fhdr *header, struct ofdm_rx_info *info);
 
 /*
- * Find a frame in @p n receive words and read its header.
+ * Find a frame in @p word_count receive words and read its header.
  *
  * @retval 0 on success; the payload follows with ofdm_frame_finish().
  * @retval -1 if no preamble was found.
  * @retval -2 for a header with a bad CRC.
  */
-int ofdm_frame_begin(struct ofdm_ctx *ctx, const uint32_t *words, size_t n, struct ofdm_fhdr *h,
+int ofdm_frame_begin(struct ofdm_ctx *ctx, const uint32_t *words, size_t word_count, struct ofdm_fhdr *header,
 		     struct ofdm_rx_info *info);
 
 /*
  * Decode the payload of the frame ofdm_frame_begin() found: @p data gets
- * ofdm_frame_user_bytes(h->mod, h->fec) bytes, @p corrected the byte (RS) or
+ * ofdm_frame_user_bytes(header->mod, header->fec) bytes, @p corrected the byte (RS) or
  * bit (BCH) errors fixed.
  *
  * @retval 0 on success.
  * @retval -3 if a unit or block failed or the CRC-32 does not match.
  */
-int ofdm_frame_finish(struct ofdm_ctx *ctx, const uint32_t *words, const struct ofdm_fhdr *h,
-		      struct ofdm_fwork *wk, uint8_t *data, int *corrected,
+int ofdm_frame_finish(struct ofdm_ctx *ctx, const uint32_t *words, const struct ofdm_fhdr *header,
+		      struct ofdm_fwork *work, uint8_t *data, int *corrected,
 		      struct ofdm_rx_info *info);
 
 /*
  * The FEC half of ofdm_frame_finish(), for a caller that demodulated the
- * payload itself (e.g. on two CPUs with ofdm_rx_part()) into wk->bytes.
+ * payload itself (e.g. on two CPUs with ofdm_rx_part()) into work->bytes.
  */
-int ofdm_frame_fec(const struct ofdm_ctx *ctx, const struct ofdm_fhdr *h, struct ofdm_fwork *wk,
+int ofdm_frame_fec(const struct ofdm_ctx *ctx, const struct ofdm_fhdr *header, struct ofdm_fwork *work,
 		   uint8_t *data, int *corrected);
 
 /*
- * The same in parts for OFDM_FEC_RS, e.g. on two CPUs: RS units u0 .. u1 - 1
- * (of ofdm_frame_units()) de-interleaved from wk->bytes and decoded, then the
+ * The same in parts for OFDM_FEC_RS, e.g. on two CPUs: RS units first_unit .. end_unit - 1
+ * (of ofdm_frame_units()) de-interleaved from work->bytes and decoded, then the
  * user data and its CRC once all units are done. (The other codes decode in
  * one go with ofdm_frame_fec(): a clean frame costs the CRC-32.)
  */
 unsigned int ofdm_frame_units(const struct ofdm_ctx *ctx, enum ofdm_mod mod);
-int ofdm_frame_fec_units(const struct ofdm_ctx *ctx, const struct ofdm_fhdr *h,
-			 struct ofdm_fwork *wk, unsigned int u0, unsigned int u1, int *corrected);
-int ofdm_frame_check(const struct ofdm_ctx *ctx, const struct ofdm_fhdr *h, struct ofdm_fwork *wk,
+int ofdm_frame_fec_units(const struct ofdm_ctx *ctx, const struct ofdm_fhdr *header,
+			 struct ofdm_fwork *work, unsigned int first_unit, unsigned int end_unit, int *corrected);
+int ofdm_frame_check(const struct ofdm_ctx *ctx, const struct ofdm_fhdr *header, struct ofdm_fwork *work,
 		     uint8_t *data);
 
 #endif
