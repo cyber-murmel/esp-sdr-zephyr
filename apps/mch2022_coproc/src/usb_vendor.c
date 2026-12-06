@@ -700,7 +700,7 @@ CDC_DEFINE(cdc_esp32, 1, 2, PORT_ESP32, "ESP32 console", 4, 1024, 8, BULK_MPS);
 CDC_DEFINE(cdc_fpga, 3, 4, PORT_FPGA, "FPGA console", 4, 1024, 8, BULK_MPS);
 VENDOR_DEFINE(webusb_esp32, KIND_WEBUSB, 5, PORT_ESP32, "WebUSB ESP32 console", 2, 512, 8, BULK_MPS);
 VENDOR_DEFINE(webusb_fpga, KIND_WEBUSB, 6, PORT_FPGA, "WebUSB FPGA console", 2, 512, 8, BULK_MPS);
-VENDOR_DEFINE(zsdr_link, KIND_LINK, 7, -1, "ZSDR link", 4, 2048, 2, 1024);
+VENDOR_DEFINE(zsdr_link, KIND_LINK, 7, -1, "zsdr link", 4, 2048, 2, 1024);
 
 struct vendor_if *const vendor_cdc[PORT_COUNT] = {&cdc_esp32_if, &cdc_fpga_if};
 struct vendor_if *const vendor_webusb[PORT_COUNT] = {&webusb_esp32_if, &webusb_fpga_if};

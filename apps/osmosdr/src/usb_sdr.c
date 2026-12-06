@@ -277,4 +277,9 @@ static const struct usbd_class_api sdr_api = {
 	.init = sdr_init,
 };
 
+/*
+ * usbd_register_all_classes() registers the classes in name order. In multiapp this class must
+ * sort after dfu_dfu and before msc_0, so that it gets the IN endpoint with the large FIFO
+ * (tests/host/test_multiapp_drive.py).
+ */
 USBD_DEFINE_CLASS(iq_osmosdr, &sdr_api, NULL, &sdr_vregs);

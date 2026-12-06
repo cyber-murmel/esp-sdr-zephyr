@@ -920,6 +920,14 @@ def test_the_s31_fifo_table_is_the_one_the_controller_has():
     assert max(c.fifo) <= S31_POWER_ON_WORDS
 
 
+def test_the_osmosdr_class_name_is_the_one_the_model_orders():
+    src = (REPO / "apps/osmosdr/src/usb_sdr.c").read_text()
+    name = re.search(r"^USBD_DEFINE_CLASS\((\w+),", src, re.M).group(1)
+    assert name in CLASSES
+    # registration is in name order: the stream goes between dfu_dfu and msc_0
+    assert "dfu_dfu" < name < "msc_0"
+
+
 def test_osmosdr_keeps_its_stream_endpoint_and_the_drive_gets_the_next(harness):
     c = s31()
     profile = effective(harness, S31_APPS["osmosdr"])
