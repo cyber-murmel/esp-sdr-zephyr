@@ -9,13 +9,16 @@ import re
 import sys
 from pathlib import Path
 
+from csource import (CONTROL, IDENT, blank, functions, line_of, source_variants, split_top_level,
+                     strip_source)
+
 try:
     from conftest import REPO
 except ImportError:  # tool mode without pytest
     REPO = Path(__file__).resolve().parents[2]
 
 # Repo-relative files or directory prefixes. Each module conversion adds its paths here.
-CONVERTED = ["drivers/", "lib/app_common", "lib/boot_select", "lib/bluetooth_le", "lib/zigbee", "lib/lora", "lib/ieee802154", "lib/esdr", "lib/esp_sdr/src/esp_sdr.c", "lib/esp_sdr/src/esp_sdr_calstore.c", "lib/esp_sdr/src/esp_sdr_temp.c", "lib/esp_sdr/src/esp_sdr_lte.c", "lib/esp_sdr/src/esp_sdr_prof.c", "lib/esp_sdr/src/esp_sdr_rx.c", "lib/esp_sdr/src/esp_sdr_s31.c", "lib/esp_sdr/src/esp_sdr_gain_guard.c", "lib/esp_sdr/src/esp_sdr_hdx.c", "lib/esp_sdr/src/esp_sdr_replay.c", "lib/esp_sdr/src/esp_sdr_priv.h", "lib/esp_sdr/src/esp_sdr_trig.c", "lib/esp_sdr/src/esp_sdr_arb.c", "lib/esp_sdr/src/esp_sdr_arb_pred.h", "lib/esp_sdr/src/esp_sdr_mark.h", "lib/esp_sdr/src/esp_sdr_ring_geom.h", "lib/esp_sdr/src/esp_sdr_gapless_servo.h", "lib/esp_sdr/src/esp_sdr_sweep.h", "lib/esp_sdr/src/esdr_dma_ring.c", "lib/esp_sdr/src/esp_sdr_dma.c", "lib/esp_sdr/src/esp_sdr_chancap.c", "lib/esp_sdr/src/esp_sdr_chancap_dsp.h", "lib/esp_sdr/src/esp_sdr_diag.c", "lib/esp_sdr/src/esp_sdr_diag16.c", "lib/esp_sdr/src/esp_sdr_diag_dsp.h", "lib/esp_sdr/src/esp_sdr_gapless.c", "lib/esp_sdr/src/esp_sdr_gapless_sort.h", "lib/esp_sdr/src/esp_sdr_ring.c", "lib/esp_sdr/src/esp_sdr_ring_stage.c", "lib/esp_sdr/src/esp_sdr_dumpring.c", "lib/esp_sdr/src/esp_sdr_paced.c", "lib/esp_sdr/src/esp_sdr_paced_blk.c", "lib/esp_sdr/src/esp_sdr_paced_blk.h", "lib/esp_sdr/src/esp_sdr_tx.c", "lib/esp_sdr/src/esp_sdr_tx_dac.c", "lib/esp_sdr/src/txs/", "apps/c6_bootstrap", "apps/zstack", "apps/chancap", "apps/mch2022_coproc", "apps/lora", "apps/pcap", "apps/multiapp", "apps/link", "apps/vrt_49_2", "apps/osmosdr"]
+CONVERTED = ["drivers/", "lib/app_common", "lib/boot_select", "lib/bluetooth_le", "lib/zigbee", "lib/lora", "lib/ieee802154", "lib/esdr", "lib/esp_sdr/src/esp_sdr.c", "lib/esp_sdr/src/esp_sdr_calstore.c", "lib/esp_sdr/src/esp_sdr_temp.c", "lib/esp_sdr/src/esp_sdr_lte.c", "lib/esp_sdr/src/esp_sdr_prof.c", "lib/esp_sdr/src/esp_sdr_rx.c", "lib/esp_sdr/src/esp_sdr_s31.c", "lib/esp_sdr/src/esp_sdr_gain_guard.c", "lib/esp_sdr/src/esp_sdr_hdx.c", "lib/esp_sdr/src/esp_sdr_replay.c", "lib/esp_sdr/src/esp_sdr_priv.h", "lib/esp_sdr/src/esp_sdr_trig.c", "lib/esp_sdr/src/esp_sdr_arb.c", "lib/esp_sdr/src/esp_sdr_arb_pred.h", "lib/esp_sdr/src/esp_sdr_mark.h", "lib/esp_sdr/src/esp_sdr_ring_geom.h", "lib/esp_sdr/src/esp_sdr_gapless_servo.h", "lib/esp_sdr/src/esp_sdr_sweep.h", "lib/esp_sdr/src/esdr_dma_ring.c", "lib/esp_sdr/src/esp_sdr_dma.c", "lib/esp_sdr/src/esp_sdr_chancap.c", "lib/esp_sdr/src/esp_sdr_chancap_dsp.h", "lib/esp_sdr/src/esp_sdr_diag.c", "lib/esp_sdr/src/esp_sdr_diag16.c", "lib/esp_sdr/src/esp_sdr_diag_dsp.h", "lib/esp_sdr/src/esp_sdr_gapless.c", "lib/esp_sdr/src/esp_sdr_gapless_sort.h", "lib/esp_sdr/src/esp_sdr_ring.c", "lib/esp_sdr/src/esp_sdr_ring_stage.c", "lib/esp_sdr/src/esp_sdr_dumpring.c", "lib/esp_sdr/src/esp_sdr_paced.c", "lib/esp_sdr/src/esp_sdr_paced_blk.c", "lib/esp_sdr/src/esp_sdr_paced_blk.h", "lib/esp_sdr/src/esp_sdr_tx.c", "lib/esp_sdr/src/esp_sdr_tx_dac.c", "lib/esp_sdr/src/txs/", "apps/c6_bootstrap", "apps/zstack", "apps/chancap", "apps/mch2022_coproc", "apps/lora", "apps/pcap", "apps/multiapp", "apps/link", "apps/vrt_49_2", "apps/osmosdr", "apps/ubertooth", "apps/micropython"]
 
 SUFFIXES = (".c", ".h")
 # i, j, k: plain index counters; i, q: I/Q sample values. id is an English word, sh is Zephyr's shell handler
@@ -24,168 +27,13 @@ ALLOWED_SHORT_NAMES = {"i", "j", "k", "q", "id", "sh", "p1", "p2", "p3", "ap"}
 MAX_NESTING = 3
 MAX_BODY_LINES = 80
 
-CONTROL = {"if", "for", "while", "switch"}
 BASE_TYPES = (
     r"(?:int|char|short|long|float|double|bool|_Bool|void|unsigned|signed|va_list|size_t|ssize_t|\w+_t"
     r"|(?:struct|union|enum)\s+\w+)"
 )
 MODIFIERS = r"(?:(?:const|volatile|static|register|unsigned|signed|long|short|ALWAYS_INLINE)\s+)*"
 DECL = re.compile(r"^" + MODIFIERS + BASE_TYPES + r"\b(?P<rest>[\s*].*)$", re.S)
-IDENT = re.compile(r"[A-Za-z_]\w*")
 TOKEN = re.compile(r"[A-Za-z_]\w*|\d\w*|\S")
-
-
-def blank(text):
-    return re.sub(r"[^\n]", " ", text)
-
-
-def strip_source(text):
-    """The text with comments, string and character literals blanked, preprocessor lines removed and only the
-    first arm of each #if group kept (#if 0 bodies are blanked). Line numbers and offsets stay the same."""
-    out = []
-    pos = 0
-    size = len(text)
-    while pos < size:
-        ch = text[pos]
-        two = text[pos:pos + 2]
-        if two == "//":
-            end = pos
-            while end < size and (text[end] != "\n" or text[end - 1] == "\\"):
-                end += 1
-            out.append(blank(text[pos:end]))
-            pos = end
-        elif two == "/*":
-            end = text.find("*/", pos + 2)
-            end = size if end < 0 else end + 2
-            out.append(blank(text[pos:end]))
-            pos = end
-        elif ch in "\"'":
-            end = pos + 1
-            while end < size and text[end] != ch and text[end] != "\n":
-                end += 2 if text[end] == "\\" else 1
-            end = min(end, size)
-            if end < size and text[end] == ch:
-                out.append(ch + blank(text[pos + 1:end]) + ch)
-                end += 1
-            else:  # unterminated: blank the rest of the line, keep its newline
-                out.append(blank(text[pos:end]))
-            pos = end
-        else:
-            out.append(ch)
-            pos += 1
-    return drop_preprocessor("".join(out))
-
-
-def drop_preprocessor(code):
-    """Blank directive lines (with their continuations) and the arms of #if groups after the first live one."""
-    lines = code.split("\n")
-    frames = []  # [parent live, an arm was taken]
-    live = True
-    n = 0
-    while n < len(lines):
-        line = lines[n]
-        if not line.lstrip().startswith("#"):
-            if not live:
-                lines[n] = blank(line)
-            n += 1
-            continue
-        directive = line
-        last = n
-        while lines[last].rstrip().endswith("\\") and last + 1 < len(lines):
-            last += 1
-            directive += " " + lines[last]
-        match = re.match(r"\s*#\s*(\w+)\s*(.*)", directive)
-        word, cond = (match.group(1), match.group(2).strip()) if match else ("", "")
-        dead = re.fullmatch(r"\(?\s*0\s*\)?", cond) is not None
-        if word in ("if", "ifdef", "ifndef"):
-            frames.append([live, live and not dead])
-            live = live and not dead
-        elif word in ("elif", "else") and frames:
-            parent, taken = frames[-1]
-            arm_live = parent and not taken and not (word == "elif" and dead)
-            frames[-1][1] = taken or arm_live
-            live = arm_live
-        elif word == "endif" and frames:
-            live = frames.pop()[0]
-        for at in range(n, last + 1):
-            lines[at] = blank(lines[at])
-        n = last + 1
-    return "\n".join(lines)
-
-
-def matching(code, pos, opening, closing):
-    """Offset of the bracket that closes the one at pos, or len(code) when unbalanced."""
-    depth = 0
-    for at in range(pos, len(code)):
-        if code[at] == opening:
-            depth += 1
-        elif code[at] == closing:
-            depth -= 1
-            if depth == 0:
-                return at
-    return len(code)
-
-
-def top_level_groups(header):
-    """(name, open offset, close offset) of every parenthesised group at depth 0 of a declaration header,
-    and whether a top-level '=' occurs."""
-    groups = []
-    equals = False
-    depth = 0
-    start = 0
-    for at, ch in enumerate(header):
-        if ch in "([{":
-            if depth == 0 and ch == "(":
-                start = at
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-            if depth == 0 and ch == ")":
-                name = IDENT.findall(header[:start])
-                groups.append((name[-1] if name else "", start, at))
-        elif ch == "=" and depth == 0 and header[at - 1:at + 2] not in ("==", "!=", "<=", ">="):
-            equals = True
-    return groups, equals
-
-
-def function_name(header):
-    """The defined function's name for the text before a '{' at file scope, or None."""
-    if re.match(r"^\s*(typedef\s+)?(struct|union|enum)\b[^()=]*$", header):
-        return None
-    if re.search(r"\b(struct|union|enum)\b\s*\w*\s*$", header):  # after a macro call without ';'
-        return None
-    groups, equals = top_level_groups(header)
-    if equals:
-        return None
-    for name, _, _ in reversed(groups):
-        if name and not name.startswith("__") and name not in CONTROL:
-            return name
-    return None
-
-
-def functions(code):
-    """Yield (name, name offset, body open offset, body close offset) of every function definition."""
-    pos = 0
-    depth = 0
-    statement = 0
-    while pos < len(code):
-        ch = code[pos]
-        if ch == ";":
-            statement = pos + 1
-        elif ch == "{":
-            header = code[statement:pos]
-            if re.match(r"^\s*extern\s*\"\s*\"\s*$", header):
-                statement = pos + 1
-                pos += 1
-                continue
-            end = matching(code, pos, "{", "}")
-            name = function_name(header)
-            if name:
-                found = [m.start() for m in re.finditer(r"\b" + re.escape(name) + r"\s*\(", header)]
-                yield name, statement + found[-1] if found else statement, pos, end
-            pos = end
-            statement = end + 1
-        pos += 1
 
 
 class Nesting:
@@ -294,22 +142,6 @@ def nesting(body):
     return parser.deepest, parser.deepest_at
 
 
-def split_top_level(text, separator=","):
-    parts = []
-    depth = 0
-    last = 0
-    for at, ch in enumerate(text):
-        if ch in "([{":
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-        elif ch == separator and depth == 0:
-            parts.append((last, text[last:at]))
-            last = at + 1
-    parts.append((last, text[last:]))
-    return parts
-
-
 def declarator_name(declarator):
     """The declared name of 'x', '*x', 'x[4]' or 'x = 1', or None for function pointers and the like."""
     declarator = declarator.split("=")[0]
@@ -349,13 +181,8 @@ def parameter_names(params):
         yield words[-1]
 
 
-def line_of(code, offset):
-    return code.count("\n", 0, offset) + 1
-
-
-def check_text(text, path="<text>"):
-    """Violations of C1 to C3 in the C source text, as 'path:line: function: rule: detail' strings."""
-    code = strip_source(text)
+def check_code(code):
+    """(line, function, rule, detail) of every violation of C1 to C3 in one arm selection of stripped source."""
     found = []
     for name, name_at, open_at, close_at in functions(code):
         line = line_of(code, name_at)
@@ -379,6 +206,15 @@ def check_text(text, path="<text>"):
                     found.append((line_of(code, open_at + 1 + offset + local_at), name, "C1",
                                   f"variable '{local}' is too short"))
             offset += len(piece)
+    return found
+
+
+def check_text(text, path="<text>"):
+    """Violations of C1 to C3 in the C source text, as 'path:line: function: rule: detail' strings. The text is
+    read once per arm selection of its #if groups (csource.source_variants), so the #else arms count too."""
+    found = set()
+    for code in source_variants(text):
+        found.update(check_code(code))
     return [f"{path}:{line}: {fn}: {rule}: {detail}" for line, fn, rule, detail in sorted(found)]
 
 
@@ -405,6 +241,14 @@ def check_paths(entries):
 def test_converted_modules_follow_the_style():
     found = check_paths(CONVERTED)
     assert not found, "code style violations (doc/dev/code-style.md):\n" + "\n".join(found)
+
+
+def test_every_converted_entry_exists_and_holds_c_files():
+    """A renamed or deleted module would otherwise drop out of every check unnoticed."""
+    assert len(set(CONVERTED)) == len(CONVERTED), "CONVERTED lists an entry twice"
+    for entry in CONVERTED:
+        assert (REPO / entry).exists(), f"CONVERTED names {entry}, which is not in the repository"
+        assert files_under(entry), f"CONVERTED names {entry}, which holds no .c or .h file"
 
 
 # Scanner tests: small C snippets, one per rule.
@@ -530,11 +374,36 @@ def test_continuations_keep_line_numbers():
 
 def test_if_zero_and_else_arms():
     assert rules("#if 0\nstatic void dead(void) { int n;\n#endif\n" + wrap("x();")) == []
-    arms = "#ifdef A\nstatic void f(void) {\n#else\nstatic void f(int n) {\n#endif\n x();\n}\n"
-    assert rules(arms) == []
-    arms = "#ifdef A\nstatic void f(int n) {\n#else\nstatic void f(void) {\n#endif\n x();\n}\n"
-    assert rules(arms) == ["C1"]
     assert rules("#if 0\n#else\nstatic void f(int n) { }\n#endif\n") == ["C1"]
+    assert rules("#if 0\nstatic void dead(int n) { }\n#elif 0\n#else\nstatic void f(void) { }\n#endif\n") == []
+
+
+def test_both_arms_of_a_function_header_are_read():
+    for first, second in (("void", "int n"), ("int n", "void")):
+        arms = f"#ifdef A\nstatic void f({first}) {{\n#else\nstatic void f({second}) {{\n#endif\n x();\n}}\n"
+        assert rules(arms) == ["C1"]
+    assert [v.split(": ")[0] for v in check_text("#ifdef A\nstatic void f(void) {\n#else\nstatic void f(int n) {\n"
+                                                 "#endif\n x();\n}\n")] == ["<text>:4"]
+
+
+def test_else_arm_inside_a_function_is_read():
+    deep = "if (a) { for (;;) { while (b) { if (c) { x(); } } } }"
+    assert rules(wrap("#if A\n x();\n#else\n" + deep + "\n#endif")) == ["C2"]
+    assert rules(wrap("#if A\n" + deep + "\n#else\n x();\n#endif")) == ["C2"]
+    assert rules(wrap("#if A\n int count;\n#elif B\n int n;\n#else\n int count;\n#endif")) == ["C1"]
+    assert rules(wrap("#if A\n x();\n#else\n int n;\n#endif")) == ["C1"]
+
+
+def test_arms_of_nested_groups_are_each_read():
+    body = "#if A\n x();\n#if B\n y();\n#else\n int n;\n#endif\n#else\n z();\n#endif"
+    assert rules(wrap(body)) == ["C1"]
+
+
+def test_include_guard_and_plain_if_groups_stay_whole():
+    text = "#ifndef X_H\n#define X_H\n" + wrap("int count;") + "#endif\n"
+    assert rules(text) == []
+    assert rules(wrap("#if A\n int n;\n#endif")) == ["C1"]
+    assert [v.split(": ")[0] for v in check_text(wrap("#if A\n int n;\n#endif"))] == ["<text>:4"]
 
 
 def test_struct_after_macro_call_without_semicolon():

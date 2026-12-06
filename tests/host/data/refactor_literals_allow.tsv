@@ -1,0 +1,24 @@
+# Exceptions for tests/host/test_refactor_literals.py (doc/dev/code-style.md): a string literal or #include line that a
+# refactor may add or drop. Columns, tab separated: base (the commit the entry was written against, 7 to 40 hex digits; against another base the
+# entry is ignored), module (apps/link, lib/lora, include, ...), the literal with its quotes or the include line, reason.
+# An entry for the run's base that matches no difference fails the test. A rename must not change a
+# string, so each entry is an exception to explain.
+994da862	apps/link	"4096 high ram reads: %u cycles"	bench_reads() prints both lines through one format; the output text is identical
+994da862	apps/link	"4096 ram reads: %u cycles"	bench_reads() prints both lines through one format; the output text is identical
+994da862	apps/link	"4096 %s: %u cycles"	The shared format of bench_reads(); it prints '4096 ram reads: N cycles' and '4096 high ram reads: N cycles' as before
+994da862	apps/link	"high ram reads"	The label bench_reads() inserts into its shared format, so the printed line is unchanged
+994da862	apps/link	"ram reads"	The label bench_reads() inserts into its shared format, so the printed line is unchanged
+994da862	apps/vrt_49_2	"=r"	Inline assembly of the local cycle counter readers (C5) replaced by esp_sdr_cycles(); not a message
+994da862	apps/vrt_49_2	"csrr %0, cycle"	Inline assembly of the local cycle counter readers (C5) replaced by esp_sdr_cycles(), the same csrr on the esp32s31 hpcore
+994da862	lib/lora	"=r"	Inline assembly of prof_now() (C5) replaced by esp_sdr_cycles(); not a message
+994da862	lib/lora	"rsr.ccount %0"	Inline assembly of prof_now() (C5) replaced by esp_sdr_cycles(), the same rsr.ccount on Xtensa
+994da862	apps/ubertooth	"  find: no AA %.4f, bad %.4f of %llu"	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
+994da862	apps/ubertooth	" | 2nd: no AA %.4f, bad %.4f of %llu"	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
+994da862	apps/ubertooth	"  find: "	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
+994da862	apps/ubertooth	" | 2nd: "	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
+994da862	apps/ubertooth	"%sno AA %.4f, bad %.4f of %llu"	gfsk_sim.c print_find() now prints the prefix and the rates; old printf("  find: no AA ...") equals new printf("  find: ") then printf("%s" "no AA ...", ""), same bytes
+994da862	apps/ubertooth	#include <limits.h>	INT_MIN for CTRL_NOT_MINE in the control dispatcher; a system header, no behaviour
+994da862	apps/ubertooth	"rsr.ccount %0"	Inline asm of the local prof_now() (C5) replaced by esp_sdr_cycles(), the same rsr.ccount on Xtensa
+994da862	apps/ubertooth	"=a"	Inline asm of the local prof_now() (C5) replaced by esp_sdr_cycles(), the same rsr.ccount on Xtensa
+994da862	apps/ubertooth	#include <zephyr/toolchain.h>	ubt_ctrl.c uses ALWAYS_INLINE (C2 helpers) and the host unit test build did not get the macro, so the header is included where it is used
+994da862	apps/link	#include <zephyr/toolchain.h>	rs.c uses ALWAYS_INLINE for its codec helpers (C5: the file's own RS_INLINE macro is gone); a system header, no behaviour
