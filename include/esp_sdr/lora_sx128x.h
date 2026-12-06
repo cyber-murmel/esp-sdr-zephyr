@@ -82,9 +82,10 @@ int sx128x_get_packet_status(const struct device *dev, int16_t *rssi_dbm, int8_t
  * @brief Frequency error of the last received packet
  *
  * @param bw_hz Actual bandwidth of the packet in Hz: 203125, 406250, 812500 or 1625000
- * @param hz Frequency error in Hz, as the chip's FEI registers (0x954 to 0x956) give it
+ * @param frequency_error_hz Frequency error in Hz, as the chip's FEI registers (0x954 to 0x956)
+ *        give it
  */
-int sx128x_get_fei_hz(const struct device *dev, uint32_t bw_hz, int32_t *hz);
+int sx128x_get_fei_hz(const struct device *dev, uint32_t bw_hz, int32_t *frequency_error_hz);
 
 /**
  * @brief Transmit an endless LoRa preamble on the configured channel

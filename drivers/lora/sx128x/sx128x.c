@@ -101,25 +101,26 @@ struct sx128x_data {
 	int8_t snr_qdb;
 };
 
-static int bandwidth_info(enum lora_signal_bandwidth bw, uint8_t *reg, uint32_t *hz)
+static int bandwidth_info(enum lora_signal_bandwidth bandwidth, uint8_t *reg,
+			  uint32_t *bandwidth_hz)
 {
 	/* The *_KHZ names are nominal; the real bandwidths are 203.125/406.25/812.5/1625 kHz */
-	switch (bw) {
+	switch (bandwidth) {
 	case BW_200_KHZ:
 		*reg = SX128X_LORA_BW_203;
-		*hz = 203125;
+		*bandwidth_hz = 203125;
 		return 0;
 	case BW_400_KHZ:
 		*reg = SX128X_LORA_BW_406;
-		*hz = 406250;
+		*bandwidth_hz = 406250;
 		return 0;
 	case BW_800_KHZ:
 		*reg = SX128X_LORA_BW_812;
-		*hz = 812500;
+		*bandwidth_hz = 812500;
 		return 0;
 	case BW_1600_KHZ:
 		*reg = SX128X_LORA_BW_1625;
-		*hz = 1625000;
+		*bandwidth_hz = 1625000;
 		return 0;
 	default:
 		return -EINVAL;
@@ -462,7 +463,7 @@ static int sx128x_apply(const struct device *dev)
 	const struct lora_modem_config *config = &data->config;
 	uint8_t bw_reg = 0;
 	uint32_t bw_hz;
-	uint8_t cr = config->coding_rate;
+	uint8_t coding_rate_code = config->coding_rate;
 	uint8_t mod[3];
 	uint8_t sf_config;
 	uint8_t freq_error = SX128X_LORA_FREQ_ERROR_VAL;
@@ -471,12 +472,12 @@ static int sx128x_apply(const struct device *dev)
 
 	bandwidth_info(config->bandwidth, &bw_reg, &bw_hz);
 	if (data->ext_set && data->ext.li_cr != 0) {
-		cr = li_cr_code(data->ext.li_cr);
+		coding_rate_code = li_cr_code(data->ext.li_cr);
 	}
 
 	mod[0] = (uint8_t)(config->datarate << 4);
 	mod[1] = bw_reg;
-	mod[2] = cr;
+	mod[2] = coding_rate_code;
 
 	/* Per datasheet, SF dependent tuning goes in after SetModulationParams */
 	sf_config = config->datarate <= SF_6 ? 0x1E : config->datarate <= SF_8 ? 0x37 : 0x32;
@@ -581,7 +582,7 @@ static int sx128x_read_packet(const struct device *dev, uint16_t irq)
 {
 	struct sx128x_data *data = dev->data;
 	uint8_t status[5];
-	uint8_t rx[2];
+	uint8_t buffer_status[2];
 	uint8_t len;
 	int ret;
 
@@ -589,15 +590,17 @@ static int sx128x_read_packet(const struct device *dev, uint16_t irq)
 		return -EIO;
 	}
 
-	ret = sx128x_read_cmd(dev, SX128X_CMD_GET_RX_BUFFER_STATUS, rx, sizeof(rx));
+	ret = sx128x_read_cmd(dev, SX128X_CMD_GET_RX_BUFFER_STATUS, buffer_status,
+			     sizeof(buffer_status));
 	if (ret < 0) {
 		return ret;
 	}
 	/* With an implicit header the chip does not know the length */
-	len = (data->ext_set && data->ext.implicit_header) ? data->ext.payload_len : rx[0];
+	len = (data->ext_set && data->ext.implicit_header) ? data->ext.payload_len :
+									   buffer_status[0];
 	len = MIN(len, sizeof(data->rx_buf));
 
-	ret = sx128x_read_buffer(dev, rx[1], data->rx_buf, len);
+	ret = sx128x_read_buffer(dev, buffer_status[1], data->rx_buf, len);
 	if (ret < 0) {
 		return ret;
 	}
@@ -737,9 +740,10 @@ out:
 	k_mutex_unlock(&data->lock);
 }
 
-static void sx128x_dio1_isr(const struct device *gpio, struct gpio_callback *cb, uint32_t pins)
+static void sx128x_dio1_isr(const struct device *gpio, struct gpio_callback *callback,
+			    uint32_t pins)
 {
-	struct sx128x_data *data = CONTAINER_OF(cb, struct sx128x_data, dio1_cb);
+	struct sx128x_data *data = CONTAINER_OF(callback, struct sx128x_data, dio1_cb);
 
 	k_work_submit(&data->irq_work);
 }
@@ -752,19 +756,19 @@ static uint32_t sx128x_airtime(const struct device *dev, uint32_t data_len)
 	const struct lora_modem_config *config = &data->config;
 	bool implicit = data->ext_set && data->ext.implicit_header;
 	bool crc = data->ext_set ? data->ext.crc : !config->packet_crc_disable;
-	uint32_t sf = config->datarate;
-	uint32_t cr = config->coding_rate;
+	uint32_t spreading_factor = config->datarate;
+	uint32_t coding_rate_index = config->coding_rate;
 	uint32_t preamble, bw_hz, payload_syms;
 	uint64_t tsym_us, total_us;
 	uint8_t bw_reg;
 	int32_t bits;
-	uint32_t de;
+	uint32_t low_rate_optimize;
 
 	if (!data->configured || bandwidth_info(config->bandwidth, &bw_reg, &bw_hz) < 0) {
 		return 0;
 	}
 	if (data->ext_set && data->ext.li_cr != 0) {
-		cr = data->ext.li_cr == 5 ? 1 : data->ext.li_cr == 6 ? 2 : 4;
+		coding_rate_index = data->ext.li_cr == 5 ? 1 : data->ext.li_cr == 6 ? 2 : 4;
 	}
 
 	/* The radio sends the preamble it can encode, which may be longer */
@@ -775,12 +779,15 @@ static uint32_t sx128x_airtime(const struct device *dev, uint32_t data_len)
 	 * LDRO is not settable on the SX128x; above SF10 the payload takes SF - 2 bits per symbol,
 	 * as with the low data rate optimization of the sub-GHz parts (datasheet 7.4.4.1).
 	 */
-	de = sf > SF_10 ? 1 : 0;
-	bits = 8 * (int32_t)data_len - 4 * (int32_t)sf + 28 + (crc ? 16 : 0) - (implicit ? 20 : 0);
+	low_rate_optimize = spreading_factor > SF_10 ? 1 : 0;
+	bits = 8 * (int32_t)data_len - 4 * (int32_t)spreading_factor + 28 + (crc ? 16 : 0) -
+	       (implicit ? 20 : 0);
 	bits = MAX(bits, 0);
-	payload_syms = 8 + DIV_ROUND_UP((uint32_t)bits, 4 * (sf - 2 * de)) * (cr + 4);
+	payload_syms = 8 + DIV_ROUND_UP((uint32_t)bits,
+					4 * (spreading_factor - 2 * low_rate_optimize)) *
+				   (coding_rate_index + 4);
 
-	tsym_us = ((uint64_t)1 << sf) * USEC_PER_SEC / bw_hz;
+	tsym_us = ((uint64_t)1 << spreading_factor) * USEC_PER_SEC / bw_hz;
 	/* The preamble takes 4.25 more symbols than it holds */
 	total_us = ((4 * (uint64_t)preamble + 17) * tsym_us) / 4 + payload_syms * tsym_us;
 
@@ -932,14 +939,14 @@ static int sx128x_lora_recv(const struct device *dev, uint8_t *buf, uint8_t size
 	return ret;
 }
 
-static int sx128x_lora_recv_async(const struct device *dev, lora_recv_cb cb, void *user_data)
+static int sx128x_lora_recv_async(const struct device *dev, lora_recv_cb callback, void *user_data)
 {
 	struct sx128x_data *data = dev->data;
 	int ret = 0;
 
 	k_mutex_lock(&data->lock, K_FOREVER);
 
-	if (cb == NULL) {
+	if (callback == NULL) {
 		/* Also called from inside the callback, on the thread that holds the lock */
 		if (data->state == SX128X_RX_ASYNC) {
 			sx128x_rf(dev, SX128X_RF_OFF);
@@ -957,7 +964,7 @@ static int sx128x_lora_recv_async(const struct device *dev, lora_recv_cb cb, voi
 
 	ret = sx128x_prepare(dev, SX128X_MAX_PAYLOAD_LEN);
 	if (ret == 0) {
-		data->rx_cb = cb;
+		data->rx_cb = callback;
 		data->rx_cb_user_data = user_data;
 		data->state = SX128X_RX_ASYNC;
 		ret = sx128x_rx_arm(dev, 0);
@@ -1087,7 +1094,7 @@ int sx128x_get_packet_status(const struct device *dev, int16_t *rssi_dbm, int8_t
 	return 0;
 }
 
-int sx128x_get_fei_hz(const struct device *dev, uint32_t bw_hz, int32_t *hz)
+int sx128x_get_fei_hz(const struct device *dev, uint32_t bw_hz, int32_t *frequency_error_hz)
 {
 	uint8_t buf[3];
 	int32_t raw;
@@ -1102,7 +1109,7 @@ int sx128x_get_fei_hz(const struct device *dev, uint32_t bw_hz, int32_t *hz)
 		raw -= BIT(20);
 	}
 	/* RadioLib: raw * 1.55 / (1600 / bw in kHz) */
-	*hz = (int32_t)((int64_t)raw * bw_hz * 155 / 160000000);
+	*frequency_error_hz = (int32_t)((int64_t)raw * bw_hz * 155 / 160000000);
 	return 0;
 }
 

@@ -20,7 +20,7 @@
  */
 #define ESP_SDR_RETURN_IF_ERROR(expr)                                                              \
 	do {                                                                                       \
-		__typeof__(expr) _esp_sdr_result = (expr);                                                      \
+		__typeof__(expr) _esp_sdr_result = (expr);                                         \
 		if (_esp_sdr_result < 0) {                                                         \
 			return _esp_sdr_result;                                                    \
 		}                                                                                  \

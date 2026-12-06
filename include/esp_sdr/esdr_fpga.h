@@ -34,18 +34,19 @@ int esdr_fpga_write(const struct device *dev, const void *head, size_t head_len,
  *
  * @p len must be a multiple of 4.
  */
-int esdr_fpga_read(const struct device *dev, const void *head, size_t head_len, void *rx,
+int esdr_fpga_read(const struct device *dev, const void *head, size_t head_len, void *rx_buf,
 		   size_t len);
 
-/** @brief Write @p n words to the gateware's registers from @p addr on. */
+/** @brief Write @p word_count words to the gateware's registers from @p addr on. */
 int esdr_fpga_reg_write(const struct device *dev, uint16_t addr, const uint16_t *words,
-			size_t n);
+			size_t word_count);
 
-/** @brief Read @p n words (at most 2046) from @p addr on. */
-int esdr_fpga_reg_read(const struct device *dev, uint16_t addr, uint16_t *words, size_t n);
+/** @brief Read @p word_count words (at most 2046) from @p addr on. */
+int esdr_fpga_reg_read(const struct device *dev, uint16_t addr, uint16_t *words,
+		       size_t word_count);
 
 /** @brief Change the read clock (tests; the default comes from devicetree). */
-void esdr_fpga_set_read_frequency(const struct device *dev, uint32_t hz);
+void esdr_fpga_set_read_frequency(const struct device *dev, uint32_t frequency_hz);
 
 /*
  * Graphics. Regions are in screen pixels, in the display driver's orientation; every pixel is
@@ -53,37 +54,41 @@ void esdr_fpga_set_read_frequency(const struct device *dev, uint32_t hz);
  * 0..247).
  */
 
-/** @brief Load @p n RGB565 palette entries from @p first on. */
-int esdr_fpga_palette(const struct device *dev, uint8_t first, const uint16_t *rgb565, size_t n);
+/** @brief Load @p color_count RGB565 palette entries from @p first on. */
+int esdr_fpga_palette(const struct device *dev, uint8_t first, const uint16_t *rgb565,
+		      size_t color_count);
 
-/** @brief Place the waterfall: @p w columns (at most 320) of @p h rows; w = 0 turns it off. */
-int esdr_fpga_waterfall(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
-			uint16_t h);
+/**
+ * @brief Place the waterfall: @p width columns (at most 320) of @p height rows at
+ * (@p left, @p top); width = 0 turns it off.
+ */
+int esdr_fpga_waterfall(const struct device *dev, uint16_t left, uint16_t top, uint16_t width,
+			uint16_t height);
 
-/** @brief A new waterfall line on top: @p n palette indices, one per column. */
-int esdr_fpga_wf_line(const struct device *dev, const uint8_t *idx, size_t n);
+/** @brief A new waterfall line on top: @p index_count palette indices, one per column. */
+int esdr_fpga_wf_line(const struct device *dev, const uint8_t *indices, size_t index_count);
 
 /** @brief The spectrum trace's look. */
 struct esdr_fpga_trace {
 	uint8_t flags;		/**< ESDR_FPGA_SP_CENTER */
 };
 
-/** @brief Place the spectrum trace; w = 0 turns it off. */
-int esdr_fpga_spectrum(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
-		       uint16_t h, const struct esdr_fpga_trace *t);
+/** @brief Place the spectrum trace; width = 0 turns it off. */
+int esdr_fpga_spectrum(const struct device *dev, uint16_t left, uint16_t top, uint16_t width,
+		       uint16_t height, const struct esdr_fpga_trace *trace);
 
-/** @brief New trace: the row (0 at the top) of each of @p n columns; redraws the trace. */
-int esdr_fpga_columns(const struct device *dev, const uint8_t *rows, size_t n);
+/** @brief New trace: the row (0 at the top) of each of @p column_count columns; redraws it. */
+int esdr_fpga_columns(const struct device *dev, const uint8_t *rows, size_t column_count);
 
 /**
  * @brief Start or stop the renderer.
  *
  * @param dev the FPGA
- * @param on start (true) or stop the renderer
+ * @param display_on start (true) or stop the renderer
  * @param te_sync start renders on the panel's tearing-effect edge
  * @param line_dirty redraw the waterfall after every new line
  */
-int esdr_fpga_render(const struct device *dev, bool on, bool te_sync, bool line_dirty);
+int esdr_fpga_render(const struct device *dev, bool display_on, bool te_sync, bool line_dirty);
 
 /** @brief Redraw regions now (or at the next TE). */
 int esdr_fpga_redraw(const struct device *dev, bool waterfall, bool spectrum);
@@ -115,7 +120,7 @@ struct esdr_fpga_dsp {
 int esdr_fpga_dsp_config(const struct device *dev, const struct esdr_fpga_dsp *cfg);
 
 /** @brief Start or stop the DSP chain; starting restarts the average. */
-int esdr_fpga_dsp_run(const struct device *dev, bool on, const struct esdr_fpga_dsp *cfg);
+int esdr_fpga_dsp_run(const struct device *dev, bool running, const struct esdr_fpga_dsp *cfg);
 
 /**
  * @brief Samples for the DSP: @p format one of ESDR_FPGA_FMT_*, @p resync starts a new frame
@@ -125,11 +130,11 @@ int esdr_fpga_samples(const struct device *dev, uint8_t format, bool resync, con
 		      size_t len);
 
 /** @brief The last line's levels per column, in L units (esdr_fpga_l_to_db()). */
-int esdr_fpga_dsp_columns(const struct device *dev, int16_t *l, size_t n);
+int esdr_fpga_dsp_columns(const struct device *dev, int16_t *level_l, size_t column_count);
 
 /** @brief dB to the gateware's level units (256 log2 of power) and back. */
-int16_t esdr_fpga_db_to_l(float db);
-float esdr_fpga_l_to_db(int16_t l);
+int16_t esdr_fpga_db_to_l(float level_db);
+float esdr_fpga_l_to_db(int16_t level_l);
 
 #ifdef __cplusplus
 }

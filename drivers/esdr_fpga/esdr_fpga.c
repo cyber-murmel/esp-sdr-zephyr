@@ -50,8 +50,8 @@ bool esdr_fpga_loaded(const struct device *dev)
 static int write_part(const struct device *dev, const void *buf, size_t len)
 {
 	struct esdr_fpga_data *data = dev->data;
-	const struct spi_buf b = {.buf = (void *)buf, .len = len};
-	const struct spi_buf_set set = {.buffers = &b, .count = 1};
+	const struct spi_buf part = {.buf = (void *)buf, .len = len};
+	const struct spi_buf_set set = {.buffers = &part, .count = 1};
 
 	return len == 0 ? 0 : spi_write_dt(&data->bus_nocs, &set);
 }
@@ -61,22 +61,22 @@ int esdr_fpga_write(const struct device *dev, const void *head, size_t head_len,
 {
 	const struct esdr_fpga_config *cfg = dev->config;
 	struct esdr_fpga_data *data = dev->data;
-	const struct gpio_dt_spec *cs = &cfg->bus.config.cs.gpio;
+	const struct gpio_dt_spec *chip_select = &cfg->bus.config.cs.gpio;
 	int ret;
 
 	k_mutex_lock(&data->lock, K_FOREVER);
-	gpio_pin_set_dt(cs, 1);
+	gpio_pin_set_dt(chip_select, 1);
 	ret = write_part(dev, head, head_len);
 	if (ret == 0) {
 		ret = write_part(dev, payload, len);
 	}
-	gpio_pin_set_dt(cs, 0);
+	gpio_pin_set_dt(chip_select, 0);
 	k_mutex_unlock(&data->lock);
 	return ret;
 }
 
-static int read_frame(const struct device *dev, const void *head, size_t head_len, void *rx,
-		      size_t len)
+static int read_frame(const struct device *dev, const void *head, size_t head_len,
+		      void *rx_buf, size_t len)
 {
 	struct esdr_fpga_data *data = dev->data;
 	/*
@@ -84,13 +84,13 @@ static int read_frame(const struct device *dev, const void *head, size_t head_le
 	 * len bytes in (no dummy bit below 26.7 MHz). Needs the SPI driver to leave the write
 	 * phase out of read-only chunks: the classic ESP32's DMA cannot do both in one.
 	 */
-	const struct spi_buf tx = {.buf = (void *)head, .len = head_len};
-	const struct spi_buf rxb[2] = {
+	const struct spi_buf head_buf = {.buf = (void *)head, .len = head_len};
+	const struct spi_buf rx_bufs[2] = {
 		{.buf = NULL, .len = head_len},
-		{.buf = rx, .len = len},
+		{.buf = rx_buf, .len = len},
 	};
-	const struct spi_buf_set tx_set = {.buffers = &tx, .count = 1};
-	const struct spi_buf_set rx_set = {.buffers = rxb, .count = 2};
+	const struct spi_buf_set tx_set = {.buffers = &head_buf, .count = 1};
+	const struct spi_buf_set rx_set = {.buffers = rx_bufs, .count = 2};
 
 	/* The classic ESP32's DMA loses the end of a read short of a whole 32-bit word. */
 	if (len % 4 != 0) {
@@ -99,60 +99,60 @@ static int read_frame(const struct device *dev, const void *head, size_t head_le
 	return spi_transceive_dt(&data->bus_read, &tx_set, &rx_set);
 }
 
-int esdr_fpga_read(const struct device *dev, const void *head, size_t head_len, void *rx,
-		   size_t len)
+int esdr_fpga_read(const struct device *dev, const void *head, size_t head_len,
+		   void *rx_buf, size_t len)
 {
 	struct esdr_fpga_data *data = dev->data;
 	int ret;
 
 	k_mutex_lock(&data->lock, K_FOREVER);
-	ret = read_frame(dev, head, head_len, rx, len);
+	ret = read_frame(dev, head, head_len, rx_buf, len);
 	k_mutex_unlock(&data->lock);
 	return ret;
 }
 
 int esdr_fpga_reg_write(const struct device *dev, uint16_t addr, const uint16_t *words,
-			size_t n)
+			size_t word_count)
 {
 	const uint8_t head[3] = {ESDR_FPGA_OP_WRITE, addr & 0xff, addr >> 8};
 
 	/* Words go out little-endian, as the ESP32 stores them. */
-	return esdr_fpga_write(dev, head, sizeof(head), words, n * 2);
+	return esdr_fpga_write(dev, head, sizeof(head), words, word_count * 2);
 }
 
-static int read_even(const struct device *dev, uint16_t addr, void *words, size_t n)
+static int read_even(const struct device *dev, uint16_t addr, void *words, size_t word_count)
 {
 	/* Two pad bytes give the gateware time to fetch the first word. */
 	const uint8_t head[7] = {
-		ESDR_FPGA_OP_READ, addr & 0xff, addr >> 8, n & 0xff, n >> 8, 0, 0,
+		ESDR_FPGA_OP_READ, addr & 0xff, addr >> 8, word_count & 0xff, word_count >> 8, 0, 0,
 	};
 
-	return esdr_fpga_read(dev, head, sizeof(head), words, n * 2);
+	return esdr_fpga_read(dev, head, sizeof(head), words, word_count * 2);
 }
 
-int esdr_fpga_reg_read(const struct device *dev, uint16_t addr, uint16_t *words, size_t n)
+int esdr_fpga_reg_read(const struct device *dev, uint16_t addr, uint16_t *words, size_t word_count)
 {
 	/* An odd count's last word comes with a spare one, for the DMA's whole 32-bit words. */
 	uint16_t tail[2] __aligned(4);
-	size_t even = n & ~(size_t)1;
+	size_t even = word_count & ~(size_t)1;
 	int ret = 0;
 
 	if (even != 0) {
 		ret = read_even(dev, addr, words, even);
 	}
-	if (ret == 0 && even != n) {
+	if (ret == 0 && even != word_count) {
 		ret = read_even(dev, addr + even, tail, ARRAY_SIZE(tail));
 		words[even] = tail[0];
 	}
 	return ret;
 }
 
-void esdr_fpga_set_read_frequency(const struct device *dev, uint32_t hz)
+void esdr_fpga_set_read_frequency(const struct device *dev, uint32_t frequency_hz)
 {
 	struct esdr_fpga_data *data = dev->data;
 
 	k_mutex_lock(&data->lock, K_FOREVER);
-	data->bus_read.config.frequency = hz;
+	data->bus_read.config.frequency = frequency_hz;
 	k_mutex_unlock(&data->lock);
 }
 
@@ -162,61 +162,66 @@ static const uint8_t image[] __aligned(4) = {
 };
 #endif
 
-int esdr_fpga_palette(const struct device *dev, uint8_t first, const uint16_t *rgb565, size_t n)
+int esdr_fpga_palette(const struct device *dev, uint8_t first, const uint16_t *rgb565,
+		       size_t color_count)
 {
-	if (first + n > 256) {
+	if (first + color_count > 256) {
 		return -EINVAL;
 	}
-	return esdr_fpga_reg_write(dev, ESDR_FPGA_PALETTE + first, rgb565, n);
+	return esdr_fpga_reg_write(dev, ESDR_FPGA_PALETTE + first, rgb565, color_count);
 }
 
-int esdr_fpga_waterfall(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
-			uint16_t h)
+int esdr_fpga_waterfall(const struct device *dev, uint16_t left, uint16_t top, uint16_t width,
+			uint16_t height)
 {
 	/* The ring takes as many lines as fit in the 64 KiB. */
-	uint32_t ring = w ? MIN(65536U / w, 0xffffU) : 1U;
-	const uint16_t regs[] = {x, y, w, h, ring, w && h ? 1 : 0};
+	uint32_t ring_lines = width ? MIN(65536U / width, 0xffffU) : 1U;
+	const uint16_t regs[] = {left, top, width, height, ring_lines, width && height ? 1 : 0};
 
-	if (w > 320 || (w && ring <= h)) {
+	if (width > 320 || (width && ring_lines <= height)) {
 		return -EINVAL;
 	}
-	/* WF_PAGE0 .. WF_FLAGS: native row x carries column x, native column y row y. */
+	/*
+	 * WF_PAGE0 .. WF_FLAGS: native rows run along the screen's columns, so left and top
+	 * pass through as the native row and column origin.
+	 */
 	return esdr_fpga_reg_write(dev, ESDR_FPGA_REG_WF_PAGE0, regs, ARRAY_SIZE(regs));
 }
 
-int esdr_fpga_wf_line(const struct device *dev, const uint8_t *idx, size_t n)
+int esdr_fpga_wf_line(const struct device *dev, const uint8_t *indices, size_t index_count)
 {
-	const uint8_t op = ESDR_FPGA_OP_WFLINE;
+	const uint8_t opcode = ESDR_FPGA_OP_WFLINE;
 
-	return esdr_fpga_write(dev, &op, 1, idx, n);
+	return esdr_fpga_write(dev, &opcode, 1, indices, index_count);
 }
 
-int esdr_fpga_spectrum(const struct device *dev, uint16_t x, uint16_t y, uint16_t w,
-		       uint16_t h, const struct esdr_fpga_trace *t)
+int esdr_fpga_spectrum(const struct device *dev, uint16_t left, uint16_t top, uint16_t width,
+		       uint16_t height, const struct esdr_fpga_trace *trace)
 {
-	const uint16_t regs[] = {x, y, w, h, w && h ? t->flags | ESDR_FPGA_SP_ON : 0};
+	const uint16_t regs[] = {left, top, width, height,
+				 width && height ? trace->flags | ESDR_FPGA_SP_ON : 0};
 
-	if (w > 320) {
+	if (width > 320) {
 		return -EINVAL;
 	}
 	return esdr_fpga_reg_write(dev, ESDR_FPGA_REG_SP_PAGE0, regs, ARRAY_SIZE(regs));
 }
 
-int esdr_fpga_columns(const struct device *dev, const uint8_t *rows, size_t n)
+int esdr_fpga_columns(const struct device *dev, const uint8_t *rows, size_t column_count)
 {
 	struct esdr_fpga_data *data = dev->data;
 	const uint16_t commit = 1;
 	int ret;
 
-	if (n > ARRAY_SIZE(data->cols)) {
+	if (column_count > ARRAY_SIZE(data->cols)) {
 		return -EINVAL;
 	}
 	/* The mutex nests: esdr_fpga_write() takes it again. */
 	k_mutex_lock(&data->lock, K_FOREVER);
-	for (size_t i = 0; i < n; i++) {
+	for (size_t i = 0; i < column_count; i++) {
 		data->cols[i] = rows[i];
 	}
-	ret = esdr_fpga_reg_write(dev, ESDR_FPGA_COLUMNS, data->cols, n);
+	ret = esdr_fpga_reg_write(dev, ESDR_FPGA_COLUMNS, data->cols, column_count);
 	if (ret == 0) {
 		ret = esdr_fpga_reg_write(dev, ESDR_FPGA_REG_COL_COMMIT, &commit, 1);
 	}
@@ -224,10 +229,11 @@ int esdr_fpga_columns(const struct device *dev, const uint8_t *rows, size_t n)
 	return ret;
 }
 
-int esdr_fpga_render(const struct device *dev, bool on, bool te_sync, bool line_dirty)
+int esdr_fpga_render(const struct device *dev, bool display_on, bool te_sync, bool line_dirty)
 {
 	uint16_t madctl;
-	uint16_t ctrl = (on ? BIT(0) : 0) | (te_sync ? BIT(1) : 0) | (line_dirty ? BIT(2) : 0);
+	uint16_t ctrl = (display_on ? BIT(0) : 0) | (te_sync ? BIT(1) : 0) |
+			(line_dirty ? BIT(2) : 0);
 	int ret;
 
 	/* The host's MADCTL without MV: native rows run along the screen's columns. */

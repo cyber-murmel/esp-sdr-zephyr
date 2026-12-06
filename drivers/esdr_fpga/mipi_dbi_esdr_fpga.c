@@ -51,8 +51,8 @@ static int spi_write_dc(const struct device *dev, const struct mipi_dbi_config *
 			const uint8_t *buf, size_t len)
 {
 	const struct dbi_fpga_config *cfg = dev->config;
-	struct spi_buf b = {.buf = (void *)buf, .len = len};
-	struct spi_buf_set set = {.buffers = &b, .count = 1};
+	struct spi_buf part = {.buf = (void *)buf, .len = len};
+	struct spi_buf_set set = {.buffers = &part, .count = 1};
 
 	gpio_pin_set_dt(&cfg->dc, data);
 	return spi_write(cfg->spi, &dbi->config, &set);
@@ -71,10 +71,10 @@ static int dbi_fpga_command_write(const struct device *dev, const struct mipi_db
 
 		data->remaining = 0;
 		if ((cmd == CASET || cmd == PASET) && len >= 4) {
-			uint16_t *w = &data->window[cmd == CASET ? 0 : 2];
+			uint16_t *span = &data->window[cmd == CASET ? 0 : 2];
 
-			w[0] = sys_get_be16(&data_buf[0]);
-			w[1] = sys_get_be16(&data_buf[2]);
+			span[0] = sys_get_be16(&data_buf[0]);
+			span[1] = sys_get_be16(&data_buf[2]);
 			head[1] = ESDR_FPGA_DBI_HOLD;
 		} else if (cmd == RAMWR) {
 			data->remaining = 2U * (data->window[1] - data->window[0] + 1U) *
