@@ -155,31 +155,31 @@ struct ubt_le {
 };
 
 /* Population count without libgcc (SWAR). */
-static inline unsigned int ubt_popcount32(uint32_t v)
+static inline unsigned int ubt_popcount32(uint32_t value)
 {
-	v = v - ((v >> 1) & 0x55555555U);
-	v = (v & 0x33333333U) + ((v >> 2) & 0x33333333U);
-	v = (v + (v >> 4)) & 0x0f0f0f0fU;
-	return (v * 0x01010101U) >> 24;
+	value = value - ((value >> 1) & 0x55555555U);
+	value = (value & 0x33333333U) + ((value >> 2) & 0x33333333U);
+	value = (value + (value >> 4)) & 0x0f0f0f0fU;
+	return (value * 0x01010101U) >> 24;
 }
 
 /* Bit reversal of the low 24 or 32 bits. */
-static inline uint32_t ubt_rev32(uint32_t v)
+static inline uint32_t ubt_rev32(uint32_t value)
 {
-	v = ((v >> 1) & 0x55555555U) | ((v & 0x55555555U) << 1);
-	v = ((v >> 2) & 0x33333333U) | ((v & 0x33333333U) << 2);
-	v = ((v >> 4) & 0x0f0f0f0fU) | ((v & 0x0f0f0f0fU) << 4);
-	v = ((v >> 8) & 0x00ff00ffU) | ((v & 0x00ff00ffU) << 8);
-	return (v >> 16) | (v << 16);
+	value = ((value >> 1) & 0x55555555U) | ((value & 0x55555555U) << 1);
+	value = ((value >> 2) & 0x33333333U) | ((value & 0x33333333U) << 2);
+	value = ((value >> 4) & 0x0f0f0f0fU) | ((value & 0x0f0f0f0fU) << 4);
+	value = ((value >> 8) & 0x00ff00ffU) | ((value & 0x00ff00ffU) << 8);
+	return (value >> 16) | (value << 16);
 }
 
-static inline uint32_t ubt_rev24(uint32_t v)
+static inline uint32_t ubt_rev24(uint32_t value)
 {
-	return ubt_rev32(v & 0xffffffU) >> 8;
+	return ubt_rev32(value & 0xffffffU) >> 8;
 }
 
 /* The access address rules of Core Vol 6 Part B 2.1.2 for data channels. */
-bool ubt_le_aa_valid(uint32_t aa);
+bool ubt_le_aa_valid(uint32_t access_addr);
 
 /* Channel index (0..36 data, 37..39 advertising) of a frequency in MHz, 40 if not a BLE channel. */
 unsigned int ubt_le_chan_idx(unsigned int mhz);
@@ -190,41 +190,41 @@ unsigned int ubt_le_chan_idx(unsigned int mhz);
  * (dBFS taken as dBm). The callbacks may use ubt_le_set_crc_init/crc_verify/target but not
  * set_channel/set_aa/reset (do those after ubt_le_feed returns).
  */
-void ubt_le_init(struct ubt_le *le, ubt_le_emit_fn emit, ubt_le_clk_fn clk, ubt_le_rssi_fn rssi,
+void ubt_le_init(struct ubt_le *ble, ubt_le_emit_fn emit, ubt_le_clk_fn clk, ubt_le_rssi_fn rssi,
 		 void *ctx);
 /*
  * Listen on a frequency (MHz, 2402..2480, even): whitening, the channel field, and restarts
  * the finder. -1 and no change for anything else.
  */
-int ubt_le_set_channel(struct ubt_le *le, uint16_t mhz);
-void ubt_le_set_aa(struct ubt_le *le, uint32_t aa);
+int ubt_le_set_channel(struct ubt_le *ble, uint16_t mhz);
+void ubt_le_set_aa(struct ubt_le *ble, uint32_t access_addr);
 /* CRCInit, 24 bit, as in the CONNECT_REQ (advertising: 0x555555). */
-void ubt_le_set_crc_init(struct ubt_le *le, uint32_t crc_init);
+void ubt_le_set_crc_init(struct ubt_le *ble, uint32_t crc_init);
 /* Drop packets with a bad CRC (default off: forwarded like upstream). */
-void ubt_le_set_crc_verify(struct ubt_le *le, bool on);
+void ubt_le_set_crc_verify(struct ubt_le *ble, bool enable);
 /* Tolerated AA bit errors, 0..UBT_LE_MAX_TOLERANCE; -1 if out of range. */
-int ubt_le_set_tolerance(struct ubt_le *le, unsigned int errors);
+int ubt_le_set_tolerance(struct ubt_le *ble, unsigned int errors);
 /*
  * BTLE_SET_TARGET: mac as the control request sends it (most significant octet first),
  * mask_bits 0..48 of its leading bits (0 clears the filter); -1 for more than 48. Applies to
  * advertising channel packets only, data channel packets always pass.
  */
-int ubt_le_set_target(struct ubt_le *le, const uint8_t mac[6], unsigned int mask_bits);
+int ubt_le_set_target(struct ubt_le *ble, const uint8_t mac[6], unsigned int mask_bits);
 /*
  * The same filter already in over-the-air octet order, as ubt_ctrl keeps it (address and mask,
  * least significant octet first); set = false clears it.
  */
-void ubt_le_set_target_raw(struct ubt_le *le, bool set, const uint8_t addr[6],
+void ubt_le_set_target_raw(struct ubt_le *ble, bool set, const uint8_t addr[6],
 			   const uint8_t mask[6]);
 /* Length bounds of the PDU payload per channel kind, packets above are rejected. */
-void ubt_le_set_max_len(struct ubt_le *le, uint8_t adv, uint8_t data);
-void ubt_le_set_start_back(struct ubt_le *le, int samples);
+void ubt_le_set_max_len(struct ubt_le *ble, uint8_t adv, uint8_t data);
+void ubt_le_set_start_back(struct ubt_le *ble, int samples);
 /* Forget the packet in progress and the symbol history (retune, mode change). */
-void ubt_le_reset(struct ubt_le *le);
+void ubt_le_reset(struct ubt_le *ble);
 /* True while a packet is being received (do not retune or end a window now). */
-static inline bool ubt_le_busy(const struct ubt_le *le)
+static inline bool ubt_le_busy(const struct ubt_le *ble)
 {
-	return le->state != 0U;
+	return ble->state != 0U;
 }
 
 /*
@@ -232,7 +232,7 @@ static inline bool ubt_le_busy(const struct ubt_le *le)
  * UBT_LE_GAP_SAMPLES (also from the previous call) restarts the search. Returns the number
  * of packets passed to the emit callback.
  */
-size_t ubt_le_feed(struct ubt_le *le, const struct gfsk_sym *s, size_t n);
+size_t ubt_le_feed(struct ubt_le *ble, const struct gfsk_sym *syms, size_t count);
 
 /* clk100ns (wraps at UBT_CLK100NS_WRAP) to a monotonic 64 bit count in 100 ns units. */
 struct ubt_clk_unwrap {
@@ -241,14 +241,14 @@ struct ubt_clk_unwrap {
 	bool init;
 };
 
-static inline uint64_t ubt_clk_unwrap(struct ubt_clk_unwrap *u, uint32_t clk)
+static inline uint64_t ubt_clk_unwrap(struct ubt_clk_unwrap *value, uint32_t clk)
 {
-	if (u->init && clk < u->prev && u->prev - clk > UBT_CLK100NS_WRAP / 2U) {
-		u->base += UBT_CLK100NS_WRAP;
+	if (value->init && clk < value->prev && value->prev - clk > UBT_CLK100NS_WRAP / 2U) {
+		value->base += UBT_CLK100NS_WRAP;
 	}
-	u->prev = clk;
-	u->init = true;
-	return u->base + clk;
+	value->prev = clk;
+	value->init = true;
+	return value->base + clk;
 }
 
 /* ---- promiscuous mode ---- */
@@ -333,46 +333,46 @@ struct ubt_promisc {
 };
 
 /* Hooks pm into le (it takes over le->emit and le->ctx) and forwards every packet to emit. */
-void ubt_promisc_init(struct ubt_promisc *pm, struct ubt_le *le, ubt_le_emit_fn emit, void *ctx);
+void ubt_promisc_init(struct ubt_promisc *promisc, struct ubt_le *ble, ubt_le_emit_fn emit, void *ctx);
 /*
  * Time the packets from their sample index instead of their clk100ns, which wraps every 327 s:
  * the glue's 64 bit timeline, the one it passes to ubt_promisc_tick() and le_conn. Kept by
  * ubt_promisc_start().
  */
-void ubt_promisc_set_time(struct ubt_promisc *pm, ubt_promisc_time_fn time, void *ctx);
+void ubt_promisc_set_time(struct ubt_promisc *promisc, ubt_promisc_time_fn time, void *ctx);
 /* Phase 1 on a data channel (MHz, even, 2404..2478 except 2426); empties the AA cache. */
-void ubt_promisc_start(struct ubt_promisc *pm, uint16_t mhz);
+void ubt_promisc_start(struct ubt_promisc *promisc, uint16_t mhz);
 /*
  * The same with the AA given by the host (UBERTOOTH_SET_ACCESS_ADDRESS): skips phase 1, reports
  * the AA and waits for an empty PDU to recover CRCInit.
  */
-void ubt_promisc_start_aa(struct ubt_promisc *pm, uint16_t mhz, uint32_t aa);
+void ubt_promisc_start_aa(struct ubt_promisc *promisc, uint16_t mhz, uint32_t access_addr);
 /*
  * Run the symbol stream through the current phase. In phase UBT_PM_AA the rest of the chunk
  * after an adopted AA is already fed to the finder. Returns the packets (and state messages)
  * passed to emit.
  */
-size_t ubt_promisc_feed(struct ubt_promisc *pm, const struct gfsk_sym *s, size_t n);
+size_t ubt_promisc_feed(struct ubt_promisc *promisc, const struct gfsk_sym *syms, size_t count);
 /*
  * One packet seen in phase UBT_PM_CRC or later (what ubt_promisc_feed() does for every
  * packet the finder emits; exposed for event driven use and tests): mhz is the channel,
  * t100 the packet start in monotonic 100 ns units. Returns the frequency to listen on next
  * (0 = stay), also left in pm->want_mhz.
  */
-unsigned int ubt_promisc_packet(struct ubt_promisc *pm, unsigned int mhz, uint64_t t100,
+unsigned int ubt_promisc_packet(struct ubt_promisc *promisc, unsigned int mhz, uint64_t t100,
 				const usb_pkt_rx *pkt);
 /*
  * The frequency the recovery wants the radio on (0 = unchanged); clears the request and
  * points the finder at it. The glue retunes (3 to 4 ms) after this call and must discard
  * symbols that were captured before the retune completed.
  */
-unsigned int ubt_promisc_take_retune(struct ubt_promisc *pm);
+unsigned int ubt_promisc_take_retune(struct ubt_promisc *promisc);
 /*
  * Call now and then (100 ns time): after a silence of 10 s plus 80 hop intervals in a later
  * phase (wrong AA, connection ended; 160 s while the interval is still unknown, a channel
  * is visited every 37 intervals) the search restarts in phase 1; returns the frequency to
  * retune to like ubt_promisc_packet().
  */
-unsigned int ubt_promisc_tick(struct ubt_promisc *pm, uint64_t now100);
+unsigned int ubt_promisc_tick(struct ubt_promisc *promisc, uint64_t now100);
 
 #endif /* UBT_LE_H_ */

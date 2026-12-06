@@ -39,33 +39,33 @@ struct tx_ctx {
 };
 
 /* PALEVEL 0 to 7 (CC2400 FREND bits) onto the TX gain steps 0 to 17. */
-static int tx_gain_for(const struct ubt_dev *d)
+static int tx_gain_for(const struct ubt_dev *dev)
 {
-	int g = (int)d->pa_level * 17 / 7;
+	int gain = (int)dev->pa_level * 17 / 7;
 	int max = esp_sdr_tx_gain_max();
 
-	return g > max ? max : g;
+	return gain > max ? max : gain;
 }
 
-static struct tx_ctx *tx_begin(struct ubt_dev *d)
+static struct tx_ctx *tx_begin(struct ubt_dev *dev)
 {
-	struct tx_ctx *c;
+	struct tx_ctx *tx_state;
 	size_t bytes;
 
 	ubt_radio_rx_stop();
 	ubt_radio_take();
-	c = ubt_radio_scratch(&bytes);
-	if (bytes < sizeof(*c)) {
-		LOG_ERR("tx state does not fit (%u > %u)", (unsigned int)sizeof(*c), (unsigned int)bytes);
+	tx_state = ubt_radio_scratch(&bytes);
+	if (bytes < sizeof(*tx_state)) {
+		LOG_ERR("tx state does not fit (%u > %u)", (unsigned int)sizeof(*tx_state), (unsigned int)bytes);
 		ubt_radio_give();
 		return NULL;
 	}
-	memset(c, 0, sizeof(*c));
-	gfsk_lut_init(&c->lut, TX_AMP, false);
-	if (esp_sdr_tx_set_gain(tx_gain_for(d)) != 0) {
-		LOG_WRN("tx gain %d refused", tx_gain_for(d));
+	memset(tx_state, 0, sizeof(*tx_state));
+	gfsk_lut_init(&tx_state->lut, TX_AMP, false);
+	if (esp_sdr_tx_set_gain(tx_gain_for(dev)) != 0) {
+		LOG_WRN("tx gain %d refused", tx_gain_for(dev));
 	}
-	return c;
+	return tx_state;
 }
 
 static void tx_end(void)
@@ -74,141 +74,141 @@ static void tx_end(void)
 }
 
 /* Tables and modulator for the packet in c->pkt; the LO goes below the channel by the IF. Samples, or 0. */
-static uint32_t tx_prepare(struct tx_ctx *c)
+static uint32_t tx_prepare(struct tx_ctx *tx_state)
 {
-	struct gfsk_burst b;
+	struct gfsk_burst burst;
 	uint32_t total;
 	int ret;
 
-	ubt_tx_burst(&c->pkt, &b);
-	gfsk_tab_init(&c->tab, c->pkt.dev_hz, GFSK_MOD_IF_HZ);
-	total = gfsk_mod_start(&c->mod, &c->tab, &c->lut, &b);
+	ubt_tx_burst(&tx_state->pkt, &burst);
+	gfsk_tab_init(&tx_state->tab, tx_state->pkt.dev_hz, GFSK_MOD_IF_HZ);
+	total = gfsk_mod_start(&tx_state->mod, &tx_state->tab, &tx_state->lut, &burst);
 	if (total == 0U) {
 		return 0;
 	}
-	if (IS_ENABLED(CONFIG_APP_UBERTOOTH_GFSK_REPLAY) && gfsk_rows_init(&c->rows, &c->tab, &c->lut)) {
-		gfsk_mod_use_rows(&c->mod, &c->rows);
+	if (IS_ENABLED(CONFIG_APP_UBERTOOTH_GFSK_REPLAY) && gfsk_rows_init(&tx_state->rows, &tx_state->tab, &tx_state->lut)) {
+		gfsk_mod_use_rows(&tx_state->mod, &tx_state->rows);
 	}
-	ret = esp_sdr_set_freq((uint32_t)c->pkt.channel_mhz - GFSK_MOD_LO_OFFSET_MHZ);
+	ret = esp_sdr_set_freq((uint32_t)tx_state->pkt.channel_mhz - GFSK_MOD_LO_OFFSET_MHZ);
 	if (ret != 0) {
-		LOG_WRN("tune to %u MHz failed (%d)", c->pkt.channel_mhz, ret);
+		LOG_WRN("tune to %u MHz failed (%d)", tx_state->pkt.channel_mhz, ret);
 		return 0;
 	}
 	return total;
 }
 
-static void idle_wait(struct ubt_dev *d, uint8_t mode, int ms)
+static void idle_wait(struct ubt_dev *dev, uint8_t mode, int wait_ms)
 {
-	while (ms > 0 && d->requested_mode == mode) {
-		k_sleep(K_MSEC(MIN(ms, 10)));
-		ms -= 10;
+	while (wait_ms > 0 && dev->requested_mode == mode) {
+		k_sleep(K_MSEC(MIN(wait_ms, 10)));
+		wait_ms -= 10;
 	}
 }
 
-void ubt_btle_slave_run(struct ubt_dev *d)
+void ubt_btle_slave_run(struct ubt_dev *dev)
 {
-	struct tx_ctx *c = tx_begin(d);
+	struct tx_ctx *tx_state = tx_begin(dev);
 	uint32_t total;
 	int ret;
 
-	if (c == NULL) {
-		d->requested_mode = MODE_IDLE;
+	if (tx_state == NULL) {
+		dev->requested_mode = MODE_IDLE;
 		return;
 	}
-	ret = ubt_tx_build_adv(&c->pkt, d->slave_mac, d->adv_data, d->adv_len, d->channel,
+	ret = ubt_tx_build_adv(&tx_state->pkt, dev->slave_mac, dev->adv_data, dev->adv_len, dev->channel,
 			       UBT_TX_ADV_CRC_INIT_REV);
 	if (ret < 0) {
 		LOG_ERR("advertising packet: %d", ret);
-		d->requested_mode = MODE_IDLE;
+		dev->requested_mode = MODE_IDLE;
 		tx_end();
 		return;
 	}
-	total = tx_prepare(c);
+	total = tx_prepare(tx_state);
 	if (total == 0U) {
-		d->requested_mode = MODE_IDLE;
+		dev->requested_mode = MODE_IDLE;
 		tx_end();
 		return;
 	}
-	d->plat->led(2, true);
+	dev->plat->led(2, true);
 	/* Spam advertising packets, as upstream does. */
-	while (d->requested_mode == MODE_BT_SLAVE_LE) {
-		ret = esp_sdr_tx_dac_play_gen(gfsk_mod_gen_cb, &c->mod, total);
+	while (dev->requested_mode == MODE_BT_SLAVE_LE) {
+		ret = esp_sdr_tx_dac_play_gen(gfsk_mod_gen_cb, &tx_state->mod, total);
 		if (ret != 0) {
 			LOG_WRN("advertising playback: %d", ret);
 		}
-		idle_wait(d, MODE_BT_SLAVE_LE, ADV_INTERVAL_MS);
+		idle_wait(dev, MODE_BT_SLAVE_LE, ADV_INTERVAL_MS);
 	}
-	d->plat->led(2, false);
+	dev->plat->led(2, false);
 	tx_end();
 }
 
-void ubt_tx_test_run(struct ubt_dev *d)
+void ubt_tx_test_run(struct ubt_dev *dev)
 {
-	struct tx_ctx *c = tx_begin(d);
+	struct tx_ctx *tx_state = tx_begin(dev);
 	uint32_t total;
 	uint32_t *buf;
 	size_t words;
 
-	if (c == NULL) {
-		d->requested_mode = MODE_IDLE;
+	if (tx_state == NULL) {
+		dev->requested_mode = MODE_IDLE;
 		return;
 	}
-	if (ubt_tx_build_test(&c->pkt, d->modulation, d->channel, UBT_TX_TEST_PRBS, 0x1ff) < 0) {
-		d->requested_mode = MODE_IDLE;
+	if (ubt_tx_build_test(&tx_state->pkt, dev->modulation, dev->channel, UBT_TX_TEST_PRBS, 0x1ff) < 0) {
+		dev->requested_mode = MODE_IDLE;
 		tx_end();
 		return;
 	}
-	total = tx_prepare(c);
+	total = tx_prepare(tx_state);
 	if (total == 0U || esp_sdr_tx_loop_begin(ESP_SDR_RATE_40MSPS) != 0) {
 		LOG_WRN("tx test did not start");
-		d->requested_mode = MODE_IDLE;
+		dev->requested_mode = MODE_IDLE;
 		tx_end();
 		return;
 	}
 	buf = esp_sdr_tx_loop_buf(0, &words);
 	if (buf == NULL || words < total) {
 		esp_sdr_tx_loop_end();
-		d->requested_mode = MODE_IDLE;
+		dev->requested_mode = MODE_IDLE;
 		tx_end();
 		return;
 	}
-	gfsk_mod_gen(&c->mod, buf, 0, total);
+	gfsk_mod_gen(&tx_state->mod, buf, 0, total);
 	if (esp_sdr_tx_loop_start(0, total) == 0) {
-		d->plat->led(2, true);
-		idle_wait(d, MODE_TX_TEST, INT32_MAX / 2);
+		dev->plat->led(2, true);
+		idle_wait(dev, MODE_TX_TEST, INT32_MAX / 2);
 	}
 	esp_sdr_tx_loop_halt();
 	esp_sdr_tx_loop_end();
-	d->plat->led(2, false);
+	dev->plat->led(2, false);
 	tx_end();
 }
 
-void ubt_tx_generic_run(struct ubt_dev *d)
+void ubt_tx_generic_run(struct ubt_dev *dev)
 {
-	struct tx_ctx *c = tx_begin(d);
-	struct ubt_tx_generic g;
+	struct tx_ctx *tx_state = tx_begin(dev);
+	struct ubt_tx_generic generic;
 	uint32_t total;
 
-	if (c == NULL) {
-		d->requested_mode = MODE_IDLE;
+	if (tx_state == NULL) {
+		dev->requested_mode = MODE_IDLE;
 		return;
 	}
-	g.synch = d->tx_pkt.synch;
-	g.syncl = d->tx_pkt.syncl;
-	g.channel = d->tx_pkt.channel;
-	g.length = d->tx_pkt.length;
-	g.pa_level = d->tx_pkt.pa_level;
-	memcpy(g.data, d->tx_pkt.data, sizeof(g.data));
-	if (ubt_tx_build_generic(&c->pkt, &g) >= 0) {
-		total = tx_prepare(c);
+	generic.synch = dev->tx_pkt.synch;
+	generic.syncl = dev->tx_pkt.syncl;
+	generic.channel = dev->tx_pkt.channel;
+	generic.length = dev->tx_pkt.length;
+	generic.pa_level = dev->tx_pkt.pa_level;
+	memcpy(generic.data, dev->tx_pkt.data, sizeof(generic.data));
+	if (ubt_tx_build_generic(&tx_state->pkt, &generic) >= 0) {
+		total = tx_prepare(tx_state);
 		if (total != 0U) {
-			d->plat->led(2, true);
-			(void)esp_sdr_tx_dac_play_gen(gfsk_mod_gen_cb, &c->mod, total);
-			d->plat->led(2, false);
+			dev->plat->led(2, true);
+			(void)esp_sdr_tx_dac_play_gen(gfsk_mod_gen_cb, &tx_state->mod, total);
+			dev->plat->led(2, false);
 		}
 	}
 	/* One packet, then back (upstream restores the previous mode). */
-	d->requested_mode = MODE_IDLE;
+	dev->requested_mode = MODE_IDLE;
 	tx_end();
 }
 
@@ -222,26 +222,26 @@ void ubt_tx_generic_run(struct ubt_dev *d)
 _Static_assert(sizeof(struct tx_ctx) + BENCH_SAMPLES * 4U <= 16384U, "bench block fits the scratch");
 
 /* Best of BENCH_ROUNDS cycles of one block, in tenths of a cycle per sample. */
-static uint32_t bench_block(const struct gfsk_mod *m, uint32_t *dst, bool vec)
+static uint32_t bench_block(const struct gfsk_mod *mod, uint32_t *dst, bool vec)
 {
 	uint32_t best = UINT32_MAX;
 
-	for (uint32_t r = 0; r < BENCH_ROUNDS; r++) {
+	for (uint32_t round = 0; round < BENCH_ROUNDS; round++) {
 		unsigned int key = 0;
-		uint32_t t0, t1;
+		uint32_t start_cycles, end_cycles;
 
 		/* As the DAC filler: interrupts off, the vector unit on (it takes the vector copy). */
 		if (vec) {
 			key = arch_irq_lock();
 			esp_sdr_pie_enable();
 		}
-		t0 = esp_sdr_ccount();
-		gfsk_mod_gen(m, dst, BENCH_AT, BENCH_SAMPLES);
-		t1 = esp_sdr_ccount();
+		start_cycles = esp_sdr_ccount();
+		gfsk_mod_gen(mod, dst, BENCH_AT, BENCH_SAMPLES);
+		end_cycles = esp_sdr_ccount();
 		if (vec) {
 			arch_irq_unlock(key);
 		}
-		best = MIN(best, t1 - t0);
+		best = MIN(best, end_cycles - start_cycles);
 	}
 	return best * 10U / BENCH_SAMPLES;
 }
@@ -250,40 +250,40 @@ int ubt_tx_bench(uint32_t tenths[3])
 {
 	static const uint8_t mac[6] = {0x22, 0x44, 0x66, 0x88, 0xaa, 0xcc};
 	static const uint8_t adv[3] = {0x02, 0x01, 0x05};
-	struct tx_ctx *c;
+	struct tx_ctx *tx_state;
 	size_t bytes;
 	uint32_t *dst;
 	uint32_t total;
 
 	ubt_radio_rx_stop();
 	ubt_radio_take();
-	c = ubt_radio_scratch(&bytes);
-	if (bytes < sizeof(*c) + BENCH_SAMPLES * sizeof(*dst)) {
+	tx_state = ubt_radio_scratch(&bytes);
+	if (bytes < sizeof(*tx_state) + BENCH_SAMPLES * sizeof(*dst)) {
 		ubt_radio_give();
 		return -ENOMEM;
 	}
-	dst = (uint32_t *)((uint8_t *)c + sizeof(*c));
-	memset(c, 0, sizeof(*c));
-	gfsk_lut_init(&c->lut, TX_AMP, false);
-	if (ubt_tx_build_adv(&c->pkt, mac, adv, sizeof(adv), 2402, UBT_TX_ADV_CRC_INIT_REV) < 0) {
+	dst = (uint32_t *)((uint8_t *)tx_state + sizeof(*tx_state));
+	memset(tx_state, 0, sizeof(*tx_state));
+	gfsk_lut_init(&tx_state->lut, TX_AMP, false);
+	if (ubt_tx_build_adv(&tx_state->pkt, mac, adv, sizeof(adv), 2402, UBT_TX_ADV_CRC_INIT_REV) < 0) {
 		ubt_radio_give();
 		return -EINVAL;
 	}
 	{
-		struct gfsk_burst b;
+		struct gfsk_burst burst;
 
-		ubt_tx_burst(&c->pkt, &b);
-		gfsk_tab_init(&c->tab, c->pkt.dev_hz, GFSK_MOD_IF_HZ);
-		total = gfsk_mod_start(&c->mod, &c->tab, &c->lut, &b);
+		ubt_tx_burst(&tx_state->pkt, &burst);
+		gfsk_tab_init(&tx_state->tab, tx_state->pkt.dev_hz, GFSK_MOD_IF_HZ);
+		total = gfsk_mod_start(&tx_state->mod, &tx_state->tab, &tx_state->lut, &burst);
 	}
-	if (total < BENCH_AT + BENCH_SAMPLES || !gfsk_rows_init(&c->rows, &c->tab, &c->lut)) {
+	if (total < BENCH_AT + BENCH_SAMPLES || !gfsk_rows_init(&tx_state->rows, &tx_state->tab, &tx_state->lut)) {
 		ubt_radio_give();
 		return -EINVAL;
 	}
-	tenths[0] = bench_block(&c->mod, dst, false);
-	gfsk_mod_use_rows(&c->mod, &c->rows);
-	tenths[1] = bench_block(&c->mod, dst, false);
-	tenths[2] = bench_block(&c->mod, dst, true);
+	tenths[0] = bench_block(&tx_state->mod, dst, false);
+	gfsk_mod_use_rows(&tx_state->mod, &tx_state->rows);
+	tenths[1] = bench_block(&tx_state->mod, dst, false);
+	tenths[2] = bench_block(&tx_state->mod, dst, true);
 	ubt_radio_give();
 	return 0;
 }

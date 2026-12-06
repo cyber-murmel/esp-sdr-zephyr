@@ -13,6 +13,6 @@
 void ubt_pie_init(int16_t *w_ram);
 
 /* 256 complex int16 pairs in place, 16 byte aligned; see ubt_specan.h for the contract. */
-void ubt_pie_fft256(int16_t *iq);
+void ubt_pie_fft256(int16_t *iq_data);
 
 #endif /* UBT_PIE_H_ */

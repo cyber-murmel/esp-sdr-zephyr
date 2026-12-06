@@ -44,10 +44,10 @@ void gfsk_pie_e(const int16_t *zi, const int16_t *zq, int32_t *e, uint32_t nvec)
 struct gfsk_prof gfsk_prof;
 static inline uint32_t prof_now(void)
 {
-	uint32_t c;
+	uint32_t cycles;
 
-	__asm__ volatile("rsr.ccount %0" : "=a"(c));
-	return c;
+	__asm__ volatile("rsr.ccount %0" : "=a"(cycles));
+	return cycles;
 }
 #define PROF_T(v) uint32_t v = prof_now()
 #define PROF_ADD(field, t0) (gfsk_prof.field += prof_now() - (t0))
@@ -147,43 +147,43 @@ static const uint32_t pow10_lut[20] = {
 	104032, 116772, 131072, 147123, 165140, 185364, 208064, 233544, 262144, 294245,
 };
 
-uint8_t gfsk_pwr_from_s(uint32_t s)
+uint8_t gfsk_pwr_from_s(uint32_t power_sum)
 {
-	unsigned int lz;
-	uint32_t l;
-	int32_t p;
+	unsigned int leading_zeros;
+	uint32_t log2_q8;
+	int32_t half_db;
 
-	if (s == 0U) {
+	if (power_sum == 0U) {
 		return 0;
 	}
-	lz = (unsigned int)__builtin_clz(s);
+	leading_zeros = (unsigned int)__builtin_clz(power_sum);
 	/* log2(s) in Q8: the exponent and the six bits after the leading one. */
-	l = ((31U - lz) << 8) + gfsk_log2_lut[((s << lz) >> 25) & 63U];
+	log2_q8 = ((31U - leading_zeros) << 8) + gfsk_log2_lut[((power_sum << leading_zeros) >> 25) & 63U];
 	/* 20 log10(s) + 25.4 = 6.0206 log2(s) + 25.4 in half dB steps relative to s = 2^29. */
-	p = (int32_t)((l * 1541U + 1664780U + 32768U) >> 16);
-	return (uint8_t)(p > 255 ? 255 : p);
+	half_db = (int32_t)((log2_q8 * 1541U + 1664780U + 32768U) >> 16);
+	return (uint8_t)(half_db > 255 ? 255 : half_db);
 }
 
 uint32_t gfsk_s_from_pwr(uint8_t pwr)
 {
-	int32_t v = (int32_t)pwr - 200;
-	int32_t qd = v >= 0 ? v / 20 : -((-v + 19) / 20);
-	uint64_t s = (uint64_t)pow10_lut[v - 20 * qd] << 14;
+	int32_t rel_half_db = (int32_t)pwr - 200;
+	int32_t decades = rel_half_db >= 0 ? rel_half_db / 20 : -((-rel_half_db + 19) / 20);
+	uint64_t power_sum = (uint64_t)pow10_lut[rel_half_db - 20 * decades] << 14;
 
-	for (; qd > 0; qd--) {
-		s *= 10U;
+	for (; decades > 0; decades--) {
+		power_sum *= 10U;
 	}
-	for (; qd < 0; qd++) {
-		s /= 10U;
+	for (; decades < 0; decades++) {
+		power_sum /= 10U;
 	}
-	return s > UINT32_MAX ? UINT32_MAX : (uint32_t)s;
+	return power_sum > UINT32_MAX ? UINT32_MAX : (uint32_t)power_sum;
 }
 
-static inline uint8_t pwr_of(const struct gfsk_demod *d, uint32_t s)
+static inline uint8_t pwr_of(const struct gfsk_demod *demod, uint32_t power_sum)
 {
-	int p = gfsk_pwr_from_s(s) + (d->mod == GFSK_BLE ? PWR_COMP_BLE : PWR_COMP_BR);
+	int half_db = gfsk_pwr_from_s(power_sum) + (demod->mod == GFSK_BLE ? PWR_COMP_BLE : PWR_COMP_BR);
 
-	return (uint8_t)(p > 255 ? 255 : p);
+	return (uint8_t)(half_db > 255 ? 255 : half_db);
 }
 
 struct emit {
@@ -191,106 +191,106 @@ struct emit {
 	size_t cap, n;
 };
 
-static inline void emit_sym(struct emit *em, uint32_t t, unsigned int bit, uint8_t pwr)
+static inline void emit_sym(struct emit *emitter, uint32_t time, unsigned int bit, uint8_t pwr)
 {
-	if (em->n < em->cap) {
-		em->out[em->n].t = t;
-		em->out[em->n].bit = (uint8_t)bit;
-		em->out[em->n].pwr = pwr;
-		em->n++;
+	if (emitter->n < emitter->cap) {
+		emitter->out[emitter->n].t = time;
+		emitter->out[emitter->n].bit = (uint8_t)bit;
+		emitter->out[emitter->n].pwr = pwr;
+		emitter->n++;
 	}
 }
 
-static inline uint32_t min_u32(uint32_t a, uint32_t b)
+static inline uint32_t min_u32(uint32_t first, uint32_t second)
 {
-	return a < b ? a : b;
+	return first < second ? first : second;
 }
 
-static inline uint32_t align_up4(uint32_t x)
+static inline uint32_t align_up4(uint32_t index)
 {
-	return (x + 3U) & ~3U;
+	return (index + 3U) & ~3U;
 }
 
 /* Smallest index >= x whose low two bits are ph. */
-static inline uint32_t align_ph(uint32_t x, unsigned int ph)
+static inline uint32_t align_ph(uint32_t index, unsigned int phase)
 {
-	return x + ((ph - x) & 3U);
+	return index + ((phase - index) & 3U);
 }
 
-void gfsk_demod_init(struct gfsk_demod *d, enum gfsk_modulation mod)
+void gfsk_demod_init(struct gfsk_demod *demod, enum gfsk_modulation mod)
 {
-	memset(d, 0, sizeof(*d));
-	d->mod = (uint8_t)mod;
-	d->always = 1;
-	d->hold = 1;
-	gfsk_demod_reset(d);
+	memset(demod, 0, sizeof(*demod));
+	demod->mod = (uint8_t)mod;
+	demod->always = 1;
+	demod->hold = 1;
+	gfsk_demod_reset(demod);
 }
 
-void gfsk_demod_reset(struct gfsk_demod *d)
+void gfsk_demod_reset(struct gfsk_demod *demod)
 {
 	/* The configuration sits before n in the struct. */
 	size_t keep = offsetof(struct gfsk_demod, n);
 
-	memset((uint8_t *)d + keep, 0, sizeof(*d) - keep);
-	d->ph = 3;
-	d->open = d->always ? 1U : 0U;
-	d->hold_cnt = d->hold;
+	memset((uint8_t *)demod + keep, 0, sizeof(*demod) - keep);
+	demod->ph = 3;
+	demod->open = demod->always ? 1U : 0U;
+	demod->hold_cnt = demod->hold;
 	/*
 	 * The squelch's gate is configuration (without a squelch it follows the floor from the
 	 * first group on). Zeroed with the stream, every group passed it after a retune: each
 	 * burst's edge fell on the first group of the replay, its phase and levels came from noise.
 	 */
-	d->s_gate = d->s_thr >> 1;
+	demod->s_gate = demod->s_thr >> 1;
 }
 
-void gfsk_demod_set_squelch(struct gfsk_demod *d, uint8_t pwr_threshold, uint16_t hold_syms,
+void gfsk_demod_set_squelch(struct gfsk_demod *demod, uint8_t pwr_threshold, uint16_t hold_syms,
 			    bool always_emit)
 {
-	d->pwr_thr = pwr_threshold;
-	d->hold = hold_syms < 1U ? 1U : hold_syms;
-	d->always = (always_emit || pwr_threshold == 0U) ? 1U : 0U;
+	demod->pwr_thr = pwr_threshold;
+	demod->hold = hold_syms < 1U ? 1U : hold_syms;
+	demod->always = (always_emit || pwr_threshold == 0U) ? 1U : 0U;
 	if (pwr_threshold == 0U) {
-		d->s_thr = d->s_close = d->s_gate = 0;
+		demod->s_thr = demod->s_close = demod->s_gate = 0;
 	} else {
-		d->s_thr = gfsk_s_from_pwr(pwr_threshold);
-		d->s_close = d->s_thr >> 1;
-		d->s_gate = d->s_thr >> 1;
+		demod->s_thr = gfsk_s_from_pwr(pwr_threshold);
+		demod->s_close = demod->s_thr >> 1;
+		demod->s_gate = demod->s_thr >> 1;
 	}
-	if (d->always && !d->open) {
-		d->open = 1;
-		d->front_ok = 0;
+	if (demod->always && !demod->open) {
+		demod->open = 1;
+		demod->front_ok = 0;
 	}
-	d->hold_cnt = d->hold;
+	demod->hold_cnt = demod->hold;
 }
 
-uint8_t gfsk_demod_level(const struct gfsk_demod *d)
+uint8_t gfsk_demod_level(const struct gfsk_demod *demod)
 {
-	return pwr_of(d, d->savg);
+	return pwr_of(demod, demod->savg);
 }
 
-uint8_t gfsk_demod_noise_floor(const struct gfsk_demod *d)
+uint8_t gfsk_demod_noise_floor(const struct gfsk_demod *demod)
 {
-	return pwr_of(d, d->floor);
+	return pwr_of(demod, demod->floor);
 }
 
-int32_t gfsk_demod_cfo_hz(const struct gfsk_demod *d)
+int32_t gfsk_demod_cfo_hz(const struct gfsk_demod *demod)
 {
 	/* The mean deviation of a modulated carrier is about 0.9 of the peak. */
-	int32_t dev_hz = d->mod == GFSK_BLE ? 225000 : 144000;
-	int32_t half = (d->m0 >> 1) - (d->m1 >> 1), mid = (d->m0 >> 1) + (d->m1 >> 1);
+	int32_t dev_hz = demod->mod == GFSK_BLE ? 225000 : 144000;
+	int32_t half = (demod->m0 >> 1) - (demod->m1 >> 1), mid = (demod->m0 >> 1) + (demod->m1 >> 1);
 
-	if (!d->seeded || half <= 0) {
+	if (!demod->seeded || half <= 0) {
 		return 0;
 	}
 	return (int32_t)(-((int64_t)dev_hz * mid) / half);
 }
 
-uint32_t gfsk_demod_horizon(const struct gfsk_demod *d)
+uint32_t gfsk_demod_horizon(const struct gfsk_demod *demod)
 {
-	if (d->open && d->cur_valid) {
-		return d->cur - (uint32_t)TOFF - 2U;
+	if (demod->open && demod->cur_valid) {
+		return demod->cur - (uint32_t)TOFF - 2U;
 	}
-	return d->f - GFSK_PRE_SAMPLES - 8U;
+	return demod->f - GFSK_PRE_SAMPLES - 8U;
 }
 
 /* ---------------------------------------------------------------------------------------- */
@@ -298,9 +298,9 @@ uint32_t gfsk_demod_horizon(const struct gfsk_demod *d)
 /* ---------------------------------------------------------------------------------------- */
 
 /* Window sum of the discriminator ending at index c. */
-static inline int32_t wsum(const struct gfsk_demod *d, uint32_t c)
+static inline int32_t wsum(const struct gfsk_demod *demod, uint32_t end_index)
 {
-	return (int32_t)(d->cring[c & RM] - d->cring[(c - (uint32_t)WIN) & RM]);
+	return (int32_t)(demod->cring[end_index & RM] - demod->cring[(end_index - (uint32_t)WIN) & RM]);
 }
 
 /*
@@ -312,57 +312,87 @@ static inline int32_t wsum(const struct gfsk_demod *d, uint32_t c)
  */
 /* Once per burst: in flash (noinline keeps it out of the IRAM slicer). */
 ESP_SDR_CODE(EVENT, acquire)
-static __attribute__((noinline)) void acquire(struct gfsk_demod *d)
+static __attribute__((noinline)) void acquire(struct gfsk_demod *demod)
 {
-	uint32_t g0 = d->edge >> 2, g, from, best_a = 0, c0, pf, half;
+	uint32_t edge_group = demod->edge >> 2, burst_group, from, best_a = 0, best_start, settled_power, half;
 	unsigned int best = 0;
 	int32_t mean = 0, dev = 0;
-	int n = (d->mod == GFSK_BLE ? NSEED : NSEED - 1), w[8];
+	int seed_count = (demod->mod == GFSK_BLE ? NSEED : NSEED - 1), seed_sums[8];
 
 	/* The burst started at the first group with half the power it settles at. */
-	pf = (d->pring[(g0 + 3U) & PM] >> 2) + (d->pring[(g0 + 4U) & PM] >> 2) +
-	     (d->pring[(g0 + 5U) & PM] >> 2) + (d->pring[(g0 + 6U) & PM] >> 2);
-	half = pf >> 1;
-	for (g = g0 - 1U; g != g0 + 3U && d->pring[g & PM] < half; g++) {
+	settled_power = (demod->pring[(edge_group + 3U) & PM] >> 2) + (demod->pring[(edge_group + 4U) & PM] >> 2) +
+	     (demod->pring[(edge_group + 5U) & PM] >> 2) + (demod->pring[(edge_group + 6U) & PM] >> 2);
+	half = settled_power >> 1;
+	for (burst_group = edge_group - 1U; burst_group != edge_group + 3U && demod->pring[burst_group & PM] < half; burst_group++) {
 	}
-	from = (g << 2) + (uint32_t)SEED_SKIP;
-	if ((int32_t)(from - d->start - 4U) < 0) {
-		from = d->start + 4U;
+	from = (burst_group << 2) + (uint32_t)SEED_SKIP;
+	if ((int32_t)(from - demod->start - 4U) < 0) {
+		from = demod->start + 4U;
 	}
-	n = n > 8 ? 8 : n;
-	for (unsigned int p = 0; p < 4U; p++) {
-		uint32_t a = 0, c = align_ph(from, p);
-		int32_t prev = wsum(d, c);
+	seed_count = seed_count > 8 ? 8 : seed_count;
+	for (unsigned int phase = 0; phase < 4U; phase++) {
+		uint32_t phase_score = 0, phase_start = align_ph(from, phase);
+		int32_t prev = wsum(demod, phase_start);
 
-		for (int j = 1; j < n; j++) {
-			int32_t x = wsum(d, c + 4U * (uint32_t)j);
-			int32_t dx = x - prev;
+		for (int j = 1; j < seed_count; j++) {
+			int32_t window_sum = wsum(demod, phase_start + 4U * (uint32_t)j);
+			int32_t window_step = window_sum - prev;
 
-			a += (uint32_t)(dx < 0 ? -dx : dx) >> 4;
-			prev = x;
+			phase_score += (uint32_t)(window_step < 0 ? -window_step : window_step) >> 4;
+			prev = window_sum;
 		}
-		if (a > best_a) {
-			best_a = a;
-			best = p;
+		if (phase_score > best_a) {
+			best_a = phase_score;
+			best = phase;
 		}
 	}
-	d->ph = (uint8_t)best;
-	c0 = align_ph(from, best);
-	for (int j = 0; j < n; j++) {
-		w[j] = wsum(d, c0 + 4U * (uint32_t)j);
-		mean += w[j] / n;
+	demod->ph = (uint8_t)best;
+	best_start = align_ph(from, best);
+	for (int j = 0; j < seed_count; j++) {
+		seed_sums[j] = wsum(demod, best_start + 4U * (uint32_t)j);
+		mean += seed_sums[j] / seed_count;
 	}
-	for (int j = 0; j < n; j++) {
-		int32_t x = w[j] - mean;
+	for (int j = 0; j < seed_count; j++) {
+		int32_t window_sum = seed_sums[j] - mean;
 
-		dev += (x < 0 ? -x : x) / n;
+		dev += (window_sum < 0 ? -window_sum : window_sum) / seed_count;
 	}
-	d->m0 = mean + dev;
-	d->m1 = mean - dev;
-	d->el_e = 0;
-	d->el_a = 0;
-	d->el_cnt = (uint8_t)EL_PERIOD;
-	d->seeded = 1;
+	demod->m0 = mean + dev;
+	demod->m1 = mean - dev;
+	demod->el_e = 0;
+	demod->el_a = 0;
+	demod->el_cnt = (uint8_t)EL_PERIOD;
+	demod->seeded = 1;
+}
+
+/*
+ * One symbol of the early/late timing loop: the eye opening one sample later against one sample
+ * earlier, summed over EL_PERIOD symbols against their mean eye opening; moves the sampling phase
+ * by one sample when it is clearly better on one side. @p eye is the window sum less the threshold.
+ */
+static inline __attribute__((always_inline)) void early_late(const uint32_t *cum_ring, uint32_t cur, int32_t eye,
+							     unsigned int bit, int32_t *el_e, uint32_t *el_a,
+							     unsigned int *cnt, unsigned int *phase)
+{
+	int32_t window_late = (int32_t)(cum_ring[(cur + 1U) & RM] - cum_ring[(cur + 1U - (uint32_t)WIN) & RM]);
+	int32_t window_early = (int32_t)(cum_ring[(cur - 1U) & RM] - cum_ring[(cur - 1U - (uint32_t)WIN) & RM]);
+	int32_t late_minus_early = (window_late - window_early) >> 4;
+	int32_t eye_opening = eye >> 4;
+
+	*el_e += bit != 0U ? -late_minus_early : late_minus_early;
+	*el_a += (uint32_t)(eye_opening < 0 ? -eye_opening : eye_opening);
+	if (--*cnt == 0U) {
+		int32_t lim = (int32_t)(*el_a >> EL_SHIFT);
+
+		*cnt = (unsigned int)EL_PERIOD;
+		if (*el_e > lim) {
+			*phase = (*phase + 1U) & 3U;
+		} else if (*el_e < -lim) {
+			*phase = (*phase - 1U) & 3U;
+		}
+		*el_e = 0;
+		*el_a = 0;
+	}
 }
 
 /*
@@ -372,87 +402,68 @@ static __attribute__((noinline)) void acquire(struct gfsk_demod *d)
  * against one sample earlier moves the sampling phase when it is clearly better on one side.
  */
 UBT_HOT(SAMPLE, slice_c)
-static void slice_c(struct gfsk_demod *d, struct emit *em, uint32_t last, bool early)
+static void slice_c(struct gfsk_demod *demod, struct emit *emitter, uint32_t last, bool early)
 {
-	uint32_t cur = d->cur;
-	unsigned int ph = d->ph;
-	int32_t m0 = d->m0, m1 = d->m1, thr = (m0 >> 1) + (m1 >> 1);
-	unsigned int cnt = d->el_cnt;
-	int32_t el_e = d->el_e;
-	uint32_t el_a = d->el_a, en = em->n;
-	const uint32_t *cr = d->cring;
-	const uint8_t *wr = d->wring;
-	struct gfsk_sym *out = em->out;
+	uint32_t cur = demod->cur;
+	unsigned int phase = demod->ph;
+	int32_t level_zero = demod->m0, level_one = demod->m1, thr = (level_zero >> 1) + (level_one >> 1);
+	unsigned int cnt = demod->el_cnt;
+	int32_t el_e = demod->el_e;
+	uint32_t el_a = demod->el_a, emit_count = emitter->n;
+	const uint32_t *cum_ring = demod->cring;
+	const uint8_t *pwr_ring = demod->wring;
+	struct gfsk_sym *out = emitter->out;
 
 	while ((int32_t)(last - cur) >= 0) {
-		int32_t w;
+		int32_t window_sum;
 		unsigned int bit, sh;
-		uint8_t pw;
+		uint8_t power;
 
-		if (!d->seeded && (int32_t)(cur + LEAD_IN - d->edge) >= 0) {
-			d->m0 = m0;
-			d->m1 = m1;
-			acquire(d);
-			ph = d->ph;
-			m0 = d->m0;
-			m1 = d->m1;
-			cnt = d->el_cnt;
+		if (!demod->seeded && (int32_t)(cur + LEAD_IN - demod->edge) >= 0) {
+			demod->m0 = level_zero;
+			demod->m1 = level_one;
+			acquire(demod);
+			phase = demod->ph;
+			level_zero = demod->m0;
+			level_one = demod->m1;
+			cnt = demod->el_cnt;
 			el_e = 0;
 			el_a = 0;
-			thr = (m0 >> 1) + (m1 >> 1);
+			thr = (level_zero >> 1) + (level_one >> 1);
 		}
 		/* Align to the sampling phase: a step of -1 to +2 samples. */
-		sh = (ph - cur) & 3U;
+		sh = (phase - cur) & 3U;
 		cur = sh == 3U ? cur - 1U : cur + sh;
-		w = (int32_t)(cr[cur & RM] - cr[(cur - (uint32_t)WIN) & RM]);
+		window_sum = (int32_t)(cum_ring[cur & RM] - cum_ring[(cur - (uint32_t)WIN) & RM]);
 		/* e = -|z|^2 sin(theta): a positive deviation is negative. */
-		bit = w < thr ? 1U : 0U;
+		bit = window_sum < thr ? 1U : 0U;
 		if (bit != 0U) {
-			m1 += (w - m1) >> DD_K;
+			level_one += (window_sum - level_one) >> DD_K;
 		} else {
-			m0 += (w - m0) >> DD_K;
+			level_zero += (window_sum - level_zero) >> DD_K;
 		}
 		if (early && EL_PERIOD != 0) {
-			/* The eye opening one sample later against one sample earlier. */
-			int32_t wl = (int32_t)(cr[(cur + 1U) & RM] - cr[(cur + 1U - (uint32_t)WIN) & RM]);
-			int32_t we = (int32_t)(cr[(cur - 1U) & RM] - cr[(cur - 1U - (uint32_t)WIN) & RM]);
-			int32_t dl = (wl - we) >> 4;
-			int32_t ow = (w - thr) >> 4;
-
-			el_e += bit != 0U ? -dl : dl;
-			el_a += (uint32_t)(ow < 0 ? -ow : ow);
-			if (--cnt == 0U) {
-				int32_t lim = (int32_t)(el_a >> EL_SHIFT);
-
-				cnt = (unsigned int)EL_PERIOD;
-				if (el_e > lim) {
-					ph = (ph + 1U) & 3U;
-				} else if (el_e < -lim) {
-					ph = (ph - 1U) & 3U;
-				}
-				el_e = 0;
-				el_a = 0;
-			}
+			early_late(cum_ring, cur, window_sum - thr, bit, &el_e, &el_a, &cnt, &phase);
 		}
-		thr = (m0 >> 1) + (m1 >> 1);
-		pw = wr[(((cur + 1U) >> 2) - 1U) & PM];
-		if (en < em->cap) {
-			out[en].t = cur - (uint32_t)TOFF;
-			out[en].bit = (uint8_t)bit;
-			out[en].pwr = pw;
-			en++;
+		thr = (level_zero >> 1) + (level_one >> 1);
+		power = pwr_ring[(((cur + 1U) >> 2) - 1U) & PM];
+		if (emit_count < emitter->cap) {
+			out[emit_count].t = cur - (uint32_t)TOFF;
+			out[emit_count].bit = (uint8_t)bit;
+			out[emit_count].pwr = power;
+			emit_count++;
 		}
 		cur += 4U;
 	}
-	d->cur = cur;
-	d->ph = (uint8_t)ph;
-	d->m0 = m0;
-	d->m1 = m1;
-	d->el_cnt = (uint8_t)cnt;
-	d->el_e = el_e;
-	d->el_a = el_a;
-	d->sliced |= (uint8_t)(en != em->n);
-	em->n = en;
+	demod->cur = cur;
+	demod->ph = (uint8_t)phase;
+	demod->m0 = level_zero;
+	demod->m1 = level_one;
+	demod->el_cnt = (uint8_t)cnt;
+	demod->el_e = el_e;
+	demod->el_a = el_a;
+	demod->sliced |= (uint8_t)(emit_count != emitter->n);
+	emitter->n = emit_count;
 }
 
 #ifdef GFSK_PIE
@@ -475,37 +486,37 @@ struct gfsk_sym *gfsk_slice_fast(struct gfsk_demod *d, uint32_t last, struct gfs
  * S3, which stops where the burst is to be acquired; the acquisition, and the flushes, in C.
  */
 UBT_HOT(SAMPLE, slice_batch)
-static void slice_batch(struct gfsk_demod *d, struct emit *em, uint32_t last, bool early)
+static void slice_batch(struct gfsk_demod *demod, struct emit *emitter, uint32_t last, bool early)
 {
 #ifdef GFSK_PIE
 	if (early) {
 		for (;;) {
-			struct gfsk_sym *op = gfsk_slice_fast(d, last, em->out + em->n,
-							      em->out + em->cap, !d->seeded,
-							      d->edge - LEAD_IN);
-			size_t en = (size_t)(op - em->out);
+			struct gfsk_sym *out_next = gfsk_slice_fast(demod, last, emitter->out + emitter->n,
+							      emitter->out + emitter->cap, !demod->seeded,
+							      demod->edge - LEAD_IN);
+			size_t emit_count = (size_t)(out_next - emitter->out);
 
-			d->sliced |= (uint8_t)(en != em->n);
-			em->n = en;
-			if (d->seeded || (int32_t)(last - d->cur) < 0 ||
-			    (int32_t)(d->cur + LEAD_IN - d->edge) < 0) {
+			demod->sliced |= (uint8_t)(emit_count != emitter->n);
+			emitter->n = emit_count;
+			if (demod->seeded || (int32_t)(last - demod->cur) < 0 ||
+			    (int32_t)(demod->cur + LEAD_IN - demod->edge) < 0) {
 				return;
 			}
 			/* As slice_c() at this symbol: the acquisition sets the phase and the levels. */
-			acquire(d);
+			acquire(demod);
 		}
 	}
 #endif
-	slice_c(d, em, last, early);
+	slice_c(demod, emitter, last, early);
 }
 
 /* Emit every symbol whose window the processed samples cover. */
-static void flush_pending(struct gfsk_demod *d, struct emit *em)
+static void flush_pending(struct gfsk_demod *demod, struct emit *emitter)
 {
-	if (d->cur_valid) {
-		slice_batch(d, em, d->f - 3U, false);
+	if (demod->cur_valid) {
+		slice_batch(demod, emitter, demod->f - 3U, false);
 	}
-	d->cur_valid = 0;
+	demod->cur_valid = 0;
 }
 
 /* ---------------------------------------------------------------------------------------- */
@@ -522,68 +533,68 @@ struct in {
 
 /* z of [zb, ze) in C: the direct form of the FIR on the int8 samples (flash: the fallback). */
 ESP_SDR_CODE(COLD, zp_fill_c)
-static __attribute__((noinline)) void zp_fill_c(const struct in *in, uint32_t zb, uint32_t ze)
+static __attribute__((noinline)) void zp_fill_c(const struct in *input, uint32_t block_begin, uint32_t block_end)
 {
-	const int8_t *xi = in->i + (int32_t)(zb - in->base), *xq = in->q + (int32_t)(zb - in->base);
-	int16_t *zi = &zp.i[ZP_HEAD], *zq = &zp.q[ZP_HEAD];
+	const int8_t *in_i = input->i + (int32_t)(block_begin - input->base), *in_q = input->q + (int32_t)(block_begin - input->base);
+	int16_t *plane_i = &zp.i[ZP_HEAD], *plane_q = &zp.q[ZP_HEAD];
 
 	/* + 2: each sample read at the middle of the floor's step, x + 1/2. */
-	for (int32_t k = 0; k < (int32_t)(ze - zb); k++) {
-		zi[k] = (int16_t)(xi[k] + xi[k - 1] + xi[k - 2] + xi[k - 3] + 2);
-		zq[k] = (int16_t)(xq[k] + xq[k - 1] + xq[k - 2] + xq[k - 3] + 2);
+	for (int32_t k = 0; k < (int32_t)(block_end - block_begin); k++) {
+		plane_i[k] = (int16_t)(in_i[k] + in_i[k - 1] + in_i[k - 2] + in_i[k - 3] + 2);
+		plane_q[k] = (int16_t)(in_q[k] + in_q[k - 1] + in_q[k - 2] + in_q[k - 3] + 2);
 	}
 }
 
-/* The plane from the block holding @p lo on, as far as it reaches. */
+/* The plane from the block holding @p low_index on, as far as it reaches. */
 UBT_HOT(SAMPLE, zp_fill)
-static void zp_fill(const struct in *in, uint32_t lo)
+static void zp_fill(const struct in *input, uint32_t low_index)
 {
-	uint32_t zb = lo & ~15U;
-	uint32_t room = in->end - zb;
+	uint32_t block_begin = low_index & ~15U;
+	uint32_t room = input->end - block_begin;
 
 #ifdef GFSK_PIE
-	if (in->vec) {
+	if (input->vec) {
 		/* Whole blocks: up to 15 samples past the end are readable (gfsk_demod.h). */
 		uint32_t nblk = (room > ZP_LEN ? ZP_LEN : room + 15U) / 16U;
-		const int8_t *xi = in->i + (int32_t)(zb - 16U - in->base);
-		const int8_t *xq = in->q + (int32_t)(zb - 16U - in->base);
+		const int8_t *in_i = input->i + (int32_t)(block_begin - 16U - input->base);
+		const int8_t *in_q = input->q + (int32_t)(block_begin - 16U - input->base);
 		unsigned int key = arch_irq_lock();
 
 		/* The vector registers are not part of the thread context. */
 		esp_sdr_pie_enable();
-		gfsk_pie_u(xi, zp.i, nblk);
-		gfsk_pie_u(xq, zp.q, nblk);
+		gfsk_pie_u(in_i, zp.i, nblk);
+		gfsk_pie_u(in_q, zp.q, nblk);
 		gfsk_pie_z(zp.i, zp.q, nblk);
 		arch_irq_unlock(key);
-		zp.zb = zb;
-		zp.ze = zb + 16U * nblk;
+		zp.zb = block_begin;
+		zp.ze = block_begin + 16U * nblk;
 		zp.e_ok = false;
 		return;
 	}
 #endif
-	zp.zb = zb;
-	zp.ze = zb + (room > ZP_LEN ? ZP_LEN : room);
+	zp.zb = block_begin;
+	zp.ze = block_begin + (room > ZP_LEN ? ZP_LEN : room);
 	zp.e_ok = false;
-	zp_fill_c(in, zp.zb, zp.ze);
+	zp_fill_c(input, zp.zb, zp.ze);
 }
 
 /* The discriminator of the plane's samples in C (flash: the fallback). */
 ESP_SDR_CODE(COLD, zp_fill_e_c)
 static __attribute__((noinline)) void zp_fill_e_c(void)
 {
-	const int16_t *zi = &zp.i[ZP_HEAD], *zq = &zp.q[ZP_HEAD];
+	const int16_t *plane_i = &zp.i[ZP_HEAD], *plane_q = &zp.q[ZP_HEAD];
 
 	for (uint32_t k = 2; k < zp.ze - zp.zb; k++) {
-		zp.e[k] = (int32_t)((uint32_t)(zi[k] * zq[k - 2] - zq[k] * zi[k - 2]) << 8);
+		zp.e[k] = (int32_t)((uint32_t)(plane_i[k] * plane_q[k - 2] - plane_q[k] * plane_i[k - 2]) << 8);
 	}
 }
 
 /* The discriminator of the plane's samples from zb + 2 on. */
 UBT_HOT(SAMPLE, zp_fill_e)
-static void zp_fill_e(const struct in *in)
+static void zp_fill_e(const struct in *input)
 {
 #ifdef GFSK_PIE
-	if (in->vec) {
+	if (input->vec) {
 		unsigned int key = arch_irq_lock();
 
 		esp_sdr_pie_enable();
@@ -593,27 +604,27 @@ static void zp_fill_e(const struct in *in)
 		return;
 	}
 #else
-	(void)in;
+	(void)input;
 #endif
 	zp_fill_e_c();
 	zp.e_ok = true;
 }
 
 /* The plane covers the samples [lo, hi) (hi - lo at most ZP_LEN - 15). */
-static inline void zp_need(const struct in *in, uint32_t lo, uint32_t hi)
+static inline void zp_need(const struct in *input, uint32_t low_index, uint32_t high_index)
 {
-	if (lo - zp.zb >= zp.ze - zp.zb || hi - zp.zb > zp.ze - zp.zb) {
-		zp_fill(in, lo);
+	if (low_index - zp.zb >= zp.ze - zp.zb || high_index - zp.zb > zp.ze - zp.zb) {
+		zp_fill(input, low_index);
 	}
 }
 
 /* ... and the discriminator of [lo, hi), which needs z from lo - 2 on (once a batch). */
 UBT_HOT(SAMPLE, zp_need_e)
-static void zp_need_e(const struct in *in, uint32_t lo, uint32_t hi)
+static void zp_need_e(const struct in *input, uint32_t low_index, uint32_t high_index)
 {
-	zp_need(in, lo - 2U, hi);
+	zp_need(input, low_index - 2U, high_index);
 	if (!zp.e_ok) {
-		zp_fill_e(in);
+		zp_fill_e(input);
 	}
 }
 
@@ -623,24 +634,24 @@ static void zp_need_e(const struct in *in, uint32_t lo, uint32_t hi)
  * past the first sample of the input since the last reset or gap (hist_n of them precede base),
  * as the reference's clamp has it.
  */
-static void front_start(struct gfsk_demod *d, const struct in *in, uint32_t f0)
+static void front_start(struct gfsk_demod *demod, const struct in *input, uint32_t start_index)
 {
-	uint32_t first = in->base - d->hist_n;
+	uint32_t first = input->base - demod->hist_n;
 
-	if ((int32_t)(f0 - (first + 7U)) < 0) {
-		f0 = align_up4(first + 7U);
+	if ((int32_t)(start_index - (first + 7U)) < 0) {
+		start_index = align_up4(first + 7U);
 	}
-	d->cs = 0;
-	d->cring[(f0 - 1U) & RM] = 0;
-	d->f = d->lg = d->start = f0;
-	d->off = (uint8_t)IDLE_RESET;
-	d->run = 0;
-	d->seeded = 0;
-	d->cur_valid = 0;
-	d->need_cursor = 1;
-	d->sliced = 0;
-	d->s_init = 0;
-	d->front_ok = 1;
+	demod->cs = 0;
+	demod->cring[(start_index - 1U) & RM] = 0;
+	demod->f = demod->lg = demod->start = start_index;
+	demod->off = (uint8_t)IDLE_RESET;
+	demod->run = 0;
+	demod->seeded = 0;
+	demod->cur_valid = 0;
+	demod->need_cursor = 1;
+	demod->sliced = 0;
+	demod->s_init = 0;
+	demod->front_ok = 1;
 }
 
 /*
@@ -650,45 +661,45 @@ static void front_start(struct gfsk_demod *d, const struct in *in, uint32_t f0)
  * on the int16 stream (x << 6) + 32, with the discriminator of z >> 2 and the power halved).
  */
 UBT_HOT(SAMPLE, hot)
-static void hot(struct gfsk_demod *d, const int32_t *e, const int16_t *zi,
-			const int16_t *zq, unsigned int ng)
+static void hot(struct gfsk_demod *demod, const int32_t *disc, const int16_t *plane_i,
+			const int16_t *plane_q, unsigned int group_count)
 {
-	uint32_t cs = d->cs, f = d->f;
-	uint32_t *const cring = d->cring, *const pring = d->pring;
+	uint32_t cum_sum = demod->cs, sample_index = demod->f;
+	uint32_t *const cring = demod->cring, *const pring = demod->pring;
 
 	/* Rolled: GCC would unroll it 8 times, 400 bytes more IRAM for a branch a group. */
 #pragma GCC unroll 1
-	while (ng-- != 0U) {
-		uint32_t *cr = &cring[f & RM];
+	while (group_count-- != 0U) {
+		uint32_t *cum_row = &cring[sample_index & RM];
 
-		cs += (uint32_t)e[0];
-		cr[0] = cs;
-		cs += (uint32_t)e[1];
-		cr[1] = cs;
-		cs += (uint32_t)e[2];
-		cr[2] = cs;
-		cs += (uint32_t)e[3];
-		cr[3] = cs;
-		pring[(f >> 2) & PM] = (uint32_t)(zi[3] * zi[3] + zq[3] * zq[3]) << 11;
-		e += 4;
-		zi += 4;
-		zq += 4;
-		f += 4U;
+		cum_sum += (uint32_t)disc[0];
+		cum_row[0] = cum_sum;
+		cum_sum += (uint32_t)disc[1];
+		cum_row[1] = cum_sum;
+		cum_sum += (uint32_t)disc[2];
+		cum_row[2] = cum_sum;
+		cum_sum += (uint32_t)disc[3];
+		cum_row[3] = cum_sum;
+		pring[(sample_index >> 2) & PM] = (uint32_t)(plane_i[3] * plane_i[3] + plane_q[3] * plane_q[3]) << 11;
+		disc += 4;
+		plane_i += 4;
+		plane_q += 4;
+		sample_index += 4U;
 	}
-	d->cs = cs;
-	d->f = f;
+	demod->cs = cum_sum;
+	demod->f = sample_index;
 }
 
 /* One sample of the same, any alignment. */
-static void step1(struct gfsk_demod *d, const int32_t *e, const int16_t *zi, const int16_t *zq)
+static void step1(struct gfsk_demod *demod, const int32_t *disc, const int16_t *plane_i, const int16_t *plane_q)
 {
-	uint32_t f = d->f;
+	uint32_t sample_index = demod->f;
 
-	d->cs += (uint32_t)e[0];
-	d->cring[f & RM] = d->cs;
-	d->f = f + 1U;
-	if (((f + 1U) & 3U) == 0U) {
-		d->pring[(f >> 2) & PM] = (uint32_t)(zi[0] * zi[0] + zq[0] * zq[0]) << 11;
+	demod->cs += (uint32_t)disc[0];
+	demod->cring[sample_index & RM] = demod->cs;
+	demod->f = sample_index + 1U;
+	if (((sample_index + 1U) & 3U) == 0U) {
+		demod->pring[(sample_index >> 2) & PM] = (uint32_t)(plane_i[0] * plane_i[0] + plane_q[0] * plane_q[0]) << 11;
 	}
 }
 
@@ -702,39 +713,120 @@ _Static_assert(SQ_SHIFT == 2 && FLOOR_UP == 12 && FLOOR_MUL == 6U && IDLE_RESET 
 #endif
 
 /*
+ * The noise floor follows the groups' power, slowly down and up, in uint32 without products: a
+ * group near full scale (the receiver's start after a tune) made 4 floor wrap, and the floor never
+ * came down again.
+ */
+static inline __attribute__((always_inline)) uint32_t track_floor(uint32_t group_power, uint32_t floor)
+{
+	if ((group_power >> 2) < floor) {
+		if (group_power >= floor) {
+			floor += (group_power - floor) >> 6;
+		} else {
+			floor -= (floor - group_power) >> 6;
+		}
+	} else {
+		floor += (floor >> FLOOR_UP) + 1U;
+	}
+	return floor;
+}
+
+/* A burst starts at pend: acquire it anew and move the cursor up to its lead-in if it is behind. */
+static inline __attribute__((always_inline)) void restart_at_edge(struct gfsk_demod *demod, uint32_t pend)
+{
+	demod->edge = pend;
+	demod->seeded = 0;
+	if (demod->cur_valid && !demod->sliced) {
+		uint32_t cursor_start = align_ph(pend - LEAD_IN, demod->ph);
+
+		if ((int32_t)(cursor_start - demod->cur) > 0) {
+			demod->cur = cursor_start;
+		}
+	}
+}
+
+/*
+ * Burst edge: two groups above the gate level after a pause or a step up. A step up inside a run
+ * (a group 6 dB over the smoothed power before it) starts the run over: a burst that begins while
+ * noise or a weaker burst holds the gate open is acquired anew, not sliced with the phase and
+ * levels of what came before it.
+ */
+static inline __attribute__((always_inline)) void burst_edge(struct gfsk_demod *demod, bool gate_open,
+							     uint32_t group_power, uint32_t savg_prev,
+							     uint32_t last_group, unsigned int *run,
+							     unsigned int *off, uint32_t *pend, uint32_t *sbase)
+{
+	if (!gate_open) {
+		*run = 0;
+		*off = *off < 255U ? *off + 1U : *off;
+		return;
+	}
+	if (*run >= 2U && group_power > 4U * savg_prev) {
+		*run = 0;
+	}
+	*run = *run < 255U ? *run + 1U : *run;
+	if (*run == 1U) {
+		*pend = last_group - 4U;
+		*sbase = savg_prev;
+	} else if (*run == 2U) {
+		if (*off >= IDLE_RESET || group_power > 4U * *sbase) {
+			restart_at_edge(demod, *pend);
+		}
+		*off = 0;
+	}
+}
+
+/* Squelch hold (not while replaying the pre-roll); true when the squelch closes. */
+static inline __attribute__((always_inline)) bool squelch_hold(struct gfsk_demod *demod, uint32_t savg,
+							       uint32_t last_group)
+{
+	if (demod->always || (int32_t)(last_group - demod->replay_end) < 0) {
+		return false;
+	}
+	if (savg >= demod->s_close) {
+		demod->hold_cnt = demod->hold;
+	} else if (demod->hold_cnt <= 1U) {
+		return true;
+	} else {
+		demod->hold_cnt--;
+	}
+	return false;
+}
+
+/*
  * The per group logic of the groups the sample loop completed (the detector, the burst edge, the
  * squelch hold); returns true when the squelch closes, lg then the end of the closing group. On
  * the S3 gfsk_groups.S runs it and this is the check's oracle (flash).
  */
 ESP_SDR_CODE(COLD, groups_c)
-static __attribute__((noinline)) bool groups_c(struct gfsk_demod *d)
+static __attribute__((noinline)) bool groups_c(struct gfsk_demod *demod)
 {
-	uint32_t lg = d->lg, f = d->f, savg = d->savg, floor = d->floor, sgate = d->s_gate;
-	uint32_t pend = d->pend, sbase = d->sbase;
-	unsigned int run = d->run, off = d->off;
+	uint32_t last_group = demod->lg, sample_index = demod->f, savg = demod->savg, floor = demod->floor, sgate = demod->s_gate;
+	uint32_t pend = demod->pend, sbase = demod->sbase;
+	unsigned int run = demod->run, off = demod->off;
 	bool closing = false;
-	uint8_t pw_c = d->pw_c;
+	uint8_t pw_c = demod->pw_c;
 
-	while ((int32_t)(f - lg) >= 4) {
-		uint32_t g = lg >> 2, p = d->pring[g & PM], savg_prev = savg;
-		bool on;
+	while ((int32_t)(sample_index - last_group) >= 4) {
+		uint32_t group = last_group >> 2, group_power = demod->pring[group & PM], savg_prev = savg;
+		bool gate_open;
 
-		lg += 4U;
-		if (!d->s_init) {
+		last_group += 4U;
+		if (!demod->s_init) {
 			/*
 			 * The floor is seeded once after a reset, not at every start of the full path:
 			 * after a gap the first group (a Wi-Fi burst, say) set the floor 30 dB high.
 			 */
-			savg = p;
-			floor = floor == 0U ? p : floor;
-			d->s_init = 1;
+			savg = group_power;
+			floor = floor == 0U ? group_power : floor;
+			demod->s_init = 1;
 		} else {
-			savg = (uint32_t)((int32_t)savg + (((int32_t)(p - savg)) >> SQ_SHIFT));
+			savg = (uint32_t)((int32_t)savg + (((int32_t)(group_power - savg)) >> SQ_SHIFT));
 		}
-		if ((g & 3U) == 0U) {
-			pw_c = pwr_of(d, savg);
+		if ((group & 3U) == 0U) {
+			pw_c = pwr_of(demod, savg);
 		}
-		d->wring[g & PM] = pw_c;
+		demod->wring[group & PM] = pw_c;
 
 		/*
 		 * Burst edge: two groups above the gate level after a pause or a step up. A step up
@@ -742,72 +834,27 @@ static __attribute__((noinline)) bool groups_c(struct gfsk_demod *d)
 		 * a burst that begins while noise or a weaker burst holds the gate open is acquired
 		 * anew, not sliced with the phase and levels of what came before it.
 		 */
-		if (d->pwr_thr == 0U) {
+		if (demod->pwr_thr == 0U) {
 			/* No squelch: the gate follows the tracked noise floor. */
-			/*
-			 * In uint32 without products: a group near full scale (the receiver's start
-			 * after a tune) made 4 floor wrap, and the floor never came down again.
-			 */
-			if ((p >> 2) < floor) {
-				if (p >= floor) {
-					floor += (p - floor) >> 6;
-				} else {
-					floor -= (floor - p) >> 6;
-				}
-			} else {
-				floor += (floor >> FLOOR_UP) + 1U;
-			}
+			floor = track_floor(group_power, floor);
 			sgate = floor > UINT32_MAX / FLOOR_MUL ? UINT32_MAX : floor * FLOOR_MUL;
 		}
-		on = p >= sgate;
-		if (on) {
-			if (run >= 2U && p > 4U * savg_prev) {
-				run = 0;
-			}
-			run = run < 255U ? run + 1U : run;
-			if (run == 1U) {
-				pend = lg - 4U;
-				sbase = savg_prev;
-			} else if (run == 2U) {
-				if (off >= IDLE_RESET || p > 4U * sbase) {
-					d->edge = pend;
-					d->seeded = 0;
-					if (d->cur_valid && !d->sliced) {
-						uint32_t c = align_ph(pend - LEAD_IN, d->ph);
-
-						if ((int32_t)(c - d->cur) > 0) {
-							d->cur = c;
-						}
-					}
-				}
-				off = 0;
-			}
-		} else {
-			run = 0;
-			off = off < 255U ? off + 1U : off;
-		}
-
-		/* Squelch hold (not while replaying the pre-roll). */
-		if (!d->always && (int32_t)(lg - d->replay_end) >= 0) {
-			if (savg >= d->s_close) {
-				d->hold_cnt = d->hold;
-			} else if (d->hold_cnt <= 1U) {
-				closing = true;
-				break;
-			} else {
-				d->hold_cnt--;
-			}
+		gate_open = group_power >= sgate;
+		burst_edge(demod, gate_open, group_power, savg_prev, last_group, &run, &off, &pend, &sbase);
+		if (squelch_hold(demod, savg, last_group)) {
+			closing = true;
+			break;
 		}
 	}
-	d->lg = lg;
-	d->savg = savg;
-	d->floor = floor;
-	d->s_gate = sgate;
-	d->pend = pend;
-	d->sbase = sbase;
-	d->run = (uint8_t)run;
-	d->off = (uint8_t)off;
-	d->pw_c = pw_c;
+	demod->lg = last_group;
+	demod->savg = savg;
+	demod->floor = floor;
+	demod->s_gate = sgate;
+	demod->pend = pend;
+	demod->sbase = sbase;
+	demod->run = (uint8_t)run;
+	demod->off = (uint8_t)off;
+	demod->pw_c = pw_c;
 	return closing;
 }
 
@@ -816,28 +863,28 @@ static __attribute__((noinline)) bool groups_c(struct gfsk_demod *d)
  * take. Returns true when the squelch closes (d->f is then the first sample not processed).
  */
 UBT_HOT(SAMPLE, run_groups)
-static bool run_groups(struct gfsk_demod *d, struct emit *em)
+static bool run_groups(struct gfsk_demod *demod, struct emit *emitter)
 {
 #ifdef GFSK_PIE
-	bool closing = gfsk_groups_fast(d) != 0;
+	bool closing = gfsk_groups_fast(demod) != 0;
 #else
-	bool closing = groups_c(d);
+	bool closing = groups_c(demod);
 #endif
-	uint32_t lg = d->lg;
+	uint32_t last_group = demod->lg;
 
 	/* Decision cursor. */
-	if (d->need_cursor && (int32_t)(lg - 1U - d->start) >= 7) {
-		d->cur = align_ph(d->start + 4U, d->ph);
-		d->cur_valid = 1;
-		d->need_cursor = 0;
+	if (demod->need_cursor && (int32_t)(last_group - 1U - demod->start) >= 7) {
+		demod->cur = align_ph(demod->start + 4U, demod->ph);
+		demod->cur_valid = 1;
+		demod->need_cursor = 0;
 	}
 	if (closing) {
-		d->f = lg;
+		demod->f = last_group;
 		return true;
 	}
-	if (d->cur_valid) {
+	if (demod->cur_valid) {
 		PROF_T(t2);
-		slice_batch(d, em, lg - 1U - 4U * GFSK_LAT_SYMS, true);
+		slice_batch(demod, emitter, last_group - 1U - 4U * GFSK_LAT_SYMS, true);
 		PROF_ADD(slice, t2);
 	}
 	return false;
@@ -845,33 +892,33 @@ static bool run_groups(struct gfsk_demod *d, struct emit *em)
 
 /* Returns true when the squelch closed (d->f is then the first sample not processed). */
 UBT_HOT(SAMPLE, front_run)
-static bool front_run(struct gfsk_demod *d, const struct in *in, struct emit *em)
+static bool front_run(struct gfsk_demod *demod, const struct in *input, struct emit *emitter)
 {
-	int32_t k = (int32_t)(d->f - in->base);
-	const int32_t kend = (int32_t)(in->end - in->base);
+	int32_t k = (int32_t)(demod->f - input->base);
+	const int32_t kend = (int32_t)(input->end - input->base);
 
 	while (k < kend) {
-		if ((d->f & 3U) == 0U && k >= 4 && kend - k >= 4) {
-			unsigned int ng = (unsigned int)((kend - k) / 4);
+		if ((demod->f & 3U) == 0U && k >= 4 && kend - k >= 4) {
+			unsigned int group_count = (unsigned int)((kend - k) / 4);
 
-			ng = ng > GFSK_CHUNK ? GFSK_CHUNK : ng;
+			group_count = group_count > GFSK_CHUNK ? GFSK_CHUNK : group_count;
 			PROF_T(t0);
-			zp_need_e(in, d->f, d->f + 4U * ng);
-			hot(d, &zp.e[d->f - zp.zb], &zp.i[ZP_HEAD + (d->f - zp.zb)],
-			    &zp.q[ZP_HEAD + (d->f - zp.zb)], ng);
+			zp_need_e(input, demod->f, demod->f + 4U * group_count);
+			hot(demod, &zp.e[demod->f - zp.zb], &zp.i[ZP_HEAD + (demod->f - zp.zb)],
+			    &zp.q[ZP_HEAD + (demod->f - zp.zb)], group_count);
 			PROF_ADD(hot, t0);
-			k += 4 * (int32_t)ng;
+			k += 4 * (int32_t)group_count;
 		} else {
-			zp_need_e(in, d->f, d->f + 1U);
-			step1(d, &zp.e[d->f - zp.zb], &zp.i[ZP_HEAD + (d->f - zp.zb)],
-			      &zp.q[ZP_HEAD + (d->f - zp.zb)]);
+			zp_need_e(input, demod->f, demod->f + 1U);
+			step1(demod, &zp.e[demod->f - zp.zb], &zp.i[ZP_HEAD + (demod->f - zp.zb)],
+			      &zp.q[ZP_HEAD + (demod->f - zp.zb)]);
 			k++;
-			if ((d->f & 3U) != 0U && k < kend) {
+			if ((demod->f & 3U) != 0U && k < kend) {
 				continue;
 			}
 		}
 		PROF_T(t1);
-		bool closed = run_groups(d, em);
+		bool closed = run_groups(demod, emitter);
 
 		PROF_ADD(groups, t1);
 		if (closed) {
@@ -891,116 +938,116 @@ static bool front_run(struct gfsk_demod *d, const struct in *in, struct emit *em
  * sample of the input since the last reset or gap skipped.
  */
 UBT_HOT(SAMPLE, closed_scan)
-static bool closed_scan(struct gfsk_demod *d, const struct in *in)
+static bool closed_scan(struct gfsk_demod *demod, const struct in *input)
 {
-	uint32_t idx = d->f + ((3U - d->f) & 3U);
-	int32_t kk = (int32_t)(idx - in->base);
-	const int32_t kend = (int32_t)(in->end - in->base);
-	const int32_t lo = 3 - (int32_t)d->hist_n;
-	uint32_t savg = d->savg;
-	const uint32_t thr = d->s_thr;
-	bool init = d->s_init;
+	uint32_t idx = demod->f + ((3U - demod->f) & 3U);
+	int32_t block_offset = (int32_t)(idx - input->base);
+	const int32_t kend = (int32_t)(input->end - input->base);
+	const int32_t first_offset = 3 - (int32_t)demod->hist_n;
+	uint32_t savg = demod->savg;
+	const uint32_t thr = demod->s_thr;
+	bool init = demod->s_init;
 
-	if (kk < lo) {
+	if (block_offset < first_offset) {
 		/* The groups whose FIR reaches before the first sample since the reset or gap. */
-		kk += ((lo < kend ? lo : kend) - kk + 3) & ~3;
+		block_offset += ((first_offset < kend ? first_offset : kend) - block_offset + 3) & ~3;
 	}
-	while (kk < kend) {
-		uint32_t at = in->base + (uint32_t)kk;
-		const int16_t *zi, *zq;
-		int32_t kw;
+	while (block_offset < kend) {
+		uint32_t sample_at = input->base + (uint32_t)block_offset;
+		const int16_t *plane_i, *plane_q;
+		int32_t window_end;
 
-		zp_need(in, at, at + 1U);
-		zi = &zp.i[ZP_HEAD + (at - zp.zb)];
-		zq = &zp.q[ZP_HEAD + (at - zp.zb)];
-		kw = (int32_t)(zp.ze - in->base);
-		kw = kw < kend ? kw : kend;
-		for (; kk < kw; kk += 4, zi += 4, zq += 4) {
-			uint32_t p = (uint32_t)(zi[0] * zi[0] + zq[0] * zq[0]) << 11;
+		zp_need(input, sample_at, sample_at + 1U);
+		plane_i = &zp.i[ZP_HEAD + (sample_at - zp.zb)];
+		plane_q = &zp.q[ZP_HEAD + (sample_at - zp.zb)];
+		window_end = (int32_t)(zp.ze - input->base);
+		window_end = window_end < kend ? window_end : kend;
+		for (; block_offset < window_end; block_offset += 4, plane_i += 4, plane_q += 4) {
+			uint32_t group_power = (uint32_t)(plane_i[0] * plane_i[0] + plane_q[0] * plane_q[0]) << 11;
 
 			if (!init) {
-				savg = p;
+				savg = group_power;
 				init = true;
 			} else {
-				savg = (uint32_t)((int32_t)savg + (((int32_t)(p - savg)) >> SQ_SHIFT));
+				savg = (uint32_t)((int32_t)savg + (((int32_t)(group_power - savg)) >> SQ_SHIFT));
 			}
 			if (savg >= thr) {
-				d->savg = savg;
-				d->s_init = 1;
-				d->f = in->base + (uint32_t)kk + 1U;
+				demod->savg = savg;
+				demod->s_init = 1;
+				demod->f = input->base + (uint32_t)block_offset + 1U;
 				return true;
 			}
 		}
 	}
-	d->savg = savg;
-	d->s_init = init;
-	d->f = in->base + (uint32_t)kk - 3U;
+	demod->savg = savg;
+	demod->s_init = init;
+	demod->f = input->base + (uint32_t)block_offset - 3U;
 	return false;
 }
 
 UBT_HOT(CHUNK, gfsk_demod_push)
-size_t gfsk_demod_push(struct gfsk_demod *d, const int8_t *i, const int8_t *q, size_t n,
+size_t gfsk_demod_push(struct gfsk_demod *demod, const int8_t *i, const int8_t *q, size_t count,
 		       struct gfsk_sym *out, size_t out_cap)
 {
-	struct emit em = {.out = out, .cap = out_cap, .n = 0};
-	const struct in in = {
+	struct emit emitter = {.out = out, .cap = out_cap, .n = 0};
+	const struct in input = {
 		.i = i,
 		.q = q,
-		.base = d->n,
-		.end = d->n + (uint32_t)n,
-		.vec = ((((uintptr_t)i - d->n) | ((uintptr_t)q - d->n)) & 15U) == 0U,
+		.base = demod->n,
+		.end = demod->n + (uint32_t)count,
+		.vec = ((((uintptr_t)i - demod->n) | ((uintptr_t)q - demod->n)) & 15U) == 0U,
 	};
 
 	/* The plane belongs to the previous push's input. */
 	zp.zb = 0;
 	zp.ze = 0;
 
-	if (d->flushing) {
+	if (demod->flushing) {
 		/* The symbols whose windows end before the gap; f has already jumped over it. */
-		uint32_t f = d->f;
+		uint32_t sample_index = demod->f;
 
-		d->f = d->flush_f;
-		flush_pending(d, &em);
-		d->f = f;
-		d->flushing = 0;
+		demod->f = demod->flush_f;
+		flush_pending(demod, &emitter);
+		demod->f = sample_index;
+		demod->flushing = 0;
 	}
 	for (;;) {
-		if (!d->open) {
+		if (!demod->open) {
 			uint32_t trig;
 
-			if (!closed_scan(d, &in)) {
+			if (!closed_scan(demod, &input)) {
 				break;
 			}
 			/* Replay the pre-roll through the full path. */
-			trig = d->f;
-			front_start(d, &in, trig - GFSK_PRE_SAMPLES);
-			d->open = 1;
-			d->replay_end = trig;
-			d->hold_cnt = d->hold;
-		} else if (!d->front_ok) {
-			front_start(d, &in, align_up4(d->f));
+			trig = demod->f;
+			front_start(demod, &input, trig - GFSK_PRE_SAMPLES);
+			demod->open = 1;
+			demod->replay_end = trig;
+			demod->hold_cnt = demod->hold;
+		} else if (!demod->front_ok) {
+			front_start(demod, &input, align_up4(demod->f));
 		}
 		PROF_T(t3);
 #ifdef GFSK_PROF
-		uint32_t f_before = d->f;
+		uint32_t f_before = demod->f;
 #endif
-		bool closed = front_run(d, &in, &em);
+		bool closed = front_run(demod, &input, &emitter);
 
 		PROF_ADD(front, t3);
 #ifdef GFSK_PROF
-		gfsk_prof.open += d->f - f_before;
+		gfsk_prof.open += demod->f - f_before;
 		gfsk_prof.opens += closed ? 1U : 0U;
 #endif
 		if (!closed) {
 			break;
 		}
-		flush_pending(d, &em);
-		d->open = 0;
+		flush_pending(demod, &emitter);
+		demod->open = 0;
 	}
 	/* Samples of the input before the next push's base (the reference's history count). */
-	d->hist_n = (uint16_t)(d->hist_n + n > GFSK_HIST_MAX ? GFSK_HIST_MAX : d->hist_n + n);
-	d->n = in.end;
-	return em.n;
+	demod->hist_n = (uint16_t)(demod->hist_n + count > GFSK_HIST_MAX ? GFSK_HIST_MAX : demod->hist_n + count);
+	demod->n = input.end;
+	return emitter.n;
 }
 
 uint32_t gfsk_demod_fir_check(uint32_t seed)
@@ -1012,38 +1059,38 @@ uint32_t gfsk_demod_fir_check(uint32_t seed)
 	static ESP_SDR_DATA(BULK, xq) int8_t xq[16U + ZP_LEN + 16U] __attribute__((aligned(16)));
 	static ESP_SDR_DATA(BULK, ci) int16_t ci[ZP_LEN], cq[ZP_LEN];
 	static ESP_SDR_DATA(BULK, ce) int32_t ce[ZP_LEN];
-	uint32_t r = seed | 1U;
+	uint32_t rng_state = seed | 1U;
 
 	for (unsigned int round = 0; round < 8U; round++) {
 		/* The base a multiple of 16, as the vector unit needs the addresses. */
-		struct in in = {.i = &xi[16], .q = &xq[16], .base = 4096U, .end = 4096U + ZP_LEN};
+		struct in input = {.i = &xi[16], .q = &xq[16], .base = 4096U, .end = 4096U + ZP_LEN};
 
 		for (size_t k = 0; k < sizeof(xi); k++) {
-			r = r * 1664525U + 1013904223U;
+			rng_state = rng_state * 1664525U + 1013904223U;
 			switch (round) {
 			case 4: /* the extremes, anyhow */
-				xi[k] = (r >> 24) & 1U ? 127 : -128;
-				xq[k] = (r >> 25) & 1U ? 127 : -128;
+				xi[k] = (rng_state >> 24) & 1U ? 127 : -128;
+				xq[k] = (rng_state >> 25) & 1U ? 127 : -128;
 				break;
 			case 5: /* runs of the extremes, which reach |z| = 512 */
 				xi[k] = (k & 8U) != 0U ? -128 : 127;
 				xq[k] = ((k + 4U) & 8U) != 0U ? -128 : 127;
 				break;
 			default:
-				xi[k] = (int8_t)(r >> 24);
-				xq[k] = (int8_t)(r >> 16);
+				xi[k] = (int8_t)(rng_state >> 24);
+				xq[k] = (int8_t)(rng_state >> 16);
 				break;
 			}
 		}
-		in.vec = true;
-		zp_fill(&in, in.base);
-		zp_fill_e(&in);
+		input.vec = true;
+		zp_fill(&input, input.base);
+		zp_fill_e(&input);
 		memcpy(ci, &zp.i[ZP_HEAD], sizeof(ci));
 		memcpy(cq, &zp.q[ZP_HEAD], sizeof(cq));
 		memcpy(ce, zp.e, sizeof(ce));
-		in.vec = false;
-		zp_fill(&in, in.base);
-		zp_fill_e(&in);
+		input.vec = false;
+		zp_fill(&input, input.base);
+		zp_fill_e(&input);
 		for (size_t k = 0; k < ZP_LEN; k++) {
 			bad += (ci[k] != zp.i[ZP_HEAD + k] || cq[k] != zp.q[ZP_HEAD + k] ||
 				(k >= 2U && ce[k] != zp.e[k])) ? 1U : 0U;
@@ -1065,13 +1112,13 @@ uint32_t gfsk_demod_groups_check(uint32_t seed)
 	static ESP_SDR_DATA(BULK, a) struct gfsk_demod a, b;
 	/* Through a pointer: constant arguments make GCC clone it into IRAM. */
 	static bool (*volatile fc)(struct gfsk_demod *) = groups_c;
-	uint32_t r = seed | 1U;
+	uint32_t rng_state = seed | 1U;
 
 	for (unsigned int round = 0; round < 4000U; round++) {
 		uint32_t scale;
-		bool ca, cb;
+		bool closing_c, closing_fast;
 
-#define RND() (r = r * 1664525U + 1013904223U, r ^ (r >> 15))
+#define RND() (rng_state = rng_state * 1664525U + 1013904223U, rng_state ^ (rng_state >> 15))
 		memset(&a, 0, sizeof(a));
 		/* Group powers around the gate, near zero and up to the top of the range. */
 		scale = 1U << (RND() % 32U);
@@ -1107,9 +1154,9 @@ uint32_t gfsk_demod_groups_check(uint32_t seed)
 		a.sliced = (uint8_t)(RND() & 1U);
 #undef RND
 		memcpy(&b, &a, sizeof(a));
-		ca = fc(&a);
-		cb = gfsk_groups_fast(&b) != 0;
-		if (ca != cb || memcmp(&a, &b, sizeof(a)) != 0) {
+		closing_c = fc(&a);
+		closing_fast = gfsk_groups_fast(&b) != 0;
+		if (closing_c != closing_fast || memcmp(&a, &b, sizeof(a)) != 0) {
 			bad++;
 		}
 	}
@@ -1128,13 +1175,13 @@ uint32_t gfsk_demod_slice_check(uint32_t seed)
 	static ESP_SDR_DATA(BULK, oa) struct gfsk_sym oa[24], ob[24];
 	static void (*volatile fc)(struct gfsk_demod *, struct emit *, uint32_t, bool) = slice_c;
 	static void (*volatile fb)(struct gfsk_demod *, struct emit *, uint32_t, bool) = slice_batch;
-	uint32_t r = seed | 1U;
+	uint32_t rng_state = seed | 1U;
 
 	for (unsigned int round = 0; round < 4000U; round++) {
-		struct emit ea = {.out = oa}, eb = {.out = ob};
+		struct emit emit_a = {.out = oa}, eb = {.out = ob};
 		uint32_t last;
 
-#define RND() (r = r * 1664525U + 1013904223U, r ^ (r >> 15))
+#define RND() (rng_state = rng_state * 1664525U + 1013904223U, rng_state ^ (rng_state >> 15))
 		memset(&a, 0, sizeof(a));
 		for (size_t k = 0; k < GFSK_RING; k++) {
 			/* Window sums anywhere, and some that wrap the 32 bits of the running sum. */
@@ -1163,18 +1210,18 @@ uint32_t gfsk_demod_slice_check(uint32_t seed)
 		a.el_e = (int32_t)(RND() % 2048U) - 1024;
 		a.el_a = RND() % 4096U;
 		a.sliced = (uint8_t)(RND() & 1U);
-		ea.cap = RND() % 25U;
-		eb.cap = ea.cap;
-		ea.n = eb.n = ea.cap != 0U ? RND() % ea.cap : 0U;
+		emit_a.cap = RND() % 25U;
+		eb.cap = emit_a.cap;
+		emit_a.n = eb.n = emit_a.cap != 0U ? RND() % emit_a.cap : 0U;
 		last = a.cur + RND() % 80U - 8U;
 		memcpy(&b, &a, sizeof(a));
 		memset(oa, 0, sizeof(oa));
 		memset(ob, 0, sizeof(ob));
 		/* Through pointers: constant arguments make GCC clone the slicers into IRAM again. */
-		fc(&a, &ea, last, true);
+		fc(&a, &emit_a, last, true);
 		fb(&b, &eb, last, true);
 #undef RND
-		if (memcmp(&a, &b, sizeof(a)) != 0 || ea.n != eb.n ||
+		if (memcmp(&a, &b, sizeof(a)) != 0 || emit_a.n != eb.n ||
 		    memcmp(oa, ob, sizeof(oa)) != 0) {
 			bad++;
 		}
@@ -1185,29 +1232,29 @@ uint32_t gfsk_demod_slice_check(uint32_t seed)
 	return bad;
 }
 
-size_t gfsk_demod_flush(struct gfsk_demod *d, struct gfsk_sym *out, size_t out_cap)
+size_t gfsk_demod_flush(struct gfsk_demod *demod, struct gfsk_sym *out, size_t out_cap)
 {
-	struct emit em = {.out = out, .cap = out_cap, .n = 0};
+	struct emit emitter = {.out = out, .cap = out_cap, .n = 0};
 
-	if (d->open && d->front_ok) {
-		flush_pending(d, &em);
-		d->front_ok = 0;
-		d->f = d->n;
+	if (demod->open && demod->front_ok) {
+		flush_pending(demod, &emitter);
+		demod->front_ok = 0;
+		demod->f = demod->n;
 	}
-	return em.n;
+	return emitter.n;
 }
 
-void gfsk_demod_gap(struct gfsk_demod *d, uint32_t n_lost)
+void gfsk_demod_gap(struct gfsk_demod *demod, uint32_t n_lost)
 {
-	if (d->open && !d->flushing) {
+	if (demod->open && !demod->flushing) {
 		/* Slicing the look-ahead past f would read ring entries of samples never pushed. */
-		d->flushing = 1;
-		d->flush_f = d->f;
+		demod->flushing = 1;
+		demod->flush_f = demod->f;
 	}
-	if (d->open) {
-		d->front_ok = 0;
+	if (demod->open) {
+		demod->front_ok = 0;
 	}
-	d->n += n_lost;
-	d->hist_n = 0;
-	d->f = d->n;
+	demod->n += n_lost;
+	demod->hist_n = 0;
+	demod->f = demod->n;
 }

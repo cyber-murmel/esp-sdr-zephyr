@@ -67,7 +67,7 @@ typedef void (*ubt_specan_fft_fn)(int16_t *iq);
 extern const int16_t ubt_specan_w256[UBT_SPECAN_N];
 
 /* Reference FFT, bit exact with esp-dsp's C version of the 16 bit kernel. */
-void ubt_specan_fft_ref(int16_t *iq);
+void ubt_specan_fft_ref(int16_t *iq_data);
 
 struct ubt_specan {
 	ubt_specan_fft_fn fft;
@@ -81,29 +81,29 @@ struct ubt_specan {
 	_Alignas(16) int16_t iq[2U * UBT_SPECAN_N];
 };
 
-void ubt_specan_init(struct ubt_specan *s, ubt_specan_fft_fn fft, unsigned int in_shift);
+void ubt_specan_init(struct ubt_specan *specan, ubt_specan_fft_fn fft, unsigned int in_shift);
 
 /* Clear the accumulators for the next LO placement. */
-void ubt_specan_begin(struct ubt_specan *s);
+void ubt_specan_begin(struct ubt_specan *specan);
 
-/* Mean of I and Q over @p n capture words (every 8th is read). */
-void ubt_specan_dc(const uint32_t *w, size_t n, int *dc_i, int *dc_q);
+/* Mean of I and Q over @p count capture words (every 8th is read). */
+void ubt_specan_dc(const uint32_t *words, size_t count, int *dc_i, int *dc_q);
 
 /* Capture words to windowed int16 pairs (step 2). @p iq: 256 pairs. */
-void ubt_specan_decode(const uint32_t *w, int dc_i, int dc_q, unsigned int in_shift, int16_t *iq);
+void ubt_specan_decode(const uint32_t *words, int dc_i, int dc_q, unsigned int in_shift, int16_t *iq_data);
 
 /* Add |X|^2 of the 256 transformed pairs to @p acc. */
-void ubt_specan_accum(uint32_t *acc, const int16_t *iq);
+void ubt_specan_accum(uint32_t *acc, const int16_t *iq_data);
 
-/* One frame: 256 words from @p w. Returns false (nothing done) when UBT_SPECAN_FRAMES_MAX frames
+/* One frame: 256 words from @p words. Returns false (nothing done) when UBT_SPECAN_FRAMES_MAX frames
  * are in. */
-bool ubt_specan_frame(struct ubt_specan *s, const uint32_t *w, int dc_i, int dc_q);
+bool ubt_specan_frame(struct ubt_specan *specan, const uint32_t *words, int dc_i, int dc_q);
 
 /*
- * Frames of one capture of @p n words, every @p stride words (256 for none overlapping, 128
+ * Frames of one capture of @p word_count words, every @p stride words (256 for none overlapping, 128
  * for Hann 50 % overlap), at most @p max_frames. Returns the frames added.
  */
-unsigned int ubt_specan_capture(struct ubt_specan *s, const uint32_t *w, size_t n,
+unsigned int ubt_specan_capture(struct ubt_specan *specan, const uint32_t *words, size_t word_count,
 				unsigned int stride, unsigned int max_frames);
 
 /* Calibration of a gain setting. */
@@ -121,7 +121,7 @@ struct ubt_specan_cal {
  * the bin cell inside the channel (0 to 10 per bin) times the flatness gain: about 32
  * times the power of one bin for a flat spectrum.
  */
-uint64_t ubt_specan_chan_power(const struct ubt_specan *s, int offset_mhz,
+uint64_t ubt_specan_chan_power(const struct ubt_specan *specan, int offset_mhz,
 			       const struct ubt_specan_cal *cal);
 
 /* Power in dB * 256 relative to a full scale tone for a ubt_specan_chan_power() value; INT32_MIN
@@ -129,7 +129,7 @@ uint64_t ubt_specan_chan_power(const struct ubt_specan *s, int offset_mhz,
 int32_t ubt_specan_dbfs_q8(uint64_t power, unsigned int frames, unsigned int in_shift);
 
 /* RSSI byte (dBm + UBT_RSSI_OFFSET, saturating to int8) of a channel. */
-int8_t ubt_specan_channel_raw(const struct ubt_specan *s, int offset_mhz,
+int8_t ubt_specan_channel_raw(const struct ubt_specan *specan, int offset_mhz,
 			      const struct ubt_specan_cal *cal);
 
 /*
@@ -138,7 +138,7 @@ int8_t ubt_specan_channel_raw(const struct ubt_specan *s, int offset_mhz,
  * in use). Returns the fs_dbm_q8 that makes this channel read the source; the rest of the band
  * follows from the flatness table. INT32_MIN if the channel has no power.
  */
-int32_t ubt_specan_cal_fs_dbm(const struct ubt_specan *s, int offset_mhz,
+int32_t ubt_specan_cal_fs_dbm(const struct ubt_specan *specan, int offset_mhz,
 			      const struct ubt_specan_cal *cal, int32_t known_dbm_q8);
 
 /* ---------------------------------------------------------------- planning */
@@ -174,10 +174,10 @@ int ubt_specan_plan(struct ubt_specan_plan *plan, uint16_t low, uint16_t high,
 int ubt_specan_lo_for(const struct ubt_specan_plan *plan, uint16_t mhz);
 
 /*
- * Read the channels assigned to placement @p lo_idx from @p s into raw[mhz - plan->low]
+ * Read the channels assigned to placement @p lo_idx from @p specan into raw[mhz - plan->low]
  * (high - low + 1 bytes). Returns the channels written.
  */
-unsigned int ubt_specan_collect(const struct ubt_specan *s, const struct ubt_specan_plan *plan,
+unsigned int ubt_specan_collect(const struct ubt_specan *specan, const struct ubt_specan_plan *plan,
 				unsigned int lo_idx, const struct ubt_specan_cal *cal, int8_t *raw);
 
 /* ----------------------------------------------------------------- packets */
@@ -203,10 +203,10 @@ void ubt_specan_packer_init(struct ubt_specan_packer *p,
 			    void (*emit)(void *, const usb_pkt_rx *), void *user);
 
 /* Add one triple; calls emit() when it was the 16th. */
-void ubt_specan_pack(struct ubt_specan_packer *p, uint16_t mhz, int8_t rssi);
+void ubt_specan_pack(struct ubt_specan_packer *packer, uint16_t mhz, int8_t rssi);
 
 /* The channels low to high of a sweep in ascending order. */
-void ubt_specan_pack_sweep(struct ubt_specan_packer *p, uint16_t low, uint16_t high,
+void ubt_specan_pack_sweep(struct ubt_specan_packer *packer, uint16_t low, uint16_t high,
 			   const int8_t *raw);
 
 /* -------------------------------------------------------------- cost model */
@@ -238,6 +238,6 @@ struct ubt_specan_model {
  * and the per sweep work.
  */
 uint32_t ubt_specan_sweep_us(unsigned int n_lo, unsigned int frames,
-			     const struct ubt_specan_model *m);
+			     const struct ubt_specan_model *model);
 
 #endif /* UBT_SPECAN_H_ */

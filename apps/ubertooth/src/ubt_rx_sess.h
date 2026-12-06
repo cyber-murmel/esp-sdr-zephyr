@@ -97,51 +97,51 @@ struct ubt_rx_poll {
 };
 
 /* The one session (internal RAM), set up for @p mod with the automatic squelch; no stream yet. */
-struct ubt_rx_sess *ubt_rx_sess_open(struct ubt_dev *d, enum gfsk_modulation mod);
+struct ubt_rx_sess *ubt_rx_sess_open(struct ubt_dev *dev, enum gfsk_modulation mod);
 
 /*
  * Stream from @p mhz (the channel; the LO goes 3 MHz above): the old stream stops, the new one
  * starts (3 to 4 ms of retune), the demodulator restarts at sample 0 with its squelch kept.
  */
-int ubt_rx_sess_tune(struct ubt_rx_sess *s, uint16_t mhz);
+int ubt_rx_sess_tune(struct ubt_rx_sess *sess, uint16_t mhz);
 
 /* Stop the stream. */
-void ubt_rx_sess_close(struct ubt_rx_sess *s);
+void ubt_rx_sess_close(struct ubt_rx_sess *sess);
 
 /* Read up to a chunk of samples and demodulate them. */
-void ubt_rx_sess_poll(struct ubt_rx_sess *s, struct ubt_rx_poll *p);
+void ubt_rx_sess_poll(struct ubt_rx_sess *sess, struct ubt_rx_poll *poll);
 
 /*
  * Run the stream for @p samples (at most @p timeout_ms) always emitting, and return the noise
  * floor, pwr units: a low percentile of the symbols' power (ubt_floor_hist). @p tracker gets the
  * demodulator's own tracked floor, for the log. The symbols are dropped.
  */
-uint8_t ubt_rx_sess_floor(struct ubt_rx_sess *s, uint32_t samples, int64_t timeout_ms,
+uint8_t ubt_rx_sess_floor(struct ubt_rx_sess *sess, uint32_t samples, int64_t timeout_ms,
 			  uint8_t *tracker);
 
 /* Timeline (100 ns) of stream sample @p index of the current tune (at or before the newest). */
-uint64_t ubt_rx_sess_t100(const struct ubt_rx_sess *s, uint32_t index);
+uint64_t ubt_rx_sess_t100(const struct ubt_rx_sess *sess, uint32_t index);
 
 /* Timeline of the newest sample demodulated; the wall clock before the first. */
-uint64_t ubt_rx_sess_now(const struct ubt_rx_sess *s);
+uint64_t ubt_rx_sess_now(const struct ubt_rx_sess *sess);
 
 /* Timeline now, from the CPU clock. */
-uint64_t ubt_rx_sess_wall(const struct ubt_rx_sess *s);
+uint64_t ubt_rx_sess_wall(const struct ubt_rx_sess *sess);
 
 /* Sleep until the timeline reaches @p t100 (returns at once if it has). */
-void ubt_rx_sess_wait_until(const struct ubt_rx_sess *s, uint64_t t100);
+void ubt_rx_sess_wait_until(const struct ubt_rx_sess *sess, uint64_t t100);
 
 /* clkn_high and clk100ns of stream sample @p index. */
-void ubt_rx_sess_split(const struct ubt_rx_sess *s, uint32_t index, uint8_t *clkn_high,
+void ubt_rx_sess_split(const struct ubt_rx_sess *sess, uint32_t index, uint8_t *clkn_high,
 		       uint32_t *clk100ns);
 
 /* Zero the loss and CPU counters (after the floor measurement, which loses samples by design). */
-void ubt_rx_sess_stats_reset(struct ubt_rx_sess *s);
+void ubt_rx_sess_stats_reset(struct ubt_rx_sess *sess);
 
 /* Log the CPU 0 cost of the stream: reader, demodulator closed and open, cycles a sample. */
-void ubt_rx_sess_log_cpu(const struct ubt_rx_sess *s);
+void ubt_rx_sess_log_cpu(const struct ubt_rx_sess *sess);
 
 /* Put a packet in the USB queue (a full queue drops it and flags the next one). */
-void ubt_rx_sess_emit(struct ubt_dev *d, const usb_pkt_rx *pkt);
+void ubt_rx_sess_emit(struct ubt_dev *dev, const usb_pkt_rx *pkt);
 
 #endif /* UBT_RX_SESS_H_ */

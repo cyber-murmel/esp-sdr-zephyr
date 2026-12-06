@@ -91,30 +91,30 @@ static bool origin_valid;
 
 /* The stream's int16 to the ring's 8 bits: ubt_pack() takes them all, on the vector unit. */
 UBT_HOT(PACED_SAMPLE, pack)
-static void pack(int8_t *di, int8_t *dq, const int16_t *i, const int16_t *q, size_t n)
+static void pack(int8_t *dst_i, int8_t *dst_q, const int16_t *i, const int16_t *q, size_t count)
 {
-	for (size_t k = ubt_pack(di, dq, i, q, n); k < n; k++) {
-		di[k] = (int8_t)MIN(i[k] >> SRING_SHIFT, 127);
-		dq[k] = (int8_t)MIN(q[k] >> SRING_SHIFT, 127);
+	for (size_t k = ubt_pack(dst_i, dst_q, i, q, count); k < count; k++) {
+		dst_i[k] = (int8_t)MIN(i[k] >> SRING_SHIFT, 127);
+		dst_q[k] = (int8_t)MIN(q[k] >> SRING_SHIFT, 127);
 	}
 }
 
-static inline void unpack(int16_t *i, int16_t *q, const int8_t *si, const int8_t *sq, size_t n)
+static inline void unpack(int16_t *i, int16_t *q, const int8_t *src_i, const int8_t *src_q, size_t count)
 {
-	for (size_t k = 0; k < n; k++) {
+	for (size_t k = 0; k < count; k++) {
 		/* The middle of the floor's step: no bias at DC, where the channel sits. */
-		i[k] = (int16_t)(si[k] * (1 << SRING_SHIFT) + (1 << (SRING_SHIFT - 1)));
-		q[k] = (int16_t)(sq[k] * (1 << SRING_SHIFT) + (1 << (SRING_SHIFT - 1)));
+		i[k] = (int16_t)(src_i[k] * (1 << SRING_SHIFT) + (1 << (SRING_SHIFT - 1)));
+		q[k] = (int16_t)(src_q[k] * (1 << SRING_SHIFT) + (1 << (SRING_SHIFT - 1)));
 	}
 }
 
 UBT_HOT(PACED_SAMPLE, ring_sink)
-static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t n,
+static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t count,
 			      uint64_t index)
 {
-	uint32_t at = (uint32_t)index;
-	uint32_t s = at & (SRING_SAMPLES - 1U);
-	size_t first = MIN(n, SRING_SAMPLES - s);
+	uint32_t stream_index = (uint32_t)index;
+	uint32_t slot = stream_index & (SRING_SAMPLES - 1U);
+	size_t first = MIN(count, SRING_SAMPLES - slot);
 
 	ARG_UNUSED(user);
 	sink_calls++;
@@ -123,16 +123,16 @@ static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t n,
 	 * slots are written after it): atomic_set() is a compare and swap loop through xtensa_cas(),
 	 * some 30 cycles, against this CPU's 15 a pair.
 	 */
-	__atomic_store_n(&sring_wmax, (atomic_val_t)(at + (uint32_t)n), __ATOMIC_SEQ_CST);
-	if (at != sink_next) {
+	__atomic_store_n(&sring_wmax, (atomic_val_t)(stream_index + (uint32_t)count), __ATOMIC_SEQ_CST);
+	if (stream_index != sink_next) {
 		sink_gaps++;
-		ubt_sring_hole_put(&holes, sink_next, at);
+		ubt_sring_hole_put(&holes, sink_next, stream_index);
 	}
-	pack(&high.ring.i[s], &high.ring.q[s], i, q, first);
-	if (first < n) {
-		pack(high.ring.i, high.ring.q, &i[first], &q[first], n - first);
+	pack(&high.ring.i[slot], &high.ring.q[slot], i, q, first);
+	if (first < count) {
+		pack(high.ring.i, high.ring.q, &i[first], &q[first], count - first);
 	}
-	sink_next = at + (uint32_t)n;
+	sink_next = stream_index + (uint32_t)count;
 	__atomic_store_n(&sring_w, (atomic_val_t)sink_next, __ATOMIC_RELEASE);
 }
 
@@ -197,8 +197,8 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 	ARG_UNUSED(p3);
 
 	for (;;) {
-		struct esp_sdr_ring_stats st = {0};
-		uint64_t t0;
+		struct esp_sdr_ring_stats stats = {0};
+		uint64_t start_cycles;
 		int ret;
 
 		if (atomic_get(&want_run) == 0) {
@@ -214,9 +214,9 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 			k_mutex_unlock(&radio_lock);
 			continue;
 		}
-		t0 = k_cycle_get_64();
+		start_cycles = k_cycle_get_64();
 		ret = esp_sdr_set_freq((uint32_t)((int)run_channel + lo_offset()));
-		tune_us_last = (uint32_t)((k_cycle_get_64() - t0) / (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000U));
+		tune_us_last = (uint32_t)((k_cycle_get_64() - start_cycles) / (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000U));
 		if (ret == 0 && run_gain != esp_sdr_rx_get_gain()) {
 			/*
 			 * A retune of its own (settling and all, some 4 ms): only when the gain changes.
@@ -235,11 +235,11 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 		runs++;
 		run_started = true;
 		ring_cfg.unit_pairs = ubt_radio_unit_pairs != 0U ? ubt_radio_unit_pairs : 3072U;
-		ret = esp_sdr_ring_run(&ring_cfg, &st);
-		ring_st = st;
+		ret = esp_sdr_ring_run(&ring_cfg, &stats);
+		ring_st = stats;
 		k_mutex_unlock(&radio_lock);
 		if (ret != 0) {
-			LOG_WRN("ring run ended (%d, status %d)", ret, (int)st.status);
+			LOG_WRN("ring run ended (%d, status %d)", ret, (int)stats.status);
 			/* A failed run is retried at once; a ring that cannot start, not so often. */
 			k_sleep(ret == -EIO ? K_MSEC(1) : K_MSEC(100));
 		}
@@ -268,7 +268,7 @@ int ubt_radio_init(void)
 
 int ubt_radio_rx_start(uint16_t channel_mhz, int gain)
 {
-	uint64_t t0 = k_cycle_get_64();
+	uint64_t start_cycles = k_cycle_get_64();
 
 	ubt_radio_rx_stop();
 	/* The ring is stopped: begin a new generation now, so the wait below sees the new run's samples. */
@@ -285,16 +285,16 @@ int ubt_radio_rx_start(uint16_t channel_mhz, int gain)
 	atomic_set(&want_run, 1);
 	k_sem_give(&run_sem);
 	/* The ring thread tunes (3 to 4 ms) and starts the stream; wait for the first samples. */
-	for (int n = 0; n < 200 && atomic_get(&sring_w) == 0; n++) {
+	for (int wait_ms = 0; wait_ms < 200 && atomic_get(&sring_w) == 0; wait_ms++) {
 		k_sleep(K_MSEC(1));
 	}
-	start_us_last = (uint32_t)((k_cycle_get_64() - t0) / (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000U));
+	start_us_last = (uint32_t)((k_cycle_get_64() - start_cycles) / (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000U));
 	return atomic_get(&sring_w) != 0 ? 0 : -ETIMEDOUT;
 }
 
 void ubt_radio_rx_stop(void)
 {
-	uint64_t t0 = k_cycle_get_64();
+	uint64_t start_cycles = k_cycle_get_64();
 
 	atomic_set(&want_run, 0);
 	if (run_started || esp_sdr_ring_active()) {
@@ -302,7 +302,7 @@ void ubt_radio_rx_stop(void)
 		ubt_radio_give();
 	}
 	run_started = false;
-	stop_us_last = (uint32_t)((k_cycle_get_64() - t0) / (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000U));
+	stop_us_last = (uint32_t)((k_cycle_get_64() - start_cycles) / (CONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC / 1000000U));
 }
 
 bool ubt_radio_rx_running(void)
@@ -325,7 +325,7 @@ UBT_HOT(CHUNK, rd_begin)
 static uint32_t rd_begin(size_t max, uint32_t hist, uint32_t *first, uint32_t *gap)
 {
 	uint32_t gen = (uint32_t)atomic_get(&sring_gen);
-	uint32_t w = (uint32_t)atomic_get(&sring_w);
+	uint32_t write_pos = (uint32_t)atomic_get(&sring_w);
 	uint32_t wmax = (uint32_t)atomic_get(&sring_wmax);
 	uint32_t count = (uint32_t)atomic_get(&holes.count);
 
@@ -339,48 +339,48 @@ static uint32_t rd_begin(size_t max, uint32_t hist, uint32_t *first, uint32_t *g
 		read_gen = gen;
 		ubt_sring_rd_reset(&rd);
 	}
-	return ubt_sring_begin(&rd, &holes, w, wmax, count, SRING_SAMPLES - hist, max, first, gap);
+	return ubt_sring_begin(&rd, &holes, write_pos, wmax, count, SRING_SAMPLES - hist, max, first, gap);
 }
 
 UBT_HOT(CHUNK, rd_commit)
-static bool rd_commit(uint32_t from, uint32_t n, uint32_t *gap)
+static bool rd_commit(uint32_t from, uint32_t count, uint32_t *gap)
 {
 	uint32_t wmax = (uint32_t)atomic_get(&sring_wmax);
 
-	return ubt_sring_commit(&rd, wmax, (uint32_t)atomic_get(&sring_w), SRING_SAMPLES, from, n,
+	return ubt_sring_commit(&rd, wmax, (uint32_t)atomic_get(&sring_w), SRING_SAMPLES, from, count,
 				gap);
 }
 
 ESP_SDR_CODE(CHUNK, ubt_radio_rx_read)
 size_t ubt_radio_rx_read(int16_t *i, int16_t *q, size_t max, uint32_t *first, uint32_t *gap)
 {
-	uint32_t n = rd_begin(max, 0, first, gap);
-	uint32_t s, a;
+	uint32_t taken = rd_begin(max, 0, first, gap);
+	uint32_t slot, avail;
 
-	if (n == 0U) {
+	if (taken == 0U) {
 		return 0;
 	}
-	s = rd.r & (SRING_SAMPLES - 1U);
-	a = MIN(n, SRING_SAMPLES - s);
-	unpack(i, q, &high.ring.i[s], &high.ring.q[s], a);
-	if (a < n) {
-		unpack(&i[a], &q[a], high.ring.i, high.ring.q, n - a);
+	slot = rd.r & (SRING_SAMPLES - 1U);
+	avail = MIN(taken, SRING_SAMPLES - slot);
+	unpack(i, q, &high.ring.i[slot], &high.ring.q[slot], avail);
+	if (avail < taken) {
+		unpack(&i[avail], &q[avail], high.ring.i, high.ring.q, taken - avail);
 	}
-	return rd_commit(rd.r, n, gap) ? n : 0U;
+	return rd_commit(rd.r, taken, gap) ? taken : 0U;
 }
 
 /* The vector unit's copy (ubt_pie_copy.S): len a multiple of 16, both 16 byte aligned. */
 void ubt_pie_copy(void *dst, const void *src, uint32_t len);
 
 UBT_HOT(CHUNK, ubt_radio_rx_read8)
-size_t ubt_radio_rx_read8(int8_t *bi, int8_t *bq, size_t max, uint32_t hist,
+size_t ubt_radio_rx_read8(int8_t *dst_i, int8_t *dst_q, size_t max, uint32_t hist,
 				  uint32_t *first, uint32_t *gap, size_t *off)
 {
-	uint32_t n = rd_begin(max, hist + 15U, first, gap);
+	uint32_t taken = rd_begin(max, hist + 15U, first, gap);
 	uint32_t from, len, done = 0;
 	unsigned int key;
 
-	if (n == 0U) {
+	if (taken == 0U) {
 		return 0;
 	}
 	/*
@@ -389,33 +389,33 @@ size_t ubt_radio_rx_read8(int8_t *bi, int8_t *bq, size_t max, uint32_t hist,
 	 * part of the thread context: interrupts stay locked for the copy (some 0.2 us).
 	 */
 	from = (rd.r & ~15U) - hist;
-	len = (rd.r - from + n + 15U) & ~15U;
+	len = (rd.r - from + taken + 15U) & ~15U;
 	key = arch_irq_lock();
 	esp_sdr_pie_enable();
 	while (done < len) {
-		uint32_t r = (from + done) & (SRING_SAMPLES - 1U);
-		uint32_t take = MIN(len - done, SRING_SAMPLES - r);
+		uint32_t ring_pos = (from + done) & (SRING_SAMPLES - 1U);
+		uint32_t take = MIN(len - done, SRING_SAMPLES - ring_pos);
 
-		ubt_pie_copy(&bi[done], &high.ring.i[r], take);
-		ubt_pie_copy(&bq[done], &high.ring.q[r], take);
+		ubt_pie_copy(&dst_i[done], &high.ring.i[ring_pos], take);
+		ubt_pie_copy(&dst_q[done], &high.ring.q[ring_pos], take);
 		done += take;
 	}
 	arch_irq_unlock(key);
 	*off = rd.r - from;
-	return rd_commit(from, n, gap) ? n : 0U;
+	return rd_commit(from, taken, gap) ? taken : 0U;
 }
 
 uint64_t ubt_radio_rx_cycles(uint64_t index)
 {
 	if (!origin_valid) {
 		uint64_t pair;
-		uint64_t c0 = k_cycle_get_64();
-		bool ok = esp_sdr_ring_now(&pair);
-		uint64_t c1 = k_cycle_get_64();
+		uint64_t start_cycles = k_cycle_get_64();
+		bool locked = esp_sdr_ring_now(&pair);
+		uint64_t end_cycles = k_cycle_get_64();
 
-		if (ok) {
+		if (locked) {
 			/* Pair p is being written now: sample p / 4, at cycle (c0 + c1) / 2. */
-			origin_cyc = (c0 + c1) / 2U - (pair / 4U) * UBT_RX_CYCLES_PER_SMP;
+			origin_cyc = (start_cycles + end_cycles) / 2U - (pair / 4U) * UBT_RX_CYCLES_PER_SMP;
 			origin_valid = true;
 		} else {
 			return k_cycle_get_64();
@@ -424,25 +424,25 @@ uint64_t ubt_radio_rx_cycles(uint64_t index)
 	return origin_cyc + index * UBT_RX_CYCLES_PER_SMP;
 }
 
-void ubt_radio_rx_get_stats(struct ubt_rx_stats *st)
+void ubt_radio_rx_get_stats(struct ubt_rx_stats *stats)
 {
-	memset(st, 0, sizeof(*st));
-	st->sink_calls = sink_calls;
-	st->samples = (uint32_t)atomic_get(&sring_w);
-	st->overrun_samples = rd.overrun;
-	st->holes_queued = rd.queued;
-	st->holes_lost = rd.lost;
-	st->gaps = sink_gaps;
-	st->ring_units = ring_st.units;
-	st->ring_abandoned = ring_st.abandoned;
-	st->ring_lost_pairs = ring_st.lost_pairs;
-	st->ring_status = (uint32_t)ring_st.status;
-	st->ring_cycles_x100 = ring_st.cycles_x100;
-	st->ring_irq_windows = ring_st.irq_windows;
-	st->ring_irq_lines = ring_st.irq_lines;
-	st->ring_late_max = ring_st.late_max;
-	st->runs = runs;
-	st->tune_us = tune_us_last;
-	st->start_us = start_us_last;
-	st->stop_us = stop_us_last;
+	memset(stats, 0, sizeof(*stats));
+	stats->sink_calls = sink_calls;
+	stats->samples = (uint32_t)atomic_get(&sring_w);
+	stats->overrun_samples = rd.overrun;
+	stats->holes_queued = rd.queued;
+	stats->holes_lost = rd.lost;
+	stats->gaps = sink_gaps;
+	stats->ring_units = ring_st.units;
+	stats->ring_abandoned = ring_st.abandoned;
+	stats->ring_lost_pairs = ring_st.lost_pairs;
+	stats->ring_status = (uint32_t)ring_st.status;
+	stats->ring_cycles_x100 = ring_st.cycles_x100;
+	stats->ring_irq_windows = ring_st.irq_windows;
+	stats->ring_irq_lines = ring_st.irq_lines;
+	stats->ring_late_max = ring_st.late_max;
+	stats->runs = runs;
+	stats->tune_us = tune_us_last;
+	stats->start_us = start_us_last;
+	stats->stop_us = stop_us_last;
 }

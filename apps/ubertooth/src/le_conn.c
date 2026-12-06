@@ -28,19 +28,19 @@
 /* The master's sleep clock accuracy field of the CONNECT_REQ, in ppm. */
 static const uint16_t sca_ppm[8] = {500, 250, 150, 100, 75, 50, 30, 20};
 
-static inline unsigned int le16(const uint8_t *p)
+static inline unsigned int le16(const uint8_t *bytes)
 {
-	return (unsigned int)p[0] | ((unsigned int)p[1] << 8);
+	return (unsigned int)bytes[0] | ((unsigned int)bytes[1] << 8);
 }
 
-static inline uint32_t le24(const uint8_t *p)
+static inline uint32_t le24(const uint8_t *bytes)
 {
-	return (uint32_t)le16(p) | ((uint32_t)p[2] << 16);
+	return (uint32_t)le16(bytes) | ((uint32_t)bytes[2] << 16);
 }
 
-static inline uint32_t le32(const uint8_t *p)
+static inline uint32_t le32(const uint8_t *bytes)
 {
-	return le24(p) | ((uint32_t)p[3] << 24);
+	return le24(bytes) | ((uint32_t)bytes[3] << 24);
 }
 
 static uint16_t chan_mhz(unsigned int idx)
@@ -56,34 +56,34 @@ static uint16_t chan_mhz(unsigned int idx)
 
 /* ---- channel map and selection ---- */
 
-static void chm_set(struct le_conn_chm *m, const uint8_t *bytes)
+static void chm_set(struct le_conn_chm *chan_map, const uint8_t *bytes)
 {
 	unsigned int i, j;
 
-	memcpy(m->map, bytes, 5);
-	m->map[4] &= 0x1fU; /* channels 37 to 39 do not exist in the map */
-	m->n = 0;
+	memcpy(chan_map->map, bytes, 5);
+	chan_map->map[4] &= 0x1fU; /* channels 37 to 39 do not exist in the map */
+	chan_map->n = 0;
 	for (i = 0; i < 5U; i++) {
 		for (j = 0; j < 8U; j++) {
-			m->n = (uint8_t)(m->n + ((m->map[i] >> j) & 1U));
+			chan_map->n = (uint8_t)(chan_map->n + ((chan_map->map[i] >> j) & 1U));
 		}
 	}
 }
 
-static inline bool chm_used(const struct le_conn_chm *m, unsigned int ch)
+static inline bool chm_used(const struct le_conn_chm *chan_map, unsigned int channel)
 {
-	return ((m->map[ch >> 3] >> (ch & 7U)) & 1U) != 0U;
+	return ((chan_map->map[channel >> 3] >> (channel & 7U)) & 1U) != 0U;
 }
 
 /* The k-th (from 0) channel in use. */
-static unsigned int chm_nth(const struct le_conn_chm *m, unsigned int k)
+static unsigned int chm_nth(const struct le_conn_chm *chan_map, unsigned int k)
 {
-	unsigned int ch;
+	unsigned int channel;
 
-	for (ch = 0; ch < 37U; ch++) {
-		if (chm_used(m, ch)) {
+	for (channel = 0; channel < 37U; channel++) {
+		if (chm_used(chan_map, channel)) {
 			if (k == 0U) {
-				return ch;
+				return channel;
 			}
 			k--;
 		}
@@ -91,161 +91,161 @@ static unsigned int chm_nth(const struct le_conn_chm *m, unsigned int k)
 	return 0;
 }
 
-static uint16_t csa2_perm(uint16_t x)
+static uint16_t csa2_perm(uint16_t value)
 {
-	x = (uint16_t)(((x & 0xf0f0U) >> 4) | ((x & 0x0f0fU) << 4));
-	x = (uint16_t)(((x & 0xccccU) >> 2) | ((x & 0x3333U) << 2));
-	x = (uint16_t)(((x & 0xaaaaU) >> 1) | ((x & 0x5555U) << 1));
-	return x;
+	value = (uint16_t)(((value & 0xf0f0U) >> 4) | ((value & 0x0f0fU) << 4));
+	value = (uint16_t)(((value & 0xccccU) >> 2) | ((value & 0x3333U) << 2));
+	value = (uint16_t)(((value & 0xaaaaU) >> 1) | ((value & 0x5555U) << 1));
+	return value;
 }
 
-uint16_t le_conn_csa2_prn(uint16_t counter, uint32_t aa)
+uint16_t le_conn_csa2_prn(uint16_t counter, uint32_t access_addr)
 {
-	uint16_t cid = (uint16_t)((aa >> 16) ^ aa);
-	uint16_t p = counter ^ cid;
+	uint16_t cid = (uint16_t)((access_addr >> 16) ^ access_addr);
+	uint16_t perm = counter ^ cid;
 	unsigned int i;
 
 	for (i = 0; i < 3U; i++) {
-		p = csa2_perm(p);
-		p = (uint16_t)(17U * p + cid);
+		perm = csa2_perm(perm);
+		perm = (uint16_t)(17U * perm + cid);
 	}
-	return p ^ cid;
+	return perm ^ cid;
 }
 
-unsigned int le_conn_chan_idx(const struct le_conn *c, uint32_t ev)
+unsigned int le_conn_chan_idx(const struct le_conn *conn, uint32_t event_counter)
 {
-	unsigned int u;
+	unsigned int unmapped;
 
-	if (c->csa2) {
-		uint16_t prn = le_conn_csa2_prn((uint16_t)ev, c->aa);
+	if (conn->csa2) {
+		uint16_t prn = le_conn_csa2_prn((uint16_t)event_counter, conn->aa);
 
-		u = prn % 37U;
-		if (chm_used(&c->chm, u)) {
-			return u;
+		unmapped = prn % 37U;
+		if (chm_used(&conn->chm, unmapped)) {
+			return unmapped;
 		}
-		return chm_nth(&c->chm, ((uint32_t)c->chm.n * prn) >> 16);
+		return chm_nth(&conn->chm, ((uint32_t)conn->chm.n * prn) >> 16);
 	}
-	u = (unsigned int)((c->unmapped0 + (uint64_t)(uint32_t)(ev - c->ev0) * c->hop) % 37U);
-	if (chm_used(&c->chm, u)) {
-		return u;
+	unmapped = (unsigned int)((conn->unmapped0 + (uint64_t)(uint32_t)(event_counter - conn->ev0) * conn->hop) % 37U);
+	if (chm_used(&conn->chm, unmapped)) {
+		return unmapped;
 	}
-	return chm_nth(&c->chm, u % c->chm.n);
+	return chm_nth(&conn->chm, unmapped % conn->chm.n);
 }
 
 /* ---- actions ---- */
 
-static struct le_conn_action act_adv(struct le_conn *c, enum le_conn_reason reason)
+static struct le_conn_action act_adv(struct le_conn *conn, enum le_conn_reason reason)
 {
-	struct le_conn_action a;
+	struct le_conn_action action;
 
-	memset(&a, 0, sizeof(a));
-	c->state = LE_CONN_ADV;
-	c->cur_mhz = c->cfg.adv_mhz;
-	a.act = LE_ACT_ADV;
-	a.reason = (uint8_t)reason;
-	a.mhz = c->cfg.adv_mhz;
-	a.aa = ADV_AA;
-	a.crc_init = ADV_CRC_INIT;
-	return a;
+	memset(&action, 0, sizeof(action));
+	conn->state = LE_CONN_ADV;
+	conn->cur_mhz = conn->cfg.adv_mhz;
+	action.act = LE_ACT_ADV;
+	action.reason = (uint8_t)reason;
+	action.mhz = conn->cfg.adv_mhz;
+	action.aa = ADV_AA;
+	action.crc_init = ADV_CRC_INIT;
+	return action;
 }
 
-static inline uint64_t max64(uint64_t a, uint64_t b)
+static inline uint64_t max64(uint64_t first, uint64_t second)
 {
-	return a > b ? a : b;
+	return first > second ? first : second;
 }
 
 /* Listening window of the planned event: the packet start lies in [*lo, *hi]. */
-static void window(const struct le_conn *c, uint64_t *lo, uint64_t *hi, uint64_t *ww_out)
+static void window(const struct le_conn *conn, uint64_t *low_ticks, uint64_t *high_ticks, uint64_t *ww_out)
 {
-	uint64_t elapsed = c->anchor > c->ref_t ? c->anchor - c->ref_t : 0U;
-	uint64_t ww = elapsed * c->ppm / 1000000U + c->cfg.jitter_ticks;
-	uint64_t half = c->interval / 2U;
+	uint64_t elapsed = conn->anchor > conn->ref_t ? conn->anchor - conn->ref_t : 0U;
+	uint64_t widening_ticks = elapsed * conn->ppm / 1000000U + conn->cfg.jitter_ticks;
+	uint64_t half = conn->interval / 2U;
 	uint64_t cap = half > 20000U ? half - 10000U : half / 2U; /* stay clear of the next event */
 	uint64_t early;
 
-	if (ww > cap) {
-		ww = max64(cap, c->cfg.jitter_ticks);
+	if (widening_ticks > cap) {
+		widening_ticks = max64(cap, conn->cfg.jitter_ticks);
 	}
-	early = ww + c->cfg.pre_ticks;
-	if (c->anchored && !c->verified) {
-		early += c->cfg.guard_ticks; /* the anchor may be the slave's packet */
+	early = widening_ticks + conn->cfg.pre_ticks;
+	if (conn->anchored && !conn->verified) {
+		early += conn->cfg.guard_ticks; /* the anchor may be the slave's packet */
 	}
-	*lo = c->anchor > early ? c->anchor - early : 0U;
-	*hi = c->anchor + c->spread + ww;
+	*low_ticks = conn->anchor > early ? conn->anchor - early : 0U;
+	*high_ticks = conn->anchor + conn->spread + widening_ticks;
 	if (ww_out != NULL) {
-		*ww_out = ww;
+		*ww_out = widening_ticks;
 	}
 }
 
 /* Move the plan to the next event, applying the instants that fall on it. */
-static void advance(struct le_conn *c)
+static void advance(struct le_conn *conn)
 {
-	uint32_t next = c->ev + 1U;
+	uint32_t next = conn->ev + 1U;
 
-	if (c->upd_pending && c->counter_known && (uint16_t)next == c->upd_instant) {
-		c->anchor += c->interval + c->upd_offset;
-		c->interval = c->upd_interval;
-		c->timeout = c->upd_timeout;
-		c->spread = c->upd_size;
-		c->anchored = false;
-		c->upd_pending = false;
-		c->stats.updates++;
+	if (conn->upd_pending && conn->counter_known && (uint16_t)next == conn->upd_instant) {
+		conn->anchor += conn->interval + conn->upd_offset;
+		conn->interval = conn->upd_interval;
+		conn->timeout = conn->upd_timeout;
+		conn->spread = conn->upd_size;
+		conn->anchored = false;
+		conn->upd_pending = false;
+		conn->stats.updates++;
 	} else {
-		c->anchor += c->interval;
+		conn->anchor += conn->interval;
 	}
-	if (c->chm_pending && c->counter_known && (uint16_t)next == c->chm_instant) {
-		c->chm = c->chm_new;
-		c->chm_pending = false;
-		c->stats.chm_updates++;
+	if (conn->chm_pending && conn->counter_known && (uint16_t)next == conn->chm_instant) {
+		conn->chm = conn->chm_new;
+		conn->chm_pending = false;
+		conn->stats.chm_updates++;
 	}
-	if (c->phy_pending && c->counter_known && (uint16_t)next == c->phy_instant) {
-		c->phy_pending = false;
-		c->phy_lost = true;
+	if (conn->phy_pending && conn->counter_known && (uint16_t)next == conn->phy_instant) {
+		conn->phy_pending = false;
+		conn->phy_lost = true;
 	}
-	c->ev = next;
+	conn->ev = next;
 }
 
 /* Plan the radio for the planned event, skipping events the retune cannot reach. */
-static struct le_conn_action plan(struct le_conn *c, uint64_t now)
+static struct le_conn_action plan(struct le_conn *conn, uint64_t now)
 {
-	uint64_t free_t = max64(now, c->radio_free);
+	uint64_t free_t = max64(now, conn->radio_free);
 	uint32_t skipped = 0;
-	struct le_conn_action a;
+	struct le_conn_action action;
 
 	for (;;) {
 		unsigned int idx;
 
-		if (c->phy_lost) {
-			return act_adv(c, LE_REASON_PHY);
+		if (conn->phy_lost) {
+			return act_adv(conn, LE_REASON_PHY);
 		}
-		idx = le_conn_chan_idx(c, c->ev);
+		idx = le_conn_chan_idx(conn, conn->ev);
 		uint16_t mhz = chan_mhz(idx);
-		uint64_t lo, hi;
-		bool same = mhz == c->cur_mhz;
+		uint64_t low_ticks, high_ticks;
+		bool same = mhz == conn->cur_mhz;
 
-		window(c, &lo, &hi, NULL);
-		if (free_t + (same ? 0U : c->cfg.retune_ticks) <= lo) {
-			memset(&a, 0, sizeof(a));
-			a.act = LE_ACT_TUNE;
-			a.mhz = mhz;
-			a.aa = c->aa;
-			a.crc_init = c->crc_init;
-			a.event = (uint16_t)c->ev;
-			a.skipped = skipped;
-			a.t_listen = lo;
-			a.t_retune = same ? lo : max64(free_t, lo - c->cfg.retune_ticks);
-			a.t_end = hi + c->cfg.detect_ticks + c->cfg.slave_ticks;
-			c->deadline = a.t_end;
-			c->cur_mhz = mhz;
-			c->npk = 0;
-			c->stats.planned++;
-			return a;
+		window(conn, &low_ticks, &high_ticks, NULL);
+		if (free_t + (same ? 0U : conn->cfg.retune_ticks) <= low_ticks) {
+			memset(&action, 0, sizeof(action));
+			action.act = LE_ACT_TUNE;
+			action.mhz = mhz;
+			action.aa = conn->aa;
+			action.crc_init = conn->crc_init;
+			action.event = (uint16_t)conn->ev;
+			action.skipped = skipped;
+			action.t_listen = low_ticks;
+			action.t_retune = same ? low_ticks : max64(free_t, low_ticks - conn->cfg.retune_ticks);
+			action.t_end = high_ticks + conn->cfg.detect_ticks + conn->cfg.slave_ticks;
+			conn->deadline = action.t_end;
+			conn->cur_mhz = mhz;
+			conn->npk = 0;
+			conn->stats.planned++;
+			return action;
 		}
-		if (++skipped > c->cfg.max_skip) {
-			return act_adv(c, LE_REASON_TOO_FAST);
+		if (++skipped > conn->cfg.max_skip) {
+			return act_adv(conn, LE_REASON_TOO_FAST);
 		}
-		c->stats.skipped++;
-		advance(c);
+		conn->stats.skipped++;
+		advance(conn);
 	}
 }
 
@@ -259,102 +259,102 @@ static bool gap_ok(uint64_t end_prev, uint64_t t_next)
 }
 
 /* The planned event is over: take its anchor, check the supervision timer, plan the next. */
-static struct le_conn_action close_event(struct le_conn *c, uint64_t now)
+static struct le_conn_action close_event(struct le_conn *conn, uint64_t now)
 {
-	if (c->npk > 0U) {
-		uint64_t lo, hi;
-		bool pair = c->npk >= 2U && gap_ok(c->pk[0].end, c->pk[1].t);
+	if (conn->npk > 0U) {
+		uint64_t low_ticks, high_ticks;
+		bool pair = conn->npk >= 2U && gap_ok(conn->pk[0].end, conn->pk[1].t);
 		bool master;
 
-		window(c, &lo, &hi, NULL);
-		master = pair || (c->pk[0].t >= lo && c->pk[0].t <= hi);
+		window(conn, &low_ticks, &high_ticks, NULL);
+		master = pair || (conn->pk[0].t >= low_ticks && conn->pk[0].t <= high_ticks);
 		if (master) {
-			c->anchor = c->pk[0].t;
-			c->ref_t = c->pk[0].t;
-			c->spread = 0;
-			if (!c->anchored) {
-				c->anchored = true;
-				c->verified = pair;
+			conn->anchor = conn->pk[0].t;
+			conn->ref_t = conn->pk[0].t;
+			conn->spread = 0;
+			if (!conn->anchored) {
+				conn->anchored = true;
+				conn->verified = pair;
 			}
-			c->state = LE_CONN_TRACK;
+			conn->state = LE_CONN_TRACK;
 		}
 		if (pair) {
-			c->verified = true;
+			conn->verified = true;
 		}
-		c->stats.followed++;
+		conn->stats.followed++;
 	} else {
-		c->stats.missed++;
+		conn->stats.missed++;
 	}
-	c->radio_free = now;
-	if (c->terminating) {
-		return act_adv(c, LE_REASON_TERMINATE);
+	conn->radio_free = now;
+	if (conn->terminating) {
+		return act_adv(conn, LE_REASON_TERMINATE);
 	}
-	if (c->state == LE_CONN_FIRST ? now > c->first_deadline
-				      : now > c->last_valid + c->timeout) {
-		return act_adv(c, LE_REASON_TIMEOUT);
+	if (conn->state == LE_CONN_FIRST ? now > conn->first_deadline
+				      : now > conn->last_valid + conn->timeout) {
+		return act_adv(conn, LE_REASON_TIMEOUT);
 	}
-	advance(c);
-	return plan(c, now);
+	advance(conn);
+	return plan(conn, now);
 }
 
 /* LL control PDUs that move the schedule. */
-static void control_pdu(struct le_conn *c, const struct le_conn_pkt *p)
+static void control_pdu(struct le_conn *conn, const struct le_conn_pkt *pkt)
 {
-	const uint8_t *d = p->pdu;
-	uint8_t len = d[1];
+	const uint8_t *data = pkt->pdu;
+	uint8_t len = data[1];
 
-	if ((d[0] & 0x03U) != 0x03U || len == 0U || c->encrypted || p->len < 3U) {
+	if ((data[0] & 0x03U) != 0x03U || len == 0U || conn->encrypted || pkt->len < 3U) {
 		return;
 	}
-	switch (d[2]) {
+	switch (data[2]) {
 	case 0x00: /* LL_CONNECTION_UPDATE_IND */
-		if (len == 12U && p->len >= 14U && c->counter_known) {
-			unsigned int interval = le16(&d[6]), timeout = le16(&d[10]);
-			uint16_t instant = (uint16_t)le16(&d[12]);
-			uint16_t ahead = (uint16_t)(instant - (uint16_t)c->ev);
+		if (len == 12U && pkt->len >= 14U && conn->counter_known) {
+			unsigned int interval = le16(&data[6]), timeout = le16(&data[10]);
+			uint16_t instant = (uint16_t)le16(&data[12]);
+			uint16_t ahead = (uint16_t)(instant - (uint16_t)conn->ev);
 
 			if (interval >= 6U && interval <= 3200U && timeout >= 10U &&
-			    timeout <= 3200U && le16(&d[4]) <= interval && ahead >= 1U &&
+			    timeout <= 3200U && le16(&data[4]) <= interval && ahead >= 1U &&
 			    ahead < 0x8000U) {
-				c->upd_size = (uint64_t)d[3] * LE_TICKS_PER_UNIT;
-				c->upd_offset = (uint64_t)le16(&d[4]) * LE_TICKS_PER_UNIT;
-				c->upd_interval = (uint64_t)interval * LE_TICKS_PER_UNIT;
-				c->upd_timeout = (uint64_t)timeout * LE_TICKS_PER_10MS;
-				c->upd_instant = instant;
-				c->upd_pending = true;
+				conn->upd_size = (uint64_t)data[3] * LE_TICKS_PER_UNIT;
+				conn->upd_offset = (uint64_t)le16(&data[4]) * LE_TICKS_PER_UNIT;
+				conn->upd_interval = (uint64_t)interval * LE_TICKS_PER_UNIT;
+				conn->upd_timeout = (uint64_t)timeout * LE_TICKS_PER_10MS;
+				conn->upd_instant = instant;
+				conn->upd_pending = true;
 			}
 		}
 		break;
 	case 0x01: /* LL_CHANNEL_MAP_IND */
-		if (len == 8U && p->len >= 10U && c->counter_known) {
-			uint16_t instant = (uint16_t)le16(&d[8]);
-			uint16_t ahead = (uint16_t)(instant - (uint16_t)c->ev);
-			struct le_conn_chm m;
+		if (len == 8U && pkt->len >= 10U && conn->counter_known) {
+			uint16_t instant = (uint16_t)le16(&data[8]);
+			uint16_t ahead = (uint16_t)(instant - (uint16_t)conn->ev);
+			struct le_conn_chm chan_map;
 
-			chm_set(&m, &d[3]);
-			if (m.n >= 2U && ahead >= 1U && ahead < 0x8000U) {
-				c->chm_new = m;
-				c->chm_instant = instant;
-				c->chm_pending = true;
+			chm_set(&chan_map, &data[3]);
+			if (chan_map.n >= 2U && ahead >= 1U && ahead < 0x8000U) {
+				conn->chm_new = chan_map;
+				conn->chm_instant = instant;
+				conn->chm_pending = true;
 			}
 		}
 		break;
 	case 0x02: /* LL_TERMINATE_IND */
 		if (len == 2U) {
-			c->terminating = true;
+			conn->terminating = true;
 		}
 		break;
 	case 0x05: /* LL_START_ENC_REQ: everything after is encrypted */
-		c->encrypted = true;
+		conn->encrypted = true;
 		break;
 	case 0x18: /* LL_PHY_UPDATE_IND: LE 2M and Coded cannot be followed (0: no change, 1: 1M) */
-		if (len == 5U && p->len >= 7U && c->counter_known && (d[3] > 1U || d[4] > 1U)) {
-			uint16_t instant = (uint16_t)le16(&d[5]);
-			uint16_t ahead = (uint16_t)(instant - (uint16_t)c->ev);
+		if (len == 5U && pkt->len >= 7U && conn->counter_known && (data[3] > 1U || data[4] > 1U)) {
+			uint16_t instant = (uint16_t)le16(&data[5]);
+			uint16_t ahead = (uint16_t)(instant - (uint16_t)conn->ev);
 
 			if (ahead >= 1U && ahead < 0x8000U) {
-				c->phy_instant = instant;
-				c->phy_pending = true;
+				conn->phy_instant = instant;
+				conn->phy_pending = true;
 			}
 		}
 		break;
@@ -363,54 +363,54 @@ static void control_pdu(struct le_conn *c, const struct le_conn_pkt *p)
 	}
 }
 
-static struct le_conn_action start_connect(struct le_conn *c, const struct le_conn_pkt *p,
+static struct le_conn_action start_connect(struct le_conn *conn, const struct le_conn_pkt *pkt,
 					   uint64_t now)
 {
-	const uint8_t *d = p->pdu;
-	unsigned int win_size = d[21], win_offset = le16(&d[22]), interval = le16(&d[24]);
-	unsigned int latency = le16(&d[26]), timeout = le16(&d[28]), hop = d[35] & 0x1fU;
-	struct le_conn_chm m;
-	uint64_t connect_end = p->t + LE_PKT_TICKS(CONNECT_REQ_LEN);
+	const uint8_t *data = pkt->pdu;
+	unsigned int win_size = data[21], win_offset = le16(&data[22]), interval = le16(&data[24]);
+	unsigned int latency = le16(&data[26]), timeout = le16(&data[28]), hop = data[35] & 0x1fU;
+	struct le_conn_chm chan_map;
+	uint64_t connect_end = pkt->t + LE_PKT_TICKS(CONNECT_REQ_LEN);
 
-	chm_set(&m, &d[30]);
+	chm_set(&chan_map, &data[30]);
 	/* the limits of Core Vol 6 Part B 2.3.3.1 */
 	if (interval < 6U || interval > 3200U || win_offset > interval || win_size < 1U ||
 	    win_size > 8U || win_size > interval - 1U || timeout < 10U || timeout > 3200U ||
-	    latency > 499U || m.n < 2U || hop == 0U) {
-		return act_adv(c, LE_REASON_BAD_PARAMS);
+	    latency > 499U || chan_map.n < 2U || hop == 0U) {
+		return act_adv(conn, LE_REASON_BAD_PARAMS);
 	}
-	memset(&c->chm_new, 0, sizeof(c->chm_new));
-	c->csa2 = (d[0] & 0x20U) != 0U;
-	c->aa = le32(&d[14]);
-	c->crc_init = le24(&d[18]);
-	c->hop = (uint8_t)hop;
-	c->ev0 = 0;
-	c->unmapped0 = (uint8_t)(hop % 37U);
-	c->chm = m;
-	c->chm_pending = false;
-	c->upd_pending = false;
-	c->terminating = false;
-	c->encrypted = false;
-	c->phy_pending = false;
-	c->phy_lost = false;
-	c->counter_known = true;
-	c->ppm = sca_ppm[d[35] >> 5] + (uint32_t)c->cfg.own_ppm;
-	c->interval = (uint64_t)interval * LE_TICKS_PER_UNIT;
-	c->timeout = (uint64_t)timeout * LE_TICKS_PER_10MS;
-	c->spread = (uint64_t)win_size * LE_TICKS_PER_UNIT;
+	memset(&conn->chm_new, 0, sizeof(conn->chm_new));
+	conn->csa2 = (data[0] & 0x20U) != 0U;
+	conn->aa = le32(&data[14]);
+	conn->crc_init = le24(&data[18]);
+	conn->hop = (uint8_t)hop;
+	conn->ev0 = 0;
+	conn->unmapped0 = (uint8_t)(hop % 37U);
+	conn->chm = chan_map;
+	conn->chm_pending = false;
+	conn->upd_pending = false;
+	conn->terminating = false;
+	conn->encrypted = false;
+	conn->phy_pending = false;
+	conn->phy_lost = false;
+	conn->counter_known = true;
+	conn->ppm = sca_ppm[data[35] >> 5] + (uint32_t)conn->cfg.own_ppm;
+	conn->interval = (uint64_t)interval * LE_TICKS_PER_UNIT;
+	conn->timeout = (uint64_t)timeout * LE_TICKS_PER_10MS;
+	conn->spread = (uint64_t)win_size * LE_TICKS_PER_UNIT;
 	/* transmitWindowDelay 1.25 ms after the CONNECT_REQ, then WinOffset */
-	c->anchor = connect_end + LE_TICKS_PER_UNIT + (uint64_t)win_offset * LE_TICKS_PER_UNIT;
-	c->ref_t = connect_end;
-	c->last_valid = connect_end;
-	c->first_deadline = c->anchor + c->spread + 6U * c->interval;
-	c->anchored = false;
-	c->verified = false;
-	c->ev = 0;
-	c->radio_free = max64(now, connect_end);
-	c->cur_mhz = p->mhz;
-	c->state = LE_CONN_FIRST;
-	c->stats.connects++;
-	return plan(c, now);
+	conn->anchor = connect_end + LE_TICKS_PER_UNIT + (uint64_t)win_offset * LE_TICKS_PER_UNIT;
+	conn->ref_t = connect_end;
+	conn->last_valid = connect_end;
+	conn->first_deadline = conn->anchor + conn->spread + 6U * conn->interval;
+	conn->anchored = false;
+	conn->verified = false;
+	conn->ev = 0;
+	conn->radio_free = max64(now, connect_end);
+	conn->cur_mhz = pkt->mhz;
+	conn->state = LE_CONN_FIRST;
+	conn->stats.connects++;
+	return plan(conn, now);
 }
 
 /* ---- API ---- */
@@ -431,126 +431,126 @@ void le_conn_cfg_default(struct le_conn_cfg *cfg)
 	cfg->connect_crc = true;
 }
 
-void le_conn_init(struct le_conn *c, const struct le_conn_cfg *cfg)
+void le_conn_init(struct le_conn *conn, const struct le_conn_cfg *cfg)
 {
-	memset(c, 0, sizeof(*c));
+	memset(conn, 0, sizeof(*conn));
 	if (cfg != NULL) {
-		c->cfg = *cfg;
+		conn->cfg = *cfg;
 	} else {
-		le_conn_cfg_default(&c->cfg);
+		le_conn_cfg_default(&conn->cfg);
 	}
-	c->state = LE_CONN_ADV;
-	c->cur_mhz = c->cfg.adv_mhz;
+	conn->state = LE_CONN_ADV;
+	conn->cur_mhz = conn->cfg.adv_mhz;
 }
 
 ESP_SDR_CODE(EVENT, le_conn_packet)
-struct le_conn_action le_conn_packet(struct le_conn *c, const struct le_conn_pkt *p, uint64_t now)
+struct le_conn_action le_conn_packet(struct le_conn *conn, const struct le_conn_pkt *pkt, uint64_t now)
 {
-	struct le_conn_action a;
+	struct le_conn_action action;
 	uint8_t plen;
 	uint64_t end;
-	bool md;
+	bool more_data;
 
-	memset(&a, 0, sizeof(a));
-	if (c->state == LE_CONN_ADV) {
-		if (p->len >= 36U && (p->pdu[0] & 0x0fU) == CONNECT_REQ_TYPE &&
-		    p->pdu[1] == CONNECT_REQ_LEN && (p->crc_ok || !c->cfg.connect_crc)) {
-			return start_connect(c, p, now);
+	memset(&action, 0, sizeof(action));
+	if (conn->state == LE_CONN_ADV) {
+		if (pkt->len >= 36U && (pkt->pdu[0] & 0x0fU) == CONNECT_REQ_TYPE &&
+		    pkt->pdu[1] == CONNECT_REQ_LEN && (pkt->crc_ok || !conn->cfg.connect_crc)) {
+			return start_connect(conn, pkt, now);
 		}
-		return a;
+		return action;
 	}
-	if (p->mhz != c->cur_mhz || p->len < 2U) {
-		c->stats.stale++;
-		return a;
+	if (pkt->mhz != conn->cur_mhz || pkt->len < 2U) {
+		conn->stats.stale++;
+		return action;
 	}
-	if (!p->crc_ok) {
-		c->stats.bad_crc++;
-		return a;
+	if (!pkt->crc_ok) {
+		conn->stats.bad_crc++;
+		return action;
 	}
-	plen = p->pdu[1];
-	end = p->t + LE_PKT_TICKS(plen);
-	md = ((p->pdu[0] >> 4) & 1U) != 0U;
-	if (c->npk < 4U) {
-		c->pk[c->npk].t = p->t;
-		c->pk[c->npk].end = end;
-		c->pk[c->npk].md = md;
+	plen = pkt->pdu[1];
+	end = pkt->t + LE_PKT_TICKS(plen);
+	more_data = ((pkt->pdu[0] >> 4) & 1U) != 0U;
+	if (conn->npk < 4U) {
+		conn->pk[conn->npk].t = pkt->t;
+		conn->pk[conn->npk].end = end;
+		conn->pk[conn->npk].md = more_data;
 	}
-	if (c->npk < 255U) {
-		c->npk++;
+	if (conn->npk < 255U) {
+		conn->npk++;
 	}
-	c->last_valid = p->t;
-	c->stats.packets++;
-	control_pdu(c, p);
+	conn->last_valid = pkt->t;
+	conn->stats.packets++;
+	control_pdu(conn, pkt);
 	/* An exchange is a packet of each side; the event goes on while either has more data. */
-	if ((c->npk & 1U) == 0U && c->npk <= 4U && !c->pk[c->npk - 1U].md &&
-	    !c->pk[c->npk - 2U].md) {
-		return close_event(c, now);
+	if ((conn->npk & 1U) == 0U && conn->npk <= 4U && !conn->pk[conn->npk - 1U].md &&
+	    !conn->pk[conn->npk - 2U].md) {
+		return close_event(conn, now);
 	}
-	if ((c->npk & 1U) == 0U && c->npk > 4U && !md) {
-		return close_event(c, now); /* long events: judge by the last packet only */
+	if ((conn->npk & 1U) == 0U && conn->npk > 4U && !more_data) {
+		return close_event(conn, now); /* long events: judge by the last packet only */
 	}
-	c->deadline = end + LE_T_IFS_TICKS + c->cfg.ifs_slack + c->cfg.detect_ticks;
-	a.act = LE_ACT_WAIT;
-	a.mhz = c->cur_mhz;
-	a.aa = c->aa;
-	a.crc_init = c->crc_init;
-	a.t_end = c->deadline;
-	return a;
+	conn->deadline = end + LE_T_IFS_TICKS + conn->cfg.ifs_slack + conn->cfg.detect_ticks;
+	action.act = LE_ACT_WAIT;
+	action.mhz = conn->cur_mhz;
+	action.aa = conn->aa;
+	action.crc_init = conn->crc_init;
+	action.t_end = conn->deadline;
+	return action;
 }
 
 ESP_SDR_CODE(CHUNK, le_conn_tick)
-struct le_conn_action le_conn_tick(struct le_conn *c, uint64_t now)
+struct le_conn_action le_conn_tick(struct le_conn *conn, uint64_t now)
 {
 	struct le_conn_action none;
 
-	if (c->state == LE_CONN_ADV || now < c->deadline) {
+	if (conn->state == LE_CONN_ADV || now < conn->deadline) {
 		memset(&none, 0, sizeof(none));
 		return none;
 	}
-	return close_event(c, now);
+	return close_event(conn, now);
 }
 
-struct le_conn_action le_conn_cancel(struct le_conn *c)
+struct le_conn_action le_conn_cancel(struct le_conn *conn)
 {
-	return act_adv(c, LE_REASON_CANCEL);
+	return act_adv(conn, LE_REASON_CANCEL);
 }
 
-struct le_conn_action le_conn_start_known(struct le_conn *c, const struct le_conn_known *k,
+struct le_conn_action le_conn_start_known(struct le_conn *conn, const struct le_conn_known *k,
 					  uint64_t now)
 {
 	static const uint8_t all[5] = {0xff, 0xff, 0xff, 0xff, 0x1f};
 
 	if (k->interval < 6U || k->interval > 3200U || k->hop == 0U || k->chan_idx > 36U) {
-		return act_adv(c, LE_REASON_BAD_PARAMS);
+		return act_adv(conn, LE_REASON_BAD_PARAMS);
 	}
-	c->csa2 = false;
-	c->aa = k->aa;
-	c->crc_init = k->crc_init;
-	c->hop = k->hop;
-	c->ev0 = 0;
-	c->unmapped0 = k->chan_idx;
-	chm_set(&c->chm, all);
-	c->chm_pending = false;
-	c->upd_pending = false;
-	c->terminating = false;
-	c->encrypted = false;
-	c->phy_pending = false;
-	c->phy_lost = false;
-	c->counter_known = false;
-	c->ppm = sca_ppm[0] + (uint32_t)c->cfg.own_ppm;
-	c->interval = (uint64_t)k->interval * LE_TICKS_PER_UNIT;
-	c->timeout = max64(c->cfg.promisc_timeout, 10U * c->interval);
-	c->spread = 0;
-	c->ev = 0;
-	c->anchor = k->t;
-	c->ref_t = k->t;
-	c->last_valid = k->t;
-	c->anchored = true;
-	c->verified = false;
-	c->radio_free = max64(now, k->t);
-	c->cur_mhz = chan_mhz(k->chan_idx);
-	c->state = LE_CONN_TRACK;
-	c->stats.connects++;
-	advance(c);
-	return plan(c, now);
+	conn->csa2 = false;
+	conn->aa = k->aa;
+	conn->crc_init = k->crc_init;
+	conn->hop = k->hop;
+	conn->ev0 = 0;
+	conn->unmapped0 = k->chan_idx;
+	chm_set(&conn->chm, all);
+	conn->chm_pending = false;
+	conn->upd_pending = false;
+	conn->terminating = false;
+	conn->encrypted = false;
+	conn->phy_pending = false;
+	conn->phy_lost = false;
+	conn->counter_known = false;
+	conn->ppm = sca_ppm[0] + (uint32_t)conn->cfg.own_ppm;
+	conn->interval = (uint64_t)k->interval * LE_TICKS_PER_UNIT;
+	conn->timeout = max64(conn->cfg.promisc_timeout, 10U * conn->interval);
+	conn->spread = 0;
+	conn->ev = 0;
+	conn->anchor = k->t;
+	conn->ref_t = k->t;
+	conn->last_valid = k->t;
+	conn->anchored = true;
+	conn->verified = false;
+	conn->radio_free = max64(now, k->t);
+	conn->cur_mhz = chan_mhz(k->chan_idx);
+	conn->state = LE_CONN_TRACK;
+	conn->stats.connects++;
+	advance(conn);
+	return plan(conn, now);
 }

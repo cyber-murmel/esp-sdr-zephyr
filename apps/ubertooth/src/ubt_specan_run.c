@@ -50,21 +50,21 @@ struct specan_ctx {
 
 static void packer_clock(void *user, uint8_t *clkn_high, uint32_t *clk100ns)
 {
-	struct specan_ctx *c = user;
+	struct specan_ctx *sctx = user;
 
-	ubt_clock_split(ubt_clock_t100(&c->dev->clock, c->dev->plat->cycles()), clkn_high, clk100ns);
+	ubt_clock_split(ubt_clock_t100(&sctx->dev->clock, sctx->dev->plat->cycles()), clkn_high, clk100ns);
 }
 
 static void packer_emit(void *user, const usb_pkt_rx *pkt)
 {
-	struct specan_ctx *c = user;
-	usb_pkt_rx *slot = ubt_queue_alloc(&c->dev->queue);
+	struct specan_ctx *sctx = user;
+	usb_pkt_rx *slot = ubt_queue_alloc(&sctx->dev->queue);
 
 	if (slot == NULL) {
 		return;
 	}
 	*slot = *pkt;
-	ubt_queue_commit(&c->dev->queue);
+	ubt_queue_commit(&sctx->dev->queue);
 	ubt_usb_kick();
 }
 
@@ -76,27 +76,27 @@ void ubt_specan_set_fs_dbm(int dbm_q8)
 static void specan_close(void);
 
 /* Radio and state for a sweep of low..high MHz; NULL when it cannot be had. */
-static struct specan_ctx *specan_open(struct ubt_dev *d, uint16_t low, uint16_t high)
+static struct specan_ctx *specan_open(struct ubt_dev *dev, uint16_t low, uint16_t high)
 {
 	struct ubt_specan_cfg cfg;
-	struct specan_ctx *c;
+	struct specan_ctx *sctx;
 	size_t bytes;
 	int ret;
 
 	ubt_radio_rx_stop();
 	ubt_radio_take();
-	c = ubt_radio_scratch(&bytes);
-	if (bytes < sizeof(*c)) {
-		LOG_ERR("specan state does not fit (%u > %u)", (unsigned int)sizeof(*c),
+	sctx = ubt_radio_scratch(&bytes);
+	if (bytes < sizeof(*sctx)) {
+		LOG_ERR("specan state does not fit (%u > %u)", (unsigned int)sizeof(*sctx),
 			(unsigned int)bytes);
 		ubt_radio_give();
 		return NULL;
 	}
-	memset(c, 0, sizeof(*c));
-	c->dev = d;
-	ubt_pie_init(c->w);
-	ubt_specan_init(&c->sp, ubt_pie_fft256, UBT_SPECAN_IN_SHIFT);
-	ubt_specan_packer_init(&c->packer, packer_clock, packer_emit, c);
+	memset(sctx, 0, sizeof(*sctx));
+	sctx->dev = dev;
+	ubt_pie_init(sctx->w);
+	ubt_specan_init(&sctx->sp, ubt_pie_fft256, UBT_SPECAN_IN_SHIFT);
+	ubt_specan_packer_init(&sctx->packer, packer_clock, packer_emit, sctx);
 	(void)esp_sdr_rx_set_bandwidth(SPECAN_BW_MHZ);
 	ret = esp_sdr_rx_set_gain(SPECAN_GAIN);
 	if (ret != 0) {
@@ -107,12 +107,12 @@ static struct specan_ctx *specan_open(struct ubt_dev *d, uint16_t low, uint16_t 
 	/* The PLL locks about 1817 to 2793 MHz (esp_sdr.h); stay inside. */
 	cfg.lo_min_mhz = 1900;
 	cfg.lo_max_mhz = 2700;
-	if (ubt_specan_plan(&c->plan, low, high, &cfg) != 0) {
+	if (ubt_specan_plan(&sctx->plan, low, high, &cfg) != 0) {
 		LOG_ERR("specan: no plan for %u to %u MHz", low, high);
 		specan_close();
 		return NULL;
 	}
-	return c;
+	return sctx;
 }
 
 static void specan_close(void)
@@ -123,46 +123,46 @@ static void specan_close(void)
 }
 
 /* One sweep of the plan into c->raw (the raw RSSI byte per MHz from plan.low). */
-static void sweep(struct specan_ctx *c)
+static void sweep(struct specan_ctx *sctx)
 {
 	struct ubt_specan_cal cal = {.fs_dbm_q8 = fs_dbm_q8, .flat = NULL, .mirror = false};
 
-	for (unsigned int k = 0; k < c->plan.n_lo; k++) {
+	for (unsigned int k = 0; k < sctx->plan.n_lo; k++) {
 		struct esp_sdr_rx_burst burst;
 
-		if (esp_sdr_set_freq(c->plan.lo_mhz[k]) != 0 ||
+		if (esp_sdr_set_freq(sctx->plan.lo_mhz[k]) != 0 ||
 		    esp_sdr_rx_capture_bank(ESP_SDR_RATE_80MSPS, UBT_SPECAN_CAPTURE, 0, &burst) != 0) {
 			LOG_WRN("specan capture failed");
 			k_sleep(K_MSEC(10));
 			continue;
 		}
-		ubt_specan_begin(&c->sp);
-		(void)ubt_specan_capture(&c->sp, burst.words, burst.count, UBT_SPECAN_N, FRAMES);
-		(void)ubt_specan_collect(&c->sp, &c->plan, k, &cal, c->raw);
+		ubt_specan_begin(&sctx->sp);
+		(void)ubt_specan_capture(&sctx->sp, burst.words, burst.count, UBT_SPECAN_N, FRAMES);
+		(void)ubt_specan_collect(&sctx->sp, &sctx->plan, k, &cal, sctx->raw);
 	}
 }
 
-void ubt_specan_run(struct ubt_dev *d)
+void ubt_specan_run(struct ubt_dev *dev)
 {
-	struct specan_ctx *c = specan_open(d, d->low_freq, d->high_freq);
-	uint32_t cfg_seen = d->cfg_gen;
+	struct specan_ctx *sctx = specan_open(dev, dev->low_freq, dev->high_freq);
+	uint32_t cfg_seen = dev->cfg_gen;
 
-	if (c == NULL) {
-		d->requested_mode = MODE_IDLE;
+	if (sctx == NULL) {
+		dev->requested_mode = MODE_IDLE;
 		return;
 	}
-	while (d->requested_mode == MODE_SPECAN) {
-		if (cfg_seen != d->cfg_gen) {
-			cfg_seen = d->cfg_gen;
+	while (dev->requested_mode == MODE_SPECAN) {
+		if (cfg_seen != dev->cfg_gen) {
+			cfg_seen = dev->cfg_gen;
 			specan_close();
-			c = specan_open(d, d->low_freq, d->high_freq);
-			if (c == NULL) {
-				d->requested_mode = MODE_IDLE;
+			sctx = specan_open(dev, dev->low_freq, dev->high_freq);
+			if (sctx == NULL) {
+				dev->requested_mode = MODE_IDLE;
 				return;
 			}
 		}
-		sweep(c);
-		ubt_specan_pack_sweep(&c->packer, c->plan.low, c->plan.high, c->raw);
+		sweep(sctx);
+		ubt_specan_pack_sweep(&sctx->packer, sctx->plan.low, sctx->plan.high, sctx->raw);
 	}
 	specan_close();
 }
@@ -173,34 +173,34 @@ void ubt_specan_run(struct ubt_dev *d)
  * three; the request's LED state follows upstream (GET_TXLED and friends read it), the board's
  * one LED lights when any of the three is above the threshold.
  */
-void ubt_led_specan_run(struct ubt_dev *d)
+void ubt_led_specan_run(struct ubt_dev *dev)
 {
 	static const uint16_t wifi[3] = {2412, 2437, 2462};
-	struct specan_ctx *c = specan_open(d, wifi[0], wifi[2]);
+	struct specan_ctx *sctx = specan_open(dev, wifi[0], wifi[2]);
 
-	if (c == NULL) {
-		d->requested_mode = MODE_IDLE;
+	if (sctx == NULL) {
+		dev->requested_mode = MODE_IDLE;
 		return;
 	}
-	while (d->requested_mode == MODE_LED_SPECAN) {
+	while (dev->requested_mode == MODE_LED_SPECAN) {
 		bool any = false;
 
-		sweep(c);
+		sweep(sctx);
 		for (unsigned int i = 0; i < 3U; i++) {
-			bool on = c->raw[wifi[i] - c->plan.low] > d->rssi_threshold;
+			bool lit = sctx->raw[wifi[i] - sctx->plan.low] > dev->rssi_threshold;
 
 			/* Upstream: channel 1 on the TX LED (2), 6 on RX (1), 11 on USR (0). */
-			d->leds[2U - i] = on;
-			any = any || on;
+			dev->leds[2U - i] = lit;
+			any = any || lit;
 		}
-		if (d->plat->led != NULL) {
-			d->plat->led(0, any);
+		if (dev->plat->led != NULL) {
+			dev->plat->led(0, any);
 		}
 		/* Upstream reads each channel about every 0.3 ms; a few sweeps a second light the LED. */
 		k_sleep(K_MSEC(20));
 	}
-	if (d->plat->led != NULL) {
-		d->plat->led(0, d->leds[0]);
+	if (dev->plat->led != NULL) {
+		dev->plat->led(0, dev->leds[0]);
 	}
 	specan_close();
 }

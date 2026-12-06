@@ -102,7 +102,7 @@ int ubt_tx_adv_pdu(uint8_t *pdu, const uint8_t mac[6], const uint8_t *adv, unsig
  * index). @p crc_init_rev is CRCInit bit reversed. Returns the bits, or
  * a negative errno (-EINVAL, -EMSGSIZE for a PDU over UBT_TX_ADV_PDU_MAX).
  */
-int ubt_tx_build_le(struct ubt_tx_pkt *p, uint32_t aa, uint32_t crc_init_rev, const uint8_t *pdu,
+int ubt_tx_build_le(struct ubt_tx_pkt *pkt, uint32_t access_addr, uint32_t crc_init_rev, const uint8_t *pdu,
 		    unsigned int pdu_len, uint16_t channel_mhz);
 
 /*
@@ -111,7 +111,7 @@ int ubt_tx_build_le(struct ubt_tx_pkt *p, uint32_t aa, uint32_t crc_init_rev, co
  * (UBT_TX_ADV_CRC_INIT_REV unless a connection followed earlier changed it),
  * deviation 250 kHz. The glue sends it every 100 ms.
  */
-int ubt_tx_build_adv(struct ubt_tx_pkt *p, const uint8_t mac[6], const uint8_t *adv,
+int ubt_tx_build_adv(struct ubt_tx_pkt *pkt, const uint8_t mac[6], const uint8_t *adv,
 		     unsigned int adv_len, uint16_t channel_mhz, uint32_t crc_init_rev);
 
 /* The BLE advertising channel index (37, 38, 39) of 2402, 2426, 2480 MHz as upstream's whitening
@@ -132,10 +132,10 @@ struct ubt_tx_generic {
  * request are copied and the rest of @p g keeps its old contents, as upstream's
  * static tx_pkt does. @return Bytes copied.
  */
-size_t ubt_tx_generic_load(struct ubt_tx_generic *g, const uint8_t *req, size_t req_len);
+size_t ubt_tx_generic_load(struct ubt_tx_generic *generic, const uint8_t *req, size_t req_len);
 
 /* The CC2400 bit stream of tx_generic(): 32 preamble bytes, sync word, data. */
-int ubt_tx_build_generic(struct ubt_tx_pkt *p, const struct ubt_tx_generic *g);
+int ubt_tx_build_generic(struct ubt_tx_pkt *pkt, const struct ubt_tx_generic *generic);
 
 /* TX_TEST patterns. */
 enum ubt_tx_test_kind {
@@ -148,12 +148,12 @@ enum ubt_tx_test_kind {
  * PRBS: 400 bits of PRBS9 from @p seed (9 bits, 0 is taken as 0x1ff), balanced (200 ones),
  * air order LSB first, a loop. Carrier: 400 symbols of unmodulated carrier.
  */
-int ubt_tx_build_test(struct ubt_tx_pkt *p, uint8_t modulation, uint16_t channel_mhz,
+int ubt_tx_build_test(struct ubt_tx_pkt *pkt, uint8_t modulation, uint16_t channel_mhz,
 		      enum ubt_tx_test_kind kind, uint16_t seed);
 
 /* Fill a modulator burst description (lead/trail 4 symbols, 120 sample ramps, centre at the end)
  * from a packet. */
-void ubt_tx_burst(const struct ubt_tx_pkt *p, struct gfsk_burst *b);
+void ubt_tx_burst(const struct ubt_tx_pkt *pkt, struct gfsk_burst *burst);
 
 /* MDMCTRL[6:0] deviation in Hz; MOD_OFFSET[12:7] carrier offset in Hz (15.625 kHz steps). */
 static inline int32_t ubt_tx_mdmctrl_dev(uint16_t mdmctrl)

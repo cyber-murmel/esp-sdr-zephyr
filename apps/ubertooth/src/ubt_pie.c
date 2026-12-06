@@ -23,9 +23,9 @@ static int16_t *w256;
 /* What the esp-dsp 16 bit kernel expects of its surroundings: its table is ours, passed in. */
 uint8_t dsps_fft2r_sc16_initialized = 1;
 
-__attribute__((visibility("hidden"))) int dsp_is_power_of_two(int x)
+__attribute__((visibility("hidden"))) int dsp_is_power_of_two(int value)
 {
-	return x > 0 && (x & (x - 1)) == 0;
+	return value > 0 && (value & (value - 1)) == 0;
 }
 
 void ubt_pie_init(int16_t *w_ram)
@@ -40,11 +40,11 @@ void ubt_pie_init(int16_t *w_ram)
  * The vector registers are not part of the thread context: no other thread may run on this CPU while
  * they are live, so interrupts stay masked for the 10 us of one transform.
  */
-void ubt_pie_fft256(int16_t *iq)
+void ubt_pie_fft256(int16_t *iq_data)
 {
 	unsigned int key = arch_irq_lock();
 
 	esp_sdr_pie_enable();
-	(void)dsps_fft2r_sc16_aes3_(iq, (int)UBT_SPECAN_N, w256);
+	(void)dsps_fft2r_sc16_aes3_(iq_data, (int)UBT_SPECAN_N, w256);
 	arch_irq_unlock(key);
 }

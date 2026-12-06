@@ -136,10 +136,10 @@ struct gfsk_demod {
 };
 
 /** Set up for @p mod; automatic lock threshold, always emitting (see gfsk_demod_set_squelch). */
-void gfsk_demod_init(struct gfsk_demod *d, enum gfsk_modulation mod);
+void gfsk_demod_init(struct gfsk_demod *demod, enum gfsk_modulation mod);
 
 /** Forget the stream: the sample counter restarts at 0, the configuration is kept. */
-void gfsk_demod_reset(struct gfsk_demod *d);
+void gfsk_demod_reset(struct gfsk_demod *demod);
 
 /**
  * @brief Squelch and lock threshold.
@@ -152,25 +152,25 @@ void gfsk_demod_reset(struct gfsk_demod *d);
  *        (RX_SYMBOLS with carrier sense off); the threshold then only restarts the acquisition
  *        for a new burst (at pwr_threshold - 3 dB; with 0 at 8 dB above the noise floor).
  */
-void gfsk_demod_set_squelch(struct gfsk_demod *d, uint8_t pwr_threshold, uint16_t hold_syms,
+void gfsk_demod_set_squelch(struct gfsk_demod *demod, uint8_t pwr_threshold, uint16_t hold_syms,
 			    bool always_emit);
 
 /**
- * @brief Run n samples (planar int8, the stream >> 6) through the demodulator.
+ * @brief Run count samples (planar int8, the stream >> 6) through the demodulator.
  *
  * Symbols appear GFSK_LAT_SYMS symbols late; gfsk_sym.t counts samples from the last reset
  * across all calls and stamps the sample at which the symbol was on the air.
  *
- * @param i, q Stream sample gfsk_demod_now() and the n after it; the GFSK_IN_HIST bytes before
+ * @param i, q Stream sample gfsk_demod_now() and the count after it; the GFSK_IN_HIST bytes before
  *        them must be readable (the samples pushed before, where there are any: the history;
  *        after a reset or a gap they are garbage and never used). On the ESP32-S3 the vector
  *        unit computes the FIR when the address of every sample is its index modulo 16 (as the
- *        ring reader lays the planes out) and the GFSK_IN_TAIL bytes after the n samples are
+ *        ring reader lays the planes out) and the GFSK_IN_TAIL bytes after the count samples are
  *        readable too; otherwise C does, bit for bit the same.
- * @param out_cap At least GFSK_OUT_CAP(n); symbols beyond it are dropped.
+ * @param out_cap At least GFSK_OUT_CAP(count); symbols beyond it are dropped.
  * @return Symbols written.
  */
-size_t gfsk_demod_push(struct gfsk_demod *d, const int8_t *i, const int8_t *q, size_t n,
+size_t gfsk_demod_push(struct gfsk_demod *demod, const int8_t *i, const int8_t *q, size_t count,
 		       struct gfsk_sym *out, size_t out_cap);
 
 /**
@@ -194,31 +194,31 @@ uint32_t gfsk_demod_groups_check(uint32_t seed);
 uint32_t gfsk_demod_slice_check(uint32_t seed);
 
 /** Emit the symbols still in the look-ahead (end of a stream, mode change). */
-size_t gfsk_demod_flush(struct gfsk_demod *d, struct gfsk_sym *out, size_t out_cap);
+size_t gfsk_demod_flush(struct gfsk_demod *demod, struct gfsk_sym *out, size_t out_cap);
 
 /**
  * The ring dropped @p n_lost samples: the counter jumps over them so t stays right, the pending
  * symbols are emitted by the next push, and the filter and the estimates restart.
  */
-void gfsk_demod_gap(struct gfsk_demod *d, uint32_t n_lost);
+void gfsk_demod_gap(struct gfsk_demod *demod, uint32_t n_lost);
 
 /** Smoothed in-channel power now, pwr units (noise floor when idle). */
-uint8_t gfsk_demod_level(const struct gfsk_demod *d);
+uint8_t gfsk_demod_level(const struct gfsk_demod *demod);
 
 /** Tracked noise floor (the automatic lock threshold minus 8 dB), pwr units. */
-uint8_t gfsk_demod_noise_floor(const struct gfsk_demod *d);
+uint8_t gfsk_demod_noise_floor(const struct gfsk_demod *demod);
 
 /**
  * Carrier offset of the last burst in Hz (positive: the signal is above its nominal frequency),
  * from the middle of the two levels against their distance; rough (+-25 %), for diagnostics
  * and an offset correction of the LO. 0 before the first burst.
  */
-int32_t gfsk_demod_cfo_hz(const struct gfsk_demod *d);
+int32_t gfsk_demod_cfo_hz(const struct gfsk_demod *demod);
 
 /** Samples consumed so far (the index of the next one). */
-static inline uint32_t gfsk_demod_now(const struct gfsk_demod *d)
+static inline uint32_t gfsk_demod_now(const struct gfsk_demod *demod)
 {
-	return d->n;
+	return demod->n;
 }
 
 /**
@@ -226,10 +226,10 @@ static inline uint32_t gfsk_demod_now(const struct gfsk_demod *d)
  * symbols with t below it have been emitted or never will be. For filling the idle time between
  * bursts when the squelch is closed.
  */
-uint32_t gfsk_demod_horizon(const struct gfsk_demod *d);
+uint32_t gfsk_demod_horizon(const struct gfsk_demod *demod);
 
 /** Power measure S (8 A^2 for a tone of amplitude A) to pwr units, and back. */
-uint8_t gfsk_pwr_from_s(uint32_t s);
+uint8_t gfsk_pwr_from_s(uint32_t power_sum);
 uint32_t gfsk_s_from_pwr(uint8_t pwr);
 
 #ifdef GFSK_PROF

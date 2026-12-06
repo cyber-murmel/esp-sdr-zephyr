@@ -49,9 +49,9 @@ int ubt_rssi_dbm_x2(uint8_t pwr)
 	return (int)pwr - 200 + k_half_db;
 }
 
-static int8_t sat8(int v)
+static int8_t sat8(int value)
 {
-	return (int8_t)(v > INT8_MAX ? INT8_MAX : (v < INT8_MIN ? INT8_MIN : v));
+	return (int8_t)(value > INT8_MAX ? INT8_MAX : (value < INT8_MIN ? INT8_MIN : value));
 }
 
 int8_t ubt_rssi_raw(uint8_t pwr)
@@ -75,20 +75,20 @@ int8_t ubt_rssi_br_to_dbm(int8_t rssi)
 	return 0;
 }
 
-static int clampi(int v, int lo, int hi)
+static int clampi(int value, int low, int high)
 {
-	return v < lo ? lo : (v > hi ? hi : v);
+	return value < low ? low : (value > high ? high : value);
 }
 
 int8_t ubt_rssi_br_raw_from_dbm(int dbm)
 {
 	/* The inverse of each segment of the host's map, then the best of the neighbours. */
-	const int c[3] = {
+	const int centers[3] = {
 		clampi(-28 + (dbm - (dbm < 0 ? 3 : -3)) / 6, -48, -45),
 		clampi(62 + (dbm * 110 + (dbm < 0 ? -49 : 49)) / 99, -44, 30),
 		clampi(35 + (dbm * 11 + (dbm < 0 ? -30 : 30)) / 60, 31, 35),
 	};
-	int best = c[1], best_err = 1000;
+	int best = centers[1], best_err = 1000;
 
 	if (dbm <= -120) {
 		return -128;
@@ -96,14 +96,14 @@ int8_t ubt_rssi_br_raw_from_dbm(int dbm)
 	if (dbm >= 0) {
 		return 36;
 	}
-	for (int s = 0; s < 3; s++) {
-		for (int r = c[s] - 1; r <= c[s] + 1; r++) {
-			int err = ubt_rssi_br_to_dbm((int8_t)r) - dbm;
+	for (int step = 0; step < 3; step++) {
+		for (int raw = centers[step] - 1; raw <= centers[step] + 1; raw++) {
+			int err = ubt_rssi_br_to_dbm((int8_t)raw) - dbm;
 
 			err = err < 0 ? -err : err;
 			if (err < best_err) {
 				best_err = err;
-				best = r;
+				best = raw;
 			}
 		}
 	}
@@ -115,46 +115,46 @@ int8_t ubt_rssi_br_raw(uint8_t pwr)
 	return ubt_rssi_br_raw_from_dbm((ubt_rssi_dbm_x2(pwr) + 1) >> 1);
 }
 
-void ubt_rssi_blk_reset(struct ubt_rssi_blk *b)
+void ubt_rssi_blk_reset(struct ubt_rssi_blk *block)
 {
-	b->n = 0;
-	b->sum = 0;
-	b->max = INT8_MIN;
-	b->min = INT8_MAX;
+	block->n = 0;
+	block->sum = 0;
+	block->max = INT8_MIN;
+	block->min = INT8_MAX;
 }
 
-void ubt_rssi_blk_add(struct ubt_rssi_blk *b, int8_t v)
+void ubt_rssi_blk_add(struct ubt_rssi_blk *block, int8_t value)
 {
-	b->max = v > b->max ? v : b->max;
-	b->min = v < b->min ? v : b->min;
-	b->sum += (int32_t)v * 256; /* scaled int math (x256) */
-	if (b->n < UINT16_MAX) {
-		b->n++;
+	block->max = value > block->max ? value : block->max;
+	block->min = value < block->min ? value : block->min;
+	block->sum += (int32_t)value * 256; /* scaled int math (x256) */
+	if (block->n < UINT16_MAX) {
+		block->n++;
 	}
 }
 
-uint8_t ubt_rssi_blk_count(const struct ubt_rssi_blk *b)
+uint8_t ubt_rssi_blk_count(const struct ubt_rssi_blk *block)
 {
-	return (uint8_t)(b->n > 255U ? 255U : b->n);
+	return (uint8_t)(block->n > 255U ? 255U : block->n);
 }
 
-int32_t ubt_rssi_blk_avg_x256(const struct ubt_rssi_blk *b)
+int32_t ubt_rssi_blk_avg_x256(const struct ubt_rssi_blk *block)
 {
-	int32_t half = (int32_t)(b->n / 2U);
+	int32_t half = (int32_t)(block->n / 2U);
 
-	if (b->n == 0U) {
+	if (block->n == 0U) {
 		return 0;
 	}
-	return (b->sum + (b->sum < 0 ? -half : half)) / (int32_t)b->n;
+	return (block->sum + (block->sum < 0 ? -half : half)) / (int32_t)block->n;
 }
 
-void ubt_rssi_init(struct ubt_rssi *r)
+void ubt_rssi_init(struct ubt_rssi *rssi)
 {
-	r->cs_no_squelch = false;
-	r->cs_req = UBT_SQUELCH_MIN;
-	r->cs_cur = UBT_SQUELCH_MIN;
+	rssi->cs_no_squelch = false;
+	rssi->cs_req = UBT_SQUELCH_MIN;
+	rssi->cs_cur = UBT_SQUELCH_MIN;
 	for (unsigned int i = 0; i < UBT_RSSI_CHANNELS; i++) {
-		r->iir[i] = IIR_NONE;
+		rssi->iir[i] = IIR_NONE;
 	}
 }
 
@@ -167,110 +167,110 @@ static unsigned int chan_slot(uint16_t mhz)
 	return (unsigned int)(mhz - 2402U);
 }
 
-void ubt_rssi_set_squelch(struct ubt_rssi *r, int8_t req)
+void ubt_rssi_set_squelch(struct ubt_rssi *rssi, int8_t req)
 {
-	r->cs_req = req;
+	rssi->cs_req = req;
 }
 
-int8_t ubt_rssi_get_squelch(const struct ubt_rssi *r)
+int8_t ubt_rssi_get_squelch(const struct ubt_rssi *rssi)
 {
-	return r->cs_req;
+	return rssi->cs_req;
 }
 
 /*
  * cs_threshold_set(): the CC2400's carrier sense threshold is in 4 dB steps, written as
  * ((level + 56) & 0xfc); the level in force is what that register value stands for.
  */
-void ubt_rssi_squelch_update(struct ubt_rssi *r, uint16_t channel_mhz)
+void ubt_rssi_squelch_update(struct ubt_rssi *rssi, uint16_t channel_mhz)
 {
 	int level;
 
-	if (r->cs_req > 0) {
+	if (rssi->cs_req > 0) {
 		/* Relative: this many dB over the channel's average. */
-		level = ubt_rssi_iir_get(r, channel_mhz) - UBT_RSSI_OFFSET + r->cs_req;
+		level = ubt_rssi_iir_get(rssi, channel_mhz) - UBT_RSSI_OFFSET + rssi->cs_req;
 	} else {
-		level = r->cs_req;
+		level = rssi->cs_req;
 	}
 	level = level < UBT_SQUELCH_MIN ? UBT_SQUELCH_MIN : level;
 	level = level > UBT_SQUELCH_MAX ? UBT_SQUELCH_MAX : level;
-	r->cs_no_squelch = level <= UBT_SQUELCH_MIN;
-	r->cs_cur = (int8_t)((int8_t)((level + 56) & 0xfc) - 56);
+	rssi->cs_no_squelch = level <= UBT_SQUELCH_MIN;
+	rssi->cs_cur = (int8_t)((int8_t)((level + 56) & 0xfc) - 56);
 }
 
-uint8_t ubt_rssi_squelch_pwr(const struct ubt_rssi *r)
+uint8_t ubt_rssi_squelch_pwr(const struct ubt_rssi *rssi)
 {
-	int p;
+	int power;
 
-	if (r->cs_no_squelch) {
+	if (rssi->cs_no_squelch) {
 		return 0;
 	}
 	/* pwr = dBm_x2 + 200 - k, at least 1 (0 means no squelch to the demodulator). */
-	p = 2 * r->cs_cur + 200 - k_half_db;
-	return (uint8_t)(p < 1 ? 1 : (p > 255 ? 255 : p));
+	power = 2 * rssi->cs_cur + 200 - k_half_db;
+	return (uint8_t)(power < 1 ? 1 : (power > 255 ? 255 : power));
 }
 
-int ubt_rssi_squelch_raw(const struct ubt_rssi *r)
+int ubt_rssi_squelch_raw(const struct ubt_rssi *rssi)
 {
-	return r->cs_cur + UBT_RSSI_OFFSET;
+	return rssi->cs_cur + UBT_RSSI_OFFSET;
 }
 
-void ubt_rssi_iir_update(struct ubt_rssi *r, uint16_t channel_mhz, const struct ubt_rssi_blk *b)
+void ubt_rssi_iir_update(struct ubt_rssi *rssi, uint16_t channel_mhz, const struct ubt_rssi_blk *block)
 {
 	unsigned int i = chan_slot(channel_mhz);
 	int32_t avg, acc;
 
-	if (b->n == 0U) {
+	if (block->n == 0U) {
 		return; /* upstream averaged 0 in: an error, not a measurement */
 	}
-	avg = ubt_rssi_blk_avg_x256(b);
-	if (r->iir[i] == IIR_NONE) {
-		r->iir[i] = (int16_t)avg;
+	avg = ubt_rssi_blk_avg_x256(block);
+	if (rssi->iir[i] == IIR_NONE) {
+		rssi->iir[i] = (int16_t)avg;
 		return;
 	}
 	/* IIR using scaled int math (x256) */
-	acc = (int32_t)r->iir[i] * (256 - RSSI_IIR_ALPHA) + avg * RSSI_IIR_ALPHA;
-	r->iir[i] = (int16_t)((acc + 128) >> 8);
+	acc = (int32_t)rssi->iir[i] * (256 - RSSI_IIR_ALPHA) + avg * RSSI_IIR_ALPHA;
+	rssi->iir[i] = (int16_t)((acc + 128) >> 8);
 }
 
-int8_t ubt_rssi_iir_get(const struct ubt_rssi *r, uint16_t channel_mhz)
+int8_t ubt_rssi_iir_get(const struct ubt_rssi *rssi, uint16_t channel_mhz)
 {
-	int16_t v = r->iir[chan_slot(channel_mhz)];
+	int16_t value = rssi->iir[chan_slot(channel_mhz)];
 
-	if (v == IIR_NONE) {
+	if (value == IIR_NONE) {
 		return UBT_RSSI_NOISE_RAW;
 	}
-	return (int8_t)((v + 128) >> 8);
+	return (int8_t)((value + 128) >> 8);
 }
 
-void ubt_floor_hist_init(struct ubt_floor_hist *h)
+void ubt_floor_hist_init(struct ubt_floor_hist *hist)
 {
-	memset(h, 0, sizeof(*h));
+	memset(hist, 0, sizeof(*hist));
 }
 
 ESP_SDR_CODE(SAMPLE, ubt_floor_hist_add)
-void ubt_floor_hist_add(struct ubt_floor_hist *h, uint8_t pwr)
+void ubt_floor_hist_add(struct ubt_floor_hist *hist, uint8_t pwr)
 {
-	uint16_t *c = &h->n[pwr >> 1];
+	uint16_t *bin = &hist->n[pwr >> 1];
 
-	if (*c != UINT16_MAX) {
-		(*c)++;
-		h->total++;
+	if (*bin != UINT16_MAX) {
+		(*bin)++;
+		hist->total++;
 	}
 }
 
-uint8_t ubt_floor_hist_get(const struct ubt_floor_hist *h)
+uint8_t ubt_floor_hist_get(const struct ubt_floor_hist *hist)
 {
-	uint32_t want = (h->total * UBT_FLOOR_PCT + 99U) / 100U;
+	uint32_t want = (hist->total * UBT_FLOOR_PCT + 99U) / 100U;
 	uint32_t sum = 0;
 
-	if (h->total == 0U) {
+	if (hist->total == 0U) {
 		return 0;
 	}
-	for (unsigned int b = 0; b < UBT_FLOOR_BINS; b++) {
-		sum += h->n[b];
+	for (unsigned int bin = 0; bin < UBT_FLOOR_BINS; bin++) {
+		sum += hist->n[bin];
 		if (sum >= want) {
 			/* The bin's middle, then the offset. */
-			return (uint8_t)clampi((int)(2U * b + 1U) + UBT_FLOOR_OFFSET, 1, 255);
+			return (uint8_t)clampi((int)(2U * bin + 1U) + UBT_FLOOR_OFFSET, 1, 255);
 		}
 	}
 	return 255;

@@ -63,54 +63,54 @@ const int16_t ubt_specan_w256[UBT_SPECAN_N] __attribute__((aligned(16))) = {
 	804,   32757, -32757, 804,
 };
 
-void ubt_specan_fft_ref(int16_t *iq)
+void ubt_specan_fft_ref(int16_t *iq_data)
 {
-	const int16_t *w = ubt_specan_w256;
-	unsigned int ie = 1;
+	const int16_t *window = ubt_specan_w256;
+	unsigned int stride = 1;
 
-	for (unsigned int n2 = HALF; n2 > 0U; n2 >>= 1, ie <<= 1) {
-		unsigned int ia = 0;
+	for (unsigned int half_size = HALF; half_size > 0U; half_size >>= 1, stride <<= 1) {
+		unsigned int index_a = 0;
 
-		for (unsigned int j = 0; j < ie; j++, ia += n2) {
-			int64_t c = w[2U * j], s = w[2U * j + 1U];
+		for (unsigned int j = 0; j < stride; j++, index_a += half_size) {
+			int64_t twiddle_re = window[2U * j], twiddle_im = window[2U * j + 1U];
 
-			for (unsigned int i = 0; i < n2; i++, ia++) {
-				int16_t *a = &iq[2U * ia], *b = &iq[2U * (ia + n2)];
-				int64_t tr = c * b[0] + s * b[1], ti = c * b[1] - s * b[0];
-				int64_t ar = (int64_t)a[0] * 0x7fff, ai = (int64_t)a[1] * 0x7fff;
+			for (unsigned int i = 0; i < half_size; i++, index_a++) {
+				int16_t *pair_a = &iq_data[2U * index_a], *pair_b = &iq_data[2U * (index_a + half_size)];
+				int64_t prod_re = twiddle_re * pair_b[0] + twiddle_im * pair_b[1], prod_im = twiddle_re * pair_b[1] - twiddle_im * pair_b[0];
+				int64_t acc_re = (int64_t)pair_a[0] * 0x7fff, acc_im = (int64_t)pair_a[1] * 0x7fff;
 
 				/* (a -+ t) / 2 with the kernel's rounding: sum + 0x7fff, then
 				 * >> 16. */
-				b[0] = (int16_t)((ar - tr + 0x7fff) >> 16);
-				b[1] = (int16_t)((ai - ti + 0x7fff) >> 16);
-				a[0] = (int16_t)((ar + tr + 0x7fff) >> 16);
-				a[1] = (int16_t)((ai + ti + 0x7fff) >> 16);
+				pair_b[0] = (int16_t)((acc_re - prod_re + 0x7fff) >> 16);
+				pair_b[1] = (int16_t)((acc_im - prod_im + 0x7fff) >> 16);
+				pair_a[0] = (int16_t)((acc_re + prod_re + 0x7fff) >> 16);
+				pair_a[1] = (int16_t)((acc_im + prod_im + 0x7fff) >> 16);
 			}
 		}
 	}
 }
 
-void ubt_specan_init(struct ubt_specan *s, ubt_specan_fft_fn fft, unsigned int in_shift)
+void ubt_specan_init(struct ubt_specan *specan, ubt_specan_fft_fn fft, unsigned int in_shift)
 {
-	s->fft = fft;
-	s->in_shift = (uint8_t)(in_shift > 5U ? 5U : in_shift);
-	ubt_specan_begin(s);
+	specan->fft = fft;
+	specan->in_shift = (uint8_t)(in_shift > 5U ? 5U : in_shift);
+	ubt_specan_begin(specan);
 }
 
-void ubt_specan_begin(struct ubt_specan *s)
+void ubt_specan_begin(struct ubt_specan *specan)
 {
-	s->frames = 0;
-	memset(s->acc, 0, sizeof(s->acc));
+	specan->frames = 0;
+	memset(specan->acc, 0, sizeof(specan->acc));
 }
 
-void ubt_specan_dc(const uint32_t *w, size_t n, int *dc_i, int *dc_q)
+void ubt_specan_dc(const uint32_t *words, size_t count, int *dc_i, int *dc_q)
 {
-	int32_t si = 0, sq = 0;
+	int32_t sum_i = 0, sum_q = 0;
 	size_t cnt = 0;
 
-	for (size_t k = 0; k < n; k += 8U, cnt++) {
-		si += (int32_t)(w[k] << 12) >> 22;
-		sq += (int32_t)(w[k] << 22) >> 22;
+	for (size_t k = 0; k < count; k += 8U, cnt++) {
+		sum_i += (int32_t)(words[k] << 12) >> 22;
+		sum_q += (int32_t)(words[k] << 22) >> 22;
 	}
 	if (cnt == 0U) {
 		*dc_i = 0;
@@ -118,63 +118,63 @@ void ubt_specan_dc(const uint32_t *w, size_t n, int *dc_i, int *dc_q)
 		return;
 	}
 	/* Rounded to nearest. */
-	*dc_i = (int)((si + (int32_t)(cnt / 2U) * (si < 0 ? -1 : 1)) / (int32_t)cnt);
-	*dc_q = (int)((sq + (int32_t)(cnt / 2U) * (sq < 0 ? -1 : 1)) / (int32_t)cnt);
+	*dc_i = (int)((sum_i + (int32_t)(cnt / 2U) * (sum_i < 0 ? -1 : 1)) / (int32_t)cnt);
+	*dc_q = (int)((sum_q + (int32_t)(cnt / 2U) * (sum_q < 0 ? -1 : 1)) / (int32_t)cnt);
 }
 
 UBT_HOT(SAMPLE, ubt_specan_decode)
-void ubt_specan_decode(const uint32_t *w, int dc_i, int dc_q, unsigned int in_shift,
-			       int16_t *iq)
+void ubt_specan_decode(const uint32_t *words, int dc_i, int dc_q, unsigned int in_shift,
+			       int16_t *iq_data)
 {
 	const unsigned int sh = 15U - in_shift;
 	const int32_t rnd = 1 << (sh - 1U);
 
-	for (unsigned int n = 0; n < UBT_SPECAN_N; n++) {
-		uint32_t v = w[n];
-		int32_t win = hann[n <= HALF ? n : UBT_SPECAN_N - n];
-		int32_t i = ((int32_t)(v << 12) >> 22) - dc_i,
-			q = ((int32_t)(v << 22) >> 22) - dc_q;
+	for (unsigned int sample = 0; sample < UBT_SPECAN_N; sample++) {
+		uint32_t word = words[sample];
+		int32_t win = hann[sample <= HALF ? sample : UBT_SPECAN_N - sample];
+		int32_t i = ((int32_t)(word << 12) >> 22) - dc_i,
+			q = ((int32_t)(word << 22) >> 22) - dc_q;
 
-		iq[2U * n] = (int16_t)((i * win + rnd) >> sh);
-		iq[2U * n + 1U] = (int16_t)((q * win + rnd) >> sh);
+		iq_data[2U * sample] = (int16_t)((i * win + rnd) >> sh);
+		iq_data[2U * sample + 1U] = (int16_t)((q * win + rnd) >> sh);
 	}
 }
 
 UBT_HOT(SAMPLE, ubt_specan_accum)
-void ubt_specan_accum(uint32_t *acc, const int16_t *iq)
+void ubt_specan_accum(uint32_t *acc, const int16_t *iq_data)
 {
 	for (unsigned int k = 0; k < UBT_SPECAN_N; k++) {
-		int32_t re = iq[2U * k], im = iq[2U * k + 1U];
+		int32_t real = iq_data[2U * k], imag = iq_data[2U * k + 1U];
 
-		acc[k] += (uint32_t)(re * re + im * im);
+		acc[k] += (uint32_t)(real * real + imag * imag);
 	}
 }
 
 UBT_HOT(CHUNK, ubt_specan_frame)
-bool ubt_specan_frame(struct ubt_specan *s, const uint32_t *w, int dc_i, int dc_q)
+bool ubt_specan_frame(struct ubt_specan *specan, const uint32_t *words, int dc_i, int dc_q)
 {
-	if (s->frames >= UBT_SPECAN_FRAMES_MAX) {
+	if (specan->frames >= UBT_SPECAN_FRAMES_MAX) {
 		return false;
 	}
-	ubt_specan_decode(w, dc_i, dc_q, s->in_shift, s->iq);
-	s->fft(s->iq);
-	ubt_specan_accum(s->acc, s->iq);
-	s->frames++;
+	ubt_specan_decode(words, dc_i, dc_q, specan->in_shift, specan->iq);
+	specan->fft(specan->iq);
+	ubt_specan_accum(specan->acc, specan->iq);
+	specan->frames++;
 	return true;
 }
 
-unsigned int ubt_specan_capture(struct ubt_specan *s, const uint32_t *w, size_t n,
+unsigned int ubt_specan_capture(struct ubt_specan *specan, const uint32_t *words, size_t word_count,
 				unsigned int stride, unsigned int max_frames)
 {
 	unsigned int done = 0;
 	int dc_i, dc_q;
 
-	if (n < UBT_SPECAN_N || stride == 0U) {
+	if (word_count < UBT_SPECAN_N || stride == 0U) {
 		return 0;
 	}
-	ubt_specan_dc(w, n, &dc_i, &dc_q);
-	for (size_t at = 0; at + UBT_SPECAN_N <= n && done < max_frames; at += stride) {
-		if (!ubt_specan_frame(s, w + at, dc_i, dc_q)) {
+	ubt_specan_dc(words, word_count, &dc_i, &dc_q);
+	for (size_t offset = 0; offset + UBT_SPECAN_N <= word_count && done < max_frames; offset += stride) {
+		if (!ubt_specan_frame(specan, words + offset, dc_i, dc_q)) {
 			break;
 		}
 		done++;
@@ -184,52 +184,52 @@ unsigned int ubt_specan_capture(struct ubt_specan *s, const uint32_t *w, size_t 
 
 /* ---------------------------------------------------------------- levels */
 
-static int floor_div(int a, int b)
+static int floor_div(int numerator, int divisor)
 {
-	int q = a / b;
+	int q = numerator / divisor;
 
-	return (a % b != 0 && ((a < 0) != (b < 0))) ? q - 1 : q;
+	return (numerator % divisor != 0 && ((numerator < 0) != (divisor < 0))) ? q - 1 : q;
 }
 
-static unsigned int rev8(unsigned int v)
+static unsigned int rev8(unsigned int value)
 {
-	v = ((v & 0xf0U) >> 4) | ((v & 0x0fU) << 4);
-	v = ((v & 0xccU) >> 2) | ((v & 0x33U) << 2);
-	return ((v & 0xaaU) >> 1) | ((v & 0x55U) << 1);
+	value = ((value & 0xf0U) >> 4) | ((value & 0x0fU) << 4);
+	value = ((value & 0xccU) >> 2) | ((value & 0x33U) << 2);
+	return ((value & 0xaaU) >> 1) | ((value & 0x55U) << 1);
 }
 
-uint64_t ubt_specan_chan_power(const struct ubt_specan *s, int offset_mhz,
+uint64_t ubt_specan_chan_power(const struct ubt_specan *specan, int offset_mhz,
 			       const struct ubt_specan_cal *cal)
 {
-	int d = cal != NULL && cal->mirror ? -offset_mhz : offset_mhz;
-	int lo = (2 * d - 1) * (CHAN_32 / 2), hi = (2 * d + 1) * (CHAN_32 / 2);
-	int kmin = floor_div(lo, CELL_32) - 1, kmax = floor_div(hi, CELL_32) + 1;
+	int mirrored_mhz = cal != NULL && cal->mirror ? -offset_mhz : offset_mhz;
+	int band_lo = (2 * mirrored_mhz - 1) * (CHAN_32 / 2), band_hi = (2 * mirrored_mhz + 1) * (CHAN_32 / 2);
+	int kmin = floor_div(band_lo, CELL_32) - 1, kmax = floor_div(band_hi, CELL_32) + 1;
 	uint64_t sum = 0;
 
 	for (int k = kmin; k <= kmax; k++) {
-		int cl = (2 * k - 1) * (CELL_32 / 2), ch = (2 * k + 1) * (CELL_32 / 2);
-		int ov = (hi < ch ? hi : ch) - (lo > cl ? lo : cl);
-		unsigned int nk = (unsigned int)k & (UBT_SPECAN_N - 1U);
+		int cell_lo = (2 * k - 1) * (CELL_32 / 2), cell_hi = (2 * k + 1) * (CELL_32 / 2);
+		int overlap = (band_hi < cell_hi ? band_hi : cell_hi) - (band_lo > cell_lo ? band_lo : cell_lo);
+		unsigned int bin = (unsigned int)k & (UBT_SPECAN_N - 1U);
 
-		if (ov <= 0 || k < -(int)HALF || k >= (int)HALF) {
+		if (overlap <= 0 || k < -(int)HALF || k >= (int)HALF) {
 			continue;
 		}
-		sum += (uint64_t)s->acc[rev8(nk)] * (uint64_t)ov *
-		       (cal != NULL && cal->flat != NULL ? cal->flat[nk] : 4096U);
+		sum += (uint64_t)specan->acc[rev8(bin)] * (uint64_t)overlap *
+		       (cal != NULL && cal->flat != NULL ? cal->flat[bin] : 4096U);
 	}
 	return sum >> 12;
 }
 
 /* 65536 log2(x), x >= 1. */
-static uint32_t log2_q16(uint64_t x)
+static uint32_t log2_q16(uint64_t value)
 {
-	unsigned int msb = 63U - (unsigned int)__builtin_clzll(x);
-	uint32_t m = (uint32_t)(msb >= 31U ? x >> (msb - 31U) : x << (31U - msb)) & 0x7fffffffU;
-	unsigned int idx = m >> 26;
-	uint32_t t = (m >> 10) & 0xffffU;
+	unsigned int msb = 63U - (unsigned int)__builtin_clzll(value);
+	uint32_t mantissa = (uint32_t)(msb >= 31U ? value >> (msb - 31U) : value << (31U - msb)) & 0x7fffffffU;
+	unsigned int idx = mantissa >> 26;
+	uint32_t fraction = (mantissa >> 10) & 0xffffU;
 
 	return (msb << 16) + log2_tab[idx] +
-	       (uint32_t)(((uint64_t)(log2_tab[idx + 1U] - log2_tab[idx]) * t) >> 16);
+	       (uint32_t)(((uint64_t)(log2_tab[idx + 1U] - log2_tab[idx]) * fraction) >> 16);
 }
 
 /* 256 * 10 log10(2) * log2: 6165 / 2^19 * 65536 = 770.6. */
@@ -251,27 +251,27 @@ int32_t ubt_specan_dbfs_q8(uint64_t power, unsigned int frames, unsigned int in_
 	return db_q8(log2_q16(power)) - db_q8(log2_q16(frames)) - ref - (int32_t)(in_shift * 1541U);
 }
 
-int8_t ubt_specan_channel_raw(const struct ubt_specan *s, int offset_mhz,
+int8_t ubt_specan_channel_raw(const struct ubt_specan *specan, int offset_mhz,
 			      const struct ubt_specan_cal *cal)
 {
-	int32_t l = ubt_specan_dbfs_q8(ubt_specan_chan_power(s, offset_mhz, cal), s->frames,
-				       s->in_shift);
-	int32_t v;
+	int32_t level_q8 = ubt_specan_dbfs_q8(ubt_specan_chan_power(specan, offset_mhz, cal), specan->frames,
+				       specan->in_shift);
+	int32_t value;
 
-	if (l == INT32_MIN) {
+	if (level_q8 == INT32_MIN) {
 		return INT8_MIN;
 	}
-	v = (l + cal->fs_dbm_q8 + UBT_RSSI_OFFSET * 256 + 128) >> 8;
-	return (int8_t)(v < INT8_MIN ? INT8_MIN : (v > INT8_MAX ? INT8_MAX : v));
+	value = (level_q8 + cal->fs_dbm_q8 + UBT_RSSI_OFFSET * 256 + 128) >> 8;
+	return (int8_t)(value < INT8_MIN ? INT8_MIN : (value > INT8_MAX ? INT8_MAX : value));
 }
 
-int32_t ubt_specan_cal_fs_dbm(const struct ubt_specan *s, int offset_mhz,
+int32_t ubt_specan_cal_fs_dbm(const struct ubt_specan *specan, int offset_mhz,
 			      const struct ubt_specan_cal *cal, int32_t known_dbm_q8)
 {
-	int32_t l = ubt_specan_dbfs_q8(ubt_specan_chan_power(s, offset_mhz, cal), s->frames,
-				       s->in_shift);
+	int32_t level_q8 = ubt_specan_dbfs_q8(ubt_specan_chan_power(specan, offset_mhz, cal), specan->frames,
+				       specan->in_shift);
 
-	return l == INT32_MIN ? INT32_MIN : known_dbm_q8 - l;
+	return level_q8 == INT32_MIN ? INT32_MIN : known_dbm_q8 - level_q8;
 }
 
 /* ---------------------------------------------------------------- planning */
@@ -284,39 +284,88 @@ void ubt_specan_cfg_default(struct ubt_specan_cfg *cfg)
 	cfg->lo_max_mhz = UINT16_MAX;
 }
 
-static int iabs(int v)
+static int iabs(int value)
 {
-	return v < 0 ? -v : v;
+	return value < 0 ? -value : value;
 }
 
 /* Whether every channel of [low, high] has a placement among lo[0..n). */
-static bool plan_covers(const struct ubt_specan_plan *p, const int *lo, unsigned int n)
+static bool plan_covers(const struct ubt_specan_plan *plan, const int *centers, unsigned int center_count)
 {
-	for (int f = p->low; f <= p->high; f++) {
-		bool ok = false;
+	for (int freq_mhz = plan->low; freq_mhz <= plan->high; freq_mhz++) {
+		bool covered = false;
 
-		for (unsigned int i = 0; i < n && !ok; i++) {
-			int d = iabs(f - lo[i]);
+		for (unsigned int i = 0; i < center_count && !covered; i++) {
+			int distance = iabs(freq_mhz - centers[i]);
 
-			ok = d >= p->excl_mhz && d <= p->span_mhz;
+			covered = distance >= plan->excl_mhz && distance <= plan->span_mhz;
 		}
-		if (!ok) {
+		if (!covered) {
 			return false;
 		}
 	}
 	return true;
 }
 
-static int clamp_lo(int v, const struct ubt_specan_cfg *cfg)
+static int clamp_lo(int value, const struct ubt_specan_cfg *cfg)
 {
-	return v < cfg->lo_min_mhz ? cfg->lo_min_mhz : (v > cfg->lo_max_mhz ? cfg->lo_max_mhz : v);
+	return value < cfg->lo_min_mhz ? cfg->lo_min_mhz : (value > cfg->lo_max_mhz ? cfg->lo_max_mhz : value);
+}
+
+/*
+ * One LO: below the range, then above it, the whole range in the window of one side.
+ * On success centers[0] holds it.
+ */
+static bool plan_one_center(const struct ubt_specan_plan *plan, const struct ubt_specan_cfg *cfg, int *centers)
+{
+	int span = plan->span_mhz, excl = plan->excl_mhz, mid = (span + excl) / 2;
+	int low = plan->low, high = plan->high;
+	int centre = (low + high) / 2;
+
+	for (int side = 0; side < 2; side++) {
+		int value;
+
+		if (side == 0) {
+			value = centre - mid;
+			value = low - value < excl ? low - excl : value;
+			value = high - value > span ? high - span : value;
+		} else {
+			value = centre + mid;
+			value = value - high < excl ? high + excl : value;
+			value = value - low > span ? low + span : value;
+		}
+		centers[0] = clamp_lo(value, cfg);
+		if (plan_covers(plan, centers, 1U)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* center_count LOs one window apart, centred on the range; false if they do not cover it. */
+static bool plan_centers(const struct ubt_specan_plan *plan, const struct ubt_specan_cfg *cfg, int *centers,
+			 unsigned int center_count)
+{
+	int span = plan->span_mhz, excl = plan->excl_mhz, smax = span - excl + 1;
+	int range = plan->high - plan->low + 1;
+	int cov = 2 * span + 1 + (int)(center_count - 1U) * smax;
+	int first;
+
+	if (cov < range) {
+		return false;
+	}
+	first = plan->low + span - (cov - range) / 2;
+	for (unsigned int i = 0; i < center_count; i++) {
+		centers[i] = clamp_lo(first + (int)i * smax, cfg);
+	}
+	return plan_covers(plan, centers, center_count);
 }
 
 int ubt_specan_plan(struct ubt_specan_plan *plan, uint16_t low, uint16_t high,
 		    const struct ubt_specan_cfg *cfg)
 {
 	struct ubt_specan_cfg def;
-	int lo[UBT_SPECAN_LO_MAX];
+	int centers[UBT_SPECAN_LO_MAX];
 	int span, excl, smax, mid, range;
 
 	if (cfg == NULL) {
@@ -337,49 +386,16 @@ int ubt_specan_plan(struct ubt_specan_plan *plan, uint16_t low, uint16_t high,
 	plan->span_mhz = (uint8_t)span;
 	plan->excl_mhz = (uint8_t)excl;
 
-	for (unsigned int n = range <= smax ? 1U : 2U; n <= UBT_SPECAN_LO_MAX; n++) {
-		if (n == 1U) {
-			/* Below the range, then above it: the whole range in the window of one
-			 * side. */
-			int centre = (low + high) / 2;
+	for (unsigned int center_count = range <= smax ? 1U : 2U; center_count <= UBT_SPECAN_LO_MAX; center_count++) {
+		bool found = center_count == 1U ? plan_one_center(plan, cfg, centers)
+						: plan_centers(plan, cfg, centers, center_count);
 
-			for (int side = 0; side < 2; side++) {
-				int v;
-
-				if (side == 0) {
-					v = centre - mid;
-					v = low - v < excl ? low - excl : v;
-					v = high - v > span ? high - span : v;
-				} else {
-					v = centre + mid;
-					v = v - high < excl ? high + excl : v;
-					v = v - low > span ? low + span : v;
-				}
-				lo[0] = clamp_lo(v, cfg);
-				if (plan_covers(plan, lo, 1U)) {
-					goto found;
-				}
-			}
-		} else {
-			int cov = 2 * span + 1 + (int)(n - 1U) * smax;
-			int lo1;
-
-			if (cov < range) {
-				continue;
-			}
-			lo1 = low + span - (cov - range) / 2;
-			for (unsigned int i = 0; i < n; i++) {
-				lo[i] = clamp_lo(lo1 + (int)i * smax, cfg);
-			}
-			if (plan_covers(plan, lo, n)) {
-				goto found;
-			}
+		if (!found) {
+			continue;
 		}
-		continue;
-found:
-		plan->n_lo = (uint8_t)n;
-		for (unsigned int i = 0; i < n; i++) {
-			plan->lo_mhz[i] = (uint16_t)lo[i];
+		plan->n_lo = (uint8_t)center_count;
+		for (unsigned int i = 0; i < center_count; i++) {
+			plan->lo_mhz[i] = (uint16_t)centers[i];
 		}
 		return 0;
 	}
@@ -391,10 +407,10 @@ int ubt_specan_lo_for(const struct ubt_specan_plan *plan, uint16_t mhz)
 	int best = -1, best_score = 0, mid = (plan->span_mhz + plan->excl_mhz) / 2;
 
 	for (unsigned int i = 0; i < plan->n_lo; i++) {
-		int d = iabs((int)mhz - (int)plan->lo_mhz[i]);
-		int score = iabs(d - mid);
+		int distance = iabs((int)mhz - (int)plan->lo_mhz[i]);
+		int score = iabs(distance - mid);
 
-		if (d >= plan->excl_mhz && d <= plan->span_mhz &&
+		if (distance >= plan->excl_mhz && distance <= plan->span_mhz &&
 		    (best < 0 || score < best_score)) {
 			best = (int)i;
 			best_score = score;
@@ -403,84 +419,84 @@ int ubt_specan_lo_for(const struct ubt_specan_plan *plan, uint16_t mhz)
 	return best;
 }
 
-unsigned int ubt_specan_collect(const struct ubt_specan *s, const struct ubt_specan_plan *plan,
+unsigned int ubt_specan_collect(const struct ubt_specan *specan, const struct ubt_specan_plan *plan,
 				unsigned int lo_idx, const struct ubt_specan_cal *cal, int8_t *raw)
 {
-	unsigned int n = 0;
+	unsigned int count = 0;
 
-	for (unsigned int f = plan->low; f <= plan->high; f++) {
-		if (ubt_specan_lo_for(plan, (uint16_t)f) == (int)lo_idx) {
-			raw[f - plan->low] =
-				ubt_specan_channel_raw(s, (int)f - (int)plan->lo_mhz[lo_idx], cal);
-			n++;
+	for (unsigned int freq_mhz = plan->low; freq_mhz <= plan->high; freq_mhz++) {
+		if (ubt_specan_lo_for(plan, (uint16_t)freq_mhz) == (int)lo_idx) {
+			raw[freq_mhz - plan->low] =
+				ubt_specan_channel_raw(specan, (int)freq_mhz - (int)plan->lo_mhz[lo_idx], cal);
+			count++;
 		}
 	}
-	return n;
+	return count;
 }
 
 /* ----------------------------------------------------------------- packets */
 
-void ubt_specan_packer_init(struct ubt_specan_packer *p,
+void ubt_specan_packer_init(struct ubt_specan_packer *packer,
 			    void (*clock)(void *, uint8_t *, uint32_t *),
 			    void (*emit)(void *, const usb_pkt_rx *), void *user)
 {
-	memset(p, 0, sizeof(*p));
-	p->clock = clock;
-	p->emit = emit;
-	p->user = user;
+	memset(packer, 0, sizeof(*packer));
+	packer->clock = clock;
+	packer->emit = emit;
+	packer->user = user;
 }
 
-void ubt_specan_pack(struct ubt_specan_packer *p, uint16_t mhz, int8_t rssi)
+void ubt_specan_pack(struct ubt_specan_packer *packer, uint16_t mhz, int8_t rssi)
 {
-	uint8_t *d = &p->pkt.data[3U * p->n];
+	uint8_t *dst = &packer->pkt.data[3U * packer->n];
 
-	d[0] = (uint8_t)(mhz >> 8);
-	d[1] = (uint8_t)mhz;
-	d[2] = (uint8_t)rssi;
-	if (++p->n < UBT_SPECAN_TRIPLES) {
+	dst[0] = (uint8_t)(mhz >> 8);
+	dst[1] = (uint8_t)mhz;
+	dst[2] = (uint8_t)rssi;
+	if (++packer->n < UBT_SPECAN_TRIPLES) {
 		return;
 	}
-	p->n = 0;
+	packer->n = 0;
 	/* Upstream enqueue() for SPECAN sets only these; bytes 48 and 49 are never written. */
-	p->pkt.pkt_type = SPECAN;
-	p->pkt.status = 0;
-	p->pkt.channel = 0;
-	p->pkt.clkn_high = 0;
-	p->pkt.clk100ns = 0;
-	p->pkt.rssi_max = 0;
-	p->pkt.rssi_min = 0;
-	p->pkt.rssi_avg = 0;
-	p->pkt.rssi_count = 0;
-	p->pkt.reserved[0] = 0;
-	p->pkt.reserved[1] = 0;
-	p->pkt.data[3U * UBT_SPECAN_TRIPLES] = 0;
-	p->pkt.data[3U * UBT_SPECAN_TRIPLES + 1U] = 0;
-	if (p->clock != NULL) {
-		p->clock(p->user, &p->pkt.clkn_high, &p->pkt.clk100ns);
+	packer->pkt.pkt_type = SPECAN;
+	packer->pkt.status = 0;
+	packer->pkt.channel = 0;
+	packer->pkt.clkn_high = 0;
+	packer->pkt.clk100ns = 0;
+	packer->pkt.rssi_max = 0;
+	packer->pkt.rssi_min = 0;
+	packer->pkt.rssi_avg = 0;
+	packer->pkt.rssi_count = 0;
+	packer->pkt.reserved[0] = 0;
+	packer->pkt.reserved[1] = 0;
+	packer->pkt.data[3U * UBT_SPECAN_TRIPLES] = 0;
+	packer->pkt.data[3U * UBT_SPECAN_TRIPLES + 1U] = 0;
+	if (packer->clock != NULL) {
+		packer->clock(packer->user, &packer->pkt.clkn_high, &packer->pkt.clk100ns);
 	}
-	if (p->emit != NULL) {
-		p->emit(p->user, &p->pkt);
+	if (packer->emit != NULL) {
+		packer->emit(packer->user, &packer->pkt);
 	}
 }
 
-void ubt_specan_pack_sweep(struct ubt_specan_packer *p, uint16_t low, uint16_t high,
+void ubt_specan_pack_sweep(struct ubt_specan_packer *packer, uint16_t low, uint16_t high,
 			   const int8_t *raw)
 {
-	for (unsigned int f = low; f <= high; f++) {
-		ubt_specan_pack(p, (uint16_t)f, raw[f - low]);
+	for (unsigned int freq_mhz = low; freq_mhz <= high; freq_mhz++) {
+		ubt_specan_pack(packer, (uint16_t)freq_mhz, raw[freq_mhz - low]);
 	}
 }
 
 /* -------------------------------------------------------------- cost model */
 
 uint32_t ubt_specan_sweep_us(unsigned int n_lo, unsigned int frames,
-			     const struct ubt_specan_model *m)
+			     const struct ubt_specan_model *model)
 {
-	uint32_t rc = m->retune_us + m->capture_us;
-	uint32_t dsp = frames * (m->decode_us + m->fft_us + m->accum_us);
+	uint32_t retune_capture_us = model->retune_us + model->capture_us;
+	uint32_t dsp = frames * (model->decode_us + model->fft_us + model->accum_us);
 
-	if (m->overlap) {
-		return n_lo * (rc > dsp ? rc : dsp);
+	if (model->overlap) {
+		return n_lo * (retune_capture_us > dsp ? retune_capture_us : dsp);
 	}
-	return n_lo * (rc + dsp) + m->sweep_us;
+	return n_lo * (retune_capture_us + dsp) + model->sweep_us;
 }

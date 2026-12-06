@@ -37,16 +37,16 @@ static ESP_SDR_DATA(BULK, queue_slots) usb_pkt_rx queue_slots[UBT_QUEUE_SLOTS];
 static const struct gpio_dt_spec led = GPIO_DT_SPEC_GET(DT_ALIAS(led0), gpios);
 #endif
 
-static void plat_led(unsigned int which, bool on)
+static void plat_led(unsigned int which, bool lit)
 {
 	/* The board has one LED: USR drives it, RX and TX are only remembered. */
 #if DT_NODE_HAS_STATUS(DT_ALIAS(led0), okay)
 	if (which == 0U && gpio_is_ready_dt(&led)) {
-		(void)gpio_pin_set_dt(&led, on ? 1 : 0);
+		(void)gpio_pin_set_dt(&led, lit ? 1 : 0);
 	}
 #else
 	ARG_UNUSED(which);
-	ARG_UNUSED(on);
+	ARG_UNUSED(lit);
 #endif
 }
 
@@ -68,14 +68,14 @@ static bool plat_reset(bool dfu)
 static void plat_serial(uint8_t serial[16])
 {
 	uint8_t id[8] = {0};
-	ssize_t n = hwinfo_get_device_id(id, sizeof(id));
+	ssize_t len = hwinfo_get_device_id(id, sizeof(id));
 
 	memset(serial, 0, 16);
-	if (n > 6) {
-		n = 6;
+	if (len > 6) {
+		len = 6;
 	}
-	if (n > 0) {
-		memcpy(&serial[16 - n], id, (size_t)n);
+	if (len > 0) {
+		memcpy(&serial[16 - len], id, (size_t)len);
 	}
 }
 

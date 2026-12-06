@@ -54,38 +54,38 @@ struct ubt_sring_rd {
 };
 
 /* A new run, whose stream starts at 0: the sink's side, before the sink runs. */
-static inline void ubt_sring_holes_reset(struct ubt_sring_holes *h)
+static inline void ubt_sring_holes_reset(struct ubt_sring_holes *holes)
 {
-	atomic_set(&h->count, 0);
+	atomic_set(&holes->count, 0);
 }
 
 /* A new run: the reader's side (its counters stay). */
-static inline void ubt_sring_rd_reset(struct ubt_sring_rd *rd)
+static inline void ubt_sring_rd_reset(struct ubt_sring_rd *reader)
 {
-	rd->r = 0;
-	rd->hole = 0;
+	reader->r = 0;
+	reader->hole = 0;
 }
 
 /* The sink, the only writer: record the hole [start, end) before it publishes samples after it. */
-static inline void ubt_sring_hole_put(struct ubt_sring_holes *h, uint32_t start, uint32_t end)
+static inline void ubt_sring_hole_put(struct ubt_sring_holes *holes, uint32_t start, uint32_t end)
 {
-	uint32_t k = (uint32_t)atomic_get(&h->count);
+	uint32_t k = (uint32_t)atomic_get(&holes->count);
 
-	atomic_set(&h->start[k % UBT_SRING_HOLES], (atomic_val_t)start);
-	atomic_set(&h->end[k % UBT_SRING_HOLES], (atomic_val_t)end);
-	atomic_set(&h->count, (atomic_val_t)(k + 1U));
+	atomic_set(&holes->start[k % UBT_SRING_HOLES], (atomic_val_t)start);
+	atomic_set(&holes->end[k % UBT_SRING_HOLES], (atomic_val_t)end);
+	atomic_set(&holes->count, (atomic_val_t)(k + 1U));
 }
 
 /*
  * Hole k, read as recorded unless the sink may have begun to reuse its record meanwhile: it does
  * once its count reaches k + UBT_SRING_HOLES.
  */
-static inline bool ubt_sring_hole_get(const struct ubt_sring_holes *h, uint32_t k, uint32_t *start,
+static inline bool ubt_sring_hole_get(const struct ubt_sring_holes *holes, uint32_t k, uint32_t *start,
 				      uint32_t *end)
 {
-	*start = (uint32_t)atomic_get(&h->start[k % UBT_SRING_HOLES]);
-	*end = (uint32_t)atomic_get(&h->end[k % UBT_SRING_HOLES]);
-	return (uint32_t)atomic_get(&h->count) - k < UBT_SRING_HOLES;
+	*start = (uint32_t)atomic_get(&holes->start[k % UBT_SRING_HOLES]);
+	*end = (uint32_t)atomic_get(&holes->end[k % UBT_SRING_HOLES]);
+	return (uint32_t)atomic_get(&holes->count) - k < UBT_SRING_HOLES;
 }
 
 /*
@@ -95,46 +95,46 @@ static inline bool ubt_sring_hole_get(const struct ubt_sring_holes *h, uint32_t 
  * and CPU 0 lapped two to three times as often (the instruction cache,
  * doc/apps/ubertooth-internals.md).
  */
-static inline uint32_t ubt_sring_take_holes(struct ubt_sring_rd *rd,
-					    const struct ubt_sring_holes *h, uint32_t w,
+static inline uint32_t ubt_sring_take_holes(struct ubt_sring_rd *reader,
+					    const struct ubt_sring_holes *holes, uint32_t write_pos,
 					    uint32_t count, uint32_t avail, uint32_t *gap)
 {
-	while (rd->hole != count) {
+	while (reader->hole != count) {
 		uint32_t start;
 		uint32_t end;
 
-		if (!ubt_sring_hole_get(h, rd->hole, &start, &end)) {
+		if (!ubt_sring_hole_get(holes, reader->hole, &start, &end)) {
 			/*
 			 * The sink reused records the reader had not taken. Their holes lay
 			 * before the newest one: drop the stream up to its end or to the
 			 * writer, as for a lap.
 			 */
-			uint32_t to;
+			uint32_t target_pos;
 
-			if (!ubt_sring_hole_get(h, count - 1U, &start, &end)) {
+			if (!ubt_sring_hole_get(holes, count - 1U, &start, &end)) {
 				return 0;
 			}
-			to = (int32_t)(end - w) > 0 ? end : w;
-			if ((int32_t)(to - rd->r) > 0) {
-				*gap += to - rd->r;
-				rd->r = to;
+			target_pos = (int32_t)(end - write_pos) > 0 ? end : write_pos;
+			if ((int32_t)(target_pos - reader->r) > 0) {
+				*gap += target_pos - reader->r;
+				reader->r = target_pos;
 			}
-			rd->hole = count;
-			rd->lost++;
-			return (int32_t)(w - rd->r) > 0 ? w - rd->r : 0U;
+			reader->hole = count;
+			reader->lost++;
+			return (int32_t)(write_pos - reader->r) > 0 ? write_pos - reader->r : 0U;
 		}
-		if ((int32_t)(start - rd->r) > 0) {
+		if ((int32_t)(start - reader->r) > 0) {
 			/* Deliver what precedes the hole first. */
-			return MIN(avail, start - rd->r);
+			return MIN(avail, start - reader->r);
 		}
-		if ((int32_t)(end - rd->r) > 0) {
-			rd->queued += count - rd->hole > 1U ? 1U : 0U;
-			*gap += end - rd->r;
-			rd->r = end;
+		if ((int32_t)(end - reader->r) > 0) {
+			reader->queued += count - reader->hole > 1U ? 1U : 0U;
+			*gap += end - reader->r;
+			reader->r = end;
 			/* The sink records a hole before it publishes w past its end. */
-			avail = (int32_t)(w - rd->r) > 0 ? w - rd->r : 0U;
+			avail = (int32_t)(write_pos - reader->r) > 0 ? write_pos - reader->r : 0U;
 		}
-		rd->hole++;
+		reader->hole++;
 	}
 	return avail;
 }
@@ -144,37 +144,37 @@ static inline uint32_t ubt_sring_take_holes(struct ubt_sring_rd *rd,
  * take now from rd->r on (0: none), at most max, with *first = rd->r and *gap the samples skipped
  * before it. ring: the ring's length in samples, less what a copy reads before rd->r.
  */
-static inline uint32_t ubt_sring_begin(struct ubt_sring_rd *rd, const struct ubt_sring_holes *h,
-				       uint32_t w, uint32_t wmax, uint32_t count, uint32_t ring,
+static inline uint32_t ubt_sring_begin(struct ubt_sring_rd *reader, const struct ubt_sring_holes *holes,
+				       uint32_t write_pos, uint32_t wmax, uint32_t count, uint32_t ring,
 				       size_t max, uint32_t *first, uint32_t *gap)
 {
 	uint32_t avail;
-	uint32_t n;
+	uint32_t taken;
 
 	*gap = 0;
-	if ((int32_t)(wmax - rd->r) > (int32_t)ring) {
+	if ((int32_t)(wmax - reader->r) > (int32_t)ring) {
 		/*
 		 * The writer lapped the reader: skip to where three quarters of the ring are left.
 		 * A lap of the modes is a short stretch of load: skipping to the writer instead
 		 * lost some 8100 samples a lap where this loses 2000, with as many laps (2 minute
 		 * sniffs of a busy channel, 2026-11-12).
 		 */
-		uint32_t to = wmax - (ring - ring / 4U);
+		uint32_t target_pos = wmax - (ring - ring / 4U);
 
-		*gap = to - rd->r;
-		rd->overrun += *gap;
-		rd->r = to;
+		*gap = target_pos - reader->r;
+		reader->overrun += *gap;
+		reader->r = target_pos;
 	}
 	/* Behind w after skipping a hole recorded after its reading of w: nothing yet. */
-	avail = (int32_t)(w - rd->r) > 0 ? w - rd->r : 0U;
-	if (count != rd->hole) {
-		avail = ubt_sring_take_holes(rd, h, w, count, avail, gap);
+	avail = (int32_t)(write_pos - reader->r) > 0 ? write_pos - reader->r : 0U;
+	if (count != reader->hole) {
+		avail = ubt_sring_take_holes(reader, holes, write_pos, count, avail, gap);
 	}
-	n = MIN((uint32_t)max, avail);
-	if (n != 0U) {
-		*first = rd->r;
+	taken = MIN((uint32_t)max, avail);
+	if (taken != 0U) {
+		*first = reader->r;
 	}
-	return n;
+	return taken;
 }
 
 /*
@@ -183,16 +183,16 @@ static inline uint32_t ubt_sring_begin(struct ubt_sring_rd *rd, const struct ubt
  * dropped as a gap up to w (one reading of the writer: the gap reported and the new read position
  * agree). Otherwise the n samples from rd->r on count as read.
  */
-static inline bool ubt_sring_commit(struct ubt_sring_rd *rd, uint32_t wmax, uint32_t w,
-				    uint32_t ring, uint32_t from, uint32_t n, uint32_t *gap)
+static inline bool ubt_sring_commit(struct ubt_sring_rd *reader, uint32_t wmax, uint32_t write_pos,
+				    uint32_t ring, uint32_t from, uint32_t copied, uint32_t *gap)
 {
 	if (wmax - from > ring) {
-		*gap += w - rd->r;
-		rd->overrun += w - rd->r;
-		rd->r = w;
+		*gap += write_pos - reader->r;
+		reader->overrun += write_pos - reader->r;
+		reader->r = write_pos;
 		return false;
 	}
-	rd->r += n;
+	reader->r += copied;
 	return true;
 }
 

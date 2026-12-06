@@ -162,16 +162,16 @@ void ubt_usb_kick(void)
 /* Hold an empty POLL until a packet is queued or ubt_poll_hold_ms pass (usbd thread). */
 static void poll_hold(void)
 {
-	int ms = ubt_poll_hold_ms;
+	int hold_ms = ubt_poll_hold_ms;
 
-	if (ms <= 0 || (dev->mode != MODE_BT_FOLLOW_LE && dev->mode != MODE_BT_PROMISC_LE) ||
+	if (hold_ms <= 0 || (dev->mode != MODE_BT_FOLLOW_LE && dev->mode != MODE_BT_PROMISC_LE) ||
 	    ubt_queue_count(&dev->queue) != 0U) {
 		return;
 	}
 	k_sem_reset(&poll_sem);
 	/* A packet queued before the reset is in the count; one after it gives the semaphore. */
 	if (ubt_queue_count(&dev->queue) == 0U) {
-		(void)k_sem_take(&poll_sem, K_MSEC(ms));
+		(void)k_sem_take(&poll_sem, K_MSEC(hold_ms));
 	}
 }
 
@@ -187,16 +187,16 @@ static void arm_fixed_flags(void)
 static int submit(unsigned int slot, size_t len)
 {
 	struct net_buf *buf;
-	struct udc_buf_info *bi;
+	struct udc_buf_info *buf_info;
 	int err;
 
 	buf = net_buf_alloc_with_data(&ubt_ep_pool, stage[slot], len, K_NO_WAIT);
 	if (buf == NULL) {
 		return -ENOMEM;
 	}
-	bi = udc_get_buf_info(buf);
-	memset(bi, 0, sizeof(*bi));
-	bi->ep = ubt_desc.in_ep.bEndpointAddress;
+	buf_info = udc_get_buf_info(buf);
+	memset(buf_info, 0, sizeof(*buf_info));
+	buf_info->ep = ubt_desc.in_ep.bEndpointAddress;
 	err = usbd_ep_enqueue(ubt_c_data, buf);
 	if (err != 0) {
 		net_buf_unref(buf);
@@ -297,7 +297,7 @@ static int ubt_request(struct usbd_class_data *const c_data, struct net_buf *buf
 static struct net_buf *ubt_control_to_host(struct usbd_class_data *c_data,
 					   const struct usb_setup_packet *const setup)
 {
-	struct ubt_req r = {
+	struct ubt_req req = {
 		.request = setup->bRequest,
 		.in = true,
 		.value = setup->wValue,
@@ -312,7 +312,7 @@ static struct net_buf *ubt_control_to_host(struct usbd_class_data *c_data,
 	}
 	if (setup->wLength == 0U) {
 		/* Nothing goes back; the stack answers with the status stage. */
-		(void)ubt_ctrl(dev, &r, req_data, 0);
+		(void)ubt_ctrl(dev, &req, req_data, 0);
 		return NULL;
 	}
 	if (setup->bRequest == UBERTOOTH_POLL) {
@@ -322,7 +322,7 @@ static struct net_buf *ubt_control_to_host(struct usbd_class_data *c_data,
 	if (buf == NULL) {
 		return NULL;
 	}
-	len = ubt_ctrl(dev, &r, buf->data, MIN(setup->wLength, net_buf_tailroom(buf)));
+	len = ubt_ctrl(dev, &req, buf->data, MIN(setup->wLength, net_buf_tailroom(buf)));
 	if (len < 0) {
 		LOG_DBG("request %u to host fails (%d)", setup->bRequest, len);
 		net_buf_unref(buf);
@@ -336,7 +336,7 @@ static int ubt_control_to_dev(struct usbd_class_data *c_data,
 			      const struct usb_setup_packet *const setup,
 			      const struct net_buf *const buf)
 {
-	struct ubt_req r = {
+	struct ubt_req req = {
 		.request = setup->bRequest,
 		.in = false,
 		.value = setup->wValue,
@@ -358,7 +358,7 @@ static int ubt_control_to_dev(struct usbd_class_data *c_data,
 		len = MIN(buf->len, REQ_DATA_MAX);
 		memcpy(req_data, buf->data, len);
 	}
-	ret = ubt_ctrl(dev, &r, req_data, len);
+	ret = ubt_ctrl(dev, &req, req_data, len);
 	if (ret < 0) {
 		LOG_DBG("request %u to device fails (%d)", setup->bRequest, ret);
 		return ret;
@@ -418,9 +418,9 @@ static const struct usbd_class_api ubt_api = {
 
 USBD_DEFINE_CLASS(ubertooth, &ubt_api, NULL, &ubt_vregs);
 
-void ubt_usb_init(struct ubt_dev *d)
+void ubt_usb_init(struct ubt_dev *ubt_device)
 {
-	dev = d;
+	dev = ubt_device;
 	k_work_init(&tx_work, tx_work_fn);
 	k_work_init_delayable(&keepalive_work, keepalive_fn);
 }

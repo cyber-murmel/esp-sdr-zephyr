@@ -77,29 +77,29 @@ struct ubt_br {
  * @param stamp May be NULL: the 4 MS/s sample index then maps to 2.5 clk100ns per sample from 0.
  * @param rssi Squelch (CS_TRIGGER, RSSI_TRIGGER) and the per channel average of rssi_avg.
  */
-void ubt_br_init(struct ubt_br *b, ubt_br_emit_fn emit, ubt_br_stamp_fn stamp, void *ctx,
+void ubt_br_init(struct ubt_br *br_state, ubt_br_emit_fn emit, ubt_br_stamp_fn stamp, void *ctx,
 		 struct ubt_rssi *rssi);
 
 /**
  * The radio was retuned or hopped (the demodulator restarts its sample counter at 0): drop the
  * partial block and flag the first block that follows with DISCARD, as upstream after hop().
  */
-void ubt_br_retune(struct ubt_br *b, uint16_t channel_mhz);
+void ubt_br_retune(struct ubt_br *br_state, uint16_t channel_mhz);
 
 /** Idle blocks sent in a row before further ones are dropped; 0 sends all (upstream behaviour). */
-void ubt_br_set_drop(struct ubt_br *b, uint16_t after_idle_blocks);
+void ubt_br_set_drop(struct ubt_br *br_state, uint16_t after_idle_blocks);
 
 /** The input lost samples (the ring reported a gap): the next block gets DMA_OVERFLOW. */
-void ubt_br_gap(struct ubt_br *b);
+void ubt_br_gap(struct ubt_br *br_state);
 
 /** Symbols from the demodulator, in order. */
-void ubt_br_push(struct ubt_br *b, const struct gfsk_sym *s, size_t n);
+void ubt_br_push(struct ubt_br *br_state, const struct gfsk_sym *syms, size_t count);
 
 /**
  * Nothing will be emitted with a decision instant before @p horizon (gfsk_demod_horizon()):
  * fill the idle time up to it, at the power level @p idle_pwr (gfsk_demod_level()).
  */
-void ubt_br_advance(struct ubt_br *b, uint32_t horizon, uint8_t idle_pwr);
+void ubt_br_advance(struct ubt_br *br_state, uint32_t horizon, uint8_t idle_pwr);
 
 /**
  * Upstream hop() for HOP_SWEEP and HOP_AFH: 32 MHz on from @p mhz, wrapping over the 79 channels

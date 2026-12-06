@@ -33,19 +33,19 @@ static struct {
 static struct k_thread thread;
 
 /* XMAS: the one LED blinks (upstream runs a light show on the three of an Ubertooth One). */
-static void xmas_run(struct ubt_dev *d)
+static void xmas_run(struct ubt_dev *dev)
 {
-	bool on = false;
+	bool lit = false;
 
-	while (d->requested_mode == MODE_XMAS) {
-		on = !on;
-		if (d->plat->led != NULL) {
-			d->plat->led(0, on);
+	while (dev->requested_mode == MODE_XMAS) {
+		lit = !lit;
+		if (dev->plat->led != NULL) {
+			dev->plat->led(0, lit);
 		}
 		k_sleep(K_MSEC(100));
 	}
-	if (d->plat->led != NULL) {
-		d->plat->led(0, false);
+	if (dev->plat->led != NULL) {
+		dev->plat->led(0, false);
 	}
 }
 
@@ -141,14 +141,14 @@ static void mode_thread(void *p1, void *p2, void *p3)
 	}
 }
 
-void ubt_mode_init(struct ubt_dev *d)
+void ubt_mode_init(struct ubt_dev *ubt_device)
 {
 	k_tid_t tid;
 
-	dev = d;
-	d->supported_modes = 0;
+	dev = ubt_device;
+	ubt_device->supported_modes = 0;
 	for (size_t i = 0; i < ARRAY_SIZE(modes); i++) {
-		d->supported_modes |= UBT_MODE_BIT(modes[i]->mode);
+		ubt_device->supported_modes |= UBT_MODE_BIT(modes[i]->mode);
 	}
 	tid = k_thread_create(&thread, mode_high.stack, K_KERNEL_STACK_SIZEOF(mode_high.stack), mode_thread, NULL, NULL,
 			      NULL, THREAD_PRIO, 0, K_FOREVER);

@@ -59,7 +59,7 @@
  * The calibration of the single receiver, applied by ubt_rssi_raw() and friends: dBm in half
  * dB = pwr - 200 + k. A global because the per symbol users hold only a function pointer.
  */
-void ubt_rssi_set_cal(int k_half_db);
+void ubt_rssi_set_cal(int k);
 int ubt_rssi_get_cal(void);
 
 /** Symbol power to dBm in half dB steps. */
@@ -75,7 +75,7 @@ int8_t ubt_rssi_br_raw_from_dbm(int dbm);
 int8_t ubt_rssi_br_raw(uint8_t pwr);
 
 /** The host's cc2400_rssi_to_dbm() (host/libubertooth/src/ubertooth_callback.c), unchanged. */
-int8_t ubt_rssi_br_to_dbm(int8_t raw);
+int8_t ubt_rssi_br_to_dbm(int8_t rssi);
 
 /** Statistics of the RSSI over one USB block, as upstream's rssi_add(). */
 struct ubt_rssi_blk {
@@ -86,11 +86,11 @@ struct ubt_rssi_blk {
 	int32_t sum;
 };
 
-void ubt_rssi_blk_reset(struct ubt_rssi_blk *b);
-void ubt_rssi_blk_add(struct ubt_rssi_blk *b, int8_t raw);
-uint8_t ubt_rssi_blk_count(const struct ubt_rssi_blk *b);
+void ubt_rssi_blk_reset(struct ubt_rssi_blk *block);
+void ubt_rssi_blk_add(struct ubt_rssi_blk *block, int8_t value);
+uint8_t ubt_rssi_blk_count(const struct ubt_rssi_blk *block);
 /** The average, scaled by 256 (0 if empty). */
-int32_t ubt_rssi_blk_avg_x256(const struct ubt_rssi_blk *b);
+int32_t ubt_rssi_blk_avg_x256(const struct ubt_rssi_blk *block);
 
 /** Carrier sense and the per channel average of upstream's ubertooth_cs.c and ubertooth_rssi.c. */
 struct ubt_rssi {
@@ -104,31 +104,31 @@ struct ubt_rssi {
 };
 
 /** cs_reset() and rssi_reset(): no squelch, no history. */
-void ubt_rssi_init(struct ubt_rssi *r);
+void ubt_rssi_init(struct ubt_rssi *rssi);
 
 /** SET_SQUELCH: remember the request; ubt_rssi_squelch_update() applies it. */
-void ubt_rssi_set_squelch(struct ubt_rssi *r, int8_t req);
+void ubt_rssi_set_squelch(struct ubt_rssi *rssi, int8_t req);
 
 /** GET_SQUELCH: the request as made. */
-int8_t ubt_rssi_get_squelch(const struct ubt_rssi *r);
+int8_t ubt_rssi_get_squelch(const struct ubt_rssi *rssi);
 
 /**
  * cs_threshold_calc_and_set(): apply the request for @p channel_mhz (a relative request needs
  * the channel's average). Call after SET_SQUELCH, a channel change and a hop.
  */
-void ubt_rssi_squelch_update(struct ubt_rssi *r, uint16_t channel_mhz);
+void ubt_rssi_squelch_update(struct ubt_rssi *rssi, uint16_t channel_mhz);
 
 /** The demodulator's squelch threshold (pwr units) for the level in force; 0: no squelch. */
-uint8_t ubt_rssi_squelch_pwr(const struct ubt_rssi *r);
+uint8_t ubt_rssi_squelch_pwr(const struct ubt_rssi *rssi);
 
 /** Raw byte of the threshold in force (cs_cur + 54), as upstream compared rssi_max with. */
-int ubt_rssi_squelch_raw(const struct ubt_rssi *r);
+int ubt_rssi_squelch_raw(const struct ubt_rssi *rssi);
 
 /** rssi_iir_update(): fold the block into its channel's average. Empty blocks are skipped. */
-void ubt_rssi_iir_update(struct ubt_rssi *r, uint16_t channel_mhz, const struct ubt_rssi_blk *b);
+void ubt_rssi_iir_update(struct ubt_rssi *rssi, uint16_t channel_mhz, const struct ubt_rssi_blk *block);
 
 /** rssi_get_avg(): the channel's average raw byte. */
-int8_t ubt_rssi_iir_get(const struct ubt_rssi *r, uint16_t channel_mhz);
+int8_t ubt_rssi_iir_get(const struct ubt_rssi *rssi, uint16_t channel_mhz);
 
 /*
  * Noise floor from the symbols of a measurement (the demodulator always emitting): a low
@@ -176,10 +176,10 @@ extern const uint8_t ubt_guard_drop_x2[UBT_GUARD_LEVELS];
 /* The guard's thresholds for lib/esp_sdr's clip guard (esp_sdr_gain_guard.h). */
 extern const struct esp_sdr_gain_guard_cfg ubt_guard_cfg;
 
-void ubt_floor_hist_init(struct ubt_floor_hist *h);
-void ubt_floor_hist_add(struct ubt_floor_hist *h, uint8_t pwr);
+void ubt_floor_hist_init(struct ubt_floor_hist *hist);
+void ubt_floor_hist_add(struct ubt_floor_hist *hist, uint8_t pwr);
 
 /** The floor in pwr units, 0 without symbols. */
-uint8_t ubt_floor_hist_get(const struct ubt_floor_hist *h);
+uint8_t ubt_floor_hist_get(const struct ubt_floor_hist *hist);
 
 #endif /* UBT_RSSI_H_ */

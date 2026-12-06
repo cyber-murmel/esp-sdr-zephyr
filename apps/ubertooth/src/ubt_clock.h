@@ -26,24 +26,24 @@ struct ubt_clock {
 	int32_t drift_ppm;
 };
 
-void ubt_clock_init(struct ubt_clock *c, uint32_t cyc_per_100ns, uint64_t now_cyc);
+void ubt_clock_init(struct ubt_clock *clock, uint32_t cyc_per_100ns, uint64_t now_cyc);
 
 /* The timeline in 100 ns units at cycle count @p cyc. */
-uint64_t ubt_clock_t100(const struct ubt_clock *c, uint64_t cyc);
+uint64_t ubt_clock_t100(const struct ubt_clock *clock, uint64_t cyc);
 
 /* The cycle count at which the timeline reaches @p t100 (for timers). */
-uint64_t ubt_clock_cyc_at(const struct ubt_clock *c, uint64_t t100);
+uint64_t ubt_clock_cyc_at(const struct ubt_clock *clock, uint64_t t100);
 
-void ubt_clock_rebase(struct ubt_clock *c, uint64_t now_cyc);
+void ubt_clock_rebase(struct ubt_clock *clock, uint64_t now_cyc);
 
 /* CLKN (3.2 kHz ticks, 32 bit as the CC2400 firmware keeps it). */
-uint32_t ubt_clock_clkn(const struct ubt_clock *c, uint64_t cyc);
+uint32_t ubt_clock_clkn(const struct ubt_clock *clock, uint64_t cyc);
 
 /* The packet fields for a time: clkn_high = (CLKN >> 20) & 0xff, clk100ns = 3125 * (CLKN & 0xfffff) + sub tick. */
 void ubt_clock_split(uint64_t t100, uint8_t *clkn_high, uint32_t *clk100ns);
 
 /* SET_CLOCK: CLKN becomes @p clkn, the sub tick phase stays. */
-void ubt_clock_set_clkn(struct ubt_clock *c, uint64_t now_cyc, uint32_t clkn);
+void ubt_clock_set_clkn(struct ubt_clock *clock, uint64_t now_cyc, uint32_t clkn);
 
 /*
  * START_HOPPING: @p clkn_offset ticks are added, then the TRIM_CLOCK phase
@@ -51,10 +51,10 @@ void ubt_clock_set_clkn(struct ubt_clock *c, uint64_t now_cyc, uint32_t clkn);
  * units (0 to 3124), or advanced by 6250 - @p offset (3125 to 6249), as the
  * timer reload does upstream.
  */
-void ubt_clock_skew(struct ubt_clock *c, uint64_t now_cyc, uint32_t clkn_offset, uint16_t offset);
-void ubt_clock_trim(struct ubt_clock *c, uint64_t now_cyc, uint16_t offset);
+void ubt_clock_skew(struct ubt_clock *clock, uint64_t now_cyc, uint32_t clkn_offset, uint16_t offset);
+void ubt_clock_trim(struct ubt_clock *clock, uint64_t now_cyc, uint16_t offset);
 
 /* FIX_CLOCK_DRIFT: add @p ppm to the drift sum (int16 like upstream, saturating). */
-void ubt_clock_fix_drift(struct ubt_clock *c, uint64_t now_cyc, int16_t ppm);
+void ubt_clock_fix_drift(struct ubt_clock *clock, uint64_t now_cyc, int16_t ppm);
 
 #endif /* UBT_CLOCK_H_ */

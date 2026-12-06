@@ -106,18 +106,18 @@ struct le_conn_pkt {
  * The packet as the finder emitted it: pk (an LE_PACKET), info (ubt_le's side information,
  * valid inside the emit callback) and the clk100ns unwrapper of the glue.
  */
-static inline struct le_conn_pkt le_conn_pkt_from_usb(const usb_pkt_rx *pk,
+static inline struct le_conn_pkt le_conn_pkt_from_usb(const usb_pkt_rx *usb_pkt,
 						      const struct ubt_le_info *info,
 						      struct ubt_clk_unwrap *unwrap)
 {
-	struct le_conn_pkt p;
+	struct le_conn_pkt pkt;
 
-	p.mhz = (uint16_t)(pk->channel + 2402U);
-	p.t = ubt_clk_unwrap(unwrap, pk->clk100ns);
-	p.pdu = &pk->data[4];
-	p.len = info->pdu_len < UBT_LE_USB_BODY ? info->pdu_len : (uint16_t)UBT_LE_USB_BODY;
-	p.crc_ok = info->crc_ok;
-	return p;
+	pkt.mhz = (uint16_t)(usb_pkt->channel + 2402U);
+	pkt.t = ubt_clk_unwrap(unwrap, usb_pkt->clk100ns);
+	pkt.pdu = &usb_pkt->data[4];
+	pkt.len = info->pdu_len < UBT_LE_USB_BODY ? info->pdu_len : (uint16_t)UBT_LE_USB_BODY;
+	pkt.crc_ok = info->crc_ok;
+	return pkt;
 }
 
 struct le_conn_action {
@@ -200,18 +200,18 @@ struct le_conn {
 };
 
 void le_conn_cfg_default(struct le_conn_cfg *cfg);
-void le_conn_init(struct le_conn *c, const struct le_conn_cfg *cfg);
+void le_conn_init(struct le_conn *conn, const struct le_conn_cfg *cfg);
 
 /*
  * A packet. In LE_CONN_ADV only a CONNECT_REQ matters (the target filter is the finder's):
  * the result is the plan for the first event. Otherwise it is a packet of the planned event.
  * now >= the end of the packet.
  */
-struct le_conn_action le_conn_packet(struct le_conn *c, const struct le_conn_pkt *p, uint64_t now);
+struct le_conn_action le_conn_packet(struct le_conn *conn, const struct le_conn_pkt *pkt, uint64_t now);
 /* Time passed: closes the event when its deadline is over. */
-struct le_conn_action le_conn_tick(struct le_conn *c, uint64_t now);
+struct le_conn_action le_conn_tick(struct le_conn *conn, uint64_t now);
 /* UBERTOOTH_CANCEL_FOLLOW: stop following. */
-struct le_conn_action le_conn_cancel(struct le_conn *c);
+struct le_conn_action le_conn_cancel(struct le_conn *conn);
 
 /* A connection found by promiscuous mode: parameters and the packet that completed it. */
 struct le_conn_known {
@@ -222,26 +222,26 @@ struct le_conn_known {
 	uint8_t chan_idx; /* channel index of the packet at t */
 	uint64_t t;       /* start of that packet (master or slave) */
 };
-struct le_conn_action le_conn_start_known(struct le_conn *c, const struct le_conn_known *k,
+struct le_conn_action le_conn_start_known(struct le_conn *conn, const struct le_conn_known *k,
 					  uint64_t now);
 
 /* The hand over from promiscuous mode, once pm->phase is UBT_PM_DONE. */
-static inline struct le_conn_known le_conn_known_from_promisc(const struct ubt_promisc *pm)
+static inline struct le_conn_known le_conn_known_from_promisc(const struct ubt_promisc *promisc)
 {
-	struct le_conn_known k = {pm->aa,  pm->crc_init, pm->interval,
-				  pm->hop, pm->last_idx, pm->t_last_pkt};
+	struct le_conn_known k = {promisc->aa,  promisc->crc_init, promisc->interval,
+				  promisc->hop, promisc->last_idx, promisc->t_last_pkt};
 
 	return k;
 }
 
-static inline bool le_conn_following(const struct le_conn *c)
+static inline bool le_conn_following(const struct le_conn *conn)
 {
-	return c->state != LE_CONN_ADV;
+	return conn->state != LE_CONN_ADV;
 }
 
 /* Channel index (0..36) of connection event ev under the current map. */
-unsigned int le_conn_chan_idx(const struct le_conn *c, uint32_t ev);
+unsigned int le_conn_chan_idx(const struct le_conn *conn, uint32_t event_counter);
 /* CSA #2 pseudo random number of an event counter (Core Vol 6 Part B 4.5.8.3). */
-uint16_t le_conn_csa2_prn(uint16_t counter, uint32_t aa);
+uint16_t le_conn_csa2_prn(uint16_t counter, uint32_t access_addr);
 
 #endif /* LE_CONN_H_ */

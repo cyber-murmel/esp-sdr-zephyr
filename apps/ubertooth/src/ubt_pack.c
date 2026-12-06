@@ -33,22 +33,22 @@ static bool pack_vec ESP_SDR_DATA(STATE, pack_vec);
 
 /* x >> 6 up to 127 (the -fs/4 mix can make +8192, one past int8 after the shift). */
 ESP_SDR_CODE(COLD, pack_c)
-static void pack_c(int8_t *di, int8_t *dq, const int16_t *i, const int16_t *q, size_t n)
+static void pack_c(int8_t *dst_i, int8_t *dst_q, const int16_t *i, const int16_t *q, size_t count)
 {
-	for (size_t k = 0; k < n; k++) {
-		di[k] = (int8_t)MIN(i[k] >> UBT_PACK_SHIFT, 127);
-		dq[k] = (int8_t)MIN(q[k] >> UBT_PACK_SHIFT, 127);
+	for (size_t k = 0; k < count; k++) {
+		dst_i[k] = (int8_t)MIN(i[k] >> UBT_PACK_SHIFT, 127);
+		dst_q[k] = (int8_t)MIN(q[k] >> UBT_PACK_SHIFT, 127);
 	}
 }
 
 UBT_HOT(PACED_SAMPLE, ubt_pack)
-size_t ubt_pack(int8_t *di, int8_t *dq, const int16_t *i, const int16_t *q, size_t n)
+size_t ubt_pack(int8_t *dst_i, int8_t *dst_q, const int16_t *i, const int16_t *q, size_t count)
 {
 	if (!pack_vec) {
 		return 0;
 	}
-	ubt_pack8(di, dq, i, q, n, pack_k);
-	return n;
+	ubt_pack8(dst_i, dst_q, i, q, count, pack_k);
+	return count;
 }
 
 /*
@@ -64,28 +64,28 @@ static int pack_selftest(void)
 	static ESP_SDR_DATA(BULK, sq) int16_t sq[160] __aligned(16);
 	static ESP_SDR_DATA(BULK, a) int8_t a[2][144] __aligned(16);
 	static ESP_SDR_DATA(BULK, b) int8_t b[2][144] __aligned(16);
-	uint32_t x = k_cycle_get_32() | 1U;
+	uint32_t rng_state = k_cycle_get_32() | 1U;
 	uint32_t bad = 0;
 
-	for (uint32_t c = 0; c < 1600U; c++) {
-		size_t n = c % 100U, off = (c / 100U) % 16U, src = (c / 7U) % 8U;
+	for (uint32_t round = 0; round < 1600U; round++) {
+		size_t length_bytes = round % 100U, off = (round / 100U) % 16U, src = (round / 7U) % 8U;
 		unsigned int key;
 
 		for (size_t k = 0; k < ARRAY_SIZE(si); k++) {
-			x ^= x << 13;
-			x ^= x >> 17;
-			x ^= x << 5;
-			si[k] = (int16_t)x;
+			rng_state ^= rng_state << 13;
+			rng_state ^= rng_state >> 17;
+			rng_state ^= rng_state << 5;
+			si[k] = (int16_t)rng_state;
 			/* Every other case within the stream's +-8192. */
-			sq[k] = (c & 1U) != 0U ? (int16_t)(x >> 16) :
-						 (int16_t)(((x >> 16) % 16385U) - 8192U);
+			sq[k] = (round & 1U) != 0U ? (int16_t)(rng_state >> 16) :
+						 (int16_t)(((rng_state >> 16) % 16385U) - 8192U);
 		}
 		memset(a, 0x5a, sizeof(a));
 		memset(b, 0x5a, sizeof(b));
-		pack_c(&a[0][16 + off], &a[1][16 + off], &si[src], &sq[src], n);
+		pack_c(&a[0][16 + off], &a[1][16 + off], &si[src], &sq[src], length_bytes);
 		key = arch_irq_lock();
 		esp_sdr_pie_enable();
-		ubt_pack8(&b[0][16 + off], &b[1][16 + off], &si[src], &sq[src], n, pack_k);
+		ubt_pack8(&b[0][16 + off], &b[1][16 + off], &si[src], &sq[src], length_bytes, pack_k);
 		arch_irq_unlock(key);
 		bad += memcmp(a, b, sizeof(a)) != 0 ? 1U : 0U;
 	}

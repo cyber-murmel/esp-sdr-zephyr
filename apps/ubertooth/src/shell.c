@@ -45,9 +45,9 @@ static int cmd_status(const struct shell *sh, size_t argc, char **argv)
 /* ubt tune <mhz a> <mhz b> [n]: time esp_sdr_set_freq() alternating between two frequencies. */
 static int cmd_tune(const struct shell *sh, size_t argc, char **argv)
 {
-	unsigned long a = strtoul(argv[1], NULL, 10);
-	unsigned long b = strtoul(argv[2], NULL, 10);
-	unsigned int n = argc > 3 ? (unsigned int)strtoul(argv[3], NULL, 10) : 10U;
+	unsigned long first_mhz = strtoul(argv[1], NULL, 10);
+	unsigned long second_mhz = strtoul(argv[2], NULL, 10);
+	unsigned int repeat_count = argc > 3 ? (unsigned int)strtoul(argv[3], NULL, 10) : 10U;
 	uint32_t tmin = UINT32_MAX;
 	uint32_t tmax = 0;
 	uint64_t sum = 0;
@@ -57,35 +57,35 @@ static int cmd_tune(const struct shell *sh, size_t argc, char **argv)
 		return -EBUSY;
 	}
 	ubt_radio_take();
-	for (unsigned int k = 0; k < n; k++) {
-		uint64_t t0 = k_cycle_get_64();
-		int ret = esp_sdr_set_freq((uint32_t)((k & 1U) != 0U ? b : a));
-		uint32_t us = (uint32_t)((k_cycle_get_64() - t0) / CYC_PER_US);
+	for (unsigned int k = 0; k < repeat_count; k++) {
+		uint64_t start_cycles = k_cycle_get_64();
+		int ret = esp_sdr_set_freq((uint32_t)((k & 1U) != 0U ? second_mhz : first_mhz));
+		uint32_t elapsed_us = (uint32_t)((k_cycle_get_64() - start_cycles) / CYC_PER_US);
 
 		if (ret != 0) {
 			shell_error(sh, "set_freq failed (%d)", ret);
 			break;
 		}
-		tmin = MIN(tmin, us);
-		tmax = MAX(tmax, us);
-		sum += us;
+		tmin = MIN(tmin, elapsed_us);
+		tmax = MAX(tmax, elapsed_us);
+		sum += elapsed_us;
 	}
 	ubt_radio_give();
-	shell_print(sh, "%u retunes %lu <-> %lu MHz: min %u us, mean %u us, max %u us", n, a, b, tmin,
-		    (unsigned int)(sum / MAX(n, 1U)), tmax);
+	shell_print(sh, "%u retunes %lu <-> %lu MHz: min %u us, mean %u us, max %u us", repeat_count, first_mhz, second_mhz, tmin,
+		    (unsigned int)(sum / MAX(repeat_count, 1U)), tmax);
 	return 0;
 }
 
 static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 {
-	unsigned long ch = strtoul(argv[1], NULL, 10);
+	unsigned long channel = strtoul(argv[1], NULL, 10);
 	int gain = argc > 2 ? atoi(argv[2]) : ESP_SDR_RX_GAIN_AUTO;
-	struct ubt_rx_stats st;
-	int ret = ubt_radio_rx_start((uint16_t)ch, gain);
+	struct ubt_rx_stats stats;
+	int ret = ubt_radio_rx_start((uint16_t)channel, gain);
 
-	ubt_radio_rx_get_stats(&st);
+	ubt_radio_rx_get_stats(&stats);
 	shell_print(sh, "rx start %lu MHz gain %d: %d, retune %u us, first samples after %u us (stop of the previous run took %u us)",
-		    ch, gain, ret, st.tune_us, st.start_us, st.stop_us);
+		    channel, gain, ret, stats.tune_us, stats.start_us, stats.stop_us);
 	return ret;
 }
 
@@ -93,21 +93,21 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 static int cmd_rx_gain(const struct shell *sh, size_t argc, char **argv)
 {
 	if (argc > 1) {
-		int g;
+		int gain;
 
 		if (strcmp(argv[1], "guard") == 0) {
-			g = UBT_RX_GAIN_GUARD;
+			gain = UBT_RX_GAIN_GUARD;
 		} else if (strcmp(argv[1], "auto") == 0) {
-			g = ESP_SDR_RX_GAIN_AUTO;
+			gain = ESP_SDR_RX_GAIN_AUTO;
 		} else {
-			g = atoi(argv[1]);
-			if (g < 0 || g > esp_sdr_rx_gain_max()) {
+			gain = atoi(argv[1]);
+			if (gain < 0 || gain > esp_sdr_rx_gain_max()) {
 				shell_error(sh, "guard, auto or a gain index 0 to %d",
 					    esp_sdr_rx_gain_max());
 				return -EINVAL;
 			}
 		}
-		ubt_rx_gain = g;
+		ubt_rx_gain = gain;
 	}
 	if (ubt_rx_gain == UBT_RX_GAIN_GUARD) {
 		shell_print(sh, "demodulating modes' gain: clip guard (BLE %d down to %d, BR %d)",
@@ -131,21 +131,21 @@ static int cmd_rx_stop(const struct shell *sh, size_t argc, char **argv)
 
 static int cmd_rx_stats(const struct shell *sh, size_t argc, char **argv)
 {
-	struct ubt_rx_stats st;
+	struct ubt_rx_stats stats;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	ubt_radio_rx_get_stats(&st);
+	ubt_radio_rx_get_stats(&stats);
 	shell_print(sh, "running %d: %u samples in %u sink calls, %u ring gaps, %u units (%u abandoned, %u pairs lost), status %u",
-		    ubt_radio_rx_running(), (unsigned int)st.samples, st.sink_calls, st.gaps,
-		    st.ring_units, st.ring_abandoned, st.ring_lost_pairs, st.ring_status);
+		    ubt_radio_rx_running(), (unsigned int)stats.samples, stats.sink_calls, stats.gaps,
+		    stats.ring_units, stats.ring_abandoned, stats.ring_lost_pairs, stats.ring_status);
 	shell_print(sh, "ring cost %u.%02u cycles per pair, reader overruns %u samples",
-		    st.ring_cycles_x100 / 100U, st.ring_cycles_x100 % 100U,
-		    (unsigned int)st.overrun_samples);
-	shell_print(sh, "ring irq windows %u, lines 0x%08x, late max %u pairs", st.ring_irq_windows,
-		    st.ring_irq_lines, st.ring_late_max);
+		    stats.ring_cycles_x100 / 100U, stats.ring_cycles_x100 % 100U,
+		    (unsigned int)stats.overrun_samples);
+	shell_print(sh, "ring irq windows %u, lines 0x%08x, late max %u pairs", stats.ring_irq_windows,
+		    stats.ring_irq_lines, stats.ring_late_max);
 	shell_print(sh, "since boot: %u holes skipped with a later one queued, %u records lost",
-		    st.holes_queued, st.holes_lost);
+		    stats.holes_queued, stats.holes_lost);
 	return 0;
 }
 
@@ -167,66 +167,66 @@ static uint32_t bench_rng;
 
 static size_t bench_chunk(bool random, uint32_t left)
 {
-	size_t n = UBT_RX_CHUNK;
+	size_t chunk_samples = UBT_RX_CHUNK;
 
 	if (random) {
 		bench_rng = bench_rng * 1664525U + 1013904223U;
-		n = 1U + (bench_rng >> 8) % UBT_RX_CHUNK;
+		chunk_samples = 1U + (bench_rng >> 8) % UBT_RX_CHUNK;
 	}
-	return MIN(n, (size_t)left);
+	return MIN(chunk_samples, (size_t)left);
 }
 
-static void bench_setup(struct gfsk_demod *d, uint8_t squelch)
+static void bench_setup(struct gfsk_demod *demod, uint8_t squelch)
 {
-	gfsk_demod_init(d, GFSK_BLE);
+	gfsk_demod_init(demod, GFSK_BLE);
 	if (squelch != 0U) {
-		gfsk_demod_set_squelch(d, squelch, BENCH_SQ_HOLD, false);
+		gfsk_demod_set_squelch(demod, squelch, BENCH_SQ_HOLD, false);
 	}
 }
 
 /*
- * Chunk @p at of the capture (n samples) into the session's planes with its history (untimed),
+ * Chunk @p start_sample of the capture (chunk_samples samples) into the session's planes with its history (untimed),
  * as the reader hands it over; returns the offset of the chunk's first sample in them.
  */
-static size_t bench_load(struct ubt_rx_sess *s, uint32_t at, size_t n)
+static size_t bench_load(struct ubt_rx_sess *sess, uint32_t start_sample, size_t chunk_samples)
 {
 	/*
 	 * As the ring reader lays the planes out: their first byte is a sample whose index is a
 	 * multiple of 16, the history before the chunk and its tail rounded up to 16.
 	 */
-	uint32_t from = at & ~15U;
-	size_t len = GFSK_IN_HIST + ROUND_UP((at & 15U) + n, 16U);
+	uint32_t from = start_sample & ~15U;
+	size_t len = GFSK_IN_HIST + ROUND_UP((start_sample & 15U) + chunk_samples, 16U);
 
 	for (size_t k = 0; k < len; k++) {
-		s->bi[k] = bench_i8[from + k];
-		s->bq[k] = bench_q8[from + k];
+		sess->bi[k] = bench_i8[from + k];
+		sess->bq[k] = bench_q8[from + k];
 	}
-	return GFSK_IN_HIST + (at & 15U);
+	return GFSK_IN_HIST + (start_sample & 15U);
 }
 
 /*
  * The demodulator over the capture: cycles per sample. @p squelch 0 is always emitting (its
  * full path, the cost while the squelch is open); otherwise the modes' squelch at that level.
  */
-static uint32_t bench_pass(struct ubt_rx_sess *s, uint8_t squelch, bool random, uint32_t *prof)
+static uint32_t bench_pass(struct ubt_rx_sess *sess, uint8_t squelch, bool random, uint32_t *prof)
 {
 	uint64_t cyc = 0;
 
-	bench_setup(&s->dm, squelch);
+	bench_setup(&sess->dm, squelch);
 	bench_rng = 1;
 #ifdef GFSK_PROF
 	memset(&gfsk_prof, 0, sizeof(gfsk_prof));
 #endif
-	for (uint32_t at = 0; at < BENCH_N;) {
-		size_t n = bench_chunk(random, BENCH_N - at);
-		size_t off = bench_load(s, at, n);
-		uint64_t t0;
+	for (uint32_t start_sample = 0; start_sample < BENCH_N;) {
+		size_t chunk_samples = bench_chunk(random, BENCH_N - start_sample);
+		size_t off = bench_load(sess, start_sample, chunk_samples);
+		uint64_t start_cycles;
 
-		t0 = k_cycle_get_64();
-		(void)gfsk_demod_push(&s->dm, s->bi + off, s->bq + off, n, s->syms,
-				      ARRAY_SIZE(s->syms));
-		cyc += k_cycle_get_64() - t0;
-		at += (uint32_t)n;
+		start_cycles = k_cycle_get_64();
+		(void)gfsk_demod_push(&sess->dm, sess->bi + off, sess->bq + off, chunk_samples, sess->syms,
+				      ARRAY_SIZE(sess->syms));
+		cyc += k_cycle_get_64() - start_cycles;
+		start_sample += (uint32_t)chunk_samples;
 	}
 #ifdef GFSK_PROF
 	prof[0] = gfsk_prof.hot / BENCH_N;
@@ -252,92 +252,92 @@ struct bench_cmp {
 	const char *what;
 };
 
-static void bench_differ(struct bench_cmp *c, uint32_t sym, const char *what)
+static void bench_differ(struct bench_cmp *cmp, uint32_t sym, const char *what)
 {
-	if (c->mismatches++ == 0U) {
-		c->push = c->pushes;
-		c->sym = sym;
-		c->what = what;
+	if (cmp->mismatches++ == 0U) {
+		cmp->push = cmp->pushes;
+		cmp->sym = sym;
+		cmp->what = what;
 	}
 }
 
-static void bench_cmp_syms(struct bench_cmp *c, const struct gfsk_sym *a, size_t na,
-			   const struct gfsk_sym *b, size_t nb)
+static void bench_cmp_syms(struct bench_cmp *cmp, const struct gfsk_sym *dut_syms, size_t dut_count,
+			   const struct gfsk_sym *ref_syms, size_t ref_count)
 {
-	if (na != nb) {
-		bench_differ(c, (uint32_t)MIN(na, nb), "count");
+	if (dut_count != ref_count) {
+		bench_differ(cmp, (uint32_t)MIN(dut_count, ref_count), "count");
 	}
-	for (size_t k = 0; k < MIN(na, nb); k++) {
-		if (a[k].t != b[k].t) {
-			bench_differ(c, (uint32_t)k, "t");
-		} else if (a[k].bit != b[k].bit) {
-			bench_differ(c, (uint32_t)k, "bit");
-		} else if (a[k].pwr != b[k].pwr) {
-			bench_differ(c, (uint32_t)k, "pwr");
+	for (size_t k = 0; k < MIN(dut_count, ref_count); k++) {
+		if (dut_syms[k].t != ref_syms[k].t) {
+			bench_differ(cmp, (uint32_t)k, "t");
+		} else if (dut_syms[k].bit != ref_syms[k].bit) {
+			bench_differ(cmp, (uint32_t)k, "bit");
+		} else if (dut_syms[k].pwr != ref_syms[k].pwr) {
+			bench_differ(cmp, (uint32_t)k, "pwr");
 		}
 	}
-	c->syms += (uint32_t)nb;
+	cmp->syms += (uint32_t)ref_count;
 }
 
 /*
  * gfsk_demod against the frozen reference on the same capture cut into the same pushes: every
  * symbol, and after each push the level, the floor, the horizon and the sample counter.
  */
-static void bench_compare(struct ubt_rx_sess *s, uint8_t squelch, bool random, struct bench_cmp *c)
+static void bench_compare(struct ubt_rx_sess *sess, uint8_t squelch, bool random, struct bench_cmp *cmp)
 {
-	size_t na, nb;
+	size_t dut_count, ref_count;
 
-	memset(c, 0, sizeof(*c));
-	bench_setup(&s->dm, squelch);
+	memset(cmp, 0, sizeof(*cmp));
+	bench_setup(&sess->dm, squelch);
 	gfsk_ref_init(&bench_ref, GFSK_BLE);
 	if (squelch != 0U) {
 		gfsk_ref_set_squelch(&bench_ref, squelch, BENCH_SQ_HOLD, false);
 	}
 	bench_rng = 7;
-	for (uint32_t at = 0; at < BENCH_N;) {
-		size_t n = bench_chunk(random, BENCH_N - at);
-		size_t off = bench_load(s, at, n);
+	for (uint32_t start_sample = 0; start_sample < BENCH_N;) {
+		size_t chunk_samples = bench_chunk(random, BENCH_N - start_sample);
+		size_t off = bench_load(sess, start_sample, chunk_samples);
 
-		na = gfsk_demod_push(&s->dm, s->bi + off, s->bq + off, n, s->syms, ARRAY_SIZE(s->syms));
-		nb = gfsk_ref_push(&bench_ref, &bench_i[at], &bench_q[at], n, bench_ref_syms,
+		dut_count = gfsk_demod_push(&sess->dm, sess->bi + off, sess->bq + off, chunk_samples, sess->syms, ARRAY_SIZE(sess->syms));
+		ref_count = gfsk_ref_push(&bench_ref, &bench_i[start_sample], &bench_q[start_sample], chunk_samples, bench_ref_syms,
 				   ARRAY_SIZE(bench_ref_syms));
-		bench_cmp_syms(c, s->syms, na, bench_ref_syms, nb);
-		if (gfsk_demod_level(&s->dm) != gfsk_ref_level(&bench_ref)) {
-			bench_differ(c, 0, "level");
+		bench_cmp_syms(cmp, sess->syms, dut_count, bench_ref_syms, ref_count);
+		if (gfsk_demod_level(&sess->dm) != gfsk_ref_level(&bench_ref)) {
+			bench_differ(cmp, 0, "level");
 		}
-		if (gfsk_demod_noise_floor(&s->dm) != gfsk_ref_noise_floor(&bench_ref)) {
-			bench_differ(c, 0, "floor");
+		if (gfsk_demod_noise_floor(&sess->dm) != gfsk_ref_noise_floor(&bench_ref)) {
+			bench_differ(cmp, 0, "floor");
 		}
-		if (gfsk_demod_horizon(&s->dm) != gfsk_ref_horizon(&bench_ref)) {
-			bench_differ(c, 0, "horizon");
+		if (gfsk_demod_horizon(&sess->dm) != gfsk_ref_horizon(&bench_ref)) {
+			bench_differ(cmp, 0, "horizon");
 		}
-		if (gfsk_demod_now(&s->dm) != gfsk_ref_now(&bench_ref)) {
-			bench_differ(c, 0, "now");
+		if (gfsk_demod_now(&sess->dm) != gfsk_ref_now(&bench_ref)) {
+			bench_differ(cmp, 0, "now");
 		}
-		c->pushes++;
-		at += (uint32_t)n;
+		cmp->pushes++;
+		start_sample += (uint32_t)chunk_samples;
 	}
-	na = gfsk_demod_flush(&s->dm, s->syms, ARRAY_SIZE(s->syms));
-	nb = gfsk_ref_flush(&bench_ref, bench_ref_syms, ARRAY_SIZE(bench_ref_syms));
-	bench_cmp_syms(c, s->syms, na, bench_ref_syms, nb);
+	dut_count = gfsk_demod_flush(&sess->dm, sess->syms, ARRAY_SIZE(sess->syms));
+	ref_count = gfsk_ref_flush(&bench_ref, bench_ref_syms, ARRAY_SIZE(bench_ref_syms));
+	bench_cmp_syms(cmp, sess->syms, dut_count, bench_ref_syms, ref_count);
 }
 
-static void bench_compare_all(const struct shell *sh, struct ubt_rx_sess *s, uint8_t squelch)
+static void bench_compare_all(const struct shell *sh, struct ubt_rx_sess *sess, uint8_t squelch)
 {
 	static const char *const name[2] = {"always", "squelch"};
 
-	for (unsigned int m = 0; m < 2U; m++) {
-		for (unsigned int r = 0; r < 2U; r++) {
-			struct bench_cmp c;
+	for (unsigned int pass_mode = 0; pass_mode < 2U; pass_mode++) {
+		for (unsigned int random_pass = 0; random_pass < 2U; random_pass++) {
+			struct bench_cmp cmp;
 
-			bench_compare(s, m != 0U ? squelch : 0U, r != 0U, &c);
-			if (c.mismatches == 0U) {
+			bench_compare(sess, pass_mode != 0U ? squelch : 0U, random_pass != 0U, &cmp);
+			if (cmp.mismatches == 0U) {
 				shell_print(sh, "compare %s, %s pushes: %u symbols in %u pushes, identical",
-					    name[m], r != 0U ? "random" : "256", c.syms, c.pushes);
+					    name[pass_mode], random_pass != 0U ? "random" : "256", cmp.syms, cmp.pushes);
 			} else {
 				shell_print(sh, "compare %s, %s pushes: %u MISMATCHES in %u symbols, first in push %u, symbol %u (%s)",
-					    name[m], r != 0U ? "random" : "256", c.mismatches, c.syms, c.push,
-					    c.sym, c.what);
+					    name[pass_mode], random_pass != 0U ? "random" : "256", cmp.mismatches, cmp.syms, cmp.push,
+					    cmp.sym, cmp.what);
 			}
 		}
 	}
@@ -355,14 +355,14 @@ static void bench_compare_all(const struct shell *sh, struct ubt_rx_sess *s, uin
 ESP_SDR_CODE(COLD, cmd_rx_bench)
 static int cmd_rx_bench(const struct shell *sh, size_t argc, char **argv)
 {
-	unsigned long ch = strtoul(argv[1], NULL, 10);
-	struct ubt_rx_sess *s = ubt_rx_sess_open(&ubt, GFSK_BLE);
+	unsigned long channel = strtoul(argv[1], NULL, 10);
+	struct ubt_rx_sess *sess = ubt_rx_sess_open(&ubt, GFSK_BLE);
 	uint32_t got = 0, prof[3], always, closed;
 	uint64_t rd_cyc = 0;
 	uint8_t squelch;
 	int64_t end;
 
-	if (ubt_radio_rx_start((uint16_t)ch, UBT_RX_GAIN) != 0) {
+	if (ubt_radio_rx_start((uint16_t)channel, UBT_RX_GAIN) != 0) {
 		shell_error(sh, "no stream");
 		return -EIO;
 	}
@@ -370,20 +370,20 @@ static int cmd_rx_bench(const struct shell *sh, size_t argc, char **argv)
 	while (got < BENCH_N && k_uptime_get() < end) {
 		uint32_t first, gap;
 		size_t off = 0;
-		uint64_t t0 = k_cycle_get_64();
+		uint64_t start_cycles = k_cycle_get_64();
 		/* As the modes read: chunks into the session's planes in internal RAM. */
-		size_t n = ubt_radio_rx_read8(s->bi, s->bq, MIN(UBT_RX_CHUNK, BENCH_N - got),
+		size_t read_count = ubt_radio_rx_read8(sess->bi, sess->bq, MIN(UBT_RX_CHUNK, BENCH_N - got),
 					      GFSK_IN_HIST, &first, &gap, &off);
 
-		rd_cyc += k_cycle_get_64() - t0;
-		for (size_t k = 0; k < n; k++) {
-			bench_i8[GFSK_IN_HIST + got + k] = s->bi[off + k];
-			bench_q8[GFSK_IN_HIST + got + k] = s->bq[off + k];
-			bench_i[got + k] = (int16_t)(s->bi[off + k] * 64 + 32);
-			bench_q[got + k] = (int16_t)(s->bq[off + k] * 64 + 32);
+		rd_cyc += k_cycle_get_64() - start_cycles;
+		for (size_t k = 0; k < read_count; k++) {
+			bench_i8[GFSK_IN_HIST + got + k] = sess->bi[off + k];
+			bench_q8[GFSK_IN_HIST + got + k] = sess->bq[off + k];
+			bench_i[got + k] = (int16_t)(sess->bi[off + k] * 64 + 32);
+			bench_q[got + k] = (int16_t)(sess->bq[off + k] * 64 + 32);
 		}
-		got += (uint32_t)n;
-		if (n == 0U) {
+		got += (uint32_t)read_count;
+		if (read_count == 0U) {
 			k_sleep(K_USEC(200));
 		}
 	}
@@ -392,8 +392,8 @@ static int cmd_rx_bench(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "only %u of %u samples", got, BENCH_N);
 		return -EIO;
 	}
-	always = bench_pass(s, 0, false, prof);
-	squelch = (uint8_t)MIN(255U, gfsk_demod_noise_floor(&s->dm) + BENCH_SQ_MARGIN);
+	always = bench_pass(sess, 0, false, prof);
+	squelch = (uint8_t)MIN(255U, gfsk_demod_noise_floor(&sess->dm) + BENCH_SQ_MARGIN);
 	shell_print(sh, "reader (int8 copy with the history): %u cycles per sample",
 		    (uint32_t)(rd_cyc / BENCH_N));
 	shell_print(sh, "FIR on the vector unit against C: %u samples differ",
@@ -404,16 +404,16 @@ static int cmd_rx_bench(const struct shell *sh, size_t argc, char **argv)
 		    gfsk_demod_groups_check(k_cycle_get_32()));
 	shell_print(sh, "ring running: always %u cycles per sample (loop %u, groups %u, slicer %u)",
 		    always, prof[0], prof[1], prof[2]);
-	closed = bench_pass(s, squelch, false, prof);
+	closed = bench_pass(sess, squelch, false, prof);
 	shell_print(sh, "  behind the squelch (pwr %u): %u cycles per sample", squelch, closed);
 	ubt_radio_rx_stop();
-	always = bench_pass(s, 0, false, prof);
+	always = bench_pass(sess, 0, false, prof);
 	shell_print(sh, "ring stopped: always %u cycles per sample (loop %u, groups %u, slicer %u)",
 		    always, prof[0], prof[1], prof[2]);
-	closed = bench_pass(s, squelch, false, prof);
+	closed = bench_pass(sess, squelch, false, prof);
 	shell_print(sh, "  behind the squelch (pwr %u): %u cycles per sample", squelch, closed);
 #ifdef CONFIG_APP_UBERTOOTH_GFSK_REF
-	bench_compare_all(sh, s, squelch);
+	bench_compare_all(sh, sess, squelch);
 #endif
 	return 0;
 }
@@ -428,13 +428,13 @@ static ESP_SDR_DATA(BULK, acc) float acc[FFT_N];
 static ESP_SDR_DATA(BULK, blk_i) int16_t blk_i[FFT_N], blk_q[FFT_N];
 
 /* Average power spectrum of the running stream into acc[], mean I/Q into mi/mq; frames done. */
-static unsigned int spectrum(unsigned int frames, double *mi, double *mq)
+static unsigned int spectrum(unsigned int frames, double *mean_i, double *mean_q)
 {
 	unsigned int done = 0;
 	int64_t t_end = k_uptime_get() + 2000;
 
-	*mi = 0.0;
-	*mq = 0.0;
+	*mean_i = 0.0;
+	*mean_q = 0.0;
 	esp_sdr_fft_twiddles(twr, twi, FFT_N);
 	memset(acc, 0, sizeof(acc));
 	while (done < frames && k_uptime_get() < t_end) {
@@ -449,12 +449,12 @@ static unsigned int spectrum(unsigned int frames, double *mi, double *mq)
 			continue;
 		}
 		for (unsigned int k = 0; k < FFT_N; k++) {
-			float w = esp_sdr_window(ESP_SDR_WINDOW_HANN, k, FFT_N);
+			float window = esp_sdr_window(ESP_SDR_WINDOW_HANN, k, FFT_N);
 
-			fre[k] = w * (float)blk_i[k];
-			fim[k] = w * (float)blk_q[k];
-			*mi += blk_i[k];
-			*mq += blk_q[k];
+			fre[k] = window * (float)blk_i[k];
+			fim[k] = window * (float)blk_q[k];
+			*mean_i += blk_i[k];
+			*mean_q += blk_q[k];
 		}
 		esp_sdr_fft(fre, fim, FFT_N, twr, twi, FFT_N);
 		for (unsigned int k = 0; k < FFT_N; k++) {
@@ -462,8 +462,8 @@ static unsigned int spectrum(unsigned int frames, double *mi, double *mq)
 		}
 		done++;
 	}
-	*mi /= (double)(MAX(done, 1U) * FFT_N);
-	*mq /= (double)(MAX(done, 1U) * FFT_N);
+	*mean_i /= (double)(MAX(done, 1U) * FFT_N);
+	*mean_q /= (double)(MAX(done, 1U) * FFT_N);
 	return done;
 }
 
@@ -471,21 +471,21 @@ static unsigned int spectrum(unsigned int frames, double *mi, double *mq)
 #define SPEC_REF (8192.0f * (float)FFT_N / 2.0f)
 
 /* Power in dBFS (per bin) of the bins of a band [f0, f1) MHz, averaged over the frames. */
-static float band_db(unsigned int frames, double f0, double f1)
+static float band_db(unsigned int frames, double low_mhz, double high_mhz)
 {
 	double sum = 0.0;
-	unsigned int n = 0;
+	unsigned int bin_count = 0;
 
 	for (unsigned int k = 0; k < FFT_N; k++) {
 		/* FFT order to frequency: 0 .. N/2 - 1 positive, then negative. */
-		double f = (k < FFT_N / 2U ? (double)k : (double)k - (double)FFT_N) * 4.0 / (double)FFT_N;
+		double offset_mhz = (k < FFT_N / 2U ? (double)k : (double)k - (double)FFT_N) * 4.0 / (double)FFT_N;
 
-		if (f >= f0 && f < f1) {
+		if (offset_mhz >= low_mhz && offset_mhz < high_mhz) {
 			sum += (double)acc[k] / (double)frames / ((double)SPEC_REF * (double)SPEC_REF);
-			n++;
+			bin_count++;
 		}
 	}
-	return 10.0f * log10f((float)(sum / (double)MAX(n, 1U)) + 1e-20f);
+	return 10.0f * log10f((float)(sum / (double)MAX(bin_count, 1U)) + 1e-20f);
 }
 
 /*
@@ -496,34 +496,34 @@ static float band_db(unsigned int frames, double f0, double f1)
 static int cmd_rx_spec(const struct shell *sh, size_t argc, char **argv)
 {
 	unsigned int frames = argc > 1 ? (unsigned int)strtoul(argv[1], NULL, 10) : 64U;
-	double mi;
-	double mq;
+	double mean_i;
+	double mean_q;
 	unsigned int done;
 
 	if (!ubt_radio_rx_running()) {
 		shell_error(sh, "start the receive stream first (ubt rx start <mhz>)");
 		return -EINVAL;
 	}
-	done = spectrum(frames, &mi, &mq);
+	done = spectrum(frames, &mean_i, &mean_q);
 	if (done == 0U) {
 		shell_error(sh, "no samples");
 		return -EIO;
 	}
-	shell_print(sh, "%u frames, mean I %.1f Q %.1f (LSB, full scale 8192)", done, mi, mq);
-	for (unsigned int g = 0; g < FFT_N / SPEC_GROUP; g++) {
-		float p = 0.0f;
+	shell_print(sh, "%u frames, mean I %.1f Q %.1f (LSB, full scale 8192)", done, mean_i, mean_q);
+	for (unsigned int group = 0; group < FFT_N / SPEC_GROUP; group++) {
+		float group_power = 0.0f;
 		float pmax = 0.0f;
 
-		for (unsigned int b = 0; b < SPEC_GROUP; b++) {
-			unsigned int bin = (g * SPEC_GROUP + b + FFT_N / 2U) % FFT_N;
-			float v = acc[bin] / (float)done / (SPEC_REF * SPEC_REF);
+		for (unsigned int bin_in_group = 0; bin_in_group < SPEC_GROUP; bin_in_group++) {
+			unsigned int bin = (group * SPEC_GROUP + bin_in_group + FFT_N / 2U) % FFT_N;
+			float value = acc[bin] / (float)done / (SPEC_REF * SPEC_REF);
 
-			p += v;
-			pmax = MAX(pmax, v);
+			group_power += value;
+			pmax = MAX(pmax, value);
 		}
-		p /= (float)SPEC_GROUP;
-		shell_print(sh, "%+6.3f MHz  mean %6.1f  max %6.1f dBFS", -2.0 + (double)g * 0.125 + 0.0625,
-			    (double)(10.0f * log10f(p + 1e-20f)), (double)(10.0f * log10f(pmax + 1e-20f)));
+		group_power /= (float)SPEC_GROUP;
+		shell_print(sh, "%+6.3f MHz  mean %6.1f  max %6.1f dBFS", -2.0 + (double)group * 0.125 + 0.0625,
+			    (double)(10.0f * log10f(group_power + 1e-20f)), (double)(10.0f * log10f(pmax + 1e-20f)));
 	}
 	return 0;
 }
@@ -535,8 +535,8 @@ static int cmd_rx_spec(const struct shell *sh, size_t argc, char **argv)
 static int cmd_rx_floor(const struct shell *sh, size_t argc, char **argv)
 {
 	unsigned int frames = argc > 1 ? (unsigned int)strtoul(argv[1], NULL, 10) : 128U;
-	double mi;
-	double mq;
+	double mean_i;
+	double mean_q;
 	unsigned int done;
 	float outer;
 
@@ -544,14 +544,14 @@ static int cmd_rx_floor(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "start the receive stream first");
 		return -EINVAL;
 	}
-	done = spectrum(frames, &mi, &mq);
+	done = spectrum(frames, &mean_i, &mean_q);
 	if (done == 0U) {
 		return -EIO;
 	}
 	outer = 0.5f * (band_db(done, -2.0, -1.4) + band_db(done, 1.6, 2.0));
 	shell_print(sh, "gain %d: floor %.1f dBFS/bin, DC spur %.1f, in-channel %.1f, mean I %.0f Q %.0f",
 		    esp_sdr_rx_get_gain(), (double)outer, (double)band_db(done, -0.1, 0.1),
-		    (double)band_db(done, 0.5, 1.5), mi, mq);
+		    (double)band_db(done, 0.5, 1.5), mean_i, mean_q);
 	return 0;
 }
 
@@ -596,8 +596,8 @@ static int cmd_pollhold(const struct shell *sh, size_t argc, char **argv)
 ESP_SDR_CODE(COLD, cmd_tx_bench)
 static int cmd_tx_bench(const struct shell *sh, size_t argc, char **argv)
 {
-	uint32_t t[3];
-	int ret = ubt_tx_bench(t);
+	uint32_t times[3];
+	int ret = ubt_tx_bench(times);
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
@@ -606,7 +606,7 @@ static int cmd_tx_bench(const struct shell *sh, size_t argc, char **argv)
 		return ret;
 	}
 	shell_print(sh, "computed %u.%u, replay scalar %u.%u, replay vector %u.%u cycles per sample",
-		    t[0] / 10U, t[0] % 10U, t[1] / 10U, t[1] % 10U, t[2] / 10U, t[2] % 10U);
+		    times[0] / 10U, times[0] % 10U, times[1] / 10U, times[1] % 10U, times[2] / 10U, times[2] % 10U);
 	return 0;
 }
 

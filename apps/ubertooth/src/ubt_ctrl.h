@@ -42,6 +42,6 @@ bool ubt_ctrl_known(uint8_t request);
  * @return the number of reply bytes (0 for requests to the device), or a negative errno: the
  * request stalls (unknown, unsupported here, or malformed).
  */
-int ubt_ctrl(struct ubt_dev *d, const struct ubt_req *r, uint8_t *data, size_t len);
+int ubt_ctrl(struct ubt_dev *dev, const struct ubt_req *req, uint8_t *data, size_t len);
 
 #endif /* UBT_CTRL_H_ */

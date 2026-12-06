@@ -20,20 +20,20 @@ struct ubt_mode_ops {
 };
 
 /* Starts the thread; the modes of the table in ubt_mode.c become supported_modes. */
-void ubt_mode_init(struct ubt_dev *d);
+void ubt_mode_init(struct ubt_dev *ubt_device);
 
 /* A request changed the device state. Any thread. */
 void ubt_mode_kick(void);
 
 /* The modes that live in their own files. */
-void ubt_specan_run(struct ubt_dev *d);
-void ubt_led_specan_run(struct ubt_dev *d);
-void ubt_symbols_run(struct ubt_dev *d);
-void ubt_btle_slave_run(struct ubt_dev *d);
-void ubt_btle_run(struct ubt_dev *d);
-void ubt_promisc_run(struct ubt_dev *d);
-void ubt_tx_test_run(struct ubt_dev *d);
-void ubt_tx_generic_run(struct ubt_dev *d);
+void ubt_specan_run(struct ubt_dev *dev);
+void ubt_led_specan_run(struct ubt_dev *dev);
+void ubt_symbols_run(struct ubt_dev *dev);
+void ubt_btle_slave_run(struct ubt_dev *dev);
+void ubt_btle_run(struct ubt_dev *dev);
+void ubt_promisc_run(struct ubt_dev *dev);
+void ubt_tx_test_run(struct ubt_dev *dev);
+void ubt_tx_generic_run(struct ubt_dev *dev);
 /* Cycles per sample (tenths) of a BLE packet's samples: computed, replayed scalar, replayed with the vector unit. */
 int ubt_tx_bench(uint32_t tenths[3]);
 /* dBm of a full scale tone at the spectrum analyser's gain, times 256 (calibration). */

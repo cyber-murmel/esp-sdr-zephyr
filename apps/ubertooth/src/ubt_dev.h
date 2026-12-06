@@ -104,6 +104,6 @@ struct ubt_dev {
 };
 
 /* Defaults, as after upstream's cc2400_idle(). The queue slots must be set up separately. */
-void ubt_dev_reset(struct ubt_dev *d);
+void ubt_dev_reset(struct ubt_dev *dev);
 
 #endif /* UBT_DEV_H_ */

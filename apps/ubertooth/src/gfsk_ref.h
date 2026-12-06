@@ -137,10 +137,10 @@ struct gfsk_ref {
 };
 
 /** Set up for @p mod; automatic lock threshold, always emitting (see gfsk_ref_set_squelch). */
-void gfsk_ref_init(struct gfsk_ref *d, enum gfsk_modulation mod);
+void gfsk_ref_init(struct gfsk_ref *demod, enum gfsk_modulation mod);
 
 /** Forget the stream: the sample counter restarts at 0, the configuration is kept. */
-void gfsk_ref_reset(struct gfsk_ref *d);
+void gfsk_ref_reset(struct gfsk_ref *demod);
 
 /**
  * @brief Squelch and lock threshold.
@@ -153,47 +153,47 @@ void gfsk_ref_reset(struct gfsk_ref *d);
  *        (RX_SYMBOLS with carrier sense off); the threshold then only restarts the acquisition
  *        for a new burst (at pwr_threshold - 3 dB; with 0 at 8 dB above the noise floor).
  */
-void gfsk_ref_set_squelch(struct gfsk_ref *d, uint8_t pwr_threshold, uint16_t hold_syms,
+void gfsk_ref_set_squelch(struct gfsk_ref *demod, uint8_t pwr_threshold, uint16_t hold_syms,
 			    bool always_emit);
 
 /**
- * @brief Run n samples (planar int16, full scale 8192) through the demodulator.
+ * @brief Run count samples (planar int16, full scale 8192) through the demodulator.
  *
  * Symbols appear GFSK_REF_LAT_SYMS symbols late; gfsk_sym.t counts samples from the last reset
  * across all calls and stamps the sample at which the symbol was on the air.
  *
- * @param out_cap At least GFSK_REF_OUT_CAP(n); symbols beyond it are dropped.
+ * @param out_cap At least GFSK_REF_OUT_CAP(count); symbols beyond it are dropped.
  * @return Symbols written.
  */
-size_t gfsk_ref_push(struct gfsk_ref *d, const int16_t *i, const int16_t *q, size_t n,
+size_t gfsk_ref_push(struct gfsk_ref *demod, const int16_t *i, const int16_t *q, size_t count,
 		       struct gfsk_sym *out, size_t out_cap);
 
 /** Emit the symbols still in the look-ahead (end of a stream, mode change). */
-size_t gfsk_ref_flush(struct gfsk_ref *d, struct gfsk_sym *out, size_t out_cap);
+size_t gfsk_ref_flush(struct gfsk_ref *demod, struct gfsk_sym *out, size_t out_cap);
 
 /**
  * The ring dropped @p n_lost samples: the counter jumps over them so t stays right, the pending
  * symbols are emitted by the next push, and the filter and the estimates restart.
  */
-void gfsk_ref_gap(struct gfsk_ref *d, uint32_t n_lost);
+void gfsk_ref_gap(struct gfsk_ref *demod, uint32_t n_lost);
 
 /** Smoothed in-channel power now, pwr units (noise floor when idle). */
-uint8_t gfsk_ref_level(const struct gfsk_ref *d);
+uint8_t gfsk_ref_level(const struct gfsk_ref *demod);
 
 /** Tracked noise floor (the automatic lock threshold minus 8 dB), pwr units. */
-uint8_t gfsk_ref_noise_floor(const struct gfsk_ref *d);
+uint8_t gfsk_ref_noise_floor(const struct gfsk_ref *demod);
 
 /**
  * Carrier offset of the last burst in Hz (positive: the signal is above its nominal frequency),
  * from the middle of the two levels against their distance; rough (+-25 %), for diagnostics
  * and an offset correction of the LO. 0 before the first burst.
  */
-int32_t gfsk_ref_cfo_hz(const struct gfsk_ref *d);
+int32_t gfsk_ref_cfo_hz(const struct gfsk_ref *demod);
 
 /** Samples consumed so far (the index of the next one). */
-static inline uint32_t gfsk_ref_now(const struct gfsk_ref *d)
+static inline uint32_t gfsk_ref_now(const struct gfsk_ref *demod)
 {
-	return d->n;
+	return demod->n;
 }
 
 /**
@@ -201,10 +201,10 @@ static inline uint32_t gfsk_ref_now(const struct gfsk_ref *d)
  * symbols with t below it have been emitted or never will be. For filling the idle time between
  * bursts when the squelch is closed.
  */
-uint32_t gfsk_ref_horizon(const struct gfsk_ref *d);
+uint32_t gfsk_ref_horizon(const struct gfsk_ref *demod);
 
 /** Power measure S (8 A^2 for a tone of amplitude A) to pwr units, and back. */
-uint8_t gfsk_ref_pwr_from_s(uint32_t s);
+uint8_t gfsk_ref_pwr_from_s(uint32_t power_sum);
 uint32_t gfsk_ref_s_from_pwr(uint8_t pwr);
 
 

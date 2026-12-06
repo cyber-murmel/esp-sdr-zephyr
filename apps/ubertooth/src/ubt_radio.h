@@ -101,7 +101,7 @@ size_t ubt_radio_rx_read(int16_t *i, int16_t *q, size_t max, uint32_t *first, ui
  * bytes), the first one at offset @p off. What precedes a gap or a new run is garbage. A chunk
  * the writer lapped during the copy (its history included) is dropped as a gap.
  */
-size_t ubt_radio_rx_read8(int8_t *bi, int8_t *bq, size_t max, uint32_t hist, uint32_t *first,
+size_t ubt_radio_rx_read8(int8_t *dst_i, int8_t *dst_q, size_t max, uint32_t hist, uint32_t *first,
 			  uint32_t *gap, size_t *off);
 
 /* Samples waiting. */
@@ -114,7 +114,7 @@ size_t ubt_radio_rx_available(void);
  */
 uint64_t ubt_radio_rx_cycles(uint64_t index);
 
-void ubt_radio_rx_get_stats(struct ubt_rx_stats *st);
+void ubt_radio_rx_get_stats(struct ubt_rx_stats *stats);
 
 /*
  * The sample ring's memory (16 KiB of internal RAM, 16 byte aligned) for a mode without the stream

@@ -16,7 +16,7 @@
 #include "ubt_dev.h"
 
 /* Before app_usb_init(): the class needs the device state to answer requests. */
-void ubt_usb_init(struct ubt_dev *dev);
+void ubt_usb_init(struct ubt_dev *ubt_device);
 
 /* Whether the host has configured the interface. */
 bool ubt_usb_enabled(void);

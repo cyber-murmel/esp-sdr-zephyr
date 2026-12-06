@@ -67,20 +67,20 @@ static const uint16_t qsin[GRID_QUAD + 1U] = {
 };
 
 /* sin(2 pi g / 1024) in Q15 for any g (the quarter wave table mirrored). */
-static int32_t sin_q15(uint32_t g)
+static int32_t sin_q15(uint32_t grid_pos)
 {
-	uint32_t quad = (g / GRID_QUAD) & 3U, r = g % GRID_QUAD;
-	int32_t v = qsin[(quad & 1U) != 0U ? GRID_QUAD - r : r];
+	uint32_t quad = (grid_pos / GRID_QUAD) & 3U, quad_pos = grid_pos % GRID_QUAD;
+	int32_t value = qsin[(quad & 1U) != 0U ? GRID_QUAD - quad_pos : quad_pos];
 
-	return quad >= 2U ? -v : v;
+	return quad >= 2U ? -value : value;
 }
 
 /* amp * q / 32768 rounded half away from zero. */
 static int32_t scale_q15(int32_t amp, int32_t q)
 {
-	int32_t p = (amp * (q < 0 ? -q : q) + 16384) >> 15;
+	int32_t product = (amp * (q < 0 ? -q : q) + 16384) >> 15;
 
-	return q < 0 ? -p : p;
+	return q < 0 ? -product : product;
 }
 
 void gfsk_lut_init(struct gfsk_lut *lut, int amp, bool conj)
@@ -92,45 +92,45 @@ void gfsk_lut_init(struct gfsk_lut *lut, int amp, bool conj)
 	}
 	lut->amp = (int16_t)amp;
 	for (uint32_t i = 0; i < GFSK_LUT_SIZE; i++) {
-		uint32_t g = i * (GRID / GFSK_LUT_SIZE);
-		int32_t c = scale_q15(amp, sin_q15(g + GRID_QUAD));
-		int32_t s = scale_q15(amp, sin_q15(g));
+		uint32_t grid_pos = i * (GRID / GFSK_LUT_SIZE);
+		int32_t cos_value = scale_q15(amp, sin_q15(grid_pos + GRID_QUAD));
+		int32_t sin_value = scale_q15(amp, sin_q15(grid_pos));
 
-		lut->w[i] = gfsk_word(c, conj ? -s : s);
+		lut->w[i] = gfsk_word(cos_value, conj ? -sin_value : sin_value);
 	}
 }
 
 /* 1/65536 turn of a phase in 2^-32 turn, rounded (mod 1 turn). */
-static inline uint16_t round16(uint32_t p)
+static inline uint16_t round16(uint32_t value)
 {
-	return (uint16_t)((p + 0x8000U) >> 16);
+	return (uint16_t)((value + 0x8000U) >> 16);
 }
 
-void gfsk_tab_row(const struct gfsk_tab *tab, int bp, int bc, int bn, int16_t row[GFSK_MOD_SPS],
+void gfsk_tab_row(const struct gfsk_tab *tab, int bit_prev, int bit_cur, int bit_next, int16_t row[GFSK_MOD_SPS],
 		  int32_t *phi0)
 {
-	uint32_t f[GFSK_MOD_SPS + 1U];
-	int64_t d = tab->bit_step;
-	uint32_t p0 = 0;
+	uint32_t freq_acc[GFSK_MOD_SPS + 1U];
+	int64_t bit_step = tab->bit_step;
+	uint32_t phase_start = 0;
 
 	/* Phase of the pulses: prev, cur, next bit are the last, middle and first third. */
 	for (uint32_t k = 0; k <= GFSK_MOD_SPS; k++) {
-		int32_t g = bp * (int32_t)gauss[2U * GFSK_MOD_SPS + k] +
-			    bc * (int32_t)gauss[GFSK_MOD_SPS + k] + bn * (int32_t)gauss[k];
+		int32_t gauss_sum = bit_prev * (int32_t)gauss[2U * GFSK_MOD_SPS + k] +
+			    bit_cur * (int32_t)gauss[GFSK_MOD_SPS + k] + bit_next * (int32_t)gauss[k];
 		/* floor(d g / 2^15) modulo 2^32: the logical shift keeps the low 32 bits of the
 		 * arithmetic one. */
-		uint32_t ph = (uint32_t)((uint64_t)(d * g) >> 15);
+		uint32_t phase_delta = (uint32_t)((uint64_t)(bit_step * gauss_sum) >> 15);
 
 		if (k == 0U) {
-			p0 = ph;
+			phase_start = phase_delta;
 		}
 		/* Relative to the symbol start, the IF added. */
-		f[k] = ph - p0 + k * (uint32_t)tab->if_inc;
+		freq_acc[k] = phase_delta - phase_start + k * (uint32_t)tab->if_inc;
 	}
 	for (uint32_t k = 0; k < GFSK_MOD_SPS; k++) {
-		row[k] = (int16_t)(uint16_t)(round16(f[k + 1U]) - round16(f[k]));
+		row[k] = (int16_t)(uint16_t)(round16(freq_acc[k + 1U]) - round16(freq_acc[k]));
 	}
-	*phi0 = (int32_t)p0;
+	*phi0 = (int32_t)phase_start;
 }
 
 void gfsk_tab_init(struct gfsk_tab *tab, int32_t dev_hz, int32_t if_hz)
@@ -148,147 +148,147 @@ void gfsk_tab_init(struct gfsk_tab *tab, int32_t dev_hz, int32_t if_hz)
 		tab->if_inc =
 			(int32_t)((num + (num < 0 ? -half : half)) / (int64_t)GFSK_MOD_RATE_HZ);
 	}
-	for (int h = 0; h < 8; h++) {
-		gfsk_tab_row(tab, (h & 4) != 0 ? 1 : -1, (h & 2) != 0 ? 1 : -1,
-			     (h & 1) != 0 ? 1 : -1, tab->inc[h], &tab->phi0[h]);
+	for (int history = 0; history < 8; history++) {
+		gfsk_tab_row(tab, (history & 4) != 0 ? 1 : -1, (history & 2) != 0 ? 1 : -1,
+			     (history & 1) != 0 ? 1 : -1, tab->inc[history], &tab->phi0[history]);
 	}
 }
 
 /* ----------------------------------------------------------------- burst */
 
-uint32_t gfsk_mod_start(struct gfsk_mod *m, const struct gfsk_tab *tab, const struct gfsk_lut *lut,
-			const struct gfsk_burst *b)
+uint32_t gfsk_mod_start(struct gfsk_mod *mod, const struct gfsk_tab *tab, const struct gfsk_lut *lut,
+			const struct gfsk_burst *burst)
 {
 	uint64_t syms;
 
-	m->tab = tab;
-	m->lut = lut;
-	m->b = *b;
-	m->pos = 0;
-	m->total = 0;
-	m->ramp_step = 0;
-	m->rows = NULL;
-	if (b->kind != GFSK_BURST && b->kind != GFSK_LOOP && b->kind != GFSK_CARRIER) {
+	mod->tab = tab;
+	mod->lut = lut;
+	mod->b = *burst;
+	mod->pos = 0;
+	mod->total = 0;
+	mod->ramp_step = 0;
+	mod->rows = NULL;
+	if (burst->kind != GFSK_BURST && burst->kind != GFSK_LOOP && burst->kind != GFSK_CARRIER) {
 		return 0;
 	}
-	if (b->nbits == 0U || (b->kind != GFSK_CARRIER && b->bits == NULL)) {
+	if (burst->nbits == 0U || (burst->kind != GFSK_CARRIER && burst->bits == NULL)) {
 		return 0;
 	}
-	syms = b->nbits;
-	if (b->kind == GFSK_BURST) {
-		syms += (uint64_t)b->lead + b->trail;
+	syms = burst->nbits;
+	if (burst->kind == GFSK_BURST) {
+		syms += (uint64_t)burst->lead + burst->trail;
 	} else {
-		m->b.lead = 0;
-		m->b.trail = 0;
-		m->b.ramp = 0;
+		mod->b.lead = 0;
+		mod->b.trail = 0;
+		mod->b.ramp = 0;
 	}
 	if (syms > (1U << 20)) {
 		return 0;
 	}
-	m->total = (uint32_t)syms * GFSK_MOD_SPS;
-	if (m->b.ramp > GFSK_MOD_RAMP_MAX) {
-		m->b.ramp = GFSK_MOD_RAMP_MAX;
+	mod->total = (uint32_t)syms * GFSK_MOD_SPS;
+	if (mod->b.ramp > GFSK_MOD_RAMP_MAX) {
+		mod->b.ramp = GFSK_MOD_RAMP_MAX;
 	}
-	if (2U * m->b.ramp > m->total) {
-		m->b.ramp = (uint16_t)(m->total / 2U);
+	if (2U * mod->b.ramp > mod->total) {
+		mod->b.ramp = (uint16_t)(mod->total / 2U);
 	}
-	if (m->b.ramp != 0U) {
-		m->ramp_step = ((GRID / 4U) << 17) / m->b.ramp;
+	if (mod->b.ramp != 0U) {
+		mod->ramp_step = ((GRID / 4U) << 17) / mod->b.ramp;
 	}
-	return m->total;
+	return mod->total;
 }
 
-static inline unsigned int pop8(unsigned int v)
+static inline unsigned int pop8(unsigned int value)
 {
-	v = v - ((v >> 1) & 0x55U);
-	v = (v & 0x33U) + ((v >> 2) & 0x33U);
-	return (v + (v >> 4)) & 0x0fU;
+	value = value - ((value >> 1) & 0x55U);
+	value = (value & 0x33U) + ((value >> 2) & 0x33U);
+	return (value + (value >> 4)) & 0x0fU;
 }
 
 /* Bit i of the burst's array. */
-static inline unsigned int bit_at(const struct gfsk_burst *b, uint32_t i)
+static inline unsigned int bit_at(const struct gfsk_burst *burst, uint32_t i)
 {
-	return ((unsigned int)b->bits[i >> 3] >> ((i & 7U) ^ (b->msb_first ? 7U : 0U))) & 1U;
+	return ((unsigned int)burst->bits[i >> 3] >> ((i & 7U) ^ (burst->msb_first ? 7U : 0U))) & 1U;
 }
 
-/* Ones among the first @p d bits. */
-static uint32_t ones_before(const struct gfsk_burst *b, uint32_t d)
+/* Ones among the first @p word_index bits. */
+static uint32_t ones_before(const struct gfsk_burst *burst, uint32_t word_index)
 {
-	uint32_t full = d >> 3, rem = d & 7U, cnt = 0;
+	uint32_t full = word_index >> 3, rem = word_index & 7U, cnt = 0;
 
 	for (uint32_t i = 0; i < full; i++) {
-		cnt += pop8(b->bits[i]);
+		cnt += pop8(burst->bits[i]);
 	}
 	if (rem != 0U) {
-		unsigned int v = b->bits[full];
+		unsigned int word = burst->bits[full];
 
-		v &= b->msb_first ? (0xffU << (8U - rem)) & 0xffU : (1U << rem) - 1U;
-		cnt += pop8(v);
+		word &= burst->msb_first ? (0xffU << (8U - rem)) & 0xffU : (1U << rem) - 1U;
+		cnt += pop8(word);
 	}
 	return cnt;
 }
 
 /* Symbol i outside the bits of a burst, or the wrap of a loop. */
 ESP_SDR_CODE(PACED_SAMPLE, sym_edge)
-static int sym_edge(const struct gfsk_mod *m, int32_t i)
+static int sym_edge(const struct gfsk_mod *mod, int32_t i)
 {
-	const struct gfsk_burst *b = &m->b;
+	const struct gfsk_burst *burst = &mod->b;
 
-	if (b->kind == GFSK_LOOP) {
-		int32_t n = (int32_t)b->nbits;
+	if (burst->kind == GFSK_LOOP) {
+		int32_t bit_count = (int32_t)burst->nbits;
 
-		i %= n;
+		i %= bit_count;
 		if (i < 0) {
-			i += n;
+			i += bit_count;
 		}
-		return bit_at(b, (uint32_t)i) != 0U ? 1 : -1;
+		return bit_at(burst, (uint32_t)i) != 0U ? 1 : -1;
 	}
-	if (i >= (int32_t)b->lead && b->end == GFSK_END_HOLD) {
-		return bit_at(b, b->nbits - 1U) != 0U ? 1 : -1;
+	if (i >= (int32_t)burst->lead && burst->end == GFSK_END_HOLD) {
+		return bit_at(burst, burst->nbits - 1U) != 0U ? 1 : -1;
 	}
 	return 0;
 }
 
 /* Symbol i of the burst: +1, -1, or 0 for the carrier outside the bits. */
-static inline int sym_at(const struct gfsk_mod *m, int32_t i)
+static inline int sym_at(const struct gfsk_mod *mod, int32_t i)
 {
-	uint32_t d = (uint32_t)(i - (int32_t)m->b.lead);
+	uint32_t bit_index = (uint32_t)(i - (int32_t)mod->b.lead);
 
-	if (d < m->b.nbits) {
-		return bit_at(&m->b, d) != 0U ? 1 : -1;
+	if (bit_index < mod->b.nbits) {
+		return bit_at(&mod->b, bit_index) != 0U ? 1 : -1;
 	}
-	return sym_edge(m, i);
+	return sym_edge(mod, i);
 }
 
 /* Sum of the symbols before x. */
 ESP_SDR_CODE(PACED_SAMPLE, sym_sum)
-static int32_t sym_sum(const struct gfsk_mod *m, int32_t x)
+static int32_t sym_sum(const struct gfsk_mod *mod, int32_t sym_index)
 {
-	const struct gfsk_burst *b = &m->b;
-	int32_t d = x - (int32_t)b->lead;
-	uint32_t n;
+	const struct gfsk_burst *burst = &mod->b;
+	int32_t bit_index = sym_index - (int32_t)burst->lead;
+	uint32_t ones;
 
-	if (b->kind == GFSK_LOOP) {
-		d = x;
+	if (burst->kind == GFSK_LOOP) {
+		bit_index = sym_index;
 	}
-	if (d <= 0) {
+	if (bit_index <= 0) {
 		return 0;
 	}
-	n = (uint32_t)d < b->nbits ? (uint32_t)d : b->nbits;
+	ones = (uint32_t)bit_index < burst->nbits ? (uint32_t)bit_index : burst->nbits;
 
-	int32_t sum = 2 * (int32_t)ones_before(b, n) - (int32_t)n;
+	int32_t sum = 2 * (int32_t)ones_before(burst, ones) - (int32_t)ones;
 
-	if (b->kind == GFSK_BURST && (uint32_t)d > b->nbits && b->end == GFSK_END_HOLD) {
-		sum += (int32_t)((uint32_t)d - b->nbits) *
-		       (bit_at(b, b->nbits - 1U) != 0U ? 1 : -1);
+	if (burst->kind == GFSK_BURST && (uint32_t)bit_index > burst->nbits && burst->end == GFSK_END_HOLD) {
+		sum += (int32_t)((uint32_t)bit_index - burst->nbits) *
+		       (bit_at(burst, burst->nbits - 1U) != 0U ? 1 : -1);
 	}
 	return sum;
 }
 
 /* A phase step as an unsigned addend (sign extended, so the sum wraps modulo a turn). */
-static inline uint32_t inc_of(int16_t v)
+static inline uint32_t inc_of(int16_t value)
 {
-	return (uint32_t)(int32_t)v;
+	return (uint32_t)(int32_t)value;
 }
 
 /* Samples of a symbol run, steady amplitude: the hot loop. */
@@ -299,14 +299,14 @@ static void emit(const uint32_t *lut, uint32_t acc, const int16_t *row, uint32_t
 	uint32_t k = 0;
 
 	for (; k + 4U <= cnt; k += 4U) {
-		uint32_t a0 = acc, a1 = a0 + inc_of(row[k]), a2 = a1 + inc_of(row[k + 1U]),
-			 a3 = a2 + inc_of(row[k + 2U]);
+		uint32_t acc0 = acc, acc1 = acc0 + inc_of(row[k]), acc2 = acc1 + inc_of(row[k + 1U]),
+			 acc3 = acc2 + inc_of(row[k + 2U]);
 
-		dst[k] = lut[(a0 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 1U] = lut[(a1 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 2U] = lut[(a2 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 3U] = lut[(a3 >> ACC_SHIFT) & LUT_MASK];
-		acc = a3 + inc_of(row[k + 3U]);
+		dst[k] = lut[(acc0 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 1U] = lut[(acc1 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 2U] = lut[(acc2 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 3U] = lut[(acc3 >> ACC_SHIFT) & LUT_MASK];
+		acc = acc3 + inc_of(row[k + 3U]);
 	}
 	for (; k < cnt; k++) {
 		dst[k] = lut[(acc >> ACC_SHIFT) & LUT_MASK];
@@ -319,35 +319,35 @@ static inline __attribute__((always_inline)) void emit_symbol(const uint32_t *lu
 							      const int16_t *row, uint32_t *dst)
 {
 	for (uint32_t k = 0; k < GFSK_MOD_SPS; k += 8U) {
-		uint32_t a1 = acc + inc_of(row[k]), a2 = a1 + inc_of(row[k + 1U]),
-			 a3 = a2 + inc_of(row[k + 2U]), a4 = a3 + inc_of(row[k + 3U]),
-			 a5 = a4 + inc_of(row[k + 4U]), a6 = a5 + inc_of(row[k + 5U]),
-			 a7 = a6 + inc_of(row[k + 6U]);
+		uint32_t acc1 = acc + inc_of(row[k]), acc2 = acc1 + inc_of(row[k + 1U]),
+			 acc3 = acc2 + inc_of(row[k + 2U]), acc4 = acc3 + inc_of(row[k + 3U]),
+			 acc5 = acc4 + inc_of(row[k + 4U]), acc6 = acc5 + inc_of(row[k + 5U]),
+			 acc7 = acc6 + inc_of(row[k + 6U]);
 
 		dst[k] = lut[(acc >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 1U] = lut[(a1 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 2U] = lut[(a2 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 3U] = lut[(a3 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 4U] = lut[(a4 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 5U] = lut[(a5 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 6U] = lut[(a6 >> ACC_SHIFT) & LUT_MASK];
-		dst[k + 7U] = lut[(a7 >> ACC_SHIFT) & LUT_MASK];
-		acc = a7 + inc_of(row[k + 7U]);
+		dst[k + 1U] = lut[(acc1 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 2U] = lut[(acc2 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 3U] = lut[(acc3 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 4U] = lut[(acc4 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 5U] = lut[(acc5 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 6U] = lut[(acc6 >> ACC_SHIFT) & LUT_MASK];
+		dst[k + 7U] = lut[(acc7 >> ACC_SHIFT) & LUT_MASK];
+		acc = acc7 + inc_of(row[k + 7U]);
 	}
 }
 
-bool gfsk_rows_init(struct gfsk_rows *r, const struct gfsk_tab *tab, const struct gfsk_lut *lut)
+bool gfsk_rows_init(struct gfsk_rows *rows, const struct gfsk_tab *tab, const struct gfsk_lut *lut)
 {
 	if (tab->bit_step != (1 << 30)) {
 		return false;
 	}
-	for (uint32_t h = 0; h < 8U; h++) {
+	for (uint32_t history = 0; history < 8U; history++) {
 		for (uint32_t q = 0; q < 4U; q++) {
 			/* gen_steady()'s start phase without the IF part, which is whole turns. */
 			uint32_t acc =
-				((((q << 30) + (uint32_t)tab->phi0[h]) >> 16) + ACC_BIAS);
+				((((q << 30) + (uint32_t)tab->phi0[history]) >> 16) + ACC_BIAS);
 
-			emit_symbol(lut->w, acc, tab->inc[h], r->w[h][q]);
+			emit_symbol(lut->w, acc, tab->inc[history], rows->w[history][q]);
 		}
 	}
 	return true;
@@ -361,11 +361,11 @@ bool gfsk_rows_init(struct gfsk_rows *r, const struct gfsk_tab *tab, const struc
  */
 static inline bool vec_ok(void)
 {
-	uint32_t cp, ps;
+	uint32_t cpenable, ps_reg;
 
-	__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-	__asm__ volatile("rsr.ps %0" : "=r"(ps));
-	return (cp & (1U << 3)) != 0U && (ps & 0xfU) != 0U;
+	__asm__ volatile("rsr.cpenable %0" : "=r"(cpenable));
+	__asm__ volatile("rsr.ps %0" : "=r"(ps_reg));
+	return (cpenable & (1U << 3)) != 0U && (ps_reg & 0xfU) != 0U;
 }
 
 /* One symbol, 160 bytes, both pointers 16 byte aligned: ten 128-bit loads and stores. */
@@ -410,27 +410,27 @@ static inline void copy_sym_vec(uint32_t *dst, const uint32_t *src)
 static inline __attribute__((always_inline)) void copy_sym(uint32_t *dst, const uint32_t *src)
 {
 	for (uint32_t k = 0; k < GFSK_MOD_SPS; k += 4U) {
-		uint32_t w0 = src[k], w1 = src[k + 1U], w2 = src[k + 2U], w3 = src[k + 3U];
+		uint32_t word0 = src[k], word1 = src[k + 1U], word2 = src[k + 2U], word3 = src[k + 3U];
 
-		dst[k] = w0;
-		dst[k + 1U] = w1;
-		dst[k + 2U] = w2;
-		dst[k + 3U] = w3;
+		dst[k] = word0;
+		dst[k + 1U] = word1;
+		dst[k + 2U] = word2;
+		dst[k + 3U] = word3;
 	}
 }
 
 /* gen_steady() from the rows: pick by history and the quarter turn of the start phase, copy. */
 UBT_HOT(PACED_SAMPLE, gen_replay)
-static void gen_replay(const struct gfsk_mod *m, uint32_t *dst, uint32_t s, uint32_t nsym,
+static void gen_replay(const struct gfsk_mod *mod, uint32_t *dst, uint32_t symbol_index, uint32_t nsym,
 		       int32_t sum)
 {
-	const struct gfsk_burst *b = &m->b;
+	const struct gfsk_burst *burst = &mod->b;
 	const bool vec = vec_ok() && ((uintptr_t)dst & 15U) == 0U;
-	uint32_t d = s - b->lead, q = (uint32_t)sum & 3U;
-	unsigned int h = (bit_at(b, d - 1U) << 2) | (bit_at(b, d) << 1) | bit_at(b, d + 1U);
+	uint32_t bit_index = symbol_index - burst->lead, q = (uint32_t)sum & 3U;
+	unsigned int history = (bit_at(burst, bit_index - 1U) << 2) | (bit_at(burst, bit_index) << 1) | bit_at(burst, bit_index + 1U);
 
 	while (nsym-- > 0U) {
-		const uint32_t *src = m->rows->w[h][q];
+		const uint32_t *src = mod->rows->w[history][q];
 
 		if (vec) {
 			copy_sym_vec(dst, src);
@@ -439,84 +439,131 @@ static void gen_replay(const struct gfsk_mod *m, uint32_t *dst, uint32_t s, uint
 		}
 		dst += GFSK_MOD_SPS;
 		/* The symbol before this one's neighbours joins the sum. */
-		q = (q + ((h & 4U) != 0U ? 1U : 3U)) & 3U;
-		d++;
+		q = (q + ((history & 4U) != 0U ? 1U : 3U)) & 3U;
+		bit_index++;
 		if (nsym > 0U) {
-			h = ((h << 1) & 6U) | bit_at(b, d + 1U);
+			history = ((history << 1) & 6U) | bit_at(burst, bit_index + 1U);
 		}
 	}
 }
 
 /*
- * @p nsym whole symbols from symbol @p s of a burst, every one with its neighbours inside the bits
+ * @p nsym whole symbols from symbol @p symbol_index of a burst, every one with its neighbours inside the bits
  * and clear of the ramps: the loop that matters, with the state in registers. @p sum is the sum
- * of the symbols before s - 1.
+ * of the symbols before symbol_index - 1.
  */
 UBT_HOT(PACED_SAMPLE, gen_steady)
-static void gen_steady(const struct gfsk_mod *m, uint32_t *dst, uint32_t s, uint32_t nsym,
+static void gen_steady(const struct gfsk_mod *mod, uint32_t *dst, uint32_t symbol_index, uint32_t nsym,
 			       int32_t sum)
 {
-	const struct gfsk_tab *tab = m->tab;
-	const struct gfsk_burst *b = &m->b;
-	const uint32_t *lut = m->lut->w;
+	const struct gfsk_tab *tab = mod->tab;
+	const struct gfsk_burst *burst = &mod->b;
+	const uint32_t *lut = mod->lut->w;
 	const uint32_t step = (uint32_t)tab->bit_step,
 		       ifstep = GFSK_MOD_SPS * (uint32_t)tab->if_inc;
-	uint32_t d = s - b->lead, ifb = s * ifstep, bs = step * (uint32_t)sum;
-	unsigned int h = (bit_at(b, d - 1U) << 2) | (bit_at(b, d) << 1) | bit_at(b, d + 1U);
+	uint32_t bit_index = symbol_index - burst->lead, ifb = symbol_index * ifstep, bit_step_sum = step * (uint32_t)sum;
+	unsigned int history = (bit_at(burst, bit_index - 1U) << 2) | (bit_at(burst, bit_index) << 1) | bit_at(burst, bit_index + 1U);
 
 	while (nsym-- > 0U) {
-		uint32_t acc = ((ifb + bs + (uint32_t)tab->phi0[h]) >> 16) + ACC_BIAS;
+		uint32_t acc = ((ifb + bit_step_sum + (uint32_t)tab->phi0[history]) >> 16) + ACC_BIAS;
 
-		emit_symbol(lut, acc, tab->inc[h], dst);
+		emit_symbol(lut, acc, tab->inc[history], dst);
 		dst += GFSK_MOD_SPS;
 		ifb += ifstep;
 		/* The symbol before this one's neighbours joins the sum. */
-		bs += (h & 4U) != 0U ? step : -step;
-		d++;
+		bit_step_sum += (history & 4U) != 0U ? step : -step;
+		bit_index++;
 		if (nsym > 0U) {
-			h = ((h << 1) & 6U) | bit_at(b, d + 1U);
+			history = ((history << 1) & 6U) | bit_at(burst, bit_index + 1U);
 		}
 	}
 }
 
 /* Raised cosine gain of ramp sample r (0 to ramp - 1), Q15. */
-static int32_t ramp_gain(const struct gfsk_mod *m, uint32_t r)
+static int32_t ramp_gain(const struct gfsk_mod *mod, uint32_t ramp_index)
 {
-	uint32_t g = ((2U * r + 1U) * m->ramp_step) >> 17;
+	uint32_t gain = ((2U * ramp_index + 1U) * mod->ramp_step) >> 17;
 
-	return (32768 - sin_q15(g + GRID_QUAD)) >> 1;
+	return (32768 - sin_q15(gain + GRID_QUAD)) >> 1;
 }
 
 /* A symbol run inside a ramp: samples [u, u + cnt) of the burst, per sample gain. */
 UBT_HOT(PACED_SAMPLE, emit_ramp)
-static void emit_ramp(const struct gfsk_mod *m, uint32_t acc, const int16_t *row,
-			      uint32_t cnt, uint32_t u, uint32_t *dst)
+static void emit_ramp(const struct gfsk_mod *mod, uint32_t acc, const int16_t *row,
+			      uint32_t cnt, uint32_t ramp_pos, uint32_t *dst)
 {
-	uint32_t ramp = m->b.ramp, down = m->total - ramp;
+	uint32_t ramp = mod->b.ramp, down = mod->total - ramp;
 
-	for (uint32_t k = 0; k < cnt; k++, u++) {
-		uint32_t w = m->lut->w[(acc >> ACC_SHIFT) & LUT_MASK];
+	for (uint32_t k = 0; k < cnt; k++, ramp_pos++) {
+		uint32_t lut_word = mod->lut->w[(acc >> ACC_SHIFT) & LUT_MASK];
 
-		if (u < ramp || u >= down) {
-			int32_t g = ramp_gain(m, u < ramp ? u : m->total - 1U - u);
-			int32_t i = (int32_t)(w << 22) >> 22, q = (int32_t)(w << 12) >> 22;
+		if (ramp_pos < ramp || ramp_pos >= down) {
+			int32_t gain = ramp_gain(mod, ramp_pos < ramp ? ramp_pos : mod->total - 1U - ramp_pos);
+			int32_t i = (int32_t)(lut_word << 22) >> 22, q = (int32_t)(lut_word << 12) >> 22;
 
-			w = gfsk_word((i * g + 16384) >> 15, (q * g + 16384) >> 15);
+			lut_word = gfsk_word((i * gain + 16384) >> 15, (q * gain + 16384) >> 15);
 		}
-		dst[k] = w;
+		dst[k] = lut_word;
 		acc += inc_of(row[k]);
 	}
 }
 
+/* Symbols *first to *last - 1 of a burst have all their neighbours in the bits and no ramp in them. */
+static inline __attribute__((always_inline)) void steady_span(const struct gfsk_mod *mod, uint32_t *first,
+							      uint32_t *last)
+{
+	*first = 1;
+	*last = 0;
+	if (mod->b.kind != GFSK_BURST) {
+		return;
+	}
+	*first = (uint32_t)mod->b.lead + 1U;
+	*last = (uint32_t)mod->b.lead + mod->b.nbits - 1U;
+	if (mod->b.ramp != 0U) {
+		uint32_t ramp_syms = (mod->b.ramp + GFSK_MOD_SPS - 1U) / GFSK_MOD_SPS;
+		uint32_t down = (mod->total - mod->b.ramp) / GFSK_MOD_SPS;
+
+		*first = *first > ramp_syms ? *first : ramp_syms;
+		*last = *last < down ? *last : down;
+	}
+}
+
+/* The general path's state at symbol sym_index: its three bits and the sum of those before it. */
+static inline __attribute__((always_inline)) void load_bits(const struct gfsk_mod *mod, uint32_t sym_index,
+							    int *bit_prev, int *bit_cur, int *bit_next,
+							    int32_t *sum)
+{
+	*bit_prev = sym_at(mod, (int32_t)sym_index - 1);
+	*bit_cur = sym_at(mod, (int32_t)sym_index);
+	*bit_next = sym_at(mod, (int32_t)sym_index + 1);
+	*sum = sym_sum(mod, (int32_t)sym_index - 1);
+}
+
+/* The increment row of a symbol with the given bits, and its start phase in *phi0. */
+static inline __attribute__((always_inline)) const int16_t *bits_row(const struct gfsk_tab *tab, int bit_prev,
+								     int bit_cur, int bit_next, int16_t *tmp,
+								     int32_t *phi0)
+{
+	if (bit_prev != 0 && bit_cur != 0 && bit_next != 0) {
+		unsigned int history =
+			(bit_prev > 0 ? 4U : 0U) | (bit_cur > 0 ? 2U : 0U) | (bit_next > 0 ? 1U : 0U);
+
+		*phi0 = tab->phi0[history];
+		return tab->inc[history];
+	}
+	gfsk_tab_row(tab, bit_prev, bit_cur, bit_next, tmp, phi0);
+	return tmp;
+}
+
 /* Words for samples [pos, pos + n) of a burst, loop or carrier, pos + n <= total. */
 ESP_SDR_CODE(PACED_CHUNK, gen_range)
-static void gen_range(const struct gfsk_mod *m, uint32_t *dst, uint32_t pos, uint32_t n)
+static void gen_range(const struct gfsk_mod *mod, uint32_t *dst, uint32_t pos, uint32_t count)
 {
-	const struct gfsk_tab *tab = m->tab;
-	const bool carrier = m->b.kind == GFSK_CARRIER;
-	uint32_t s = pos / GFSK_MOD_SPS, t = pos % GFSK_MOD_SPS;
-	uint32_t ifb = s * GFSK_MOD_SPS * (uint32_t)tab->if_inc;
-	int bp = 0, bc = 0, bn = 0;
+	const struct gfsk_tab *tab = mod->tab;
+	const bool carrier = mod->b.kind == GFSK_CARRIER;
+	uint32_t sym_index = pos / GFSK_MOD_SPS, sub_index = pos % GFSK_MOD_SPS;
+	uint32_t ifb = sym_index * GFSK_MOD_SPS * (uint32_t)tab->if_inc;
+	int bit_prev = 0, bit_cur = 0, bit_next = 0;
 	int32_t sum = 0;
 	int16_t zero_row[GFSK_MOD_SPS];
 	int32_t zero_phi0 = 0;
@@ -524,154 +571,129 @@ static void gen_range(const struct gfsk_mod *m, uint32_t *dst, uint32_t pos, uin
 	if (carrier) {
 		gfsk_tab_row(tab, 0, 0, 0, zero_row, &zero_phi0);
 	} else {
-		bp = sym_at(m, (int32_t)s - 1);
-		bc = sym_at(m, (int32_t)s);
-		bn = sym_at(m, (int32_t)s + 1);
-		sum = sym_sum(m, (int32_t)s - 1);
-		if (m->b.kind == GFSK_LOOP && s == 0U) {
+		load_bits(mod, sym_index, &bit_prev, &bit_cur, &bit_next, &sum);
+		if (mod->b.kind == GFSK_LOOP && sym_index == 0U) {
 			/* The periodic past nets to zero before bit 0: the sum up to bit -2 drops
 			 * bit -1. */
-			sum = -bp;
+			sum = -bit_prev;
 		}
 	}
-	/* Symbols s_a to s_b - 1 of a burst have all their neighbours in the bits and no ramp in
-	 * them. */
-	uint32_t s_a = 1, s_b = 0;
+	uint32_t s_a, s_b;
 
-	if (m->b.kind == GFSK_BURST) {
-		s_a = (uint32_t)m->b.lead + 1U;
-		s_b = (uint32_t)m->b.lead + m->b.nbits - 1U;
-		if (m->b.ramp != 0U) {
-			uint32_t up = (m->b.ramp + GFSK_MOD_SPS - 1U) / GFSK_MOD_SPS;
-			uint32_t down = (m->total - m->b.ramp) / GFSK_MOD_SPS;
-
-			s_a = s_a > up ? s_a : up;
-			s_b = s_b < down ? s_b : down;
-		}
-	}
-	while (n > 0U) {
-		uint32_t cnt = GFSK_MOD_SPS - t < n ? GFSK_MOD_SPS - t : n;
+	steady_span(mod, &s_a, &s_b);
+	while (count > 0U) {
+		uint32_t cnt = GFSK_MOD_SPS - sub_index < count ? GFSK_MOD_SPS - sub_index : count;
 		const int16_t *row;
 		int16_t tmp[GFSK_MOD_SPS];
 		int32_t phi0;
 		uint32_t acc;
 
-		if (t == 0U && n >= GFSK_MOD_SPS && s >= s_a && s < s_b) {
-			uint32_t nsym = n / GFSK_MOD_SPS < s_b - s ? n / GFSK_MOD_SPS : s_b - s;
+		if (sub_index == 0U && count >= GFSK_MOD_SPS && sym_index >= s_a && sym_index < s_b) {
+			uint32_t nsym = count / GFSK_MOD_SPS < s_b - sym_index ? count / GFSK_MOD_SPS : s_b - sym_index;
 
-			if (m->rows != NULL) {
-				gen_replay(m, dst, s, nsym, sum);
+			if (mod->rows != NULL) {
+				gen_replay(mod, dst, sym_index, nsym, sum);
 			} else {
-				gen_steady(m, dst, s, nsym, sum);
+				gen_steady(mod, dst, sym_index, nsym, sum);
 			}
 			dst += nsym * GFSK_MOD_SPS;
 			pos += nsym * GFSK_MOD_SPS;
-			n -= nsym * GFSK_MOD_SPS;
-			s += nsym;
+			count -= nsym * GFSK_MOD_SPS;
+			sym_index += nsym;
 			ifb += nsym * GFSK_MOD_SPS * (uint32_t)tab->if_inc;
-			if (n > 0U) {
+			if (count > 0U) {
 				/* Back to the general path: its state from the symbols at the new
 				 * place. */
-				bp = sym_at(m, (int32_t)s - 1);
-				bc = sym_at(m, (int32_t)s);
-				bn = sym_at(m, (int32_t)s + 1);
-				sum = sym_sum(m, (int32_t)s - 1);
+				load_bits(mod, sym_index, &bit_prev, &bit_cur, &bit_next, &sum);
 			}
 			continue;
 		}
 		if (carrier) {
 			row = zero_row;
 			phi0 = zero_phi0;
-		} else if (bp != 0 && bc != 0 && bn != 0) {
-			unsigned int h =
-				(bp > 0 ? 4U : 0U) | (bc > 0 ? 2U : 0U) | (bn > 0 ? 1U : 0U);
-
-			row = tab->inc[h];
-			phi0 = tab->phi0[h];
 		} else {
-			gfsk_tab_row(tab, bp, bc, bn, tmp, &phi0);
-			row = tmp;
+			row = bits_row(tab, bit_prev, bit_cur, bit_next, tmp, &phi0);
 		}
 		acc = ((ifb + (uint32_t)tab->bit_step * (uint32_t)sum + (uint32_t)phi0) >> 16) +
 		      ACC_BIAS;
-		for (uint32_t k = 0; k < t; k++) {
+		for (uint32_t k = 0; k < sub_index; k++) {
 			acc += inc_of(row[k]);
 		}
-		row += t;
-		if (m->b.ramp != 0U && (pos < m->b.ramp || pos + cnt > m->total - m->b.ramp)) {
-			emit_ramp(m, acc, row, cnt, pos, dst);
+		row += sub_index;
+		if (mod->b.ramp != 0U && (pos < mod->b.ramp || pos + cnt > mod->total - mod->b.ramp)) {
+			emit_ramp(mod, acc, row, cnt, pos, dst);
 		} else {
-			emit(m->lut->w, acc, row, cnt, dst);
+			emit(mod->lut->w, acc, row, cnt, dst);
 		}
 		dst += cnt;
 		pos += cnt;
-		n -= cnt;
-		t = 0;
-		s++;
+		count -= cnt;
+		sub_index = 0;
+		sym_index++;
 		ifb += GFSK_MOD_SPS * (uint32_t)tab->if_inc;
 		if (!carrier) {
-			sum += bp;
-			bp = bc;
-			bc = bn;
-			bn = sym_at(m, (int32_t)s + 1);
+			sum += bit_prev;
+			bit_prev = bit_cur;
+			bit_cur = bit_next;
+			bit_next = sym_at(mod, (int32_t)sym_index + 1);
 		}
 	}
 }
 
 UBT_HOT(PACED_CHUNK, gfsk_mod_gen)
-void gfsk_mod_gen(const struct gfsk_mod *m, uint32_t *dst, uint64_t index, uint32_t n)
+void gfsk_mod_gen(const struct gfsk_mod *mod, uint32_t *dst, uint64_t index, uint32_t count)
 {
-	if (m->b.kind != GFSK_BURST) {
-		uint32_t pos = (uint32_t)(index % m->total);
+	if (mod->b.kind != GFSK_BURST) {
+		uint32_t pos = (uint32_t)(index % mod->total);
 
-		while (n > 0U) {
-			uint32_t cnt = m->total - pos < n ? m->total - pos : n;
+		while (count > 0U) {
+			uint32_t cnt = mod->total - pos < count ? mod->total - pos : count;
 
-			gen_range(m, dst, pos, cnt);
+			gen_range(mod, dst, pos, cnt);
 			dst += cnt;
-			n -= cnt;
+			count -= cnt;
 			pos = 0;
 		}
 		return;
 	}
-	if (index >= m->total) {
-		memset(dst, 0, (size_t)n * sizeof(*dst));
+	if (index >= mod->total) {
+		memset(dst, 0, (size_t)count * sizeof(*dst));
 		return;
 	}
-	if (index + n > m->total) {
-		uint32_t cnt = m->total - (uint32_t)index;
+	if (index + count > mod->total) {
+		uint32_t cnt = mod->total - (uint32_t)index;
 
-		gen_range(m, dst, (uint32_t)index, cnt);
-		memset(dst + cnt, 0, (size_t)(n - cnt) * sizeof(*dst));
+		gen_range(mod, dst, (uint32_t)index, cnt);
+		memset(dst + cnt, 0, (size_t)(count - cnt) * sizeof(*dst));
 		return;
 	}
-	gen_range(m, dst, (uint32_t)index, n);
+	gen_range(mod, dst, (uint32_t)index, count);
 }
 
 ESP_SDR_CODE(PACED_CHUNK, gfsk_mod_gen_cb)
-void gfsk_mod_gen_cb(void *user, uint32_t *dst, uint64_t index, uint32_t n)
+void gfsk_mod_gen_cb(void *user, uint32_t *dst, uint64_t index, uint32_t count)
 {
-	gfsk_mod_gen(user, dst, index, n);
+	gfsk_mod_gen(user, dst, index, count);
 }
 
-size_t gfsk_mod_fill(struct gfsk_mod *m, uint32_t *dst, size_t n)
+size_t gfsk_mod_fill(struct gfsk_mod *mod, uint32_t *dst, size_t count)
 {
-	if (m->b.kind == GFSK_BURST) {
-		if (m->pos >= m->total) {
+	if (mod->b.kind == GFSK_BURST) {
+		if (mod->pos >= mod->total) {
 			return 0;
 		}
-		if (n > m->total - m->pos) {
-			n = m->total - m->pos;
+		if (count > mod->total - mod->pos) {
+			count = mod->total - mod->pos;
 		}
 	}
-	for (size_t done = 0; done < n;) {
-		size_t chunk = n - done > 0x40000000U ? 0x40000000U : n - done;
+	for (size_t done = 0; done < count;) {
+		size_t chunk = count - done > 0x40000000U ? 0x40000000U : count - done;
 
-		gfsk_mod_gen(m, dst + done, m->pos, (uint32_t)chunk);
-		m->pos = m->b.kind == GFSK_BURST
-				 ? m->pos + (uint32_t)chunk
-				 : (uint32_t)(((uint64_t)m->pos + chunk) % m->total);
+		gfsk_mod_gen(mod, dst + done, mod->pos, (uint32_t)chunk);
+		mod->pos = mod->b.kind == GFSK_BURST
+				 ? mod->pos + (uint32_t)chunk
+				 : (uint32_t)(((uint64_t)mod->pos + chunk) % mod->total);
 		done += chunk;
 	}
-	return n;
+	return count;
 }

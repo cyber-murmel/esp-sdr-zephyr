@@ -14,6 +14,6 @@
 
 #define UBT_PACK_SHIFT 6
 
-size_t ubt_pack(int8_t *di, int8_t *dq, const int16_t *i, const int16_t *q, size_t n);
+size_t ubt_pack(int8_t *dst_i, int8_t *dst_q, const int16_t *i, const int16_t *q, size_t count);
 
 #endif /* UBT_PACK_H_ */

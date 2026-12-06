@@ -59,136 +59,175 @@ static struct br_run brun;
 
 static void stamp(void *ctx, uint32_t t_end, uint8_t *clkn_high, uint32_t *clk100ns)
 {
-	struct br_run *r = ctx;
+	struct br_run *state = ctx;
 
-	ubt_rx_sess_split(r->s, t_end, clkn_high, clk100ns);
+	ubt_rx_sess_split(state->s, t_end, clkn_high, clk100ns);
 }
 
 static void emit(void *ctx, const usb_pkt_rx *pkt)
 {
-	struct br_run *r = ctx;
+	struct br_run *state = ctx;
 
-	ubt_rx_sess_emit(r->d, pkt);
+	ubt_rx_sess_emit(state->d, pkt);
 }
 
 /* The demodulator's squelch: the host's level, but never below the noise floor's margin. */
-static void set_squelch(struct br_run *r)
+static void set_squelch(struct br_run *state)
 {
-	uint8_t host = ubt_rssi_squelch_pwr(&r->rssi);
-	uint8_t own = (uint8_t)MIN(255U, r->floor + SQUELCH_MARGIN);
+	uint8_t host = ubt_rssi_squelch_pwr(&state->rssi);
+	uint8_t own = (uint8_t)MIN(255U, state->floor + SQUELCH_MARGIN);
 
-	gfsk_demod_set_squelch(&r->s->dm, MAX(host, own), SQUELCH_HOLD, false);
+	gfsk_demod_set_squelch(&state->s->dm, MAX(host, own), SQUELCH_HOLD, false);
 }
 
-static int retune(struct br_run *r, uint16_t mhz)
+static int retune(struct br_run *state, uint16_t mhz)
 {
-	int ret = ubt_rx_sess_tune(r->s, mhz);
+	int ret = ubt_rx_sess_tune(state->s, mhz);
 
-	ubt_br_retune(&r->br, mhz);
-	set_squelch(r);
-	r->hops++;
+	ubt_br_retune(&state->br, mhz);
+	set_squelch(state);
+	state->hops++;
 	return ret;
 }
 
-void ubt_symbols_run(struct ubt_dev *d)
+/* Open the session, tune to the channel and measure the floor. False: the mode ends at once. */
+static ALWAYS_INLINE bool br_open(struct br_run *state, struct ubt_dev *dev, uint16_t *mhz)
 {
-	struct br_run *r = &brun;
-	uint8_t mode = d->mode;
-	uint32_t cfg_seen = d->cfg_gen;
-	uint64_t next_hop = 0;
-	struct ubt_rx_sess *s;
-	uint16_t mhz;
+	struct ubt_rx_sess *sess;
 	uint8_t tracker;
 
-	memset(r, 0, sizeof(*r));
-	r->d = d;
-	s = ubt_rx_sess_open(d, GFSK_BR);
-	r->s = s;
-	ubt_rssi_init(&r->rssi);
-	ubt_rssi_set_squelch(&r->rssi, d->cs_threshold_req);
-	ubt_br_init(&r->br, emit, stamp, r, &r->rssi);
-	ubt_br_set_drop(&r->br, IDLE_SEND);
+	memset(state, 0, sizeof(*state));
+	state->d = dev;
+	sess = ubt_rx_sess_open(dev, GFSK_BR);
+	state->s = sess;
+	ubt_rssi_init(&state->rssi);
+	ubt_rssi_set_squelch(&state->rssi, dev->cs_threshold_req);
+	ubt_br_init(&state->br, emit, stamp, state, &state->rssi);
+	ubt_br_set_drop(&state->br, IDLE_SEND);
 
 	/* SET_CHANNEL 9999 (the sweep) and the AFH mode's host leave the channel at 2402. */
-	mhz = d->channel;
-	if (mhz < 2402U || mhz > 2480U) {
-		LOG_WRN("channel %u MHz is outside the Bluetooth band", mhz);
-		d->requested_mode = MODE_IDLE;
-		return;
+	*mhz = dev->channel;
+	if (*mhz < 2402U || *mhz > 2480U) {
+		LOG_WRN("channel %u MHz is outside the Bluetooth band", *mhz);
+		dev->requested_mode = MODE_IDLE;
+		return false;
 	}
-	if (ubt_rx_sess_tune(s, mhz) != 0) {
-		d->requested_mode = MODE_IDLE;
-		return;
+	if (ubt_rx_sess_tune(sess, *mhz) != 0) {
+		dev->requested_mode = MODE_IDLE;
+		return false;
 	}
-	r->floor = ubt_rx_sess_floor(s, FLOOR_SAMPLES, 400, &tracker);
-	ubt_br_retune(&r->br, mhz);
-	set_squelch(r);
+	state->floor = ubt_rx_sess_floor(sess, FLOOR_SAMPLES, 400, &tracker);
+	ubt_br_retune(&state->br, *mhz);
+	set_squelch(state);
 	LOG_INF("BR symbols on %u MHz%s, noise floor pwr %u (tracker %u), squelch %d dBm (%u "
-		"samples lost measuring)", mhz,
-		d->hop_mode == HOP_SWEEP ? " (sweep)" : (d->hop_mode == HOP_AFH ? " (AFH)" : ""),
-		r->floor, tracker, r->rssi.cs_cur, (unsigned int)s->gap_samples);
-	ubt_rx_sess_stats_reset(s);
+		"samples lost measuring)", *mhz,
+		dev->hop_mode == HOP_SWEEP ? " (sweep)" : (dev->hop_mode == HOP_AFH ? " (AFH)" : ""),
+		state->floor, tracker, state->rssi.cs_cur, (unsigned int)sess->gap_samples);
+	return true;
+}
 
-	while (d->requested_mode == mode) {
-		struct ubt_rx_poll p;
-		uint64_t now = ubt_rx_sess_wall(s);
+enum br_step {
+	BR_PROCEED, /* go on with this pass of the loop */
+	BR_NEXT,    /* start the next pass */
+	BR_STOP,    /* leave the loop */
+};
 
-		if (cfg_seen != d->cfg_gen) {
-			cfg_seen = d->cfg_gen;
-			ubt_rssi_set_squelch(&r->rssi, d->cs_threshold_req);
-			ubt_rssi_squelch_update(&r->rssi, mhz);
-			set_squelch(r);
-			if (d->hop_mode == HOP_NONE && d->channel != mhz && d->channel >= 2402U &&
-			    d->channel <= 2480U) {
-				mhz = d->channel;
-				if (retune(r, mhz) != 0) {
-					break;
-				}
-				continue;
-			}
+/* A changed config: the squelch, and a new channel the host set. */
+static ALWAYS_INLINE enum br_step br_config_step(struct br_run *state, uint32_t *cfg_seen, uint16_t *mhz)
+{
+	struct ubt_dev *dev = state->d;
+
+	if (*cfg_seen == dev->cfg_gen) {
+		return BR_PROCEED;
+	}
+	*cfg_seen = dev->cfg_gen;
+	ubt_rssi_set_squelch(&state->rssi, dev->cs_threshold_req);
+	ubt_rssi_squelch_update(&state->rssi, *mhz);
+	set_squelch(state);
+	if (dev->hop_mode == HOP_NONE && dev->channel != *mhz && dev->channel >= 2402U &&
+	    dev->channel <= 2480U) {
+		*mhz = dev->channel;
+		return retune(state, *mhz) != 0 ? BR_STOP : BR_NEXT;
+	}
+	return BR_PROCEED;
+}
+
+/* The sweep's and the AFH mode's hops: the timer's, or the host's (UBERTOOTH_HOP). */
+static ALWAYS_INLINE enum br_step br_hop_step(struct br_run *state, uint64_t now, uint64_t *next_hop,
+					      uint16_t *mhz)
+{
+	struct ubt_dev *dev = state->d;
+
+	if (dev->hop_mode != HOP_SWEEP && dev->hop_mode != HOP_AFH) {
+		/* A fixed channel: upstream's hop() returns when the channel is the one set. */
+		dev->do_hop = 0;
+		*next_hop = 0;
+		return BR_PROCEED;
+	}
+	if (*next_hop == 0U) {
+		*next_hop = now + (dev->hop_mode == HOP_AFH ? AFH_TICKS : SWEEP_TICKS);
+	} else if (now >= *next_hop || dev->do_hop) {
+		dev->do_hop = 0;
+		*next_hop = now + (dev->hop_mode == HOP_AFH ? AFH_TICKS : SWEEP_TICKS);
+		*mhz = ubt_br_next_channel(dev->hop_mode, dev->afh_enabled, dev->afh_map, *mhz);
+		dev->channel = *mhz;
+		return retune(state, *mhz) != 0 ? BR_STOP : BR_NEXT;
+	}
+	return BR_PROCEED;
+}
+
+void ubt_symbols_run(struct ubt_dev *dev)
+{
+	struct br_run *state = &brun;
+	uint8_t mode = dev->mode;
+	uint32_t cfg_seen = dev->cfg_gen;
+	uint64_t next_hop = 0;
+	struct ubt_rx_sess *sess;
+	uint16_t mhz;
+
+	if (!br_open(state, dev, &mhz)) {
+		return;
+	}
+	sess = state->s;
+	ubt_rx_sess_stats_reset(sess);
+
+	while (dev->requested_mode == mode) {
+		struct ubt_rx_poll poll;
+		uint64_t now = ubt_rx_sess_wall(sess);
+		enum br_step step = br_config_step(state, &cfg_seen, &mhz);
+
+		if (step == BR_PROCEED) {
+			step = br_hop_step(state, now, &next_hop, &mhz);
 		}
-		if (d->hop_mode == HOP_SWEEP || d->hop_mode == HOP_AFH) {
-			/* The timer's hop, or the host's (UBERTOOTH_HOP). */
-			if (next_hop == 0U) {
-				next_hop = now + (d->hop_mode == HOP_AFH ? AFH_TICKS : SWEEP_TICKS);
-			} else if (now >= next_hop || d->do_hop) {
-				d->do_hop = 0;
-				next_hop = now + (d->hop_mode == HOP_AFH ? AFH_TICKS : SWEEP_TICKS);
-				mhz = ubt_br_next_channel(d->hop_mode, d->afh_enabled, d->afh_map, mhz);
-				d->channel = mhz;
-				if (retune(r, mhz) != 0) {
-					break;
-				}
-				continue;
-			}
-		} else {
-			/* A fixed channel: upstream's hop() returns when the channel is the one set. */
-			d->do_hop = 0;
-			next_hop = 0;
+		if (step == BR_STOP) {
+			break;
 		}
-		ubt_rx_sess_poll(s, &p);
-		if (p.samples == 0U && p.gap == 0U) {
+		if (step == BR_NEXT) {
+			continue;
+		}
+		ubt_rx_sess_poll(sess, &poll);
+		if (poll.samples == 0U && poll.gap == 0U) {
 			k_sleep(K_USEC(100));
 			continue;
 		}
-		if (p.restarted) {
-			ubt_br_retune(&r->br, mhz);
-		} else if (p.gap != 0U) {
-			ubt_br_gap(&r->br);
+		if (poll.restarted) {
+			ubt_br_retune(&state->br, mhz);
+		} else if (poll.gap != 0U) {
+			ubt_br_gap(&state->br);
 		}
-		if (p.nsym != 0U) {
-			ubt_br_push(&r->br, s->syms, p.nsym);
+		if (poll.nsym != 0U) {
+			ubt_br_push(&state->br, sess->syms, poll.nsym);
 		}
 		/* Turn the squelched time into idle blocks (not before the pre-roll history exists). */
-		if (gfsk_demod_now(&s->dm) >= UBT_RX_CHUNK) {
-			ubt_br_advance(&r->br, gfsk_demod_horizon(&s->dm), gfsk_demod_level(&s->dm));
+		if (gfsk_demod_now(&sess->dm) >= UBT_RX_CHUNK) {
+			ubt_br_advance(&state->br, gfsk_demod_horizon(&sess->dm), gfsk_demod_level(&sess->dm));
 		}
 	}
 	LOG_INF("BR symbols stopped: %u blocks (%u idle, %u not sent), %u hops, %u of %u samples "
-		"lost (%u gaps, %u restarts), demodulator %u cycles a sample", r->br.blocks,
-		r->br.idle_blocks, r->br.dropped_blocks, r->hops, (unsigned int)s->gap_samples,
-		(unsigned int)(s->dm_samples + s->gap_samples), s->gaps, s->restarts,
-		(unsigned int)(s->dm_cycles / MAX(s->dm_samples, 1U)));
-	ubt_rx_sess_log_cpu(s);
-	ubt_rx_sess_close(s);
+		"lost (%u gaps, %u restarts), demodulator %u cycles a sample", state->br.blocks,
+		state->br.idle_blocks, state->br.dropped_blocks, state->hops, (unsigned int)sess->gap_samples,
+		(unsigned int)(sess->dm_samples + sess->gap_samples), sess->gaps, sess->restarts,
+		(unsigned int)(sess->dm_cycles / MAX(sess->dm_samples, 1U)));
+	ubt_rx_sess_log_cpu(sess);
+	ubt_rx_sess_close(sess);
 }

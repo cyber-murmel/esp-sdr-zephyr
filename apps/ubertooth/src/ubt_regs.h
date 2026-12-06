@@ -35,13 +35,13 @@ struct ubt_regs {
 	void *ctx;
 };
 
-void ubt_regs_init(struct ubt_regs *g);
+void ubt_regs_init(struct ubt_regs *regs);
 
 /* Unknown registers read as 0 and ignore writes. */
-uint16_t ubt_regs_read(const struct ubt_regs *g, uint8_t reg);
-void ubt_regs_write(struct ubt_regs *g, uint8_t reg, uint16_t val);
+uint16_t ubt_regs_read(const struct ubt_regs *regs, uint8_t reg);
+void ubt_regs_write(struct ubt_regs *regs, uint8_t reg, uint16_t val);
 
 /* READ_ALL_REGISTERS reply: records {reg, hi, lo} for 0..0x2c, returns the byte count (0x2d * 3). */
-size_t ubt_regs_dump(const struct ubt_regs *g, uint8_t *buf, size_t max);
+size_t ubt_regs_dump(const struct ubt_regs *regs, uint8_t *buf, size_t max);
 
 #endif /* UBT_REGS_H_ */

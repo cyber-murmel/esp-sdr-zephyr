@@ -175,7 +175,7 @@ struct gfsk_rows {
  * Build the rows from @p tab and @p lut with the computed path's own symbol loop. False (rows
  * unusable) unless @p tab has a quarter turn per bit.
  */
-bool gfsk_rows_init(struct gfsk_rows *r, const struct gfsk_tab *tab, const struct gfsk_lut *lut);
+bool gfsk_rows_init(struct gfsk_rows *rows, const struct gfsk_tab *tab, const struct gfsk_lut *lut);
 
 struct gfsk_mod {
 	const struct gfsk_tab *tab;
@@ -196,52 +196,52 @@ struct gfsk_mod {
  * the samples of the burst (period for loop and carrier), 0 on bad
  * arguments (no bits for a burst or loop, too many symbols).
  */
-uint32_t gfsk_mod_start(struct gfsk_mod *m, const struct gfsk_tab *tab, const struct gfsk_lut *lut,
-			const struct gfsk_burst *b);
+uint32_t gfsk_mod_start(struct gfsk_mod *mod, const struct gfsk_tab *tab, const struct gfsk_lut *lut,
+			const struct gfsk_burst *burst);
 
 /*
  * Replay @p rows (from gfsk_rows_init() with this modulator's tables, valid as long as it plays)
  * for the steady run of symbols, or the computed path again for NULL. Call after
  * gfsk_mod_start().
  */
-static inline void gfsk_mod_use_rows(struct gfsk_mod *m, const struct gfsk_rows *rows)
+static inline void gfsk_mod_use_rows(struct gfsk_mod *mod, const struct gfsk_rows *rows)
 {
-	m->rows = rows;
+	mod->rows = rows;
 }
 
 /* @return The first sample of the first bit (lead symbols, in samples). */
-static inline uint32_t gfsk_mod_data_start(const struct gfsk_mod *m)
+static inline uint32_t gfsk_mod_data_start(const struct gfsk_mod *mod)
 {
-	return m->b.kind == GFSK_BURST ? (uint32_t)m->b.lead * GFSK_MOD_SPS : 0U;
+	return mod->b.kind == GFSK_BURST ? (uint32_t)mod->b.lead * GFSK_MOD_SPS : 0U;
 }
 
 /*
- * DAC words for samples [index, index + n): an esp_sdr_tx_dac_gen_t body (the
- * words are a pure function of the index, @p m is not written). A burst is
+ * DAC words for samples [index, index + count): an esp_sdr_tx_dac_gen_t body (the
+ * words are a pure function of the index, @p mod is not written). A burst is
  * zero (esp_sdr_tx_word(0, 0)) beyond its end, a loop or carrier wraps at the period.
  */
-void gfsk_mod_gen(const struct gfsk_mod *m, uint32_t *dst, uint64_t index, uint32_t n);
+void gfsk_mod_gen(const struct gfsk_mod *mod, uint32_t *dst, uint64_t index, uint32_t count);
 
 /* gfsk_mod_gen() with the esp_sdr_tx_dac_gen_t signature; @p user is the struct gfsk_mod. */
-void gfsk_mod_gen_cb(void *user, uint32_t *dst, uint64_t index, uint32_t n);
+void gfsk_mod_gen_cb(void *user, uint32_t *dst, uint64_t index, uint32_t count);
 
 /*
- * The next @p n words from the cursor, which then advances. Returns the words
- * written: n, or fewer at the end of a burst (the rest of @p dst is untouched);
+ * The next @p count words from the cursor, which then advances. Returns the words
+ * written: count, or fewer at the end of a burst (the rest of @p dst is untouched);
  * a loop and a carrier never end.
  */
-size_t gfsk_mod_fill(struct gfsk_mod *m, uint32_t *dst, size_t n);
+size_t gfsk_mod_fill(struct gfsk_mod *mod, uint32_t *dst, size_t count);
 
 /* Back to the first sample. */
-static inline void gfsk_mod_rewind(struct gfsk_mod *m)
+static inline void gfsk_mod_rewind(struct gfsk_mod *mod)
 {
-	m->pos = 0;
+	mod->pos = 0;
 }
 
 /* @return Whether a burst has been read to its end by gfsk_mod_fill(). */
-static inline bool gfsk_mod_done(const struct gfsk_mod *m)
+static inline bool gfsk_mod_done(const struct gfsk_mod *mod)
 {
-	return m->b.kind == GFSK_BURST && m->pos >= m->total;
+	return mod->b.kind == GFSK_BURST && mod->pos >= mod->total;
 }
 
 /*
@@ -249,7 +249,7 @@ static inline bool gfsk_mod_done(const struct gfsk_mod *m)
  * +1 each): the row gfsk_tab_init() makes for the 8 binary histories, and what
  * a burst's lead and trail symbols use. Phase at the symbol start in @p phi0.
  */
-void gfsk_tab_row(const struct gfsk_tab *tab, int bp, int bc, int bn, int16_t row[GFSK_MOD_SPS],
+void gfsk_tab_row(const struct gfsk_tab *tab, int bit_prev, int bit_cur, int bit_next, int16_t row[GFSK_MOD_SPS],
 		  int32_t *phi0);
 
 #endif /* GFSK_MOD_H_ */
