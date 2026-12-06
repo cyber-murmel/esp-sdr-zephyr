@@ -246,7 +246,9 @@ class CalTx(FakeTx):
         if line == "slora cal show":
             return ["cal: applied_ppb=%d source=%s" % (self.ppb, self.source)]
         if line == "slora tx show":
-            return [self.show[0], self.show[1] + " residual_hz=%d" % self.residual]
+            if self.residual is None:
+                return list(self.show)
+            return [self.show[0], self.show[1] + " residual_hz=%s" % self.residual]
         return super().command(line)
 
 
@@ -288,13 +290,21 @@ def test_txcal_store_failures(monkeypatch):
             run_txcal(monkeypatch, [-53500] * 15, store=True, fail=line)
 
 
-def test_txcal_store_needs_stored_source(monkeypatch):
-    tx = CalTx()
-    tx.source = "board default"
-    tx.command = lambda line, _c=tx.command, **k: (
-        [] if line.startswith("slora cal set") else _c(line, **k))
-    with pytest.raises(lc.ToolError, match="cal: saved"):
-        lc.txcal_store(tx, 22616)
+def test_txcal_store_needs_stored_source():
+    for shown in (22616, 22617):
+        tx = CalTx(1000)
+        tx.command = lambda line, _s=shown, **k: (
+            ["cal: saved ppb=22616"] if line.startswith("slora cal set")
+            else ["cal: applied_ppb=%d source=board default" % _s])
+        with pytest.raises(lc.ToolError, match="not stored"):
+            lc.txcal_store(tx, 22616)
+
+
+def test_txcal_residual_none_or_missing(monkeypatch):
+    with pytest.raises(lc.ToolError, match="no frame was transmitted"):
+        run_txcal(monkeypatch, [-53500] * 15, residual="none")
+    with pytest.raises(lc.ToolError, match="too old"):
+        run_txcal(monkeypatch, [-53500] * 15, residual=None)
 
 
 def test_txcal_store_needs_saved_line():

@@ -117,8 +117,9 @@ struct s3tx_result {
 	bool prerendered;
 };
 
-/* The TX LO's PLL residual (LO minus the whole MHz asked), latched when the stream starts: the
- * getter is overwritten by every later retune (the RX LO after the frame). Not valid before a frame. */
+/* The TX LO's PLL residual (LO minus the whole MHz asked), latched when a frame has played
+ * out, before the stop: the getter is overwritten by every later retune (the RX LO after the frame).
+ * Not valid before a frame, nor after a start or playout that failed. */
 static int32_t s3tx_lo_residual_hz;
 static bool s3tx_lo_residual_valid;
 
@@ -248,6 +249,7 @@ static int s3tx_start_stream(const struct shell *sh, const struct s3tx_plan *pla
 		shell_error(sh, "lo offset failed: %d", ret);
 		return ret;
 	}
+	s3tx_lo_residual_valid = false;
 	ret = esp_sdr_tx_start((uint64_t)plan->lo_mhz * 1000000U, TX_RATE_HZ);
 	if (ret != 0) {
 		if (ret == -EBUSY) {
@@ -257,8 +259,6 @@ static int s3tx_start_stream(const struct shell *sh, const struct s3tx_plan *pla
 		}
 		return ret;
 	}
-	s3tx_lo_residual_hz = esp_sdr_get_lo_residual_hz();
-	s3tx_lo_residual_valid = true;
 	if (esp_sdr_tx_get_gain() != s3tx.gain || esp_sdr_tx_get_gain() > CONFIG_APP_LORA_TX_GAIN_MAX) {
 		(void)esp_sdr_tx_stop();
 		shell_error(sh, "tx gain changed to %d at the start: stopped", esp_sdr_tx_get_gain());
@@ -407,6 +407,11 @@ static int s3tx_transmit(const struct shell *sh, const uint8_t *payload, size_t 
 	if (ret == 0) {
 		ret = s3tx_wait_playout(&frame);
 	}
+	if (ret == 0) {
+		/* After the player's retune (temperature model), before the stop hands the LO back. */
+		s3tx_lo_residual_hz = esp_sdr_get_lo_residual_hz();
+		s3tx_lo_residual_valid = true;
+	}
 	(void)esp_sdr_tx_stop();
 	return ret;
 }
@@ -531,8 +536,8 @@ static int cmd_opt(const struct shell *sh, size_t argc, char **argv)
 	return 0;
 }
 
-/* residual_hz: the TX LO's offset from the whole MHz asked for, latched at the start of the last
- * transmission (`none` before the first one; `lora_cap.py txcal` subtracts it). */
+/* residual_hz: the TX LO's offset from the whole MHz asked for, latched at the end of the last
+ * transmission (`none` before the first one or after a failed one; `lora_cap.py txcal` subtracts it). */
 static int cmd_show(const struct shell *sh, size_t argc, char **argv)
 {
 	struct s3tx_plan plan = {0};
