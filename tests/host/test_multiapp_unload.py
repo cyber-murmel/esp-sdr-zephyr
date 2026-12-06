@@ -549,12 +549,12 @@ def test_the_drivers_stage_is_the_modules_and_its_holder_idles_before_it_lets_th
     ring = function_body(DRIVER_C, "static void ring_thread_fn")
     give = ring.index("tx_gen_give()")
     assert ring.index("ack_prefix()") < ring.index("esp_sdr_ring_run(") < give
-    assert give < ring.index("k_mutex_unlock(&d->radio_lock)", give)
+    assert give < ring.index("k_mutex_unlock(&radio->radio_lock)", give)
     tx = function_body(DRIVER_C, "static int sdr154_tx")
-    assert (tx.index("radio_take(d)") < tx.index("tx_gen_take()") < tx.index("tx_gen_give()")
-            < tx.index("radio_give(d)"))
+    assert (tx.index("radio_take(radio)") < tx.index("tx_gen_take()") < tx.index("tx_gen_give()")
+            < tx.index("radio_give(radio)"))
     bench = function_body(DRIVER_C, "int ieee154_esp_sdr_bench(")
-    assert bench.index("radio_take(d)") < bench.index("tx_gen_take()") < bench.index("tx_gen_give()")
+    assert bench.index("radio_take(radio)") < bench.index("tx_gen_take()") < bench.index("tx_gen_give()")
     # ack_prefix() is the ring thread's sync and nobody else's.
     assert DRIVER_C.count("ack_prefix();") == 1
     assert "tx_gen_take()" in function_body(DRIVER_C, "static void ack_prefix")
