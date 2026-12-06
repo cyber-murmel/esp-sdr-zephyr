@@ -195,6 +195,10 @@ static void chirp_describe(const struct lora_tx_state *gen, uint16_t index, uint
 	}
 	if (after_preamble >= 5U + gen->gap) {
 		*value = gen->syms[after_preamble - 5U - gen->gap];
+	} else {
+		/* The SX1280 sends the two gap chirps at value 1 (the Gray symbol offset, measured on
+		 * 12 SF5/6 recordings), not 0. */
+		*value = 1;
 	}
 }
 

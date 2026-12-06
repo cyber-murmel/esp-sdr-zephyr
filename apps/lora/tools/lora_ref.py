@@ -90,8 +90,9 @@ class Quirks:
     sf56_first_block_full_rate: bool = True
     # SF5/6: two extra symbols sit between the 2.25 symbol SFD and the first payload symbol (the
     # time on air has 6.25 instead of 4.25 symbols there, RadioLib). MEASURED: payload shift of +2
-    # symbols decodes 12 of 12, any other shift 0 of 12. Their content is UNKNOWN: the modulator
-    # sends plain upchirps of value 0, the demodulator skips them. 0 turns them off (not for the
+    # symbols decodes 12 of 12, any other shift 0 of 12. Their content (measured on 12 recordings,
+    # all BW and CR): upchirps of value 1 (= symbol_offset), the same relative to the preamble
+    # as in a payload symbol of data 0. The demodulator skips them. 0 turns them off (not for the
     # SX1280).
     sf56_sfd_gap: int = 2
     # gr-lora_sdr rejects a header with payload length 0; LoRaPHY accepts it. SX1280 errata 16.2
@@ -483,7 +484,7 @@ def frame_chirps(symbols, p):
     ch = [("up", 0, N)] * p.preamble
     ch += [("up", sync[0], N), ("up", sync[1], N), ("down", 0, N), ("down", 0, N),
            ("down", 0, N // 4)]
-    ch += [("up", 0, N)] * p.sfd_gap  # SF5/6 only, content unknown (value 0)
+    ch += [("up", q.symbol_offset % N, N)] * p.sfd_gap  # SF5/6 only, SX1280 sends value 1
     ch += [("up", int(s) % N, N) for s in symbols]
     return ch
 

@@ -631,9 +631,9 @@ def test_sfd_gap_symbols_only_at_sf5_and_6(sf):
     ch = lr.frame_chirps([3, 4], p)
     gap = 2 if sf < 7 else 0
     assert p.sfd_gap == gap
-    # preamble, 2 sync, 2.25 down, gap (plain upchirps of value 0), 2 payload symbols
+    # preamble, 2 sync, 2.25 down, gap (upchirps of value 1, as the SX1280 sends), 2 payload symbols
     assert [c[0] for c in ch] == ["up"] * 14 + ["down"] * 3 + ["up"] * (gap + 2)
-    assert [c[1] for c in ch[17:17 + gap]] == [0] * gap
+    assert [c[1] for c in ch[17:17 + gap]] == [1] * gap
     assert [c[1] for c in ch[-2:]] == [3, 4]
     assert lr.Params(sf=sf, quirks=lr.Quirks(sf56_sfd_gap=0)).sfd_gap == 0
 
