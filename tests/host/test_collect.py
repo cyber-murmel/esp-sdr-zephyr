@@ -51,6 +51,12 @@ MCUBOOT = elf((0x2F03F250, 0x162C, 0x98D4), (0x2F05AB00, 0xA642, 0xA642), (0x2F0
 APP = elf((0x2F000000, 0xE844, 0xE880), (0x2F011100, 0, 0x5000), (0x2F040000, 0, 0x20000), (0x2F060000, 0, 0x1A010))
 
 
+@pytest.fixture(autouse=True)
+def no_cmake(monkeypatch):
+    """The reports need a real build (cmake, size_report): the tests that are not about them skip it."""
+    monkeypatch.setattr(collect, "size_reports", lambda *a: None)
+
+
 def sysbuild(tmp_path, dts, mcuboot_address, app_address, app_elf=APP, mcuboot_elf=MCUBOOT):
     """A sysbuild directory of multiapp as west builds it: MCUboot, the app, its FAT volume."""
     build = tmp_path / "build"
@@ -58,7 +64,7 @@ def sysbuild(tmp_path, dts, mcuboot_address, app_address, app_elf=APP, mcuboot_e
         zephyr = build / name / "zephyr"
         zephyr.mkdir(parents=True)
         (zephyr / "zephyr.elf").write_bytes(mcuboot_elf if name == "mcuboot" else app_elf)
-        for f in ("zephyr.bin", ".config"):
+        for f in ("zephyr.bin", ".config", "zephyr.map"):
             (zephyr / f).write_bytes(name.encode())
         (zephyr / "runners.yaml").write_text(RUNNERS.format(address=address))
     (build / "multiapp/zephyr/zephyr.dts").write_text(dts)
@@ -183,3 +189,30 @@ def test_no_elf_stops(tmp_path):
     (tmp_path / "x.elf").write_bytes(b"not an elf file at all")
     with pytest.raises(SystemExit, match="not a 32-bit little-endian ELF"):
         collect.load_segments(tmp_path / "x.elf")
+
+
+def test_the_map_and_the_reports_land_in_the_output(tmp_path, monkeypatch):
+    """Every domain's map file, and the app's two reports (colours stripped) with their json."""
+    calls = []
+
+    def cmake(cmd, **kwargs):
+        if cmd[0] == "esptool":
+            return None
+        assert cmd[:3] == ["cmake", "--build", str(build / "multiapp")]
+        kind = cmd[-1].removesuffix("_report")
+        calls.append(kind)
+        (build / "multiapp" / f"{kind}.json").write_text("{}")
+        return subprocess.CompletedProcess(cmd, 0, f"\x1b[1;31m{kind} tree\x1b[0m\n", "")
+
+    build = sysbuild(tmp_path, S31_DTS, "0x2000", "0x20000")
+    monkeypatch.undo()
+    monkeypatch.setattr(subprocess, "run", cmake)
+    monkeypatch.setattr("sys.argv", ["collect.py", str(build), "multiapp", "esp32s3", str(tmp_path / "out")])
+    collect.main()
+    out = tmp_path / "out"
+    assert calls == ["ram", "rom"]
+    assert (out / "multiapp.map").read_bytes() == b"multiapp"
+    assert (out / "mcuboot.map").exists()
+    assert (out / "multiapp.ram_report.txt").read_text() == "ram tree\n"
+    assert (out / "multiapp.rom_report.txt").read_text() == "rom tree\n"
+    assert (out / "multiapp.ram.json").exists() and (out / "multiapp.rom.json").exists()
