@@ -36,135 +36,135 @@ struct thread_find {
 
 static void thread_find(const struct k_thread *thread, void *user_data)
 {
-	struct thread_find *f = user_data;
+	struct thread_find *finder = user_data;
 
-	if ((uint32_t)(uintptr_t)thread == f->th) {
-		f->entry = (uint32_t)(uintptr_t)thread->entry.pEntry;
+	if ((uint32_t)(uintptr_t)thread == finder->th) {
+		finder->entry = (uint32_t)(uintptr_t)thread->entry.pEntry;
 	}
 }
 
 /* The threads of the samples, at most PROF_THREADS, with their entry functions and frames. */
-static size_t thread_table(const struct esp_sdr_prof_info *in, const struct esp_sdr_prof_rec *s,
-			   struct prof_thread *t)
+static size_t thread_table(const struct esp_sdr_prof_info *info, const struct esp_sdr_prof_rec *samples,
+			   struct prof_thread *threads)
 {
-	size_t nt = 0;
+	size_t thread_count = 0;
 
-	for (uint32_t k = 0; k < in->n; k++) {
-		uint32_t th = s[k].th & ~1U;
+	for (uint32_t k = 0; k < info->n; k++) {
+		uint32_t thread_id = samples[k].th & ~1U;
 		size_t j;
 
-		for (j = 0; j < nt && t[j].th != th; j++) {
+		for (j = 0; j < thread_count && threads[j].th != thread_id; j++) {
 		}
-		if (j == nt) {
-			if (nt == PROF_THREADS) {
+		if (j == thread_count) {
+			if (thread_count == PROF_THREADS) {
 				continue;
 			}
-			t[nt++] = (struct prof_thread){.th = th};
+			threads[thread_count++] = (struct prof_thread){.th = thread_id};
 		}
-		t[j].n++;
-		t[j].isr += s[k].th & 1U;
+		threads[j].n++;
+		threads[j].isr += samples[k].th & 1U;
 	}
-	for (size_t j = 0; j < nt; j++) {
-		struct thread_find f = {.th = t[j].th};
+	for (size_t j = 0; j < thread_count; j++) {
+		struct thread_find finder = {.th = threads[j].th};
 
 		/* Only a live thread has an entry function and a name. */
-		k_thread_foreach(thread_find, &f);
-		t[j].entry = f.entry;
-		t[j].frame = f.entry;
-		for (size_t i = 0; i < j && f.entry != 0U; i++) {
-			t[j].frame += t[i].entry == f.entry ? 2U : 0U;
+		k_thread_foreach(thread_find, &finder);
+		threads[j].entry = finder.entry;
+		threads[j].frame = finder.entry;
+		for (size_t i = 0; i < j && finder.entry != 0U; i++) {
+			threads[j].frame += threads[i].entry == finder.entry ? 2U : 0U;
 		}
 	}
-	return nt;
+	return thread_count;
 }
 
 /* The cadence, from the samples' cycle counts in the order taken. */
-static void cadence(const struct shell *sh, const struct esp_sdr_prof_info *in,
-		    const struct esp_sdr_prof_rec *s)
+static void cadence(const struct shell *sh, const struct esp_sdr_prof_info *info,
+		    const struct esp_sdr_prof_rec *samples)
 {
 	const uint32_t cyc_us = sys_clock_hw_cycles_per_sec() / 1000000U;
 	uint64_t span = 0;
 	uint32_t longest = 0, over = 0;
 
-	for (uint32_t k = 1; k < in->n; k++) {
-		uint32_t d = s[k].t - s[k - 1U].t;
+	for (uint32_t k = 1; k < info->n; k++) {
+		uint32_t delta_cycles = samples[k].t - samples[k - 1U].t;
 
-		span += d;
-		longest = MAX(longest, d);
-		over += d > in->period_cyc + in->period_cyc / 2U ? 1U : 0U;
+		span += delta_cycles;
+		longest = MAX(longest, delta_cycles);
+		over += delta_cycles > info->period_cyc + info->period_cyc / 2U ? 1U : 0U;
 	}
 	shell_print(sh,
 		    "prof: cpu %u, period %u us, span %u ms, missed %u, gaps over 1.5 periods %u, "
 		    "longest %u us",
-		    in->cpu, in->period_cyc / cyc_us, (uint32_t)(span / cyc_us / 1000U), in->missed,
+		    info->cpu, info->period_cyc / cyc_us, (uint32_t)(span / cyc_us / 1000U), info->missed,
 		    over, longest / cyc_us);
 }
 
 static void dump(const struct shell *sh)
 {
-	struct prof_thread t[PROF_THREADS];
-	struct esp_sdr_prof_info in;
-	const struct esp_sdr_prof_rec *s = esp_sdr_prof_samples();
+	struct prof_thread threads[PROF_THREADS];
+	struct esp_sdr_prof_info info;
+	const struct esp_sdr_prof_rec *samples = esp_sdr_prof_samples();
 	uint32_t isr = 0;
-	size_t nt;
+	size_t thread_count;
 
-	esp_sdr_prof_info(&in);
-	nt = thread_table(&in, s, t);
-	for (uint32_t k = 0; k < in.n; k++) {
-		isr += s[k].th & 1U;
+	esp_sdr_prof_info(&info);
+	thread_count = thread_table(&info, samples, threads);
+	for (uint32_t k = 0; k < info.n; k++) {
+		isr += samples[k].th & 1U;
 	}
-	shell_print(sh, "prof: %u samples, %u in interrupts", in.n, isr);
-	cadence(sh, &in, s);
-	for (size_t j = 0; j < nt; j++) {
+	shell_print(sh, "prof: %u samples, %u in interrupts", info.n, isr);
+	cadence(sh, &info, samples);
+	for (size_t j = 0; j < thread_count; j++) {
 		const char *name = NULL;
 
-		if (t[j].entry != 0U) {
-			name = k_thread_name_get((k_tid_t)(uintptr_t)t[j].th);
+		if (threads[j].entry != 0U) {
+			name = k_thread_name_get((k_tid_t)(uintptr_t)threads[j].th);
 		}
-		shell_print(sh, "thread %u %08x %08x %6u %6u %s", (unsigned int)j, t[j].th,
-			    t[j].frame, t[j].n, t[j].isr,
+		shell_print(sh, "thread %u %08x %08x %6u %6u %s", (unsigned int)j, threads[j].th,
+			    threads[j].frame, threads[j].n, threads[j].isr,
 			    name != NULL && name[0] != '\0' ? name : "?");
 	}
-	shell_print(sh, "Perf buf length %u", 3U * in.n);
-	for (uint32_t k = 0; k < in.n; k++) {
-		uint32_t th = s[k].th & ~1U;
+	shell_print(sh, "Perf buf length %u", 3U * info.n);
+	for (uint32_t k = 0; k < info.n; k++) {
+		uint32_t thread_id = samples[k].th & ~1U;
 		uint32_t frame = 0;
 
-		for (size_t j = 0; j < nt; j++) {
-			if (t[j].th == th) {
-				frame = t[j].frame;
+		for (size_t j = 0; j < thread_count; j++) {
+			if (threads[j].th == thread_id) {
+				frame = threads[j].frame;
 				break;
 			}
 		}
-		shell_print(sh, "%016x\n%016x\n%016x", 2U, s[k].pc, frame + (s[k].th & 1U));
+		shell_print(sh, "%016x\n%016x\n%016x", 2U, samples[k].pc, frame + (samples[k].th & 1U));
 	}
 	shell_print(sh, "prof: end");
 }
 
 static int cmd_start(const struct shell *sh, size_t argc, char **argv)
 {
-	uint32_t us = 64;
+	uint32_t period_us = 64;
 
-	if (argc > 1 && app_shell_u32(sh, argv[1], 1000000U, &us) != 0) {
+	if (argc > 1 && app_shell_u32(sh, argv[1], 1000000U, &period_us) != 0) {
 		return -EINVAL;
 	}
-	if (esp_sdr_prof_start(us) != 0) {
+	if (esp_sdr_prof_start(period_us) != 0) {
 		shell_error(sh, "period 1 to 1000000 us");
 		return -EINVAL;
 	}
-	shell_print(sh, "prof: sampling every %u us while the ring runs", us);
+	shell_print(sh, "prof: sampling every %u us while the ring runs", period_us);
 	return 0;
 }
 
 static int cmd_stop(const struct shell *sh, size_t argc, char **argv)
 {
-	struct esp_sdr_prof_info in;
+	struct esp_sdr_prof_info info;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
 	esp_sdr_prof_stop();
-	esp_sdr_prof_info(&in);
-	shell_print(sh, "prof: %u samples", in.n);
+	esp_sdr_prof_info(&info);
+	shell_print(sh, "prof: %u samples", info.n);
 	return 0;
 }
 

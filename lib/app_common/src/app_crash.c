@@ -113,26 +113,26 @@ bool app_crash_dx_last(struct app_crash_dx *out)
 #if defined(CONFIG_SHELL)
 bool app_crash_print(const struct shell *sh)
 {
-	const struct app_crash_dx *dx = &app_crash_dx_record;
-	const struct app_crash *c = &last;
+	const struct app_crash_dx *dx_record = &app_crash_dx_record;
+	const struct app_crash *crash = &last;
 
 	if (have_dx) {
 		shell_print(sh, "double exception: depc 0x%08x exccause %u excvaddr 0x%08x"
 			    " epc1 0x%08x ps 0x%08x a1 0x%08x prid 0x%x",
-			    dx->depc, dx->exccause, dx->excvaddr, dx->epc1, dx->ps, dx->a1,
-			    dx->prid);
+			    dx_record->depc, dx_record->exccause, dx_record->excvaddr, dx_record->epc1, dx_record->ps, dx_record->a1,
+			    dx_record->prid);
 	}
 	if (!have_last) {
 		return have_dx;
 	}
-	if (c->reason == APP_CRASH_WATCHDOG) {
-		shell_print(sh, "watchdog reset: thread %s cpu %u uptime %u ms", c->thread, c->cpu,
-			    c->uptime_ms);
+	if (crash->reason == APP_CRASH_WATCHDOG) {
+		shell_print(sh, "watchdog reset: thread %s cpu %u uptime %u ms", crash->thread, crash->cpu,
+			    crash->uptime_ms);
 	} else {
 		shell_print(sh, "fatal error %u: thread %s cpu %u uptime %u ms pc 0x%08x a0 0x%08x"
 			    " ps 0x%08x exccause %u excvaddr 0x%08x",
-			    c->reason, c->thread, c->cpu, c->uptime_ms, c->pc, c->a0, c->ps,
-			    c->exccause, c->excvaddr);
+			    crash->reason, crash->thread, crash->cpu, crash->uptime_ms, crash->pc, crash->a0, crash->ps,
+			    crash->exccause, crash->excvaddr);
 	}
 	return true;
 }

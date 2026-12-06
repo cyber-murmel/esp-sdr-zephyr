@@ -106,7 +106,7 @@ static const u8 hop_interval_lut[] = {
     6, 22, 9, 12, 18, 36,
 };
 
-u16 btle_next_hop(le_state_t *le);
+u16 btle_next_hop(le_state_t *state);
 uint8_t btle_channel_index(uint16_t channel);
 u16 btle_channel_index_to_phys(u8 idx);
 u32 btle_calc_crc(u32 crc_init, u8 *data, int len);

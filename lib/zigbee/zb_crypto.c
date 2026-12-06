@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <string.h>
 
+#include <zephyr/sys/byteorder.h>
 #include <zephyr/sys/util.h>
 
 #include <zigbee/zb_crypto.h>
@@ -45,172 +46,169 @@ static const uint8_t sbox[256] = {
 	0x41, 0x99, 0x2d, 0x0f, 0xb0, 0x54, 0xbb, 0x16,
 };
 
-static uint8_t xtime(uint8_t a)
+static uint8_t xtime(uint8_t value)
 {
-	return (uint8_t)((a << 1) ^ ((a & 0x80U) != 0U ? 0x1BU : 0U));
+	return (uint8_t)((value << 1) ^ ((value & 0x80U) != 0U ? 0x1BU : 0U));
 }
 
 /* Key schedule: 11 round keys of 16 bytes. */
-static void expand_key(const uint8_t key[16], uint8_t rk[176])
+static void expand_key(const uint8_t key[16], uint8_t round_keys[176])
 {
 	uint8_t rcon = 1;
 
-	memcpy(rk, key, 16);
+	memcpy(round_keys, key, 16);
 	for (int i = 16; i < 176; i += 4) {
-		uint8_t t[4];
+		uint8_t word[4];
 
-		memcpy(t, &rk[i - 4], 4);
+		memcpy(word, &round_keys[i - 4], 4);
 		if (i % 16 == 0) {
-			uint8_t k = t[0];
+			uint8_t k = word[0];
 
-			t[0] = (uint8_t)(sbox[t[1]] ^ rcon);
-			t[1] = sbox[t[2]];
-			t[2] = sbox[t[3]];
-			t[3] = sbox[k];
+			word[0] = (uint8_t)(sbox[word[1]] ^ rcon);
+			word[1] = sbox[word[2]];
+			word[2] = sbox[word[3]];
+			word[3] = sbox[k];
 			rcon = xtime(rcon);
 		}
 		for (int j = 0; j < 4; j++) {
-			rk[i + j] = (uint8_t)(rk[i - 16 + j] ^ t[j]);
+			round_keys[i + j] = (uint8_t)(round_keys[i - 16 + j] ^ word[j]);
 		}
 	}
 }
 
-static void add_round_key(uint8_t s[16], const uint8_t *rk)
+static void add_round_key(uint8_t state[16], const uint8_t *round_keys)
 {
 	for (int i = 0; i < 16; i++) {
-		s[i] ^= rk[i];
+		state[i] ^= round_keys[i];
 	}
 }
 
 /* SubBytes and ShiftRows in one pass (state is column major, as the block bytes). */
-static void sub_shift(uint8_t s[16])
+static void sub_shift(uint8_t state[16])
 {
-	uint8_t t[16];
+	uint8_t shifted[16];
 
-	for (int c = 0; c < 4; c++) {
-		for (int r = 0; r < 4; r++) {
-			t[4 * c + r] = sbox[s[4 * ((c + r) % 4) + r]];
+	for (int column = 0; column < 4; column++) {
+		for (int row = 0; row < 4; row++) {
+			shifted[4 * column + row] = sbox[state[4 * ((column + row) % 4) + row]];
 		}
 	}
-	memcpy(s, t, 16);
+	memcpy(state, shifted, 16);
 }
 
-static void mix_columns(uint8_t s[16])
+static void mix_columns(uint8_t state[16])
 {
-	for (int c = 0; c < 4; c++) {
-		uint8_t *p = &s[4 * c];
-		uint8_t a0 = p[0], a1 = p[1], a2 = p[2], a3 = p[3];
-		uint8_t all = a0 ^ a1 ^ a2 ^ a3;
+	for (int column = 0; column < 4; column++) {
+		uint8_t *column_bytes = &state[4 * column];
+		uint8_t byte0 = column_bytes[0], byte1 = column_bytes[1], byte2 = column_bytes[2], byte3 = column_bytes[3];
+		uint8_t all = byte0 ^ byte1 ^ byte2 ^ byte3;
 
-		p[0] ^= all ^ xtime(a0 ^ a1);
-		p[1] ^= all ^ xtime(a1 ^ a2);
-		p[2] ^= all ^ xtime(a2 ^ a3);
-		p[3] ^= all ^ xtime(a3 ^ a0);
+		column_bytes[0] ^= all ^ xtime(byte0 ^ byte1);
+		column_bytes[1] ^= all ^ xtime(byte1 ^ byte2);
+		column_bytes[2] ^= all ^ xtime(byte2 ^ byte3);
+		column_bytes[3] ^= all ^ xtime(byte3 ^ byte0);
 	}
 }
 
-void zb_aes128_encrypt(const uint8_t key[16], const uint8_t in[16], uint8_t out[16])
+void zb_aes128_encrypt(const uint8_t key[16], const uint8_t plain[16], uint8_t out[16])
 {
-	uint8_t rk[176], s[16];
+	uint8_t round_keys[176], state[16];
 
-	expand_key(key, rk);
-	memcpy(s, in, 16);
-	add_round_key(s, rk);
+	expand_key(key, round_keys);
+	memcpy(state, plain, 16);
+	add_round_key(state, round_keys);
 	for (int round = 1; round < 10; round++) {
-		sub_shift(s);
-		mix_columns(s);
-		add_round_key(s, &rk[16 * round]);
+		sub_shift(state);
+		mix_columns(state);
+		add_round_key(state, &round_keys[16 * round]);
 	}
-	sub_shift(s);
-	add_round_key(s, &rk[160]);
-	memcpy(out, s, 16);
+	sub_shift(state);
+	add_round_key(state, &round_keys[160]);
+	memcpy(out, state, 16);
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* CCM* (M = 4, L = 2) */
 
-static void xor_into(uint8_t *dst, const uint8_t *src, size_t n)
+static void xor_into(uint8_t *dst, const uint8_t *src, size_t len)
 {
-	for (size_t i = 0; i < n; i++) {
+	for (size_t i = 0; i < len; i++) {
 		dst[i] ^= src[i];
 	}
 }
 
 /* CBC-MAC over the header block, the additional data and the message; returns T (16 bytes). */
 static void cbc_mac(const uint8_t key[16], const uint8_t nonce[13], const uint8_t *aad,
-		    size_t alen, const uint8_t *msg, size_t mlen, uint8_t t[16])
+		    size_t alen, const uint8_t *msg, size_t mlen, uint8_t tag[16])
 {
-	uint8_t b[16] = {0};
+	uint8_t block[16] = {0};
 	size_t off;
 
 	/* B0: flags (Adata, M' = (4 - 2) / 2, L' = 1), nonce, message length */
-	b[0] = (uint8_t)((alen > 0U ? 0x40U : 0U) | (((ZB_MIC_LEN - 2U) / 2U) << 3) | 1U);
-	memcpy(&b[1], nonce, 13);
-	b[14] = (uint8_t)(mlen >> 8);
-	b[15] = (uint8_t)mlen;
-	zb_aes128_encrypt(key, b, t);
+	block[0] = (uint8_t)((alen > 0U ? 0x40U : 0U) | (((ZB_MIC_LEN - 2U) / 2U) << 3) | 1U);
+	memcpy(&block[1], nonce, 13);
+	sys_put_be16((uint16_t)mlen, &block[14]);
+	zb_aes128_encrypt(key, block, tag);
 
 	if (alen > 0U) {
 		/* The length prefix (alen < 0xFF00: two bytes), then the data, zero padded. */
-		memset(b, 0, sizeof(b));
-		b[0] = (uint8_t)(alen >> 8);
-		b[1] = (uint8_t)alen;
+		memset(block, 0, sizeof(block));
+		sys_put_be16((uint16_t)alen, &block[0]);
 		off = 2;
 		for (size_t i = 0; i < alen;) {
-			size_t n = MIN(alen - i, 16U - off);
+			size_t chunk_len = MIN(alen - i, 16U - off);
 
-			memcpy(&b[off], &aad[i], n);
-			i += n;
-			off += n;
+			memcpy(&block[off], &aad[i], chunk_len);
+			i += chunk_len;
+			off += chunk_len;
 			if (off == 16U || i == alen) {
-				xor_into(t, b, 16);
-				zb_aes128_encrypt(key, t, t);
-				memset(b, 0, sizeof(b));
+				xor_into(tag, block, 16);
+				zb_aes128_encrypt(key, tag, tag);
+				memset(block, 0, sizeof(block));
 				off = 0;
 			}
 		}
 	}
 	for (size_t i = 0; i < mlen; i += 16U) {
-		size_t n = MIN(mlen - i, 16U);
+		size_t chunk_len = MIN(mlen - i, 16U);
 
-		memset(b, 0, sizeof(b));
-		memcpy(b, &msg[i], n);
-		xor_into(t, b, 16);
-		zb_aes128_encrypt(key, t, t);
+		memset(block, 0, sizeof(block));
+		memcpy(block, &msg[i], chunk_len);
+		xor_into(tag, block, 16);
+		zb_aes128_encrypt(key, tag, tag);
 	}
 }
 
 /* CTR keystream block @p ctr (A_i): flags L' = 1, nonce, counter. */
-static void ctr_block(const uint8_t key[16], const uint8_t nonce[13], uint16_t ctr, uint8_t s[16])
+static void ctr_block(const uint8_t key[16], const uint8_t nonce[13], uint16_t ctr, uint8_t keystream[16])
 {
-	uint8_t a[16];
+	uint8_t counter_block[16];
 
-	a[0] = 1;
-	memcpy(&a[1], nonce, 13);
-	a[14] = (uint8_t)(ctr >> 8);
-	a[15] = (uint8_t)ctr;
-	zb_aes128_encrypt(key, a, s);
+	counter_block[0] = 1;
+	memcpy(&counter_block[1], nonce, 13);
+	sys_put_be16(ctr, &counter_block[14]);
+	zb_aes128_encrypt(key, counter_block, keystream);
 }
 
 static void ctr_crypt(const uint8_t key[16], const uint8_t nonce[13], uint8_t *data, size_t len)
 {
-	uint8_t s[16];
+	uint8_t keystream[16];
 
 	for (size_t i = 0; i < len; i += 16U) {
-		ctr_block(key, nonce, (uint16_t)(1U + i / 16U), s);
-		xor_into(&data[i], s, MIN(len - i, 16U));
+		ctr_block(key, nonce, (uint16_t)(1U + i / 16U), keystream);
+		xor_into(&data[i], keystream, MIN(len - i, 16U));
 	}
 }
 
 void zb_ccm_encrypt(const uint8_t key[16], const uint8_t nonce[13], const uint8_t *aad,
 		    size_t aad_len, uint8_t *data, size_t len, uint8_t mic[4])
 {
-	uint8_t t[16], s0[16];
+	uint8_t cbc_tag[16], keystream0[16];
 
-	cbc_mac(key, nonce, aad, aad_len, data, len, t);
-	ctr_block(key, nonce, 0, s0);
+	cbc_mac(key, nonce, aad, aad_len, data, len, cbc_tag);
+	ctr_block(key, nonce, 0, keystream0);
 	for (int i = 0; i < ZB_MIC_LEN; i++) {
-		mic[i] = (uint8_t)(t[i] ^ s0[i]);
+		mic[i] = (uint8_t)(cbc_tag[i] ^ keystream0[i]);
 	}
 	ctr_crypt(key, nonce, data, len);
 }
@@ -218,13 +216,13 @@ void zb_ccm_encrypt(const uint8_t key[16], const uint8_t nonce[13], const uint8_
 int zb_ccm_decrypt(const uint8_t key[16], const uint8_t nonce[13], const uint8_t *aad,
 		   size_t aad_len, uint8_t *data, size_t len, const uint8_t mic[4])
 {
-	uint8_t t[16], s0[16], diff = 0;
+	uint8_t cbc_tag[16], keystream0[16], diff = 0;
 
 	ctr_crypt(key, nonce, data, len);
-	cbc_mac(key, nonce, aad, aad_len, data, len, t);
-	ctr_block(key, nonce, 0, s0);
+	cbc_mac(key, nonce, aad, aad_len, data, len, cbc_tag);
+	ctr_block(key, nonce, 0, keystream0);
 	for (int i = 0; i < ZB_MIC_LEN; i++) {
-		diff |= (uint8_t)(t[i] ^ s0[i] ^ mic[i]);
+		diff |= (uint8_t)(cbc_tag[i] ^ keystream0[i] ^ mic[i]);
 	}
 	return diff == 0U ? 0 : -EBADMSG;
 }
@@ -233,37 +231,36 @@ int zb_ccm_decrypt(const uint8_t key[16], const uint8_t nonce[13], const uint8_t
 /* Matyas-Meyer-Oseas hash */
 
 /* H_i = E_{H_{i-1}}(M_i) xor M_i over the padded message. */
-static void mmo_block(uint8_t h[16], const uint8_t m[16])
+static void mmo_block(uint8_t hash[16], const uint8_t message[16])
 {
-	uint8_t e[16];
+	uint8_t encrypted[16];
 
-	zb_aes128_encrypt(h, m, e);
+	zb_aes128_encrypt(hash, message, encrypted);
 	for (int i = 0; i < 16; i++) {
-		h[i] = (uint8_t)(e[i] ^ m[i]);
+		hash[i] = (uint8_t)(encrypted[i] ^ message[i]);
 	}
 }
 
 void zb_mmo_hash(const uint8_t *msg, size_t len, uint8_t out[16])
 {
-	uint8_t h[16] = {0}, b[16];
+	uint8_t hash[16] = {0}, block[16];
 	size_t i = 0;
 	size_t bits = len * 8U;
 
 	for (; len - i >= 16U; i += 16U) {
-		mmo_block(h, &msg[i]);
+		mmo_block(hash, &msg[i]);
 	}
 	/* Pad: a 1 bit, zeros up to 14 bytes of the last block, then the length in bits. */
-	memset(b, 0, sizeof(b));
-	memcpy(b, &msg[i], len - i);
-	b[len - i] = 0x80;
+	memset(block, 0, sizeof(block));
+	memcpy(block, &msg[i], len - i);
+	block[len - i] = 0x80;
 	if (len - i >= 14U) {
-		mmo_block(h, b);
-		memset(b, 0, sizeof(b));
+		mmo_block(hash, block);
+		memset(block, 0, sizeof(block));
 	}
-	b[14] = (uint8_t)(bits >> 8);
-	b[15] = (uint8_t)bits;
-	mmo_block(h, b);
-	memcpy(out, h, 16);
+	sys_put_be16((uint16_t)bits, &block[14]);
+	mmo_block(hash, block);
+	memcpy(out, hash, 16);
 }
 
 void zb_keyed_hash(const uint8_t key[16], const uint8_t *msg, size_t len, uint8_t out[16])

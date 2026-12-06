@@ -42,93 +42,93 @@ static const struct nvdef config_items[] = {
 	{ZB_NV_APS_LINK_KEY_TABLE, 2 + 6 * ZB_LINK_KEY_TABLE_ENTRIES, {0}, 0},
 };
 
-static void set_item(struct znp_nv *nv, uint16_t id, const void *data, uint16_t len)
+static void set_item(struct znp_nv *nv_store, uint16_t id, const void *data, uint16_t len)
 {
-	(void)znp_nv_set(nv, znp_nv_osal(id), data, len);
+	(void)znp_nv_set(nv_store, znp_nv_osal(id), data, len);
 }
 
-static void make_item(struct znp_nv *nv, const struct nvdef *d, bool replace)
+static void make_item(struct znp_nv *nv_store, const struct nvdef *def, bool replace)
 {
 	uint8_t buf[ZB_NWKKEY_LEN + 2 + 6 * ZB_LINK_KEY_TABLE_ENTRIES];
-	size_t vlen = MIN(sizeof(d->v), (size_t)d->len);
+	size_t vlen = MIN(sizeof(def->v), (size_t)def->len);
 
-	if (!replace && znp_nv_len(nv, znp_nv_osal(d->id)) != 0U) {
+	if (!replace && znp_nv_len(nv_store, znp_nv_osal(def->id)) != 0U) {
 		return;
 	}
-	memset(buf, d->fill, d->len);
-	memcpy(buf, d->v, vlen);
-	set_item(nv, d->id, buf, d->len);
+	memset(buf, def->fill, def->len);
+	memcpy(buf, def->v, vlen);
+	set_item(nv_store, def->id, buf, def->len);
 }
 
-static void table(struct znp_nv *nv, uint8_t item, size_t entries, uint16_t len, bool reset,
-		  void (*fill)(uint8_t *e))
+static void table(struct znp_nv *nv_store, uint8_t item, size_t entries, uint16_t len, bool reset,
+		  void (*fill)(uint8_t *entry))
 {
-	uint8_t e[ZB_APS_KEY_LEN];
+	uint8_t entry[ZB_APS_KEY_LEN];
 
 	for (size_t i = 0; i < entries; i++) {
 		struct znp_nv_key k = {.sys = ZNP_NV_SYS_ZSTACK, .item = item, .sub = (uint16_t)i};
 
-		if (!reset && znp_nv_len(nv, k) != 0U) {
+		if (!reset && znp_nv_len(nv_store, k) != 0U) {
 			continue;
 		}
-		memset(e, 0, len);
-		fill(e);
-		(void)znp_nv_set(nv, k, e, len);
+		memset(entry, 0, len);
+		fill(entry);
+		(void)znp_nv_set(nv_store, k, entry, len);
 	}
 }
 
 /* Empty entries as Z-Stack 3.30 stores them. */
-static void fill_addrmgr(uint8_t *e)
+static void fill_addrmgr(uint8_t *entry)
 {
-	memset(e, 0xFF, ZB_ADDRMGR_LEN);
+	memset(entry, 0xFF, ZB_ADDRMGR_LEN);
 }
 
-static void fill_tclk(uint8_t *e)
+static void fill_tclk(uint8_t *entry)
 {
-	e[16] = 0xFF; /* keyAttributes: default key */
+	entry[16] = 0xFF; /* keyAttributes: default key */
 }
 
-static void fill_zero(uint8_t *e)
+static void fill_zero(uint8_t *entry)
 {
-	ARG_UNUSED(e);
+	ARG_UNUSED(entry);
 }
 
-static void tables(struct znp_nv *nv, bool reset)
+static void tables(struct znp_nv *nv_store, bool reset)
 {
-	table(nv, ZB_NVEX_ADDRMGR, ZB_TABLE_ENTRIES, ZB_ADDRMGR_LEN, reset, fill_addrmgr);
-	table(nv, ZB_NVEX_TCLK_TABLE, ZB_TABLE_ENTRIES, ZB_TCLK_LEN, reset, fill_tclk);
-	table(nv, ZB_NVEX_APS_KEY_DATA, ZB_TABLE_ENTRIES, ZB_APS_KEY_LEN, reset, fill_zero);
-	table(nv, ZB_NVEX_NWK_SEC_MATERIAL, ZB_SECMAT_ENTRIES, ZB_SECMAT_LEN, false, fill_zero);
+	table(nv_store, ZB_NVEX_ADDRMGR, ZB_TABLE_ENTRIES, ZB_ADDRMGR_LEN, reset, fill_addrmgr);
+	table(nv_store, ZB_NVEX_TCLK_TABLE, ZB_TABLE_ENTRIES, ZB_TCLK_LEN, reset, fill_tclk);
+	table(nv_store, ZB_NVEX_APS_KEY_DATA, ZB_TABLE_ENTRIES, ZB_APS_KEY_LEN, reset, fill_zero);
+	table(nv_store, ZB_NVEX_NWK_SEC_MATERIAL, ZB_SECMAT_ENTRIES, ZB_SECMAT_LEN, false, fill_zero);
 }
 
-void zb_nvdef_ensure(struct znp_nv *nv, const uint8_t eui[8], bool reset_config)
+void zb_nvdef_ensure(struct znp_nv *nv_store, const uint8_t eui[8], bool reset_config)
 {
 	for (size_t i = 0; i < ARRAY_SIZE(config_items); i++) {
-		make_item(nv, &config_items[i], reset_config);
+		make_item(nv_store, &config_items[i], reset_config);
 	}
-	if (znp_nv_len(nv, znp_nv_osal(ZB_NV_EXTADDR)) == 0U) {
-		set_item(nv, ZB_NV_EXTADDR, eui, 8);
+	if (znp_nv_len(nv_store, znp_nv_osal(ZB_NV_EXTADDR)) == 0U) {
+		set_item(nv_store, ZB_NV_EXTADDR, eui, 8);
 	}
-	tables(nv, false);
+	tables(nv_store, false);
 }
 
-void zb_nvdef_clear_state(struct znp_nv *nv)
+void zb_nvdef_clear_state(struct znp_nv *nv_store)
 {
 	static const uint16_t gone[] = {ZB_NV_NIB, ZB_NV_BDB_NODE_IS_ON_NETWORK,
 					ZB_NV_NWK_ACTIVE_KEY_INFO, ZB_NV_NWK_ALTERN_KEY_INFO,
 					ZB_NV_HAS_CONFIGURED_ZSTACK3};
 
 	for (size_t i = 0; i < ARRAY_SIZE(gone); i++) {
-		(void)znp_nv_delete(nv, znp_nv_osal(gone[i]));
+		(void)znp_nv_delete(nv_store, znp_nv_osal(gone[i]));
 	}
 	/* Keys and tables back to empty; the frame counters (security material) stay. */
-	if (znp_nv_len(nv, znp_nv_osal(ZB_NV_APS_LINK_KEY_TABLE)) != 0U) {
-		uint16_t n = znp_nv_len(nv, znp_nv_osal(ZB_NV_APS_LINK_KEY_TABLE));
-		uint8_t z[2 + 6 * ZB_LINK_KEY_TABLE_ENTRIES] = {0};
+	if (znp_nv_len(nv_store, znp_nv_osal(ZB_NV_APS_LINK_KEY_TABLE)) != 0U) {
+		uint16_t table_len = znp_nv_len(nv_store, znp_nv_osal(ZB_NV_APS_LINK_KEY_TABLE));
+		uint8_t empty_table[2 + 6 * ZB_LINK_KEY_TABLE_ENTRIES] = {0};
 
-		if (n <= sizeof(z)) {
-			set_item(nv, ZB_NV_APS_LINK_KEY_TABLE, z, n);
+		if (table_len <= sizeof(empty_table)) {
+			set_item(nv_store, ZB_NV_APS_LINK_KEY_TABLE, empty_table, table_len);
 		}
 	}
-	tables(nv, true);
+	tables(nv_store, true);
 }

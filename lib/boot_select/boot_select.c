@@ -40,7 +40,7 @@ static size_t current;
 /* The image asked for, 0 without a request or when this boot ends the request. */
 static size_t request_read(void)
 {
-	const struct flash_area *fa;
+	const struct flash_area *area;
 	struct {
 		char magic[sizeof(request_magic)];
 		uint8_t index;
@@ -48,43 +48,43 @@ static size_t request_read(void)
 	size_t index = 0U;
 	off_t off;
 
-	if (flash_area_open(PARTITION_ID(sys_partition), &fa) != 0) {
+	if (flash_area_open(PARTITION_ID(sys_partition), &area) != 0) {
 		return 0U;
 	}
-	off = flash_area_get_size(fa) - REQUEST_SECTOR;
-	if (flash_area_read(fa, off, &request, sizeof(request)) == 0 &&
+	off = flash_area_get_size(area) - REQUEST_SECTOR;
+	if (flash_area_read(area, off, &request, sizeof(request)) == 0 &&
 	    memcmp(request.magic, request_magic, sizeof(request_magic)) == 0) {
 		if (request.index == 0U ||
 		    esp_rom_get_reset_reason(0) == RESET_REASON_CHIP_POWER_ON) {
-			(void)flash_area_erase(fa, off, REQUEST_SECTOR);
+			(void)flash_area_erase(area, off, REQUEST_SECTOR);
 		} else if (request.index < ARRAY_SIZE(images)) {
 			index = request.index;
 		}
 	}
-	flash_area_close(fa);
+	flash_area_close(area);
 	return index;
 }
 
 static bool image_good(size_t index, struct boot_rsp *rsp)
 {
-	const struct flash_area *fa;
+	const struct flash_area *area;
 	FIH_DECLARE(fih_rc, FIH_FAILURE);
 	bool good = false;
 
-	if (flash_area_open(images[index], &fa) != 0) {
+	if (flash_area_open(images[index], &area) != 0) {
 		return false;
 	}
-	if (boot_image_load_header(fa, &header) == 0) {
-		FIH_CALL(bootutil_img_validate, fih_rc, NULL, &header, fa, validate_buf,
+	if (boot_image_load_header(area, &header) == 0) {
+		FIH_CALL(bootutil_img_validate, fih_rc, NULL, &header, area, validate_buf,
 			 sizeof(validate_buf), NULL, 0, NULL);
 		if (FIH_EQ(fih_rc, FIH_SUCCESS)) {
-			rsp->br_flash_dev_id = flash_area_get_device_id(fa);
-			rsp->br_image_off = flash_area_get_off(fa);
+			rsp->br_flash_dev_id = flash_area_get_device_id(area);
+			rsp->br_image_off = flash_area_get_off(area);
 			rsp->br_hdr = &header;
 			good = true;
 		}
 	}
-	flash_area_close(fa);
+	flash_area_close(area);
 	return good;
 }
 
@@ -112,9 +112,9 @@ int flash_area_id_from_multi_image_slot_hook(int image_index, int slot, int *are
 	return 0;
 }
 
-int flash_area_get_device_id_hook(const struct flash_area *fa, uint8_t *dev_id)
+int flash_area_get_device_id_hook(const struct flash_area *area, uint8_t *dev_id)
 {
-	ARG_UNUSED(fa);
+	ARG_UNUSED(area);
 	ARG_UNUSED(dev_id);
 	return BOOT_HOOK_REGULAR;
 }

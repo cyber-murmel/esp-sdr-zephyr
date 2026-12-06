@@ -91,9 +91,9 @@ void app_cpu_pin_system_threads(int cpu)
 		return;
 	}
 	k_thread_foreach(find_system_thread, &found);
-	for (size_t t = 0; t < found.n; t++) {
+	for (size_t thread_index = 0; thread_index < found.n; thread_index++) {
 		for (int tries = 0; tries < 100; tries++) {
-			if (k_thread_cpu_pin(found.tid[t], cpu) == 0) {
+			if (k_thread_cpu_pin(found.tid[thread_index], cpu) == 0) {
 				pinned++;
 				break;
 			}

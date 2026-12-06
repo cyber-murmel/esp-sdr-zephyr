@@ -15,7 +15,7 @@ except ImportError:  # tool mode without pytest
     REPO = Path(__file__).resolve().parents[2]
 
 # Repo-relative files or directory prefixes. Each module conversion adds its paths here.
-CONVERTED = ["drivers/"]
+CONVERTED = ["drivers/", "lib/app_common", "lib/boot_select", "lib/bluetooth_le", "lib/zigbee"]
 
 SUFFIXES = (".c", ".h")
 # i, j, k: plain index counters; i, q: I/Q sample values. id is an English word, sh is Zephyr's shell handler

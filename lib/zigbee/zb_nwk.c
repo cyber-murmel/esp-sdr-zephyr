@@ -36,144 +36,144 @@
 static const uint8_t default_tc_link_key[ZB_KEY_LEN] = {'Z', 'i', 'g', 'B', 'e', 'e', 'A', 'l',
 							'l', 'i', 'a', 'n', 'c', 'e', '0', '9'};
 
-void zbn_trace(struct zb_net *n, const char *fmt, ...)
+void zbn_trace(struct zb_net *net, const char *fmt, ...)
 {
 	char msg[96];
 	va_list ap;
 
-	if (n->cb.trace == NULL) {
+	if (net->cb.trace == NULL) {
 		return;
 	}
 	va_start(ap, fmt);
 	(void)vsnprintf(msg, sizeof(msg), fmt, ap);
 	va_end(ap);
-	n->cb.trace(n->cb.ctx, msg);
+	net->cb.trace(net->cb.ctx, msg);
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Keys and counters */
 
-void zbn_security_load(struct zb_net *n)
+void zbn_security_load(struct zb_net *net)
 {
-	uint8_t kd[ZB_KEYDESC_LEN], sm[ZB_SECMAT_LEN], b[4];
+	uint8_t key_desc[ZB_KEYDESC_LEN], sec_material[ZB_SECMAT_LEN], counter_bytes[4];
 
-	memcpy(n->tc_link_key, default_tc_link_key, ZB_KEY_LEN);
-	n->keys_ok = false;
-	if (znp_nv_read(n->nv, znp_nv_osal(ZB_NV_NWK_ACTIVE_KEY_INFO), 0, kd, sizeof(kd)) !=
-	    (int)sizeof(kd)) {
+	memcpy(net->tc_link_key, default_tc_link_key, ZB_KEY_LEN);
+	net->keys_ok = false;
+	if (znp_nv_read(net->nv, znp_nv_osal(ZB_NV_NWK_ACTIVE_KEY_INFO), 0, key_desc, sizeof(key_desc)) !=
+	    (int)sizeof(key_desc)) {
 		return;
 	}
-	n->nwk_key_seq = kd[0];
-	memcpy(n->nwk_key, &kd[1], ZB_KEY_LEN);
+	net->nwk_key_seq = key_desc[0];
+	memcpy(net->nwk_key, &key_desc[1], ZB_KEY_LEN);
 
-	n->nwk_fc = 0;
-	if (znp_nv_read(n->nv, zbn_exkey(ZB_NVEX_NWK_SEC_MATERIAL, 0), 0, sm, sizeof(sm)) ==
-	    (int)sizeof(sm)) {
-		n->nwk_fc = mt_get_u32(sm);
+	net->nwk_fc = 0;
+	if (znp_nv_read(net->nv, zbn_exkey(ZB_NVEX_NWK_SEC_MATERIAL, 0), 0, sec_material, sizeof(sec_material)) ==
+	    (int)sizeof(sec_material)) {
+		net->nwk_fc = mt_get_u32(sec_material);
 	}
-	n->nwk_fc_limit = n->nwk_fc;
+	net->nwk_fc_limit = net->nwk_fc;
 
-	if (znp_nv_len(n->nv, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER)) != 4U) {
-		memset(b, 0, sizeof(b));
-		(void)znp_nv_set(n->nv, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER), b, sizeof(b));
+	if (znp_nv_len(net->nv, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER)) != 4U) {
+		memset(counter_bytes, 0, sizeof(counter_bytes));
+		(void)znp_nv_set(net->nv, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER), counter_bytes, sizeof(counter_bytes));
 	}
-	n->aps_fc = 0;
-	if (znp_nv_read(n->nv, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER), 0, b, sizeof(b)) == 4) {
-		n->aps_fc = mt_get_u32(b);
+	net->aps_fc = 0;
+	if (znp_nv_read(net->nv, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER), 0, counter_bytes, sizeof(counter_bytes)) == 4) {
+		net->aps_fc = mt_get_u32(counter_bytes);
 	}
-	n->aps_fc_limit = n->aps_fc;
+	net->aps_fc_limit = net->aps_fc;
 
-	n->nwk_seq = (uint8_t)sys_rand32_get();
-	n->aps_counter = (uint8_t)sys_rand32_get();
-	n->next_link_status = k_uptime_get() + 5000;
-	n->keys_ok = true;
+	net->nwk_seq = (uint8_t)sys_rand32_get();
+	net->aps_counter = (uint8_t)sys_rand32_get();
+	net->next_link_status = k_uptime_get() + 5000;
+	net->keys_ok = true;
 }
 
 /* The next frame counter; the flash is written (and flushed) before the old limit is passed. */
-static int next_counter(struct zb_net *n, uint32_t *fc, uint32_t *limit, struct znp_nv_key key,
+static int next_counter(struct zb_net *net, uint32_t *counter, uint32_t *limit, struct znp_nv_key key,
 			uint32_t *out)
 {
-	int r = 0;
+	int ret = 0;
 
-	k_mutex_lock(&n->lock, K_FOREVER);
-	if (*fc >= *limit) {
-		uint8_t b[4];
-		uint32_t next = *fc + COUNTER_STEP;
+	k_mutex_lock(&net->lock, K_FOREVER);
+	if (*counter >= *limit) {
+		uint8_t counter_bytes[4];
+		uint32_t next = *counter + COUNTER_STEP;
 
-		mt_put_u32(b, next);
-		r = znp_nv_write(n->nv, key, 0, b, sizeof(b));
-		if (r == 0) {
-			r = znp_nv_flush(n->nv);
+		mt_put_u32(counter_bytes, next);
+		ret = znp_nv_write(net->nv, key, 0, counter_bytes, sizeof(counter_bytes));
+		if (ret == 0) {
+			ret = znp_nv_flush(net->nv);
 		}
-		if (r == 0) {
+		if (ret == 0) {
 			*limit = next;
 		}
 	}
-	if (r == 0) {
-		*out = (*fc)++;
+	if (ret == 0) {
+		*out = (*counter)++;
 	}
-	k_mutex_unlock(&n->lock);
-	return r;
+	k_mutex_unlock(&net->lock);
+	return ret;
 }
 
-static int next_nwk_fc(struct zb_net *n, uint32_t *out)
+static int next_nwk_fc(struct zb_net *net, uint32_t *out)
 {
-	return next_counter(n, &n->nwk_fc, &n->nwk_fc_limit, zbn_exkey(ZB_NVEX_NWK_SEC_MATERIAL, 0),
+	return next_counter(net, &net->nwk_fc, &net->nwk_fc_limit, zbn_exkey(ZB_NVEX_NWK_SEC_MATERIAL, 0),
 			    out);
 }
 
-static int next_aps_fc(struct zb_net *n, uint32_t *out)
+static int next_aps_fc(struct zb_net *net, uint32_t *out)
 {
-	return next_counter(n, &n->aps_fc, &n->aps_fc_limit, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER),
+	return next_counter(net, &net->aps_fc, &net->aps_fc_limit, znp_nv_osal(ZB_NV_APS_FRAME_COUNTER),
 			    out);
 }
 
-static uint8_t take_nwk_seq(struct zb_net *n)
+static uint8_t take_nwk_seq(struct zb_net *net)
 {
-	uint8_t s;
+	uint8_t seq;
 
-	k_mutex_lock(&n->lock, K_FOREVER);
-	s = n->nwk_seq++;
-	k_mutex_unlock(&n->lock);
-	return s;
+	k_mutex_lock(&net->lock, K_FOREVER);
+	seq = net->nwk_seq++;
+	k_mutex_unlock(&net->lock);
+	return seq;
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Sending */
 
 /* A NWK frame with the given payload, secured with the network key, as one MAC data frame. */
-static int nwk_send(struct zb_net *n, struct zb_nwk_hdr *h, const uint8_t *pl, size_t plen,
-		    uint16_t mac_dst, bool ar)
+static int nwk_send(struct zb_net *net, struct zb_nwk_hdr *hdr, const uint8_t *payload, size_t plen,
+		    uint16_t mac_dst, bool ack_request)
 {
-	uint8_t f[MAC_PAYLOAD_MAX];
-	size_t hl, tl;
-	uint32_t fc;
+	uint8_t frame[MAC_PAYLOAD_MAX];
+	size_t header_len, secured_len;
+	uint32_t frame_counter;
 
-	if (!n->keys_ok) {
+	if (!net->keys_ok) {
 		return -ENOTCONN;
 	}
-	h->security = true;
-	h->proto_ver = 2;
-	h->seq = take_nwk_seq(n);
-	hl = zb_nwk_build(h, f);
-	if (hl + plen > sizeof(f)) {
+	hdr->security = true;
+	hdr->proto_ver = 2;
+	hdr->seq = take_nwk_seq(net);
+	header_len = zb_nwk_build(hdr, frame);
+	if (header_len + plen > sizeof(frame)) {
 		return -EMSGSIZE;
 	}
-	memcpy(&f[hl], pl, plen);
-	if (next_nwk_fc(n, &fc) != 0) {
+	memcpy(&frame[header_len], payload, plen);
+	if (next_nwk_fc(net, &frame_counter) != 0) {
 		return -EIO;
 	}
-	tl = zb_sec_protect(f, sizeof(f), hl, plen, n->nwk_key, ZB_KEYID_NETWORK, n->nwk_key_seq, fc,
-			    n->eui);
-	if (tl == 0U) {
+	secured_len = zb_sec_protect(frame, sizeof(frame), header_len, plen, net->nwk_key, ZB_KEYID_NETWORK, net->nwk_key_seq, frame_counter,
+			    net->eui);
+	if (secured_len == 0U) {
 		return -EMSGSIZE;
 	}
-	return zb_mac_send_data(n->mac, mac_dst, f, tl, ar);
+	return zb_mac_send_data(net->mac, mac_dst, frame, secured_len, ack_request);
 }
 
-static uint8_t confirm_status(int r)
+static uint8_t confirm_status(int result)
 {
-	switch (r) {
+	switch (result) {
 	case 0:
 		return ZB_CONFIRM_OK;
 	case -ENOMSG:
@@ -185,185 +185,185 @@ static uint8_t confirm_status(int r)
 	}
 }
 
-static void confirm(struct zb_net *n, uint8_t status, uint32_t tag)
+static void confirm(struct zb_net *net, uint8_t status, uint32_t tag)
 {
-	if (n->cb.data_confirm != NULL) {
-		n->cb.data_confirm(n->cb.ctx, status, tag);
+	if (net->cb.data_confirm != NULL) {
+		net->cb.data_confirm(net->cb.ctx, status, tag);
 	}
 }
 
-static struct zb_aps_wait *wait_alloc(struct zb_net *n)
+static struct zb_aps_wait *wait_alloc(struct zb_net *net)
 {
 	for (int i = 0; i < ZB_APS_WAITS; i++) {
-		if (!n->waits[i].used) {
-			return &n->waits[i];
+		if (!net->waits[i].used) {
+			return &net->waits[i];
 		}
 	}
 	return NULL;
 }
 
-int zb_net_send(struct zb_net *n, const struct zb_aps_tx *tx)
+int zb_net_send(struct zb_net *net, const struct zb_aps_tx *aps_tx)
 {
-	uint8_t pl[MAC_PAYLOAD_MAX];
-	struct zb_aps_hdr ah = {
+	uint8_t payload[MAC_PAYLOAD_MAX];
+	struct zb_aps_hdr aps_hdr = {
 		.type = ZB_APS_DATA,
-		.delivery = tx->broadcast ? ZB_APS_BROADCAST : ZB_APS_UNICAST,
-		.ack_req = tx->ack_req && !tx->broadcast,
-		.dst_ep = tx->dst_ep,
-		.src_ep = tx->src_ep,
-		.cluster = tx->cluster,
-		.profile = tx->profile,
+		.delivery = aps_tx->broadcast ? ZB_APS_BROADCAST : ZB_APS_UNICAST,
+		.ack_req = aps_tx->ack_req && !aps_tx->broadcast,
+		.dst_ep = aps_tx->dst_ep,
+		.src_ep = aps_tx->src_ep,
+		.cluster = aps_tx->cluster,
+		.profile = aps_tx->profile,
 	};
-	struct zb_nwk_hdr nh = {.type = ZB_NWK_DATA, .dst = tx->dst, .src = 0x0000,
+	struct zb_nwk_hdr nwk_hdr = {.type = ZB_NWK_DATA, .dst = aps_tx->dst, .src = 0x0000,
 				.radius = ZB_NWK_RADIUS};
-	struct zb_aps_wait *w = NULL;
-	size_t o;
-	int r;
+	struct zb_aps_wait *wait = NULL;
+	size_t payload_len;
+	int ret;
 
-	if (!n->formed || !n->keys_ok) {
+	if (!net->formed || !net->keys_ok) {
 		return -ENOTCONN;
 	}
-	if (tx->len > ZB_APS_MAX_PAYLOAD) {
+	if (aps_tx->len > ZB_APS_MAX_PAYLOAD) {
 		return -EMSGSIZE;
 	}
-	k_mutex_lock(&n->lock, K_FOREVER);
-	ah.counter = n->aps_counter++;
-	if (ah.ack_req) {
-		w = wait_alloc(n);
-		if (w != NULL) {
-			*w = (struct zb_aps_wait){.used = true, .dst = tx->dst, .counter = ah.counter,
-						  .tag = tx->tag,
+	k_mutex_lock(&net->lock, K_FOREVER);
+	aps_hdr.counter = net->aps_counter++;
+	if (aps_hdr.ack_req) {
+		wait = wait_alloc(net);
+		if (wait != NULL) {
+			*wait = (struct zb_aps_wait){.used = true, .dst = aps_tx->dst, .counter = aps_hdr.counter,
+						  .tag = aps_tx->tag,
 						  .deadline = k_uptime_get() + APS_ACK_TIMEOUT_MS};
 		}
 	}
-	k_mutex_unlock(&n->lock);
-	if (ah.ack_req && w == NULL) {
+	k_mutex_unlock(&net->lock);
+	if (aps_hdr.ack_req && wait == NULL) {
 		return -ENOMEM;
 	}
 
-	o = zb_aps_build(&ah, pl);
-	memcpy(&pl[o], tx->data, tx->len);
-	r = nwk_send(n, &nh, pl, o + tx->len, tx->broadcast ? ZB_SHORT_BROADCAST : tx->dst,
-		     !tx->broadcast);
-	if (r != 0) {
-		if (w != NULL) {
-			k_mutex_lock(&n->lock, K_FOREVER);
-			w->used = false;
-			k_mutex_unlock(&n->lock);
+	payload_len = zb_aps_build(&aps_hdr, payload);
+	memcpy(&payload[payload_len], aps_tx->data, aps_tx->len);
+	ret = nwk_send(net, &nwk_hdr, payload, payload_len + aps_tx->len, aps_tx->broadcast ? ZB_SHORT_BROADCAST : aps_tx->dst,
+		     !aps_tx->broadcast);
+	if (ret != 0) {
+		if (wait != NULL) {
+			k_mutex_lock(&net->lock, K_FOREVER);
+			wait->used = false;
+			k_mutex_unlock(&net->lock);
 		}
-		if (tx->confirm) {
-			confirm(n, confirm_status(r), tx->tag);
+		if (aps_tx->confirm) {
+			confirm(net, confirm_status(ret), aps_tx->tag);
 		}
 		return 0;
 	}
-	if (w == NULL && tx->confirm) {
-		confirm(n, ZB_CONFIRM_OK, tx->tag);
+	if (wait == NULL && aps_tx->confirm) {
+		confirm(net, ZB_CONFIRM_OK, aps_tx->tag);
 	}
 	return 0;
 }
 
-static void send_aps_ack(struct zb_net *n, const struct zb_child *c, const struct zb_aps_hdr *in)
+static void send_aps_ack(struct zb_net *net, const struct zb_child *child, const struct zb_aps_hdr *request)
 {
-	struct zb_aps_hdr ah = {
+	struct zb_aps_hdr aps_hdr = {
 		.type = ZB_APS_ACK,
-		.dst_ep = in->src_ep,
-		.src_ep = in->dst_ep,
-		.cluster = in->cluster,
-		.profile = in->profile,
-		.counter = in->counter,
+		.dst_ep = request->src_ep,
+		.src_ep = request->dst_ep,
+		.cluster = request->cluster,
+		.profile = request->profile,
+		.counter = request->counter,
 	};
-	struct zb_nwk_hdr nh = {.type = ZB_NWK_DATA, .dst = c->nwk, .src = 0x0000,
+	struct zb_nwk_hdr nwk_hdr = {.type = ZB_NWK_DATA, .dst = child->nwk, .src = 0x0000,
 				.radius = ZB_NWK_RADIUS};
-	uint8_t pl[16];
-	size_t o = zb_aps_build(&ah, pl);
+	uint8_t payload[16];
+	size_t payload_len = zb_aps_build(&aps_hdr, payload);
 
-	(void)nwk_send(n, &nh, pl, o, c->nwk, true);
+	(void)nwk_send(net, &nwk_hdr, payload, payload_len, child->nwk, true);
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Link status and rejoin */
 
-static void send_link_status(struct zb_net *n)
+static void send_link_status(struct zb_net *net)
 {
-	struct zb_nwk_hdr nh = {.type = ZB_NWK_COMMAND, .dst = ZB_BCAST_ROUTERS, .src = 0x0000,
+	struct zb_nwk_hdr nwk_hdr = {.type = ZB_NWK_COMMAND, .dst = ZB_BCAST_ROUTERS, .src = 0x0000,
 				.radius = 1};
-	uint8_t pl[2 + 3 * LINK_STATUS_ENTRIES];
-	size_t o = 2;
+	uint8_t payload[2 + 3 * LINK_STATUS_ENTRIES];
+	size_t offset = 2;
 	uint8_t count = 0;
 
-	pl[0] = ZB_NWKC_LINK_STATUS;
+	payload[0] = ZB_NWKC_LINK_STATUS;
 	for (int i = 0; i < ZB_NET_MAX_CHILDREN && count < LINK_STATUS_ENTRIES; i++) {
-		const struct zb_child *c = &n->children[i];
+		const struct zb_child *child = &net->children[i];
 
-		if (c->used && c->authorized) {
-			mt_put_u16(&pl[o], c->nwk);
-			pl[o + 2] = LINK_COST;
-			o += 3;
+		if (child->used && child->authorized) {
+			mt_put_u16(&payload[offset], child->nwk);
+			payload[offset + 2] = LINK_COST;
+			offset += 3;
 			count++;
 		}
 	}
-	pl[1] = (uint8_t)(count | LINK_FIRST_LAST);
-	(void)nwk_send(n, &nh, pl, o, ZB_SHORT_BROADCAST, false);
+	payload[1] = (uint8_t)(count | LINK_FIRST_LAST);
+	(void)nwk_send(net, &nwk_hdr, payload, offset, ZB_SHORT_BROADCAST, false);
 }
 
-static void handle_rejoin(struct zb_net *n, struct zb_child *c)
+static void handle_rejoin(struct zb_net *net, struct zb_child *child)
 {
-	struct zb_nwk_hdr nh = {.type = ZB_NWK_COMMAND, .dst = c->nwk, .src = 0x0000, .radius = 1};
-	uint8_t pl[4] = {ZB_NWKC_REJOIN_RSP};
+	struct zb_nwk_hdr nwk_hdr = {.type = ZB_NWK_COMMAND, .dst = child->nwk, .src = 0x0000, .radius = 1};
+	uint8_t payload[4] = {ZB_NWKC_REJOIN_RSP};
 
-	mt_put_u16(&pl[1], c->nwk);
-	pl[3] = 0; /* success: the device keeps its address */
-	(void)nwk_send(n, &nh, pl, sizeof(pl), c->nwk, true);
+	mt_put_u16(&payload[1], child->nwk);
+	payload[3] = 0; /* success: the device keeps its address */
+	(void)nwk_send(net, &nwk_hdr, payload, sizeof(payload), child->nwk, true);
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Receiving */
 
-static bool dup_seen(struct zb_net *n, uint16_t src, uint8_t counter)
+static bool dup_seen(struct zb_net *net, uint16_t src, uint8_t counter)
 {
 	int64_t now = k_uptime_get();
 	int free_slot = -1;
 
 	for (int i = 0; i < ZB_APS_DUPS; i++) {
-		if (n->dups[i].until > now && n->dups[i].src == src && n->dups[i].counter == counter) {
+		if (net->dups[i].until > now && net->dups[i].src == src && net->dups[i].counter == counter) {
 			return true;
 		}
-		if (n->dups[i].until <= now) {
+		if (net->dups[i].until <= now) {
 			free_slot = i;
 		}
 	}
 	if (free_slot < 0) {
 		free_slot = (int)(now % ZB_APS_DUPS);
 	}
-	n->dups[free_slot] = (struct zb_aps_dup){.src = src, .counter = counter, .until = now + DUP_MS};
+	net->dups[free_slot] = (struct zb_aps_dup){.src = src, .counter = counter, .until = now + DUP_MS};
 	return false;
 }
 
-static void aps_rx(struct zb_net *n, struct zb_child *c, const struct zb_nwk_hdr *nh,
-		   const uint8_t *p, size_t len, uint8_t lqi)
+static void aps_rx(struct zb_net *net, struct zb_child *child, const struct zb_nwk_hdr *nwk_hdr,
+		   const uint8_t *payload, size_t len, uint8_t lqi)
 {
-	struct zb_aps_hdr ah;
-	bool bcast = nh->dst >= ZB_BCAST_ROUTERS;
+	struct zb_aps_hdr aps_hdr;
+	bool bcast = nwk_hdr->dst >= ZB_BCAST_ROUTERS;
 
-	if (zb_aps_parse(p, len, &ah) != 0 || ah.ext_hdr) {
-		zbn_trace(n, "aps: %04x unparsable", c->nwk);
+	if (zb_aps_parse(payload, len, &aps_hdr) != 0 || aps_hdr.ext_hdr) {
+		zbn_trace(net, "aps: %04x unparsable", child->nwk);
 		return;
 	}
-	zbn_trace(n, "aps: %04x type %u ep %u->%u cluster %04x profile %04x counter %u len %u",
-		  c->nwk, ah.type, ah.src_ep, ah.dst_ep, ah.cluster, ah.profile, ah.counter,
-		  (unsigned int)(len - ah.len));
-	switch (ah.type) {
+	zbn_trace(net, "aps: %04x type %u ep %u->%u cluster %04x profile %04x counter %u len %u",
+		  child->nwk, aps_hdr.type, aps_hdr.src_ep, aps_hdr.dst_ep, aps_hdr.cluster, aps_hdr.profile, aps_hdr.counter,
+		  (unsigned int)(len - aps_hdr.len));
+	switch (aps_hdr.type) {
 	case ZB_APS_ACK:
 		for (int i = 0; i < ZB_APS_WAITS; i++) {
-			struct zb_aps_wait *w = &n->waits[i];
+			struct zb_aps_wait *wait = &net->waits[i];
 
-			if (w->used && w->dst == c->nwk && w->counter == ah.counter) {
-				uint32_t tag = w->tag;
+			if (wait->used && wait->dst == child->nwk && wait->counter == aps_hdr.counter) {
+				uint32_t tag = wait->tag;
 
-				k_mutex_lock(&n->lock, K_FOREVER);
-				w->used = false;
-				k_mutex_unlock(&n->lock);
-				confirm(n, ZB_CONFIRM_OK, tag);
+				k_mutex_lock(&net->lock, K_FOREVER);
+				wait->used = false;
+				k_mutex_unlock(&net->lock);
+				confirm(net, ZB_CONFIRM_OK, tag);
 				return;
 			}
 		}
@@ -373,175 +373,175 @@ static void aps_rx(struct zb_net *n, struct zb_child *c, const struct zb_nwk_hdr
 	default:
 		return; /* APS commands (key requests and the like) are not served yet */
 	}
-	if (ah.security) {
+	if (aps_hdr.security) {
 		return; /* APS link key security is not applied to data here */
 	}
-	if (ah.ack_req && ah.delivery == ZB_APS_UNICAST && !bcast) {
-		send_aps_ack(n, c, &ah);
+	if (aps_hdr.ack_req && aps_hdr.delivery == ZB_APS_UNICAST && !bcast) {
+		send_aps_ack(net, child, &aps_hdr);
 	}
-	if (dup_seen(n, c->nwk, ah.counter)) {
+	if (dup_seen(net, child->nwk, aps_hdr.counter)) {
 		return;
 	}
-	if (n->cb.aps_rx != NULL) {
-		struct zb_aps_rx rx = {
-			.src = c->nwk,
-			.cluster = ah.cluster,
-			.profile = ah.profile,
-			.src_ep = ah.src_ep,
-			.dst_ep = ah.dst_ep,
-			.broadcast = bcast || ah.delivery == ZB_APS_BROADCAST,
+	if (net->cb.aps_rx != NULL) {
+		struct zb_aps_rx received = {
+			.src = child->nwk,
+			.cluster = aps_hdr.cluster,
+			.profile = aps_hdr.profile,
+			.src_ep = aps_hdr.src_ep,
+			.dst_ep = aps_hdr.dst_ep,
+			.broadcast = bcast || aps_hdr.delivery == ZB_APS_BROADCAST,
 			.lqi = lqi,
-			.aps_counter = ah.counter,
-			.data = &p[ah.len],
-			.len = (uint8_t)(len - ah.len),
+			.aps_counter = aps_hdr.counter,
+			.data = &payload[aps_hdr.len],
+			.len = (uint8_t)(len - aps_hdr.len),
 		};
 
-		n->cb.aps_rx(n->cb.ctx, &rx);
+		net->cb.aps_rx(net->cb.ctx, &received);
 	}
 }
 
-void zbn_rx(struct zb_net *n, const struct zb_mac_hdr *mh, const uint8_t *payload, size_t len,
+void zbn_rx(struct zb_net *net, const struct zb_mac_hdr *mac_hdr, const uint8_t *payload, size_t len,
 	    uint8_t lqi)
 {
-	uint8_t f[ZB_MAC_MAX_FRAME];
-	struct zb_nwk_hdr nh;
+	uint8_t frame[ZB_MAC_MAX_FRAME];
+	struct zb_nwk_hdr nwk_hdr;
 	struct zb_sec_hdr sh;
-	struct zb_child *c;
+	struct zb_child *child;
 	size_t plen;
 
-	ARG_UNUSED(mh);
-	if (!n->formed || !n->keys_ok || len > sizeof(f)) {
+	ARG_UNUSED(mac_hdr);
+	if (!net->formed || !net->keys_ok || len > sizeof(frame)) {
 		return;
 	}
-	memcpy(f, payload, len);
-	if (zb_nwk_parse(f, len, &nh) != 0 || nh.proto_ver != 2U || nh.type > ZB_NWK_COMMAND) {
-		zbn_trace(n, "nwk: not a PRO frame (%u bytes)", (unsigned int)len);
+	memcpy(frame, payload, len);
+	if (zb_nwk_parse(frame, len, &nwk_hdr) != 0 || nwk_hdr.proto_ver != 2U || nwk_hdr.type > ZB_NWK_COMMAND) {
+		zbn_trace(net, "nwk: not a PRO frame (%u bytes)", (unsigned int)len);
 		return;
 	}
 	/* Without routing, only frames for this device or broadcasts are of use. */
-	if (nh.dst != 0x0000 && nh.dst < ZB_BCAST_ROUTERS) {
+	if (nwk_hdr.dst != 0x0000 && nwk_hdr.dst < ZB_BCAST_ROUTERS) {
 		return;
 	}
-	if (!nh.security || zb_sec_parse(f, len, nh.len, &sh) != 0 ||
-	    sh.key_id != ZB_KEYID_NETWORK || sh.key_seq != n->nwk_key_seq) {
-		zbn_trace(n, "nwk: %04x -> %04x unsecured or other key (type %u)", nh.src, nh.dst, nh.type);
+	if (!nwk_hdr.security || zb_sec_parse(frame, len, nwk_hdr.len, &sh) != 0 ||
+	    sh.key_id != ZB_KEYID_NETWORK || sh.key_seq != net->nwk_key_seq) {
+		zbn_trace(net, "nwk: %04x -> %04x unsecured or other key (type %u)", nwk_hdr.src, nwk_hdr.dst, nwk_hdr.type);
 		return;
 	}
-	c = zbn_child_by_ext(n, sh.src);
-	if (c == NULL || !c->authorized || c->nwk != nh.src) {
-		zbn_trace(n, "nwk: %04x not a joined neighbour", nh.src);
+	child = zbn_child_by_ext(net, sh.src);
+	if (child == NULL || !child->authorized || child->nwk != nwk_hdr.src) {
+		zbn_trace(net, "nwk: %04x not a joined neighbour", nwk_hdr.src);
 		return;
 	}
-	if (c->rx_fc != 0U && sh.counter <= c->rx_fc) {
-		zbn_trace(n, "nwk: %04x replay %u <= %u", nh.src, (unsigned int)sh.counter,
-			  (unsigned int)c->rx_fc);
+	if (child->rx_fc != 0U && sh.counter <= child->rx_fc) {
+		zbn_trace(net, "nwk: %04x replay %u <= %u", nwk_hdr.src, (unsigned int)sh.counter,
+			  (unsigned int)child->rx_fc);
 		return; /* a replay, or a counter that went back */
 	}
-	if (zb_sec_open(f, len, nh.len, n->nwk_key, &sh, &plen) != 0) {
-		zbn_trace(n, "nwk: %04x MIC failed (counter %u)", nh.src, (unsigned int)sh.counter);
+	if (zb_sec_open(frame, len, nwk_hdr.len, net->nwk_key, &sh, &plen) != 0) {
+		zbn_trace(net, "nwk: %04x MIC failed (counter %u)", nwk_hdr.src, (unsigned int)sh.counter);
 		return;
 	}
-	c->rx_fc = sh.counter;
-	c->last_seen = k_uptime_get();
+	child->rx_fc = sh.counter;
+	child->last_seen = k_uptime_get();
 
-	if (nh.type == ZB_NWK_COMMAND) {
-		uint8_t cmd = plen >= 1U ? f[nh.len + sh.len] : 0U;
+	if (nwk_hdr.type == ZB_NWK_COMMAND) {
+		uint8_t cmd = plen >= 1U ? frame[nwk_hdr.len + sh.len] : 0U;
 
-		zbn_trace(n, "nwk: %04x command %02x", nh.src, cmd);
+		zbn_trace(net, "nwk: %04x command %02x", nwk_hdr.src, cmd);
 		if (cmd == ZB_NWKC_REJOIN_REQ) {
-			handle_rejoin(n, c);
+			handle_rejoin(net, child);
 		}
 		/* Link status and the rest only keep the neighbour alive for now. */
 		return;
 	}
-	aps_rx(n, c, &nh, &f[nh.len + sh.len], plen, lqi);
+	aps_rx(net, child, &nwk_hdr, &frame[nwk_hdr.len + sh.len], plen, lqi);
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Trust center */
 
 /* APS Transport-Key (standard network key) to a joiner, secured with the key-transport key. */
-static int tc_send_key(struct zb_net *n, const struct zb_child *c)
+static int tc_send_key(struct zb_net *net, const struct zb_child *child)
 {
-	struct zb_nwk_hdr nh = {.type = ZB_NWK_DATA, .proto_ver = 2, .dst = c->nwk, .src = 0x0000,
+	struct zb_nwk_hdr nwk_hdr = {.type = ZB_NWK_DATA, .proto_ver = 2, .dst = child->nwk, .src = 0x0000,
 				.radius = 1};
-	uint8_t f[MAC_PAYLOAD_MAX], ktk[ZB_KEY_LEN];
-	size_t o, tl;
-	uint32_t fc;
+	uint8_t frame[MAC_PAYLOAD_MAX], ktk[ZB_KEY_LEN];
+	size_t offset, secured_len;
+	uint32_t frame_counter;
 
-	if (!n->keys_ok) {
+	if (!net->keys_ok) {
 		return -ENOTCONN;
 	}
-	nh.seq = take_nwk_seq(n);
-	o = zb_nwk_build(&nh, f); /* the NWK header: not secured, the joiner has no key yet */
-	k_mutex_lock(&n->lock, K_FOREVER);
-	f[o] = 0x21; /* APS command frame with security */
-	f[o + 1] = n->aps_counter++;
-	k_mutex_unlock(&n->lock);
-	zb_aps_transport_key_payload(&f[o + 2], n->nwk_key, n->nwk_key_seq, c->ext, n->eui);
-	zb_key_transport_key(n->tc_link_key, ktk);
-	if (next_aps_fc(n, &fc) != 0) {
+	nwk_hdr.seq = take_nwk_seq(net);
+	offset = zb_nwk_build(&nwk_hdr, frame); /* the NWK header: not secured, the joiner has no key yet */
+	k_mutex_lock(&net->lock, K_FOREVER);
+	frame[offset] = 0x21; /* APS command frame with security */
+	frame[offset + 1] = net->aps_counter++;
+	k_mutex_unlock(&net->lock);
+	zb_aps_transport_key_payload(&frame[offset + 2], net->nwk_key, net->nwk_key_seq, child->ext, net->eui);
+	zb_key_transport_key(net->tc_link_key, ktk);
+	if (next_aps_fc(net, &frame_counter) != 0) {
 		return -EIO;
 	}
-	tl = zb_sec_protect(&f[o], sizeof(f) - o, 2, 35, ktk, ZB_KEYID_TRANSPORT, 0, fc, n->eui);
-	if (tl == 0U) {
+	secured_len = zb_sec_protect(&frame[offset], sizeof(frame) - offset, 2, 35, ktk, ZB_KEYID_TRANSPORT, 0, frame_counter, net->eui);
+	if (secured_len == 0U) {
 		return -EMSGSIZE;
 	}
-	return zb_mac_send_data(n->mac, c->nwk, f, o + tl, true);
+	return zb_mac_send_data(net->mac, child->nwk, frame, offset + secured_len, true);
 }
 
-void zbn_tc_join(struct zb_net *n, int idx)
+void zbn_tc_join(struct zb_net *net, int idx)
 {
-	struct zb_child *c = &n->children[idx];
-	int r = -EIO;
+	struct zb_child *child = &net->children[idx];
+	int ret = -EIO;
 
 	/* The joiner has just ACKed its association response: give it a moment to listen. */
 	k_msleep(TC_FIRST_DELAY_MS);
-	for (int t = 0; t < TC_TRIES && r != 0; t++) {
-		r = tc_send_key(n, c);
-		if (r != 0) {
+	for (int attempt = 0; attempt < TC_TRIES && ret != 0; attempt++) {
+		ret = tc_send_key(net, child);
+		if (ret != 0) {
 			k_msleep(100);
 		}
 	}
-	zbn_trace(n, "tc: network key to %04x: %s (%d)", c->nwk, r == 0 ? "sent" : "FAILED", r);
-	if (r != 0) {
+	zbn_trace(net, "tc: network key to %04x: %s (%d)", child->nwk, ret == 0 ? "sent" : "FAILED", ret);
+	if (ret != 0) {
 		return;
 	}
-	k_mutex_lock(&n->lock, K_FOREVER);
-	c->authorized = true;
-	c->rx_fc = 0;
-	c->last_seen = k_uptime_get();
-	zbn_child_persist(n, idx);
-	k_mutex_unlock(&n->lock);
-	if (n->cb.tc_join != NULL) {
-		n->cb.tc_join(n->cb.ctx, c->nwk, c->ext, 0x0000);
+	k_mutex_lock(&net->lock, K_FOREVER);
+	child->authorized = true;
+	child->rx_fc = 0;
+	child->last_seen = k_uptime_get();
+	zbn_child_persist(net, idx);
+	k_mutex_unlock(&net->lock);
+	if (net->cb.tc_join != NULL) {
+		net->cb.tc_join(net->cb.ctx, child->nwk, child->ext, 0x0000);
 	}
 }
 
 /* ------------------------------------------------------------------------------------------ */
 /* Timers */
 
-void zbn_tick(struct zb_net *n)
+void zbn_tick(struct zb_net *net)
 {
 	int64_t now = k_uptime_get();
 
-	if (!n->formed || !n->keys_ok) {
+	if (!net->formed || !net->keys_ok) {
 		return;
 	}
-	if (now >= n->next_link_status) {
-		n->next_link_status = now + LINK_STATUS_MS;
-		send_link_status(n);
+	if (now >= net->next_link_status) {
+		net->next_link_status = now + LINK_STATUS_MS;
+		send_link_status(net);
 	}
 	for (int i = 0; i < ZB_APS_WAITS; i++) {
-		struct zb_aps_wait *w = &n->waits[i];
+		struct zb_aps_wait *wait = &net->waits[i];
 
-		if (w->used && now >= w->deadline) {
-			uint32_t tag = w->tag;
+		if (wait->used && now >= wait->deadline) {
+			uint32_t tag = wait->tag;
 
-			k_mutex_lock(&n->lock, K_FOREVER);
-			w->used = false;
-			k_mutex_unlock(&n->lock);
-			confirm(n, ZB_CONFIRM_APS_NO_ACK, tag);
+			k_mutex_lock(&net->lock, K_FOREVER);
+			wait->used = false;
+			k_mutex_unlock(&net->lock);
+			confirm(net, ZB_CONFIRM_APS_NO_ACK, tag);
 		}
 	}
 }

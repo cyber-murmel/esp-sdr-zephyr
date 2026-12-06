@@ -12,68 +12,68 @@
 
 #define TRACE_HEX_MAX 96
 
-void zb_stack_trace(struct zb_stack *s, uint8_t level, const char *fmt, ...)
+void zb_stack_trace(struct zb_stack *stack, uint8_t level, const char *fmt, ...)
 {
 	char line[MT_MAX_PAYLOAD];
 	va_list ap;
-	int n;
+	int written;
 
-	if (s->trace_level < level) {
+	if (stack->trace_level < level) {
 		return;
 	}
 	va_start(ap, fmt);
-	n = vsnprintf(line + 1, sizeof(line) - 1, fmt, ap);
+	written = vsnprintf(line + 1, sizeof(line) - 1, fmt, ap);
 	va_end(ap);
-	if (n < 0) {
+	if (written < 0) {
 		return;
 	}
-	n = MIN(n, (int)sizeof(line) - 2);
+	written = MIN(written, (int)sizeof(line) - 2);
 	line[0] = (char)level;
-	znp_send_areq(s->znp, MT_DEBUG, 0x80, line, (uint8_t)(n + 1));
+	znp_send_areq(stack->znp, MT_DEBUG, 0x80, line, (uint8_t)(written + 1));
 }
 
 /* Every frame the MAC sends or receives, as hex. */
-static void mac_trace(void *ctx, bool tx, const uint8_t *f, size_t n, uint8_t lqi, int8_t rssi)
+static void mac_trace(void *ctx, bool is_tx, const uint8_t *frame, size_t frame_len, uint8_t lqi, int8_t rssi)
 {
-	struct zb_stack *s = CONTAINER_OF(ctx, struct zb_stack, net);
+	struct zb_stack *stack = CONTAINER_OF(ctx, struct zb_stack, net);
 	char hex[2 * TRACE_HEX_MAX + 1];
-	size_t m = MIN(n, (size_t)TRACE_HEX_MAX);
+	size_t shown_len = MIN(frame_len, (size_t)TRACE_HEX_MAX);
 
-	if (s->trace_level < 2U) {
+	if (stack->trace_level < 2U) {
 		return;
 	}
-	for (size_t i = 0; i < m; i++) {
-		snprintf(&hex[2 * i], 3, "%02x", f[i]);
+	for (size_t i = 0; i < shown_len; i++) {
+		snprintf(&hex[2 * i], 3, "%02x", frame[i]);
 	}
-	zb_stack_trace(s, 2, "%s %u lqi=%u rssi=%d %s%s", tx ? "TX" : "RX", (unsigned int)n, lqi,
-		       rssi, hex, m < n ? "..." : "");
+	zb_stack_trace(stack, 2, "%s %u lqi=%u rssi=%d %s%s", is_tx ? "TX" : "RX", (unsigned int)frame_len, lqi,
+		       rssi, hex, shown_len < frame_len ? "..." : "");
 }
 
-int zb_stack_init(struct zb_stack *s, struct znp *z, struct znp_nv *nv,
+int zb_stack_init(struct zb_stack *stack, struct znp *znp, struct znp_nv *nv_store,
 		  const struct zb_radio_ops *radio, void *rctx, const uint8_t default_eui[8],
 		  k_thread_stack_t *mac_stack, size_t mac_stack_size, int mac_prio)
 {
-	struct zb_mac_up up;
+	struct zb_mac_up mac_up;
 
-	memset(s, 0, sizeof(*s));
-	s->znp = z;
-	s->nv = nv;
-	memcpy(s->default_eui, default_eui, 8);
-	z->stack = s;
+	memset(stack, 0, sizeof(*stack));
+	stack->znp = znp;
+	stack->nv = nv_store;
+	memcpy(stack->default_eui, default_eui, 8);
+	znp->stack = stack;
 
-	zb_net_mac_up(&s->net, &up);
-	up.trace = mac_trace;
-	zb_mac_init(&s->mac, radio, rctx, &up, default_eui);
-	zb_mac_run(&s->mac, mac_stack, mac_stack_size, mac_prio);
-	zb_net_init(&s->net, &s->mac, nv, &zb_stack_net_cb);
-	s->net.cb.ctx = s;
+	zb_net_mac_up(&stack->net, &mac_up);
+	mac_up.trace = mac_trace;
+	zb_mac_init(&stack->mac, radio, rctx, &mac_up, default_eui);
+	zb_mac_run(&stack->mac, mac_stack, mac_stack_size, mac_prio);
+	zb_net_init(&stack->net, &stack->mac, nv_store, &zb_stack_net_cb);
+	stack->net.cb.ctx = stack;
 
-	znp_register(z, MT_APP_CNF, znp_appcnf_handler);
-	znp_register(z, MT_ZDO, znp_zdo_handler);
-	znp_register(z, MT_AF, znp_af_handler);
-	znp_register(z, MT_DEBUG, znp_debug_handler);
+	znp_register(znp, MT_APP_CNF, znp_appcnf_handler);
+	znp_register(znp, MT_ZDO, znp_zdo_handler);
+	znp_register(znp, MT_AF, znp_af_handler);
+	znp_register(znp, MT_DEBUG, znp_debug_handler);
 
-	zb_stack_reset(s, 0xFF);
+	zb_stack_reset(stack, 0xFF);
 	return 0;
 }
 
@@ -81,22 +81,22 @@ int zb_stack_init(struct zb_stack *s, struct znp *z, struct znp_nv *nv,
 #define TXPOWER_MIN (-20)
 #define TXPOWER_MAX 20
 
-int8_t zb_stack_set_txpower(struct zb_stack *s, int8_t dbm)
+int8_t zb_stack_set_txpower(struct zb_stack *stack, int8_t dbm)
 {
 	dbm = (int8_t)CLAMP(dbm, TXPOWER_MIN, TXPOWER_MAX);
-	(void)zb_mac_set_txpower(&s->mac, dbm);
+	(void)zb_mac_set_txpower(&stack->mac, dbm);
 	return dbm;
 }
 
-void zb_stack_reset(struct zb_stack *s, uint8_t type)
+void zb_stack_reset(struct zb_stack *stack, uint8_t type)
 {
 	/* Flush what the host wrote, then boot from NV as a restart would. */
-	(void)znp_nv_flush(s->nv);
-	(void)zb_net_boot(&s->net, s->default_eui);
-	memcpy(s->znp->cfg.ext_addr, zb_net_eui(&s->net), 8);
-	memset(s->eps, 0, sizeof(s->eps));
-	memset(s->groups, 0, sizeof(s->groups));
+	(void)znp_nv_flush(stack->nv);
+	(void)zb_net_boot(&stack->net, stack->default_eui);
+	memcpy(stack->znp->cfg.ext_addr, zb_net_eui(&stack->net), 8);
+	memset(stack->eps, 0, sizeof(stack->eps));
+	memset(stack->groups, 0, sizeof(stack->groups));
 	if (type != 0xFFU) {
-		znp_send_reset_ind(s->znp, ZNP_RESET_EXTERNAL);
+		znp_send_reset_ind(stack->znp, ZNP_RESET_EXTERNAL);
 	}
 }

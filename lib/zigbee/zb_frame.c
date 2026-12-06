@@ -13,155 +13,155 @@
 #define SEC_LEVEL      5U
 #define SEC_CTL_EXT_NONCE 0x20U
 
-int zb_nwk_parse(const uint8_t *f, size_t n, struct zb_nwk_hdr *h)
+int zb_nwk_parse(const uint8_t *frame, size_t frame_len, struct zb_nwk_hdr *hdr)
 {
-	size_t o = 8;
+	size_t offset = 8;
 
-	if (n < 8U) {
+	if (frame_len < 8U) {
 		return -EINVAL;
 	}
-	memset(h, 0, sizeof(*h));
-	h->type = f[0] & 3U;
-	h->proto_ver = (f[0] >> 2) & 15U;
-	h->discover = f[0] >> 6;
-	h->multicast = (f[1] & 0x01U) != 0U;
-	h->security = (f[1] & 0x02U) != 0U;
-	h->src_route = (f[1] & 0x04U) != 0U;
-	h->has_ext_dst = (f[1] & 0x08U) != 0U;
-	h->has_ext_src = (f[1] & 0x10U) != 0U;
-	h->dst = mt_get_u16(&f[2]);
-	h->src = mt_get_u16(&f[4]);
-	h->radius = f[6];
-	h->seq = f[7];
-	if (h->has_ext_dst) {
-		if (n < o + 8U) {
+	memset(hdr, 0, sizeof(*hdr));
+	hdr->type = frame[0] & 3U;
+	hdr->proto_ver = (frame[0] >> 2) & 15U;
+	hdr->discover = frame[0] >> 6;
+	hdr->multicast = (frame[1] & 0x01U) != 0U;
+	hdr->security = (frame[1] & 0x02U) != 0U;
+	hdr->src_route = (frame[1] & 0x04U) != 0U;
+	hdr->has_ext_dst = (frame[1] & 0x08U) != 0U;
+	hdr->has_ext_src = (frame[1] & 0x10U) != 0U;
+	hdr->dst = mt_get_u16(&frame[2]);
+	hdr->src = mt_get_u16(&frame[4]);
+	hdr->radius = frame[6];
+	hdr->seq = frame[7];
+	if (hdr->has_ext_dst) {
+		if (frame_len < offset + 8U) {
 			return -EINVAL;
 		}
-		memcpy(h->ext_dst, &f[o], 8);
-		o += 8;
+		memcpy(hdr->ext_dst, &frame[offset], 8);
+		offset += 8;
 	}
-	if (h->has_ext_src) {
-		if (n < o + 8U) {
+	if (hdr->has_ext_src) {
+		if (frame_len < offset + 8U) {
 			return -EINVAL;
 		}
-		memcpy(h->ext_src, &f[o], 8);
-		o += 8;
+		memcpy(hdr->ext_src, &frame[offset], 8);
+		offset += 8;
 	}
-	if (h->multicast) {
-		if (n < o + 1U) {
+	if (hdr->multicast) {
+		if (frame_len < offset + 1U) {
 			return -EINVAL;
 		}
-		o += 1;
+		offset += 1;
 	}
-	if (h->src_route) {
+	if (hdr->src_route) {
 		/* relay count, relay index, relay list */
-		if (n < o + 2U || n < o + 2U + 2U * f[o]) {
+		if (frame_len < offset + 2U || frame_len < offset + 2U + 2U * frame[offset]) {
 			return -EINVAL;
 		}
-		o += 2U + 2U * f[o];
+		offset += 2U + 2U * frame[offset];
 	}
-	h->len = (uint8_t)o;
+	hdr->len = (uint8_t)offset;
 	return 0;
 }
 
-size_t zb_nwk_build(const struct zb_nwk_hdr *h, uint8_t *out)
+size_t zb_nwk_build(const struct zb_nwk_hdr *hdr, uint8_t *out)
 {
-	size_t o = 8;
+	size_t offset = 8;
 
-	out[0] = (uint8_t)((h->type & 3U) | ((h->proto_ver & 15U) << 2) | ((h->discover & 3U) << 6));
-	out[1] = (uint8_t)((h->multicast ? 0x01U : 0U) | (h->security ? 0x02U : 0U) |
-			   (h->has_ext_dst ? 0x08U : 0U) | (h->has_ext_src ? 0x10U : 0U));
-	mt_put_u16(&out[2], h->dst);
-	mt_put_u16(&out[4], h->src);
-	out[6] = h->radius;
-	out[7] = h->seq;
-	if (h->has_ext_dst) {
-		memcpy(&out[o], h->ext_dst, 8);
-		o += 8;
+	out[0] = (uint8_t)((hdr->type & 3U) | ((hdr->proto_ver & 15U) << 2) | ((hdr->discover & 3U) << 6));
+	out[1] = (uint8_t)((hdr->multicast ? 0x01U : 0U) | (hdr->security ? 0x02U : 0U) |
+			   (hdr->has_ext_dst ? 0x08U : 0U) | (hdr->has_ext_src ? 0x10U : 0U));
+	mt_put_u16(&out[2], hdr->dst);
+	mt_put_u16(&out[4], hdr->src);
+	out[6] = hdr->radius;
+	out[7] = hdr->seq;
+	if (hdr->has_ext_dst) {
+		memcpy(&out[offset], hdr->ext_dst, 8);
+		offset += 8;
 	}
-	if (h->has_ext_src) {
-		memcpy(&out[o], h->ext_src, 8);
-		o += 8;
+	if (hdr->has_ext_src) {
+		memcpy(&out[offset], hdr->ext_src, 8);
+		offset += 8;
 	}
-	return o;
+	return offset;
 }
 
-int zb_aps_parse(const uint8_t *f, size_t n, struct zb_aps_hdr *h)
+int zb_aps_parse(const uint8_t *frame, size_t frame_len, struct zb_aps_hdr *hdr)
 {
-	size_t o = 1;
+	size_t offset = 1;
 
-	if (n < 2U) {
+	if (frame_len < 2U) {
 		return -EINVAL;
 	}
-	memset(h, 0, sizeof(*h));
-	h->type = f[0] & 3U;
-	h->delivery = (f[0] >> 2) & 3U;
-	h->ack_format = (f[0] & 0x10U) != 0U;
-	h->security = (f[0] & 0x20U) != 0U;
-	h->ack_req = (f[0] & 0x40U) != 0U;
-	h->ext_hdr = (f[0] & 0x80U) != 0U;
-	if (h->type == ZB_APS_DATA || (h->type == ZB_APS_ACK && !h->ack_format)) {
-		bool dst = h->type == ZB_APS_ACK || h->delivery == ZB_APS_UNICAST ||
-			   h->delivery == ZB_APS_BROADCAST;
+	memset(hdr, 0, sizeof(*hdr));
+	hdr->type = frame[0] & 3U;
+	hdr->delivery = (frame[0] >> 2) & 3U;
+	hdr->ack_format = (frame[0] & 0x10U) != 0U;
+	hdr->security = (frame[0] & 0x20U) != 0U;
+	hdr->ack_req = (frame[0] & 0x40U) != 0U;
+	hdr->ext_hdr = (frame[0] & 0x80U) != 0U;
+	if (hdr->type == ZB_APS_DATA || (hdr->type == ZB_APS_ACK && !hdr->ack_format)) {
+		bool dst = hdr->type == ZB_APS_ACK || hdr->delivery == ZB_APS_UNICAST ||
+			   hdr->delivery == ZB_APS_BROADCAST;
 
 		if (dst) {
-			if (n < o + 1U) {
+			if (frame_len < offset + 1U) {
 				return -EINVAL;
 			}
-			h->dst_ep = f[o++];
+			hdr->dst_ep = frame[offset++];
 		}
-		if (h->type == ZB_APS_DATA && h->delivery == ZB_APS_GROUP) {
-			if (n < o + 2U) {
+		if (hdr->type == ZB_APS_DATA && hdr->delivery == ZB_APS_GROUP) {
+			if (frame_len < offset + 2U) {
 				return -EINVAL;
 			}
-			h->group = mt_get_u16(&f[o]);
-			o += 2;
+			hdr->group = mt_get_u16(&frame[offset]);
+			offset += 2;
 		}
-		if (n < o + 5U) {
+		if (frame_len < offset + 5U) {
 			return -EINVAL;
 		}
-		h->cluster = mt_get_u16(&f[o]);
-		h->profile = mt_get_u16(&f[o + 2]);
-		h->src_ep = f[o + 4];
-		o += 5;
+		hdr->cluster = mt_get_u16(&frame[offset]);
+		hdr->profile = mt_get_u16(&frame[offset + 2]);
+		hdr->src_ep = frame[offset + 4];
+		offset += 5;
 	}
-	if (n < o + 1U) {
+	if (frame_len < offset + 1U) {
 		return -EINVAL;
 	}
-	h->counter = f[o++];
-	if (h->ext_hdr && (h->type == ZB_APS_DATA || h->type == ZB_APS_ACK)) {
+	hdr->counter = frame[offset++];
+	if (hdr->ext_hdr && (hdr->type == ZB_APS_DATA || hdr->type == ZB_APS_ACK)) {
 		/* Fragmentation: not supported, the byte is skipped. */
-		if (n < o + 1U) {
+		if (frame_len < offset + 1U) {
 			return -EINVAL;
 		}
-		o += 1;
+		offset += 1;
 	}
-	h->len = (uint8_t)o;
+	hdr->len = (uint8_t)offset;
 	return 0;
 }
 
-size_t zb_aps_build(const struct zb_aps_hdr *h, uint8_t *out)
+size_t zb_aps_build(const struct zb_aps_hdr *hdr, uint8_t *out)
 {
-	size_t o = 1;
+	size_t offset = 1;
 
-	out[0] = (uint8_t)((h->type & 3U) | ((h->delivery & 3U) << 2) | (h->ack_format ? 0x10U : 0U) |
-			   (h->security ? 0x20U : 0U) | (h->ack_req ? 0x40U : 0U));
-	if (h->type == ZB_APS_DATA || (h->type == ZB_APS_ACK && !h->ack_format)) {
-		if (h->type == ZB_APS_ACK || h->delivery == ZB_APS_UNICAST ||
-		    h->delivery == ZB_APS_BROADCAST) {
-			out[o++] = h->dst_ep;
+	out[0] = (uint8_t)((hdr->type & 3U) | ((hdr->delivery & 3U) << 2) | (hdr->ack_format ? 0x10U : 0U) |
+			   (hdr->security ? 0x20U : 0U) | (hdr->ack_req ? 0x40U : 0U));
+	if (hdr->type == ZB_APS_DATA || (hdr->type == ZB_APS_ACK && !hdr->ack_format)) {
+		if (hdr->type == ZB_APS_ACK || hdr->delivery == ZB_APS_UNICAST ||
+		    hdr->delivery == ZB_APS_BROADCAST) {
+			out[offset++] = hdr->dst_ep;
 		}
-		if (h->type == ZB_APS_DATA && h->delivery == ZB_APS_GROUP) {
-			mt_put_u16(&out[o], h->group);
-			o += 2;
+		if (hdr->type == ZB_APS_DATA && hdr->delivery == ZB_APS_GROUP) {
+			mt_put_u16(&out[offset], hdr->group);
+			offset += 2;
 		}
-		mt_put_u16(&out[o], h->cluster);
-		mt_put_u16(&out[o + 2], h->profile);
-		out[o + 4] = h->src_ep;
-		o += 5;
+		mt_put_u16(&out[offset], hdr->cluster);
+		mt_put_u16(&out[offset + 2], hdr->profile);
+		out[offset + 4] = hdr->src_ep;
+		offset += 5;
 	}
-	out[o++] = h->counter;
-	return o;
+	out[offset++] = hdr->counter;
+	return offset;
 }
 
 /* ------------------------------------------------------------------------------------------ */
@@ -202,42 +202,42 @@ size_t zb_sec_protect(uint8_t *buf, size_t cap, size_t hdr_len, size_t plen,
 	return hdr_len + alen + plen + ZB_MIC_LEN;
 }
 
-int zb_sec_parse(const uint8_t *f, size_t n, size_t hdr_len, struct zb_sec_hdr *s)
+int zb_sec_parse(const uint8_t *frame, size_t frame_len, size_t hdr_len, struct zb_sec_hdr *sec_hdr)
 {
-	const uint8_t *a = &f[hdr_len];
+	const uint8_t *aux_hdr = &frame[hdr_len];
 	size_t alen;
 
-	if (n < hdr_len + 1U) {
+	if (frame_len < hdr_len + 1U) {
 		return -EINVAL;
 	}
-	memset(s, 0, sizeof(*s));
-	if ((a[0] & SEC_CTL_EXT_NONCE) == 0U) {
+	memset(sec_hdr, 0, sizeof(*sec_hdr));
+	if ((aux_hdr[0] & SEC_CTL_EXT_NONCE) == 0U) {
 		return -EINVAL; /* every Zigbee PRO frame carries the sender's address */
 	}
-	s->key_id = (a[0] >> 3) & 3U;
-	alen = 1U + 4U + 8U + (s->key_id == ZB_KEYID_NETWORK ? 1U : 0U);
-	if (n < hdr_len + alen + ZB_MIC_LEN) {
+	sec_hdr->key_id = (aux_hdr[0] >> 3) & 3U;
+	alen = 1U + 4U + 8U + (sec_hdr->key_id == ZB_KEYID_NETWORK ? 1U : 0U);
+	if (frame_len < hdr_len + alen + ZB_MIC_LEN) {
 		return -EINVAL;
 	}
-	s->counter = mt_get_u32(&a[1]);
-	memcpy(s->src, &a[5], 8);
-	s->key_seq = s->key_id == ZB_KEYID_NETWORK ? a[13] : 0U;
-	s->len = (uint8_t)alen;
+	sec_hdr->counter = mt_get_u32(&aux_hdr[1]);
+	memcpy(sec_hdr->src, &aux_hdr[5], 8);
+	sec_hdr->key_seq = sec_hdr->key_id == ZB_KEYID_NETWORK ? aux_hdr[13] : 0U;
+	sec_hdr->len = (uint8_t)alen;
 	return 0;
 }
 
-int zb_sec_open(uint8_t *buf, size_t n, size_t hdr_len, const uint8_t key[ZB_KEY_LEN],
-		const struct zb_sec_hdr *s, size_t *plen)
+int zb_sec_open(uint8_t *buf, size_t frame_len, size_t hdr_len, const uint8_t key[ZB_KEY_LEN],
+		const struct zb_sec_hdr *sec_hdr, size_t *plen)
 {
-	uint8_t ctl = (uint8_t)((s->key_id << 3) | SEC_CTL_EXT_NONCE);
-	size_t off = hdr_len + s->len, len;
+	uint8_t ctl = (uint8_t)((sec_hdr->key_id << 3) | SEC_CTL_EXT_NONCE);
+	size_t off = hdr_len + sec_hdr->len, len;
 	uint8_t aad[64], nonce[ZB_NONCE_LEN];
 
-	if (n < off + ZB_MIC_LEN || off > sizeof(aad)) {
+	if (frame_len < off + ZB_MIC_LEN || off > sizeof(aad)) {
 		return -EINVAL;
 	}
-	len = n - off - ZB_MIC_LEN;
-	make_nonce(nonce, s->src, s->counter, ctl);
+	len = frame_len - off - ZB_MIC_LEN;
+	make_nonce(nonce, sec_hdr->src, sec_hdr->counter, ctl);
 	memcpy(aad, buf, off);
 	aad[hdr_len] = (uint8_t)(ctl | SEC_LEVEL);
 	if (zb_ccm_decrypt(key, nonce, aad, off, &buf[off], len, &buf[off + len]) != 0) {

@@ -8,233 +8,233 @@
 
 #include <zigbee/znp_nv.h>
 
-static bool key_eq(const struct znp_nv_key *a, const struct znp_nv_key *b)
+static bool key_eq(const struct znp_nv_key *left, const struct znp_nv_key *right)
 {
-	return a->sys == b->sys && a->item == b->item && a->sub == b->sub;
+	return left->sys == right->sys && left->item == right->item && left->sub == right->sub;
 }
 
-static struct znp_nv_item *find(struct znp_nv *nv, const struct znp_nv_key *key)
+static struct znp_nv_item *find(struct znp_nv *nv_store, const struct znp_nv_key *key)
 {
 	for (int i = 0; i < CONFIG_ZNP_NV_ITEMS; i++) {
-		if (nv->items[i].used && key_eq(&nv->items[i].key, key)) {
-			return &nv->items[i];
+		if (nv_store->items[i].used && key_eq(&nv_store->items[i].key, key)) {
+			return &nv_store->items[i];
 		}
 	}
 	return NULL;
 }
 
 /* A free slot, @p want first when it is free. */
-static struct znp_nv_item *alloc_slot(struct znp_nv *nv, int want)
+static struct znp_nv_item *alloc_slot(struct znp_nv *nv_store, int want)
 {
-	if (want >= 0 && want < CONFIG_ZNP_NV_ITEMS && !nv->items[want].used) {
-		return &nv->items[want];
+	if (want >= 0 && want < CONFIG_ZNP_NV_ITEMS && !nv_store->items[want].used) {
+		return &nv_store->items[want];
 	}
 	for (int i = 0; i < CONFIG_ZNP_NV_ITEMS; i++) {
-		if (!nv->items[i].used) {
-			return &nv->items[i];
+		if (!nv_store->items[i].used) {
+			return &nv_store->items[i];
 		}
 	}
 	return NULL;
 }
 
-static int create(struct znp_nv *nv, int want_slot, struct znp_nv_key key, uint16_t len,
+static int create(struct znp_nv *nv_store, int want_slot, struct znp_nv_key key, uint16_t len,
 		  const void *init, uint16_t init_len)
 {
-	if (len == 0U || init_len > len || find(nv, &key) != NULL) {
-		return find(nv, &key) != NULL ? -EEXIST : -EINVAL;
+	if (len == 0U || init_len > len || find(nv_store, &key) != NULL) {
+		return find(nv_store, &key) != NULL ? -EEXIST : -EINVAL;
 	}
-	if (nv->pool_used + len > CONFIG_ZNP_NV_POOL_SIZE) {
+	if (nv_store->pool_used + len > CONFIG_ZNP_NV_POOL_SIZE) {
 		return -ENOMEM;
 	}
 
-	struct znp_nv_item *it = alloc_slot(nv, want_slot);
+	struct znp_nv_item *item = alloc_slot(nv_store, want_slot);
 
-	if (it == NULL) {
+	if (item == NULL) {
 		return -ENOMEM;
 	}
-	it->key = key;
-	it->len = len;
-	it->off = nv->pool_used;
-	it->used = true;
-	memset(&nv->pool[it->off], 0, len);
+	item->key = key;
+	item->len = len;
+	item->off = nv_store->pool_used;
+	item->used = true;
+	memset(&nv_store->pool[item->off], 0, len);
 	if (init_len > 0U) {
-		memcpy(&nv->pool[it->off], init, init_len);
+		memcpy(&nv_store->pool[item->off], init, init_len);
 	}
-	nv->pool_used += len;
+	nv_store->pool_used += len;
 	return 0;
 }
 
-void znp_nv_init(struct znp_nv *nv, const struct znp_nv_backend *be)
+void znp_nv_init(struct znp_nv *nv_store, const struct znp_nv_backend *backend)
 {
-	memset(nv->items, 0, sizeof(nv->items));
-	nv->pool_used = 0;
-	nv->be = be != NULL ? *be : (struct znp_nv_backend){0};
-	k_mutex_init(&nv->lock);
+	memset(nv_store->items, 0, sizeof(nv_store->items));
+	nv_store->pool_used = 0;
+	nv_store->be = backend != NULL ? *backend : (struct znp_nv_backend){0};
+	k_mutex_init(&nv_store->lock);
 }
 
-uint16_t znp_nv_len(struct znp_nv *nv, struct znp_nv_key key)
+uint16_t znp_nv_len(struct znp_nv *nv_store, struct znp_nv_key key)
 {
-	struct znp_nv_item *it;
+	struct znp_nv_item *item;
 	uint16_t len;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	it = find(nv, &key);
-	len = it != NULL ? it->len : 0U;
-	k_mutex_unlock(&nv->lock);
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	item = find(nv_store, &key);
+	len = item != NULL ? item->len : 0U;
+	k_mutex_unlock(&nv_store->lock);
 	return len;
 }
 
-int znp_nv_create(struct znp_nv *nv, struct znp_nv_key key, uint16_t len, const void *init,
+int znp_nv_create(struct znp_nv *nv_store, struct znp_nv_key key, uint16_t len, const void *init,
 		  uint16_t init_len)
 {
 	int ret;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	ret = create(nv, -1, key, len, init, init_len);
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	ret = create(nv_store, -1, key, len, init, init_len);
 	if (ret == 0) {
-		find(nv, &key)->dirty = true;
+		find(nv_store, &key)->dirty = true;
 	}
-	k_mutex_unlock(&nv->lock);
+	k_mutex_unlock(&nv_store->lock);
 	return ret;
 }
 
-int znp_nv_read(struct znp_nv *nv, struct znp_nv_key key, uint16_t off, void *buf, uint16_t n)
+int znp_nv_read(struct znp_nv *nv_store, struct znp_nv_key key, uint16_t off, void *buf, uint16_t len)
 {
-	struct znp_nv_item *it;
+	struct znp_nv_item *item;
 	int ret;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	it = find(nv, &key);
-	if (it == NULL) {
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	item = find(nv_store, &key);
+	if (item == NULL) {
 		ret = -ENOENT;
-	} else if (off > it->len) {
+	} else if (off > item->len) {
 		ret = -EINVAL;
 	} else {
-		ret = MIN(n, it->len - off);
-		memcpy(buf, &nv->pool[it->off + off], ret);
+		ret = MIN(len, item->len - off);
+		memcpy(buf, &nv_store->pool[item->off + off], ret);
 	}
-	k_mutex_unlock(&nv->lock);
+	k_mutex_unlock(&nv_store->lock);
 	return ret;
 }
 
-int znp_nv_write(struct znp_nv *nv, struct znp_nv_key key, uint16_t off, const void *buf,
-		 uint16_t n)
+int znp_nv_write(struct znp_nv *nv_store, struct znp_nv_key key, uint16_t off, const void *buf,
+		 uint16_t len)
 {
-	struct znp_nv_item *it;
+	struct znp_nv_item *item;
 	int ret = 0;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	it = find(nv, &key);
-	if (it == NULL) {
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	item = find(nv_store, &key);
+	if (item == NULL) {
 		ret = -ENOENT;
-	} else if ((uint32_t)off + n > it->len) {
+	} else if ((uint32_t)off + len > item->len) {
 		ret = -EINVAL;
 	} else {
-		memcpy(&nv->pool[it->off + off], buf, n);
-		it->dirty = true;
+		memcpy(&nv_store->pool[item->off + off], buf, len);
+		item->dirty = true;
 	}
-	k_mutex_unlock(&nv->lock);
+	k_mutex_unlock(&nv_store->lock);
 	return ret;
 }
 
-static int del(struct znp_nv *nv, struct znp_nv_item *it)
+static int del(struct znp_nv *nv_store, struct znp_nv_item *item)
 {
-	uint16_t off = it->off, len = it->len;
+	uint16_t off = item->off, len = item->len;
 
-	memmove(&nv->pool[off], &nv->pool[off + len], nv->pool_used - off - len);
-	nv->pool_used -= len;
+	memmove(&nv_store->pool[off], &nv_store->pool[off + len], nv_store->pool_used - off - len);
+	nv_store->pool_used -= len;
 	for (int i = 0; i < CONFIG_ZNP_NV_ITEMS; i++) {
-		if (nv->items[i].used && nv->items[i].off > off) {
-			nv->items[i].off -= len;
+		if (nv_store->items[i].used && nv_store->items[i].off > off) {
+			nv_store->items[i].off -= len;
 		}
 	}
 	/* Kept dirty and unused: the flush erases the slot in the backend. */
-	it->used = false;
-	it->dirty = true;
-	it->len = 0;
+	item->used = false;
+	item->dirty = true;
+	item->len = 0;
 	return 0;
 }
 
-int znp_nv_delete(struct znp_nv *nv, struct znp_nv_key key)
+int znp_nv_delete(struct znp_nv *nv_store, struct znp_nv_key key)
 {
-	struct znp_nv_item *it;
+	struct znp_nv_item *item;
 	int ret = 0;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	it = find(nv, &key);
-	ret = it == NULL ? -ENOENT : del(nv, it);
-	k_mutex_unlock(&nv->lock);
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	item = find(nv_store, &key);
+	ret = item == NULL ? -ENOENT : del(nv_store, item);
+	k_mutex_unlock(&nv_store->lock);
 	return ret;
 }
 
-int znp_nv_set(struct znp_nv *nv, struct znp_nv_key key, const void *data, uint16_t len)
+int znp_nv_set(struct znp_nv *nv_store, struct znp_nv_key key, const void *data, uint16_t len)
 {
-	struct znp_nv_item *it;
+	struct znp_nv_item *item;
 	int ret = 0;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	it = find(nv, &key);
-	if (it != NULL && it->len == len) {
-		memcpy(&nv->pool[it->off], data, len);
-		it->dirty = true;
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	item = find(nv_store, &key);
+	if (item != NULL && item->len == len) {
+		memcpy(&nv_store->pool[item->off], data, len);
+		item->dirty = true;
 	} else {
-		if (it != NULL) {
-			del(nv, it);
+		if (item != NULL) {
+			del(nv_store, item);
 		}
-		ret = create(nv, -1, key, len, data, len);
+		ret = create(nv_store, -1, key, len, data, len);
 		if (ret == 0) {
-			find(nv, &key)->dirty = true;
+			find(nv_store, &key)->dirty = true;
 		}
 	}
-	k_mutex_unlock(&nv->lock);
+	k_mutex_unlock(&nv_store->lock);
 	return ret;
 }
 
-int znp_nv_restore(struct znp_nv *nv, uint16_t slot, struct znp_nv_key key, const void *data,
+int znp_nv_restore(struct znp_nv *nv_store, uint16_t slot, struct znp_nv_key key, const void *data,
 		   uint16_t len)
 {
 	int ret;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	ret = create(nv, slot, key, len, data, len);
-	k_mutex_unlock(&nv->lock);
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	ret = create(nv_store, slot, key, len, data, len);
+	k_mutex_unlock(&nv_store->lock);
 	return ret;
 }
 
-int znp_nv_flush(struct znp_nv *nv)
+int znp_nv_flush(struct znp_nv *nv_store)
 {
 	int first = 0;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
 	for (int i = 0; i < CONFIG_ZNP_NV_ITEMS; i++) {
-		struct znp_nv_item *it = &nv->items[i];
+		struct znp_nv_item *item = &nv_store->items[i];
 
-		if (!it->dirty) {
+		if (!item->dirty) {
 			continue;
 		}
-		if (nv->be.store != NULL) {
-			int r = nv->be.store(nv->be.ctx, (uint16_t)i, &it->key,
-					     it->used ? &nv->pool[it->off] : NULL, it->len);
+		if (nv_store->be.store != NULL) {
+			int ret = nv_store->be.store(nv_store->be.ctx, (uint16_t)i, &item->key,
+					     item->used ? &nv_store->pool[item->off] : NULL, item->len);
 
-			if (r != 0) {
-				first = first != 0 ? first : r;
+			if (ret != 0) {
+				first = first != 0 ? first : ret;
 				continue;
 			}
 		}
-		it->dirty = false;
+		item->dirty = false;
 	}
-	k_mutex_unlock(&nv->lock);
+	k_mutex_unlock(&nv_store->lock);
 	return first;
 }
 
-bool znp_nv_dirty(struct znp_nv *nv)
+bool znp_nv_dirty(struct znp_nv *nv_store)
 {
-	bool d = false;
+	bool dirty = false;
 
-	k_mutex_lock(&nv->lock, K_FOREVER);
-	for (int i = 0; i < CONFIG_ZNP_NV_ITEMS && !d; i++) {
-		d = nv->items[i].dirty;
+	k_mutex_lock(&nv_store->lock, K_FOREVER);
+	for (int i = 0; i < CONFIG_ZNP_NV_ITEMS && !dirty; i++) {
+		dirty = nv_store->items[i].dirty;
 	}
-	k_mutex_unlock(&nv->lock);
-	return d;
+	k_mutex_unlock(&nv_store->lock);
+	return dirty;
 }

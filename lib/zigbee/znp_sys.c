@@ -70,12 +70,12 @@ static uint8_t nv_status(int err)
 }
 
 /* Apply a transmit power: through the stack to the radio, else the app's hook. */
-static int8_t set_tx_power(struct znp *z, int8_t dbm)
+static int8_t set_tx_power(struct znp *znp, int8_t dbm)
 {
-	if (z->stack != NULL) {
-		return zb_stack_set_txpower(z->stack, dbm);
+	if (znp->stack != NULL) {
+		return zb_stack_set_txpower(znp->stack, dbm);
 	}
-	return z->cfg.set_tx_power != NULL ? z->cfg.set_tx_power(z->cfg.user, dbm) : dbm;
+	return znp->cfg.set_tx_power != NULL ? znp->cfg.set_tx_power(znp->cfg.user, dbm) : dbm;
 }
 
 static int status_only(struct mt_frame *rsp, uint8_t status)
@@ -86,133 +86,196 @@ static int status_only(struct mt_frame *rsp, uint8_t status)
 }
 
 /* SRSP: status, length byte, then up to @p want bytes of the item from @p off. */
-static int nv_read_rsp(struct znp *z, struct mt_frame *rsp, struct znp_nv_key key, uint16_t off,
+static int nv_read_rsp(struct znp *znp, struct mt_frame *rsp, struct znp_nv_key key, uint16_t off,
 		       uint16_t want)
 {
-	int n = znp_nv_read(z->cfg.nv, key, off, &rsp->data[2], MIN(want, NV_CHUNK));
+	int read_len = znp_nv_read(znp->cfg.nv, key, off, &rsp->data[2], MIN(want, NV_CHUNK));
 
-	if (n < 0) {
-		rsp->data[0] = nv_status(n);
+	if (read_len < 0) {
+		rsp->data[0] = nv_status(read_len);
 		rsp->data[1] = 0;
 		rsp->len = 2;
 		return 0;
 	}
 	rsp->data[0] = MT_STATUS_SUCCESS;
-	rsp->data[1] = (uint8_t)n;
-	rsp->len = (uint8_t)(2 + n);
+	rsp->data[1] = (uint8_t)read_len;
+	rsp->len = (uint8_t)(2 + read_len);
 	return 0;
 }
 
-static int sys_nv(struct znp *z, const struct mt_frame *req, struct mt_frame *rsp)
+/* The key of an extended NV request: system, item id, sub id. */
+static struct znp_nv_key ext_nv_key(const uint8_t *data)
 {
-	const uint8_t *d = req->data;
-	uint8_t len = req->len;
-	struct znp_nv *nv = z->cfg.nv;
-	struct znp_nv_key key;
-	int r;
+	return (struct znp_nv_key){.sys = data[0], .item = U16(data + 1), .sub = U16(data + 3)};
+}
 
-	switch (req->cmd) {
-	case SYS_OSAL_NV_ITEM_INIT: {
-		/* id, item length, initial value length, initial value */
-		if (len < 5U || len < 5U + d[4]) {
-			return MT_ERR_LENGTH;
-		}
-		key = znp_nv_osal(U16(d));
-		if (znp_nv_len(nv, key) != 0U) {
-			return status_only(rsp, MT_STATUS_SUCCESS);
-		}
-		r = znp_nv_create(nv, key, U16(d + 2), d + 5, MIN(d[4], U16(d + 2)));
-		return status_only(rsp, r == 0 ? MT_STATUS_NV_ITEM_UNINIT : MT_STATUS_NV_OPER_FAILED);
+/* id, item length, initial value length, initial value */
+static int nv_item_init(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	struct znp_nv_key key;
+	int ret;
+
+	if (len < 5U || len < 5U + data[4]) {
+		return MT_ERR_LENGTH;
 	}
+	key = znp_nv_osal(U16(data));
+	if (znp_nv_len(znp->cfg.nv, key) != 0U) {
+		return status_only(rsp, MT_STATUS_SUCCESS);
+	}
+	ret = znp_nv_create(znp->cfg.nv, key, U16(data + 2), data + 5, MIN(data[4], U16(data + 2)));
+	return status_only(rsp, ret == 0 ? MT_STATUS_NV_ITEM_UNINIT : MT_STATUS_NV_OPER_FAILED);
+}
+
+static int nv_read_item(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len != 3U) {
+		return MT_ERR_LENGTH;
+	}
+	return nv_read_rsp(znp, rsp, znp_nv_osal(U16(data)), data[2], NV_CHUNK);
+}
+
+static int nv_read_item_ext(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len != 4U) {
+		return MT_ERR_LENGTH;
+	}
+	return nv_read_rsp(znp, rsp, znp_nv_osal(U16(data)), U16(data + 2), NV_CHUNK);
+}
+
+/* id, offset, length, value */
+static int nv_write_item(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len < 4U || len != 4U + data[3]) {
+		return MT_ERR_LENGTH;
+	}
+	return status_only(rsp, nv_status(znp_nv_write(znp->cfg.nv, znp_nv_osal(U16(data)), data[2],
+						       data + 4, data[3])));
+}
+
+/* id, offset (16 bit), length (16 bit), value */
+static int nv_write_item_ext(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len < 6U || len != 6U + U16(data + 4)) {
+		return MT_ERR_LENGTH;
+	}
+	return status_only(rsp, nv_status(znp_nv_write(znp->cfg.nv, znp_nv_osal(U16(data)), U16(data + 2),
+						       data + 6, U16(data + 4))));
+}
+
+static int nv_delete_item(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	struct znp_nv_key key;
+
+	if (len != 4U) {
+		return MT_ERR_LENGTH;
+	}
+	key = znp_nv_osal(U16(data));
+	if (znp_nv_len(znp->cfg.nv, key) != U16(data + 2)) {
+		return status_only(rsp, znp_nv_len(znp->cfg.nv, key) == 0U ? MT_STATUS_NV_OPER_FAILED
+									   : MT_STATUS_NV_BAD_ITEM_LEN);
+	}
+	return status_only(rsp, nv_status(znp_nv_delete(znp->cfg.nv, key)));
+}
+
+static int nv_item_length(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len != 2U) {
+		return MT_ERR_LENGTH;
+	}
+	mt_put_u16(rsp->data, znp_nv_len(znp->cfg.nv, znp_nv_osal(U16(data))));
+	rsp->len = 2;
+	return 0;
+}
+
+static int nv_create_ext(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	struct znp_nv_key key;
+	int ret;
+
+	if (len != 9U) {
+		return MT_ERR_LENGTH;
+	}
+	key = ext_nv_key(data);
+	if (mt_get_u32(data + 5) > UINT16_MAX) {
+		return status_only(rsp, MT_STATUS_INVALID_PARAMETER);
+	}
+	if (znp_nv_len(znp->cfg.nv, key) != 0U) {
+		return status_only(rsp, MT_STATUS_SUCCESS);
+	}
+	ret = znp_nv_create(znp->cfg.nv, key, (uint16_t)mt_get_u32(data + 5), NULL, 0);
+	/* herdsman insists on 0 here, zigpy-znp takes 0 as well as NV_ITEM_UNINIT. */
+	return status_only(rsp, ret == 0 ? MT_STATUS_SUCCESS : MT_STATUS_NV_OPER_FAILED);
+}
+
+static int nv_delete_ext(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len != 5U) {
+		return MT_ERR_LENGTH;
+	}
+	return status_only(rsp, nv_status(znp_nv_delete(znp->cfg.nv, ext_nv_key(data))));
+}
+
+static int nv_length_ext(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len != 5U) {
+		return MT_ERR_LENGTH;
+	}
+	mt_put_u32(rsp->data, znp_nv_len(znp->cfg.nv, ext_nv_key(data)));
+	rsp->len = 4;
+	return 0;
+}
+
+/* system, item, sub, offset (16 bit), length */
+static int nv_read_ext(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len != 8U) {
+		return MT_ERR_LENGTH;
+	}
+	return nv_read_rsp(znp, rsp, ext_nv_key(data), U16(data + 5), data[7]);
+}
+
+/* system, item, sub, offset (16 bit), length, value */
+static int nv_write_ext(struct znp *znp, const uint8_t *data, uint8_t len, struct mt_frame *rsp)
+{
+	if (len < 8U || len != 8U + data[7]) {
+		return MT_ERR_LENGTH;
+	}
+	return status_only(rsp, nv_status(znp_nv_write(znp->cfg.nv, ext_nv_key(data), U16(data + 5),
+						       data + 8, data[7])));
+}
+
+static int sys_nv(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
+	switch (req->cmd) {
+	case SYS_OSAL_NV_ITEM_INIT:
+		return nv_item_init(znp, req->data, req->len, rsp);
 	case SYS_OSAL_NV_READ:
-		if (len != 3U) {
-			return MT_ERR_LENGTH;
-		}
-		return nv_read_rsp(z, rsp, znp_nv_osal(U16(d)), d[2], NV_CHUNK);
+		return nv_read_item(znp, req->data, req->len, rsp);
 	case SYS_OSAL_NV_READ_EXT:
-		if (len != 4U) {
-			return MT_ERR_LENGTH;
-		}
-		return nv_read_rsp(z, rsp, znp_nv_osal(U16(d)), U16(d + 2), NV_CHUNK);
+		return nv_read_item_ext(znp, req->data, req->len, rsp);
 	case SYS_OSAL_NV_WRITE:
-		/* id, offset, length, value */
-		if (len < 4U || len != 4U + d[3]) {
-			return MT_ERR_LENGTH;
-		}
-		return status_only(rsp, nv_status(znp_nv_write(nv, znp_nv_osal(U16(d)), d[2], d + 4,
-							       d[3])));
+		return nv_write_item(znp, req->data, req->len, rsp);
 	case SYS_OSAL_NV_WRITE_EXT:
-		/* id, offset (16 bit), length (16 bit), value */
-		if (len < 6U || len != 6U + U16(d + 4)) {
-			return MT_ERR_LENGTH;
-		}
-		return status_only(rsp, nv_status(znp_nv_write(nv, znp_nv_osal(U16(d)), U16(d + 2),
-							       d + 6, U16(d + 4))));
+		return nv_write_item_ext(znp, req->data, req->len, rsp);
 	case SYS_OSAL_NV_DELETE:
-		if (len != 4U) {
-			return MT_ERR_LENGTH;
-		}
-		key = znp_nv_osal(U16(d));
-		if (znp_nv_len(nv, key) != U16(d + 2)) {
-			return status_only(rsp, znp_nv_len(nv, key) == 0U ? MT_STATUS_NV_OPER_FAILED
-									  : MT_STATUS_NV_BAD_ITEM_LEN);
-		}
-		return status_only(rsp, nv_status(znp_nv_delete(nv, key)));
+		return nv_delete_item(znp, req->data, req->len, rsp);
 	case SYS_OSAL_NV_LENGTH:
-		if (len != 2U) {
-			return MT_ERR_LENGTH;
-		}
-		mt_put_u16(rsp->data, znp_nv_len(nv, znp_nv_osal(U16(d))));
-		rsp->len = 2;
-		return 0;
-	/* Extended NV: system, item id, sub id, ... */
+		return nv_item_length(znp, req->data, req->len, rsp);
 	case SYS_NV_CREATE:
-		if (len != 9U) {
-			return MT_ERR_LENGTH;
-		}
-		key = (struct znp_nv_key){.sys = d[0], .item = U16(d + 1), .sub = U16(d + 3)};
-		if (mt_get_u32(d + 5) > UINT16_MAX) {
-			return status_only(rsp, MT_STATUS_INVALID_PARAMETER);
-		}
-		if (znp_nv_len(nv, key) != 0U) {
-			return status_only(rsp, MT_STATUS_SUCCESS);
-		}
-		r = znp_nv_create(nv, key, (uint16_t)mt_get_u32(d + 5), NULL, 0);
-		/* herdsman insists on 0 here, zigpy-znp takes 0 as well as NV_ITEM_UNINIT. */
-		return status_only(rsp, r == 0 ? MT_STATUS_SUCCESS : MT_STATUS_NV_OPER_FAILED);
+		return nv_create_ext(znp, req->data, req->len, rsp);
 	case SYS_NV_DELETE:
-		if (len != 5U) {
-			return MT_ERR_LENGTH;
-		}
-		key = (struct znp_nv_key){.sys = d[0], .item = U16(d + 1), .sub = U16(d + 3)};
-		return status_only(rsp, nv_status(znp_nv_delete(nv, key)));
+		return nv_delete_ext(znp, req->data, req->len, rsp);
 	case SYS_NV_LENGTH:
-		if (len != 5U) {
-			return MT_ERR_LENGTH;
-		}
-		key = (struct znp_nv_key){.sys = d[0], .item = U16(d + 1), .sub = U16(d + 3)};
-		mt_put_u32(rsp->data, znp_nv_len(nv, key));
-		rsp->len = 4;
-		return 0;
+		return nv_length_ext(znp, req->data, req->len, rsp);
 	case SYS_NV_READ:
-		/* system, item, sub, offset (16 bit), length */
-		if (len != 8U) {
-			return MT_ERR_LENGTH;
-		}
-		key = (struct znp_nv_key){.sys = d[0], .item = U16(d + 1), .sub = U16(d + 3)};
-		return nv_read_rsp(z, rsp, key, U16(d + 5), d[7]);
+		return nv_read_ext(znp, req->data, req->len, rsp);
 	case SYS_NV_WRITE:
-		/* system, item, sub, offset (16 bit), length, value */
-		if (len < 8U || len != 8U + d[7]) {
-			return MT_ERR_LENGTH;
-		}
-		key = (struct znp_nv_key){.sys = d[0], .item = U16(d + 1), .sub = U16(d + 3)};
-		return status_only(rsp, nv_status(znp_nv_write(nv, key, U16(d + 5), d + 8, d[7])));
+		return nv_write_ext(znp, req->data, req->len, rsp);
 	}
 	return MT_ERR_COMMAND;
 }
 
-int znp_sys_handler(struct znp *z, const struct mt_frame *req, struct mt_frame *rsp)
+int znp_sys_handler(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
 {
 	switch (req->cmd) {
 	case SYS_RESET_REQ:
@@ -220,23 +283,23 @@ int znp_sys_handler(struct znp *z, const struct mt_frame *req, struct mt_frame *
 		if (req->len != 1U) {
 			return 0;
 		}
-		if (z->stack != NULL) {
-			zb_stack_reset(z->stack, req->data[0]);
-		} else if (z->cfg.reset != NULL) {
-			z->cfg.reset(z->cfg.user, req->data[0]);
+		if (znp->stack != NULL) {
+			zb_stack_reset(znp->stack, req->data[0]);
+		} else if (znp->cfg.reset != NULL) {
+			znp->cfg.reset(znp->cfg.user, req->data[0]);
 		} else {
-			znp_send_reset_ind(z, ZNP_RESET_EXTERNAL);
+			znp_send_reset_ind(znp, ZNP_RESET_EXTERNAL);
 		}
 		return 0;
 	case SYS_PING:
-		mt_put_u16(rsp->data, z->caps);
+		mt_put_u16(rsp->data, znp->caps);
 		rsp->len = 2;
 		return 0;
 	case SYS_VERSION: {
-		const uint8_t v[] = {ZNP_TRANSPORT_REV, ZNP_PRODUCT_ID, ZNP_VERSION_MAJOR,
+		const uint8_t version[] = {ZNP_TRANSPORT_REV, ZNP_PRODUCT_ID, ZNP_VERSION_MAJOR,
 				     ZNP_VERSION_MINOR, ZNP_VERSION_MAINT};
 
-		memcpy(rsp->data, v, sizeof(v));
+		memcpy(rsp->data, version, sizeof(version));
 		mt_put_u32(&rsp->data[5], ZNP_CODE_REVISION);
 		/* No bootloader: build type 0, revision "not supported". */
 		rsp->data[9] = 0;
@@ -248,13 +311,13 @@ int znp_sys_handler(struct znp *z, const struct mt_frame *req, struct mt_frame *
 		if (req->len != 8U) {
 			return MT_ERR_LENGTH;
 		}
-		memcpy(z->cfg.ext_addr, req->data, 8);
-		if (z->cfg.nv != NULL) {
-			(void)znp_nv_set(z->cfg.nv, znp_nv_osal(0x0001), req->data, 8);
+		memcpy(znp->cfg.ext_addr, req->data, 8);
+		if (znp->cfg.nv != NULL) {
+			(void)znp_nv_set(znp->cfg.nv, znp_nv_osal(0x0001), req->data, 8);
 		}
 		return status_only(rsp, MT_STATUS_SUCCESS);
 	case SYS_GET_EXT_ADDR:
-		memcpy(rsp->data, z->cfg.ext_addr, 8);
+		memcpy(rsp->data, znp->cfg.ext_addr, 8);
 		rsp->len = 8;
 		return 0;
 	case SYS_STACK_TUNE:
@@ -263,8 +326,8 @@ int znp_sys_handler(struct znp *z, const struct mt_frame *req, struct mt_frame *
 			return MT_ERR_LENGTH;
 		}
 		if (req->data[0] == 0U) {
-			z->tx_power = set_tx_power(z, (int8_t)req->data[1]);
-			rsp->data[0] = (uint8_t)z->tx_power;
+			znp->tx_power = set_tx_power(znp, (int8_t)req->data[1]);
+			rsp->data[0] = (uint8_t)znp->tx_power;
 		} else {
 			rsp->data[0] = 0;
 		}
@@ -274,113 +337,166 @@ int znp_sys_handler(struct znp *z, const struct mt_frame *req, struct mt_frame *
 		if (req->len != 1U) {
 			return MT_ERR_LENGTH;
 		}
-		z->tx_power = set_tx_power(z, (int8_t)req->data[0]);
+		znp->tx_power = set_tx_power(znp, (int8_t)req->data[0]);
 		/* Z-Stack 3.30: a status (0 = success). */
 		return status_only(rsp, MT_STATUS_SUCCESS);
 	}
-	return sys_nv(z, req, rsp);
+	return sys_nv(znp, req, rsp);
 }
 
 /* The 36 byte associated_devices_t of a child, or the "not used" one. */
-static void assoc_struct(struct mt_frame *rsp, const struct zb_child *c, int idx)
+static void assoc_struct(struct mt_frame *rsp, const struct zb_child *child, int idx)
 {
 	memset(rsp->data, 0xFF, ASSOC_DEV_BYTES);
-	if (c != NULL) {
+	if (child != NULL) {
 		memset(rsp->data, 0, ASSOC_DEV_BYTES);
-		mt_put_u16(&rsp->data[0], c->nwk);
+		mt_put_u16(&rsp->data[0], child->nwk);
 		mt_put_u16(&rsp->data[2], (uint16_t)idx);
-		rsp->data[4] = (c->cap & ZB_CAP_FFD) != 0U ? REL_CHILD_FFD_RX_IDLE : REL_CHILD_RFD_RX_IDLE;
+		rsp->data[4] = (child->cap & ZB_CAP_FFD) != 0U ? REL_CHILD_FFD_RX_IDLE : REL_CHILD_RFD_RX_IDLE;
 	} else {
 		rsp->data[4] = REL_NOT_USED;
 	}
 	rsp->len = ASSOC_DEV_BYTES;
 }
 
-int znp_util_handler(struct znp *z, const struct mt_frame *req, struct mt_frame *rsp)
+static bool child_listed(const struct zb_child *child)
 {
-	struct zb_stack *st = z->stack;
+	return child->used && !child->tentative;
+}
 
+/* Write the NWK addresses of up to 16 joined children at @p out; returns how many. */
+static uint8_t list_child_addresses(const struct zb_net *net, uint8_t *out)
+{
+	uint8_t count = 0;
+
+	for (int i = 0; i < ZB_NET_MAX_CHILDREN && count < 16U; i++) {
+		if (child_listed(&net->children[i])) {
+			mt_put_u16(&out[2 * count], net->children[i].nwk);
+			count++;
+		}
+	}
+	return count;
+}
+
+/* status, IEEE, NWK, device type, state, associated devices (count, NWK list) */
+static int util_get_device_info(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
+	struct zb_stack *stack = znp->stack;
+	uint8_t count = 0;
+
+	ARG_UNUSED(req);
+	rsp->data[0] = MT_STATUS_SUCCESS;
+	memcpy(&rsp->data[1], znp->cfg.ext_addr, 8);
+	mt_put_u16(&rsp->data[9], stack != NULL && stack->net.formed ? 0x0000 : 0xFFFE);
+	rsp->data[11] = 1; /* coordinator */
+	rsp->data[12] = stack != NULL ? stack->net.dev_state : 0;
+	if (stack != NULL) {
+		count = list_child_addresses(&stack->net, &rsp->data[14]);
+	}
+	rsp->data[13] = count;
+	rsp->len = (uint8_t)(14U + 2U * count);
+	return 0;
+}
+
+static int util_led_control(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
+	ARG_UNUSED(znp);
+	if (req->len != 2U) {
+		return MT_ERR_LENGTH;
+	}
+	return status_only(rsp, MT_STATUS_SUCCESS);
+}
+
+/* Index into the children table of the @p ordinal-th listed child, or -1. */
+static int find_listed_child(const struct zb_net *net, uint8_t ordinal)
+{
+	for (int i = 0, listed = 0; i < ZB_NET_MAX_CHILDREN; i++) {
+		if (child_listed(&net->children[i]) && listed++ == ordinal) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+static int util_assoc_find_device(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
+	struct zb_stack *stack = znp->stack;
+	int found = -1;
+
+	if (req->len != 1U) {
+		return MT_ERR_LENGTH;
+	}
+	if (stack != NULL) {
+		found = find_listed_child(&stack->net, req->data[0]);
+	}
+	assoc_struct(rsp, stack != NULL && found >= 0 ? &stack->net.children[found] : NULL, found);
+	return 0;
+}
+
+/* IEEE address (all zero: look up by the short address), short address */
+static int util_assoc_get_with_address(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
+	static const uint8_t zero[8];
+	struct zb_stack *stack = znp->stack;
+	struct zb_child *child = NULL;
+
+	if (req->len != 10U) {
+		return MT_ERR_LENGTH;
+	}
+	if (stack != NULL) {
+		child = memcmp(req->data, zero, 8) == 0
+				? zb_net_child_by_nwk(&stack->net, mt_get_u16(&req->data[8]))
+				: zb_net_child_by_ext(&stack->net, req->data);
+	}
+	assoc_struct(rsp, child != NULL && !child->tentative ? child : NULL,
+		     child != NULL ? (int)(child - stack->net.children) : -1);
+	return 0;
+}
+
+static int util_assoc_remove(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
+	struct zb_stack *stack = znp->stack;
+
+	if (req->len != 8U) {
+		return MT_ERR_LENGTH;
+	}
+	return status_only(rsp, stack != NULL && zb_net_child_remove(&stack->net, req->data) >= 0
+					? MT_STATUS_SUCCESS
+					: MT_STATUS_FAILURE);
+}
+
+/* short address, IEEE address, node relation */
+static int util_assoc_add(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
+	struct zb_stack *stack = znp->stack;
+	bool relation_is_rfd;
+
+	if (req->len != 11U) {
+		return MT_ERR_LENGTH;
+	}
+	relation_is_rfd = req->data[10] == REL_CHILD_RFD_RX_IDLE || req->data[10] == 1U;
+	return status_only(rsp, stack != NULL &&
+					zb_net_child_add(&stack->net, mt_get_u16(req->data), &req->data[2],
+							 relation_is_rfd ? 0x80 : 0x8E) >= 0
+					? MT_STATUS_SUCCESS
+					: MT_STATUS_FAILURE);
+}
+
+int znp_util_handler(struct znp *znp, const struct mt_frame *req, struct mt_frame *rsp)
+{
 	switch (req->cmd) {
-	case UTIL_GET_DEVICE_INFO: {
-		/* status, IEEE, NWK, device type, state, associated devices (count, NWK list) */
-		uint8_t n = 0;
-
-		rsp->data[0] = MT_STATUS_SUCCESS;
-		memcpy(&rsp->data[1], z->cfg.ext_addr, 8);
-		mt_put_u16(&rsp->data[9], st != NULL && st->net.formed ? 0x0000 : 0xFFFE);
-		rsp->data[11] = 1; /* coordinator */
-		rsp->data[12] = st != NULL ? st->net.dev_state : 0;
-		if (st != NULL) {
-			for (int i = 0; i < ZB_NET_MAX_CHILDREN && n < 16U; i++) {
-				if (st->net.children[i].used && !st->net.children[i].tentative) {
-					mt_put_u16(&rsp->data[14 + 2 * n], st->net.children[i].nwk);
-					n++;
-				}
-			}
-		}
-		rsp->data[13] = n;
-		rsp->len = (uint8_t)(14U + 2U * n);
-		return 0;
-	}
+	case UTIL_GET_DEVICE_INFO:
+		return util_get_device_info(znp, req, rsp);
 	case UTIL_LED_CONTROL:
-		if (req->len != 2U) {
-			return MT_ERR_LENGTH;
-		}
-		return status_only(rsp, MT_STATUS_SUCCESS);
-	case UTIL_ASSOC_FIND_DEVICE: {
-		int found = -1;
-
-		if (req->len != 1U) {
-			return MT_ERR_LENGTH;
-		}
-		if (st != NULL) {
-			for (int i = 0, k = 0; i < ZB_NET_MAX_CHILDREN && found < 0; i++) {
-				if (st->net.children[i].used && !st->net.children[i].tentative &&
-				    k++ == req->data[0]) {
-					found = i;
-				}
-			}
-		}
-		assoc_struct(rsp, st != NULL && found >= 0 ? &st->net.children[found] : NULL, found);
-		return 0;
-	}
-	case UTIL_ASSOC_GET_WITH_ADDRESS: {
-		/* IEEE address (all zero: look up by the short address), short address */
-		static const uint8_t zero[8];
-		struct zb_child *c = NULL;
-
-		if (req->len != 10U) {
-			return MT_ERR_LENGTH;
-		}
-		if (st != NULL) {
-			c = memcmp(req->data, zero, 8) == 0
-				    ? zb_net_child_by_nwk(&st->net, mt_get_u16(&req->data[8]))
-				    : zb_net_child_by_ext(&st->net, req->data);
-		}
-		assoc_struct(rsp, c != NULL && !c->tentative ? c : NULL, c != NULL ? (int)(c - st->net.children) : -1);
-		return 0;
-	}
+		return util_led_control(znp, req, rsp);
+	case UTIL_ASSOC_FIND_DEVICE:
+		return util_assoc_find_device(znp, req, rsp);
+	case UTIL_ASSOC_GET_WITH_ADDRESS:
+		return util_assoc_get_with_address(znp, req, rsp);
 	case UTIL_ASSOC_REMOVE:
-		if (req->len != 8U) {
-			return MT_ERR_LENGTH;
-		}
-		return status_only(rsp, st != NULL && zb_net_child_remove(&st->net, req->data) >= 0
-						? MT_STATUS_SUCCESS
-						: MT_STATUS_FAILURE);
+		return util_assoc_remove(znp, req, rsp);
 	case UTIL_ASSOC_ADD:
-		/* short address, IEEE address, node relation */
-		if (req->len != 11U) {
-			return MT_ERR_LENGTH;
-		}
-		return status_only(rsp, st != NULL &&
-						zb_net_child_add(&st->net, mt_get_u16(req->data),
-								 &req->data[2],
-								 req->data[10] == REL_CHILD_RFD_RX_IDLE ||
-										 req->data[10] == 1U
-									 ? 0x80
-									 : 0x8E) >= 0
-						? MT_STATUS_SUCCESS
-						: MT_STATUS_FAILURE);
+		return util_assoc_add(znp, req, rsp);
 	}
 	return MT_ERR_COMMAND;
 }

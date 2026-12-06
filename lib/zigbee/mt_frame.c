@@ -8,59 +8,59 @@
 
 #include <zigbee/mt.h>
 
-void mt_parser_init(struct mt_parser *p)
+void mt_parser_init(struct mt_parser *parser)
 {
-	memset(p, 0, sizeof(*p));
+	memset(parser, 0, sizeof(*parser));
 }
 
-static uint8_t xor_bytes(const uint8_t *p, size_t n)
+static uint8_t xor_bytes(const uint8_t *bytes, size_t len)
 {
-	uint8_t x = 0;
+	uint8_t checksum = 0;
 
-	while (n-- > 0U) {
-		x ^= *p++;
+	while (len-- > 0U) {
+		checksum ^= *bytes++;
 	}
-	return x;
+	return checksum;
 }
 
-/* Take one byte; MT_FEED_FRAME when raw[] holds a good frame (copied to p->frame). */
-static int push(struct mt_parser *p, uint8_t b)
+/* Take one byte; MT_FEED_FRAME when raw[] holds a good frame (copied to parser->frame). */
+static int push(struct mt_parser *parser, uint8_t byte)
 {
-	if (p->n == 0U) {
-		if (b == MT_SOF) {
-			p->raw[p->n++] = b;
+	if (parser->n == 0U) {
+		if (byte == MT_SOF) {
+			parser->raw[parser->n++] = byte;
 		}
 		return MT_FEED_MORE;
 	}
 
-	p->raw[p->n++] = b;
-	if (p->n == 2U && p->raw[1] > MT_MAX_PAYLOAD) {
+	parser->raw[parser->n++] = byte;
+	if (parser->n == 2U && parser->raw[1] > MT_MAX_PAYLOAD) {
 		return -1;
 	}
-	if (p->n < 2U || p->n < (uint16_t)p->raw[1] + 5U) {
+	if (parser->n < 2U || parser->n < (uint16_t)parser->raw[1] + 5U) {
 		return MT_FEED_MORE;
 	}
 
-	uint8_t len = p->raw[1];
+	uint8_t len = parser->raw[1];
 
-	if (xor_bytes(&p->raw[1], (size_t)len + 3U) != p->raw[len + 4U]) {
+	if (xor_bytes(&parser->raw[1], (size_t)len + 3U) != parser->raw[len + 4U]) {
 		return -1;
 	}
-	p->frame.len = len;
-	p->frame.type = p->raw[2] >> 5;
-	p->frame.sub = p->raw[2] & 0x1F;
-	p->frame.cmd = p->raw[3];
-	memcpy(p->frame.data, &p->raw[4], len);
-	p->n = 0;
+	parser->frame.len = len;
+	parser->frame.type = parser->raw[2] >> 5;
+	parser->frame.sub = parser->raw[2] & 0x1F;
+	parser->frame.cmd = parser->raw[3];
+	memcpy(parser->frame.data, &parser->raw[4], len);
+	parser->n = 0;
 	return MT_FEED_FRAME;
 }
 
-enum mt_feed mt_parser_feed(struct mt_parser *p, uint8_t byte)
+enum mt_feed mt_parser_feed(struct mt_parser *parser, uint8_t byte)
 {
-	int r = push(p, byte);
+	int pushed = push(parser, byte);
 
-	if (r >= 0) {
-		return (enum mt_feed)r;
+	if (pushed >= 0) {
+		return (enum mt_feed)pushed;
 	}
 
 	/*
@@ -70,25 +70,25 @@ enum mt_feed mt_parser_feed(struct mt_parser *p, uint8_t byte)
 	 * of a frame still in flight behind it are dropped (the next SOF resyncs).
 	 */
 	uint8_t tmp[MT_MAX_WIRE];
-	uint16_t n = p->n;
+	uint16_t raw_len = parser->n;
 	uint16_t i = 1, sof = 0;
 
-	memcpy(tmp, p->raw, n);
-	p->n = 0;
-	p->errors++;
-	while (i < n) {
-		bool idle = p->n == 0U;
+	memcpy(tmp, parser->raw, raw_len);
+	parser->n = 0;
+	parser->errors++;
+	while (i < raw_len) {
+		bool idle = parser->n == 0U;
 
-		r = push(p, tmp[i]);
-		if (idle && p->n == 1U) {
+		pushed = push(parser, tmp[i]);
+		if (idle && parser->n == 1U) {
 			sof = i;
 		}
-		if (r == MT_FEED_FRAME) {
+		if (pushed == MT_FEED_FRAME) {
 			return MT_FEED_FRAME;
 		}
-		if (r < 0) {
-			p->n = 0;
-			p->errors++;
+		if (pushed < 0) {
+			parser->n = 0;
+			parser->errors++;
 			i = sof + 1U;
 			continue;
 		}
@@ -97,13 +97,13 @@ enum mt_feed mt_parser_feed(struct mt_parser *p, uint8_t byte)
 	return MT_FEED_MORE;
 }
 
-size_t mt_encode(const struct mt_frame *f, uint8_t *out)
+size_t mt_encode(const struct mt_frame *frame, uint8_t *out)
 {
 	out[0] = MT_SOF;
-	out[1] = f->len;
-	out[2] = (uint8_t)((f->type << 5) | (f->sub & 0x1F));
-	out[3] = f->cmd;
-	memcpy(&out[4], f->data, f->len);
-	out[4 + f->len] = xor_bytes(&out[1], (size_t)f->len + 3U);
-	return (size_t)f->len + 5U;
+	out[1] = frame->len;
+	out[2] = (uint8_t)((frame->type << 5) | (frame->sub & 0x1F));
+	out[3] = frame->cmd;
+	memcpy(&out[4], frame->data, frame->len);
+	out[4 + frame->len] = xor_bytes(&out[1], (size_t)frame->len + 3U);
+	return (size_t)frame->len + 5U;
 }

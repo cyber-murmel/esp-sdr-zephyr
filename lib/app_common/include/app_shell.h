@@ -15,33 +15,33 @@
 
 #include <zephyr/shell/shell.h>
 
-/* s as a long in [min, max] into *out; -EINVAL (printed) otherwise. */
-static inline int app_shell_long(const struct shell *sh, const char *s, long min, long max,
+/* text as a long in [min, max] into *out; -EINVAL (printed) otherwise. */
+static inline int app_shell_long(const struct shell *sh, const char *text, long min, long max,
 				 long *out)
 {
 	char *end;
-	long v = strtol(s, &end, 0);
+	long parsed = strtol(text, &end, 0);
 
-	if (*s == '\0' || *end != '\0' || v < min || v > max) {
-		shell_error(sh, "bad value: %s (%ld to %ld)", s, min, max);
+	if (*text == '\0' || *end != '\0' || parsed < min || parsed > max) {
+		shell_error(sh, "bad value: %s (%ld to %ld)", text, min, max);
 		return -EINVAL;
 	}
-	*out = v;
+	*out = parsed;
 	return 0;
 }
 
-/* s as an unsigned 32-bit number up to max into *out; -EINVAL (printed) otherwise. */
-static inline int app_shell_u32(const struct shell *sh, const char *s, uint32_t max,
+/* text as an unsigned 32-bit number up to max into *out; -EINVAL (printed) otherwise. */
+static inline int app_shell_u32(const struct shell *sh, const char *text, uint32_t max,
 				uint32_t *out)
 {
 	char *end;
-	unsigned long v = strtoul(s, &end, 0);
+	unsigned long parsed = strtoul(text, &end, 0);
 
-	if (*s == '\0' || *s == '-' || *end != '\0' || v > max) {
-		shell_error(sh, "bad value: %s (0 to %u)", s, (unsigned int)max);
+	if (*text == '\0' || *text == '-' || *end != '\0' || parsed > max) {
+		shell_error(sh, "bad value: %s (0 to %u)", text, (unsigned int)max);
 		return -EINVAL;
 	}
-	*out = (uint32_t)v;
+	*out = (uint32_t)parsed;
 	return 0;
 }
 

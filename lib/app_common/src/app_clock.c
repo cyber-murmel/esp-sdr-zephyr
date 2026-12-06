@@ -46,10 +46,10 @@ LOG_MODULE_REGISTER(app_clock, LOG_LEVEL_INF);
 
 static int cpu_mhz(const struct device *clk)
 {
-	uint32_t hz;
-	int ret = clock_control_get_rate(clk, CPU_SUBSYS, &hz);
+	uint32_t cpu_hz;
+	int ret = clock_control_get_rate(clk, CPU_SUBSYS, &cpu_hz);
 
-	return ret != 0 ? ret : (int)(hz / MHZ(1));
+	return ret != 0 ? ret : (int)(cpu_hz / MHZ(1));
 }
 
 int app_clock_cpu_max(void)

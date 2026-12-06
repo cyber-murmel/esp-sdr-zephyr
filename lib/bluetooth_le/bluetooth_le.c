@@ -30,10 +30,10 @@
 
 #include <string.h>
 
-u16 btle_next_hop(le_state_t *le)
+u16 btle_next_hop(le_state_t *state)
 {
-	u16 phys = btle_channel_index_to_phys(le->channel_idx);
-	le->channel_idx = (le->channel_idx + le->channel_increment) % 37;
+	u16 phys = btle_channel_index_to_phys(state->channel_idx);
+	state->channel_idx = (state->channel_idx + state->channel_increment) % 37;
 	return phys;
 }
 

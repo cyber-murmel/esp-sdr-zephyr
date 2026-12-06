@@ -27,245 +27,245 @@
 /* Zigbee beacon payload: protocol id 0, profile 2 (PRO), nwkcProtocolVersion 2. */
 #define ZB_BEACON_PAYLOAD 15
 
-static uint16_t get16(const uint8_t *p)
+static uint16_t get16(const uint8_t *bytes)
 {
-	return mt_get_u16(p);
+	return mt_get_u16(bytes);
 }
 
-static uint8_t *put16(uint8_t *p, uint16_t v)
+static uint8_t *put16(uint8_t *cursor, uint16_t value)
 {
-	mt_put_u16(p, v);
-	return p + 2;
+	mt_put_u16(cursor, value);
+	return cursor + 2;
 }
 
-static uint8_t *put_fcf(uint8_t *p, unsigned int type, bool pend, bool ar, bool comp,
+static uint8_t *put_fcf(uint8_t *cursor, unsigned int type, bool pend, bool ack_request, bool comp,
 			unsigned int dst, unsigned int src)
 {
-	uint16_t f = type | (pend ? FCF_PEND : 0U) | (ar ? FCF_AR : 0U) | (comp ? FCF_COMP : 0U) |
+	uint16_t fcf = type | (pend ? FCF_PEND : 0U) | (ack_request ? FCF_AR : 0U) | (comp ? FCF_COMP : 0U) |
 		     (dst << 10) | (src << 14);
 
-	return put16(p, f);
+	return put16(cursor, fcf);
 }
 
-int zb_mac_parse(const uint8_t *f, size_t n, struct zb_mac_hdr *h)
+int zb_mac_parse(const uint8_t *frame, size_t frame_len, struct zb_mac_hdr *hdr)
 {
-	size_t o = 3;
+	size_t offset = 3;
 	uint16_t fcf;
 
-	if (n < 3U) {
+	if (frame_len < 3U) {
 		return -EINVAL;
 	}
-	memset(h, 0, sizeof(*h));
-	fcf = get16(f);
-	h->type = FCF_TYPE(fcf);
-	h->seq = f[2];
-	h->ver = FCF_VER(fcf);
-	h->sec = (fcf & FCF_SEC) != 0U;
-	h->pend = (fcf & FCF_PEND) != 0U;
-	h->ar = (fcf & FCF_AR) != 0U;
-	h->comp = (fcf & FCF_COMP) != 0U;
-	h->dst_mode = FCF_DST(fcf);
-	h->src_mode = FCF_SRC(fcf);
+	memset(hdr, 0, sizeof(*hdr));
+	fcf = get16(frame);
+	hdr->type = FCF_TYPE(fcf);
+	hdr->seq = frame[2];
+	hdr->ver = FCF_VER(fcf);
+	hdr->sec = (fcf & FCF_SEC) != 0U;
+	hdr->pend = (fcf & FCF_PEND) != 0U;
+	hdr->ar = (fcf & FCF_AR) != 0U;
+	hdr->comp = (fcf & FCF_COMP) != 0U;
+	hdr->dst_mode = FCF_DST(fcf);
+	hdr->src_mode = FCF_SRC(fcf);
 
-	if (h->ver >= 2U || h->sec) {
+	if (hdr->ver >= 2U || hdr->sec) {
 		return -ENOTSUP;
 	}
-	if (h->dst_mode == 1U || h->src_mode == 1U || h->type > ZB_FT_CMD) {
+	if (hdr->dst_mode == 1U || hdr->src_mode == 1U || hdr->type > ZB_FT_CMD) {
 		return -EINVAL;
 	}
-	if (h->comp && h->dst_mode == 0U) {
+	if (hdr->comp && hdr->dst_mode == 0U) {
 		return -EINVAL;
 	}
 
-	if (h->dst_mode != 0U) {
-		size_t need = 2U + (h->dst_mode == ZB_ADDR_EXT ? 8U : 2U);
+	if (hdr->dst_mode != 0U) {
+		size_t need = 2U + (hdr->dst_mode == ZB_ADDR_EXT ? 8U : 2U);
 
-		if (n < o + need) {
+		if (frame_len < offset + need) {
 			return -EINVAL;
 		}
-		h->dst_pan = get16(&f[o]);
-		if (h->dst_mode == ZB_ADDR_SHORT) {
-			h->dst_short = get16(&f[o + 2]);
+		hdr->dst_pan = get16(&frame[offset]);
+		if (hdr->dst_mode == ZB_ADDR_SHORT) {
+			hdr->dst_short = get16(&frame[offset + 2]);
 		} else {
-			memcpy(h->dst_ext, &f[o + 2], 8);
+			memcpy(hdr->dst_ext, &frame[offset + 2], 8);
 		}
-		o += need;
+		offset += need;
 	}
-	if (h->src_mode != 0U) {
-		bool pan_present = !(h->comp && h->dst_mode != 0U);
-		size_t need = (pan_present ? 2U : 0U) + (h->src_mode == ZB_ADDR_EXT ? 8U : 2U);
+	if (hdr->src_mode != 0U) {
+		bool pan_present = !(hdr->comp && hdr->dst_mode != 0U);
+		size_t need = (pan_present ? 2U : 0U) + (hdr->src_mode == ZB_ADDR_EXT ? 8U : 2U);
 
-		if (n < o + need) {
+		if (frame_len < offset + need) {
 			return -EINVAL;
 		}
-		h->src_pan = pan_present ? get16(&f[o]) : h->dst_pan;
-		o += pan_present ? 2U : 0U;
-		if (h->src_mode == ZB_ADDR_SHORT) {
-			h->src_short = get16(&f[o]);
+		hdr->src_pan = pan_present ? get16(&frame[offset]) : hdr->dst_pan;
+		offset += pan_present ? 2U : 0U;
+		if (hdr->src_mode == ZB_ADDR_SHORT) {
+			hdr->src_short = get16(&frame[offset]);
 		} else {
-			memcpy(h->src_ext, &f[o], 8);
+			memcpy(hdr->src_ext, &frame[offset], 8);
 		}
-		o += h->src_mode == ZB_ADDR_EXT ? 8U : 2U;
+		offset += hdr->src_mode == ZB_ADDR_EXT ? 8U : 2U;
 	}
-	h->len = (uint8_t)o;
+	hdr->len = (uint8_t)offset;
 	return 0;
 }
 
-int zb_mac_parse_beacon(const struct zb_mac_hdr *h, const uint8_t *p, size_t n,
-			struct zb_beacon_info *b)
+int zb_mac_parse_beacon(const struct zb_mac_hdr *hdr, const uint8_t *payload, size_t payload_len,
+			struct zb_beacon_info *beacon)
 {
-	uint16_t sf;
-	size_t o = 0;
-	uint8_t b2;
+	uint16_t superframe;
+	size_t offset = 0;
+	uint8_t capacity_byte;
 
-	if (h->type != ZB_FT_BEACON || h->src_mode != ZB_ADDR_SHORT || n < 4U) {
+	if (hdr->type != ZB_FT_BEACON || hdr->src_mode != ZB_ADDR_SHORT || payload_len < 4U) {
 		return -EINVAL;
 	}
-	memset(b, 0, sizeof(*b));
-	sf = get16(p);
+	memset(beacon, 0, sizeof(*beacon));
+	superframe = get16(payload);
 	/* GTS specification (count in bits 0-2; a direction byte and 3 bytes per descriptor). */
-	o = 3;
-	if ((p[2] & 7U) != 0U) {
-		o += 1U + 3U * (p[2] & 7U);
+	offset = 3;
+	if ((payload[2] & 7U) != 0U) {
+		offset += 1U + 3U * (payload[2] & 7U);
 	}
-	if (n < o + 1U) {
+	if (payload_len < offset + 1U) {
 		return -EINVAL;
 	}
 	/* Pending address specification: short count bits 0-2, extended count bits 4-6. */
-	o += 1U + 2U * (p[o] & 7U) + 8U * ((p[o] >> 4) & 7U);
-	if (n < o + ZB_BEACON_PAYLOAD || p[o] != 0U) {
+	offset += 1U + 2U * (payload[offset] & 7U) + 8U * ((payload[offset] >> 4) & 7U);
+	if (payload_len < offset + ZB_BEACON_PAYLOAD || payload[offset] != 0U) {
 		return -EINVAL;
 	}
-	p += o;
-	b->pan = h->src_pan;
-	b->src_short = h->src_short;
-	b->permit = (sf & SF_PERMIT) != 0U;
-	b->pan_coord = (sf & SF_PAN_COORD) != 0U;
-	b->stack_profile = p[1] & 15U;
-	b->proto_ver = p[1] >> 4;
-	b2 = p[2];
-	b->router_cap = (b2 & BIT(2)) != 0U;
-	b->depth = (b2 >> 3) & 15U;
-	b->ed_cap = (b2 & BIT(7)) != 0U;
-	memcpy(b->epid, &p[3], 8);
-	b->upd = p[14];
+	payload += offset;
+	beacon->pan = hdr->src_pan;
+	beacon->src_short = hdr->src_short;
+	beacon->permit = (superframe & SF_PERMIT) != 0U;
+	beacon->pan_coord = (superframe & SF_PAN_COORD) != 0U;
+	beacon->stack_profile = payload[1] & 15U;
+	beacon->proto_ver = payload[1] >> 4;
+	capacity_byte = payload[2];
+	beacon->router_cap = (capacity_byte & BIT(2)) != 0U;
+	beacon->depth = (capacity_byte >> 3) & 15U;
+	beacon->ed_cap = (capacity_byte & BIT(7)) != 0U;
+	memcpy(beacon->epid, &payload[3], 8);
+	beacon->upd = payload[14];
 	return 0;
 }
 
 size_t zb_mac_build_beacon_req(uint8_t *out, uint8_t seq)
 {
-	uint8_t *p = put_fcf(out, ZB_FT_CMD, false, false, false, ZB_ADDR_SHORT, ZB_ADDR_NONE);
+	uint8_t *cursor = put_fcf(out, ZB_FT_CMD, false, false, false, ZB_ADDR_SHORT, ZB_ADDR_NONE);
 
-	*p++ = seq;
-	p = put16(p, ZB_PAN_BROADCAST);
-	p = put16(p, ZB_SHORT_BROADCAST);
-	*p++ = ZB_CMD_BEACON_REQ;
-	return (size_t)(p - out);
+	*cursor++ = seq;
+	cursor = put16(cursor, ZB_PAN_BROADCAST);
+	cursor = put16(cursor, ZB_SHORT_BROADCAST);
+	*cursor++ = ZB_CMD_BEACON_REQ;
+	return (size_t)(cursor - out);
 }
 
-size_t zb_mac_build_beacon(uint8_t *out, uint8_t bsn, const struct zb_beacon_info *b)
+size_t zb_mac_build_beacon(uint8_t *out, uint8_t bsn, const struct zb_beacon_info *beacon)
 {
-	uint8_t *p = put_fcf(out, ZB_FT_BEACON, false, false, false, ZB_ADDR_NONE, ZB_ADDR_SHORT);
-	uint16_t sf = SF_BASE | (b->pan_coord ? SF_PAN_COORD : 0U) | (b->permit ? SF_PERMIT : 0U);
+	uint8_t *cursor = put_fcf(out, ZB_FT_BEACON, false, false, false, ZB_ADDR_NONE, ZB_ADDR_SHORT);
+	uint16_t superframe = SF_BASE | (beacon->pan_coord ? SF_PAN_COORD : 0U) | (beacon->permit ? SF_PERMIT : 0U);
 
-	*p++ = bsn;
-	p = put16(p, b->pan);
-	p = put16(p, b->src_short);
-	p = put16(p, sf);
-	*p++ = 0; /* GTS specification: no GTS */
-	*p++ = 0; /* pending address specification: none */
-	*p++ = 0; /* protocol id */
-	*p++ = (uint8_t)((b->proto_ver << 4) | (b->stack_profile & 15U));
-	*p++ = (uint8_t)((b->router_cap ? BIT(2) : 0U) | ((b->depth & 15U) << 3) |
-			 (b->ed_cap ? BIT(7) : 0U));
-	memcpy(p, b->epid, 8);
-	p += 8;
-	*p++ = 0xFF; /* tx offset: not supported */
-	*p++ = 0xFF;
-	*p++ = 0xFF;
-	*p++ = b->upd;
-	return (size_t)(p - out);
+	*cursor++ = bsn;
+	cursor = put16(cursor, beacon->pan);
+	cursor = put16(cursor, beacon->src_short);
+	cursor = put16(cursor, superframe);
+	*cursor++ = 0; /* GTS specification: no GTS */
+	*cursor++ = 0; /* pending address specification: none */
+	*cursor++ = 0; /* protocol id */
+	*cursor++ = (uint8_t)((beacon->proto_ver << 4) | (beacon->stack_profile & 15U));
+	*cursor++ = (uint8_t)((beacon->router_cap ? BIT(2) : 0U) | ((beacon->depth & 15U) << 3) |
+			 (beacon->ed_cap ? BIT(7) : 0U));
+	memcpy(cursor, beacon->epid, 8);
+	cursor += 8;
+	*cursor++ = 0xFF; /* tx offset: not supported */
+	*cursor++ = 0xFF;
+	*cursor++ = 0xFF;
+	*cursor++ = beacon->upd;
+	return (size_t)(cursor - out);
 }
 
 size_t zb_mac_build_assoc_req(uint8_t *out, uint8_t seq, uint16_t pan, uint16_t dst_short,
 			      const uint8_t src_ext[8], uint8_t cap)
 {
-	uint8_t *p = put_fcf(out, ZB_FT_CMD, false, true, false, ZB_ADDR_SHORT, ZB_ADDR_EXT);
+	uint8_t *cursor = put_fcf(out, ZB_FT_CMD, false, true, false, ZB_ADDR_SHORT, ZB_ADDR_EXT);
 
-	*p++ = seq;
-	p = put16(p, pan);
-	p = put16(p, dst_short);
-	p = put16(p, ZB_PAN_BROADCAST);
-	memcpy(p, src_ext, 8);
-	p += 8;
-	*p++ = ZB_CMD_ASSOC_REQ;
-	*p++ = cap;
-	return (size_t)(p - out);
+	*cursor++ = seq;
+	cursor = put16(cursor, pan);
+	cursor = put16(cursor, dst_short);
+	cursor = put16(cursor, ZB_PAN_BROADCAST);
+	memcpy(cursor, src_ext, 8);
+	cursor += 8;
+	*cursor++ = ZB_CMD_ASSOC_REQ;
+	*cursor++ = cap;
+	return (size_t)(cursor - out);
 }
 
 size_t zb_mac_build_assoc_rsp(uint8_t *out, uint8_t seq, uint16_t pan, const uint8_t dst_ext[8],
 			      const uint8_t src_ext[8], uint16_t short_addr, uint8_t status)
 {
-	uint8_t *p = put_fcf(out, ZB_FT_CMD, false, true, true, ZB_ADDR_EXT, ZB_ADDR_EXT);
+	uint8_t *cursor = put_fcf(out, ZB_FT_CMD, false, true, true, ZB_ADDR_EXT, ZB_ADDR_EXT);
 
-	*p++ = seq;
-	p = put16(p, pan);
-	memcpy(p, dst_ext, 8);
-	p += 8;
-	memcpy(p, src_ext, 8);
-	p += 8;
-	*p++ = ZB_CMD_ASSOC_RSP;
-	p = put16(p, short_addr);
-	*p++ = status;
-	return (size_t)(p - out);
+	*cursor++ = seq;
+	cursor = put16(cursor, pan);
+	memcpy(cursor, dst_ext, 8);
+	cursor += 8;
+	memcpy(cursor, src_ext, 8);
+	cursor += 8;
+	*cursor++ = ZB_CMD_ASSOC_RSP;
+	cursor = put16(cursor, short_addr);
+	*cursor++ = status;
+	return (size_t)(cursor - out);
 }
 
 size_t zb_mac_build_data_req(uint8_t *out, uint8_t seq, uint16_t pan, uint16_t dst_short,
 			     const uint8_t *src_ext, const uint16_t *src_short)
 {
-	uint8_t *p = put_fcf(out, ZB_FT_CMD, false, true, true, ZB_ADDR_SHORT,
+	uint8_t *cursor = put_fcf(out, ZB_FT_CMD, false, true, true, ZB_ADDR_SHORT,
 			     src_short != NULL ? ZB_ADDR_SHORT : ZB_ADDR_EXT);
 
-	*p++ = seq;
-	p = put16(p, pan);
-	p = put16(p, dst_short);
+	*cursor++ = seq;
+	cursor = put16(cursor, pan);
+	cursor = put16(cursor, dst_short);
 	if (src_short != NULL) {
-		p = put16(p, *src_short);
+		cursor = put16(cursor, *src_short);
 	} else {
-		memcpy(p, src_ext, 8);
-		p += 8;
+		memcpy(cursor, src_ext, 8);
+		cursor += 8;
 	}
-	*p++ = ZB_CMD_DATA_REQ;
-	return (size_t)(p - out);
+	*cursor++ = ZB_CMD_DATA_REQ;
+	return (size_t)(cursor - out);
 }
 
 size_t zb_mac_build_data(uint8_t *out, uint8_t seq, uint16_t pan, uint16_t dst_short,
-			 uint16_t src_short, bool ar, const uint8_t *payload, size_t plen)
+			 uint16_t src_short, bool ack_request, const uint8_t *payload, size_t plen)
 {
-	uint8_t *p = put_fcf(out, ZB_FT_DATA, false, ar, true, ZB_ADDR_SHORT, ZB_ADDR_SHORT);
+	uint8_t *cursor = put_fcf(out, ZB_FT_DATA, false, ack_request, true, ZB_ADDR_SHORT, ZB_ADDR_SHORT);
 
-	*p++ = seq;
-	p = put16(p, pan);
-	p = put16(p, dst_short);
-	p = put16(p, src_short);
-	memcpy(p, payload, plen);
-	return (size_t)(p - out) + plen;
+	*cursor++ = seq;
+	cursor = put16(cursor, pan);
+	cursor = put16(cursor, dst_short);
+	cursor = put16(cursor, src_short);
+	memcpy(cursor, payload, plen);
+	return (size_t)(cursor - out) + plen;
 }
 
 size_t zb_mac_build_empty_data(uint8_t *out, uint8_t seq, uint16_t pan, const uint16_t *dst_short,
 			       const uint8_t *dst_ext, uint16_t src_short)
 {
-	uint8_t *p = put_fcf(out, ZB_FT_DATA, false, true, true,
+	uint8_t *cursor = put_fcf(out, ZB_FT_DATA, false, true, true,
 			     dst_short != NULL ? ZB_ADDR_SHORT : ZB_ADDR_EXT, ZB_ADDR_SHORT);
 
-	*p++ = seq;
-	p = put16(p, pan);
+	*cursor++ = seq;
+	cursor = put16(cursor, pan);
 	if (dst_short != NULL) {
-		p = put16(p, *dst_short);
+		cursor = put16(cursor, *dst_short);
 	} else {
-		memcpy(p, dst_ext, 8);
-		p += 8;
+		memcpy(cursor, dst_ext, 8);
+		cursor += 8;
 	}
-	p = put16(p, src_short);
-	return (size_t)(p - out);
+	cursor = put16(cursor, src_short);
+	return (size_t)(cursor - out);
 }
