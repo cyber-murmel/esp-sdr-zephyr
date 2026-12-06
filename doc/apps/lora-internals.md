@@ -124,7 +124,9 @@ BW 203 fails on the carrier offset of the S3: with `--cfo -53500` (`+53500` rece
 The S3's crystal error shifts the whole carrier: the DevKitC's transmit (53.5 kHz off at 2475 MHz) needed `slora tx opt ... -53500` and the XIAO's receiver a prior of -17000. The library already corrects it in ppb: `esp_sdr_tune()` asks the PLL for f / (1 + ppb) (`lib/esp_sdr/src/esp_sdr.c`) on every `esp_sdr_set_freq()`, including the start of each TX ring stream, so receive and transmit move alike. The ppb in force comes from, in this order:
 
 1. The stored calibration (settings key `esp_sdr/cal`, applied by `esp_sdr_init()`), if there is one.
-2. The board's starting value `CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB` (`apps/lora/boards/<board>.conf`): 21600 on the DevKitC, 6900 on the XIAO. Both were measured against the bench T3-S3's SX1280 (53.5 kHz low at 2475 MHz, 17 kHz low at 2450 MHz). The sign is still to be confirmed on air. The T3-S3 has none (0).
+2. The board's starting value `CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB` (`apps/lora/boards/<board>.conf`): 21600 on the DevKitC, 6900 on the XIAO. Both were measured against the bench T3-S3's SX1280 (53.5 kHz low at 2475 MHz, 17 kHz low at 2450 MHz). The sign is still to be confirmed on air. The T3-S3 has none (0): its 52.7 ppm is beyond `ESP_SDR_FREQ_CORR_MAX_PPB` (50000), so it keeps `--cfo-ppm` and the default 0.
+
+The three boards' values against the one SX1280 differ (21600, 6900 and 52.7 ppm), so part of every measured error is the SX1280's own crystal, which `cal run` takes as the reference.
 3. 0 (the option's default, so the other apps are unchanged).
 
 With a correction in force `--cfo -53500` is no longer needed; `slora tx opt` `cfo_hz` and `slora rx start --cfo` stay as per run overrides in both directions, both default to 0.
@@ -133,9 +135,16 @@ Storage: `apps/lora/calstore.conf` and `calstore.overlay` (DevKitC and XIAO) put
 
 `slora cal`:
 
-- `show`: `cal: applied_ppb=<n> source=stored|board default|none`, and the stored record (ppb, spread, carrier, estimates).
+- `show`: `cal: applied_ppb=<n> source=stored|board default|none|set by hand this boot, not stored`, the source being what is applied ("applied at radio start" is added while `esp_sdr_init()` has not run, the radio coming up on first use), and the stored record (ppb, spread, carrier, estimates).
 - `run <n 3..64> <timeout_s>`: with `slora rx start` running on the channel of one transmitter, it collects the carrier offset (`cfo_hz`) of `n` frames with a good CRC, prints `n`, mean, sd, min and max, stops the receiver, applies the new correction and stores it. Restart the receiver afterwards. It changes nothing when fewer than `n` frames arrive in time, when the standard deviation exceeds 1000 ppb of the LO (2.4 kHz at 2.45 GHz: frames of one transmitter agree to a few bins; more means two transmitters, decodes on noise or a crystal still warming up) or when the result is beyond +-50000 ppb.
 - `set <ppb>`: apply and store by hand. `clear`: delete the record and go back to the board's value. Both refuse while the receiver runs, because a ring run holds the radio.
+
+With `CONFIG_ESP_SDR_CALSTORE` on, `-ENOTSUP` from the store means ZMS refused the storage partition (it holds foreign data, such as an old FAT volume), and `cal` reports `store failed`. Recovery: erase the partition (192 KiB at 0x3b0000) and reset, the next store formats it as ZMS:
+
+```
+esptool --chip esp32s3 erase-region 0x3b0000 0x30000
+```
+`run` takes the PLL's whole-kHz rounding into account: `esp_sdr_get_lo_residual_hz()` is the LO's offset above the frequency asked for, so the frames' offset (transmitter minus LO) is too low by that much and the residual is added to the mean before the update (printed as `residual_hz`). Without it, repeated runs would not converge to the same value.
 
 The sign (`apps/lora/src/cal.c`): the PLL runs e ppb high, so the LO sits at f (1 + e - ppb) and a ppb equal to e puts it on f. The receiver reports a frame's carrier offset as transmitter minus LO, so with `old` in force the mean is -f (e - old), and `new = old - mean * 1e9 / f_lo` (f_lo is the LO, 4 MHz below the center). A transmitter 17 kHz below the LO at 2450 MHz gives +6939 ppb. The transmitter (the SX1280) is taken as the reference: `run` measures the S3's error against it. The DevKitC has no soft receiver, so it takes the board value or `slora cal set`. The arithmetic is in `apps/lora/src/cal_math.c` with `tests/unit/lora_cal`.
 

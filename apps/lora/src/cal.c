@@ -70,19 +70,56 @@ static void cal_print_record(const struct shell *sh, const char *what,
 		    U(rec->points));
 }
 
+/* Where the applied correction came from, as far as this boot knows. */
+enum cal_src {
+	SRC_UNKNOWN, /* nothing set or cleared yet: the store, else the board's value */
+	SRC_DEFAULT,
+	SRC_STORED,
+	SRC_HAND, /* applied this boot but not stored */
+};
+static enum cal_src cal_src;
+
+/*
+ * With CONFIG_ESP_SDR_CALSTORE an -ENOTSUP is the store's own refusal (ZMS mount on a storage
+ * partition that holds foreign data, such as an old FAT volume), not "this image has no store".
+ */
+static bool has_store(void)
+{
+	return IS_ENABLED(CONFIG_ESP_SDR_CALSTORE);
+}
+
+static void store_failed(const struct shell *sh, int ret)
+{
+	shell_error(sh, "cal: store failed: %d (storage partition not ZMS? erase it, see doc)", ret);
+}
+
 /* slora cal show */
 static int cmd_show(const struct shell *sh, size_t argc, char **argv)
 {
 	struct esp_sdr_cal_record rec;
 	int ret = esp_sdr_cal_load(&rec);
-	const char *source = ret == 0 ? "stored"
-		: (CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB != 0 ? "board default" : "none");
+	bool started = lora_app_radio_started();
+	enum cal_src src = cal_src;
+	int32_t ppb = esp_sdr_get_freq_corr_ppb();
+	const char *name;
 
 	ARG_UNUSED(argc);
 	ARG_UNUSED(argv);
-	shell_print(sh, "cal: applied_ppb=%d source=%s", (int)esp_sdr_get_freq_corr_ppb(), source);
+	if (src == SRC_UNKNOWN) {
+		src = ret == 0 ? SRC_STORED : SRC_DEFAULT;
+		if (!started) {
+			ppb = ret == 0 ? rec.ppb : CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB;
+		}
+	}
+	name = src == SRC_STORED ? "stored"
+		: src == SRC_HAND ? "set by hand this boot, not stored"
+		: (CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB != 0 ? "board default" : "none");
+	shell_print(sh, "cal: applied_ppb=%d source=%s%s", (int)ppb, name,
+		    (!started && cal_src == SRC_UNKNOWN) ? " (applied at radio start)" : "");
 	if (ret == 0) {
 		cal_print_record(sh, "stored", &rec);
+	} else if (ret == -ENOTSUP && has_store()) {
+		store_failed(sh, ret);
 	} else if (ret != -ENOENT && ret != -ENOTSUP) {
 		shell_warn(sh, "cal: store unreadable: %d", ret);
 	}
@@ -96,12 +133,18 @@ static int cal_store(const struct shell *sh, int32_t ppb, const struct esp_sdr_c
 
 	if (ret == -EINVAL) {
 		shell_error(sh, "cal: %d ppb is beyond +-%d", (int)ppb, ESP_SDR_FREQ_CORR_MAX_PPB);
-	} else if (ret == -ENOTSUP) {
+	} else if (ret == -ENOTSUP && !has_store()) {
+		cal_src = SRC_HAND;
 		shell_warn(sh, "cal: applied %d ppb, this image cannot store it", (int)ppb);
 		return 0;
+	} else if (ret == -ENOTSUP) {
+		cal_src = SRC_HAND;
+		store_failed(sh, ret);
 	} else if (ret != 0) {
+		cal_src = SRC_HAND;
 		shell_error(sh, "cal: applied but not stored: %d", ret);
 	} else {
+		cal_src = SRC_STORED;
 		cal_print_record(sh, "saved", &rec);
 	}
 	return ret;
@@ -138,11 +181,19 @@ static int cmd_clear(const struct shell *sh, size_t argc, char **argv)
 		return -EBUSY;
 	}
 	ret = esp_sdr_cal_clear();
-	if (ret != 0) {
-		shell_error(sh, "cal: cannot clear: %d", ret);
+	if (ret == -ENOTSUP && !has_store()) {
+		/* No store in this image: nothing stored, only the applied value to reset. */
+		ret = 0;
+	} else if (ret != 0) {
+		if (ret == -ENOTSUP) {
+			store_failed(sh, ret);
+		} else {
+			shell_error(sh, "cal: cannot clear: %d", ret);
+		}
 		return ret;
 	}
 	ret = esp_sdr_set_freq_corr_ppb(CONFIG_ESP_SDR_FREQ_CORR_DEFAULT_PPB);
+	cal_src = SRC_DEFAULT;
 	shell_print(sh, "cal: cleared, applied_ppb=%d", (int)esp_sdr_get_freq_corr_ppb());
 	return ret == -ERANGE ? 0 : ret;
 }
@@ -155,7 +206,8 @@ static int cmd_run(const struct shell *sh, size_t argc, char **argv)
 	struct esp_sdr_cal_record meas = {.cell_id = -1, .temp_dc = ESP_SDR_CAL_TEMP_UNKNOWN};
 	long want, timeout_s;
 	uint32_t lo_hz;
-	int32_t old_ppb, new_ppb;
+	int32_t old_ppb, new_ppb, residual_hz;
+	double mean_hz;
 	int ret;
 
 	ARG_UNUSED(argc);
@@ -168,6 +220,12 @@ static int cmd_run(const struct shell *sh, size_t argc, char **argv)
 		return -ENODEV;
 	}
 	lo_hz = lora_app_lo_khz() * 1000U;
+	/*
+	 * The PLL takes whole kHz, so the LO sits residual_hz above the asked frequency (positive
+	 * when above) and the frames' cfo (transmitter minus LO) is that much too low:
+	 * cfo = -f (e - old) - residual. The crystal's part alone is cfo + residual.
+	 */
+	residual_hz = esp_sdr_get_lo_residual_hz();
 	old_ppb = esp_sdr_get_freq_corr_ppb();
 	atomic_set(&col.n, 0);
 	atomic_set(&col.want, want);
@@ -184,18 +242,19 @@ static int cmd_run(const struct shell *sh, size_t argc, char **argv)
 			    timeout_s);
 		return -ETIMEDOUT;
 	}
-	shell_print(sh, "cal: n=%u mean_hz=%d sd_hz=%d min_hz=%d max_hz=%d lo_khz=%u", U(stats.n),
-		    (int)lround(stats.mean_hz), (int)lround(stats.sd_hz), (int)lround(stats.min_hz),
-		    (int)lround(stats.max_hz), U(lo_hz / 1000U));
+	shell_print(sh, "cal: n=%u mean_hz=%d sd_hz=%d min_hz=%d max_hz=%d lo_khz=%u residual_hz=%d",
+		    U(stats.n), (int)lround(stats.mean_hz), (int)lround(stats.sd_hz), (int)lround(stats.min_hz),
+		    (int)lround(stats.max_hz), U(lo_hz / 1000U), (int)residual_hz);
 	if (!lora_cal_spread_ok(&stats, lo_hz)) {
 		shell_error(sh, "cal: spread beyond %d ppb: one transmitter, steady? nothing changed",
 			    LORA_CAL_SD_MAX_PPB);
 		return -EIO;
 	}
-	ret = lora_cal_new_ppb(old_ppb, stats.mean_hz, lo_hz, ESP_SDR_FREQ_CORR_MAX_PPB, &new_ppb);
+	mean_hz = stats.mean_hz + residual_hz;
+	ret = lora_cal_new_ppb(old_ppb, mean_hz, lo_hz, ESP_SDR_FREQ_CORR_MAX_PPB, &new_ppb);
 	if (ret != 0) {
 		shell_error(sh, "cal: %d ppb would be beyond +-%d, nothing changed",
-			    (int)lround(old_ppb - stats.mean_hz * 1e9 / lo_hz), ESP_SDR_FREQ_CORR_MAX_PPB);
+			    (int)lround(old_ppb - mean_hz * 1e9 / lo_hz), ESP_SDR_FREQ_CORR_MAX_PPB);
 		return ret;
 	}
 	/* The ring run holds the radio: stop the receiver, then retune with the new correction. */

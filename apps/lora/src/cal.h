@@ -15,6 +15,9 @@
 /* The `slora cal` subcommands. */
 extern const union shell_cmd_entry lora_cal_cmds;
 
+/* esp_sdr_init() has run (the radio comes up on first use, main.c). */
+bool lora_app_radio_started(void);
+
 #if IS_ENABLED(CONFIG_APP_LORA_RX)
 /* A frame with a good CRC was decoded, carrier offset in Hz (PHY thread). */
 void lora_cal_feed(float cfo_hz);

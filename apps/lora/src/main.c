@@ -676,6 +676,11 @@ static int rx_up(const struct shell *sh)
 	return rx_set(sh, rx.centre_khz, rx.gain);
 }
 
+bool lora_app_radio_started(void)
+{
+	return rx.up;
+}
+
 #if IS_ENABLED(CONFIG_APP_LORA_TX)
 int lora_app_radio_up(const struct shell *sh)
 {
