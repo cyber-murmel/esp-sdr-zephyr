@@ -11,7 +11,7 @@
  * it differs or exceeds the limit.
  *
  * The renderer runs in the shell's thread at a raised priority (no extra stack: internal RAM is
- * full on the XIAO), on CPU 0; the DAC's leading filler is on CPU 1, and the live receiver is off.
+ * full on the XIAO), not pinned; the DAC's leading filler is on CPU 1, and the live receiver is off.
  */
 
 #include <errno.h>
@@ -58,7 +58,7 @@
 /* The player starts the front end before the first sample and the banks flush after the last. */
 #define TX_PLAYOUT_SLACK_MS 1000
 #define TX_FLUSH_MS 3
-/* Above the DAC's fillers (priority 5 by default), so the renderer is never starved by the shell. */
+/* Above the shell's own priority, below the DAC's fillers (5 by default, a smaller number runs first). */
 #define TX_PRIORITY K_PRIO_PREEMPT(6)
 /* The DAC takes the top 10 bits of an int16: one DAC step is 64 of them. */
 #define INT16_PER_DAC_STEP 64
@@ -172,6 +172,12 @@ static int s3tx_make_plan(const struct shell *sh, const struct s3tx_settings *se
 	plan->bw_hz = s3tx_bw_hz(set->bw_arg);
 	plan->lo_mhz = set->channel_khz / 1000U - 1U;
 	plan->if_hz = (int32_t)(set->channel_khz * 1000U - plan->lo_mhz * 1000000U);
+	/* The LO leak and the image (LO - IF, mirrored channel) must stay in the band too. */
+	if (2U * plan->lo_mhz * 1000U < set->channel_khz + 2400000U + half_bw_khz + 1U) {
+		shell_error(sh, "LO %u MHz puts the image below 2400 MHz: a higher channel",
+			    U(plan->lo_mhz));
+		return -EINVAL;
+	}
 	edge_hz = llabs((long long)plan->if_hz + set->cfo_hz) + plan->bw_hz / 2U;
 	if (edge_hz * 100 >= (int64_t)45 * TX_RATE_HZ) {
 		shell_error(sh, "if %d + cfo %d Hz and bw %u Hz reach 0.45 of the %u Hz rate: a "
@@ -307,7 +313,8 @@ static void s3tx_collect_stats(const struct s3tx_frame *frame, struct s3tx_resul
 	/* Before the stream runs dry: the zeros after the tail are not under-runs of the frame. */
 	esp_sdr_tx_dac_get_stats(&dac);
 	result->samples = frame->total_samples;
-	result->late = dac.underruns + dac.errors + dac.restarts;
+	/* Every restart also counts as an error: count it once. */
+	result->late = dac.underruns + dac.restarts;
 	result->dropped = (uint32_t)dac.dropped;
 	result->prerendered = frame->prerendered;
 }
