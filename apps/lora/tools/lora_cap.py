@@ -401,9 +401,10 @@ def select_switch(ser, timeout=5.0, log=None, prompt_wait=0.5, boot_wait=3.0, lo
 def find_port(port=None):
     if port:
         return port
-    ports = glob.glob("/dev/serial/by-id/*zsdr_LoRa*")
+    # ESP-SDR_LoRa: firmware from before the rename.
+    ports = glob.glob("/dev/serial/by-id/*zsdr_LoRa*") + glob.glob("/dev/serial/by-id/*ESP-SDR_LoRa*")
     if len(ports) != 1:
-        raise ToolError("%d ports match /dev/serial/by-id/*zsdr_LoRa*: pass --port, or "
+        raise ToolError("%d ports match /dev/serial/by-id/*zsdr_LoRa* or *ESP-SDR_LoRa*: pass --port, or "
                         "--rx-port or --tx-port" % len(ports))
     return ports[0]
 

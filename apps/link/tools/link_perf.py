@@ -37,7 +37,8 @@ OFDM_KEYS = ("bw", "ch", "cp", "mod", "amp", "syms", "rxdiv", "fs", "pilots", "s
 
 class Board:
     def __init__(self, sn):
-        ports = glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_zsdr*_{sn}-if00")
+        ports = [p for pre in ("zsdr", "ESP-SDR")  # ESP-SDR: firmware from before the rename
+                 for p in glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_{pre}*_{sn}-if00")]
         if not ports:
             sys.exit(f"{sn}: no shell port")
         self.sn = sn

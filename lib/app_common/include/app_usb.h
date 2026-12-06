@@ -25,7 +25,7 @@ void app_usb_classes(struct usbd_context *ctx);
 /*
  * Called in the USB thread when the host detaches into DFU, before the
  * download: stop whatever keeps a CPU from taking flash stall requests
- * (an zsdr ring run). Weak, empty by default.
+ * (a zsdr ring run). Weak, empty by default.
  */
 void app_usb_dfu_prepare(void);
 

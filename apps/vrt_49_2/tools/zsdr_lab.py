@@ -64,7 +64,9 @@ class Board:
         import serial as pyserial
         self.serial = serial
         # "zsdr" (older images: "zsdr RX stream") plus the serial number.
-        ports = glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_zsdr*_{serial}-if00")
+        # ESP-SDR: firmware from before the rename.
+        ports = [p for pre in ("zsdr", "ESP-SDR")
+                 for p in glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_{pre}*_{serial}-if00")]
         if not ports:
             sys.exit(f"{serial}: no shell port under /dev/serial/by-id")
         self.port = pyserial.Serial(ports[0], 115200, timeout=0.05)

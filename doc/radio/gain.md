@@ -56,7 +56,7 @@ A fixed receive gain and the transmit power steps use Espressif's `librftest.a`,
 | the paced streams of the C6, C5 and S31, `CONFIG_ZSDR_PACED` | `lib/zsdr/Kconfig` |
 | the S31's whole radio, always | it comes up through `esp_phy_rftest_config()`, which lives in that library |
 
-- [zsdr on Zephyr](../../README.rst) says `CONFIG_ZSDR_RFTEST=n` leaves transmit out.
+- [Zephyr Software Defined Radios](../../README.rst) says `CONFIG_ZSDR_RFTEST=n` leaves transmit out.
 - The Kconfig help (`lib/zsdr/Kconfig`) says the receiver then runs on the hardware AGC only and transmit keeps the PHY's own power setting.
 - The ESP32 has no such blob: it forces its gain by writing the AGC force register directly.
 

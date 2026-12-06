@@ -50,7 +50,7 @@ DOXYGEN_HTML = DOC / "_build_doxygen" / "html"
 
 VERSION = dict(re.findall(r"^(\w+) = (\d+)$", (REPO / "VERSION").read_text(), re.M))
 version = release = "{VERSION_MAJOR}.{VERSION_MINOR}.{PATCHLEVEL}".format(**VERSION)
-html_title = f"{project} {release}"
+html_title = f"{project}, Zephyr Software Defined Radios {release}"
 # The logo (README.rst shows it too) and, cut to the drawing, the favicon: made from
 # doc/logo/logo.svg at every build. favicon.ico and apple-touch-icon.png go to the site's root,
 # where browsers look for them.

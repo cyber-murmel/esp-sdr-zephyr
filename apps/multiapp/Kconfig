@@ -170,7 +170,7 @@ config MULTIAPP_MICROPYTHON_STACK_MARGIN
 	default 1024
 	help
 	  MicroPython stops recursing when the stack has this much left (MICROPY_STACK_CHECK_MARGIN).
-	  What runs past that point (the compiler, imports, an zsdr call; host commands run on the
+	  What runs past that point (the compiler, imports, a zsdr call; host commands run on the
 	  worker) needs the deepest C stack of them over 0.9: the peak of a recursion test past the
 	  limit, from zsdr.stacks(). Measured on the board (2026-11-27): a recursion goes 280 bytes
 	  past the limit, zsdr.shell() at the deepest level stays below it; 280 / 0.9 is 311, so 1024

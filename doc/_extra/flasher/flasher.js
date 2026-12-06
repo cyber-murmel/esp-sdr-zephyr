@@ -65,7 +65,7 @@ const BOARDS = {
   communicator_badge: {
     chip: "esp32s3",
     name: "Hackaday Communicator badge (ESP32-S3)",
-    hint: "<p>The badge has no boot button: an zsdr app or MicroPython on it restarts into " +
+    hint: "<p>The badge has no boot button: a zsdr app or MicroPython on it restarts into " +
       "download mode when the page asks. When no app answers, short test pad TP1 (IO0) to ground " +
       "while pressing reset, then pick the port.</p>",
   },
@@ -201,7 +201,7 @@ function renderBoards() {
   boards.sort((a, b) => boardName(a).localeCompare(boardName(b)));
   const select = $("board");
   select.replaceChildren(...boards.map((b) => el("option", { value: b }, boardName(b))));
-  const saved = store("zsdr-flasher-board");
+  const saved = store("zsdr-flasher-board") ?? store("esp-sdr-flasher-board");
   select.value = boards.includes(saved) ? saved : boards.includes("xiao_esp32s3") ? "xiao_esp32s3" : boards[0];
   select.addEventListener("change", () => selectBoard(select.value));
   selectBoard(select.value);
@@ -529,7 +529,12 @@ async function readFor(port, ms) {
   return text;
 }
 
-// An zsdr app's shell (USB CDC-ACM) restarts the S3 into the ROM's download mode on the
+// One REPL line (no auto-indent trouble): the module is zsdr, esdr on firmware from before the rename.
+function replShell(cmd) {
+  return `exec("try:\\n import zsdr as m\\nexcept ImportError:\\n import esdr as m\\nm.shell('${cmd}')")\r\n`;
+}
+
+// A zsdr app's shell (USB CDC-ACM) restarts the S3 into the ROM's download mode on the
 // USB-Serial-JTAG on "download", as BOOT held during a reset does. Where MicroPython runs (multiapp's autostart on the Communicator) the port is its REPL, whose zsdr.shell() runs the shell's commands: as west
 // dfu does, Ctrl-C stops the running Python app and a ">>>" tells the REPL from the shell.
 // False when the app answers "not found" (older firmware, the apps of the other chips).
@@ -540,7 +545,7 @@ async function handOver(port) {
     await port.setSignals({ dataTerminalReady: true });
     const writer = port.writable.getWriter();
     const send = (text) => writer.write(new TextEncoder().encode(text));
-    const command = (repl, cmd) => send(repl ? `import zsdr; zsdr.shell("${cmd}")\r\n` : `${cmd}\r\n`);
+    const command = (repl, cmd) => send(repl ? replShell(cmd) : `${cmd}\r\n`);
     await send("\x03\r\n");
     const repl = (await readFor(port, 700)).includes(">>>");
     log(repl ? "MicroPython REPL: zsdr.shell(\"download\")" : "shell: download");
@@ -643,12 +648,12 @@ async function flash() {
       // other chips' app ports (the S31's osmosdr on J4) do not flash: their boards have a UART
       // bridge or a boot button, which the board's hint says.
       if (img.chip !== "esp32s3") {
-        status(`This is an zsdr app's USB port, which does not flash the ${CHIPS[img.chip]}. ` +
+        status(`This is a zsdr app's USB port, which does not flash the ${CHIPS[img.chip]}. ` +
           "Pick the port the board's hint names.", "err");
-        log("An zsdr app's port: only the ESP32-S3's apps can restart into download mode.");
+        log("A zsdr app's port: only the ESP32-S3's apps can restart into download mode.");
         return;
       }
-      status("An zsdr app has the port: asking it to restart into download mode...");
+      status("A zsdr app has the port: asking it to restart into download mode...");
       const before = (await navigator.serial.getPorts()).filter(isUsj);
       if (!await handOver(port)) {
         status("This app has no download command. Put the board into download mode by " +

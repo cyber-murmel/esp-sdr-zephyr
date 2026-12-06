@@ -81,7 +81,7 @@ The Zigbee stack of `lib/zigbee` (`include/zigbee/`, portable C behind the Z-Sta
 ## Guides
 
 The guides explain what the API does and why. Sphinx builds them from `doc/` and publishes them
-with this reference: the overview, [zsdr on Zephyr](../overview.html), then five parts:
+with this reference: the overview, [Zephyr Software Defined Radios](../overview.html), then five parts:
 
 - [The radio](../radio/index.html)
 - [Samples in and out](../samples/index.html)

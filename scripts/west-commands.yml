@@ -10,7 +10,7 @@ west-commands:
     commands:
       - name: mcumgr
         class: Mcumgr
-        help: "MCUmgr (Simple Management Protocol) over UDP to an zsdr S31 board: upload, test, confirm, reset, files"
+        help: "MCUmgr (Simple Management Protocol) over UDP to a zsdr S31 board: upload, test, confirm, reset, files"
   - file: scripts/west_commands/rp2040.py
     commands:
       - name: rp2040

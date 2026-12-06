@@ -1,14 +1,16 @@
-#################
-zsdr on Zephyr
-#################
+#####
+zsdr
+#####
+
+Zephyr Software Defined Radios
 
 .. image:: doc/logo/logo.svg
-   :alt: The zsdr logo: the MicroPython snake on a chip, the Zephyr kite and the GNU Radio rings
+   :alt: The zsdr (Zephyr Software Defined Radios) logo: the MicroPython snake on a chip, the Zephyr kite and the GNU Radio rings
    :width: 240
    :align: center
 
-A software defined radio on the Wi-Fi radio of the ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and
-the ESP32, for Zephyr. It captures I/Q from the receiver, and loops I/Q out through the
+It runs on the Wi-Fi radio of the ESP32-S3, ESP32-C6, ESP32-C5, ESP32-S31 and
+the ESP32. It captures I/Q from the receiver, and loops I/Q out through the
 transmit DAC on all but the ESP32 (receive only).
 
 .. term-ok

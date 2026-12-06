@@ -6,4 +6,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
-python3 doc/registers/svdmerge.py --out "$out" --official ../.cache/zsdr/svd
+# The cache dir of before the rename is reused until the new one exists.
+svd=../.cache/zsdr/svd
+if [ ! -d "$svd" ] && [ -d ../.cache/esp-sdr-zephyr/svd ]; then svd=../.cache/esp-sdr-zephyr/svd; fi
+python3 doc/registers/svdmerge.py --out "$out" --official "$svd"

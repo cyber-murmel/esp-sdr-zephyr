@@ -19,7 +19,7 @@ Start here
      - Page
      - You get
    * - SDR user
-     - `zsdr on Zephyr <../README.rst>`__
+     - `Zephyr Software Defined Radios <../README.rst>`__
      - Safety, flashing, best rate per board
    * - SDR user
      - `The radio <radio/index.md>`__
@@ -54,7 +54,7 @@ Five parts, each building on the one before:
 
 The docs assume C, Zephyr (west, Kconfig, devicetree) and basic signal processing. Bench
 measurements back the claims. The Zigbee stack's API is documented by its headers in
-``include/zigbee/``. This project is not for productive use; see Safety in `zsdr on Zephyr <../README.rst>`__.
+``include/zigbee/``. This project is not for productive use; see Safety in `Zephyr Software Defined Radios <../README.rst>`__.
 
 API reference
 *************

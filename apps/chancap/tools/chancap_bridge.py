@@ -45,6 +45,7 @@ _spec.loader.exec_module(vrt_rx)
 
 VID, PID = 0x2FE3, 0x0005
 PRODUCT = "zsdr chancap"
+OLD_PRODUCT = "ESP-SDR chancap"  # firmware from before the rename
 BLOCK = 4096
 STREAM_BASE = 0x5D5D0200
 FULL_SCALE = 32768.0
@@ -66,7 +67,7 @@ def trailer_bit(word, bit):
 def find_device(serial=None):
     for dev in usb.core.find(find_all=True, idVendor=VID, idProduct=PID):
         try:
-            if usb.util.get_string(dev, dev.iProduct) != PRODUCT:
+            if usb.util.get_string(dev, dev.iProduct) not in (PRODUCT, OLD_PRODUCT):
                 continue
             if serial and usb.util.get_string(dev, dev.iSerialNumber) != serial:
                 continue

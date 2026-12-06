@@ -30,7 +30,7 @@ def load_lib():
 
 class Mcumgr(WestCommand):
     def __init__(self):
-        super().__init__("mcumgr", "MCUmgr (Simple Management Protocol) over UDP to an zsdr S31 board: upload, test, confirm, reset, files",
+        super().__init__("mcumgr", "MCUmgr (Simple Management Protocol) over UDP to a zsdr S31 board: upload, test, confirm, reset, files",
                          __doc__)
 
     def do_add_parser(self, parser_adder):

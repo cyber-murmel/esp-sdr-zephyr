@@ -73,7 +73,9 @@ def port_id(port):
 
 def shell_tty(serial):
     # The CDC-ACM interface is 0 in most apps, behind the vendor interface in others.
-    links = glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_zsdr*_{serial}-if0[0-9]")
+    # ESP-SDR: firmware from before the rename.
+    links = [p for pre in ("zsdr", "ESP-SDR")
+             for p in glob.glob(f"/dev/serial/by-id/usb-Zephyr_Project_{pre}*_{serial}-if0[0-9]")]
     return links[0] if links else None
 
 

@@ -185,7 +185,8 @@ def main():
           abs(a.get("rate", 0) - args.rate) < 1,
           f"(rf {a.get('rf', 0) / 1e6:.3f} MHz, rate {a.get('rate', 0):.0f} S/s)")
 
-    shell = args.shell or (glob.glob("/dev/serial/by-id/usb-Zephyr_Project_zsdr*") or [None])[0]
+    shell = args.shell or (glob.glob("/dev/serial/by-id/usb-Zephyr_Project_zsdr*") or
+                           glob.glob("/dev/serial/by-id/usb-Zephyr_Project_ESP-SDR*") or [None])[0]
     before = shell_tx_stats(shell) if shell else None
 
     # Complex tone, paced at the sample rate.

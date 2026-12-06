@@ -5,7 +5,7 @@
 # differ from Doxygen's defaults are listed ("doxygen -x" shows them).
 
 PROJECT_NAME           = "zsdr"
-PROJECT_BRIEF          = "Raw I/Q receive and transmit on the ESP32-S3/C6 Wi-Fi radio, for Zephyr"
+PROJECT_BRIEF          = "Zephyr Software Defined Radios"
 OUTPUT_DIRECTORY       = _build_doxygen
 STRIP_FROM_PATH        = ../include
 STRIP_FROM_INC_PATH    = ../include

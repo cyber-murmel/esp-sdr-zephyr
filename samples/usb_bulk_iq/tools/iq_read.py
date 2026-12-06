@@ -25,6 +25,7 @@ except ImportError:
 
 VID, PID = 0x2FE3, 0x0006
 PRODUCT = "zsdr usb_bulk_iq"
+OLD_PRODUCT = "ESP-SDR usb_bulk_iq"  # firmware from before the rename
 BLOCK = 4096
 
 
@@ -32,7 +33,7 @@ def find_device():
     denied = False
     for dev in usb.core.find(find_all=True, idVendor=VID, idProduct=PID):
         try:
-            if usb.util.get_string(dev, dev.iProduct) == PRODUCT:
+            if usb.util.get_string(dev, dev.iProduct) in (PRODUCT, OLD_PRODUCT):
                 return dev
         except usb.core.USBError:
             denied = True

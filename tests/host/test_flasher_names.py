@@ -116,3 +116,27 @@ console.log(JSON.stringify([
     assert known == {"name": "zsdr-multiapp", "tag": "v0.3.1", "board": "xiao_esp32s3",
                      "chip": "esp32s3", "ext": "bin"}
     assert unknown is None
+
+
+def test_old_release_names_still_parse(tmp_path):
+    """Releases from before the rename name their assets esp-sdr-*: ?release= still accepts them."""
+    body = """
+const boards = { xiao_esp32s3: { chip: "esp32s3" } };
+console.log(JSON.stringify([
+  n.parseAssetName("esp-sdr-multiapp-v0.3.1-xiao_esp32s3-esp32s3.bin"),
+  n.parseAssetName("zsdr-multiapp-v0.3.1-xiao_esp32s3-esp32s3.bin"),
+  n.parseLegacyName("esp-sdr-multiapp-v0.3.1-xiao_esp32s3.bin", boards),
+]));
+"""
+    old, new, legacy = run_js(tmp_path, body)
+    assert old == {"name": "esp-sdr-multiapp", "tag": "v0.3.1", "board": "xiao_esp32s3",
+                   "chip": "esp32s3", "ext": "bin"}
+    assert new["name"] == "zsdr-multiapp"
+    assert legacy["name"] == "esp-sdr-multiapp"
+
+
+def test_flasher_old_firmware_fallbacks():
+    """flasher.js falls back to esdr in the REPL and reads the old localStorage key."""
+    js = (MODULE.parent / "flasher.js").read_text()
+    assert "import esdr as m" in js and "import zsdr as m" in js
+    assert '"esp-sdr-flasher-board"' in js

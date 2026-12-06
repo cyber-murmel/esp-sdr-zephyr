@@ -112,7 +112,7 @@ Run it after the release is created, and on `release` events for releases made b
 
 The ROM bootloader takes the image. By default the page resets the board into download mode itself. On some boards that reset makes the chip leave the bus and come back as a new port, which Web Serial cannot follow. Then put the board into download mode with its buttons, as its hint says, untick "Reset the board into download mode" and pick the port. That is BOOT held while pressing reset, or while plugging the board in.
 
-The one exception is an zsdr app on the ESP32-S3 (USB vendor 2fe3). The apps own the S3's USB port, where the buttons' download mode is a different port, so the page can ask the app instead.
+The one exception is a zsdr app on the ESP32-S3 (USB vendor 2fe3). The apps own the S3's USB port, where the buttons' download mode is a different port, so the page can ask the app instead.
 
 For that the page sends Ctrl-C.
 
@@ -120,7 +120,7 @@ For that the page sends Ctrl-C.
 - Otherwise the shell gets `download`. The shell and the REPL are told apart as `west dfu` tells them.
 - Both restart the S3 into the ROM's download mode on the USB-Serial-JTAG ([Handing the port over](build-and-flash.md#handing-the-port-over)). The chip comes up as a new port.
 - The page goes on with the new port when the browser may use it already. The first time, it asks for one more pick.
-- Only the S3's apps do this. For an image of another chip an zsdr app's port is refused, with a note. The note names the port the board's hint gives (the ESP32-S31 flashes through its USB-Serial-JTAG J1, not through J4).
+- Only the S3's apps do this. For an image of another chip a zsdr app's port is refused, with a note. The note names the port the board's hint gives (the ESP32-S31 flashes through its USB-Serial-JTAG J1, not through J4).
 - An app without the command (an older image) or one that does not leave its port is refused too: use the buttons.
 
 When the bootloader does not answer, the page's hints for the board say what to do by hand. The boards' own ways are in [Badges](build-and-flash.md#badges).

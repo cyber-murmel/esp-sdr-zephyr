@@ -63,7 +63,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-# <workspace>/wt/<stream>/zsdr, or <workspace>/zsdr.
+# <workspace>/wt/<stream>/zsdr or <workspace>/zsdr (the checkout dir may still be named esp-sdr-zephyr; only the depth matters).
 WS = REPO.parents[2] if REPO.parent.parent.name == "wt" else REPO.parent
 BUILD_VERSION = "snapshot"
 FPGA_APPS = {"micropython", "fpga_demo", "osmosdr"}  # need a gateware bitstream (default.nix fpgaImages)

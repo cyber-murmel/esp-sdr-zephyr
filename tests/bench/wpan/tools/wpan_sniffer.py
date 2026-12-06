@@ -288,7 +288,7 @@ def pcap_record(timestamp_us, payload):
 
 def board_name(port):
     """The board a serial port belongs to, or None for any other port."""
-    if port.vid == S3_VID and port.pid == S3_PID and port.product == S3_PRODUCT:
+    if port.vid == S3_VID and port.pid == S3_PID and port.product in (S3_PRODUCT, "ESP-SDR 802.15.4"):
         return "ESP32-S3 software radio"
 
     if port.vid == C6_VID and port.pid == C6_PID:

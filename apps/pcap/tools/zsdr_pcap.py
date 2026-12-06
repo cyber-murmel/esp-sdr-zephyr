@@ -35,6 +35,7 @@ except ImportError:  # pragma: no cover
 
 VID, PID = 0x2FE3, 0x0005
 PRODUCT = "zsdr pcap"
+OLD_PRODUCT = "ESP-SDR pcap"  # firmware from before the rename
 IFACE_PREFIX = "zsdr-pcap-"
 HELP_URL = "https://github.com/cyber-murmel/zsdr"
 VENDOR_CLASS = 0xFF
@@ -289,7 +290,7 @@ def badges():
         except (usb.core.USBError, ValueError):
             unreadable.append(dev)
             continue
-        if product == PRODUCT:
+        if product in (PRODUCT, OLD_PRODUCT):
             found.append((serial or "", dev))
     return found, unreadable
 
