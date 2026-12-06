@@ -94,7 +94,7 @@ manifest:
     # S31 REPL over SSH uses).
     - name: micropython
       remote: cyber-murmel
-      revision: cb8289081e815e2c0e12812c45cf6abf0d5a6894 # zsdr branch
+      revision: 4e7dde4ac5827be9ce1e3c5dd74f335497fc3218 # zsdr branch
       path: modules/micropython
     # The frozen modules' library (argparse, upysh, ...), where the port expects it.
     - name: micropython-lib

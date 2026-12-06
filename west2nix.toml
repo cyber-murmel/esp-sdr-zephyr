@@ -51,11 +51,11 @@ hash = "sha256-APW/rEinKZI4d0d+nej3FgoZ94P2IknzADzsdywHC1s="
 [[manifest.projects]]
 name = "micropython"
 url = "https://github.com/cyber-murmel/micropython"
-revision = "cb8289081e815e2c0e12812c45cf6abf0d5a6894"
+revision = "4e7dde4ac5827be9ce1e3c5dd74f335497fc3218"
 path = "modules/micropython"
 
 [manifest.projects.nix]
-hash = "sha256-tN++fMC3B/BtI+PPhHMpFg5IuWzrHqfSbjmI1gYG3Ig="
+hash = "sha256-XeTI2jWHORPOo2ObKW8XREDxngiDpVc2aU1nH6zbHNA="
 
 [[manifest.projects]]
 name = "micropython-lib"
