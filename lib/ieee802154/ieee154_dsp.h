@@ -54,63 +54,76 @@ struct ieee154_dsp_tx {
  */
 typedef void (*ieee154_dsp_tx_gen_fn_t)(void *user, uint32_t *dst, uint64_t index, uint32_t n);
 
+/* Pulse amplitude of a chip state: 0 none, 1 for a 0 chip, 2 for a 1 chip. */
+static inline float ieee154_dsp_chip_sign(int chip_state)
+{
+	return chip_state == 0 ? 0.0f : (chip_state == 2 ? 1.0f : -1.0f);
+}
+
+/* The 20 DAC words of one slot kind, see ieee154_dsp_tmpl_init(). */
+static inline void ieee154_dsp_tmpl_init_slot(ieee154_dsp_tmpl_t *tmpl, float amp, bool conj,
+					      int parity, int cur_chip, int prv_chip)
+{
+	const float cur = ieee154_dsp_chip_sign(cur_chip);
+	const float prv = ieee154_dsp_chip_sign(prv_chip);
+
+	for (unsigned int slot_sample = 0; slot_sample < IEEE154_DSP_SLOT; slot_sample++) {
+		float cur_phase = ESP_SDR_TAU_F * (float)slot_sample;
+		float prv_phase = ESP_SDR_TAU_F * (float)(slot_sample + 20U);
+		float cur_pulse = cur * sinf(cur_phase / 80.0f);
+		float prv_pulse = prv * sinf(prv_phase / 80.0f);
+		float i = parity == 0 ? cur_pulse : prv_pulse, q = parity == 0 ? prv_pulse : cur_pulse;
+		float mix_phase_rad = ESP_SDR_TAU_F * (float)IEEE154_DSP_LO_OFFSET_MHZ / 40.0f *
+				      (float)slot_sample;
+		float i_rotated = amp * (i * cosf(mix_phase_rad) - q * sinf(mix_phase_rad));
+		float q_rotated = amp * (i * sinf(mix_phase_rad) + q * cosf(mix_phase_rad));
+
+		(*tmpl)[parity][cur_chip][prv_chip][slot_sample] = esp_sdr_tx_word(
+			(int16_t)lrintf(i_rotated), (int16_t)lrintf(conj ? -q_rotated : q_rotated));
+	}
+}
+
 /* DAC words of every slot kind at amplitude amp (of 511); conj mirrors the spectrum. */
 static inline void ieee154_dsp_tmpl_init(ieee154_dsp_tmpl_t *tmpl, float amp, bool conj)
 {
-	for (int p = 0; p < 2; p++) {
-		for (int c = 0; c < 3; c++) {
-			for (int v = 0; v < 3; v++) {
-				for (unsigned int t = 0; t < IEEE154_DSP_SLOT; t++) {
-					float cur = c == 0 ? 0.0f : (c == 2 ? 1.0f : -1.0f);
-					float prv = v == 0 ? 0.0f : (v == 2 ? 1.0f : -1.0f);
-					float x = ESP_SDR_TAU_F * (float)t;
-					float y = ESP_SDR_TAU_F * (float)(t + 20U);
-					float a = cur * sinf(x / 80.0f);
-					float b = prv * sinf(y / 80.0f);
-					float i = p == 0 ? a : b, q = p == 0 ? b : a;
-					float th = ESP_SDR_TAU_F *
-						   (float)IEEE154_DSP_LO_OFFSET_MHZ / 40.0f *
-						   (float)t;
-					float ri = amp * (i * cosf(th) - q * sinf(th));
-					float rq = amp * (i * sinf(th) + q * cosf(th));
-
-					(*tmpl)[p][c][v][t] = esp_sdr_tx_word(
-						(int16_t)lrintf(ri), (int16_t)lrintf(conj ? -rq : rq));
-				}
+	for (int parity = 0; parity < 2; parity++) {
+		for (int cur_chip = 0; cur_chip < 3; cur_chip++) {
+			for (int prv_chip = 0; prv_chip < 3; prv_chip++) {
+				ieee154_dsp_tmpl_init_slot(tmpl, amp, conj, parity, cur_chip, prv_chip);
 			}
 		}
 	}
 }
 
 /* Chips of SHR, PHR and psdu (FCS included), symbols low nibble first. */
-static inline void ieee154_dsp_tx_build(struct ieee154_dsp_tx *tx, const uint8_t *psdu,
+static inline void ieee154_dsp_tx_build(struct ieee154_dsp_tx *frame, const uint8_t *psdu,
 					uint8_t len)
 {
 	uint32_t nbytes = 6U + len;
 
-	for (uint32_t b = 0; b < nbytes; b++) {
-		uint8_t v = b < 4U ? 0x00U : (b == 4U ? 0xa7U : (b == 5U ? len : psdu[b - 6U]));
+	for (uint32_t byte_index = 0; byte_index < nbytes; byte_index++) {
+		uint8_t byte_value = byte_index < 4U ? 0x00U : (byte_index == 4U ? 0xa7U : (byte_index == 5U ? len : psdu[byte_index - 6U]));
 
-		tx->chips[2U * b] = ieee154_phy_chips(v & 0xf);
-		tx->chips[2U * b + 1U] = ieee154_phy_chips(v >> 4);
+		frame->chips[2U * byte_index] = ieee154_phy_chips(byte_value & 0xf);
+		frame->chips[2U * byte_index + 1U] = ieee154_phy_chips(byte_value >> 4);
 	}
-	tx->nchips = nbytes * 64U;
+	frame->nchips = nbytes * 64U;
 }
 
 /* DAC samples of the built frame, including the last chip's second half. */
-static inline uint64_t ieee154_dsp_tx_samples(const struct ieee154_dsp_tx *tx)
+static inline uint64_t ieee154_dsp_tx_samples(const struct ieee154_dsp_tx *frame)
 {
-	return (uint64_t)(tx->nchips + 1U) * IEEE154_DSP_SLOT;
+	return (uint64_t)(frame->nchips + 1U) * IEEE154_DSP_SLOT;
 }
 
 /* State of chip n: 0 none, 1 for a 0 chip, 2 for a 1 chip. Inlined: IRAM callers must not call out. */
-static inline __attribute__((always_inline)) int ieee154_dsp_chip(const struct ieee154_dsp_tx *tx,
-								  uint32_t n)
+static inline __attribute__((always_inline)) int ieee154_dsp_chip(const struct ieee154_dsp_tx *frame,
+								  uint32_t chip_index)
 {
-	if (n >= tx->nchips) {
+	if (chip_index >= frame->nchips) {
 		return 0;
 	}
-	return 1 + (int)((tx->chips[n / 32U] >> (31U - n % 32U)) & 1U);
+	return 1 + (int)((frame->chips[chip_index / 32U] >> (31U - chip_index % 32U)) & 1U);
 }
 
 #if defined(CONFIG_SOC_SERIES_ESP32S3)
@@ -126,11 +139,11 @@ static inline __attribute__((always_inline)) int ieee154_dsp_chip(const struct i
  */
 static inline bool ieee154_dsp_vec_ok(void)
 {
-	uint32_t cp, ps;
+	uint32_t cpenable, ps_value;
 
-	__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-	__asm__ volatile("rsr.ps %0" : "=r"(ps));
-	return (cp & IEEE154_DSP_CPENABLE_PIE) != 0U && (ps & IEEE154_DSP_PS_INTLEVEL) != 0U;
+	__asm__ volatile("rsr.cpenable %0" : "=r"(cpenable));
+	__asm__ volatile("rsr.ps %0" : "=r"(ps_value));
+	return (cpenable & IEEE154_DSP_CPENABLE_PIE) != 0U && (ps_value & IEEE154_DSP_PS_INTLEVEL) != 0U;
 }
 
 /* One 80 byte slot, both pointers 16 byte aligned: five 128-bit loads and stores (q0 to q3). */
@@ -169,17 +182,31 @@ static inline __attribute__((always_inline)) void ieee154_dsp_copy_slot(uint32_t
 									const uint32_t *src)
 {
 	for (uint32_t k = 0; k < IEEE154_DSP_SLOT; k += 4U) {
-		uint32_t w0 = src[k], w1 = src[k + 1U], w2 = src[k + 2U], w3 = src[k + 3U];
+		uint32_t word0 = src[k], word1 = src[k + 1U], word2 = src[k + 2U], word3 = src[k + 3U];
 
-		dst[k] = w0;
-		dst[k + 1U] = w1;
-		dst[k + 2U] = w2;
-		dst[k + 3U] = w3;
+		dst[k] = word0;
+		dst[k + 1U] = word1;
+		dst[k + 2U] = word2;
+		dst[k + 3U] = word3;
 	}
 }
 
 /*
- * DAC words for samples [index, index + n) of the frame (an esp_sdr_tx_dac_gen_t
+ * The vector copy where vec says so, else the scalar one. tx_gen is built with
+ * no-unswitch-loops, so this branch stays in the slot loop and IRAM holds one loop copy.
+ */
+static inline __attribute__((always_inline)) void
+ieee154_dsp_copy_slot_any(bool vec, uint32_t *dst, const uint32_t *src)
+{
+	if (vec) {
+		ieee154_dsp_copy_slot_vec(dst, src);
+	} else {
+		ieee154_dsp_copy_slot(dst, src);
+	}
+}
+
+/*
+ * DAC words for samples [index, index + count_samples) of the frame (an esp_sdr_tx_dac_gen_t
  * body). Has to beat the DAC (40 MS/s) with room to spare.
  *
  * Whole slots that have a next chip run off a shift register of the chips: the next slot's
@@ -189,66 +216,62 @@ static inline __attribute__((always_inline)) void ieee154_dsp_copy_slot(uint32_t
  * chunk and the last slot of the frame (no next chip) are copied word by word. The words are
  * those of the per-slot chip lookup this replaced (tests/unit/ieee154_dsp).
  */
-static inline void ieee154_dsp_tx_gen(const struct ieee154_dsp_tx *tx, uint32_t *dst,
-				      uint64_t index, uint32_t n)
+static inline void ieee154_dsp_tx_gen(const struct ieee154_dsp_tx *frame, uint32_t *dst,
+				      uint64_t index, uint32_t count_samples)
 {
 	/* Word strides in the template array: parity, chip, previous chip. */
 	enum { PAR = 9 * IEEE154_DSP_SLOT, CUR = 3 * IEEE154_DSP_SLOT, PRV = IEEE154_DSP_SLOT };
-	const uint32_t *base = &(*tx->tmpl)[0][0][0][0];
-	const uint32_t nchips = tx->nchips;
-	uint32_t s = (uint32_t)(index / IEEE154_DSP_SLOT);
-	uint32_t o = (uint32_t)(index % IEEE154_DSP_SLOT);
+	const uint32_t *base = &(*frame->tmpl)[0][0][0][0];
+	const uint32_t nchips = frame->nchips;
+	uint32_t slot_index = (uint32_t)(index / IEEE154_DSP_SLOT);
+	uint32_t offset_samples = (uint32_t)(index % IEEE154_DSP_SLOT);
 	const bool vec = ieee154_dsp_vec_ok() && (((uintptr_t)dst | (uintptr_t)base) & 15U) == 0U;
 
-	while (n > 0U) {
-		uint32_t run = n / IEEE154_DSP_SLOT;
+	while (count_samples > 0U) {
+		uint32_t run = count_samples / IEEE154_DSP_SLOT;
 		/* Chip states: 0 none (past the end), 1, 2. */
-		const uint32_t cur = (uint32_t)ieee154_dsp_chip(tx, s);
-		const uint32_t prv = s == 0U ? 0U : (uint32_t)ieee154_dsp_chip(tx, s - 1U);
+		const uint32_t cur = (uint32_t)ieee154_dsp_chip(frame, slot_index);
+		const uint32_t prv = slot_index == 0U ? 0U : (uint32_t)ieee154_dsp_chip(frame, slot_index - 1U);
 
-		if (o != 0U || run == 0U || s + 1U >= nchips) {
-			const uint32_t *src = base + (s & 1U) * PAR + cur * CUR + prv * PRV;
-			uint32_t cnt = MIN(n, IEEE154_DSP_SLOT - o);
+		if (offset_samples != 0U || run == 0U || slot_index + 1U >= nchips) {
+			const uint32_t *src = base + (slot_index & 1U) * PAR + cur * CUR + prv * PRV;
+			uint32_t cnt = MIN(count_samples, IEEE154_DSP_SLOT - offset_samples);
 
 			for (uint32_t k = 0; k < cnt; k++) {
-				dst[k] = src[o + k];
+				dst[k] = src[offset_samples + k];
 			}
 			dst += cnt;
-			n -= cnt;
-			o = 0U;
-			s++;
+			count_samples -= cnt;
+			offset_samples = 0U;
+			slot_index++;
 			continue;
 		}
-		/* Slots s .. s + run - 1, each followed by an existing chip. */
-		run = MIN(run, nchips - 1U - s);
-		n -= run * IEEE154_DSP_SLOT;
+		/* Slots slot_index .. slot_index + run - 1, each followed by an existing chip. */
+		run = MIN(run, nchips - 1U - slot_index);
+		count_samples -= run * IEEE154_DSP_SLOT;
 
 		/* c20 and c60: cur at both strides; p20: prv. */
-		uint32_t par = (s & 1U) != 0U ? PAR : 0U;
+		uint32_t par = (slot_index & 1U) != 0U ? PAR : 0U;
 		uint32_t c20 = cur * PRV;
 		uint32_t c60 = cur * CUR;
 		uint32_t p20 = prv * PRV;
-		uint32_t c = s + 1U;
+		uint32_t next_chip = slot_index + 1U;
 
-		s += run;
+		slot_index += run;
 		while (run > 0U) {
-			/* The chips from c on, as many as this word of them holds. */
-			uint32_t w = tx->chips[c / 32U] << (c % 32U);
-			uint32_t k = MIN(run, 32U - c % 32U);
+			/* The chips from next_chip on, as many as this word of them holds. */
+			uint32_t chip_word = frame->chips[next_chip / 32U] << (next_chip % 32U);
+			uint32_t k = MIN(run, 32U - next_chip % 32U);
 
 			run -= k;
-			c += k;
+			next_chip += k;
 			do {
-				const uint32_t m = 0U - (w >> 31);
-				const uint32_t n20 = PRV + (PRV & m), n60 = CUR + (CUR & m);
+				const uint32_t chip_mask = 0U - (chip_word >> 31);
+				const uint32_t n20 = PRV + (PRV & chip_mask), n60 = CUR + (CUR & chip_mask);
 
-				if (vec) {
-					ieee154_dsp_copy_slot_vec(dst, base + par + c60 + p20);
-				} else {
-					ieee154_dsp_copy_slot(dst, base + par + c60 + p20);
-				}
+				ieee154_dsp_copy_slot_any(vec, dst, base + par + c60 + p20);
 				dst += IEEE154_DSP_SLOT;
-				w <<= 1;
+				chip_word <<= 1;
 				/* Parity flips, this chip becomes the previous one. */
 				par = PAR - par;
 				p20 = c20;
@@ -284,60 +307,60 @@ static const int16_t ieee154_dsp_taps[IEEE154_DSP_NTAPS] = {
  * the mix by -fs/4 as swaps and signs; then the taps, symmetric, take the
  * sum of two mirrored samples a multiply, and the zero taps none. The same
  * products in integers: the result is the tap-by-tap one exactly
- * (tests/unit/ieee154_dsp). Overwrites w.
+ * (tests/unit/ieee154_dsp). Overwrites words.
  */
-static inline int16_t *ieee154_dsp_premix(uint32_t *w, size_t n)
+static inline int16_t *ieee154_dsp_premix(uint32_t *words, size_t count_words)
 {
-	size_t m = 0;
+	size_t word_index = 0;
 
-	for (; m + 4U <= n; m += 4U) {
-		const int32_t i0 = esp_sdr_rx_i(w[m]), q0 = esp_sdr_rx_q(w[m]);
-		const int32_t i1 = esp_sdr_rx_i(w[m + 1U]), q1 = esp_sdr_rx_q(w[m + 1U]);
-		const int32_t i2 = esp_sdr_rx_i(w[m + 2U]), q2 = esp_sdr_rx_q(w[m + 2U]);
-		const int32_t i3 = esp_sdr_rx_i(w[m + 3U]), q3 = esp_sdr_rx_q(w[m + 3U]);
+	for (; word_index + 4U <= count_words; word_index += 4U) {
+		const int32_t i_word0 = esp_sdr_rx_i(words[word_index]), q_word0 = esp_sdr_rx_q(words[word_index]);
+		const int32_t i_word1 = esp_sdr_rx_i(words[word_index + 1U]), q_word1 = esp_sdr_rx_q(words[word_index + 1U]);
+		const int32_t i_word2 = esp_sdr_rx_i(words[word_index + 2U]), q_word2 = esp_sdr_rx_q(words[word_index + 2U]);
+		const int32_t i_word3 = esp_sdr_rx_i(words[word_index + 3U]), q_word3 = esp_sdr_rx_q(words[word_index + 3U]);
 
 		/* (-j)^n: 1, -j, -1, j. */
-		w[m] = (uint16_t)i0 | ((uint32_t)(uint16_t)q0 << 16);
-		w[m + 1U] = (uint16_t)q1 | ((uint32_t)(uint16_t)-i1 << 16);
-		w[m + 2U] = (uint16_t)-i2 | ((uint32_t)(uint16_t)-q2 << 16);
-		w[m + 3U] = (uint16_t)-q3 | ((uint32_t)(uint16_t)i3 << 16);
+		words[word_index] = (uint16_t)i_word0 | ((uint32_t)(uint16_t)q_word0 << 16);
+		words[word_index + 1U] = (uint16_t)q_word1 | ((uint32_t)(uint16_t)-i_word1 << 16);
+		words[word_index + 2U] = (uint16_t)-i_word2 | ((uint32_t)(uint16_t)-q_word2 << 16);
+		words[word_index + 3U] = (uint16_t)-q_word3 | ((uint32_t)(uint16_t)i_word3 << 16);
 	}
-	for (; m < n; m++) {
-		const int32_t i = esp_sdr_rx_i(w[m]), q = esp_sdr_rx_q(w[m]);
-		static const int8_t ci[4] = {1, 0, -1, 0}, cq[4] = {0, 1, 0, -1};
-		const int32_t a = ci[m & 3U] * i + cq[m & 3U] * q;
-		const int32_t b = ci[m & 3U] * q - cq[m & 3U] * i;
+	for (; word_index < count_words; word_index++) {
+		const int32_t i = esp_sdr_rx_i(words[word_index]), q = esp_sdr_rx_q(words[word_index]);
+		static const int8_t cos_sign[4] = {1, 0, -1, 0}, sin_sign[4] = {0, 1, 0, -1};
+		const int32_t i_mixed = cos_sign[word_index & 3U] * i + sin_sign[word_index & 3U] * q;
+		const int32_t q_mixed = cos_sign[word_index & 3U] * q - sin_sign[word_index & 3U] * i;
 
-		w[m] = (uint16_t)a | ((uint32_t)(uint16_t)b << 16);
+		words[word_index] = (uint16_t)i_mixed | ((uint32_t)(uint16_t)q_mixed << 16);
 	}
 	/* The build does not assume strict aliasing (Zephyr's -fno-strict-aliasing). */
-	return (int16_t *)w;
+	return (int16_t *)words;
 }
 
-static inline size_t ieee154_dsp_mix_decimate(uint32_t *w, size_t n, int16_t *out,
+static inline size_t ieee154_dsp_mix_decimate(uint32_t *words, size_t count_words, int16_t *out,
 					      int32_t qsign)
 {
-	const int16_t *h = ieee154_dsp_taps;
-	const size_t outs = IEEE154_DSP_DECIM_OUT(n);
-	const int16_t *x = ieee154_dsp_premix(w, n);
+	const int16_t *taps = ieee154_dsp_taps;
+	const size_t outs = IEEE154_DSP_DECIM_OUT(count_words);
+	const int16_t *mixed = ieee154_dsp_premix(words, count_words);
 
 	BUILD_ASSERT(IEEE154_DSP_NTAPS % 2U == 1U, "a middle tap");
 	for (size_t k = 0; k < outs; k++) {
-		const int16_t *p = &x[2U * IEEE154_DSP_DECIM * k];
+		const int16_t *window = &mixed[2U * IEEE154_DSP_DECIM * k];
 		const size_t mid = IEEE154_DSP_NTAPS / 2U;
-		int32_t ai = h[mid] * p[2U * mid], aq = h[mid] * p[2U * mid + 1U];
+		int32_t acc_i = taps[mid] * window[2U * mid], acc_q = taps[mid] * window[2U * mid + 1U];
 
-		for (size_t t = 0; t < mid; t++) {
-			const size_t u = IEEE154_DSP_NTAPS - 1U - t;
+		for (size_t tap_index = 0; tap_index < mid; tap_index++) {
+			const size_t mirror_index = IEEE154_DSP_NTAPS - 1U - tap_index;
 
-			if (h[t] != 0) {
-				ai += h[t] * (p[2U * t] + p[2U * u]);
-				aq += h[t] * (p[2U * t + 1U] + p[2U * u + 1U]);
+			if (taps[tap_index] != 0) {
+				acc_i += taps[tap_index] * (window[2U * tap_index] + window[2U * mirror_index]);
+				acc_q += taps[tap_index] * (window[2U * tap_index + 1U] + window[2U * mirror_index + 1U]);
 			}
 		}
 		/* 10-bit input, Q14 taps. */
-		out[2 * k] = (int16_t)(ai >> 10);
-		out[2 * k + 1] = (int16_t)(qsign * (aq >> 10));
+		out[2 * k] = (int16_t)(acc_i >> 10);
+		out[2 * k + 1] = (int16_t)(qsign * (acc_q >> 10));
 	}
 	return outs;
 }
@@ -352,50 +375,50 @@ static inline size_t ieee154_dsp_mix_decimate(uint32_t *w, size_t n, int16_t *ou
  * signal, when it fills most of the block); unambiguous within +-500 kHz.
  * Sets *power to the mean |x|^2 and *used to the samples counted.
  */
-static inline float ieee154_dsp_cfo(const int16_t *iq, size_t n, float *power, size_t *used)
+static inline float ieee154_dsp_cfo(const int16_t *samples_iq, size_t count_samples, float *power, size_t *used)
 {
-	double p = 0.0, mi = 0.0, mq = 0.0, sr = 0.0, si = 0.0;
-	size_t cnt = 0, nm = 0;
+	double mean_power = 0.0, mean_i = 0.0, mean_q = 0.0, sum_sq_re = 0.0, sum_sq_im = 0.0;
+	size_t cnt = 0, count_strong = 0;
 
-	for (size_t k = 0; k < n; k++) {
-		p += (double)iq[2 * k] * iq[2 * k] + (double)iq[2 * k + 1] * iq[2 * k + 1];
+	for (size_t k = 0; k < count_samples; k++) {
+		mean_power += (double)samples_iq[2 * k] * samples_iq[2 * k] + (double)samples_iq[2 * k + 1] * samples_iq[2 * k + 1];
 	}
-	p = n != 0U ? p / (double)n : 0.0;
+	mean_power = count_samples != 0U ? mean_power / (double)count_samples : 0.0;
 	/* Carrier feedthrough sits at the channel centre, 0 Hz here: remove the signal's mean. */
-	for (size_t k = 0; k < n; k++) {
-		double xi = iq[2 * k], xq = iq[2 * k + 1];
+	for (size_t k = 0; k < count_samples; k++) {
+		double x_i = samples_iq[2 * k], x_q = samples_iq[2 * k + 1];
 
-		if (xi * xi + xq * xq >= p / 2.0) {
-			mi += xi;
-			mq += xq;
-			nm++;
+		if (x_i * x_i + x_q * x_q >= mean_power / 2.0) {
+			mean_i += x_i;
+			mean_q += x_q;
+			count_strong++;
 		}
 	}
-	if (nm != 0U) {
-		mi /= (double)nm;
-		mq /= (double)nm;
+	if (count_strong != 0U) {
+		mean_i /= (double)count_strong;
+		mean_q /= (double)count_strong;
 	}
-	for (size_t k = 2; k < n; k++) {
-		double xi = iq[2 * k] - mi, xq = iq[2 * k + 1] - mq;
-		double yi = iq[2 * k - 4] - mi, yq = iq[2 * k - 3] - mq;
+	for (size_t k = 2; k < count_samples; k++) {
+		double x_i = samples_iq[2 * k] - mean_i, x_q = samples_iq[2 * k + 1] - mean_q;
+		double y_i = samples_iq[2 * k - 4] - mean_i, y_q = samples_iq[2 * k - 3] - mean_q;
 
-		if ((double)iq[2 * k] * iq[2 * k] + (double)iq[2 * k + 1] * iq[2 * k + 1] < p / 2.0) {
+		if ((double)samples_iq[2 * k] * samples_iq[2 * k] + (double)samples_iq[2 * k + 1] * samples_iq[2 * k + 1] < mean_power / 2.0) {
 			continue;
 		}
 		/* z = x conj(y), then z^2 */
-		double zr = xi * yi + xq * yq, zi = xq * yi - xi * yq;
+		double z_re = x_i * y_i + x_q * y_q, z_im = x_q * y_i - x_i * y_q;
 
-		sr += zr * zr - zi * zi;
-		si += 2.0 * zr * zi;
+		sum_sq_re += z_re * z_re - z_im * z_im;
+		sum_sq_im += 2.0 * z_re * z_im;
 		cnt++;
 	}
-	*power = (float)p;
+	*power = (float)mean_power;
 	*used = cnt;
 	if (cnt == 0U) {
 		return 0.0f;
 	}
 	/* arg(-S) = 2 tau f T, T = 0.5 us */
-	return (float)(atan2(-si, -sr) / (2.0 * ESP_SDR_TAU * 0.5e-6));
+	return (float)(atan2(-sum_sq_im, -sum_sq_re) / (2.0 * ESP_SDR_TAU * 0.5e-6));
 }
 
 /*
@@ -405,36 +428,36 @@ static inline float ieee154_dsp_cfo(const int16_t *iq, size_t n, float *power, s
  * estimate is unambiguous within +-1.5 MHz but noisier than
  * ieee154_dsp_cfo().
  */
-static inline float ieee154_dsp_freq(const int16_t *iq, size_t n)
+static inline float ieee154_dsp_freq(const int16_t *samples_iq, size_t count_samples)
 {
-	double p = 0.0, mi = 0.0, mq = 0.0, sum = 0.0;
-	size_t cnt = 0, nm = 0;
+	double mean_power = 0.0, mean_i = 0.0, mean_q = 0.0, sum = 0.0;
+	size_t cnt = 0, count_strong = 0;
 
-	for (size_t k = 0; k < n; k++) {
-		p += (double)iq[2 * k] * iq[2 * k] + (double)iq[2 * k + 1] * iq[2 * k + 1];
+	for (size_t k = 0; k < count_samples; k++) {
+		mean_power += (double)samples_iq[2 * k] * samples_iq[2 * k] + (double)samples_iq[2 * k + 1] * samples_iq[2 * k + 1];
 	}
-	p = n != 0U ? p / (double)n : 0.0;
-	for (size_t k = 0; k < n; k++) {
-		double xi = iq[2 * k], xq = iq[2 * k + 1];
+	mean_power = count_samples != 0U ? mean_power / (double)count_samples : 0.0;
+	for (size_t k = 0; k < count_samples; k++) {
+		double x_i = samples_iq[2 * k], x_q = samples_iq[2 * k + 1];
 
-		if (xi * xi + xq * xq >= p / 2.0) {
-			mi += xi;
-			mq += xq;
-			nm++;
+		if (x_i * x_i + x_q * x_q >= mean_power / 2.0) {
+			mean_i += x_i;
+			mean_q += x_q;
+			count_strong++;
 		}
 	}
-	if (nm != 0U) {
-		mi /= (double)nm;
-		mq /= (double)nm;
+	if (count_strong != 0U) {
+		mean_i /= (double)count_strong;
+		mean_q /= (double)count_strong;
 	}
-	for (size_t k = 1; k < n; k++) {
-		double xi = iq[2 * k] - mi, xq = iq[2 * k + 1] - mq;
-		double yi = iq[2 * k - 2] - mi, yq = iq[2 * k - 1] - mq;
+	for (size_t k = 1; k < count_samples; k++) {
+		double x_i = samples_iq[2 * k] - mean_i, x_q = samples_iq[2 * k + 1] - mean_q;
+		double y_i = samples_iq[2 * k - 2] - mean_i, y_q = samples_iq[2 * k - 1] - mean_q;
 
-		if ((double)iq[2 * k] * iq[2 * k] + (double)iq[2 * k + 1] * iq[2 * k + 1] < p / 2.0) {
+		if ((double)samples_iq[2 * k] * samples_iq[2 * k] + (double)samples_iq[2 * k + 1] * samples_iq[2 * k + 1] < mean_power / 2.0) {
 			continue;
 		}
-		sum += atan2(xq * yi - xi * yq, xi * yi + xq * yq);
+		sum += atan2(x_q * y_i - x_i * y_q, x_i * y_i + x_q * y_q);
 		cnt++;
 	}
 	/* One sample is 0.25 us. */
@@ -447,28 +470,28 @@ static inline float ieee154_dsp_freq(const int16_t *iq, size_t n)
  * O-QPSK (MSK) signal fills the bins around -90 and +90: bins 1 or 2 and
  * 5 or 6, by the sign of the carrier offset.
  */
-static inline void ieee154_dsp_steps(const int16_t *iq, size_t n, uint32_t hist[8])
+static inline void ieee154_dsp_steps(const int16_t *samples_iq, size_t count_samples, uint32_t hist[8])
 {
-	double p = 0.0;
+	double mean_power = 0.0;
 
-	for (int b = 0; b < 8; b++) {
-		hist[b] = 0U;
+	for (int bin_index = 0; bin_index < 8; bin_index++) {
+		hist[bin_index] = 0U;
 	}
-	for (size_t k = 0; k < n; k++) {
-		p += (double)iq[2 * k] * iq[2 * k] + (double)iq[2 * k + 1] * iq[2 * k + 1];
+	for (size_t k = 0; k < count_samples; k++) {
+		mean_power += (double)samples_iq[2 * k] * samples_iq[2 * k] + (double)samples_iq[2 * k + 1] * samples_iq[2 * k + 1];
 	}
-	p = n != 0U ? p / (double)n : 0.0;
-	for (size_t k = 2; k < n; k++) {
-		double xi = iq[2 * k], xq = iq[2 * k + 1];
-		double yi = iq[2 * k - 4], yq = iq[2 * k - 3];
+	mean_power = count_samples != 0U ? mean_power / (double)count_samples : 0.0;
+	for (size_t k = 2; k < count_samples; k++) {
+		double x_i = samples_iq[2 * k], x_q = samples_iq[2 * k + 1];
+		double y_i = samples_iq[2 * k - 4], y_q = samples_iq[2 * k - 3];
 
-		if (xi * xi + xq * xq < p / 2.0) {
+		if (x_i * x_i + x_q * x_q < mean_power / 2.0) {
 			continue;
 		}
-		double a = atan2(xq * yi - xi * yq, xi * yi + xq * yq);
-		int b = (int)((a + ESP_SDR_TAU / 2.0) / (ESP_SDR_TAU / 8.0));
+		double angle_rad = atan2(x_q * y_i - x_i * y_q, x_i * y_i + x_q * y_q);
+		int bin_index = (int)((angle_rad + ESP_SDR_TAU / 2.0) / (ESP_SDR_TAU / 8.0));
 
-		hist[b < 0 ? 0 : (b > 7 ? 7 : b)]++;
+		hist[bin_index < 0 ? 0 : (bin_index > 7 ? 7 : bin_index)]++;
 	}
 }
 

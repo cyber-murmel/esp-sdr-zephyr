@@ -94,9 +94,9 @@ static struct sdr154_high *const high = &high_ram;
 
 /* Overwrites the words (ieee154_dsp_mix_decimate()): nothing reads a capture after this. */
 ESP_SDR_CODE(EVENT, mix_decimate)
-__attribute__((optimize("O3"))) static void mix_decimate(uint32_t *w, int16_t *out)
+__attribute__((optimize("O3"))) static void mix_decimate(uint32_t *words, int16_t *out)
 {
-	(void)ieee154_dsp_mix_decimate(w, RX_WORDS, out, rx_qsign);
+	(void)ieee154_dsp_mix_decimate(words, RX_WORDS, out, rx_qsign);
 }
 
 /* The PHY is one instance: receive and the ACK check take turns. */
@@ -117,10 +117,10 @@ static void tmpl_init(void)
 ESP_SDR_CODE(PACED_SAMPLE, tx_gen)
 static __attribute__((noclone, optimize("O3", "no-tree-loop-distribute-patterns",
 					"no-unswitch-loops"))) void
-tx_gen(void *user, uint32_t *dst, uint64_t index, uint32_t n)
+tx_gen(void *user, uint32_t *dst, uint64_t index, uint32_t count_samples)
 {
 	ARG_UNUSED(user);
-	ieee154_dsp_tx_gen(&high->tx, dst, index, n);
+	ieee154_dsp_tx_gen(&high->tx, dst, index, count_samples);
 }
 
 /*
@@ -163,10 +163,10 @@ static ieee154_dsp_tx_gen_fn_t volatile tx_gen_cur = tx_gen;
 
 static ieee154_dsp_tx_gen_fn_t tx_gen_take(void)
 {
-	ieee154_dsp_tx_gen_fn_t fn = tx_gen_stage_sync();
+	ieee154_dsp_tx_gen_fn_t stage_fn = tx_gen_stage_sync();
 
-	tx_gen_cur = fn;
-	return fn;
+	tx_gen_cur = stage_fn;
+	return stage_fn;
 }
 
 static void tx_gen_give(void)
@@ -183,9 +183,9 @@ static void tx_gen_give(void)
  * with the kernel's own address instead, a burst armed as a run ended would call freed code.
  */
 ESP_SDR_CODE(PACED_SAMPLE, tx_gen_burst)
-static __maybe_unused void tx_gen_burst(void *user, uint32_t *dst, uint64_t index, uint32_t n)
+static __maybe_unused void tx_gen_burst(void *user, uint32_t *dst, uint64_t index, uint32_t count_samples)
 {
-	tx_gen_cur(user, dst, index, n);
+	tx_gen_cur(user, dst, index, count_samples);
 }
 #define TX_GEN_BURST tx_gen_burst
 #else
@@ -243,7 +243,7 @@ static struct k_spinlock stats_lock;
 		k_spin_unlock(&stats_lock, stats_key_);                                            \
 	} while (0)
 
-static void crumb(enum ieee154_esp_sdr_event e, uint32_t arg)
+static void crumb(enum ieee154_esp_sdr_event event, uint32_t arg)
 {
 	k_spinlock_key_t key = k_spin_lock(&trail_lock);
 
@@ -252,7 +252,7 @@ static void crumb(enum ieee154_esp_sdr_event e, uint32_t arg)
 		trail.magic = TRAIL_MAGIC;
 	}
 	/* Event 4 bits, cpu 1 bit, argument 7 bits, uptime in ms 20 bits (wraps). */
-	trail.ev[trail.next] = ((uint32_t)e << 28) | ((uint32_t)arch_curr_cpu()->id << 27) |
+	trail.ev[trail.next] = ((uint32_t)event << 28) | ((uint32_t)arch_curr_cpu()->id << 27) |
 			       ((arg & 0x7fU) << 20) | (k_uptime_get_32() & 0xfffffU);
 	trail.next = (trail.next + 1U) % TRAIL_LEN;
 	k_spin_unlock(&trail_lock, key);
@@ -260,33 +260,33 @@ static void crumb(enum ieee154_esp_sdr_event e, uint32_t arg)
 
 size_t ieee154_esp_sdr_get_trail(uint32_t *out, size_t max)
 {
-	size_t n = 0;
+	size_t count = 0;
 	k_spinlock_key_t key = k_spin_lock(&trail_lock);
 
 	if (trail.magic != TRAIL_MAGIC || trail.next >= TRAIL_LEN) {
 		k_spin_unlock(&trail_lock, key);
 		return 0;
 	}
-	for (uint32_t k = 0; k < TRAIL_LEN && n < max; k++) {
-		uint32_t v = trail.ev[(trail.next + k) % TRAIL_LEN];
+	for (uint32_t k = 0; k < TRAIL_LEN && count < max; k++) {
+		uint32_t event_word = trail.ev[(trail.next + k) % TRAIL_LEN];
 
-		if (v != 0U) {
-			out[n++] = v;
+		if (event_word != 0U) {
+			out[count++] = event_word;
 		}
 	}
 	k_spin_unlock(&trail_lock, key);
-	return n;
+	return count;
 }
 
 /*
  * Take the radio. The ring thread holds it for a whole run, and a run
  * clears stop requests made before it started: ask until it lets go.
  */
-static void radio_take(struct sdr154_data *d)
+static void radio_take(struct sdr154_data *radio)
 {
-	crumb(IEEE154_ESP_SDR_EV_TAKE, (uint32_t)atomic_get(&d->waiters));
-	atomic_inc(&d->waiters);
-	while (k_mutex_lock(&d->radio_lock, K_MSEC(1)) != 0) {
+	crumb(IEEE154_ESP_SDR_EV_TAKE, (uint32_t)atomic_get(&radio->waiters));
+	atomic_inc(&radio->waiters);
+	while (k_mutex_lock(&radio->radio_lock, K_MSEC(1)) != 0) {
 		esp_sdr_ring_stop();
 	}
 }
@@ -296,74 +296,74 @@ static void radio_take(struct sdr154_data *d)
  * ring stopped. Another holder (a transmission, a diagnostic capture) means
  * no ring runs. Returns whether the radio is held.
  */
-static bool radio_try_take(struct sdr154_data *d, uint32_t ms)
+static bool radio_try_take(struct sdr154_data *radio, uint32_t timeout_ms)
 {
-	crumb(IEEE154_ESP_SDR_EV_TAKE, (uint32_t)atomic_get(&d->waiters));
-	atomic_inc(&d->waiters);
-	for (uint32_t t = 0; t < ms; t++) {
-		if (k_mutex_lock(&d->radio_lock, K_MSEC(1)) == 0) {
+	crumb(IEEE154_ESP_SDR_EV_TAKE, (uint32_t)atomic_get(&radio->waiters));
+	atomic_inc(&radio->waiters);
+	for (uint32_t attempt = 0; attempt < timeout_ms; attempt++) {
+		if (k_mutex_lock(&radio->radio_lock, K_MSEC(1)) == 0) {
 			return true;
 		}
 		esp_sdr_ring_stop();
 	}
-	atomic_dec(&d->waiters);
+	atomic_dec(&radio->waiters);
 	return false;
 }
 
-static void radio_give(struct sdr154_data *d)
+static void radio_give(struct sdr154_data *radio)
 {
 	crumb(IEEE154_ESP_SDR_EV_GIVE, 0);
-	atomic_dec(&d->waiters);
-	k_mutex_unlock(&d->radio_lock);
+	atomic_dec(&radio->waiters);
+	k_mutex_unlock(&radio->radio_lock);
 }
 
 #if !defined(CONFIG_NET_L2_IEEE802154)
 static ieee154_esp_sdr_rx_cb_t rx_cb;
 #endif
 
-void ieee154_esp_sdr_set_rx_cb(ieee154_esp_sdr_rx_cb_t cb)
+void ieee154_esp_sdr_set_rx_cb(ieee154_esp_sdr_rx_cb_t callback)
 {
 #if defined(CONFIG_NET_L2_IEEE802154)
-	ARG_UNUSED(cb); /* frames go to the network interface */
+	ARG_UNUSED(callback); /* frames go to the network interface */
 #else
-	rx_cb = cb;
+	rx_cb = callback;
 #endif
 }
 
-static uint32_t channel_mhz(uint16_t ch)
+static uint32_t channel_mhz(uint16_t channel)
 {
-	return 2405U + 5U * (ch - 11U);
+	return 2405U + 5U * (channel - 11U);
 }
 
 /* Diagnostic: LO above the channel (receive by subsampling only, see ieee154_esp_sdr_set_lo_above()). */
 static bool lo_above;
 
-static int tune(struct sdr154_data *d)
+static int tune(struct sdr154_data *radio)
 {
-	return esp_sdr_set_freq(lo_above ? channel_mhz(d->channel) + LO_OFFSET_MHZ
-					      : channel_mhz(d->channel) - LO_OFFSET_MHZ);
+	return esp_sdr_set_freq(lo_above ? channel_mhz(radio->channel) + LO_OFFSET_MHZ
+					      : channel_mhz(radio->channel) - LO_OFFSET_MHZ);
 }
 
-static void verdict_latency(struct sdr154_data *d);
+static void verdict_latency(struct sdr154_data *radio);
 #if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
-static void ack_verdict(struct sdr154_data *d);
+static void ack_verdict(struct sdr154_data *radio);
 #endif
 
 ESP_SDR_CODE(EVENT, on_frame)
 static void on_frame(const uint8_t *psdu, uint8_t len, int lqi, void *user)
 {
-	struct sdr154_data *d = user;
+	struct sdr154_data *radio = user;
 	struct net_pkt *pkt;
 
 #if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
-	ack_verdict(d);
+	ack_verdict(radio);
 #endif
-	verdict_latency(d);
+	verdict_latency(radio);
 	/* Imm-ACK: frame type 2, 5 bytes with the FCS. */
 	if (len == 5U && (psdu[0] & 0x7U) == 2U) {
 		if (ack_seq >= 0 && psdu[2] == (uint8_t)ack_seq) {
 			ack_seen = true;
-			STATS_UPDATE(d->stats.acks++);
+			STATS_UPDATE(radio->stats.acks++);
 			return;
 		}
 #if defined(CONFIG_NET_L2_IEEE802154)
@@ -371,11 +371,11 @@ static void on_frame(const uint8_t *psdu, uint8_t len, int lqi, void *user)
 		return;
 #endif
 	}
-	STATS_UPDATE(d->stats.frames++);
+	STATS_UPDATE(radio->stats.frames++);
 	/* IEEE802154_HW_FCS: frames go up without the FCS, checked here already. */
-	pkt = net_pkt_rx_alloc_with_buffer(d->iface, len - 2U, NET_AF_UNSPEC, 0, K_NO_WAIT);
+	pkt = net_pkt_rx_alloc_with_buffer(radio->iface, len - 2U, NET_AF_UNSPEC, 0, K_NO_WAIT);
 	if (pkt == NULL) {
-		STATS_UPDATE(d->stats.frames_dropped++);
+		STATS_UPDATE(radio->stats.frames_dropped++);
 		return;
 	}
 	if (net_pkt_write(pkt, psdu, len - 2U) < 0) {
@@ -388,7 +388,7 @@ static void on_frame(const uint8_t *psdu, uint8_t len, int lqi, void *user)
 	 * Not ieee802154_handle_ack(): for a driver with HW_TX_RX_ACK it takes
 	 * every packet it is given. ACKs are consumed above.
 	 */
-	if (net_recv_data(d->iface, pkt) < 0) {
+	if (net_recv_data(radio->iface, pkt) < 0) {
 		goto drop;
 	}
 #else
@@ -399,7 +399,7 @@ static void on_frame(const uint8_t *psdu, uint8_t len, int lqi, void *user)
 #endif
 	return;
 drop:
-	STATS_UPDATE(d->stats.frames_dropped++);
+	STATS_UPDATE(radio->stats.frames_dropped++);
 	net_pkt_unref(pkt);
 }
 
@@ -472,37 +472,37 @@ static void stall_check(void)
 	}
 }
 
-size_t ieee154_esp_sdr_get_stall(uint32_t *pc, uint32_t *ls, size_t max)
+size_t ieee154_esp_sdr_get_stall(uint32_t *pc_out, uint32_t *load_store_out, size_t max)
 {
-	size_t n = 0;
+	size_t count = 0;
 
 	if (stall.magic == TRAIL_MAGIC && stall.n <= STALL_SAMPLES) {
-		for (; n < stall.n && n < max; n++) {
-			pc[n] = stall.pc[n];
-			ls[n] = stall.ls[n];
+		for (; count < stall.n && count < max; count++) {
+			pc_out[count] = stall.pc[count];
+			load_store_out[count] = stall.ls[count];
 		}
 	}
-	return n;
+	return count;
 }
 
 ESP_SDR_CODE(PACED_SAMPLE, ring_sink)
-static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t n,
+static void ring_sink(void *user, const int16_t *i, const int16_t *q, size_t count_samples,
 				uint64_t index)
 {
-	uint32_t at = (uint32_t)index;
+	uint32_t start_sample = (uint32_t)index;
 
 	ARG_UNUSED(user);
 	stall_check();
-	if (at != sink_next) {
-		atomic_set(&sring_gap, (atomic_val_t)at);
+	if (start_sample != sink_next) {
+		atomic_set(&sring_gap, (atomic_val_t)start_sample);
 	}
-	for (size_t k = 0; k < n; k++) {
-		uint32_t s = (at + k) & (SRING_SAMPLES - 1U);
+	for (size_t k = 0; k < count_samples; k++) {
+		uint32_t ring_slot = (start_sample + k) & (SRING_SAMPLES - 1U);
 
-		sring[2U * s] = i[k];
-		sring[2U * s + 1U] = (int16_t)(rx_qsign * q[k]);
+		sring[2U * ring_slot] = i[k];
+		sring[2U * ring_slot + 1U] = (int16_t)(rx_qsign * q[k]);
 	}
-	sink_next = at + (uint32_t)n;
+	sink_next = start_sample + (uint32_t)count_samples;
 	atomic_set(&sring_w, (atomic_val_t)sink_next);
 }
 
@@ -542,22 +542,22 @@ static uint32_t blk_r, blk_pos;
  * sample k). Receive chain delays not included.
  */
 ESP_SDR_CODE(EVENT, verdict_latency)
-static void verdict_latency(struct sdr154_data *d)
+static void verdict_latency(struct sdr154_data *radio)
 {
 	uint32_t end = blk_r + (ieee154_phy_rx_position() - blk_pos);
 	uint64_t pair;
-	uint32_t us;
+	uint32_t latency_us;
 
 	if (!esp_sdr_ring_now(&pair)) {
 		return;
 	}
-	us = ((uint32_t)(pair / 4U) - end) / 4U;
+	latency_us = ((uint32_t)(pair / 4U) - end) / 4U;
 	STATS_UPDATE({
-		d->stats.verdict_n++;
-		d->stats.verdict_sum_us += us;
-		d->stats.verdict_min_us = d->stats.verdict_n == 1U ? us
-				       : MIN(d->stats.verdict_min_us, us);
-		d->stats.verdict_max_us = MAX(d->stats.verdict_max_us, us);
+		radio->stats.verdict_n++;
+		radio->stats.verdict_sum_us += latency_us;
+		radio->stats.verdict_min_us = radio->stats.verdict_n == 1U ? latency_us
+				       : MIN(radio->stats.verdict_min_us, latency_us);
+		radio->stats.verdict_max_us = MAX(radio->stats.verdict_max_us, latency_us);
 	});
 }
 
@@ -628,12 +628,12 @@ static void ack_prefix(void)
 	ack.fired = false;
 }
 
-static bool addr_is_ours(const uint8_t *p, uint8_t mode)
+static bool addr_is_ours(const uint8_t *address, uint8_t mode)
 {
 	if (mode == 2U) {
-		return sys_get_le16(p) == addr.short_addr;
+		return sys_get_le16(address) == addr.short_addr;
 	}
-	return memcmp(p, addr.ext_addr, sizeof(addr.ext_addr)) == 0;
+	return memcmp(address, addr.ext_addr, sizeof(addr.ext_addr)) == 0;
 }
 
 /* PHY thread, PHY lock held: is an ACK due for the frame coming in? */
@@ -641,7 +641,7 @@ ESP_SDR_CODE(EVENT, on_header)
 static bool on_header(const uint8_t *psdu, uint8_t have, uint8_t len, uint32_t end_pos,
 		      void *user)
 {
-	struct sdr154_data *d = user;
+	struct sdr154_data *radio = user;
 	uint16_t fcf;
 	uint8_t type, dst_mode, need;
 	uint32_t e_out;
@@ -664,7 +664,7 @@ static bool on_header(const uint8_t *psdu, uint8_t have, uint8_t len, uint32_t e
 	}
 	if (dst_mode != 2U && dst_mode != 3U) {
 		/* No destination: for the PAN coordinator (not decided here yet). */
-		STATS_UPDATE(d->stats.ack_unsupported++);
+		STATS_UPDATE(radio->stats.ack_unsupported++);
 		return false;
 	}
 	need = 5U + (dst_mode == 2U ? 2U : 8U);
@@ -682,9 +682,9 @@ static bool on_header(const uint8_t *psdu, uint8_t have, uint8_t len, uint32_t e
 	    (int32_t)(ack.end_pos - end_pos) < 8) {
 		return false;
 	}
-	STATS_UPDATE(d->stats.ack_due++);
+	STATS_UPDATE(radio->stats.ack_due++);
 	if (!esp_sdr_ring_now(&pair)) {
-		STATS_UPDATE(d->stats.ack_arm_failed++);
+		STATS_UPDATE(radio->stats.ack_arm_failed++);
 		return false;
 	}
 	/* The frame's last sample is output sample e_out - 1, pair 4 e_out - 4 on. */
@@ -695,7 +695,7 @@ static bool on_header(const uint8_t *psdu, uint8_t have, uint8_t len, uint32_t e
 				     TX_GEN_USER, ACK_PREFIX_WORDS,
 				     (uint32_t)ieee154_dsp_tx_samples(&high->tx));
 	if (ret != 0) {
-		STATS_UPDATE(d->stats.ack_arm_failed++);
+		STATS_UPDATE(radio->stats.ack_arm_failed++);
 		return false;
 	}
 	ack.armed = true;
@@ -709,7 +709,7 @@ static bool on_header(const uint8_t *psdu, uint8_t have, uint8_t len, uint32_t e
 		int32_t lag = (int32_t)((uint32_t)(pair / 4U) - e_out) + (int32_t)(end_pos -
 				ieee154_phy_rx_position());
 
-		STATS_UPDATE(d->stats.ack_lag_max_us = MAX(d->stats.ack_lag_max_us, (uint32_t)MAX(lag, 0) / 4U));
+		STATS_UPDATE(radio->stats.ack_lag_max_us = MAX(radio->stats.ack_lag_max_us, (uint32_t)MAX(lag, 0) / 4U));
 	}
 	/*
 	 * Until the verdict (about a unit after the frame's end) nothing on
@@ -721,7 +721,7 @@ static bool on_header(const uint8_t *psdu, uint8_t have, uint8_t len, uint32_t e
 
 /* Frame callback: the armed frame passed its FCS check. */
 ESP_SDR_CODE(EVENT, ack_verdict)
-static void ack_verdict(struct sdr154_data *d)
+static void ack_verdict(struct sdr154_data *radio)
 {
 	uint32_t pos = ieee154_phy_rx_position();
 
@@ -734,26 +734,26 @@ static void ack_verdict(struct sdr154_data *d)
 		/* The verdict on the ring's time base, through this CPU's clock since the arm. */
 		uint64_t now = ack.arm_pair + (uint64_t)k_cyc_to_us_floor32(k_cycle_get_32() -
 									 ack.arm_cyc) * PAIRS_PER_US;
-		uint32_t us = now > ack.end_pair ? (uint32_t)(now - ack.end_pair) / PAIRS_PER_US : 0U;
+		uint32_t verdict_us = now > ack.end_pair ? (uint32_t)(now - ack.end_pair) / PAIRS_PER_US : 0U;
 
 		STATS_UPDATE({
-			d->stats.ack_verdict_max_us = MAX(d->stats.ack_verdict_max_us, us);
-			d->stats.ack_verdict_sum_us += us;
-			if (us > ack_delay_us) {
-				d->stats.ack_verdict_late++;
+			radio->stats.ack_verdict_max_us = MAX(radio->stats.ack_verdict_max_us, verdict_us);
+			radio->stats.ack_verdict_sum_us += verdict_us;
+			if (verdict_us > ack_delay_us) {
+				radio->stats.ack_verdict_late++;
 			}
 		});
 	}
 	if (esp_sdr_ring_burst_fire(ack.end_pair + ack_delay_us * PAIRS_PER_US)) {
-		STATS_UPDATE(d->stats.ack_fired++);
+		STATS_UPDATE(radio->stats.ack_fired++);
 	} else {
-		STATS_UPDATE(d->stats.ack_fire_failed++);
+		STATS_UPDATE(radio->stats.ack_fire_failed++);
 	}
 }
 
 /* After each PHY block: an armed frame the PHY is past without a verdict failed. */
 ESP_SDR_CODE(EVENT, ack_check)
-static void ack_check(struct sdr154_data *d, uint32_t pos)
+static void ack_check(struct sdr154_data *radio, uint32_t pos)
 {
 	if (!ack.armed) {
 		return;
@@ -763,7 +763,7 @@ static void ack_check(struct sdr154_data *d, uint32_t pos)
 			return;
 		}
 		esp_sdr_ring_burst_cancel();
-		STATS_UPDATE(d->stats.ack_cancelled++);
+		STATS_UPDATE(radio->stats.ack_cancelled++);
 	}
 	/* Decided: the PHY thread goes back below the system threads. */
 	ack.armed = false;
@@ -822,30 +822,30 @@ int ieee154_esp_sdr_set_ack_timing(uint32_t delay_us, uint32_t limit_us)
 ESP_SDR_CODE(COLD, ring_thread_fn)
 static void ring_thread_fn(void *p1, void *p2, void *p3)
 {
-	struct sdr154_data *d = p1;
+	struct sdr154_data *radio = p1;
 
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
 	for (;;) {
-		struct esp_sdr_ring_stats st = {0};
+		struct esp_sdr_ring_stats ring_stats = {0};
 		int ret;
 
-		if (!atomic_get(&d->running)) {
-			k_sem_take(&d->run_sem, K_FOREVER);
+		if (!atomic_get(&radio->running)) {
+			k_sem_take(&radio->run_sem, K_FOREVER);
 			continue;
 		}
-		if (atomic_get(&d->waiters) != 0) {
+		if (atomic_get(&radio->waiters) != 0) {
 			k_sleep(K_USEC(200));
 			continue;
 		}
-		k_mutex_lock(&d->radio_lock, K_FOREVER);
-		if (!atomic_get(&d->running) || atomic_get(&d->waiters) != 0) {
-			k_mutex_unlock(&d->radio_lock);
+		k_mutex_lock(&radio->radio_lock, K_FOREVER);
+		if (!atomic_get(&radio->running) || atomic_get(&radio->waiters) != 0) {
+			k_mutex_unlock(&radio->radio_lock);
 			continue;
 		}
 		/* Each run restarts the output index at 0: a new generation for the PHY thread. */
 		sring_new_gen();
-		STATS_UPDATE(d->stats.captures++);
+		STATS_UPDATE(radio->stats.captures++);
 		crumb(IEEE154_ESP_SDR_EV_RING, 0);
 #if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
 		/* The transmit path reuses the chips and the bank between runs. */
@@ -853,51 +853,91 @@ static void ring_thread_fn(void *p1, void *p2, void *p3)
 		ack_prefix();
 		k_mutex_unlock(&phy_lock);
 #endif
-		ret = esp_sdr_ring_run(&ring_cfg, &st);
+		ret = esp_sdr_ring_run(&ring_cfg, &ring_stats);
 #if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
 		/* The run is over: no burst is built any more, a swap of tx_gen may land. */
 		tx_gen_give();
 #endif
 		/* Status of a run that started; 0x7f: it could not. */
-		crumb(IEEE154_ESP_SDR_EV_RING_END, ret == 0 || ret == -EIO ? (uint32_t)st.status : 0x7fU);
-		k_mutex_unlock(&d->radio_lock);
+		crumb(IEEE154_ESP_SDR_EV_RING_END, ret == 0 || ret == -EIO ? (uint32_t)ring_stats.status : 0x7fU);
+		k_mutex_unlock(&radio->radio_lock);
 		if (ret == 0 || ret == -EIO) {
 			STATS_UPDATE({
-				d->stats.ring_status = st.status;
-				d->stats.ring_units += st.units;
-				d->stats.ring_lost += st.lost_pairs;
-				d->stats.ring_cycles_x100 = st.cycles_x100;
-				d->stats.ring_slice_max = st.slice_max;
-				d->stats.ring_abandoned = st.abandoned;
-				d->stats.ring_irq_windows = st.irq_windows;
-				d->stats.ring_irq_lines = st.irq_lines;
-				d->stats.ring_late_max = MAX(d->stats.ring_late_max, st.late_max);
+				radio->stats.ring_status = ring_stats.status;
+				radio->stats.ring_units += ring_stats.units;
+				radio->stats.ring_lost += ring_stats.lost_pairs;
+				radio->stats.ring_cycles_x100 = ring_stats.cycles_x100;
+				radio->stats.ring_slice_max = ring_stats.slice_max;
+				radio->stats.ring_abandoned = ring_stats.abandoned;
+				radio->stats.ring_irq_windows = ring_stats.irq_windows;
+				radio->stats.ring_irq_lines = ring_stats.irq_lines;
+				radio->stats.ring_late_max = MAX(radio->stats.ring_late_max, ring_stats.late_max);
 				for (unsigned int i = 0; i < ESP_SDR_RING_LATE_BINS; i++) {
-					d->stats.ring_late_hist[i] += st.late_hist[i];
+					radio->stats.ring_late_hist[i] += ring_stats.late_hist[i];
 				}
 			});
 		}
 		if (ret != 0) {
-			STATS_UPDATE(d->stats.capture_errors++);
+			STATS_UPDATE(radio->stats.capture_errors++);
 			/* A failed run is retried at once; a ring that cannot start, not so often. */
 			k_sleep(ret == -EIO ? K_MSEC(1) : K_MSEC(100));
 		}
 	}
 }
 
+/* The PHY starts over: a new run, a skipped ring or a gap in the samples. */
+static inline __attribute__((always_inline)) void phy_lock_and_reset(void)
+{
+	k_mutex_lock(&phy_lock, K_FOREVER);
+	ieee154_phy_rx_reset();
+	k_mutex_unlock(&phy_lock);
+}
+
+/* Feeds the PHY the samples from *read_index up to write_index, in slices of PHY_CHUNK. */
+static inline __attribute__((always_inline)) void phy_feed_chunks(struct sdr154_data *radio,
+								  uint32_t *read_index,
+								  uint32_t write_index)
+{
+	while (*read_index != write_index) {
+		uint32_t ring_slot = *read_index & (SRING_SAMPLES - 1U);
+		uint32_t chunk_samples = MIN(MIN(write_index - *read_index, SRING_SAMPLES - ring_slot),
+					     PHY_CHUNK);
+
+		blk_r = *read_index;
+		blk_pos = ieee154_phy_rx_position();
+		ieee154_phy_rx_block(&sring[2U * ring_slot], chunk_samples);
+		*read_index += chunk_samples;
+#if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
+		ack_check(radio, ieee154_phy_rx_position());
+#else
+		ARG_UNUSED(radio);
+#endif
+	}
+}
+
+#if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
+/* The verdict of an armed ACK while the PHY has no samples to take. */
+static inline __attribute__((always_inline)) void phy_lock_and_check_ack(struct sdr154_data *radio)
+{
+	k_mutex_lock(&phy_lock, K_FOREVER);
+	ack_check(radio, ieee154_phy_rx_position());
+	k_mutex_unlock(&phy_lock);
+}
+#endif
+
 /* Feeds the PHY from the sample ring, on the other CPU. */
 ESP_SDR_CODE(CHUNK, rx_thread_fn)
 static void rx_thread_fn(void *p1, void *p2, void *p3)
 {
-	struct sdr154_data *d = p1;
+	struct sdr154_data *radio = p1;
 	atomic_val_t gen = 0;
-	uint32_t r = 0;
+	uint32_t read_index = 0;
 
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
-	ieee154_phy_set_rx_cb(on_frame, d);
+	ieee154_phy_set_rx_cb(on_frame, radio);
 #if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
-	ieee154_phy_set_hdr_cb(on_header, d);
+	ieee154_phy_set_hdr_cb(on_header, radio);
 #endif
 
 	/* PC recording of CPU 0 for the stall catcher. */
@@ -906,7 +946,7 @@ static void rx_thread_fn(void *p1, void *p2, void *p3)
 
 	for (;;) {
 		atomic_val_t g_now = atomic_get(&sring_gen);
-		uint32_t w, g, t0;
+		uint32_t write_index, gap_sample, start_cycles;
 
 		atomic_inc(&phy_beat);
 		if ((g_now & 1) != 0) {
@@ -914,43 +954,35 @@ static void rx_thread_fn(void *p1, void *p2, void *p3)
 			k_yield();
 			continue;
 		}
-		w = (uint32_t)atomic_get(&sring_w);
+		write_index = (uint32_t)atomic_get(&sring_w);
 		if (atomic_get(&sring_gen) != g_now) {
-			/* w may belong to the next generation. */
+			/* write_index may belong to the next generation. */
 			continue;
 		}
 		/* Indices wrap after about 18 minutes: compare differences only. */
 		if (g_now != gen) {
 			/* A new ring run: its samples start at index 0. */
 			gen = g_now;
-			r = 0;
-			k_mutex_lock(&phy_lock, K_FOREVER);
-			ieee154_phy_rx_reset();
-			k_mutex_unlock(&phy_lock);
-			w = (uint32_t)atomic_get(&sring_w);
+			read_index = 0;
+			phy_lock_and_reset();
+			write_index = (uint32_t)atomic_get(&sring_w);
 		}
-		if (w - r > SRING_SAMPLES - 1024U) {
+		if (write_index - read_index > SRING_SAMPLES - 1024U) {
 			/* The PHY fell a ring behind. */
-			STATS_UPDATE(d->stats.phy_skipped += w - r);
-			r = w;
-			k_mutex_lock(&phy_lock, K_FOREVER);
-			ieee154_phy_rx_reset();
-			k_mutex_unlock(&phy_lock);
+			STATS_UPDATE(radio->stats.phy_skipped += write_index - read_index);
+			read_index = write_index;
+			phy_lock_and_reset();
 		}
-		g = (uint32_t)atomic_get(&sring_gap);
-		if ((int32_t)(g - r) > 0 && (int32_t)(w - g) >= 0) {
-			r = g;
-			k_mutex_lock(&phy_lock, K_FOREVER);
-			ieee154_phy_rx_reset();
-			k_mutex_unlock(&phy_lock);
+		gap_sample = (uint32_t)atomic_get(&sring_gap);
+		if ((int32_t)(gap_sample - read_index) > 0 && (int32_t)(write_index - gap_sample) >= 0) {
+			read_index = gap_sample;
+			phy_lock_and_reset();
 		}
-		if (w == r) {
+		if (write_index == read_index) {
 #if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
 			if (ack.armed) {
 				/* The verdict is due within a unit: no sleep until then. */
-				k_mutex_lock(&phy_lock, K_FOREVER);
-				ack_check(d, ieee154_phy_rx_position());
-				k_mutex_unlock(&phy_lock);
+				phy_lock_and_check_ack(radio);
 				k_yield();
 				continue;
 			}
@@ -962,30 +994,19 @@ static void rx_thread_fn(void *p1, void *p2, void *p3)
 			k_sleep(K_USEC(100));
 			continue;
 		}
-		t0 = k_cycle_get_32();
+		start_cycles = k_cycle_get_32();
 		k_mutex_lock(&phy_lock, K_FOREVER);
 		if (atomic_get(&sring_gen) != gen) {
 			/* A bank capture reused the buffer while we waited for the lock. */
 			k_mutex_unlock(&phy_lock);
 			continue;
 		}
-		while (r != w) {
-			uint32_t s = r & (SRING_SAMPLES - 1U);
-			uint32_t n = MIN(MIN(w - r, SRING_SAMPLES - s), PHY_CHUNK);
-
-			blk_r = r;
-			blk_pos = ieee154_phy_rx_position();
-			ieee154_phy_rx_block(&sring[2U * s], n);
-			r += n;
-#if defined(CONFIG_ESP_SDR_IEEE802154_AUTO_ACK)
-			ack_check(d, ieee154_phy_rx_position());
-#endif
-		}
+		phy_feed_chunks(radio, &read_index, write_index);
 		k_mutex_unlock(&phy_lock);
 		/* Bounded slices: threads of the same priority get their turn. */
 		k_yield();
-		STATS_UPDATE(d->stats.phy_us += k_cyc_to_us_floor32(k_cycle_get_32() - t0));
-		STATS_UPDATE(d->stats.phy_read = r);
+		STATS_UPDATE(radio->stats.phy_us += k_cyc_to_us_floor32(k_cycle_get_32() - start_cycles));
+		STATS_UPDATE(radio->stats.phy_read = read_index);
 	}
 }
 
@@ -1008,25 +1029,25 @@ static int sdr154_cca(const struct device *dev)
 	return 0;
 }
 
-static int sdr154_set_channel(const struct device *dev, uint16_t ch)
+static int sdr154_set_channel(const struct device *dev, uint16_t channel)
 {
-	struct sdr154_data *d = dev->data;
+	struct sdr154_data *radio = dev->data;
 	uint16_t prev;
 	int ret = 0;
 
-	if (ch < 11U || ch > 26U) {
+	if (channel < 11U || channel > 26U) {
 		return -EINVAL;
 	}
-	radio_take(d);
-	prev = d->channel;
-	d->channel = ch;
-	if (d->sdr_up) {
-		ret = tune(d);
+	radio_take(radio);
+	prev = radio->channel;
+	radio->channel = channel;
+	if (radio->sdr_up) {
+		ret = tune(radio);
 		if (ret != 0) {
-			d->channel = prev;
+			radio->channel = prev;
 		}
 	}
-	radio_give(d);
+	radio_give(radio);
 	return ret;
 }
 
@@ -1056,21 +1077,21 @@ static int sdr154_filter(const struct device *dev, bool set, enum ieee802154_fil
 /* Strongest step taken as +20 dBm; the vendor ladder is in quarter dB (4.24 per dB measured). */
 static int sdr154_set_txpower(const struct device *dev, int16_t dbm)
 {
-	struct sdr154_data *d = dev->data;
+	struct sdr154_data *radio = dev->data;
 	int max = esp_sdr_tx_gain_max(), top = esp_sdr_tx_gain_power(max), best = 0;
 	int ret;
 
-	for (int s = 0; s <= max; s++) {
-		int p = 20 - (top - esp_sdr_tx_gain_power(s)) * 100 / 424;
+	for (int gain_index = 0; gain_index <= max; gain_index++) {
+		int power_dbm = 20 - (top - esp_sdr_tx_gain_power(gain_index)) * 100 / 424;
 
-		if (p <= dbm) {
-			best = s;
+		if (power_dbm <= dbm) {
+			best = gain_index;
 		}
 	}
 	/* esp_sdr takes the radio lock, which a ring run holds throughout. */
-	radio_take(d);
+	radio_take(radio);
 	ret = esp_sdr_tx_set_gain(best);
-	radio_give(d);
+	radio_give(radio);
 	return ret;
 }
 
@@ -1085,20 +1106,20 @@ static bool ack_requested(const uint8_t *psdu, size_t len)
  * back to RX, so one 1 ms capture holds an ACK sent 192 us (turnaround time)
  * after the frame. Radio lock held.
  */
-static int ack_wait(struct sdr154_data *d, uint8_t seq)
+static int ack_wait(struct sdr154_data *radio, uint8_t seq)
 {
-	struct esp_sdr_rx_burst b;
+	struct esp_sdr_rx_burst burst;
 	int ret;
 
 	k_mutex_lock(&phy_lock, K_FOREVER);
 	crumb(IEEE154_ESP_SDR_EV_CAPTURE, 0);
-	ret = esp_sdr_rx_capture(RX_RATE, RX_WORDS, &b);
+	ret = esp_sdr_rx_capture(RX_RATE, RX_WORDS, &burst);
 	if (ret != 0) {
 		k_mutex_unlock(&phy_lock);
-		STATS_UPDATE(d->stats.capture_errors++);
+		STATS_UPDATE(radio->stats.capture_errors++);
 		return -EIO;
 	}
-	mix_decimate(b.words, high->rx_iq);
+	mix_decimate(burst.words, high->rx_iq);
 	ack_seq = seq;
 	ack_seen = false;
 	ieee154_phy_rx_reset();
@@ -1109,7 +1130,7 @@ static int ack_wait(struct sdr154_data *d, uint8_t seq)
 	sring_new_gen();
 	k_mutex_unlock(&phy_lock);
 	if (!ack_seen) {
-		STATS_UPDATE(d->stats.no_acks++);
+		STATS_UPDATE(radio->stats.no_acks++);
 		return -ENOMSG;
 	}
 	return 0;
@@ -1118,7 +1139,7 @@ static int ack_wait(struct sdr154_data *d, uint8_t seq)
 static int sdr154_tx(const struct device *dev, enum ieee802154_tx_mode mode, struct net_pkt *pkt,
 		     struct net_buf *frag)
 {
-	struct sdr154_data *d = dev->data;
+	struct sdr154_data *radio = dev->data;
 	uint8_t psdu[IEEE154_PHY_PSDU_MAX];
 	size_t len = frag->len;
 	int ret;
@@ -1130,13 +1151,13 @@ static int sdr154_tx(const struct device *dev, enum ieee802154_tx_mode mode, str
 	if (len + 2U > sizeof(psdu)) {
 		return -EMSGSIZE;
 	}
-	if (!d->sdr_up) {
+	if (!radio->sdr_up) {
 		return -ENETDOWN;
 	}
 	memcpy(psdu, frag->data, len);
 	len = ieee154_phy_append_fcs(psdu, len);
 
-	radio_take(d);
+	radio_take(radio);
 	ieee154_dsp_tx_build(&high->tx, psdu, (uint8_t)len);
 	crumb(IEEE154_ESP_SDR_EV_TX, (uint32_t)len);
 	ret = esp_sdr_tx_dac_play_gen(tx_gen_take(), TX_GEN_USER,
@@ -1145,58 +1166,58 @@ static int sdr154_tx(const struct device *dev, enum ieee802154_tx_mode mode, str
 	tx_gen_give();
 	crumb(IEEE154_ESP_SDR_EV_TX_END, (uint32_t)-ret);
 	if (ret == 0) {
-		STATS_UPDATE(d->stats.tx_frames++);
+		STATS_UPDATE(radio->stats.tx_frames++);
 		if (ack_requested(psdu, len)) {
-			ret = ack_wait(d, psdu[2]);
+			ret = ack_wait(radio, psdu[2]);
 		}
 	} else {
-		STATS_UPDATE(d->stats.tx_errors++);
-		STATS_UPDATE(d->stats.tx_last_err = ret);
+		STATS_UPDATE(radio->stats.tx_errors++);
+		STATS_UPDATE(radio->stats.tx_last_err = ret);
 	}
-	radio_give(d);
+	radio_give(radio);
 	return ret;
 }
 
 static int sdr154_start(const struct device *dev)
 {
-	struct sdr154_data *d = dev->data;
+	struct sdr154_data *radio = dev->data;
 	int ret;
 
-	radio_take(d);
-	if (!d->sdr_up) {
+	radio_take(radio);
+	if (!radio->sdr_up) {
 		/* Needs the Wi-Fi driver up, so not at device init. */
 		ret = esp_sdr_init();
 		if (ret == 0) {
 			/* Turnaround: front end only, the LO is shared. */
 			(void)esp_sdr_set_turnaround(50, false);
-			ret = tune(d);
+			ret = tune(radio);
 		}
 		if (ret != 0) {
-			radio_give(d);
+			radio_give(radio);
 			LOG_ERR("esp_sdr start failed: %d", ret);
 			return ret;
 		}
-		d->sdr_up = true;
+		radio->sdr_up = true;
 	}
-	radio_give(d);
-	atomic_set(&d->running, 1);
-	k_sem_give(&d->run_sem);
+	radio_give(radio);
+	atomic_set(&radio->running, 1);
+	k_sem_give(&radio->run_sem);
 	return 0;
 }
 
 static int sdr154_stop(const struct device *dev)
 {
-	struct sdr154_data *d = dev->data;
+	struct sdr154_data *radio = dev->data;
 
-	atomic_set(&d->running, 0);
+	atomic_set(&radio->running, 0);
 	/*
 	 * Holding the radio once proves the ring has stopped; it does not
 	 * restart while stopped. Another holder means no ring runs, and may
 	 * need the thread that called us (a diagnostic dump prints for seconds
 	 * through USB): do not wait for it.
 	 */
-	if (radio_try_take(d, 50U)) {
-		radio_give(d);
+	if (radio_try_take(radio, 50U)) {
+		radio_give(radio);
 	}
 	return 0;
 }
@@ -1263,26 +1284,26 @@ int ieee154_esp_sdr_set_lo_above(bool above)
 
 int ieee154_esp_sdr_dump(ieee154_esp_sdr_dump_cb_t out, void *user)
 {
-	struct sdr154_data *d = &sdr154;
-	struct esp_sdr_rx_burst b;
+	struct sdr154_data *radio = &sdr154;
+	struct esp_sdr_rx_burst burst;
 	int ret;
 
-	radio_take(d);
-	if (!d->sdr_up) {
-		radio_give(d);
+	radio_take(radio);
+	if (!radio->sdr_up) {
+		radio_give(radio);
 		return -ENETDOWN;
 	}
 	k_mutex_lock(&phy_lock, K_FOREVER);
 	crumb(IEEE154_ESP_SDR_EV_CAPTURE, 0);
-	ret = esp_sdr_rx_capture(RX_RATE, RX_WORDS, &b);
+	ret = esp_sdr_rx_capture(RX_RATE, RX_WORDS, &burst);
 	if (ret == 0) {
-		mix_decimate(b.words, high->rx_iq);
+		mix_decimate(burst.words, high->rx_iq);
 		/* rx_iq is the ring's sample buffer too: hand it over before receive resumes. */
 		out(high->rx_iq, RX_OUT, user);
 		sring_new_gen();
 	}
 	k_mutex_unlock(&phy_lock);
-	radio_give(d);
+	radio_give(radio);
 	return ret;
 }
 
@@ -1297,35 +1318,35 @@ int ieee154_esp_sdr_set_rx_gain(int index)
 }
 
 ESP_SDR_CODE(COLD, ieee154_esp_sdr_measure)
-int ieee154_esp_sdr_measure(struct ieee154_esp_sdr_measurement *m)
+int ieee154_esp_sdr_measure(struct ieee154_esp_sdr_measurement *measurement)
 {
-	struct sdr154_data *d = &sdr154;
-	struct esp_sdr_rx_burst b;
-	size_t n;
-	float p;
+	struct sdr154_data *radio = &sdr154;
+	struct esp_sdr_rx_burst burst;
+	size_t used_samples;
+	float mean_power;
 	int ret;
 
-	radio_take(d);
-	if (!d->sdr_up) {
-		radio_give(d);
+	radio_take(radio);
+	if (!radio->sdr_up) {
+		radio_give(radio);
 		return -ENETDOWN;
 	}
 	k_mutex_lock(&phy_lock, K_FOREVER);
 	crumb(IEEE154_ESP_SDR_EV_CAPTURE, 0);
-	ret = esp_sdr_rx_capture(RX_RATE, RX_WORDS, &b);
+	ret = esp_sdr_rx_capture(RX_RATE, RX_WORDS, &burst);
 	if (ret == 0) {
-		mix_decimate(b.words, high->rx_iq);
-		m->cfo_hz = (int32_t)ieee154_dsp_cfo(high->rx_iq, RX_OUT, &p, &n);
-		m->coarse_cfo_hz = (int32_t)ieee154_dsp_freq(high->rx_iq, RX_OUT);
-		ieee154_dsp_steps(high->rx_iq, RX_OUT, m->steps);
+		mix_decimate(burst.words, high->rx_iq);
+		measurement->cfo_hz = (int32_t)ieee154_dsp_cfo(high->rx_iq, RX_OUT, &mean_power, &used_samples);
+		measurement->coarse_cfo_hz = (int32_t)ieee154_dsp_freq(high->rx_iq, RX_OUT);
+		ieee154_dsp_steps(high->rx_iq, RX_OUT, measurement->steps);
 		/* Relative to the decimated full scale, +-8192 on each axis. */
-		m->power_dbfs = p > 0.0f ? (int32_t)lrintf(10.0f * log10f(p / (8192.0f * 8192.0f)))
+		measurement->power_dbfs = mean_power > 0.0f ? (int32_t)lrintf(10.0f * log10f(mean_power / (8192.0f * 8192.0f)))
 					 : -200;
-		m->samples_used = (uint32_t)n;
+		measurement->samples_used = (uint32_t)used_samples;
 		sring_new_gen();
 	}
 	k_mutex_unlock(&phy_lock);
-	radio_give(d);
+	radio_give(radio);
 	return ret;
 }
 
@@ -1347,98 +1368,110 @@ void ieee154_esp_sdr_get_stats(struct ieee154_esp_sdr_stats *stats)
  * The same compare as "wpan bench dma ack", which a multiapp build does not have (the GDMA layer is
  * not built as an extension).
  */
-static uint32_t tx_gen_differ(const uint32_t *got, uint32_t n)
+static uint32_t tx_gen_differ(const uint32_t *got, uint32_t count_words)
 {
 	size_t words;
 	uint32_t *ref = esp_sdr_tx_loop_buf(1, &words);
 	uint32_t differ = 0;
 
-	if (ref == NULL || n > words) {
+	if (ref == NULL || count_words > words) {
 		return UINT32_MAX;
 	}
-	tx_gen(&high->tx, ref, 0, n);
-	for (uint32_t k = 0; k < n; k++) {
+	tx_gen(&high->tx, ref, 0, count_words);
+	for (uint32_t k = 0; k < count_words; k++) {
 		differ += got[k] != ref[k];
 	}
 	return differ;
 }
 #endif
 
-int ieee154_esp_sdr_bench(struct ieee154_esp_sdr_bench *b)
+/* Best of 8 runs of a generator under the ring's conditions: vector unit on, interrupts off. */
+static uint32_t gen_best_ring_cycles(ieee154_dsp_tx_gen_fn_t gen, void *user, uint32_t *dst,
+				     uint64_t index, uint32_t count_words)
 {
-	struct sdr154_data *d = &sdr154;
+	uint32_t best_cycles = UINT32_MAX;
+
+	for (int i = 0; i < 8; i++) {
+		unsigned int key = arch_irq_lock();
+		uint32_t cpenable_saved;
+
+		__asm__ volatile("rsr.cpenable %0" : "=r"(cpenable_saved));
+		esp_sdr_pie_enable();
+		uint32_t start_cycles = esp_sdr_ccount();
+
+		gen(user, dst, index, count_words);
+		uint32_t end_cycles = esp_sdr_ccount();
+
+		__asm__ volatile("wsr.cpenable %0\n\trsync" : : "r"(cpenable_saved));
+		arch_irq_unlock(key);
+		best_cycles = MIN(best_cycles, end_cycles - start_cycles);
+	}
+	return best_cycles;
+}
+
+int ieee154_esp_sdr_bench(struct ieee154_esp_sdr_bench *result)
+{
+	struct sdr154_data *radio = &sdr154;
 	/* An Imm-Ack with frame pending clear, its FCS appended below. */
 	uint8_t ack[5] = {0x02, 0x00, 0x5a};
 	ieee154_dsp_tx_gen_fn_t gen;
-	uint32_t *bank, t0, t1;
+	uint32_t *bank, start_cycles, end_cycles;
 	size_t words;
-	uint32_t n;
+	uint32_t frame_words;
 	int ret;
 
-	radio_take(d);
-	if (!d->sdr_up) {
-		radio_give(d);
+	radio_take(radio);
+	if (!radio->sdr_up) {
+		radio_give(radio);
 		return -ENETDOWN;
 	}
 	(void)ieee154_phy_append_fcs(ack, 3U);
 	/* The capture bank: the CPUs' while the radio is held and nothing plays. */
 	bank = esp_sdr_tx_loop_buf(0, &words);
-	t0 = k_cycle_get_32();
+	start_cycles = k_cycle_get_32();
 	ieee154_dsp_tx_build(&high->tx, ack, sizeof(ack));
-	t1 = k_cycle_get_32();
-	b->ack_build_cyc = t1 - t0;
-	n = (uint32_t)ieee154_dsp_tx_samples(&high->tx);
-	b->ack_words = n;
-	if (n > words) {
-		radio_give(d);
+	end_cycles = k_cycle_get_32();
+	result->ack_build_cyc = end_cycles - start_cycles;
+	frame_words = (uint32_t)ieee154_dsp_tx_samples(&high->tx);
+	result->ack_words = frame_words;
+	if (frame_words > words) {
+		radio_give(radio);
 		return -ENOMEM;
 	}
 	gen = tx_gen_take();
-	t0 = k_cycle_get_32();
-	gen(TX_GEN_USER, bank, 0, n);
-	t1 = k_cycle_get_32();
-	b->ack_gen_cyc = t1 - t0;
+	start_cycles = k_cycle_get_32();
+	gen(TX_GEN_USER, bank, 0, frame_words);
+	end_cycles = k_cycle_get_32();
+	result->ack_gen_cyc = end_cycles - start_cycles;
 	/* What changes between ACKs: from the frame control's high nibble (slot 416) on. */
-	t0 = k_cycle_get_32();
+	start_cycles = k_cycle_get_32();
 	gen(TX_GEN_USER, bank + 416U * IEEE154_DSP_SLOT, 416U * IEEE154_DSP_SLOT,
-	    n - 416U * IEEE154_DSP_SLOT);
-	t1 = k_cycle_get_32();
-	b->ack_tail_cyc = t1 - t0;
+	    frame_words - 416U * IEEE154_DSP_SLOT);
+	end_cycles = k_cycle_get_32();
+	result->ack_tail_cyc = end_cycles - start_cycles;
 	/* The same under the ring's conditions: vector unit on, interrupts off (best of 8). */
-	b->ack_tail_ring_cyc = UINT32_MAX;
-	for (int i = 0; i < 8; i++) {
-		unsigned int key = arch_irq_lock();
-		uint32_t cp;
-
-		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-		esp_sdr_pie_enable();
-		t0 = esp_sdr_ccount();
-		gen(TX_GEN_USER, bank + 416U * IEEE154_DSP_SLOT, 416U * IEEE154_DSP_SLOT,
-		    n - 416U * IEEE154_DSP_SLOT);
-		t1 = esp_sdr_ccount();
-		__asm__ volatile("wsr.cpenable %0\n\trsync" : : "r"(cp));
-		arch_irq_unlock(key);
-		b->ack_tail_ring_cyc = MIN(b->ack_tail_ring_cyc, t1 - t0);
-	}
+	result->ack_tail_ring_cyc = gen_best_ring_cycles(gen, TX_GEN_USER, bank + 416U * IEEE154_DSP_SLOT,
+						416U * IEEE154_DSP_SLOT,
+						frame_words - 416U * IEEE154_DSP_SLOT);
 	tx_gen_give();
 #if defined(TX_GEN_STAGED)
 	/* The bank holds the whole frame the stage's function wrote (the last pass is the ring's). */
-	b->stage_differ = tx_gen_differ(bank, n);
+	result->stage_differ = tx_gen_differ(bank, frame_words);
 #endif
 
 	/* Front end: RX to TX and back (a loop session without playback). */
-	t0 = k_cycle_get_32();
+	start_cycles = k_cycle_get_32();
 	ret = esp_sdr_tx_loop_begin(ESP_SDR_RATE_40MSPS);
-	t1 = k_cycle_get_32();
+	end_cycles = k_cycle_get_32();
 	if (ret == 0) {
-		b->to_tx_us = k_cyc_to_us_floor32(t1 - t0);
-		t0 = k_cycle_get_32();
+		result->to_tx_us = k_cyc_to_us_floor32(end_cycles - start_cycles);
+		start_cycles = k_cycle_get_32();
 		esp_sdr_tx_loop_end();
-		t1 = k_cycle_get_32();
-		b->to_rx_us = k_cyc_to_us_floor32(t1 - t0);
+		end_cycles = k_cycle_get_32();
+		result->to_rx_us = k_cyc_to_us_floor32(end_cycles - start_cycles);
 	}
 
-	radio_give(d);
+	radio_give(radio);
 	return ret;
 }
 
@@ -1447,47 +1480,47 @@ int ieee154_esp_sdr_bench(struct ieee154_esp_sdr_bench *b)
 #define TAIL_SLOT0 416U
 
 /* Points the source descriptors of slots TAIL_SLOT0 .. nchips at their templates. */
-static void tail_patch(const struct ieee154_dsp_tx *t, struct esp_sdr_dma_desc *d)
+static void tail_patch(const struct ieee154_dsp_tx *frame, struct esp_sdr_dma_desc *descs)
 {
 	enum { PAR = 9 * IEEE154_DSP_SLOT, CUR = 3 * IEEE154_DSP_SLOT, PRV = IEEE154_DSP_SLOT };
-	const uint32_t *base = &(*t->tmpl)[0][0][0][0];
-	const uint32_t last = t->nchips;
-	uint32_t prv = (uint32_t)ieee154_dsp_chip(t, TAIL_SLOT0 - 1U);
-	uint32_t cur = (uint32_t)ieee154_dsp_chip(t, TAIL_SLOT0);
+	const uint32_t *base = &(*frame->tmpl)[0][0][0][0];
+	const uint32_t last = frame->nchips;
+	uint32_t prv = (uint32_t)ieee154_dsp_chip(frame, TAIL_SLOT0 - 1U);
+	uint32_t cur = (uint32_t)ieee154_dsp_chip(frame, TAIL_SLOT0);
 	uint32_t par = (TAIL_SLOT0 & 1U) != 0U ? PAR : 0U;
-	/* w holds the chips from c on, the next slot's first. */
-	uint32_t c = TAIL_SLOT0 + 1U;
-	uint32_t w = t->chips[c / 32U] << (c % 32U);
+	/* chip_word holds the chips from next_chip on, the next slot's first. */
+	uint32_t next_chip = TAIL_SLOT0 + 1U;
+	uint32_t chip_word = frame->chips[next_chip / 32U] << (next_chip % 32U);
 
-	for (uint32_t s = TAIL_SLOT0; s <= last; s++) {
-		esp_sdr_dma_desc_set_buf(d++, base + par + cur * CUR + prv * PRV);
+	for (uint32_t slot = TAIL_SLOT0; slot <= last; slot++) {
+		esp_sdr_dma_desc_set_buf(descs++, base + par + cur * CUR + prv * PRV);
 		prv = cur;
 		/* 1 for a 0 chip, 2 for a 1 chip, 0 past the end (the last slot's pulse tail). */
-		cur = c < last ? 1U + (w >> 31) : 0U;
-		w <<= 1;
+		cur = next_chip < last ? 1U + (chip_word >> 31) : 0U;
+		chip_word <<= 1;
 		par = PAR - par;
-		if ((++c & 31U) == 0U) {
-			w = t->chips[c / 32U];
+		if ((++next_chip & 31U) == 0U) {
+			chip_word = frame->chips[next_chip / 32U];
 		}
 	}
 }
 
-int ieee154_esp_sdr_bench_dma(struct ieee154_esp_sdr_dma_bench *b, struct esp_sdr_dma *h,
-			      struct esp_sdr_dma_desc *tx, uint32_t ntx,
-			      struct esp_sdr_dma_desc *rx, uint32_t nrx)
+int ieee154_esp_sdr_bench_dma(struct ieee154_esp_sdr_dma_bench *result, struct esp_sdr_dma *dma,
+			      struct esp_sdr_dma_desc *tx_descs, uint32_t ntx,
+			      struct esp_sdr_dma_desc *rx_descs, uint32_t nrx)
 {
-	struct sdr154_data *d = &sdr154;
+	struct sdr154_data *radio = &sdr154;
 	uint8_t ack[5] = {0x02, 0x00, 0x5a};
 	struct esp_sdr_dma_seg seg = {0};
-	struct esp_sdr_dma_job job = {.tx = tx, .tx_max = ntx, .rx = rx, .rx_max = nrx};
-	uint32_t *bank, *ref, t0, t1;
+	struct esp_sdr_dma_job job = {.tx = tx_descs, .tx_max = ntx, .rx = rx_descs, .rx_max = nrx};
+	uint32_t *bank, *ref, start_cycles, end_cycles;
 	size_t words;
-	uint32_t n, slots, tail;
+	uint32_t frame_words, slots, tail;
 	int ret;
 
-	radio_take(d);
-	if (!d->sdr_up) {
-		radio_give(d);
+	radio_take(radio);
+	if (!radio->sdr_up) {
+		radio_give(radio);
 		return -ENETDOWN;
 	}
 	(void)ieee154_phy_append_fcs(ack, 3U);
@@ -1495,72 +1528,59 @@ int ieee154_esp_sdr_bench_dma(struct ieee154_esp_sdr_dma_bench *b, struct esp_sd
 	bank = esp_sdr_tx_loop_buf(0, &words);
 	ref = esp_sdr_tx_loop_buf(1, &words);
 	ieee154_dsp_tx_build(&high->tx, ack, sizeof(ack));
-	n = (uint32_t)ieee154_dsp_tx_samples(&high->tx);
-	slots = n / IEEE154_DSP_SLOT - TAIL_SLOT0;
-	tail = n - TAIL_SLOT0 * IEEE154_DSP_SLOT;
-	*b = (struct ieee154_esp_sdr_dma_bench){.slots = slots, .bytes = 4U * tail};
-	if (n > words || slots > ntx) {
-		radio_give(d);
+	frame_words = (uint32_t)ieee154_dsp_tx_samples(&high->tx);
+	slots = frame_words / IEEE154_DSP_SLOT - TAIL_SLOT0;
+	tail = frame_words - TAIL_SLOT0 * IEEE154_DSP_SLOT;
+	*result = (struct ieee154_esp_sdr_dma_bench){.slots = slots, .bytes = 4U * tail};
+	if (frame_words > words || slots > ntx) {
+		radio_give(radio);
 		return -ENOMEM;
 	}
 
 	/* The CPU's tail, as the ring builds it: the reference and its time. */
-	b->cpu_cyc = UINT32_MAX;
-	for (int i = 0; i < 8; i++) {
-		unsigned int key = arch_irq_lock();
-		uint32_t cp;
-
-		__asm__ volatile("rsr.cpenable %0" : "=r"(cp));
-		esp_sdr_pie_enable();
-		t0 = esp_sdr_ccount();
-		tx_gen(NULL, ref, TAIL_SLOT0 * IEEE154_DSP_SLOT, tail);
-		t1 = esp_sdr_ccount();
-		__asm__ volatile("wsr.cpenable %0\n\trsync" : : "r"(cp));
-		arch_irq_unlock(key);
-		b->cpu_cyc = MIN(b->cpu_cyc, t1 - t0);
-	}
+	result->cpu_cyc = gen_best_ring_cycles(tx_gen, NULL, ref, TAIL_SLOT0 * IEEE154_DSP_SLOT, tail);
 
 	/* Lists: one piece per slot, built whole once (fixed words and pointers), then patched. */
 	seg.len = 4U * IEEE154_DSP_SLOT;
 	seg.src = &(*high->tx.tmpl)[0][0][0][0];
-	t0 = esp_sdr_ccount();
+	start_cycles = esp_sdr_ccount();
 	ret = esp_sdr_dma_copy_build(&job, bank + TAIL_SLOT0 * IEEE154_DSP_SLOT, seg.src,
 				     slots * seg.len, seg.len, ESP_SDR_DMA_CPU_OWNS_BANKS);
-	tail_patch(&high->tx, tx);
-	t1 = esp_sdr_ccount();
-	b->build_cyc = t1 - t0;
+	tail_patch(&high->tx, tx_descs);
+	end_cycles = esp_sdr_ccount();
+	result->build_cyc = end_cycles - start_cycles;
 	if (ret != 0) {
-		radio_give(d);
+		radio_give(radio);
 		return ret;
 	}
-	b->patch_cyc = UINT32_MAX;
-	b->dma_cyc = UINT32_MAX;
+	result->patch_cyc = UINT32_MAX;
+	result->dma_cyc = UINT32_MAX;
 	for (int i = 0; i < 8; i++) {
 		unsigned int key = arch_irq_lock();
 
 		memset(bank + TAIL_SLOT0 * IEEE154_DSP_SLOT, 0xa5, 4U * tail);
-		t0 = esp_sdr_ccount();
-		tail_patch(&high->tx, tx);
-		t1 = esp_sdr_ccount();
-		b->patch_cyc = MIN(b->patch_cyc, t1 - t0);
-		t0 = esp_sdr_ccount();
-		ret = esp_sdr_dma_start(h, &job);
-		t1 = esp_sdr_ccount();
-		b->start_cyc = t1 - t0;
+		start_cycles = esp_sdr_ccount();
+		tail_patch(&high->tx, tx_descs);
+		end_cycles = esp_sdr_ccount();
+		result->patch_cyc = MIN(result->patch_cyc, end_cycles - start_cycles);
+		start_cycles = esp_sdr_ccount();
+		ret = esp_sdr_dma_start(dma, &job);
+		end_cycles = esp_sdr_ccount();
+		result->start_cyc = end_cycles - start_cycles;
 		if (ret == 0) {
-			ret = esp_sdr_dma_wait(h, 2000U);
+			ret = esp_sdr_dma_wait(dma, 2000U);
 		}
-		b->dma_cyc = MIN(b->dma_cyc, esp_sdr_ccount() - t0);
+		result->dma_cyc = MIN(result->dma_cyc, esp_sdr_ccount() - start_cycles);
 		arch_irq_unlock(key);
 		if (ret != 0) {
 			break;
 		}
 	}
-	b->ret = ret;
+	result->ret = ret;
 	for (uint32_t k = 0; k < tail; k++) {
-		b->mismatch += bank[TAIL_SLOT0 * IEEE154_DSP_SLOT + k] != ref[k];
+		result->mismatch += bank[TAIL_SLOT0 * IEEE154_DSP_SLOT + k] != ref[k];
 	}
-	radio_give(d);
+	radio_give(radio);
 	return ret;
 }
 #endif
@@ -1580,27 +1600,27 @@ void ieee154_esp_sdr_clear_stats(void)
 static void sdr154_iface_init(struct net_if *iface)
 {
 	const struct device *dev = net_if_get_device(iface);
-	struct sdr154_data *d = dev->data;
+	struct sdr154_data *radio = dev->data;
 	uint8_t id[6];
 
-	d->iface = iface;
+	radio->iface = iface;
 	/* Extended address: the chip's MAC-48 (eFuse) as an EUI-64, FF FE in the middle. */
 	if (hwinfo_get_device_id(id, sizeof(id)) != (ssize_t)sizeof(id)) {
 		LOG_WRN("no device id, extended address from zeros");
 		memset(id, 0, sizeof(id));
 	}
-	memcpy(&d->mac[0], &id[0], 3);
-	d->mac[3] = 0xff;
-	d->mac[4] = 0xfe;
-	memcpy(&d->mac[5], &id[3], 3);
-	net_if_set_link_addr(iface, d->mac, sizeof(d->mac), NET_LINK_IEEE802154);
+	memcpy(&radio->mac[0], &id[0], 3);
+	radio->mac[3] = 0xff;
+	radio->mac[4] = 0xfe;
+	memcpy(&radio->mac[5], &id[3], 3);
+	net_if_set_link_addr(iface, radio->mac, sizeof(radio->mac), NET_LINK_IEEE802154);
 	ieee802154_init(iface);
 }
 #endif
 
 static int sdr154_init(const struct device *dev)
 {
-	struct sdr154_data *d = dev->data;
+	struct sdr154_data *radio = dev->data;
 
 #if defined(CONFIG_ESP_SDR_IEEE802154_HIGH_RAM_APP)
 	high = ieee154_esp_sdr_high_ram(sizeof(*high));
@@ -1616,16 +1636,16 @@ static int sdr154_init(const struct device *dev)
 #endif
 	ieee154_phy_init();
 	tmpl_init();
-	k_sem_init(&d->run_sem, 0, 1);
-	k_mutex_init(&d->radio_lock);
-	d->channel = 11U;
+	k_sem_init(&radio->run_sem, 0, 1);
+	k_mutex_init(&radio->radio_lock);
+	radio->channel = 11U;
 	/*
 	 * The PHY thread runs whenever samples wait: below the system
 	 * threads, so a PHY slower than real time drops samples (counted)
 	 * instead of starving USB and the shell.
 	 */
 	k_thread_create(&sdr154_rx_thread, high->rx_stack, K_KERNEL_STACK_SIZEOF(high->rx_stack),
-			rx_thread_fn, d, NULL, NULL, CONFIG_ESP_SDR_IEEE802154_PHY_PRIORITY, 0,
+			rx_thread_fn, radio, NULL, NULL, CONFIG_ESP_SDR_IEEE802154_PHY_PRIORITY, 0,
 			K_FOREVER);
 	k_thread_name_set(&sdr154_rx_thread, "sdr154_rx");
 #if defined(CONFIG_SCHED_CPU_MASK)
@@ -1635,7 +1655,7 @@ static int sdr154_init(const struct device *dev)
 	/* The ring takes CPU 1 whole (interrupts masked); the PHY runs on CPU 0. */
 	/* Cooperative: interrupts between the ring's polls must not preempt it. */
 	k_thread_create(&sdr154_ring_thread, high->ring_stack,
-			K_KERNEL_STACK_SIZEOF(high->ring_stack), ring_thread_fn, d, NULL, NULL,
+			K_KERNEL_STACK_SIZEOF(high->ring_stack), ring_thread_fn, radio, NULL, NULL,
 			K_PRIO_COOP(2), 0, K_FOREVER);
 	k_thread_name_set(&sdr154_ring_thread, "sdr154_ring");
 #if defined(CONFIG_SCHED_CPU_MASK)

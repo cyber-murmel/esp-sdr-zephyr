@@ -39,12 +39,12 @@ static uint32_t chips_msk[16]; /* as seen by the discriminator */
 #define DMASK 0xFFFFFFFEu
 
 /* SWAR population count: cores without a popcount instruction otherwise call libgcc. */
-static inline int popcount32(uint32_t v)
+static inline int popcount32(uint32_t value)
 {
-	v = v - ((v >> 1) & 0x55555555u);
-	v = (v & 0x33333333u) + ((v >> 2) & 0x33333333u);
-	v = (v + (v >> 4)) & 0x0f0f0f0fu;
-	return (int)((v * 0x01010101u) >> 24);
+	value = value - ((value >> 1) & 0x55555555u);
+	value = (value & 0x33333333u) + ((value >> 2) & 0x33333333u);
+	value = (value + (value >> 4)) & 0x0f0f0f0fu;
+	return (int)((value * 0x01010101u) >> 24);
 }
 
 /* Bits set per byte, for the preamble test. */
@@ -54,33 +54,33 @@ static inline int popcount32(uint32_t v)
 static const uint8_t pop8[256] = {P6(0), P6(1), P6(1), P6(2)};
 
 /* popcount(x) <= SYNC_MAX_ERR; noise usually fails on the first two bytes. */
-static inline int sync_close(uint32_t x)
+static inline int sync_close(uint32_t xor_word)
 {
-	unsigned int a = pop8[x & 0xffu] + pop8[(x >> 8) & 0xffu];
+	unsigned int bit_errors = pop8[xor_word & 0xffu] + pop8[(xor_word >> 8) & 0xffu];
 
-	if (a > SYNC_MAX_ERR) {
+	if (bit_errors > SYNC_MAX_ERR) {
 		return 0;
 	}
-	a += pop8[(x >> 16) & 0xffu];
-	if (a > SYNC_MAX_ERR) {
+	bit_errors += pop8[(xor_word >> 16) & 0xffu];
+	if (bit_errors > SYNC_MAX_ERR) {
 		return 0;
 	}
-	return a + pop8[x >> 24] <= SYNC_MAX_ERR;
+	return bit_errors + pop8[xor_word >> 24] <= SYNC_MAX_ERR;
 }
 
-static inline uint32_t ror32(uint32_t v, int n)
+static inline uint32_t ror32(uint32_t value, int count_bits)
 {
-	n &= 31;
-	return n ? (v >> n) | (v << (32 - n)) : v;
+	count_bits &= 31;
+	return count_bits ? (value >> count_bits) | (value << (32 - count_bits)) : value;
 }
 
 void ieee154_phy_init(void)
 {
 	/* 11011001110000110101001000101110 */
-	const uint32_t s0 = 0xD9C3522Eu;
+	const uint32_t symbol0_chips = 0xD9C3522Eu;
 
 	for (int k = 0; k < 8; k++) {
-		chips_raw[k] = ror32(s0, 4 * k);            /* shift 4 chips/symbol */
+		chips_raw[k] = ror32(symbol0_chips, 4 * k);            /* shift 4 chips/symbol */
 		chips_raw[k + 8] = chips_raw[k] ^ 0x55555555u; /* invert odd chips */
 	}
 	for (int k = 0; k < 16; k++) {
@@ -98,16 +98,16 @@ static const uint16_t crc16_nibble[16] = {
 };
 
 ESP_SDR_CODE(EVENT, crc16)
-static uint16_t crc16(const uint8_t *p, int n)
+static uint16_t crc16(const uint8_t *data, int length_bytes)
 {
-	uint16_t c = 0;
+	uint16_t crc = 0;
 
-	while (n--) {
-		c ^= *p++;
-		c = (c >> 4) ^ crc16_nibble[c & 15];
-		c = (c >> 4) ^ crc16_nibble[c & 15];
+	while (length_bytes--) {
+		crc ^= *data++;
+		crc = (crc >> 4) ^ crc16_nibble[crc & 15];
+		crc = (crc >> 4) ^ crc16_nibble[crc & 15];
 	}
-	return c;
+	return crc;
 }
 
 /* ---------------------------------------------------------------- RX */
@@ -118,32 +118,32 @@ enum { ST_HUNT, ST_PREAMBLE, ST_SFD2, ST_PHR, ST_PSDU };
 /* The receiver behind the original API. */
 static struct ieee154_phy_rx g_rx;
 
-void ieee154_phy_set_hdr_cb_i(struct ieee154_phy_rx *rx, ieee154_phy_hdr_cb_t cb, void *user)
+void ieee154_phy_set_hdr_cb_i(struct ieee154_phy_rx *receiver, ieee154_phy_hdr_cb_t callback, void *user)
 {
-	rx->hdr_cb = cb;
-	rx->hdr_user = user;
+	receiver->hdr_cb = callback;
+	receiver->hdr_user = user;
 }
 
-void ieee154_phy_set_rx_cb_i(struct ieee154_phy_rx *rx, ieee154_phy_frame_cb_t cb, void *user)
+void ieee154_phy_set_rx_cb_i(struct ieee154_phy_rx *receiver, ieee154_phy_frame_cb_t callback, void *user)
 {
-	rx->cb = cb;
-	rx->user = user;
+	receiver->cb = callback;
+	receiver->user = user;
 }
 
-void ieee154_phy_set_all_cb_i(struct ieee154_phy_rx *rx, ieee154_phy_all_cb_t cb, void *user)
+void ieee154_phy_set_all_cb_i(struct ieee154_phy_rx *receiver, ieee154_phy_all_cb_t callback, void *user)
 {
-	rx->all_cb = cb;
-	rx->all_user = user;
+	receiver->all_cb = callback;
+	receiver->all_user = user;
 }
 
-void ieee154_phy_set_hdr_cb(ieee154_phy_hdr_cb_t cb, void *user)
+void ieee154_phy_set_hdr_cb(ieee154_phy_hdr_cb_t callback, void *user)
 {
-	ieee154_phy_set_hdr_cb_i(&g_rx, cb, user);
+	ieee154_phy_set_hdr_cb_i(&g_rx, callback, user);
 }
 
-void ieee154_phy_set_rx_cb(ieee154_phy_frame_cb_t cb, void *user)
+void ieee154_phy_set_rx_cb(ieee154_phy_frame_cb_t callback, void *user)
 {
-	ieee154_phy_set_rx_cb_i(&g_rx, cb, user);
+	ieee154_phy_set_rx_cb_i(&g_rx, callback, user);
 }
 
 /*
@@ -152,219 +152,249 @@ void ieee154_phy_set_rx_cb(ieee154_phy_frame_cb_t cb, void *user)
  * popcounts, the same winner, ties to the lowest symbol as before.
  */
 ESP_SDR_CODE(SAMPLE, match)
-static int match(uint32_t w, int *err)
+static int match(uint32_t window, int *err)
 {
-	int best = 0, be = 33, e[8];
+	int best = 0, best_errors = 33, errors[8];
 
 	for (int k = 0; k < 8; k++) {
-		e[k] = popcount32((w ^ chips_msk[k]) & DMASK);
-		if (e[k] < be) {
-			be = e[k];
+		errors[k] = popcount32((window ^ chips_msk[k]) & DMASK);
+		if (errors[k] < best_errors) {
+			best_errors = errors[k];
 			best = k;
 		}
 	}
 	for (int k = 0; k < 8; k++) {
-		if (31 - e[k] < be) {
-			be = 31 - e[k];
+		if (31 - errors[k] < best_errors) {
+			best_errors = 31 - errors[k];
 			best = k + 8;
 		}
 	}
-	*err = be;
+	*err = best_errors;
 	return best;
 }
 
-static void trk_reset(struct ieee154_phy_trk *t)
+static void trk_reset(struct ieee154_phy_trk *trk)
 {
-	t->st = ST_HUNT;
-	t->run = 0;
+	trk->st = ST_HUNT;
+	trk->run = 0;
 }
 
 /*
- * A complete PSDU in tracker t: the FCS decides who gets it. A good frame goes to both
+ * A complete PSDU in tracker trk: the FCS decides who gets it. A good frame goes to both
  * callbacks and stops the sibling tracker (the other sampling phase) delivering it again; a bad
  * one goes to the all-frames callback only, once: both trackers may complete it, a sample or two
  * apart (a good copy from the sibling still follows: ieee154_phy_all_cb_t).
  */
 ESP_SDR_CODE(EVENT, frame_done)
-static void frame_done(struct ieee154_phy_rx *rx, struct ieee154_phy_trk *t)
+static void frame_done(struct ieee154_phy_rx *receiver, struct ieee154_phy_trk *trk)
 {
-	struct ieee154_phy_trk *sib = t == &rx->trk[0] ? &rx->trk[1] : &rx->trk[0];
-	uint16_t fcs = t->buf[t->len - 2] | (t->buf[t->len - 1] << 8);
-	int avg = t->err_sum / t->nsym;
+	struct ieee154_phy_trk *sib = trk == &receiver->trk[0] ? &receiver->trk[1] : &receiver->trk[0];
+	uint16_t fcs = trk->buf[trk->len - 2] | (trk->buf[trk->len - 1] << 8);
+	int avg = trk->err_sum / trk->nsym;
 	int lqi = 255 - avg * 25;
 
 	lqi = lqi < 0 ? 0 : lqi;
-	rx->frame_start = rx->pos - IEEE154_PHY_FRAME_SAMPLES(t->len);
-	if (crc16(t->buf, t->len - 2) == fcs) {
-		rx->counts.fcs_good++;
-		if (rx->cb) {
-			rx->cb(t->buf, t->len, lqi, rx->user);
+	receiver->frame_start = receiver->pos - IEEE154_PHY_FRAME_SAMPLES(trk->len);
+	if (crc16(trk->buf, trk->len - 2) == fcs) {
+		receiver->counts.fcs_good++;
+		if (receiver->cb) {
+			receiver->cb(trk->buf, trk->len, lqi, receiver->user);
 		}
-		if (rx->all_cb) {
-			rx->all_cb(t->buf, t->len, lqi, true, rx->all_user);
+		if (receiver->all_cb) {
+			receiver->all_cb(trk->buf, trk->len, lqi, true, receiver->all_user);
 		}
 		/* Only on success: stop the sibling phase tracker delivering it twice. */
 		trk_reset(sib);
 		return;
 	}
-	rx->counts.fcs_bad++;
-	if (rx->all_cb) {
-		int32_t d = (int32_t)(rx->pos - rx->bad_end);
+	receiver->counts.fcs_bad++;
+	if (receiver->all_cb) {
+		int32_t distance_samples = (int32_t)(receiver->pos - receiver->bad_end);
 
-		if (!rx->bad_seen || d > IEEE154_PHY_DUP_SAMPLES || d < -IEEE154_PHY_DUP_SAMPLES) {
-			rx->bad_seen = true;
-			rx->bad_end = rx->pos;
-			rx->all_cb(t->buf, t->len, lqi, false, rx->all_user);
+		if (!receiver->bad_seen || distance_samples > IEEE154_PHY_DUP_SAMPLES || distance_samples < -IEEE154_PHY_DUP_SAMPLES) {
+			receiver->bad_seen = true;
+			receiver->bad_end = receiver->pos;
+			receiver->all_cb(trk->buf, trk->len, lqi, false, receiver->all_user);
 		}
 	}
 }
 
+/* A hunting tracker's preamble chip: count the run of zero symbols, start the preamble at 4. */
+static inline __attribute__((always_inline)) void trk_hunt_chip(struct ieee154_phy_rx *receiver,
+								struct ieee154_phy_trk *trk)
+{
+	if (popcount32((trk->win ^ chips_msk[0]) & DMASK) > SYNC_MAX_ERR) {
+		return;
+	}
+	trk->run = (trk->run && trk->nchip - trk->anchor == 32) ? trk->run + 1 : 1;
+	trk->anchor = trk->nchip;
+	if (trk->run > receiver->run_max) {
+		receiver->run_max = trk->run;
+	}
+	if (trk->run >= 4) {
+		trk->st = ST_PREAMBLE;
+		receiver->counts.preamble++;
+	}
+}
+
+/* The PHR symbol that completes the length byte: start the PSDU, or drop a too short frame. */
+static inline __attribute__((always_inline)) void trk_take_phr(struct ieee154_phy_rx *receiver,
+							       struct ieee154_phy_trk *trk,
+							       uint8_t byte)
+{
+	trk->len = byte & 0x7F;
+	if (trk->len < 5) {   /* shortest legal frame is an ACK */
+		receiver->counts.short_phr++;
+		trk_reset(trk);
+		return;
+	}
+	receiver->counts.psdu++;
+	trk->pos = 0;
+	trk->st = ST_PSDU;
+	/* A symbol is 32 chips, 64 samples at 2 per chip; a byte two symbols. */
+	trk->end_pos = receiver->pos + 128U * trk->len;
+	trk->hdr_want = receiver->hdr_cb != NULL &&
+			receiver->hdr_cb(trk->buf, 0, trk->len, trk->end_pos, receiver->hdr_user);
+}
+
+/* A PSDU byte: offer the header to the hook, deliver the frame at its last byte. */
+static inline __attribute__((always_inline)) void trk_take_psdu_byte(struct ieee154_phy_rx *receiver,
+								     struct ieee154_phy_trk *trk,
+								     uint8_t byte)
+{
+	trk->buf[trk->pos++] = byte;
+	if (trk->hdr_want && trk->pos < trk->len) {
+		trk->hdr_want = receiver->hdr_cb(trk->buf, trk->pos, trk->len, trk->end_pos,
+						 receiver->hdr_user);
+	}
+	if (trk->pos == trk->len) {
+		frame_done(receiver, trk);
+		trk_reset(trk);
+	}
+}
+
+/* PHR, then PSDU symbols; the low nibble comes first. */
+static inline __attribute__((always_inline)) void trk_take_symbol(struct ieee154_phy_rx *receiver,
+								  struct ieee154_phy_trk *trk,
+								  int symbol, int errors)
+{
+	trk->err_sum += errors;
+	trk->nsym++;
+	if (!trk->nib_have) {
+		trk->nib_lo = symbol;
+		trk->nib_have = 1;
+		return;
+	}
+	uint8_t byte = trk->nib_lo | (uint8_t)(symbol << 4);
+
+	trk->nib_have = 0;
+	if (trk->st == ST_PHR) {
+		trk_take_phr(receiver, trk, byte);
+	} else {
+		trk_take_psdu_byte(receiver, trk, byte);
+	}
+}
+
 /*
- * Everything but a preamble miss while hunting: t->win and t->nchip already
+ * Everything but a preamble miss while hunting: trk->win and trk->nchip already
  * hold the new chip (ieee154_phy_rx_block_i() keeps the common case inline).
  */
 ESP_SDR_CODE(SAMPLE, trk_chip_slow)
-static __attribute__((noinline)) void trk_chip_slow(struct ieee154_phy_rx *rx,
-						    struct ieee154_phy_trk *t)
+static __attribute__((noinline)) void trk_chip_slow(struct ieee154_phy_rx *receiver,
+						    struct ieee154_phy_trk *trk)
 {
-	if (t->st == ST_HUNT) {
-		if (popcount32((t->win ^ chips_msk[0]) & DMASK) <= SYNC_MAX_ERR) {
-			t->run = (t->run && t->nchip - t->anchor == 32) ?
-				 t->run + 1 : 1;
-			t->anchor = t->nchip;
-			if (t->run > rx->run_max) {
-				rx->run_max = t->run;
-			}
-			if (t->run >= 4) {
-				t->st = ST_PREAMBLE;
-				rx->counts.preamble++;
-			}
-		}
+	if (trk->st == ST_HUNT) {
+		trk_hunt_chip(receiver, trk);
 		return;
 	}
 
-	if (t->nchip - t->anchor < 32) {
+	if (trk->nchip - trk->anchor < 32) {
 		return; /* not at a symbol boundary yet */
 	}
-	t->anchor = t->nchip;
+	trk->anchor = trk->nchip;
 
 	int err;
-	int s = match(t->win, &err);
+	int symbol = match(trk->win, &err);
 
 	/*
 	 * Also in the PSDU, whose length the PHR gave: going on with the best match there turned
 	 * the drops into bad FCSs and delivered no more frames (C6 to S3, 2026-11-15).
 	 */
 	if (err > DATA_MAX_ERR) {
-		if (t->st >= ST_PHR) {
-			rx->counts.drop_frame++;
+		if (trk->st >= ST_PHR) {
+			receiver->counts.drop_frame++;
 		} else {
-			rx->counts.drop_shr++;
+			receiver->counts.drop_shr++;
 		}
-		trk_reset(t);
+		trk_reset(trk);
 		return;
 	}
 
-	switch (t->st) {
+	switch (trk->st) {
 	case ST_PREAMBLE:      /* more zero symbols, then SFD 0xA7 (7 then A) */
-		if (s == 7) {
-			t->st = ST_SFD2;
-		} else if (s != 0) {
-			rx->counts.drop_shr++;
-			trk_reset(t);
+		if (symbol == 7) {
+			trk->st = ST_SFD2;
+		} else if (symbol != 0) {
+			receiver->counts.drop_shr++;
+			trk_reset(trk);
 		}
 		break;
 	case ST_SFD2:
-		if (s == 10) {
-			t->st = ST_PHR;
-			t->nib_have = 0;
-			t->err_sum = 0;
-			t->nsym = 0;
-			rx->counts.sfd++;
+		if (symbol == 10) {
+			trk->st = ST_PHR;
+			trk->nib_have = 0;
+			trk->err_sum = 0;
+			trk->nsym = 0;
+			receiver->counts.sfd++;
 		} else {
-			rx->counts.drop_shr++;
-			trk_reset(t);
+			receiver->counts.drop_shr++;
+			trk_reset(trk);
 		}
 		break;
-	default: {             /* PHR, then PSDU; low nibble first */
-		t->err_sum += err;
-		t->nsym++;
-		if (!t->nib_have) {
-			t->nib_lo = s;
-			t->nib_have = 1;
-			break;
-		}
-		uint8_t byte = t->nib_lo | (uint8_t)(s << 4);
-
-		t->nib_have = 0;
-		if (t->st == ST_PHR) {
-			t->len = byte & 0x7F;
-			if (t->len < 5) {   /* shortest legal frame is an ACK */
-				rx->counts.short_phr++;
-				trk_reset(t);
-				break;
-			}
-			rx->counts.psdu++;
-			t->pos = 0;
-			t->st = ST_PSDU;
-			/* A symbol is 32 chips, 64 samples at 2 per chip; a byte two symbols. */
-			t->end_pos = rx->pos + 128U * t->len;
-			t->hdr_want = rx->hdr_cb != NULL &&
-				      rx->hdr_cb(t->buf, 0, t->len, t->end_pos, rx->hdr_user);
-		} else {
-			t->buf[t->pos++] = byte;
-			if (t->hdr_want && t->pos < t->len) {
-				t->hdr_want = rx->hdr_cb(t->buf, t->pos, t->len, t->end_pos,
-							 rx->hdr_user);
-			}
-			if (t->pos == t->len) {
-				frame_done(rx, t);
-				trk_reset(t);
-			}
-		}
+	default:
+		trk_take_symbol(receiver, trk, symbol, err);
 		break;
 	}
-	}
 }
 
-uint32_t ieee154_phy_rx_position_i(const struct ieee154_phy_rx *rx)
+uint32_t ieee154_phy_rx_position_i(const struct ieee154_phy_rx *receiver)
 {
-	return rx->pos;
+	return receiver->pos;
 }
 
-uint8_t ieee154_phy_rx_preamble_run_i(const struct ieee154_phy_rx *rx)
+uint8_t ieee154_phy_rx_preamble_run_i(const struct ieee154_phy_rx *receiver)
 {
-	return rx->run_max;
+	return receiver->run_max;
 }
 
-void ieee154_phy_rx_counts_i(const struct ieee154_phy_rx *rx, struct ieee154_phy_counts *c)
+void ieee154_phy_rx_counts_i(const struct ieee154_phy_rx *receiver, struct ieee154_phy_counts *counts_out)
 {
-	*c = rx->counts;
+	*counts_out = receiver->counts;
 }
 
-void ieee154_phy_rx_counts_clear_i(struct ieee154_phy_rx *rx)
+void ieee154_phy_rx_counts_clear_i(struct ieee154_phy_rx *receiver)
 {
-	memset(&rx->counts, 0, sizeof(rx->counts));
+	memset(&receiver->counts, 0, sizeof(receiver->counts));
 }
 
-uint32_t ieee154_phy_rx_frame_start_i(const struct ieee154_phy_rx *rx)
+uint32_t ieee154_phy_rx_frame_start_i(const struct ieee154_phy_rx *receiver)
 {
-	return rx->frame_start;
+	return receiver->frame_start;
 }
 
-void ieee154_phy_rx_reset_i(struct ieee154_phy_rx *rx)
+void ieee154_phy_rx_reset_i(struct ieee154_phy_rx *receiver)
 {
-	trk_reset(&rx->trk[0]);
-	trk_reset(&rx->trk[1]);
-	rx->pi1 = rx->pq1 = rx->pi2 = rx->pq2 = 0;
-	rx->bad_seen = false;
-	rx->run_max = 0;
+	trk_reset(&receiver->trk[0]);
+	trk_reset(&receiver->trk[1]);
+	receiver->pi1 = receiver->pq1 = receiver->pi2 = receiver->pq2 = 0;
+	receiver->bad_seen = false;
+	receiver->run_max = 0;
 }
 
-void ieee154_phy_rx_init(struct ieee154_phy_rx *rx)
+void ieee154_phy_rx_init(struct ieee154_phy_rx *receiver)
 {
-	memset(rx, 0, sizeof(*rx));
-	ieee154_phy_rx_reset_i(rx);
+	memset(receiver, 0, sizeof(*receiver));
+	ieee154_phy_rx_reset_i(receiver);
 }
 
 uint32_t ieee154_phy_rx_position(void)
@@ -377,9 +407,9 @@ uint32_t ieee154_phy_rx_frame_start(void)
 	return ieee154_phy_rx_frame_start_i(&g_rx);
 }
 
-void ieee154_phy_rx_counts(struct ieee154_phy_counts *c)
+void ieee154_phy_rx_counts(struct ieee154_phy_counts *counts_out)
 {
-	ieee154_phy_rx_counts_i(&g_rx, c);
+	ieee154_phy_rx_counts_i(&g_rx, counts_out);
 }
 
 void ieee154_phy_rx_counts_clear(void)
@@ -410,23 +440,23 @@ struct hunt_st {
 	uint32_t w0, w1;
 };
 
-static inline int hunt_close(uint32_t x)
+static inline int hunt_close(uint32_t xor_word)
 {
-	unsigned int a = pop8[(x >> 1) & 0xffu] + pop8[(x >> 9) & 0xffu];
+	unsigned int bit_errors = pop8[(xor_word >> 1) & 0xffu] + pop8[(xor_word >> 9) & 0xffu];
 
-	if (a > SYNC_MAX_ERR) {
+	if (bit_errors > SYNC_MAX_ERR) {
 		return 0;
 	}
 	/*
 	 * Some 77 % of noise ends above, so no more before it: else GCC works out the other bytes
 	 * ahead of the test, and the registers they take push the history onto the stack.
 	 */
-	__asm__ volatile("" : "+r"(x));
-	a += pop8[(x >> 17) & 0xffu];
-	if (a > SYNC_MAX_ERR) {
+	__asm__ volatile("" : "+r"(xor_word));
+	bit_errors += pop8[(xor_word >> 17) & 0xffu];
+	if (bit_errors > SYNC_MAX_ERR) {
 		return 0;
 	}
-	return a + pop8[x >> 25] <= SYNC_MAX_ERR;
+	return bit_errors + pop8[xor_word >> 25] <= SYNC_MAX_ERR;
 }
 
 #define HUNT_STEP(w_, pi_, pq_, xi_, xq_)                                                     \
@@ -435,185 +465,194 @@ static inline int hunt_close(uint32_t x)
 		dcq += ((xq_) * 256 - dcq) >> 8;                                             \
 		xi_ -= dci >> 8;                                                             \
 		xq_ -= dcq >> 8;                                                             \
-		d = (xq_) * (pi_) - (xi_) * (pq_);                                           \
+		phase_step = (xq_) * (pi_) - (xi_) * (pq_);                                           \
 		pi_ = xi_;                                                                   \
 		pq_ = xq_;                                                                   \
-		w_ = (w_ << 1) | (uint32_t)(d > 0);                                          \
+		w_ = (w_ << 1) | (uint32_t)(phase_step > 0);                                          \
 	} while (0)
 
 ESP_SDR_CODE(SAMPLE, hunt_pairs)
-static __attribute__((noinline, optimize("O2"))) size_t hunt_pairs(struct hunt_st *st,
-								   const int16_t *iq,
+static __attribute__((noinline, optimize("O2"))) size_t hunt_pairs(struct hunt_st *state,
+								   const int16_t *samples_iq,
 								   size_t pairs, int *hit)
 {
-	int32_t dci = st->dci, dcq = st->dcq;
+	int32_t dci = state->dci, dcq = state->dcq;
 	/* Two samples back of the pair's first (a) and second (b): the same tracker's last. */
-	int32_t ai = st->i2, aq = st->q2, bi = st->i1, bq = st->q1;
-	uint32_t w0 = st->w0, w1 = st->w1;
+	int32_t prev_a_i = state->i2, prev_a_q = state->q2, prev_b_i = state->i1, prev_b_q = state->q1;
+	uint32_t win_even = state->w0, win_odd = state->w1;
 	const uint32_t ref = chips_msk[0];
-	const int16_t *p = iq, *const end = iq + 4U * pairs;
-	int h = -1;
+	const int16_t *cursor = samples_iq, *const end = samples_iq + 4U * pairs;
+	int hit_trk = -1;
 
-	while (p != end) {
-		int32_t xi = p[0], xq = p[1], d;
+	while (cursor != end) {
+		int32_t x_i = cursor[0], x_q = cursor[1], phase_step;
 
-		HUNT_STEP(w0, ai, aq, xi, xq);
-		if (hunt_close(w0 ^ ref)) {
-			h = 0;
-			p += 2;
+		HUNT_STEP(win_even, prev_a_i, prev_a_q, x_i, x_q);
+		if (hunt_close(win_even ^ ref)) {
+			hit_trk = 0;
+			cursor += 2;
 			break;
 		}
-		xi = p[2];
-		xq = p[3];
-		HUNT_STEP(w1, bi, bq, xi, xq);
-		p += 4;
-		if (hunt_close(w1 ^ ref)) {
-			h = 1;
+		x_i = cursor[2];
+		x_q = cursor[3];
+		HUNT_STEP(win_odd, prev_b_i, prev_b_q, x_i, x_q);
+		cursor += 4;
+		if (hunt_close(win_odd ^ ref)) {
+			hit_trk = 1;
 			break;
 		}
 	}
-	st->dci = dci;
-	st->dcq = dcq;
-	if (h == 0) {
-		st->i1 = ai;
-		st->q1 = aq;
-		st->i2 = bi;
-		st->q2 = bq;
+	state->dci = dci;
+	state->dcq = dcq;
+	if (hit_trk == 0) {
+		state->i1 = prev_a_i;
+		state->q1 = prev_a_q;
+		state->i2 = prev_b_i;
+		state->q2 = prev_b_q;
 	} else {
-		st->i1 = bi;
-		st->q1 = bq;
-		st->i2 = ai;
-		st->q2 = aq;
+		state->i1 = prev_b_i;
+		state->q1 = prev_b_q;
+		state->i2 = prev_a_i;
+		state->q2 = prev_a_q;
 	}
-	st->w0 = w0;
-	st->w1 = w1;
-	*hit = h;
-	return (size_t)(p - iq) / 2U;
+	state->w0 = win_even;
+	state->w1 = win_odd;
+	*hit = hit_trk;
+	return (size_t)(cursor - samples_iq) / 2U;
 }
 
 /*
- * iq: interleaved I,Q int16 at 4 MS/s. Call with consecutive blocks.
+ * samples_iq: interleaved I,Q int16 at 4 MS/s. Call with consecutive blocks.
  * Even samples (from n_total) go to tracker 0, odd ones to tracker 1. The
  * state lives in locals (builds without strict aliasing would reload it
  * after every store), chip counts are derived from the sample index, and
  * only a preamble hit or a frame in progress leaves the inline path. The
  * instance is one pointer, loaded once; the loop writes it only on that path.
  */
-#define RX_STEP(w_, s_, a_, t, cnt)                                                         \
+#define RX_STEP(w_, s_, a_, trk, cnt)                                                         \
 	do {                                                                                 \
-		int32_t xi = iq[2 * k], xq = iq[2 * k + 1], d;                               \
+		int32_t x_i = samples_iq[2 * k], x_q = samples_iq[2 * k + 1], phase_step;                               \
                                                                                              \
 		/* Track DC only while idle: MSK has energy near DC. */                      \
 		if (hunting) {                                                               \
-			dci += (xi * 256 - dci) >> 8;                                        \
-			dcq += (xq * 256 - dcq) >> 8;                                        \
+			dci += (x_i * 256 - dci) >> 8;                                        \
+			dcq += (x_q * 256 - dcq) >> 8;                                        \
 		}                                                                            \
-		xi -= dci >> 8;                                                              \
-		xq -= dcq >> 8;                                                              \
+		x_i -= dci >> 8;                                                              \
+		x_q -= dcq >> 8;                                                              \
 		/* Im(x[n] * conj(x[n-2])): sign = phase step over one chip */             \
-		d = xq * i2 - xi * q2;                                                       \
-		i2 = i1; q2 = q1;                                                            \
-		i1 = xi; q1 = xq;                                                            \
-		w_ = (w_ << 1) | (uint32_t)(d > 0);                                          \
+		phase_step = x_q * i_prev2 - x_i * q_prev2;                                                       \
+		i_prev2 = i_prev1; q_prev2 = q_prev1;                                                            \
+		i_prev1 = x_i; q_prev1 = x_q;                                                            \
+		w_ = (w_ << 1) | (uint32_t)(phase_step > 0);                                          \
 		/* Hunting: a preamble chip match; in a frame: a symbol boundary. */      \
 		if ((s_) == ST_HUNT ? sync_close((w_ ^ ref) & DMASK)                        \
 				    : (uint32_t)(cnt) - (a_) >= 32U) {                       \
-			(t)->win = w_;                                                       \
-			(t)->nchip = (cnt);                                                  \
-			rx->pos = n0 + (uint32_t)k + 1U;                                     \
-			trk_chip_slow(rx, t);                                                \
-			s0 = t0->st;                                                         \
-			s1 = t1->st;                                                         \
-			a0 = t0->anchor;                                                     \
-			a1 = t1->anchor;                                                     \
-			hunting = s0 == ST_HUNT && s1 == ST_HUNT;                            \
+			(trk)->win = w_;                                                       \
+			(trk)->nchip = (cnt);                                                  \
+			receiver->pos = samples_before + (uint32_t)k + 1U;                                     \
+			trk_chip_slow(receiver, trk);                                                \
+			state_even = trk_even->st;                                                         \
+			state_odd = trk_odd->st;                                                         \
+			anchor_even = trk_even->anchor;                                                     \
+			anchor_odd = trk_odd->anchor;                                                     \
+			hunting = state_even == ST_HUNT && state_odd == ST_HUNT;                            \
 		}                                                                            \
 	} while (0)
 
 ESP_SDR_CODE(SAMPLE, ieee154_phy_rx_block_i)
-void ieee154_phy_rx_block_i(struct ieee154_phy_rx *rx, const int16_t *iq, size_t n)
+void ieee154_phy_rx_block_i(struct ieee154_phy_rx *receiver, const int16_t *samples_iq, size_t count_samples)
 {
-	int32_t dci = rx->dc_i, dcq = rx->dc_q, i1 = rx->pi1, q1 = rx->pq1, i2 = rx->pi2,
-		q2 = rx->pq2;
-	const uint32_t n0 = rx->n_total;
-	struct ieee154_phy_trk *t0 = &rx->trk[n0 & 1], *t1 = &rx->trk[(n0 + 1) & 1];
-	uint32_t w0 = t0->win, w1 = t1->win, c0 = t0->nchip, c1 = t1->nchip;
-	uint8_t s0 = t0->st, s1 = t1->st;
-	uint32_t a0 = t0->anchor, a1 = t1->anchor;
-	int hunting = s0 == ST_HUNT && s1 == ST_HUNT;
+	int32_t dci = receiver->dc_i, dcq = receiver->dc_q, i_prev1 = receiver->pi1, q_prev1 = receiver->pq1, i_prev2 = receiver->pi2,
+		q_prev2 = receiver->pq2;
+	const uint32_t samples_before = receiver->n_total;
+	struct ieee154_phy_trk *trk_even = &receiver->trk[samples_before & 1], *trk_odd = &receiver->trk[(samples_before + 1) & 1];
+	uint32_t win_even = trk_even->win, win_odd = trk_odd->win, nchip_even = trk_even->nchip, nchip_odd = trk_odd->nchip;
+	uint8_t state_even = trk_even->st, state_odd = trk_odd->st;
+	uint32_t anchor_even = trk_even->anchor, anchor_odd = trk_odd->anchor;
+	int hunting = state_even == ST_HUNT && state_odd == ST_HUNT;
 	const uint32_t ref = chips_msk[0];
 	size_t k = 0;
 
-	rx->pos = n0;
+	receiver->pos = samples_before;
 
-	/* Sample k goes to t0 for even k: chip count c0 + k / 2 + 1 after it. */
-	while (k < n) {
+	/* Sample k goes to trk_even for even k: chip count nchip_even + k / 2 + 1 after it. */
+	while (k < count_samples) {
 		if ((k & 1U) != 0U) {
-			RX_STEP(w1, s1, a1, t1, c1 + (uint32_t)k / 2U + 1U);
+			RX_STEP(win_odd, state_odd, anchor_odd, trk_odd, nchip_odd + (uint32_t)k / 2U + 1U);
 			k++;
 			continue;
 		}
-		if (hunting && k + 1 < n) {
-			struct hunt_st st = {dci, dcq, i1, q1, i2, q2, w0, w1};
+		if (hunting && k + 1 < count_samples) {
+			struct hunt_st hunt_state = {dci, dcq, i_prev1, q_prev1, i_prev2, q_prev2, win_even, win_odd};
 			int hit;
 
-			k += hunt_pairs(&st, &iq[2 * k], (n - k) / 2U, &hit);
-			dci = st.dci;
-			dcq = st.dcq;
-			i1 = st.i1;
-			q1 = st.q1;
-			i2 = st.i2;
-			q2 = st.q2;
-			w0 = st.w0;
-			w1 = st.w1;
+			k += hunt_pairs(&hunt_state, &samples_iq[2 * k], (count_samples - k) / 2U, &hit);
+			dci = hunt_state.dci;
+			dcq = hunt_state.dcq;
+			i_prev1 = hunt_state.i1;
+			q_prev1 = hunt_state.q1;
+			i_prev2 = hunt_state.i2;
+			q_prev2 = hunt_state.q2;
+			win_even = hunt_state.w0;
+			win_odd = hunt_state.w1;
 			if (hit >= 0) {
 				/* As RX_STEP's hit, for the last sample taken. */
-				struct ieee154_phy_trk *t = hit == 0 ? t0 : t1;
+				struct ieee154_phy_trk *hit_trk = hit == 0 ? trk_even : trk_odd;
 				const size_t j = k - 1U;
 
-				t->win = hit == 0 ? w0 : w1;
-				t->nchip = (hit == 0 ? c0 : c1) + (uint32_t)j / 2U + 1U;
-				rx->pos = n0 + (uint32_t)j + 1U;
-				trk_chip_slow(rx, t);
-				s0 = t0->st;
-				s1 = t1->st;
-				a0 = t0->anchor;
-				a1 = t1->anchor;
-				hunting = s0 == ST_HUNT && s1 == ST_HUNT;
+				hit_trk->win = hit == 0 ? win_even : win_odd;
+				hit_trk->nchip = (hit == 0 ? nchip_even : nchip_odd) + (uint32_t)j / 2U + 1U;
+				receiver->pos = samples_before + (uint32_t)j + 1U;
+				trk_chip_slow(receiver, hit_trk);
+				state_even = trk_even->st;
+				state_odd = trk_odd->st;
+				anchor_even = trk_even->anchor;
+				anchor_odd = trk_odd->anchor;
+				hunting = state_even == ST_HUNT && state_odd == ST_HUNT;
 			}
 			continue;
 		}
 		/* A frame in a tracker: pairs through RX_STEP until both hunt again. */
-		RX_STEP(w0, s0, a0, t0, c0 + (uint32_t)k / 2U + 1U);
+		RX_STEP(win_even, state_even, anchor_even, trk_even, nchip_even + (uint32_t)k / 2U + 1U);
 		k++;
-		for (; k + 1 < n && !hunting; k++) {
-			RX_STEP(w1, s1, a1, t1, c1 + (uint32_t)k / 2U + 1U);
+		for (; k + 1 < count_samples && !hunting; k++) {
+			RX_STEP(win_odd, state_odd, anchor_odd, trk_odd, nchip_odd + (uint32_t)k / 2U + 1U);
 			k++;
-			RX_STEP(w0, s0, a0, t0, c0 + (uint32_t)k / 2U + 1U);
+			RX_STEP(win_even, state_even, anchor_even, trk_even, nchip_even + (uint32_t)k / 2U + 1U);
 		}
 	}
-	t0->win = w0;
-	t0->nchip = c0 + (uint32_t)(n + 1) / 2U;
-	t1->win = w1;
-	t1->nchip = c1 + (uint32_t)n / 2U;
-	rx->dc_i = dci;
-	rx->dc_q = dcq;
-	rx->pi1 = i1;
-	rx->pq1 = q1;
-	rx->pi2 = i2;
-	rx->pq2 = q2;
-	rx->n_total = n0 + (uint32_t)n;
+	trk_even->win = win_even;
+	trk_even->nchip = nchip_even + (uint32_t)(count_samples + 1) / 2U;
+	trk_odd->win = win_odd;
+	trk_odd->nchip = nchip_odd + (uint32_t)count_samples / 2U;
+	receiver->dc_i = dci;
+	receiver->dc_q = dcq;
+	receiver->pi1 = i_prev1;
+	receiver->pq1 = q_prev1;
+	receiver->pi2 = i_prev2;
+	receiver->pq2 = q_prev2;
+	receiver->n_total = samples_before + (uint32_t)count_samples;
 }
 
-void ieee154_phy_rx_block(const int16_t *iq, size_t n)
+void ieee154_phy_rx_block(const int16_t *samples_iq, size_t count_samples)
 {
-	ieee154_phy_rx_block_i(&g_rx, iq, n);
+	ieee154_phy_rx_block_i(&g_rx, samples_iq, count_samples);
 }
 
 /* ---------------------------------------------------------------- TX */
 
 /* Half-sine pulse over 2 chips = 4 samples (x1000) */
 static const int16_t half_sine[4] = { 0, 707, 1000, 707 };
+
+/* One chip's half-sine pulse, added to its rail (I for even chips, Q for odd ones). */
+static void modulate_chip(int16_t *rail, size_t chip_position, int signed_amp)
+{
+	for (int pulse_sample = 0; pulse_sample < 4; pulse_sample++) {
+		rail[2 * (2 * chip_position + pulse_sample)] +=
+			(int16_t)(signed_amp * half_sine[pulse_sample] / 1000);
+	}
+}
 
 /*
  * Modulate SHR + PHR + psdu (psdu must already include the 2-byte FCS).
@@ -626,42 +665,38 @@ size_t ieee154_phy_modulate(const uint8_t *psdu, uint8_t len, int16_t amp, int16
 {
 	size_t nbytes = 6 + len;
 	size_t nchips = nbytes * 2 * 32;
-	size_t ns = 2 * nchips + 4;
+	size_t count_samples = 2 * nchips + 4;
 
-	if (ns > max_samples) {
+	if (count_samples > max_samples) {
 		return 0;
 	}
-	memset(out, 0, ns * 2 * sizeof(int16_t));
+	memset(out, 0, count_samples * 2 * sizeof(int16_t));
 
 	size_t k = 0;
 
-	for (size_t b = 0; b < nbytes; b++) {
-		uint8_t v = b < 4 ? 0x00 : b == 4 ? 0xA7 :
-			    b == 5 ? len : psdu[b - 6];
+	for (size_t byte_index = 0; byte_index < nbytes; byte_index++) {
+		uint8_t byte_value = byte_index < 4 ? 0x00 : byte_index == 4 ? 0xA7 :
+			    byte_index == 5 ? len : psdu[byte_index - 6];
 
 		for (int nib = 0; nib < 2; nib++) {
-			uint32_t w = chips_raw[(v >> (4 * nib)) & 0xF];
+			uint32_t chips_word = chips_raw[(byte_value >> (4 * nib)) & 0xF];
 
-			for (int c = 0; c < 32; c++, k++) {
-				int a = ((w >> (31 - c)) & 1) ? amp : -amp;
-				int16_t *rail = out + (k & 1); /* I or Q */
+			for (int chip_index = 0; chip_index < 32; chip_index++, k++) {
+				bool chip_set = ((chips_word >> (31 - chip_index)) & 1) != 0;
 
-				for (int m = 0; m < 4; m++) {
-					rail[2 * (2 * k + m)] +=
-						(int16_t)(a * half_sine[m] / 1000);
-				}
+				modulate_chip(out + (k & 1), k, chip_set ? amp : -amp);
 			}
 		}
 	}
-	return ns;
+	return count_samples;
 }
 
-/* Append FCS (little endian) to buf[0..n-1]; returns new length. */
-size_t ieee154_phy_append_fcs(uint8_t *buf, size_t n)
+/* Append FCS (little endian) to buf[0..length_bytes-1]; returns new length. */
+size_t ieee154_phy_append_fcs(uint8_t *buf, size_t length_bytes)
 {
-	uint16_t c = crc16(buf, n);
+	uint16_t crc = crc16(buf, length_bytes);
 
-	buf[n] = c & 0xFF;
-	buf[n + 1] = c >> 8;
-	return n + 2;
+	buf[length_bytes] = crc & 0xFF;
+	buf[length_bytes + 1] = crc >> 8;
+	return length_bytes + 2;
 }

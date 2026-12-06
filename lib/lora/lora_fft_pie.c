@@ -19,29 +19,29 @@ extern int dsps_fft2r_sc16_aes3_(int16_t *data, int n, int16_t *w);
  * the size is a power of two (the receiver only has those). */
 uint8_t dsps_fft2r_sc16_initialized = 1;
 
-__attribute__((visibility("hidden"))) int dsp_is_power_of_two(int x)
+__attribute__((visibility("hidden"))) int dsp_is_power_of_two(int value)
 {
-	return x > 0 && (x & (x - 1)) == 0;
+	return value > 0 && (value & (value - 1)) == 0;
 }
 
 /*
  * The vector registers are not part of the thread context: no other thread may run on this CPU
  * while they are live, so interrupts are off for the transform (4 us at N 128, 50 us at N 4096).
- * x and tw are 16 byte aligned.
+ * data and twiddles are 16 byte aligned.
  */
-ESP_SDR_CODE(PACED_SAMPLE, lora_fft_pie) __attribute__((noinline)) void lora_fft_pie(int16_t *x, uint32_t n, const int16_t *tw)
+ESP_SDR_CODE(PACED_SAMPLE, lora_fft_pie) __attribute__((noinline)) void lora_fft_pie(int16_t *data, uint32_t point_count, const int16_t *twiddles)
 {
 	unsigned int key = arch_irq_lock();
 
 	esp_sdr_pie_enable();
-	(void)dsps_fft2r_sc16_aes3_(x, (int)n, (int16_t *)tw);
+	(void)dsps_fft2r_sc16_aes3_(data, (int)point_count, (int16_t *)twiddles);
 	arch_irq_unlock(key);
 }
 
 /* The transform inside lora_pie_begin()/lora_pie_end(): the caller holds the interrupt lock and has the unit on. */
-ESP_SDR_CODE(PACED_SAMPLE, lora_fft_pie_held) __attribute__((noinline)) void lora_fft_pie_held(int16_t *x, uint32_t n, const int16_t *tw)
+ESP_SDR_CODE(PACED_SAMPLE, lora_fft_pie_held) __attribute__((noinline)) void lora_fft_pie_held(int16_t *data, uint32_t point_count, const int16_t *twiddles)
 {
-	(void)dsps_fft2r_sc16_aes3_(x, (int)n, (int16_t *)tw);
+	(void)dsps_fft2r_sc16_aes3_(data, (int)point_count, (int16_t *)twiddles);
 }
 
 /* The vector unit for a run of kernel calls (lora_pie.S): interrupts off, unit enabled. */
