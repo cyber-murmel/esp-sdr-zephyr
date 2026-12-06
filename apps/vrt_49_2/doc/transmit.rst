@@ -61,6 +61,12 @@ so and does nothing (it used to print ``start failed: -134``).
     ``esp_sdr_init()`` and the first tune (2437): the ownership register before and after each,
     the MAC's counters around it, the canary, the time. A failing tune leaves the board counted as
     not tuned (``tx tone`` refuses until a tune succeeds).
+    The frequency (and the LO offset) is the carrier of every transmit run after it: each receive start tunes the
+    LO to the receive frequency, so the mode owner puts it back to this one before a run starts (a few hundred
+    microseconds to some milliseconds on the switch from receive to transmit, none when the LO is there already), and
+    the RF gate (``tx tone ... rf``, a network run with RF) judges this carrier, not where the LO is. The next
+    receive start tunes to the receive frequency again. The network has no frequency of its own for a run
+    (``setFrequency(TX)`` of the Soapy module is only noted): it is this one.
 ``tx tone <20|40> <seconds> [rf] [amp 1..40] [k 1..175] [fmt iq8|w32] [verify 0|1]``
     A tone of k cycles per 351 samples (default 18, 1026 kHz at 20 MS/s), amplitude amp of 511
     counts (default 4), sent as packets of 351 (w32) or 702 (iq8) samples by the injector through the
@@ -68,7 +74,7 @@ so and does nothing (it used to print ``start failed: -134``).
     the model clock. ``fmt`` is the payload (8+8 bit or ready words), ``verify 1`` reads the written
     window back against the tone. Without ``rf`` the transmit chain stays off. With ``rf`` the
     library's loop transmit start turns the chain on, then CPU 1 restarts the index; allowed only when the
-    carrier (the library's tuned frequency and LO offset) plus and minus the tone lies inside 2400 to
+    carrier (the frequency and LO offset of ``tx init``) plus and minus the tone lies inside 2400 to
     2483.5 MHz with a 1 MHz guard at each edge. Returns at once; the summary prints when the run
     ends. The amp is the level: the S31's chain-on ignores the library's power step.
 ``tx kern [ref|fast|pie]``

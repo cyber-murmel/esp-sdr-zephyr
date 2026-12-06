@@ -7,13 +7,14 @@ The receive path of apps/vrt_49_2 (former stream_eth)
 This is the README of the receive-only app ``apps/stream_eth``, which ``apps/vrt_49_2`` replaced on 2026-11-29, kept as
 the reference of the receive path: the packets, the MTU table, the send path, the changes in the Zephyr fork,
 the host tool ``vrt_udp``. What changed: the ``stream`` shell command is ``vrt`` (``vrt status``, ``vrt rx start|stop``,
-``vrt mtu``; ``stream bench`` and the CPU load measurement are gone), the build and the images are those of
+``vrt mtu``; ``stream bench``, ``stream start``/``stop`` and the CPU load measurement are gone), the build and the images are those of
 ``../README.rst``, the control port is shared with the transmit mode, and the figures below are those of the
 receive-only image (the measurements of this one are in ``../README.rst``). The sources are in ``../src`` (``rx_*.c``,
 ``vrt_cmd.c``, ``net.c``), the host tools in ``../tools``. Names that changed: the old ``src/radio.c`` is ``../src/rx_radio.c``,
 ``txpath.c`` is ``rx_send.c``, ``ctl.c`` is ``vrt_cmd.c`` (the VITA 49.2 command packets), ``rx_ctl.c`` (the control thread's
 receive side) and ``net.c`` (the socket), ``stream_eth.h`` is ``vrt_app.h``; the Kconfig names (``CONFIG_APP_VRT_*``)
-are the same, except that ``CONFIG_APP_VRT_RAMFUNC`` is gone.
+are the same, except that ``CONFIG_APP_VRT_RAMFUNC`` is gone. The ramfunc and coalescing configuration files of the
+receive-only app are gone too.
 
 The ESP32-S31-Function-CoreBoard's gapless receive (the diag16 ring, 8 bit I/Q) as VITA 49.2
 signal data over UDP on its gigabit Ethernet. Target 40 MS/s (80 MB/s of samples, 640 Mb/s, about
@@ -27,8 +28,8 @@ datagrams/s beside 40 MS/s without one. The ring consumer must really be pinned 
 that, floods cost 45k to 135k samples and one run in about 70 lost 0.6 s (not seen since, no proof
 that it had the same cause). Ten minutes at 40 MS/s over IPv6 (before the pinning): no sample
 dropped by the board, 0.014 % lost on the way to a host under memory pressure. The ramfunc,
-coalescing and product options made one core worse. Figures marked *estimate* are arithmetic.
-Refused settings, busy, takeover and ``stream stop``/``start`` are tried on the board; a second MAC
+coalescing and product options (configuration files of the old app) made one core worse. Figures marked *estimate* are arithmetic.
+Refused settings, busy, takeover and ``vrt rx stop``/``start`` are tried on the board; a second MAC
 on one IP is not. **CONFIG_FPU_SHARING=y is needed** (the command handling uses floating
 point; without it gain commands were refused at random when another thread had the FPU).
 
@@ -53,19 +54,18 @@ offset 0 (``../README.rst``). The overlay turns on ``eth``, ``mdio`` and ``phy``
 (it shares GPIO13 and 14 with RGMII TX_CLK and RX_CLK). The diag16 pads (GPIO 20 to 25, 36 to 40,
 42 to 44, 47, 48) are none of the Ethernet pins (GPIO 4 to 19).
 
-Build options, each a configuration file to add with ``-Dvrt_49_2_EXTRA_CONF_FILE=...`` so that each lever
-can be measured on its own:
-
 SMP is the default (``prj.conf``): ring consumer on CPU 0, sender on CPU 1 (S31 SMP is
 experimental in Zephyr, 20 times fewer losses than one core here).
+
+Build options, each a configuration file to add with ``-Dvrt_49_2_EXTRA_CONF_FILE=...`` (the variants of
+``sample.yaml``; ``../README.rst`` has the rest):
+
 ``onecore.conf``
-  One core, both threads on CPU 0 (the old default).
-``ramfunc.conf``
-  The sender and the driver's transmit path and interrupt run from internal RAM.
-``coalesce.conf``
-  A transmit completion interrupt on one frame in eight.
+  One core, both threads on CPU 0 (receive only: no transmit mode, no 80 MS/s).
 ``product.conf``
-  RAM functions, coalescing, no network statistics and no net shell, ``NET_TC_TX_COUNT=0``.
+  No network statistics, no net shell, no kernel shell, ``NET_TC_TX_COUNT=0``.
+``injector.conf``
+  The shell's tone injector (``tx tone``, ``tx inject``); a network run is refused in this build.
 
 Other levers are plain Kconfig: ``CONFIG_ETH_ESP32_DWC_TX_THRESHOLD`` (0 is 64 bytes, 1 128, 2 192,
 3 256 in the 256 byte FIFO), ``CONFIG_DWMAC_NB_TX_DESCS`` (up to 128), ``CONFIG_APP_VRT_CELLS``,
@@ -122,7 +122,8 @@ subscriber has 60 a second of its own, outside the 300), cookie answers 5 a seco
 100 in all (the subscriber's refresh is not in the 100), so a flood cannot shut the subscriber out. A command is not a subscription. A cancellation command packet does not stop
 the stream: ``VRTX`` + cookie does.
 
-``stream stop`` on the UART stops the stream and refuses subscriptions until ``stream start``.
+``vrt rx stop`` on the UART stops the receive mode until ``vrt rx start``; the subscriber stays, and may still
+transmit.
 The board streams to the datagram's source address and port **from its own port 4992**, so a
 host's firewall passes the packets as replies, from the address the host sent to. If that
 address goes away (a new DHCP lease) the stream stops. An ICMP port unreachable does not stop
@@ -141,7 +142,7 @@ Packets
 *******
 
 Every packet has the largest payload the MTU allows in whole 32-bit words. The MTU is the
-interface's, at most ``CONFIG_APP_VRT_MTU_CAP`` (1492, what the lab router announces; ``stream mtu
+interface's, at most ``CONFIG_APP_VRT_MTU_CAP`` (1492, what the lab router announces; ``vrt mtu
 1500`` on a direct cable). No IP fragments: don't-fragment is set on IPv4.
 
 ======================  ========  =========  ==========  ==========  ===========
@@ -250,7 +251,7 @@ on the board.
 Cycle estimate per packet at 320 MHz (*estimate, not measured*): sink copy 0.64 cycles a byte, 900
 cycles a packet; header and checksums 300 (IPv4) or 1800 (IPv6, 3 cycles a byte of checksum); over-range
 scan at stride 4 about 700; driver send about 300, completion about 200, interrupt about 1500 a frame
-(less with ``coalesce.conf``). About 3 to 4k cycles a packet in all, against 5.76k available per core at 40 MS/s on
+(less with ``CONFIG_ETH_DWMAC_TX_IRQ_EVERY``, below). About 3 to 4k cycles a packet in all, against 5.76k available per core at 40 MS/s on
 one core: so 40 MS/s on one core is not out of reach and certainly not sure, two cores
 (the default build) have room. 20 MS/s is half of that.
 
@@ -279,20 +280,19 @@ All behaviour neutral for the other chips with the default options.
 Shell (UART console)
 ********************
 
-``stream status``
-  subscriber, MTU and packet size, packets, bytes, context packets, descriptor waits, nodes,
-  nodes dropped (staging full), ring skips, MAC TX underflows, CPU free per CPU.
-``stream start``
-  allows subscriptions again after ``stream stop``.
-``stream stop``
-  stops the stream and drops the subscriber.
-``stream mtu [bytes]``
-  the IP packet size the stream may use (576 to 1500).
-``stream bench <pkt bytes> <seconds> [rate pkt/s]``
-  stops the radio and sends synthetic VRT packets of that size (UDP payload, at most what the MTU
-  allows) to the current subscriber (subscribe first, ``VRTS``), through the same builder and MAC path,
-  as fast as possible or paced: packets/s, Mb/s on the wire and of samples, cycles per packet
-  (build and submit), descriptor waits, late packets (paced), MAC TX underflows.
+``vrt status``
+  mode, stream on or off with frequency, rate and gain, subscriber, MTU, packets, bytes, context packets, nodes
+  dropped, gaps, ring skips, start counters, cycles per node and frame, last tune and ring error, VITA 49.2 command
+  counters, MAC TX underflows.
+``vrt mode`` and ``vrt check``
+  the mode machine, switch times, canaries; the canaries now.
+``vrt rx start`` | ``vrt rx stop``
+  the receive mode may exist (it runs while a subscriber is there) or not; the subscriber stays.
+``vrt mtu [bytes]``
+  the IP packet size the stream may use.
+``vrt refuse``, ``vrt edge``, ``vrt lsb``, ``vrt level``
+  tests and diagnoses of the 80 MS/s start (``../README.rst``); ``tx ...``: the transmit mode, ``transmit.rst``.
+  The old ``stream bench`` is gone.
 
 Host tool and tests
 *******************
