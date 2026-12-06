@@ -263,6 +263,8 @@ struct esp_sdr_tx_dac_stats {
 	uint32_t fill_us[2], fill_blocks[2], fill_cpu[2];
 	/** The vector interpolator passed its self-test and is in use. */
 	bool simd;
+	/** The whole-segment vector interpolation by 8 passed its self-test too. */
+	bool simd8;
 	/** Time between consecutive bank switches: sum and maximum in us. */
 	uint32_t switch_us_sum, switch_us_max;
 	/** Least time left between a finished fill and its bank switch, in us. */

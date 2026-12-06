@@ -2019,3 +2019,17 @@ bool esp_sdr_ring_active(void)
 {
 	return atomic_get(&active) != 0;
 }
+
+/*
+ * Bank 0 is the CPUs' again: no run is active (loop_finish() clears the dump engine and restores
+ * the SRAM usage register before it clears the flag) and the register's MAC dump field does not
+ * select bank 0, so an engine that was left running or an interrupted restore shows too.
+ */
+bool esp_sdr_ring_bank0_free(void)
+{
+	uint32_t usage = REG_READ(SENSITIVE_INTERNAL_SRAM_USAGE_3_REG);
+
+	return atomic_get(&active) == 0 &&
+	       ((usage & SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE_M) >>
+		SENSITIVE_INTERNAL_SRAM_MAC_DUMP_USAGE_S & BIT(0)) == 0U;
+}

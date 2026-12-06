@@ -46,8 +46,13 @@
 #define TX_LEAD_SAMPLES (TX_RATE_KHZ * (CONFIG_ESP_SDR_TX_DAC_PREBUF_MS + 1U) + TX_CHUNK_SAMPLES)
 /* Zeros after the frame, 1 ms. */
 #define TX_TAIL_SAMPLES TX_RATE_KHZ
-/* Input queued ahead of the air at most: half the ring, so a late renderer never laps it. */
-#define TX_QUEUE_MAX_SAMPLES (CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES / 2U)
+/* Input queued ahead of the air at most: half the ring, so a late renderer never laps it. A small ring
+ * cannot spare that: the DAC's filler reads up to one block (16380 outputs, 2048 inputs at x8)
+ * ahead of the air, and the queue must not lap it, so then the ring less two blocks and a chunk.
+ */
+#define TX_RING_HALF (CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES / 2U)
+#define TX_RING_LESS_FILL (CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES - 2U * 2048U - TX_CHUNK_SAMPLES)
+#define TX_QUEUE_MAX_SAMPLES MAX(TX_RING_HALF, TX_RING_LESS_FILL)
 /* No progress for this long: the player does not run. */
 #define TX_STALL_MS 2000
 /* The player starts the front end before the first sample and the banks flush after the last. */
@@ -234,7 +239,11 @@ static int s3tx_start_stream(const struct shell *sh, const struct s3tx_plan *pla
 	}
 	ret = esp_sdr_tx_start((uint64_t)plan->lo_mhz * 1000000U, TX_RATE_HZ);
 	if (ret != 0) {
-		shell_error(sh, "tx start failed: %d (LO %u MHz)", ret, U(plan->lo_mhz));
+		if (ret == -EBUSY) {
+			shell_error(sh, "tx start refused: the receiver or the player is busy");
+		} else {
+			shell_error(sh, "tx start failed: %d (LO %u MHz)", ret, U(plan->lo_mhz));
+		}
 		return ret;
 	}
 	if (esp_sdr_tx_get_gain() != s3tx.gain || esp_sdr_tx_get_gain() > CONFIG_APP_LORA_TX_GAIN_MAX) {
@@ -668,10 +677,10 @@ static int cmd_dac(const struct shell *sh, size_t argc, char **argv)
 	ARG_UNUSED(argv);
 	esp_sdr_tx_dac_get_stats(&dac);
 	shell_print(sh, "dac: played=%u dropped=%u underruns=%u overruns=%u switches=%u errors=%u "
-			"restarts=%u interp=%u elapsed_us=%u simd=%u",
+			"restarts=%u interp=%u elapsed_us=%u simd=%u/%u",
 		    U(dac.played), U(dac.dropped), U(dac.underruns), U(dac.overruns),
 		    U(dac.switches), U(dac.errors), U(dac.restarts), U(dac.interp),
-		    U(dac.elapsed_us), dac.simd);
+		    U(dac.elapsed_us), dac.simd, dac.simd8);
 	shell_print(sh, "dac: fill_us=%u/%u blocks=%u/%u cpu=%u/%u fill_us_max=%u slack_us_min=%d "
 			"wake_late_us_max=%u idle_us_max=%u switch_us_max=%u start_margin_us=%d",
 		    U(dac.fill_us[0]), U(dac.fill_us[1]), U(dac.fill_blocks[0]),

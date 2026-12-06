@@ -296,6 +296,9 @@ void esp_sdr_ring_set_idle(esp_sdr_ring_idle_t fn, void *user);
 /** @return Whether esp_sdr_ring_run() is running. */
 bool esp_sdr_ring_active(void);
 
+/** @return Whether SRAM bank 0 is the CPUs' (no run, dump engine off bank 0). */
+bool esp_sdr_ring_bank0_free(void);
+
 /**
  * @brief The running ring's position, from any CPU.
  *

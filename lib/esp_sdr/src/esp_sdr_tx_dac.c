@@ -23,6 +23,7 @@
 #include <esp_sdr/esp_sdr.h>
 #include <esp_sdr/esp_sdr_place.h>
 #include <esp_sdr/esp_sdr_tx.h>
+#include <esp_sdr/esp_sdr_ring.h>
 #include <esp_sdr/esp_sdr_xtensa.h>
 
 #include "esp_sdr_priv.h"
@@ -37,8 +38,19 @@ LOG_MODULE_DECLARE(esp_sdr, CONFIG_ESP_SDR_LOG_LEVEL);
 
 BUILD_ASSERT(IS_POWER_OF_TWO(RING_SIZE), "ring size must be a power of two");
 
+#ifdef CONFIG_ESP_SDR_TX_DAC_RING_BANK0
+/*
+ * Packed input samples, I in the upper half word, in SRAM bank 0: the receive ring's dump engine
+ * owns it while that runs, so the stream refuses to start then (esp_sdr_ring_bank0_free()).
+ */
+extern uint32_t __esp_sdr_bank0_start[];
+BUILD_ASSERT(RING_SIZE * sizeof(uint32_t) == DUMP_BANK_SIZE,
+	     "ESP_SDR_TX_DAC_RING_BANK0: ESP_SDR_TX_DAC_RING_SAMPLES must be 16384");
+#define ring ((uint32_t *)__esp_sdr_bank0_start)
+#else
 /* Packed input samples, I in the upper half word. PSRAM: written by the network thread. */
 ESP_SDR_BUF_DEFINE(BULK, uint32_t, ring, [RING_SIZE], 4, NONE);
+#endif
 
 #define NFILL       2
 /* One full bank per block. */
@@ -86,6 +98,11 @@ int esp_sdr_dac_stream_start(uint64_t freq_hz, uint32_t rate_hz)
 	if (freq_hz % 1000000U != 0U) {
 		return -EINVAL;
 	}
+#ifdef CONFIG_ESP_SDR_TX_DAC_RING_BANK0
+	if (!esp_sdr_ring_bank0_free()) {
+		return -EBUSY;
+	}
+#endif
 	if (!atomic_cas(&running, 0, 1)) {
 		return -EBUSY;
 	}
@@ -164,16 +181,40 @@ static inline uint32_t dac_word(int32_t acc_i, int32_t acc_q)
 
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
 void esp_sdr_pie_ramp(uint32_t *dst, uint32_t groups, const int32_t *vec);
+void esp_sdr_pie_interp8(uint32_t *dst, uint32_t *raw, uint32_t nseg, const int16_t *tab,
+			 int16_t *abuf, int16_t *bbuf);
 #endif
 
 /* Set by the boot self-test: the vector ramp matched the scalar one bit for bit. */
 static bool pie_ok;
+/* Set by the boot self-test: the whole-segment vector interpolation by 8 matched as well. */
+static bool pie_fast8;
 
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
 /* Lane starts and steps for the vector ramp, then its two constant masks. */
 static int32_t pie_vec[24] __aligned(16) ESP_SDR_DATA(TABLE, pie_vec) = {
 	[16] = 0x3ff, 0x3ff, 0x3ff, 0x3ff, 0xffc00, 0xffc00, 0xffc00, 0xffc00,
 };
+
+/*
+ * Constants of esp_sdr_pie_interp8, eight int16x8 vectors: 1, 512, 4, the 0xffff word mask,
+ * 64 j for j = 0..3 and 4..7 (one value per word), the lane weights (I 512, Q 8) and the
+ * 0xfffff word mask.
+ */
+#define P8(v) (v), (v), (v), (v), (v), (v), (v), (v)
+#define PJ(j) (64 * (j)), (64 * (j))
+static const int16_t pie_tab8[64] __aligned(16) ESP_SDR_DATA(TABLE, pie_tab8) = {
+	P8(1), P8(512), P8(4), -1, 0, -1, 0, -1, 0, -1, 0,
+	PJ(0), PJ(1), PJ(2), PJ(3), PJ(4), PJ(5), PJ(6), PJ(7),
+	512, 8, 512, 8, 512, 8, 512, 8, -1, 0xf, -1, 0xf, -1, 0xf, -1, 0xf,
+};
+
+/* Segments per call of the vector interpolation; the scratch below is for one caller at a time. */
+#define I8_SEGS 64U
+#define I8_WORDS (I8_SEGS + 4U)
+static uint32_t i8_raw[I8_WORDS] __aligned(16) ESP_SDR_DATA_F(SCRATCH, i8_raw, NOINIT);
+static int16_t i8_a[2 * I8_WORDS] __aligned(16) ESP_SDR_DATA_F(SCRATCH, i8_a, NOINIT);
+static int16_t i8_b[2 * I8_WORDS] __aligned(16) ESP_SDR_DATA_F(SCRATCH, i8_b, NOINIT);
 #endif
 
 /*
@@ -261,6 +302,23 @@ static void fill(uint32_t *dst, uint64_t out, uint32_t out_count)
 	uint32_t next_word, cur_word = input_words[idx & mask];
 
 	while (out_count > 0U) {
+#if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
+		/* Whole segments by 8 on the vector unit: dst on a 16-byte boundary. */
+		if (pie_fast8 && factor == 8U && j == 0U && out_count >= 8U &&
+		    ((uintptr_t)dst & 15U) == 0U) {
+			uint32_t nseg = MIN(out_count / 8U, I8_SEGS);
+
+			for (uint32_t k = 0; k <= nseg; k++) {
+				i8_raw[k] = input_words[(idx + k) & mask];
+			}
+			esp_sdr_pie_interp8(dst, i8_raw, nseg, pie_tab8, i8_a, i8_b);
+			dst += 8U * nseg;
+			out_count -= 8U * nseg;
+			idx += nseg;
+			cur_word = input_words[idx & mask];
+			continue;
+		}
+#endif
 		uint32_t cnt = MIN(factor - j, out_count);
 		int32_t acc_i = to_fx(cur_word >> 16, I_FRAC),
 			acc_q = to_fx(cur_word & 0xffffU, Q_FRAC);
@@ -794,6 +852,78 @@ static bool pie_selftest(void)
 	LOG_INF("tx dac: vector ramp self-test passed");
 	return true;
 }
+
+/*
+ * The vector interpolation by 8 against the scalar fill: random and full scale input (both
+ * signs, the largest steps), a start inside a segment, a count ending inside one, an input ring
+ * that wraps, more segments than one call takes. Needs pie_ok; leaves the globals as found.
+ */
+static bool pie_fast8_selftest(void)
+{
+	uint32_t *got = __esp_sdr_bank1_start, *want = __esp_sdr_bank1_start + 2048;
+	const uint32_t saved_interp = interp, saved_in_base = in_base, saved_src_base = src_base,
+		       saved_src_mask = src_mask;
+	const uint32_t *const saved_src = src;
+	uint32_t rng = 12345U;
+	bool ok = true;
+
+	interp = 8U;
+	in_base = 100U;
+	src = stage;
+	src_base = 0U;
+	src_mask = 127U; /* the ring wraps inside the test */
+	pie_fast8 = false;
+	for (uint32_t pattern = 0; pattern < 4U && ok; pattern++) {
+		for (uint32_t k = 0; k < 128U; k++) {
+			rng = rng * 1664525U + 1013904223U;
+			switch (pattern) {
+			case 0:
+				stage[k] = rng;
+				break;
+			case 1: /* largest steps */
+				stage[k] = (k & 1U) ? 0x7fff8000U : 0x80007fffU;
+				break;
+			case 2: /* full scale, a few sign changes */
+				stage[k] = ((rng & 0x100U) ? 0x7fff0000U : 0x80000000U) |
+					   ((rng & 0x200U) ? 0x7fffU : 0x8000U);
+				break;
+			default: /* small steps around zero and the rounding edges */
+				stage[k] = ((rng >> 8) & 0x003f003fU) | ((rng & 0x20U) ? 0xffc0ffc0U : 0U);
+				break;
+			}
+		}
+		for (uint32_t trial = 0; trial < 6U && ok; trial++) {
+			static const uint32_t starts[] = {0, 3, 8, 21};
+			static const uint32_t counts[] = {8, 61, 200, 520, 1000, 640};
+			static const uint32_t offs[] = {0, 4, 8, 1, 12, 16};
+			uint32_t start = starts[trial & 3U], cnt = counts[trial],
+				 off = offs[trial];
+
+			pie_fast8 = false;
+			memset(want, 0xa5, 1100U * sizeof(uint32_t));
+			fill(want + off, start, cnt);
+			pie_fast8 = true;
+			memset(got, 0xa5, 1100U * sizeof(uint32_t));
+			fill(got + off, start, cnt);
+			if (memcmp(got, want, 1100U * sizeof(uint32_t)) != 0) {
+				LOG_ERR("tx dac: vector interpolation mismatch (pattern %u, trial "
+					"%u), using the scalar one",
+					pattern, trial);
+				ok = false;
+			}
+		}
+	}
+	pie_fast8 = false;
+	interp = saved_interp;
+	in_base = saved_in_base;
+	src = saved_src;
+	src_base = saved_src_base;
+	src_mask = saved_src_mask;
+	if (ok) {
+		LOG_INF("tx dac: vector interpolation self-test passed");
+	}
+	return ok;
+}
 #endif
 
 /* One filler per core: both cores interpolate each block. */
@@ -801,6 +931,7 @@ static int fillers_init(void)
 {
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
 	pie_ok = pie_selftest();
+	pie_fast8 = pie_ok && pie_fast8_selftest();
 #endif
 	k_sem_init(&half_sem, 0, 1);
 	k_sem_init(&half_done_sem, 0, 1);
@@ -897,5 +1028,6 @@ void esp_sdr_tx_dac_get_stats(struct esp_sdr_tx_dac_stats *out)
 	*out = stats;
 #if defined(CONFIG_ESP_SDR_TX_DAC_SIMD)
 	out->simd = pie_ok;
+	out->simd8 = pie_fast8;
 #endif
 }

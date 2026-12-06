@@ -735,6 +735,17 @@ config ESP_SDR_TX_DAC_RING_SAMPLES
 	int "Input ring size in samples (PSRAM, 4 bytes each, power of two)"
 	default 262144
 
+config ESP_SDR_TX_DAC_RING_BANK0
+	bool "Keep the input ring in SRAM bank 0 (16384 samples)"
+	depends on ESP_SDR_RING
+	help
+	  The ring then is 16384 samples (64 KiB) in the bank 0 the continuous
+	  receive ring (ESP_SDR_RING) reserves, not in PSRAM: the player reads
+	  it once a block, and a PSRAM read costs more than the block's budget.
+	  Set ESP_SDR_TX_DAC_RING_SAMPLES to 16384. Bank 0 belongs to the
+	  receive ring's dump engine while it runs, so the TX stream refuses to
+	  start (-EBUSY) while that ring runs.
+
 config ESP_SDR_TX_DAC_PREBUF_MS
 	int "Input buffered before playback starts, in ms"
 	default 20
