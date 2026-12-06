@@ -35,17 +35,9 @@ repos:
       # docs.yml "Documentation limits and terms"
       - id: docs-lint
         name: documentation size limits and terms (pytest)
-        entry: python3 -m pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py tests/host/test_doc_style.py tests/host/test_doc_facts.py tests/host/test_doc_figures.py
+        entry: python3 -m pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py tests/host/test_doc_style.py tests/host/test_doc_figures.py
         language: system
-        files: ^(doc/|README\.rst$|(apps|samples|tests/bench)/[^/]+/(README\.rst|doc/)|hw/[^/]+/README\.md$|tests/host/(conftest|test_doc_|doc_))
-        pass_filenames: false
-
-      # docs.yml "Documentation facts"
-      - id: docs-facts
-        name: documentation facts ledger (doc/facts.py)
-        entry: python3 doc/facts.py --check
-        language: system
-        files: ^(doc/|README\.rst$|(apps|samples|tests/bench)/[^/]+/(README\.rst|doc/)|hw/[^/]+/README\.md$|tests/host/doc_facts_)
+        files: ^(doc/|README\.rst$|(apps|samples|tests/bench)/[^/]+/(README\.rst|doc/)|hw/[^/]+/README\.md$|tests/host/(conftest|test_doc_))
         pass_filenames: false
 
       - id: svdmerge

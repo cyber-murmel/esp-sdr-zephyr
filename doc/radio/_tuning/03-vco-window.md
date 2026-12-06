@@ -15,6 +15,7 @@ After the vendor's calibration, `0x62:12[3:2]` (RFPLL_VCO_WINDOW) compares the r
 - The capacitor code has 9 bits: `0x62:5` plus 256 times `0x62:7[2]`. Below the window the calibration pins the code at its maximum: 383 on the S3 and 351 on the C6.
 - Repeated calibrations at one frequency land a few codes apart.
 - `0x62:12[1]` is set from about 2700 MHz up on both chips, `0x62:12[0]` below about 2412 MHz on the C6. Their meaning is unknown.
-- The fields are RFPLL_R12 on the register pages ([ESP32-S3 registers](../../dev/registers-esp32s3.md#register-rfpll_r12-0x6212), [ESP32-C6 registers](../../dev/registers-esp32c6.md#register-rfpll_r12-0x6212)).
+- The window flag is RFPLL_R12 on the register pages ([ESP32-S3](../../dev/registers-esp32s3.md#register-rfpll_r12-0x6212), [ESP32-C6](../../dev/registers-esp32c6.md#register-rfpll_r12-0x6212)).
+- The capacitor code is RFPLL_R5 and RFPLL_R7 ([ESP32-S3](../../dev/registers-esp32s3.md#register-rfpll_r5-0x625), [ESP32-C6](../../dev/registers-esp32c6.md#register-rfpll_r5-0x625)).
 :::
 

@@ -146,8 +146,9 @@ Enabling it
 ``esp_sdr_init()`` takes over the radio the Wi-Fi driver brought up; do not scan, connect or start
 an access point while using it.
 
-Some sample paths run without the Wi-Fi driver: `Samples in and out <doc/samples/index.md>`__
-lists them under "Radio without the Wi-Fi driver". Chip details are in
+Some sample paths run without the Wi-Fi driver.
+`The sample chain <doc/samples/chain.md#radio-without-the-wi-fi-driver>`__ lists them per chip.
+Chip details are in
 `The radio <doc/radio/index.md>`__.
 
 Documentation

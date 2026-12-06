@@ -52,7 +52,7 @@ Do not mix the two: "measured" on a register page is a confidence level, "measur
 
 ### Measurement logs
 
-- [Tuning measurements](tuning-measurements.md): a log of the tuning bench runs, with dates and ranges.
+- [Tuning bench](tuning-measurements.md): a log of the tuning bench runs, with dates and ranges.
 - [Gain bench](gain-measurements.md): setups, dates and tables behind Gain, Filters and Impairments.
 - [Crystal calibration measurements](crystal-calibration-measurements.md): the bench log behind the crystal calibration guide: captures, P4 timings and the failed cell episodes.
 - [Coexistence measurements](coexistence-measurements.md): the dated bench runs behind Coexistence.

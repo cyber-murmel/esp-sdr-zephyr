@@ -6,10 +6,7 @@ R1 opener, R2 addresses, R3 dates, R5 sentences, R6 blocks, R8 further reading, 
 blocks, and the em dash (U+2014) anywhere. The rules look at a page's kind (conftest.page_kind) and
 at the zone of a line (conftest.classify): main text, collapsed block, table, heading, code or skip.
 
-Ratchet: doc_style_known.json holds {rule: {path: count}}, the hits of each file when it was
-recorded. A rule passes while no file has more hits than recorded, fails when one does (or an
-unrecorded file has hits) and warns when a count shrank or an entry is stale. DOC_STYLE_RECORD=1
-rewrites the file. The em dash has no ratchet.
+Each rule fails on any hit; the failure lists the first 20 as path:line: message.
 
 Run as a script for the stage report: python3 tests/host/test_doc_style.py prints the hits and
 pages per rule; --page PATH lists every hit of one page and its fragments.
@@ -18,12 +15,9 @@ Marker: end a Markdown line with `<!-- hex-ok -->` (RST: a comment line `.. hex-
 paragraph) when it names a hex count or protocol constant that is not an address (R2 skips it).
 Excluded from every rule: apps/vrt_49_2/, doc/apps/vrt_49_2/ and the generated register pages."""
 
-import json
-import os
 import posixpath
 import re
 import sys
-import warnings
 from collections import Counter
 from pathlib import Path
 
@@ -32,7 +26,6 @@ import pytest
 from conftest import (MAIN_PATH_KINDS, MD_INCLUDE, REPO, classify, doc_sources, is_fragment, page_kind, page_of,
                       placeholder_target, rendered, rst_heading_map)
 
-KNOWN_FILE = Path(__file__).with_name("doc_style_known.json")
 EXCLUDED_PREFIXES = ("apps/vrt_49_2/", "doc/apps/vrt_49_2/")
 EM_DASH = chr(0x2014)
 
@@ -534,15 +527,6 @@ def counts(hits):
     return dict(sorted(Counter(path for path, _, _ in hits).items()))
 
 
-def known():
-    return json.loads(KNOWN_FILE.read_text()) if KNOWN_FILE.exists() else {}
-
-
-def record():
-    data = {rule: counts(hits) for rule, hits in all_hits().items() if hits}
-    KNOWN_FILE.write_text(json.dumps(data, sort_keys=True, indent=1) + "\n")
-
-
 # ---- the tests --------------------------------------------------------------------------------
 
 def test_every_source_has_a_kind():
@@ -563,26 +547,8 @@ def test_no_em_dash():
 
 @pytest.mark.parametrize("rule", sorted(RULES, key=lambda r: int(r[1:])))
 def test_rule(rule):
-    if os.environ.get("DOC_STYLE_RECORD") == "1":
-        record()
-        return
     hits = all_hits()[rule]
-    now, base = counts(hits), known().get(rule, {})
-    failures, stale = [], []
-    for path, n in now.items():
-        old = base.get(path)
-        if old is None or n > old:
-            first = [h for h in hits if h[0] == path][:10]
-            failures.append(f"{rule} {path}: {n} hits, "
-                            + ("not recorded" if old is None else f"recorded {old}") + "\n"
-                            + "\n".join(f"  {p}:{ln}: {msg}" for p, ln, msg in first))
-        elif n < old:
-            stale.append(f"{path} shrank from {old} to {n}")
-    stale += [f"{path} has no hits any more" for path in base if path not in now]
-    if stale:
-        warnings.warn(f"doc_style_known.json {rule}: " + "; ".join(stale[:10])
-                      + f" ({len(stale)} entries; DOC_STYLE_RECORD=1 updates)")
-    assert not failures, "\n".join(failures)
+    assert not hits, f"{rule}: {len(hits)} hits\n" + "\n".join(f"{p}:{n}: {m}" for p, n, m in hits[:20])
 
 
 # ---- unit tests -------------------------------------------------------------------------------
@@ -810,10 +776,8 @@ def main(argv):
             for p, ln, msg in em_dash(path):
                 print(f"em-dash {p}:{ln}: {msg}")
         return 0
-    base = known()
     for name, hits in all_hits().items():
-        print(f"{name:4} hits {len(hits):5}  pages {len(counts(hits)):4}  "
-              f"recorded {sum(base.get(name, {}).values())}")
+        print(f"{name:4} hits {len(hits):5}  pages {len(counts(hits)):4}")
     kinds = Counter(page_kind(p) for p in doc_sources())
     print("kinds: " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())))
     return 0

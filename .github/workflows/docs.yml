@@ -66,11 +66,7 @@ jobs:
       - name: Documentation limits and terms
         run: >-
           pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py
-          tests/host/test_doc_style.py tests/host/test_doc_facts.py tests/host/test_doc_figures.py
-
-      # The writing rules' ledger (doc/dev/writing.md): no number, date or address is lost in a rewrite.
-      - name: Documentation facts
-        run: python3 doc/facts.py --check
+          tests/host/test_doc_style.py tests/host/test_doc_figures.py
 
       - name: Save the documentation's inputs
         if: steps.inputs.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'

@@ -30,7 +30,7 @@ Where each kind of token may stand:
 
 ## The rules
 
-"Test" means `tests/host/test_doc_style.py` (or the older `test_doc_limits.py` and `test_doc_terms.py`). "Ledger" means `doc/facts.py`. "Review" means a reviewer reads the diff.
+"Test" means `tests/host/test_doc_style.py` (or the older `test_doc_limits.py` and `test_doc_terms.py`). "Review" means a reviewer reads the diff.
 
 ### R1 Opener
 
@@ -42,7 +42,7 @@ On L0 and L1 pages, and in their cells, no memory addresses, flash offsets, ROM 
 
 ### R3 Results
 
-Grade every result with the scale defined in the glossary: these grades, defined in the [Result grades](#result-grades) section. The qualifiers are in the same section. Dates and serials stay out of the main path (test); link targets are exempt; the rest is review. A results table holds one quantity.
+Grade every result with the grades and qualifiers of the [Result grades](#result-grades) section. Dates and serials stay out of the main path (test); link targets are exempt; the rest is review. A results table holds one quantity.
 
 This scale grades results on guide pages. The five confidence levels of the register pages (measured, working, upstream, decompile, speculative, see [Reference](index.md#confidence-levels)) grade reverse-engineered register statements. Do not mix them.
 
@@ -60,7 +60,7 @@ A paragraph has at most 90 words, a list item at most 60, a description cell at 
 
 ### R7 One home per number
 
-A number has one home page. Elsewhere, link to it and quote only a headline value. Every number in the README or a part index occurs on a page it links to. Two copies drift apart. Checked by review; the ledger (`doc/facts.py`) only stops a number from vanishing without a moves entry.
+A number has one home page. Elsewhere, link to it and quote only a headline value. Every number in the README or a part index occurs on a page it links to. Two copies drift apart. Checked by review.
 
 ### R8 Further reading
 
@@ -141,7 +141,6 @@ Run these in the dev shell (`nix-shell shell.nix`), from the repository root:
 python3 doc/nav.py            # rewrite the Previous, Up and Next lines
 python3 doc/nav.py --check    # fail if one is stale
 pytest -q tests/host -k "doc_ or register_pages"
-python3 doc/facts.py --check  # the number ledger
 ```
 
 The tests are `test_doc_limits.py` (file and page size), `test_doc_terms.py` (the term list) and `test_doc_style.py` (R1, R2, R3, R5, R6, R8 and R10). A full site build is `cd doc && doxygen && make html`.

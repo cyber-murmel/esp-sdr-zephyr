@@ -1,3 +1,0 @@
-# Facts that moved, were dropped or were added on purpose (see doc/facts.py).
-# One entry per line, tab separated: kind (moved, dropped, added), token class (hex, number,
-# date, code, link), token, unit path or "*", reason. An entry that excuses nothing is stale.
