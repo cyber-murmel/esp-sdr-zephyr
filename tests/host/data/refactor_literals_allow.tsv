@@ -22,3 +22,66 @@
 994da862	apps/ubertooth	"=a"	Inline asm of the local prof_now() (C5) replaced by esp_sdr_cycles(), the same rsr.ccount on Xtensa
 994da862	apps/ubertooth	#include <zephyr/toolchain.h>	ubt_ctrl.c uses ALWAYS_INLINE (C2 helpers) and the host unit test build did not get the macro, so the header is included where it is used
 994da862	apps/link	#include <zephyr/toolchain.h>	rs.c uses ALWAYS_INLINE for its codec helpers (C5: the file's own RS_INLINE macro is gone); a system header, no behaviour
+602aa72029c6	apps/lora	"%02x"	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"<MHz> <sf 5..12> <bw 203|406|812|1625> <cr 1..4>"	Shell help or usage string of a slora command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"<gain> <inv 0|1> <cfo_hz> <sync> <amp 1..511>"	Shell help or usage string of a slora command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"<hex>: one frame, up to 120 bytes"	Shell help or usage string of a slora command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"<ms> <thr_dbm>: receive, sample the RSSI every ms"	Shell help or usage string of a slora command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"<n> <len> <gap_ms>: n frames, byte 0 is the sequence"	Shell help or usage string of a slora command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"<n> <timeout_ms>"	Shell help or usage string of a slora command; shown to the user and not shared with other code
+602aa72029c6	apps/lora	"Cycles per sample of the renderer, no RF"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"LO %u MHz puts the image below 2400 MHz: a higher channel"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"S3 LoRa transmitter: cfg, opt, show, send, sendn, bench"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"SXRSSI n=%d min=%d mean=%d max=%d above=%d thr=%ld"	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"SXRX %ld len=%d crc=ok rssi=%d snr=%d data="	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"SXRX %ld len=0 crc=bad rssi=%d snr=%d data="	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"SXRX done rx=%ld crc_bad=%u hdr_bad=%u timeout=%u"	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"TX %u fail err=%d"	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"TX %u ok samples=%u late=%u drop=%u pre=%u"	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"TXN sent=%ld of %ld len=%ld late_or_dropped=%u ret=%d"	Output line parsed by the host tools (lora_cap.py and the TX bench scripts); the format is the contract, so it stays a literal
+602aa72029c6	apps/lora	"The DAC player's statistics of the last frame"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"The transmitter's settings"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"bench: frame refused: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"bench: frames=%u samples=%u cycles_per_sample_x100=%u budget_cycles=%u "	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"channel closer above a whole MHz, or a smaller cfo or bandwidth"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"dac: fill_us=%u/%u blocks=%u/%u cpu=%u/%u fill_us_max=%u slack_us_min=%d "	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"dac: played=%u dropped=%u underruns=%u overruns=%u switches=%u errors=%u "	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"frame refused: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"gain limit"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"if %d + cfo %d Hz and bw %u Hz reach 0.45 of the %u Hz rate: a "	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"lo offset failed: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"load_pct=%u"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"prerender_samples=%u ring=%u valid=%u"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"recv failed: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"restarts=%u interp=%u elapsed_us=%u simd=%u/%u"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"rx start failed: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"the live receiver runs: slora rx stop"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"the ring is too small for the prebuffer: ESP_SDR_TX_DAC_RING_SAMPLES or ..._PREBUF_MS"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"the transmitter is busy"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"the transmitter runs: wait for slora tx to end"	Shell help text or refusal message of the slora tx commands, used once
+602aa72029c6	apps/lora	"tx gain %d above the limit %d (CONFIG_APP_LORA_TX_GAIN_MAX)"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"tx gain %d refused: %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"tx gain %ld above the limit %d (CONFIG_APP_LORA_TX_GAIN_MAX)"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"tx gain changed to %d at the start: stopped"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"tx gain reads back %d, not %d"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"tx start failed: %d (LO %u MHz)"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"tx start refused: the receiver or the player is busy"	Error message of one shell command path, printed once with its own errno; no shared constant fits
+602aa72029c6	apps/lora	"tx: ch_khz=%u sf=%u bw=%u cr=%u pre=%u crc=1 sync=0x%02x inv=%u cfo=%d"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"tx: lo_mhz=%u if_hz=%d fs_hz=%u gain=%d gain_max=%d amp=%d amp_i16=%d "	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	"wake_late_us_max=%u idle_us_max=%u switch_us_max=%u start_margin_us=%d"	Status or statistics line of slora tx show, slora tx bench or the DAC player; a printf format used once, split over lines in the source
+602aa72029c6	apps/lora	#include "s3tx.h"	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	apps/lora	#include <esp_sdr/esp_sdr_tx.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	apps/lora	#include <esp_sdr/lora_tx.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	apps/lora	#include <stdbool.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
+602aa72029c6	apps/lora	#include <stdint.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
+602aa72029c6	include	#include <esp_sdr/lora_phy.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	lib/esp_sdr	"%u), using the scalar one"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	lib/esp_sdr	"ESP_SDR_TX_DAC_RING_BANK0: ESP_SDR_TX_DAC_RING_SAMPLES must be 16384"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	lib/esp_sdr	"tx dac: vector interpolation mismatch (pattern %u, trial "	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	lib/esp_sdr	"tx dac: vector interpolation self-test passed"	Log message of the DAC vector interpolation self-test or a build-time assert text, used once
+602aa72029c6	lib/lora	#include <errno.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
+602aa72029c6	lib/lora	#include <esp_sdr/esp_sdr_place.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	lib/lora	#include <esp_sdr/lora_tx.h>	header of the LoRa TX code: the esp_sdr header of the new LoRa transmitter API; no behaviour
+602aa72029c6	lib/lora	#include <math.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
+602aa72029c6	lib/lora	#include <stdlib.h>	header of the LoRa TX code: a system header used by the new code; no behaviour
+602aa72029c6	lib/lora	#include <string.h>	header of the LoRa TX code: a system header used by the new code; no behaviour

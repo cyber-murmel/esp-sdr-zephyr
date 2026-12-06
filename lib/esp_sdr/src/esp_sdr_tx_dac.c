@@ -865,7 +865,7 @@ static bool pie_fast8_selftest(void)
 		       saved_src_mask = src_mask;
 	const uint32_t *const saved_src = src;
 	uint32_t rng = 12345U;
-	bool ok = true;
+	bool passed = true;
 
 	interp = 8U;
 	in_base = 100U;
@@ -873,7 +873,7 @@ static bool pie_fast8_selftest(void)
 	src_base = 0U;
 	src_mask = 127U; /* the ring wraps inside the test */
 	pie_fast8 = false;
-	for (uint32_t pattern = 0; pattern < 4U && ok; pattern++) {
+	for (uint32_t pattern = 0; pattern < 4U && passed; pattern++) {
 		for (uint32_t k = 0; k < 128U; k++) {
 			rng = rng * 1664525U + 1013904223U;
 			switch (pattern) {
@@ -892,7 +892,7 @@ static bool pie_fast8_selftest(void)
 				break;
 			}
 		}
-		for (uint32_t trial = 0; trial < 6U && ok; trial++) {
+		for (uint32_t trial = 0; trial < 6U && passed; trial++) {
 			static const uint32_t starts[] = {0, 3, 8, 21};
 			static const uint32_t counts[] = {8, 61, 200, 520, 1000, 640};
 			static const uint32_t offs[] = {0, 4, 8, 1, 12, 16};
@@ -909,7 +909,7 @@ static bool pie_fast8_selftest(void)
 				LOG_ERR("tx dac: vector interpolation mismatch (pattern %u, trial "
 					"%u), using the scalar one",
 					pattern, trial);
-				ok = false;
+				passed = false;
 			}
 		}
 	}
@@ -919,10 +919,10 @@ static bool pie_fast8_selftest(void)
 	src = saved_src;
 	src_base = saved_src_base;
 	src_mask = saved_src_mask;
-	if (ok) {
+	if (passed) {
 		LOG_INF("tx dac: vector interpolation self-test passed");
 	}
-	return ok;
+	return passed;
 }
 #endif
 
