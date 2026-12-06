@@ -1,125 +1,305 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 540" width="1000" height="540" font-family="sans-serif">
-<rect width="1000" height="540" fill="#ffffff"/>
-<text x="70" y="28" font-size="18" font-weight="bold" fill="#000">Receive low-pass: code against bandwidth</text>
-<line x1="70.0" y1="50" x2="70.0" y2="480" stroke="#dddddd"/>
-<text x="70.0" y="498" font-size="12" text-anchor="middle" fill="#333">0</text>
-<line x1="151.2" y1="50" x2="151.2" y2="480" stroke="#dddddd"/>
-<text x="151.2" y="498" font-size="12" text-anchor="middle" fill="#333">16</text>
-<line x1="232.5" y1="50" x2="232.5" y2="480" stroke="#dddddd"/>
-<text x="232.5" y="498" font-size="12" text-anchor="middle" fill="#333">32</text>
-<line x1="313.8" y1="50" x2="313.8" y2="480" stroke="#dddddd"/>
-<text x="313.8" y="498" font-size="12" text-anchor="middle" fill="#333">48</text>
-<line x1="395.0" y1="50" x2="395.0" y2="480" stroke="#dddddd"/>
-<text x="395.0" y="498" font-size="12" text-anchor="middle" fill="#333">64</text>
-<line x1="476.2" y1="50" x2="476.2" y2="480" stroke="#dddddd"/>
-<text x="476.2" y="498" font-size="12" text-anchor="middle" fill="#333">80</text>
-<line x1="557.5" y1="50" x2="557.5" y2="480" stroke="#dddddd"/>
-<text x="557.5" y="498" font-size="12" text-anchor="middle" fill="#333">96</text>
-<line x1="638.8" y1="50" x2="638.8" y2="480" stroke="#dddddd"/>
-<text x="638.8" y="498" font-size="12" text-anchor="middle" fill="#333">112</text>
-<line x1="720.0" y1="50" x2="720.0" y2="480" stroke="#dddddd"/>
-<text x="720.0" y="498" font-size="12" text-anchor="middle" fill="#333">128</text>
-<line x1="70" y1="480.0" x2="720" y2="480.0" stroke="#dddddd"/>
-<text x="62" y="484.0" font-size="12" text-anchor="end" fill="#333">0</text>
-<line x1="70" y1="418.6" x2="720" y2="418.6" stroke="#dddddd"/>
-<text x="62" y="422.6" font-size="12" text-anchor="end" fill="#333">10</text>
-<line x1="70" y1="357.1" x2="720" y2="357.1" stroke="#dddddd"/>
-<text x="62" y="361.1" font-size="12" text-anchor="end" fill="#333">20</text>
-<line x1="70" y1="295.7" x2="720" y2="295.7" stroke="#dddddd"/>
-<text x="62" y="299.7" font-size="12" text-anchor="end" fill="#333">30</text>
-<line x1="70" y1="234.3" x2="720" y2="234.3" stroke="#dddddd"/>
-<text x="62" y="238.3" font-size="12" text-anchor="end" fill="#333">40</text>
-<line x1="70" y1="172.9" x2="720" y2="172.9" stroke="#dddddd"/>
-<text x="62" y="176.9" font-size="12" text-anchor="end" fill="#333">50</text>
-<line x1="70" y1="111.4" x2="720" y2="111.4" stroke="#dddddd"/>
-<text x="62" y="115.4" font-size="12" text-anchor="end" fill="#333">60</text>
-<line x1="70" y1="50.0" x2="720" y2="50.0" stroke="#dddddd"/>
-<text x="62" y="54.0" font-size="12" text-anchor="end" fill="#333">70</text>
-<rect x="70" y="50" width="650" height="430" fill="none" stroke="#000"/>
-<text x="395.0" y="522" font-size="13" text-anchor="middle" fill="#000">Capacitor code (larger is narrower)</text>
-<text x="18" y="265.0" font-size="13" text-anchor="middle" transform="rotate(-90 18 265.0)" fill="#000">Two-sided bandwidth (MHz)</text>
-<polyline points="70.0,56.1 90.3,166.7 110.6,203.6 151.2,277.3 191.9,326.4 232.5,351.0 313.8,381.7 374.7,400.1" fill="none" stroke="#1f6fb4" stroke-width="2"/>
-<circle cx="70.0" cy="56.1" r="4" fill="#1f6fb4"/>
-<circle cx="90.3" cy="166.7" r="4" fill="#1f6fb4"/>
-<circle cx="110.6" cy="203.6" r="4" fill="#1f6fb4"/>
-<circle cx="151.2" cy="277.3" r="4" fill="#1f6fb4"/>
-<circle cx="191.9" cy="326.4" r="4" fill="#1f6fb4"/>
-<circle cx="232.5" cy="351.0" r="4" fill="#1f6fb4"/>
-<circle cx="313.8" cy="381.7" r="4" fill="#1f6fb4"/>
-<circle cx="374.7" cy="400.1" r="4" fill="#1f6fb4"/>
-<polyline points="70.0,148.3 90.3,185.1 110.6,240.4 130.9,277.3 151.2,308.0 191.9,338.7 232.5,357.1 273.1,375.6 313.8,387.9 374.7,406.3" fill="none" stroke="#d9541e" stroke-width="2"/>
-<rect x="66.0" y="144.3" width="8" height="8" fill="#d9541e"/>
-<rect x="86.3" y="181.1" width="8" height="8" fill="#d9541e"/>
-<rect x="106.6" y="236.4" width="8" height="8" fill="#d9541e"/>
-<rect x="126.9" y="273.3" width="8" height="8" fill="#d9541e"/>
-<rect x="147.2" y="304.0" width="8" height="8" fill="#d9541e"/>
-<rect x="187.9" y="334.7" width="8" height="8" fill="#d9541e"/>
-<rect x="228.5" y="353.1" width="8" height="8" fill="#d9541e"/>
-<rect x="269.1" y="371.6" width="8" height="8" fill="#d9541e"/>
-<rect x="309.8" y="383.9" width="8" height="8" fill="#d9541e"/>
-<rect x="370.7" y="402.3" width="8" height="8" fill="#d9541e"/>
-<polyline points="70.0,338.7 90.3,344.9 110.6,351.0 130.9,357.1 151.2,369.4 191.9,381.7 232.5,387.9 273.1,400.1 313.8,406.3 374.7,412.4" fill="none" stroke="#2a9d3c" stroke-width="2"/>
-<polygon points="70.0,333.7 75.0,338.7 70.0,343.7 65.0,338.7" fill="#2a9d3c"/>
-<polygon points="90.3,339.9 95.3,344.9 90.3,349.9 85.3,344.9" fill="#2a9d3c"/>
-<polygon points="110.6,346.0 115.6,351.0 110.6,356.0 105.6,351.0" fill="#2a9d3c"/>
-<polygon points="130.9,352.1 135.9,357.1 130.9,362.1 125.9,357.1" fill="#2a9d3c"/>
-<polygon points="151.2,364.4 156.2,369.4 151.2,374.4 146.2,369.4" fill="#2a9d3c"/>
-<polygon points="191.9,376.7 196.9,381.7 191.9,386.7 186.9,381.7" fill="#2a9d3c"/>
-<polygon points="232.5,382.9 237.5,387.9 232.5,392.9 227.5,387.9" fill="#2a9d3c"/>
-<polygon points="273.1,395.1 278.1,400.1 273.1,405.1 268.1,400.1" fill="#2a9d3c"/>
-<polygon points="313.8,401.3 318.8,406.3 313.8,411.3 308.8,406.3" fill="#2a9d3c"/>
-<polygon points="374.7,407.4 379.7,412.4 374.7,417.4 369.7,412.4" fill="#2a9d3c"/>
-<polyline points="70.0,185.1 90.3,203.6 110.6,222.0 130.9,234.3 151.2,252.7 191.9,271.1 232.5,295.7 273.1,314.1 313.8,326.4 354.4,338.7 374.7,344.9" fill="none" stroke="#c0392b" stroke-width="2"/>
-<polygon points="70.0,180.1 75.0,189.1 65.0,189.1" fill="#c0392b"/>
-<polygon points="90.3,198.6 95.3,207.6 85.3,207.6" fill="#c0392b"/>
-<polygon points="110.6,217.0 115.6,226.0 105.6,226.0" fill="#c0392b"/>
-<polygon points="130.9,229.3 135.9,238.3 125.9,238.3" fill="#c0392b"/>
-<polygon points="151.2,247.7 156.2,256.7 146.2,256.7" fill="#c0392b"/>
-<polygon points="191.9,266.1 196.9,275.1 186.9,275.1" fill="#c0392b"/>
-<polygon points="232.5,290.7 237.5,299.7 227.5,299.7" fill="#c0392b"/>
-<polygon points="273.1,309.1 278.1,318.1 268.1,318.1" fill="#c0392b"/>
-<polygon points="313.8,321.4 318.8,330.4 308.8,330.4" fill="#c0392b"/>
-<polygon points="354.4,333.7 359.4,342.7 349.4,342.7" fill="#c0392b"/>
-<polygon points="374.7,339.9 379.7,348.9 369.7,348.9" fill="#c0392b"/>
-<polyline points="70.0,148.3 110.6,258.9 151.2,295.7 212.2,351.0 232.5,369.4 313.8,387.9 374.7,400.1" fill="none" stroke="#7e57c2" stroke-width="2"/>
-<path d="M66.0,144.3 L74.0,152.3 M66.0,152.3 L74.0,144.3" stroke="#7e57c2" stroke-width="2"/>
-<path d="M106.6,254.9 L114.6,262.9 M106.6,262.9 L114.6,254.9" stroke="#7e57c2" stroke-width="2"/>
-<path d="M147.2,291.7 L155.2,299.7 M147.2,299.7 L155.2,291.7" stroke="#7e57c2" stroke-width="2"/>
-<path d="M208.2,347.0 L216.2,355.0 M208.2,355.0 L216.2,347.0" stroke="#7e57c2" stroke-width="2"/>
-<path d="M228.5,365.4 L236.5,373.4 M228.5,373.4 L236.5,365.4" stroke="#7e57c2" stroke-width="2"/>
-<path d="M309.8,383.9 L317.8,391.9 M309.8,391.9 L317.8,383.9" stroke="#7e57c2" stroke-width="2"/>
-<path d="M370.7,396.1 L378.7,404.1 M370.7,404.1 L378.7,396.1" stroke="#7e57c2" stroke-width="2"/>
-<polyline points="110.6,68.4 130.9,142.1 151.2,185.1 191.9,246.6 232.5,283.4 313.8,326.4 395.0,357.1 476.2,375.6 557.5,387.9 638.8,394.0 714.9,406.3" fill="none" stroke="#8d6e3f" stroke-width="2" stroke-dasharray="6 4"/>
-<circle cx="110.6" cy="68.4" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="130.9" cy="142.1" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="151.2" cy="185.1" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="191.9" cy="246.6" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="232.5" cy="283.4" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="313.8" cy="326.4" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="395.0" cy="357.1" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="476.2" cy="375.6" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="557.5" cy="387.9" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="638.8" cy="394.0" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<circle cx="714.9" cy="406.3" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<line x1="738" y1="60" x2="766" y2="60" stroke="#1f6fb4" stroke-width="2"/>
-<circle cx="752.0" cy="60.0" r="4" fill="#1f6fb4"/>
-<text x="774" y="64" font-size="12" fill="#000">ESP32-S3</text>
-<line x1="738" y1="84" x2="766" y2="84" stroke="#d9541e" stroke-width="2"/>
-<rect x="748.0" y="80.0" width="8" height="8" fill="#d9541e"/>
-<text x="774" y="88" font-size="12" fill="#000">ESP32-C6</text>
-<line x1="738" y1="108" x2="766" y2="108" stroke="#2a9d3c" stroke-width="2"/>
-<polygon points="752.0,103.0 757.0,108.0 752.0,113.0 747.0,108.0" fill="#2a9d3c"/>
-<text x="774" y="112" font-size="12" fill="#000">ESP32-C5, mode 0</text>
-<line x1="738" y1="132" x2="766" y2="132" stroke="#c0392b" stroke-width="2"/>
-<polygon points="752.0,127.0 757.0,136.0 747.0,136.0" fill="#c0392b"/>
-<text x="774" y="136" font-size="12" fill="#000">ESP32-C5, mode 1</text>
-<line x1="738" y1="156" x2="766" y2="156" stroke="#7e57c2" stroke-width="2"/>
-<path d="M748.0,152.0 L756.0,160.0 M748.0,160.0 L756.0,152.0" stroke="#7e57c2" stroke-width="2"/>
-<text x="774" y="160" font-size="12" fill="#000">ESP32-S31</text>
-<line x1="738" y1="180" x2="766" y2="180" stroke="#8d6e3f" stroke-width="2" stroke-dasharray="6 4"/>
-<circle cx="752.0" cy="180.0" r="4" fill="#fff" stroke="#8d6e3f" stroke-width="2"/>
-<text x="774" y="184" font-size="12" fill="#000">ESP32 (7-bit codes)</text>
-<text x="738" y="220" font-size="11" fill="#555">Approximate full -3 dB widths</text>
-<text x="738" y="236" font-size="11" fill="#555">from median noise spectra</text>
-<text x="738" y="252" font-size="11" fill="#555">(rx_bandwidth.h)</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 684" width="760" height="684" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>Receive low-pass: code against bandwidth</title>
+<desc>Receive low-pass: code against bandwidth. The bandwidth falls as the capacitor code rises on every chip, from 23 to 69 MHz at code 0 to 11 to 22 MHz at code 60. Six panels, one per chip, each with the other chips in gray: two-sided bandwidth in MHz against capacitor code, approximate full -3 dB widths from median noise spectra.</desc>
+<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#2a6fb0" stroke-width="1.2"/></pattern></defs>
+<rect width="760" height="684" fill="#ffffff"/>
+<text x="8" y="24" font-size="14" text-anchor="start" fill="#1f2328">Two-sided bandwidth (MHz) against capacitor code (larger is narrower)</text>
+<text x="8" y="44" font-size="13" text-anchor="start" fill="#57606a">Approximate full -3 dB widths from median noise spectra (rx_bandwidth.h); the other chips in gray.</text>
+<line x1="48" y1="228" x2="338" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="232" font-size="13" text-anchor="end" fill="#57606a">0</text>
+<line x1="48" y1="209.43" x2="338" y2="209.43" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="213.43" font-size="13" text-anchor="end" fill="#57606a">10</text>
+<line x1="48" y1="190.86" x2="338" y2="190.86" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="194.86" font-size="13" text-anchor="end" fill="#57606a">20</text>
+<line x1="48" y1="172.29" x2="338" y2="172.29" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="176.29" font-size="13" text-anchor="end" fill="#57606a">30</text>
+<line x1="48" y1="153.71" x2="338" y2="153.71" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="157.71" font-size="13" text-anchor="end" fill="#57606a">40</text>
+<line x1="48" y1="135.14" x2="338" y2="135.14" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="139.14" font-size="13" text-anchor="end" fill="#57606a">50</text>
+<line x1="48" y1="116.57" x2="338" y2="116.57" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="120.57" font-size="13" text-anchor="end" fill="#57606a">60</text>
+<line x1="48" y1="98" x2="338" y2="98" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="102" font-size="13" text-anchor="end" fill="#57606a">70</text>
+<line x1="48" y1="228" x2="338" y2="228" stroke="#8c959f" stroke-width="1"/>
+<line x1="48" y1="98" x2="48" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="48" y1="228" x2="48" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="48" y="248" font-size="13" text-anchor="middle" fill="#57606a">0</text>
+<line x1="120.5" y1="98" x2="120.5" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="120.5" y1="228" x2="120.5" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="120.5" y="248" font-size="13" text-anchor="middle" fill="#57606a">32</text>
+<line x1="193" y1="98" x2="193" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="193" y1="228" x2="193" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="193" y="248" font-size="13" text-anchor="middle" fill="#57606a">64</text>
+<line x1="265.5" y1="98" x2="265.5" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="265.5" y1="228" x2="265.5" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="265.5" y="248" font-size="13" text-anchor="middle" fill="#57606a">96</text>
+<line x1="338" y1="98" x2="338" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="338" y1="228" x2="338" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="338" y="248" font-size="13" text-anchor="middle" fill="#57606a">128</text>
+<text x="48" y="88" font-size="14" text-anchor="start" fill="#1f2328" font-weight="bold">ESP32-S3</text>
+<path d="M48 127.71 L57.06 138.86 L66.12 155.57 L75.19 166.71 L84.25 176 L102.38 185.29 L120.5 190.86 L138.62 196.43 L156.75 200.14 L183.94 205.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 185.29 L57.06 187.14 L66.12 189 L75.19 190.86 L84.25 194.57 L102.38 198.29 L120.5 200.14 L138.62 203.86 L156.75 205.71 L183.94 207.57" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 138.86 L57.06 144.43 L66.12 150 L75.19 153.71 L84.25 159.29 L102.38 164.86 L120.5 172.29 L138.62 177.86 L156.75 181.57 L174.88 185.29 L183.94 187.14" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 127.71 L66.12 161.14 L84.25 172.29 L111.44 189 L120.5 194.57 L156.75 200.14 L183.94 203.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M66.12 103.57 L75.19 125.86 L84.25 138.86 L102.38 157.43 L120.5 168.57 L156.75 181.57 L193 190.86 L229.25 196.43 L265.5 200.14 L301.75 202 L335.73 205.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 99.86 L57.06 133.29 L66.12 144.43 L84.25 166.71 L102.38 181.57 L120.5 189 L156.75 198.29 L183.94 203.86" fill="none" stroke="#2a6fb0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="48" cy="99.86" r="3" fill="#2a6fb0"/>
+<circle cx="57.06" cy="133.29" r="3" fill="#2a6fb0"/>
+<circle cx="66.12" cy="144.43" r="3" fill="#2a6fb0"/>
+<circle cx="84.25" cy="166.71" r="3" fill="#2a6fb0"/>
+<circle cx="102.38" cy="181.57" r="3" fill="#2a6fb0"/>
+<circle cx="120.5" cy="189" r="3" fill="#2a6fb0"/>
+<circle cx="156.75" cy="198.29" r="3" fill="#2a6fb0"/>
+<circle cx="183.94" cy="203.86" r="3" fill="#2a6fb0"/>
+<text x="189.94" y="207.86" font-size="13" text-anchor="start" fill="#1f2328">13 MHz</text>
+<line x1="408" y1="228" x2="698" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="232" font-size="13" text-anchor="end" fill="#57606a">0</text>
+<line x1="408" y1="209.43" x2="698" y2="209.43" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="213.43" font-size="13" text-anchor="end" fill="#57606a">10</text>
+<line x1="408" y1="190.86" x2="698" y2="190.86" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="194.86" font-size="13" text-anchor="end" fill="#57606a">20</text>
+<line x1="408" y1="172.29" x2="698" y2="172.29" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="176.29" font-size="13" text-anchor="end" fill="#57606a">30</text>
+<line x1="408" y1="153.71" x2="698" y2="153.71" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="157.71" font-size="13" text-anchor="end" fill="#57606a">40</text>
+<line x1="408" y1="135.14" x2="698" y2="135.14" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="139.14" font-size="13" text-anchor="end" fill="#57606a">50</text>
+<line x1="408" y1="116.57" x2="698" y2="116.57" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="120.57" font-size="13" text-anchor="end" fill="#57606a">60</text>
+<line x1="408" y1="98" x2="698" y2="98" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="102" font-size="13" text-anchor="end" fill="#57606a">70</text>
+<line x1="408" y1="228" x2="698" y2="228" stroke="#8c959f" stroke-width="1"/>
+<line x1="408" y1="98" x2="408" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="408" y1="228" x2="408" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="408" y="248" font-size="13" text-anchor="middle" fill="#57606a">0</text>
+<line x1="480.5" y1="98" x2="480.5" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="480.5" y1="228" x2="480.5" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="480.5" y="248" font-size="13" text-anchor="middle" fill="#57606a">32</text>
+<line x1="553" y1="98" x2="553" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="553" y1="228" x2="553" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="553" y="248" font-size="13" text-anchor="middle" fill="#57606a">64</text>
+<line x1="625.5" y1="98" x2="625.5" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="625.5" y1="228" x2="625.5" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="625.5" y="248" font-size="13" text-anchor="middle" fill="#57606a">96</text>
+<line x1="698" y1="98" x2="698" y2="228" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="698" y1="228" x2="698" y2="233" stroke="#8c959f" stroke-width="1"/>
+<text x="698" y="248" font-size="13" text-anchor="middle" fill="#57606a">128</text>
+<text x="408" y="88" font-size="14" text-anchor="start" fill="#1f2328" font-weight="bold">ESP32-C6</text>
+<path d="M408 99.86 L417.06 133.29 L426.12 144.43 L444.25 166.71 L462.38 181.57 L480.5 189 L516.75 198.29 L543.94 203.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 185.29 L417.06 187.14 L426.12 189 L435.19 190.86 L444.25 194.57 L462.38 198.29 L480.5 200.14 L498.62 203.86 L516.75 205.71 L543.94 207.57" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 138.86 L417.06 144.43 L426.12 150 L435.19 153.71 L444.25 159.29 L462.38 164.86 L480.5 172.29 L498.62 177.86 L516.75 181.57 L534.88 185.29 L543.94 187.14" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 127.71 L426.12 161.14 L444.25 172.29 L471.44 189 L480.5 194.57 L516.75 200.14 L543.94 203.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M426.12 103.57 L435.19 125.86 L444.25 138.86 L462.38 157.43 L480.5 168.57 L516.75 181.57 L553 190.86 L589.25 196.43 L625.5 200.14 L661.75 202 L695.73 205.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 127.71 L417.06 138.86 L426.12 155.57 L435.19 166.71 L444.25 176 L462.38 185.29 L480.5 190.86 L498.62 196.43 L516.75 200.14 L543.94 205.71" fill="none" stroke="#2a6fb0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="408" cy="127.71" r="3" fill="#2a6fb0"/>
+<circle cx="417.06" cy="138.86" r="3" fill="#2a6fb0"/>
+<circle cx="426.12" cy="155.57" r="3" fill="#2a6fb0"/>
+<circle cx="435.19" cy="166.71" r="3" fill="#2a6fb0"/>
+<circle cx="444.25" cy="176" r="3" fill="#2a6fb0"/>
+<circle cx="462.38" cy="185.29" r="3" fill="#2a6fb0"/>
+<circle cx="480.5" cy="190.86" r="3" fill="#2a6fb0"/>
+<circle cx="498.62" cy="196.43" r="3" fill="#2a6fb0"/>
+<circle cx="516.75" cy="200.14" r="3" fill="#2a6fb0"/>
+<circle cx="543.94" cy="205.71" r="3" fill="#2a6fb0"/>
+<text x="549.94" y="209.71" font-size="13" text-anchor="start" fill="#1f2328">12 MHz</text>
+<line x1="48" y1="428" x2="338" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="432" font-size="13" text-anchor="end" fill="#57606a">0</text>
+<line x1="48" y1="409.43" x2="338" y2="409.43" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="413.43" font-size="13" text-anchor="end" fill="#57606a">10</text>
+<line x1="48" y1="390.86" x2="338" y2="390.86" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="394.86" font-size="13" text-anchor="end" fill="#57606a">20</text>
+<line x1="48" y1="372.29" x2="338" y2="372.29" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="376.29" font-size="13" text-anchor="end" fill="#57606a">30</text>
+<line x1="48" y1="353.71" x2="338" y2="353.71" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="357.71" font-size="13" text-anchor="end" fill="#57606a">40</text>
+<line x1="48" y1="335.14" x2="338" y2="335.14" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="339.14" font-size="13" text-anchor="end" fill="#57606a">50</text>
+<line x1="48" y1="316.57" x2="338" y2="316.57" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="320.57" font-size="13" text-anchor="end" fill="#57606a">60</text>
+<line x1="48" y1="298" x2="338" y2="298" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="302" font-size="13" text-anchor="end" fill="#57606a">70</text>
+<line x1="48" y1="428" x2="338" y2="428" stroke="#8c959f" stroke-width="1"/>
+<line x1="48" y1="298" x2="48" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="48" y1="428" x2="48" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="48" y="448" font-size="13" text-anchor="middle" fill="#57606a">0</text>
+<line x1="120.5" y1="298" x2="120.5" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="120.5" y1="428" x2="120.5" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="120.5" y="448" font-size="13" text-anchor="middle" fill="#57606a">32</text>
+<line x1="193" y1="298" x2="193" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="193" y1="428" x2="193" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="193" y="448" font-size="13" text-anchor="middle" fill="#57606a">64</text>
+<line x1="265.5" y1="298" x2="265.5" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="265.5" y1="428" x2="265.5" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="265.5" y="448" font-size="13" text-anchor="middle" fill="#57606a">96</text>
+<line x1="338" y1="298" x2="338" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="338" y1="428" x2="338" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="338" y="448" font-size="13" text-anchor="middle" fill="#57606a">128</text>
+<text x="48" y="288" font-size="14" text-anchor="start" fill="#1f2328" font-weight="bold">ESP32-C5, mode 0</text>
+<path d="M48 299.86 L57.06 333.29 L66.12 344.43 L84.25 366.71 L102.38 381.57 L120.5 389 L156.75 398.29 L183.94 403.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 327.71 L57.06 338.86 L66.12 355.57 L75.19 366.71 L84.25 376 L102.38 385.29 L120.5 390.86 L138.62 396.43 L156.75 400.14 L183.94 405.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 338.86 L57.06 344.43 L66.12 350 L75.19 353.71 L84.25 359.29 L102.38 364.86 L120.5 372.29 L138.62 377.86 L156.75 381.57 L174.88 385.29 L183.94 387.14" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 327.71 L66.12 361.14 L84.25 372.29 L111.44 389 L120.5 394.57 L156.75 400.14 L183.94 403.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M66.12 303.57 L75.19 325.86 L84.25 338.86 L102.38 357.43 L120.5 368.57 L156.75 381.57 L193 390.86 L229.25 396.43 L265.5 400.14 L301.75 402 L335.73 405.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 385.29 L57.06 387.14 L66.12 389 L75.19 390.86 L84.25 394.57 L102.38 398.29 L120.5 400.14 L138.62 403.86 L156.75 405.71 L183.94 407.57" fill="none" stroke="#2a6fb0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="48" cy="385.29" r="3" fill="#2a6fb0"/>
+<circle cx="57.06" cy="387.14" r="3" fill="#2a6fb0"/>
+<circle cx="66.12" cy="389" r="3" fill="#2a6fb0"/>
+<circle cx="75.19" cy="390.86" r="3" fill="#2a6fb0"/>
+<circle cx="84.25" cy="394.57" r="3" fill="#2a6fb0"/>
+<circle cx="102.38" cy="398.29" r="3" fill="#2a6fb0"/>
+<circle cx="120.5" cy="400.14" r="3" fill="#2a6fb0"/>
+<circle cx="138.62" cy="403.86" r="3" fill="#2a6fb0"/>
+<circle cx="156.75" cy="405.71" r="3" fill="#2a6fb0"/>
+<circle cx="183.94" cy="407.57" r="3" fill="#2a6fb0"/>
+<text x="189.94" y="411.57" font-size="13" text-anchor="start" fill="#1f2328">11 MHz</text>
+<line x1="408" y1="428" x2="698" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="432" font-size="13" text-anchor="end" fill="#57606a">0</text>
+<line x1="408" y1="409.43" x2="698" y2="409.43" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="413.43" font-size="13" text-anchor="end" fill="#57606a">10</text>
+<line x1="408" y1="390.86" x2="698" y2="390.86" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="394.86" font-size="13" text-anchor="end" fill="#57606a">20</text>
+<line x1="408" y1="372.29" x2="698" y2="372.29" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="376.29" font-size="13" text-anchor="end" fill="#57606a">30</text>
+<line x1="408" y1="353.71" x2="698" y2="353.71" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="357.71" font-size="13" text-anchor="end" fill="#57606a">40</text>
+<line x1="408" y1="335.14" x2="698" y2="335.14" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="339.14" font-size="13" text-anchor="end" fill="#57606a">50</text>
+<line x1="408" y1="316.57" x2="698" y2="316.57" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="320.57" font-size="13" text-anchor="end" fill="#57606a">60</text>
+<line x1="408" y1="298" x2="698" y2="298" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="302" font-size="13" text-anchor="end" fill="#57606a">70</text>
+<line x1="408" y1="428" x2="698" y2="428" stroke="#8c959f" stroke-width="1"/>
+<line x1="408" y1="298" x2="408" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="408" y1="428" x2="408" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="408" y="448" font-size="13" text-anchor="middle" fill="#57606a">0</text>
+<line x1="480.5" y1="298" x2="480.5" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="480.5" y1="428" x2="480.5" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="480.5" y="448" font-size="13" text-anchor="middle" fill="#57606a">32</text>
+<line x1="553" y1="298" x2="553" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="553" y1="428" x2="553" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="553" y="448" font-size="13" text-anchor="middle" fill="#57606a">64</text>
+<line x1="625.5" y1="298" x2="625.5" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="625.5" y1="428" x2="625.5" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="625.5" y="448" font-size="13" text-anchor="middle" fill="#57606a">96</text>
+<line x1="698" y1="298" x2="698" y2="428" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="698" y1="428" x2="698" y2="433" stroke="#8c959f" stroke-width="1"/>
+<text x="698" y="448" font-size="13" text-anchor="middle" fill="#57606a">128</text>
+<text x="408" y="288" font-size="14" text-anchor="start" fill="#1f2328" font-weight="bold">ESP32-C5, mode 1</text>
+<path d="M408 299.86 L417.06 333.29 L426.12 344.43 L444.25 366.71 L462.38 381.57 L480.5 389 L516.75 398.29 L543.94 403.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 327.71 L417.06 338.86 L426.12 355.57 L435.19 366.71 L444.25 376 L462.38 385.29 L480.5 390.86 L498.62 396.43 L516.75 400.14 L543.94 405.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 385.29 L417.06 387.14 L426.12 389 L435.19 390.86 L444.25 394.57 L462.38 398.29 L480.5 400.14 L498.62 403.86 L516.75 405.71 L543.94 407.57" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 327.71 L426.12 361.14 L444.25 372.29 L471.44 389 L480.5 394.57 L516.75 400.14 L543.94 403.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M426.12 303.57 L435.19 325.86 L444.25 338.86 L462.38 357.43 L480.5 368.57 L516.75 381.57 L553 390.86 L589.25 396.43 L625.5 400.14 L661.75 402 L695.73 405.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 338.86 L417.06 344.43 L426.12 350 L435.19 353.71 L444.25 359.29 L462.38 364.86 L480.5 372.29 L498.62 377.86 L516.75 381.57 L534.88 385.29 L543.94 387.14" fill="none" stroke="#2a6fb0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="408" cy="338.86" r="3" fill="#2a6fb0"/>
+<circle cx="417.06" cy="344.43" r="3" fill="#2a6fb0"/>
+<circle cx="426.12" cy="350" r="3" fill="#2a6fb0"/>
+<circle cx="435.19" cy="353.71" r="3" fill="#2a6fb0"/>
+<circle cx="444.25" cy="359.29" r="3" fill="#2a6fb0"/>
+<circle cx="462.38" cy="364.86" r="3" fill="#2a6fb0"/>
+<circle cx="480.5" cy="372.29" r="3" fill="#2a6fb0"/>
+<circle cx="498.62" cy="377.86" r="3" fill="#2a6fb0"/>
+<circle cx="516.75" cy="381.57" r="3" fill="#2a6fb0"/>
+<circle cx="534.88" cy="385.29" r="3" fill="#2a6fb0"/>
+<circle cx="543.94" cy="387.14" r="3" fill="#2a6fb0"/>
+<text x="549.94" y="391.14" font-size="13" text-anchor="start" fill="#1f2328">22 MHz</text>
+<line x1="48" y1="628" x2="338" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="632" font-size="13" text-anchor="end" fill="#57606a">0</text>
+<line x1="48" y1="609.43" x2="338" y2="609.43" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="613.43" font-size="13" text-anchor="end" fill="#57606a">10</text>
+<line x1="48" y1="590.86" x2="338" y2="590.86" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="594.86" font-size="13" text-anchor="end" fill="#57606a">20</text>
+<line x1="48" y1="572.29" x2="338" y2="572.29" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="576.29" font-size="13" text-anchor="end" fill="#57606a">30</text>
+<line x1="48" y1="553.71" x2="338" y2="553.71" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="557.71" font-size="13" text-anchor="end" fill="#57606a">40</text>
+<line x1="48" y1="535.14" x2="338" y2="535.14" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="539.14" font-size="13" text-anchor="end" fill="#57606a">50</text>
+<line x1="48" y1="516.57" x2="338" y2="516.57" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="520.57" font-size="13" text-anchor="end" fill="#57606a">60</text>
+<line x1="48" y1="498" x2="338" y2="498" stroke="#e4e7eb" stroke-width="1"/>
+<text x="42" y="502" font-size="13" text-anchor="end" fill="#57606a">70</text>
+<line x1="48" y1="628" x2="338" y2="628" stroke="#8c959f" stroke-width="1"/>
+<line x1="48" y1="498" x2="48" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="48" y1="628" x2="48" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="48" y="648" font-size="13" text-anchor="middle" fill="#57606a">0</text>
+<line x1="120.5" y1="498" x2="120.5" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="120.5" y1="628" x2="120.5" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="120.5" y="648" font-size="13" text-anchor="middle" fill="#57606a">32</text>
+<line x1="193" y1="498" x2="193" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="193" y1="628" x2="193" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="193" y="648" font-size="13" text-anchor="middle" fill="#57606a">64</text>
+<line x1="265.5" y1="498" x2="265.5" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="265.5" y1="628" x2="265.5" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="265.5" y="648" font-size="13" text-anchor="middle" fill="#57606a">96</text>
+<line x1="338" y1="498" x2="338" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="338" y1="628" x2="338" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="338" y="648" font-size="13" text-anchor="middle" fill="#57606a">128</text>
+<text x="48" y="488" font-size="14" text-anchor="start" fill="#1f2328" font-weight="bold">ESP32-S31</text>
+<path d="M48 499.86 L57.06 533.29 L66.12 544.43 L84.25 566.71 L102.38 581.57 L120.5 589 L156.75 598.29 L183.94 603.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 527.71 L57.06 538.86 L66.12 555.57 L75.19 566.71 L84.25 576 L102.38 585.29 L120.5 590.86 L138.62 596.43 L156.75 600.14 L183.94 605.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 585.29 L57.06 587.14 L66.12 589 L75.19 590.86 L84.25 594.57 L102.38 598.29 L120.5 600.14 L138.62 603.86 L156.75 605.71 L183.94 607.57" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 538.86 L57.06 544.43 L66.12 550 L75.19 553.71 L84.25 559.29 L102.38 564.86 L120.5 572.29 L138.62 577.86 L156.75 581.57 L174.88 585.29 L183.94 587.14" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M66.12 503.57 L75.19 525.86 L84.25 538.86 L102.38 557.43 L120.5 568.57 L156.75 581.57 L193 590.86 L229.25 596.43 L265.5 600.14 L301.75 602 L335.73 605.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M48 527.71 L66.12 561.14 L84.25 572.29 L111.44 589 L120.5 594.57 L156.75 600.14 L183.94 603.86" fill="none" stroke="#2a6fb0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="48" cy="527.71" r="3" fill="#2a6fb0"/>
+<circle cx="66.12" cy="561.14" r="3" fill="#2a6fb0"/>
+<circle cx="84.25" cy="572.29" r="3" fill="#2a6fb0"/>
+<circle cx="111.44" cy="589" r="3" fill="#2a6fb0"/>
+<circle cx="120.5" cy="594.57" r="3" fill="#2a6fb0"/>
+<circle cx="156.75" cy="600.14" r="3" fill="#2a6fb0"/>
+<circle cx="183.94" cy="603.86" r="3" fill="#2a6fb0"/>
+<text x="189.94" y="607.86" font-size="13" text-anchor="start" fill="#1f2328">13 MHz</text>
+<line x1="408" y1="628" x2="698" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="632" font-size="13" text-anchor="end" fill="#57606a">0</text>
+<line x1="408" y1="609.43" x2="698" y2="609.43" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="613.43" font-size="13" text-anchor="end" fill="#57606a">10</text>
+<line x1="408" y1="590.86" x2="698" y2="590.86" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="594.86" font-size="13" text-anchor="end" fill="#57606a">20</text>
+<line x1="408" y1="572.29" x2="698" y2="572.29" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="576.29" font-size="13" text-anchor="end" fill="#57606a">30</text>
+<line x1="408" y1="553.71" x2="698" y2="553.71" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="557.71" font-size="13" text-anchor="end" fill="#57606a">40</text>
+<line x1="408" y1="535.14" x2="698" y2="535.14" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="539.14" font-size="13" text-anchor="end" fill="#57606a">50</text>
+<line x1="408" y1="516.57" x2="698" y2="516.57" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="520.57" font-size="13" text-anchor="end" fill="#57606a">60</text>
+<line x1="408" y1="498" x2="698" y2="498" stroke="#e4e7eb" stroke-width="1"/>
+<text x="402" y="502" font-size="13" text-anchor="end" fill="#57606a">70</text>
+<line x1="408" y1="628" x2="698" y2="628" stroke="#8c959f" stroke-width="1"/>
+<line x1="408" y1="498" x2="408" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="408" y1="628" x2="408" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="408" y="648" font-size="13" text-anchor="middle" fill="#57606a">0</text>
+<line x1="480.5" y1="498" x2="480.5" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="480.5" y1="628" x2="480.5" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="480.5" y="648" font-size="13" text-anchor="middle" fill="#57606a">32</text>
+<line x1="553" y1="498" x2="553" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="553" y1="628" x2="553" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="553" y="648" font-size="13" text-anchor="middle" fill="#57606a">64</text>
+<line x1="625.5" y1="498" x2="625.5" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="625.5" y1="628" x2="625.5" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="625.5" y="648" font-size="13" text-anchor="middle" fill="#57606a">96</text>
+<line x1="698" y1="498" x2="698" y2="628" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="698" y1="628" x2="698" y2="633" stroke="#8c959f" stroke-width="1"/>
+<text x="698" y="648" font-size="13" text-anchor="middle" fill="#57606a">128</text>
+<text x="408" y="488" font-size="14" text-anchor="start" fill="#1f2328" font-weight="bold">ESP32 (7-bit codes)</text>
+<path d="M408 499.86 L417.06 533.29 L426.12 544.43 L444.25 566.71 L462.38 581.57 L480.5 589 L516.75 598.29 L543.94 603.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 527.71 L417.06 538.86 L426.12 555.57 L435.19 566.71 L444.25 576 L462.38 585.29 L480.5 590.86 L498.62 596.43 L516.75 600.14 L543.94 605.71" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 585.29 L417.06 587.14 L426.12 589 L435.19 590.86 L444.25 594.57 L462.38 598.29 L480.5 600.14 L498.62 603.86 L516.75 605.71 L543.94 607.57" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 538.86 L417.06 544.43 L426.12 550 L435.19 553.71 L444.25 559.29 L462.38 564.86 L480.5 572.29 L498.62 577.86 L516.75 581.57 L534.88 585.29 L543.94 587.14" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M408 527.71 L426.12 561.14 L444.25 572.29 L471.44 589 L480.5 594.57 L516.75 600.14 L543.94 603.86" fill="none" stroke="#b9bec6" stroke-width="1" stroke-linejoin="round"/>
+<path d="M426.12 503.57 L435.19 525.86 L444.25 538.86 L462.38 557.43 L480.5 568.57 L516.75 581.57 L553 590.86 L589.25 596.43 L625.5 600.14 L661.75 602 L695.73 605.71" fill="none" stroke="#2a6fb0" stroke-width="2" stroke-linejoin="round"/>
+<circle cx="426.12" cy="503.57" r="3" fill="#2a6fb0"/>
+<circle cx="435.19" cy="525.86" r="3" fill="#2a6fb0"/>
+<circle cx="444.25" cy="538.86" r="3" fill="#2a6fb0"/>
+<circle cx="462.38" cy="557.43" r="3" fill="#2a6fb0"/>
+<circle cx="480.5" cy="568.57" r="3" fill="#2a6fb0"/>
+<circle cx="516.75" cy="581.57" r="3" fill="#2a6fb0"/>
+<circle cx="553" cy="590.86" r="3" fill="#2a6fb0"/>
+<circle cx="589.25" cy="596.43" r="3" fill="#2a6fb0"/>
+<circle cx="625.5" cy="600.14" r="3" fill="#2a6fb0"/>
+<circle cx="661.75" cy="602" r="3" fill="#2a6fb0"/>
+<circle cx="695.73" cy="605.71" r="3" fill="#2a6fb0"/>
+<text x="701.73" y="609.71" font-size="13" text-anchor="start" fill="#1f2328">12 MHz</text>
 </svg>

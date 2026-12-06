@@ -8,10 +8,9 @@ The register pages (doc/dev/registers-*.md) are exempt from the page limit only.
 KNOWN_OVER lists today's offenders with their line counts: the test tolerates them as long as they
 do not grow, and reminds to remove an entry once the file is within the limit (or shorter)."""
 
-import re
 import warnings
 
-from conftest import REPO, doc_sources
+from conftest import REPO, doc_sources, is_fragment, is_generated, rendered
 
 MAX_FILE = 300
 MAX_PAGE = 600
@@ -19,35 +18,6 @@ MAX_PAGE = 600
 # ("file" | "page", path relative to the repository) -> lines when it was recorded
 KNOWN_OVER = {
 }
-
-MD_INCLUDE = re.compile(r"^```\{include\}[ \t]+(\S+)[^\n]*\n(?::[^\n]*\n)*```[ \t]*\n?", re.M)
-RST_INCLUDE = re.compile(r"^\.\. include::[ \t]+(\S+)[^\n]*\n(?:[ \t]+:[^\n]*\n)*", re.M)
-
-
-def is_generated(path):
-    return path.parent == REPO / "doc" / "dev" and path.name.startswith("registers-")
-
-
-def is_fragment(path):
-    """A file in a doc/<part>/_<page>/ directory: included by a page, not a page itself."""
-    rel = path.relative_to(REPO)
-    return rel.parts[0] == "doc" and any(p.startswith("_") for p in rel.parts[1:-1])
-
-
-def rendered(path, seen=()):
-    """The text of a page with its includes expanded."""
-    text = path.read_text()
-    pattern = MD_INCLUDE if path.suffix == ".md" else RST_INCLUDE
-
-    def expand(m):
-        target = (path.parent / m.group(1)).resolve()
-        if not target.is_file() or target in seen:
-            return m.group(0)
-        body = rendered(target, seen + (path,))
-        return body if body.endswith("\n") else body + "\n"
-
-    return pattern.sub(expand, text)
-
 
 def count(text):
     return len(text.splitlines())

@@ -1,0 +1,176 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 478" width="940" height="478" role="img" font-family="Helvetica, Arial, sans-serif">
+<title>Best sample rate per board</title>
+<desc>Dot plot of the best sample rate per board on a log axis from 100 kS/s to 100 MS/s, in a receive panel and a transmit panel, each with the rate on the chip and the rate to or from the host. Values are measured unless marked stated or derived. Receive, chip then host: XIAO ESP32S3 16 MS/s and 500 kS/s over USB; XIAO ESP32C6 80 MS/s with burst gating and 250 kS/s over USB (stated); ESP32-C5-Zero 40 MS/s and 250 kS/s over USB; S31 CoreBoard 80 MS/s and 80 MS/s over Ethernet; VIEWE ES31S 20 MS/s (derived, the table gives no separate chip figure) and 20 MS/s over USB; MCH2022 badge snapshots only and 449.6 kS/s over USB, not gapless; WHY2025 badge 80 MS/s with burst gating as the C6 (stated) and 2 MS/s over USB. Transmit, chip then host: S3 80 MS/s loop and 400 kS/s over USB; C6 250 kS/s paced (stated) and 125 kS/s over USB; C5 80 MS/s loop and 125 kS/s over USB; S31 CoreBoard 80 MS/s loop and 40 MS/s over Ethernet, marginal; VIEWE not measured; MCH2022 none; WHY2025 250 kS/s paced (stated) and 250 kS/s over USB (stated).</desc>
+<defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="5" stroke="#2a6fb0" stroke-width="1.2"/></pattern></defs>
+<rect width="940" height="478" fill="#ffffff"/>
+<defs><pattern id="hatch-chip" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#2a6fb0" stroke-width="1.2"/></pattern><pattern id="hatch-host" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#c4570a" stroke-width="1.2"/></pattern><pattern id="hatch-key" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="4" stroke="#57606a" stroke-width="1.2"/></pattern></defs>
+<circle cx="14" cy="20" r="5.5" fill="#2a6fb0"/>
+<text x="26" y="25" font-size="14" text-anchor="start" fill="#1f2328">on the chip</text>
+<rect x="172.5" y="14.5" width="11" height="11" fill="#c4570a"/>
+<text x="190" y="25" font-size="14" text-anchor="start" fill="#1f2328">to or from the host</text>
+<rect x="408" y="14" width="26" height="12" fill="#57606a"/>
+<text x="441" y="25" font-size="13" text-anchor="start" fill="#1f2328">solid: measured</text>
+<rect x="578" y="14" width="26" height="12" fill="url(#hatch-key)" stroke="#57606a" stroke-width="1.5"/>
+<text x="611" y="25" font-size="13" text-anchor="start" fill="#1f2328">outline: stated or derived</text>
+<text x="408" y="45" font-size="13" text-anchor="start" fill="#57606a" font-style="italic">muted text: no number in the table</text>
+<text x="370" y="76" font-size="14" text-anchor="middle" fill="#1f2328" font-weight="bold">Receive</text>
+<line x1="200" y1="92" x2="200" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="200" y1="422" x2="200" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="200" y="443" font-size="13" text-anchor="middle" fill="#57606a">100k</text>
+<line x1="234.12" y1="422" x2="234.12" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="234.12" y="443" font-size="13" text-anchor="middle" fill="#57606a">200k</text>
+<line x1="279.22" y1="422" x2="279.22" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="279.22" y="443" font-size="13" text-anchor="middle" fill="#57606a">500k</text>
+<line x1="313.33" y1="92" x2="313.33" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="313.33" y1="422" x2="313.33" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="313.33" y="443" font-size="13" text-anchor="middle" fill="#57606a">1M</text>
+<line x1="347.45" y1="422" x2="347.45" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="347.45" y="443" font-size="13" text-anchor="middle" fill="#57606a">2M</text>
+<line x1="392.55" y1="422" x2="392.55" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="392.55" y="443" font-size="13" text-anchor="middle" fill="#57606a">5M</text>
+<line x1="426.67" y1="92" x2="426.67" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="426.67" y1="422" x2="426.67" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="426.67" y="443" font-size="13" text-anchor="middle" fill="#57606a">10M</text>
+<line x1="460.78" y1="422" x2="460.78" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="460.78" y="443" font-size="13" text-anchor="middle" fill="#57606a">20M</text>
+<line x1="505.88" y1="422" x2="505.88" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="505.88" y="443" font-size="13" text-anchor="middle" fill="#57606a">50M</text>
+<line x1="540" y1="92" x2="540" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="540" y1="422" x2="540" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="540" y="443" font-size="13" text-anchor="middle" fill="#57606a">100M</text>
+<line x1="200" y1="422" x2="540" y2="422" stroke="#8c959f" stroke-width="1"/>
+<text x="370" y="464" font-size="13" text-anchor="middle" fill="#57606a">samples per second (log scale)</text>
+<text x="750" y="76" font-size="14" text-anchor="middle" fill="#1f2328" font-weight="bold">Transmit</text>
+<line x1="580" y1="92" x2="580" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="580" y1="422" x2="580" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="580" y="443" font-size="13" text-anchor="middle" fill="#57606a">100k</text>
+<line x1="614.12" y1="422" x2="614.12" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="614.12" y="443" font-size="13" text-anchor="middle" fill="#57606a">200k</text>
+<line x1="659.22" y1="422" x2="659.22" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="659.22" y="443" font-size="13" text-anchor="middle" fill="#57606a">500k</text>
+<line x1="693.33" y1="92" x2="693.33" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="693.33" y1="422" x2="693.33" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="693.33" y="443" font-size="13" text-anchor="middle" fill="#57606a">1M</text>
+<line x1="727.45" y1="422" x2="727.45" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="727.45" y="443" font-size="13" text-anchor="middle" fill="#57606a">2M</text>
+<line x1="772.55" y1="422" x2="772.55" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="772.55" y="443" font-size="13" text-anchor="middle" fill="#57606a">5M</text>
+<line x1="806.67" y1="92" x2="806.67" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="806.67" y1="422" x2="806.67" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="806.67" y="443" font-size="13" text-anchor="middle" fill="#57606a">10M</text>
+<line x1="840.78" y1="422" x2="840.78" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="840.78" y="443" font-size="13" text-anchor="middle" fill="#57606a">20M</text>
+<line x1="885.88" y1="422" x2="885.88" y2="426" stroke="#8c959f" stroke-width="1"/>
+<text x="885.88" y="443" font-size="13" text-anchor="middle" fill="#57606a">50M</text>
+<line x1="920" y1="92" x2="920" y2="422" stroke="#e4e7eb" stroke-width="1"/>
+<line x1="920" y1="422" x2="920" y2="428" stroke="#8c959f" stroke-width="1"/>
+<text x="920" y="443" font-size="13" text-anchor="middle" fill="#57606a">100M</text>
+<line x1="580" y1="422" x2="920" y2="422" stroke="#8c959f" stroke-width="1"/>
+<text x="750" y="464" font-size="13" text-anchor="middle" fill="#57606a">samples per second (log scale)</text>
+<text x="8" y="118" font-size="14" text-anchor="start" fill="#1f2328">XIAO ESP32S3</text>
+<text x="8" y="134" font-size="13" text-anchor="start" fill="#57606a">(S3)</text>
+<line x1="449.8" y1="119" x2="279.22" y2="119" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="449.8" cy="119" r="5.5" fill="#2a6fb0"/>
+<rect x="273.72" y="113.5" width="11" height="11" fill="#c4570a"/>
+<text x="273.72" y="136.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">500 kS/s</text>
+<text x="340.32" y="136.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<text x="459.3" y="123.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">16 MS/s</text>
+<line x1="909.02" y1="119" x2="648.23" y2="119" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="909.02" cy="119" r="5.5" fill="#2a6fb0"/>
+<rect x="642.73" y="113.5" width="11" height="11" fill="#c4570a"/>
+<text x="642.73" y="136.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">400 kS/s</text>
+<text x="709.33" y="136.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<text x="914.52" y="110.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">80 MS/s</text>
+<text x="855.62" y="110.5" font-size="13" text-anchor="end" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">loop</text>
+<line x1="8" y1="142" x2="920" y2="142" stroke="#e4e7eb" stroke-width="1"/>
+<text x="8" y="164" font-size="14" text-anchor="start" fill="#1f2328">XIAO ESP32C6</text>
+<text x="8" y="180" font-size="13" text-anchor="start" fill="#57606a">(C6)</text>
+<line x1="529.02" y1="165" x2="245.1" y2="165" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="529.02" cy="165" r="5.5" fill="#2a6fb0"/>
+<rect x="239.6" y="159.5" width="11" height="11" fill="#ffffff"/>
+<rect x="239.6" y="159.5" width="11" height="11" fill="url(#hatch-host)" stroke="#c4570a" stroke-width="1.5"/>
+<text x="239.6" y="182.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">250 kS/s</text>
+<text x="306.2" y="182.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<text x="534.52" y="156.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">80 MS/s</text>
+<text x="475.62" y="156.5" font-size="13" text-anchor="end" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">burst gating</text>
+<line x1="625.1" y1="158" x2="590.98" y2="172" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="625.1" cy="158" r="5.5" fill="#ffffff"/>
+<circle cx="625.1" cy="158" r="5.5" fill="url(#hatch-chip)" stroke="#2a6fb0" stroke-width="1.5"/>
+<rect x="585.48" y="166.5" width="11" height="11" fill="#c4570a"/>
+<text x="634.6" y="162.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">250 kS/s</text>
+<text x="701.2" y="162.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">paced</text>
+<text x="634.6" y="176.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">125 kS/s</text>
+<text x="701.2" y="176.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<line x1="8" y1="188" x2="920" y2="188" stroke="#e4e7eb" stroke-width="1"/>
+<text x="8" y="210" font-size="14" text-anchor="start" fill="#1f2328">ESP32-C5-Zero</text>
+<text x="8" y="226" font-size="13" text-anchor="start" fill="#57606a">(C5)</text>
+<line x1="494.9" y1="211" x2="245.1" y2="211" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="494.9" cy="211" r="5.5" fill="#2a6fb0"/>
+<rect x="239.6" y="205.5" width="11" height="11" fill="#c4570a"/>
+<text x="239.6" y="228.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">250 kS/s</text>
+<text x="306.2" y="228.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<text x="504.4" y="215.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">40 MS/s</text>
+<line x1="909.02" y1="211" x2="590.98" y2="211" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="909.02" cy="211" r="5.5" fill="#2a6fb0"/>
+<rect x="585.48" y="205.5" width="11" height="11" fill="#c4570a"/>
+<text x="585.48" y="228.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">125 kS/s</text>
+<text x="652.08" y="228.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<text x="914.52" y="202.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">80 MS/s</text>
+<text x="855.62" y="202.5" font-size="13" text-anchor="end" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">loop</text>
+<line x1="8" y1="234" x2="920" y2="234" stroke="#e4e7eb" stroke-width="1"/>
+<text x="8" y="256" font-size="14" text-anchor="start" fill="#1f2328">S31 CoreBoard</text>
+<text x="8" y="272" font-size="13" text-anchor="start" fill="#57606a">(S31)</text>
+<line x1="529.02" y1="250" x2="529.02" y2="264" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="529.02" cy="250" r="5.5" fill="#2a6fb0"/>
+<rect x="523.52" y="258.5" width="11" height="11" fill="#c4570a"/>
+<text x="519.52" y="254.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">80 MS/s</text>
+<text x="519.52" y="268.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">80 MS/s</text>
+<text x="460.62" y="268.5" font-size="13" text-anchor="end" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">Ethernet</text>
+<line x1="909.02" y1="250" x2="874.9" y2="264" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="909.02" cy="250" r="5.5" fill="#2a6fb0"/>
+<rect x="869.4" y="258.5" width="11" height="11" fill="#c4570a"/>
+<text x="865.4" y="254.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">80 MS/s</text>
+<text x="806.5" y="254.5" font-size="13" text-anchor="end" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">loop</text>
+<text x="865.4" y="268.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">40 MS/s</text>
+<text x="806.5" y="268.5" font-size="13" text-anchor="end" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">Ethernet, marginal</text>
+<line x1="8" y1="280" x2="920" y2="280" stroke="#e4e7eb" stroke-width="1"/>
+<text x="8" y="302" font-size="14" text-anchor="start" fill="#1f2328">VIEWE ES31S</text>
+<text x="8" y="318" font-size="13" text-anchor="start" fill="#57606a">(S31)</text>
+<line x1="460.78" y1="296" x2="460.78" y2="310" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="460.78" cy="296" r="5.5" fill="#ffffff"/>
+<circle cx="460.78" cy="296" r="5.5" fill="url(#hatch-chip)" stroke="#2a6fb0" stroke-width="1.5"/>
+<rect x="455.28" y="304.5" width="11" height="11" fill="#c4570a"/>
+<text x="470.28" y="300.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">20 MS/s</text>
+<text x="470.28" y="314.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">20 MS/s</text>
+<text x="529.18" y="314.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<text x="586" y="300.5" font-size="13" text-anchor="start" fill="#57606a" font-style="italic">not measured</text>
+<text x="586" y="314.5" font-size="13" text-anchor="start" fill="#57606a" font-style="italic">not measured</text>
+<line x1="8" y1="326" x2="920" y2="326" stroke="#e4e7eb" stroke-width="1"/>
+<text x="8" y="348" font-size="14" text-anchor="start" fill="#1f2328">MCH2022 badge</text>
+<text x="8" y="364" font-size="13" text-anchor="start" fill="#57606a">(ESP32)</text>
+<text x="206" y="346.5" font-size="13" text-anchor="start" fill="#57606a" font-style="italic">snapshots only</text>
+<rect x="268.49" y="350.5" width="11" height="11" fill="#c4570a"/>
+<text x="283.49" y="360.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">449.6 kS/s</text>
+<text x="365.49" y="360.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB, not gapless</text>
+<text x="586" y="353.5" font-size="13" text-anchor="start" fill="#57606a" font-style="italic">none</text>
+<line x1="8" y1="372" x2="920" y2="372" stroke="#e4e7eb" stroke-width="1"/>
+<text x="8" y="394" font-size="14" text-anchor="start" fill="#1f2328">WHY2025 badge</text>
+<text x="8" y="410" font-size="13" text-anchor="start" fill="#57606a">(P4, C6)</text>
+<line x1="529.02" y1="395" x2="347.45" y2="395" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="529.02" cy="395" r="5.5" fill="#ffffff"/>
+<circle cx="529.02" cy="395" r="5.5" fill="url(#hatch-chip)" stroke="#2a6fb0" stroke-width="1.5"/>
+<rect x="341.95" y="389.5" width="11" height="11" fill="#c4570a"/>
+<text x="341.95" y="412.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">2 MS/s</text>
+<text x="393.15" y="412.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+<text x="534.52" y="386.5" font-size="14" text-anchor="end" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">80 MS/s</text>
+<text x="475.62" y="386.5" font-size="13" text-anchor="end" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">burst gating, as C6</text>
+<line x1="625.1" y1="388" x2="625.1" y2="402" stroke="#8c959f" stroke-width="1.5"/>
+<circle cx="625.1" cy="388" r="5.5" fill="#ffffff"/>
+<circle cx="625.1" cy="388" r="5.5" fill="url(#hatch-chip)" stroke="#2a6fb0" stroke-width="1.5"/>
+<rect x="619.6" y="396.5" width="11" height="11" fill="#ffffff"/>
+<rect x="619.6" y="396.5" width="11" height="11" fill="url(#hatch-host)" stroke="#c4570a" stroke-width="1.5"/>
+<text x="634.6" y="392.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">250 kS/s</text>
+<text x="701.2" y="392.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">paced</text>
+<text x="634.6" y="406.5" font-size="14" text-anchor="start" fill="#1f2328" stroke="#ffffff" stroke-width="3" paint-order="stroke">250 kS/s</text>
+<text x="701.2" y="406.5" font-size="13" text-anchor="start" fill="#57606a" stroke="#ffffff" stroke-width="3" paint-order="stroke">USB</text>
+</svg>

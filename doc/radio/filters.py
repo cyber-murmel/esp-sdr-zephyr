@@ -18,11 +18,22 @@ The data tables come first; finer measurements replace them there. The drawing (
 
 Run: python3 doc/radio/filters.py writes the SVGs next to this file.
 --check: exit 1 if a committed SVG differs from what the script would write.
+
+Drawing (doc/figlib.py theme): the codes plot is six small panels, one chip each in the hue with
+the other five behind it in gray, the panel title naming the chip. The attenuation plot labels
+every curve at its end; the S31 low-pass settings in MHz are steps of one ordered parameter, so
+they share one blue ramp from narrow (light) to wide (dark), made from the data rows; AUTO is the
+PHY's own choice, not a step, so it is neutral ink and dashed. Marks: everything here is measured: a line is a curve, a tinted box
+with a solid outline, a solid bar or a dot is a span, bound or single point (not joined); an
+open chevron = more than FLOOR dB down (past the measurement floor).
 """
 
 import sys
 from pathlib import Path
-from xml.sax.saxutils import escape
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import figlib  # noqa: E402
+from figlib import AXIS, GRAY1, GRID, HUE, INK, INK2, SMALL, TEXT, Scale, Svg, fmt, text_w  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 
@@ -70,177 +81,202 @@ ATTENUATION = [
 
 # Drawing.
 
-COLOURS = ["#1f6fb4", "#d9541e", "#2a9d3c", "#c0392b", "#7e57c2", "#8d6e3f", "#d6338a",
-           "#4d4d4d", "#17a2b8"]
-MARKERS = ["circle", "square", "diamond", "triangle", "cross", "circle-open", "square",
-           "diamond", "circle"]
-W, H = 1000, 540
-LEFT, RIGHT, TOP, BOTTOM = 70, 280, 50, 60
+CAPTION = {
+    "filters-rx-codes.svg": "The bandwidth falls as the capacitor code rises on every chip, from "
+                            "23 to 69 MHz at code 0 to 11 to 22 MHz at code 60.",
+    "filters-attenuation.svg": "Each narrower ESP32-S31 low-pass setting drops sooner: 31 dB down "
+                               "at 10 MHz at the 13 MHz setting, still within 2 dB with AUTO.",
+}
+ALT = {
+    "filters-rx-codes.svg": "Receive low-pass: code against bandwidth",
+    "filters-attenuation.svg": "Receive low-pass attenuation",
+}
+DESC = {
+    "filters-rx-codes.svg": ALT["filters-rx-codes.svg"] + ". " + CAPTION["filters-rx-codes.svg"]
+    + " Six panels, one per chip, each with the other chips in gray: two-sided bandwidth in MHz "
+    "against capacitor code, approximate full -3 dB widths from median noise spectra.",
+    "filters-attenuation.svg": ALT["filters-attenuation.svg"] + ". "
+    + CAPTION["filters-attenuation.svg"] + " Level against the pass band in dB by distance of "
+    "the line from the LO in MHz: lines are measured curves, tinted boxes, bars and dots are "
+    "measured spans, bounds and single points, open chevrons are over 40 dB down.",
+}
+
+TINT = "#dbe8f5"  # light fill of the measured spans and bounds
+RAMP_FROM, RAMP_TO = (0x8f, 0xb8, 0xe0), (0x1e, 0x56, 0x96)  # narrowest setting to widest
+W = 760
+FILTERS = "doc/radio/filters.md"
+HEADER = "modules/lib/esp-sdr/main/common/rx_bandwidth.h"  # a west module: not in every checkout
 
 
-def fmt(v):
-    return f"{v:g}"
+def ramp(n):
+    """n colors from light to dark, evenly spaced between RAMP_FROM and RAMP_TO."""
+    return ["#%02x%02x%02x" % tuple(round(a + (b - a) * i / max(n - 1, 1))
+                                    for a, b in zip(RAMP_FROM, RAMP_TO)) for i in range(n)]
 
 
-class Plot:
-    def __init__(self, title, xlabel, ylabel, xrange, yrange, xticks, yticks):
-        self.x0, self.x1 = xrange
-        self.y0, self.y1 = yrange
-        self.out = [
-            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" '
-            f'width="{W}" height="{H}" font-family="sans-serif">',
-            f'<rect width="{W}" height="{H}" fill="#ffffff"/>',
-            f'<text x="{LEFT}" y="28" font-size="18" font-weight="bold" fill="#000">'
-            f'{escape(title)}</text>',
-        ]
-        for x in xticks:
-            px = self.px(x)
-            self.out.append(f'<line x1="{px:.1f}" y1="{TOP}" x2="{px:.1f}" y2="{H - BOTTOM}" '
-                            'stroke="#dddddd"/>')
-            self.out.append(f'<text x="{px:.1f}" y="{H - BOTTOM + 18}" font-size="12" '
-                            f'text-anchor="middle" fill="#333">{fmt(x)}</text>')
-        for y in yticks:
-            py = self.py(y)
-            self.out.append(f'<line x1="{LEFT}" y1="{py:.1f}" x2="{W - RIGHT}" y2="{py:.1f}" '
-                            'stroke="#dddddd"/>')
-            self.out.append(f'<text x="{LEFT - 8}" y="{py + 4:.1f}" font-size="12" '
-                            f'text-anchor="end" fill="#333">{fmt(y)}</text>')
-        self.out.append(f'<rect x="{LEFT}" y="{TOP}" width="{W - LEFT - RIGHT}" '
-                        f'height="{H - TOP - BOTTOM}" fill="none" stroke="#000"/>')
-        self.out.append(f'<text x="{(LEFT + W - RIGHT) / 2:.1f}" y="{H - 18}" font-size="13" '
-                        f'text-anchor="middle" fill="#000">{escape(xlabel)}</text>')
-        cy = (TOP + H - BOTTOM) / 2
-        self.out.append(f'<text x="18" y="{cy:.1f}" font-size="13" text-anchor="middle" '
-                        f'transform="rotate(-90 18 {cy:.1f})" fill="#000">{escape(ylabel)}</text>')
-        self.legend = []
+def setting(name):
+    """The low-pass setting of a curve name: "ESP32-S31, 13 MHz" -> 13.0, AUTO -> None."""
+    tail = name.split(", ")[-1]
+    return None if tail == "AUTO" else figlib.numbers(tail)[0]
 
-    def px(self, x):
-        return LEFT + (x - self.x0) / (self.x1 - self.x0) * (W - LEFT - RIGHT)
 
-    def py(self, y):
-        return TOP + (self.y1 - y) / (self.y1 - self.y0) * (H - TOP - BOTTOM)
+def header_text(points):
+    """The points of a code curve as the header writes them: {0,69},{4,51},..."""
+    return ",".join(f"{{{c},{m}}}" for c, m in points)
 
-    def marker(self, kind, x, y, colour):
-        if kind == "circle":
-            return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="{colour}"/>'
-        if kind == "circle-open":
-            return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4" fill="#fff" stroke="{colour}" stroke-width="2"/>'
-        if kind == "square":
-            return f'<rect x="{x - 4:.1f}" y="{y - 4:.1f}" width="8" height="8" fill="{colour}"/>'
-        if kind == "diamond":
-            return (f'<polygon points="{x:.1f},{y - 5:.1f} {x + 5:.1f},{y:.1f} {x:.1f},{y + 5:.1f} '
-                    f'{x - 5:.1f},{y:.1f}" fill="{colour}"/>')
-        if kind == "triangle":
-            return (f'<polygon points="{x:.1f},{y - 5:.1f} {x + 5:.1f},{y + 4:.1f} '
-                    f'{x - 5:.1f},{y + 4:.1f}" fill="{colour}"/>')
-        if kind == "down":
-            return (f'<polygon points="{x - 6:.1f},{y - 5:.1f} {x + 6:.1f},{y - 5:.1f} '
-                    f'{x:.1f},{y + 6:.1f}" fill="#fff" stroke="{colour}" stroke-width="2"/>')
-        return (f'<path d="M{x - 4:.1f},{y - 4:.1f} L{x + 4:.1f},{y + 4:.1f} M{x - 4:.1f},{y + 4:.1f} '
-                f'L{x + 4:.1f},{y - 4:.1f}" stroke="{colour}" stroke-width="2"/>')
 
-    def series(self, i, name, points, floor=None, dashed=False):
-        colour, kind = COLOURS[i % len(COLOURS)], MARKERS[i % len(MARKERS)]
-        xy = [(self.px(x), self.py(floor if y is None else y), y is None) for x, y in points]
-        path = " ".join(f"{x:.1f},{y:.1f}" for x, y, _ in xy)
-        dash = ' stroke-dasharray="6 4"' if dashed else ""
-        self.out.append(f'<polyline points="{path}" fill="none" stroke="{colour}" '
-                        f'stroke-width="2"{dash}/>')
-        for x, y, past in xy:
-            self.out.append(self.marker("down" if past else kind, x, y, colour))
-        self.legend.append((name, colour, kind, dash))
-
-    def ranges(self, i, name, points):
-        colour, kind = COLOURS[i % len(COLOURS)], MARKERS[i % len(MARKERS)]
-        for p in points:
-            x = self.px(p[0])
-            if len(p) == 3:
-                y0, y1 = self.py(-p[1]), self.py(-p[2])
-                self.out.append(f'<line x1="{x:.1f}" y1="{y0:.1f}" x2="{x:.1f}" y2="{y1:.1f}" '
-                                f'stroke="{colour}" stroke-width="3"/>')
-                for y in (y0, y1):
-                    self.out.append(f'<line x1="{x - 6:.1f}" y1="{y:.1f}" x2="{x + 6:.1f}" '
-                                    f'y2="{y:.1f}" stroke="{colour}" stroke-width="2"/>')
-            else:
-                self.out.append(self.marker(kind, x, self.py(-p[1]), colour))
-        self.legend.append((name, colour, kind, ' stroke-opacity="0"'))
-
-    def band(self, i, name, spans):
-        colour = COLOURS[i % len(COLOURS)]
-        for x0, x1, db in spans:
-            px0, px1, py0, py1 = self.px(x0), self.px(x1), self.py(0), self.py(-db)
-            self.out.append(f'<rect x="{px0:.1f}" y="{py0:.1f}" width="{px1 - px0:.1f}" '
-                            f'height="{py1 - py0:.1f}" fill="{colour}" fill-opacity="0.18" '
-                            f'stroke="{colour}" stroke-dasharray="4 3"/>')
-        self.legend.append((name, colour, "band", ""))
-
-    def hline(self, y, label):
-        py = self.py(y)
-        self.out.append(f'<line x1="{LEFT}" y1="{py:.1f}" x2="{W - RIGHT}" y2="{py:.1f}" '
-                        'stroke="#555" stroke-dasharray="3 3"/>')
-        self.out.append(f'<text x="{W - RIGHT - 6}" y="{py - 6:.1f}" font-size="11" '
-                        f'text-anchor="end" fill="#555">{escape(label)}</text>')
-
-    def svg(self, note=None):
-        lx, ly = W - RIGHT + 18, TOP + 10
-        for n, (name, colour, kind, dash) in enumerate(self.legend):
-            y = ly + n * 24
-            if kind == "band":
-                self.out.append(f'<rect x="{lx}" y="{y - 6}" width="28" height="12" fill="{colour}" '
-                                f'fill-opacity="0.18" stroke="{colour}" stroke-dasharray="4 3"/>')
-            else:
-                self.out.append(f'<line x1="{lx}" y1="{y}" x2="{lx + 28}" y2="{y}" '
-                                f'stroke="{colour}" stroke-width="2"{dash}/>')
-                self.out.append(self.marker(kind, lx + 14, y, colour))
-            self.out.append(f'<text x="{lx + 36}" y="{y + 4}" font-size="12" fill="#000">'
-                            f'{escape(name)}</text>')
-        if note:
-            for n, line in enumerate(note):
-                self.out.append(f'<text x="{lx}" y="{ly + len(self.legend) * 24 + 16 + n * 16}" '
-                                f'font-size="11" fill="#555">{escape(line)}</text>')
-        return "\n".join(self.out + ["</svg>", ""])
+# The plotted values against their source: the code curves in the header (checked where the west
+# module is checked out), the spans and bounds in the prose of doc/radio/filters.md. The S31
+# curves per low-pass setting are measurements held in ATTENUATION only (the page has no table of
+# them), apart from the 21 MHz anchor the header names.
+DATA = [figlib.Datum(f"codes {name}", header_text(points[:3]) if name == "ESP32-S31"
+                     else header_text(points), "measured", HEADER) for name, points in RX_CODES]
+DATA += [
+    figlib.Datum("codes ESP32-S31 (28)", header_text(RX_CODES[4][1][3:4]), "measured", HEADER),
+    figlib.Datum("codes ESP32-S31 (rest)", header_text(RX_CODES[4][1][4:]), "measured", HEADER),
+    figlib.Datum("ESP32-S31, 21 MHz anchor", "21 MHz anchor", "measured", HEADER),
+    figlib.Datum("ESP32-S31, 54 MHz", "the widest setting (54 MHz)", "measured", FILTERS),
+    figlib.Datum("ESP32-S31, 54 MHz points", "within some 3 dB out to 25 MHz and some 7 dB down "
+                 "at 30", "measured", FILTERS),
+    figlib.Datum("ESP32-C6, 40 MHz mode", "16 to 21 dB down at +-25 MHz and some 35 dB at +-35 MHz",
+                 "measured", FILTERS),
+    figlib.Datum("ESP32-C6, 20 MHz mode", "within 7 dB of its level at +-15 MHz out to +-35 MHz",
+                 "measured", FILTERS),
+    figlib.Datum("ESP32-S3, 40 MHz mode (TX+RX)", "passes +-18 MHz within +-3 dB", "measured",
+                 FILTERS),
+]
 
 
 def rx_codes():
-    p = Plot("Receive low-pass: code against bandwidth", "Capacitor code (larger is narrower)",
-             "Two-sided bandwidth (MHz)", (0, 128), (0, 70), range(0, 129, 16), range(0, 71, 10))
-    for i, (name, points) in enumerate(RX_CODES):
-        p.series(i, name, points, dashed=name.startswith("ESP32 ("))
-    return p.svg(["Approximate full -3 dB widths", "from median noise spectra", "(rx_bandwidth.h)"])
+    cols, rows = 2, 3
+    pw, ph, left, top, pitch_y, gap = 290, 130, 48, 98, 200, 70
+    h = top + rows * pitch_y - 14
+    svg = Svg(W, h, ALT["filters-rx-codes.svg"], DESC["filters-rx-codes.svg"])
+    svg.text(left - 40, 24, "Two-sided bandwidth (MHz) against capacitor code (larger is narrower)",
+             TEXT, fill=INK)
+    svg.text(left - 40, 44, "Approximate full -3 dB widths from median noise spectra "
+             "(rx_bandwidth.h); the other chips in gray.", SMALL, fill=INK2)
+    for n, (name, points) in enumerate(RX_CODES):
+        x0 = left + (n % cols) * (pw + gap)
+        y0 = top + (n // cols) * pitch_y
+        sx = Scale(0, 128, x0, x0 + pw)
+        sy = Scale(0, 70, y0 + ph, y0)
+        for v in range(0, 71, 10):
+            svg.line(x0, sy(v), x0 + pw, sy(v), GRID, 1)
+            svg.text(x0 - 6, sy(v) + 4, str(v), SMALL, "end", INK2)
+        figlib.axis(svg, sx, y0 + ph, 32, grid_to=y0)
+        svg.text(x0, y0 - 10, name, TEXT, fill=INK, font_weight="bold")
+        for m, (_, other) in enumerate(RX_CODES):
+            if m != n:
+                d = "M" + " L".join(f"{fmt(sx(c), 2)} {fmt(sy(b), 2)}" for c, b in other)
+                svg.path(d, fill="none", stroke=GRAY1, stroke_width=1, stroke_linejoin="round")
+        d = "M" + " L".join(f"{fmt(sx(c), 2)} {fmt(sy(b), 2)}" for c, b in points)
+        svg.path(d, fill="none", stroke=HUE, stroke_width=2, stroke_linejoin="round")
+        for c, b in points:
+            svg.raw(f'<circle cx="{fmt(sx(c), 2)}" cy="{fmt(sy(b), 2)}" r="3" fill="{HUE}"/>')
+        c, b = points[-1]
+        svg.text(sx(c) + 6, sy(b) + 4, f"{b} MHz", SMALL, fill=INK)
+    return svg.out()
 
 
 def attenuation():
-    p = Plot("Receive low-pass attenuation", "Distance of the line from the LO (MHz)",
-             "Level against the pass band (dB)", (4, 36), (-45, 2), range(5, 36, 5),
-             range(-40, 1, 10))
-    p.hline(-FLOOR, "measurement floor")
-    for i, (kind, name, data) in enumerate(ATTENUATION):
-        if kind == "line":
-            p.series(i, name, [(x, None if a is None else -a) for x, a in data], -FLOOR)
-        elif kind == "range":
-            p.ranges(i, name, data)
+    left, right, top, bot = 62, 22, 100, 56
+    h = 500
+    svg = Svg(W, h, ALT["filters-attenuation.svg"], DESC["filters-attenuation.svg"])
+    sx = Scale(4, 36, left, W - right)
+    sy = Scale(-45, 2, h - bot, top)
+    # Legend row: mark styles.
+    y = 26
+    svg.line(left, y - 5, left + 28, y - 5, HUE, 2)
+    svg.raw(f'<circle cx="{left + 14}" cy="{y - 5}" r="3" fill="{HUE}"/>')
+    svg.text(left + 36, y, "measured curve", SMALL)
+    x = left + 36 + text_w("measured curve", SMALL) + 24
+    svg.rect(x, y - 11, 26, 12, fill=TINT, stroke=HUE, stroke_width=1.5)
+    svg.raw(f'<circle cx="{x + 38}" cy="{y - 5}" r="4" fill="{HUE}"/>')
+    svg.text(x + 50, y, "measured span or bound", SMALL)
+    x += 50 + text_w("measured span or bound", SMALL) + 24
+    svg.path(f"M{x + 6} {y - 9}L{x + 13} {y - 1}L{x + 20} {y - 9}", fill="none", stroke=INK2,
+             stroke_width=2)
+    svg.text(x + 30, y, f"over {FLOOR} dB down", SMALL)
+    svg.text(left, 50, "ESP32-S31 lines: fixed gain, 80 MS/s, labeled by low-pass setting in MHz "
+             "(AUTO: the PHY's own, dashed).", SMALL, fill=INK2)
+    # Grid and axes.
+    for v in range(-40, 1, 10):
+        svg.line(left, sy(v), W - right, sy(v), GRID, 1)
+        svg.text(left - 8, sy(v) + 4, str(v), SMALL, "end", INK2)
+    svg.line(left, sy(-45), left, sy(2), AXIS, 1)
+    figlib.axis(svg, sx, sy(-45), 5, grid_to=sy(2))
+    svg.text((left + W - right) / 2, h - 12, "Distance of the line from the LO (MHz)", TEXT,
+             "middle")
+    svg.text(left, 76, "Level against the pass band (dB)", TEXT)
+    svg.line(left, sy(-FLOOR), W - right, sy(-FLOOR), INK2, 1, stroke_dasharray="3 3")
+    svg.text(W - right - 4, sy(-FLOOR) - 6, "measurement floor", SMALL, "end", INK2)
+    # Bands (measured spans): light tint, solid outline.
+    for kind, name, data in ATTENUATION:
+        if kind != "band":
+            continue
+        for x0, x1, db in data:
+            svg.rect(sx(x0), sy(0), sx(x1) - sx(x0), sy(-db) - sy(0), fill=TINT,
+                     stroke=HUE, stroke_width=1.5)
+    # S31 curves: the numeric settings share one ramp from narrow (light) to wide (dark), in the
+    # order of the setting; AUTO is not a step of it, so it is neutral ink and dashed.
+    lines = [(k, name, data) for k, name, data in ATTENUATION if k == "line"]
+    steps = sorted((setting(name), name) for _, name, _ in lines if setting(name) is not None)
+    color = dict(zip((name for _, name in steps), ramp(len(steps))))
+    for _, name, data in lines:
+        auto = setting(name) is None
+        col = INK if auto else color[name]
+        pts = [(x, -FLOOR if a is None else -a, a is None) for x, a in data]
+        d = "M" + " L".join(f"{fmt(sx(x), 2)} {fmt(sy(v), 2)}" for x, v, _ in pts)
+        extra = {"stroke_dasharray": "6 4"} if auto else {}
+        svg.path(d, fill="none", stroke=col, stroke_width=2, stroke_linejoin="round", **extra)
+        for x, v, past in pts:
+            px, py = sx(x), sy(v)
+            if past:
+                svg.path(f"M{fmt(px - 6, 2)} {fmt(py - 7, 2)}L{fmt(px, 2)} {fmt(py, 2)}"
+                         f"L{fmt(px + 6, 2)} {fmt(py - 7, 2)}", fill="none", stroke=col,
+                         stroke_width=2)
+            else:
+                svg.raw(f'<circle cx="{fmt(px, 2)}" cy="{fmt(py, 2)}" r="3" fill="{col}"/>')
+        x, v, past = pts[-1]
+        short = name.split(", ")[-1].removesuffix(" MHz")
+        if past:
+            svg.text(sx(x), sy(v) + 18, short, SMALL, "middle", INK, font_weight="bold")
         else:
-            p.band(i, name, data)
-    return p.svg(["Open triangles: over 40 dB down.", "Bars: a span the source gives;",
-                  "bands: within that many dB.", "S31 settings: fixed gain, 80 MS/s."])
+            svg.text(sx(x) + 7, sy(v) + 4, short, SMALL, "start", INK, font_weight="bold")
+    # S31 widest setting: solid points (not joined), one label under them with a leader to each.
+    for kind, name, data in ATTENUATION:
+        if kind == "range" and name.startswith("ESP32-S31"):
+            for x, db in data:
+                svg.raw(f'<circle cx="{fmt(sx(x), 2)}" cy="{fmt(sy(-db), 2)}" r="4" '
+                        f'fill="{HUE}"/>')
+                svg.line(sx(x), sy(-db) + 5, sx(x), sy(-data[-1][1]) + 12, INK2, 1)
+            svg.text(sx(data[-1][0]) + 6, sy(-data[-1][1]) + 24, name + " setting", SMALL, "end")
+        elif kind == "range":
+            for p in data:
+                x = sx(p[0])
+                if len(p) == 3:
+                    y0, y1 = sy(-p[1]), sy(-p[2])
+                    svg.rect(x - 4, y0, 8, y1 - y0, fill=HUE)
+                    svg.text(x + 12, (y0 + y1) / 2 + 4, name, SMALL)
+                else:
+                    svg.raw(f'<circle cx="{fmt(x, 2)}" cy="{fmt(sy(-p[1]), 2)}" r="4" '
+                            f'fill="{HUE}"/>')
+                    svg.text(x - 8, sy(-p[1]) + 4, name, SMALL, "end")
+        elif kind == "band":
+            x0, x1, db = data[0]
+            if name.startswith("ESP32-C6"):
+                svg.text(sx(x0) + 8, sy(-db) - 8, name, SMALL)
+            else:
+                svg.text(sx(x0), sy(2) - 4, name, SMALL)
+    return svg.out()
 
 
 PLOTS = {"filters-rx-codes.svg": rx_codes, "filters-attenuation.svg": attenuation}
 
 
 def main():
-    check = "--check" in sys.argv[1:]
-    stale = []
-    for name, render in PLOTS.items():
-        path = HERE / name
-        svg = render()
-        if not path.exists() or path.read_text(encoding="utf-8") != svg:
-            stale.append(name)
-            if not check:
-                path.write_text(svg, encoding="utf-8")
-    if check and stale:
-        sys.exit("out of date, run doc/radio/filters.py: " + ", ".join(stale))
-    return 0
+    return figlib.run(HERE, PLOTS, DATA)
 
 
 if __name__ == "__main__":

@@ -34,7 +34,7 @@ by the filter, at code 0 against code 60.
 
 ### Code against bandwidth
 
-The two-sided bandwidth each code gives, every chip in one plot. These are the curves
+The two-sided bandwidth each code gives, one panel per chip with the others in gray. These are the curves
 `esp_sdr_rx_set_bandwidth()` interpolates in (upstream's
 `modules/lib/esp-sdr/main/common/rx_bandwidth.h`): approximate full -3 dB widths from median
 noise spectra.

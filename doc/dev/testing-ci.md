@@ -1,7 +1,7 @@
 # Testing: smoke tests, CI and other tools
 
 <!-- nav-start -->
-Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [ZigBit reference](zigbit.md)
+Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [Writing the docs](writing.md)
 <!-- nav-end -->
 
 This page belongs to [Testing](testing.md); the other pages are [Testing: unit tests](testing-unit.md), [Testing: host tests](testing-host.md), [Testing: integration tests](testing-integration.md), [Testing: regression tests](testing-regression.md) and [Testing: bench apps](testing-bench.md).
@@ -178,5 +178,5 @@ Measuring tools, not pass/fail gates; the sweep tables are under [Sweep tables](
   bytes follow from their counter, so every wrong symbol shows.
 
 <!-- nav-start -->
-Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [ZigBit reference](zigbit.md)
+Previous: [Testing: bench apps](testing-bench.md) · Up: [Testing](testing.md) · Next: [Writing the docs](writing.md)
 <!-- nav-end -->

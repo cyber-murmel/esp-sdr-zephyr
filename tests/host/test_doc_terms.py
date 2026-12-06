@@ -23,7 +23,7 @@ import re
 import warnings
 from collections import Counter
 
-from conftest import REPO, doc_sources
+from conftest import REPO, doc_sources, prose_lines
 
 TERMS = [
     ("host", r"\bPCs?\b|(?i:\b(?:computers?|laptops?)\b)", "PC, computer, laptop"),
@@ -64,85 +64,6 @@ TERMS = [
      "image (firmware only for RP2040 and a vendor's ROM: mark with term-ok)"),
 ]
 COMPILED = [(name, re.compile(rx), note) for name, rx, note in TERMS]
-
-OPTION = re.compile(r"^\s*:[\w-]+:(\s|$)")
-FENCE = re.compile(r"^\s*(```+|~~~+)")
-RST_DIRECTIVE = re.compile(r"^\s*\.\. [\w-]+::")
-RST_CODE = re.compile(r"^\s*\.\. (?:code-block|code|sourcecode|parsed-literal|literalinclude)::")
-INLINE_CODE = re.compile(r"(`+)(?!`).*?(?<!`)\1(?!`)")
-MD_TARGET = re.compile(r"\]\([^)]*\)|\]\[[^\]]*\]|^\s*\[[^\]]+\]:\s*\S+|<(?:https?|mailto):[^>]*>")
-BARE_URL = re.compile(r"https?://\S+")
-RST_ROLE = re.compile(r":[\w:-]+:`[^`]*`")
-RST_LINK = re.compile(r"`([^`<]*?)\s*<[^>]*>`_{1,2}")
-HTML_TAG = re.compile(r"</?[A-Za-z][^>]*>")
-
-
-def prose_lines(path):
-    """(line number, prose text) of a file: the lines the terms are checked in."""
-    md = path.suffix == ".md"
-    in_fence = in_comment = in_literal = in_codeblock = False
-    skip_paragraph = pending_ok = False
-    fence = ""
-    for number, raw in enumerate(path.read_text().splitlines(), 1):
-        line = raw
-        if md:
-            if in_fence:
-                close = re.match(r"^\s*(" + re.escape(fence[0]) + r"+)\s*$", line)
-                if close and len(close.group(1)) >= len(fence):
-                    in_fence = False
-                continue
-            m = FENCE.match(line)
-            if m:
-                in_fence, fence = True, m.group(1)
-                continue
-            if in_comment:
-                in_comment = "-->" not in line
-                continue
-            if "<!-- term-ok -->" in line:
-                continue
-            line = re.sub(r"<!--.*?-->", "", line)
-            if "<!--" in line:
-                line, in_comment = line.split("<!--", 1)[0], True
-            line = MD_TARGET.sub("]", line)
-            line = HTML_TAG.sub("", line)
-        else:
-            blank = not line.strip()
-            if in_literal or in_codeblock:
-                if blank or line.startswith((" ", "\t")):
-                    continue
-                in_literal = in_codeblock = False
-            if in_comment:
-                if blank or line.startswith((" ", "\t")):
-                    continue
-                in_comment = False
-            if blank:
-                skip_paragraph, pending_ok = pending_ok, False
-                continue
-            if re.match(r"^\.\. term-ok\s*$", line):
-                pending_ok = True
-                continue
-            if skip_paragraph:
-                continue
-            if RST_CODE.match(line):
-                in_codeblock = True
-                continue
-            if RST_DIRECTIVE.match(line):
-                continue
-            if line.startswith(".. ") or line.rstrip() == "..":
-                in_comment = True
-                continue
-            line = RST_LINK.sub(r"\1", line)
-            line = RST_ROLE.sub("", line)
-            if line.rstrip().endswith("::"):
-                in_literal = True
-        if OPTION.match(line):
-            continue
-        line = INLINE_CODE.sub("", line)
-        line = BARE_URL.sub("", line)
-        if line.strip():
-            yield number, line
-    # a trailing skip flag never leaks: it is per file
-
 
 def scan(files):
     hits = []

@@ -56,16 +56,21 @@ jobs:
           python3 doc/registers/svd2md.py --check
           python3 doc/registers/svdmerge.py --out _svd
 
-      # The radio diagrams, the filter plots and the pages' Previous/Up/Next links are generated.
+      # The figures (doc/figures.py runs every figure script) and the pages' Previous/Up/Next links are generated.
       - name: Generated pages
         run: |
-          python3 doc/radio/transceiver.py --check
-          python3 doc/radio/filters.py --check
+          python3 doc/figures.py --check
           python3 doc/nav.py --check
 
       # Size limits and vocabulary (doc/glossary.md) of the sources; both fail the job.
       - name: Documentation limits and terms
-        run: pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py
+        run: >-
+          pytest -q tests/host/test_doc_limits.py tests/host/test_doc_terms.py
+          tests/host/test_doc_style.py tests/host/test_doc_facts.py tests/host/test_doc_figures.py
+
+      # The writing rules' ledger (doc/dev/writing.md): no number, date or address is lost in a rewrite.
+      - name: Documentation facts
+        run: python3 doc/facts.py --check
 
       - name: Save the documentation's inputs
         if: steps.inputs.outputs.cache-hit != 'true' && github.ref == 'refs/heads/main'
