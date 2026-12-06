@@ -67,7 +67,9 @@ jobs:
               grep -q 'no assets match the file pattern' err.txt || exit 1
             fi
             # The gateware bitstreams and the bootloaders are .bin files too, and no flash images.
-            rm -f "out/$tag"/zsdr-gateware-* "out/$tag"/zsdr-mcuboot-*
+            # Releases before the rename name their assets esp-sdr-*.
+            rm -f "out/$tag"/zsdr-gateware-* "out/$tag"/zsdr-mcuboot-* \
+              "out/$tag"/esp-sdr-gateware-* "out/$tag"/esp-sdr-mcuboot-*
             # GitHub refuses a push with a file over 100 MB: skip such a file, not every push.
             while IFS= read -r -d '' big; do
               echo "::warning::$big is over 100 MB and is not copied to the branch"

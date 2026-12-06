@@ -5,6 +5,13 @@
 # The key is never read here, and its content is never printed.
 
 if(SB_CONFIG_ZSDR_SIGNING)
+  # The variable was ESDR_SIGNING_KEY before the rename: ignored, the build would sign with the
+  # public development key.
+  if(DEFINED ENV{ESDR_SIGNING_KEY})
+    message(FATAL_ERROR
+      "\nESDR_SIGNING_KEY is set: the variable is called ZSDR_SIGNING_KEY now. Rename it.")
+  endif()
+
   # A .config of an earlier configure keeps its key file over the default of this one, so the
   # environment and the build directory can disagree.
   if(NOT "$ENV{ZSDR_SIGNING_KEY}" STREQUAL ""

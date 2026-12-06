@@ -140,3 +140,7 @@ def test_flasher_old_firmware_fallbacks():
     js = (MODULE.parent / "flasher.js").read_text()
     assert "import esdr as m" in js and "import zsdr as m" in js
     assert '"esp-sdr-flasher-board"' in js
+    # The REPL line prints the shell's reply: handOver() looks for "not found" in it.
+    assert "print(m.shell(" in js
+    # Releases of the old repository name are this project's too: no foreign warning.
+    assert '"cyber-murmel/esp-sdr-zephyr"' in js and "[PROJECT, OLD_PROJECT].includes" in js

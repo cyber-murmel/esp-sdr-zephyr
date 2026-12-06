@@ -11,6 +11,8 @@ import { checkImageHeader, parseAssetName, parseLegacyName, parseReleaseSpec } f
 
 const ESPTOOL_JS = "https://cdn.jsdelivr.net/npm/esptool-js@0.7.1/bundle.js";
 const PROJECT = "cyber-murmel/zsdr";
+// The repository's name before the rename: its releases are this project's too.
+const OLD_PROJECT = "cyber-murmel/esp-sdr-zephyr";
 const RELEASES = `https://github.com/${PROJECT}/releases`;
 const API = "https://api.github.com/repos";
 // raw.githubusercontent.com sends CORS headers, unlike the release downloads. The branch
@@ -531,7 +533,7 @@ async function readFor(port, ms) {
 
 // One REPL line (no auto-indent trouble): the module is zsdr, esdr on firmware from before the rename.
 function replShell(cmd) {
-  return `exec("try:\\n import zsdr as m\\nexcept ImportError:\\n import esdr as m\\nm.shell('${cmd}')")\r\n`;
+  return `exec("try:\\n import zsdr as m\\nexcept ImportError:\\n import esdr as m\\nprint(m.shell('${cmd}'))")\r\n`;
 }
 
 // A zsdr app's shell (USB CDC-ACM) restarts the S3 into the ROM's download mode on the
@@ -799,7 +801,7 @@ async function start() {
   $("release").replaceChildren(
     source === SiteSource ? "Images of release " : `Images of ${source.repo}, release `,
     tag, `: ${source.images.length} images.`);
-  if (source.repo.toLowerCase() !== PROJECT) {
+  if (![PROJECT, OLD_PROJECT].includes(source.repo.toLowerCase())) {
     const foreign = $("foreign");
     foreign.textContent = `Images from ${source.repo}, not from this project: flash them only ` +
       "if you trust that repository.";

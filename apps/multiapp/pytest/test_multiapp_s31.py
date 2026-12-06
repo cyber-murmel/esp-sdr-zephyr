@@ -482,6 +482,8 @@ def test_ssh_key_file_changes_are_refused_while_a_stream_runs(test_keys, board_i
     # Reading or writing the key file stops the flash cache: refused while osmosdr streams (ZSDR_USB_SERIAL
     # names the board when several are on the PC). Logins and the other commands go on.
     cmd = [str(_zsdr_usb())]
+    if "ESDR_USB_SERIAL" in os.environ:  # the name before the rename
+        raise SystemExit("ESDR_USB_SERIAL is set: the variable is called ZSDR_USB_SERIAL now. Rename it.")
     if os.environ.get("ZSDR_USB_SERIAL"):
         cmd += ["-s", os.environ["ZSDR_USB_SERIAL"]]
     cmd += ["rx", "-t", "25", "-r", "20000000", "-f", "2412000000"]

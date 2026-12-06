@@ -4,6 +4,8 @@
 zsdr
 ##############
 
+Zephyr Software Defined Radios
+
 A Zephyr module that turns the Wi-Fi radio of five ESP32 chips into a software defined radio: raw
 I/Q receive, and transmit on all but the ESP32. It also holds an IEEE 802.15.4 software radio, a
 Zigbee coordinator and the apps that use them.

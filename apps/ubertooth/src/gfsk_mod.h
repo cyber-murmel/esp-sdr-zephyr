@@ -216,7 +216,7 @@ static inline uint32_t gfsk_mod_data_start(const struct gfsk_mod *mod)
 }
 
 /*
- * DAC words for samples [index, index + count): an zsdr_tx_dac_gen_t body (the
+ * DAC words for samples [index, index + count): a zsdr_tx_dac_gen_t body (the
  * words are a pure function of the index, @p mod is not written). A burst is
  * zero (zsdr_tx_word(0, 0)) beyond its end, a loop or carrier wraps at the period.
  */

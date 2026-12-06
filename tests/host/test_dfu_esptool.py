@@ -109,3 +109,23 @@ def test_esptool_looks_for_the_board_next(tmp_path, cmd, no_board, series):
 def test_esptool_needs_mcuboot_first(tmp_path, cmd):
     with pytest.raises(Died, match="--esptool needs a sysbuild with MCUboot"):
         cmd.esptool_flash(args(build(tmp_path, "esp32s3", mcuboot=False)), "A4CB8FD1D880")
+
+
+@pytest.mark.parametrize("old", [False, True])
+def test_repl_line_imports_the_module_of_old_or_new_firmware(monkeypatch, old):
+    """The REPL line reaches the shell through zsdr, or through esdr on firmware from before the rename."""
+    import sys
+    import types
+
+    mod = types.SimpleNamespace(shell=lambda c: "reply " + c)
+    monkeypatch.setitem(sys.modules, "esdr" if old else "zsdr", mod)
+    monkeypatch.setitem(sys.modules, "zsdr" if old else "esdr", None)  # None: import fails
+    written = []
+    sh = dfu.Shell.__new__(dfu.Shell)
+    sh.repl = True
+    sh.s = types.SimpleNamespace(write=written.append)
+    sh.read = lambda wait: ""
+    sh.cmd("multiapp list")
+    out = []
+    exec(written[0].decode().strip().replace("print(", "out.append("), {"out": out})
+    assert out == ["reply multiapp list"]

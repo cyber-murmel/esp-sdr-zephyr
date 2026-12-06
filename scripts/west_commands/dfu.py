@@ -32,6 +32,8 @@ APP_IDS = ("2fe3:0005", "1d50:6002")
 DFU_ID = "2fe3:ffff"
 USB = Path("/sys/bus/usb/devices")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+# One REPL line that binds the board module to m: firmware from before the rename calls it esdr.
+IMPORT_ZSDR = "exec('try:\\n import zsdr as m\\nexcept ImportError:\\n import esdr as m')"
 
 
 def usb_boards():
@@ -109,7 +111,7 @@ class Shell:
 
     def cmd(self, line, wait=1.0):
         if self.repl:
-            line = f"import zsdr; print(zsdr.shell({line!r}))"
+            line = f"{IMPORT_ZSDR}; print(m.shell({line!r}))"
         self.s.write((line + "\r\n").encode())
         return self.read(wait)
 
@@ -323,16 +325,16 @@ class Dfu(WestCommand):
         sh.s.write(b"\r\x01")
         time.sleep(0.3)
         sh.s.read(65536)
-        raw("import zsdr, struct, binascii\n"
+        raw(f"{IMPORT_ZSDR}; import struct, binascii\n"
             "def w(o, d):\n"
-            " zsdr.request(0x16, data=struct.pack('<I', o) + binascii.a2b_base64(d))\n")
-        raw(f"zsdr.request(0x15, data=struct.pack('<I', {len(data)}))")
+            " m.request(0x16, data=struct.pack('<I', o) + binascii.a2b_base64(d))\n")
+        raw(f"m.request(0x15, data=struct.pack('<I', {len(data)}))")
         start = time.time()
         for off in range(0, len(data), chunk):
             raw(f"w({off},'{base64.b64encode(data[off:off + chunk]).decode()}')")
             if off // chunk % 200 == 0:
                 self.inf(f"{sn}: {off + chunk}/{len(data)}")
-        raw(f"zsdr.request(0x17, data=struct.pack('<I', {binascii.crc32(data)}))")
+        raw(f"m.request(0x17, data=struct.pack('<I', {binascii.crc32(data)}))")
         sh.s.write(b"\x02")
         sh.close()
         self.inf(f"{sn}: C6 written in {time.time() - start:.0f} s ({len(data)} bytes), "
@@ -348,13 +350,13 @@ class Dfu(WestCommand):
             sh.close()
             self.die(f"{sn}: no MicroPython REPL (--c6 needs apps/micropython on the P4)")
         # The answer spelled so that the echoed line does not contain it.
-        sh.s.write(b"import zsdr; print('SD' + 'IO' if hasattr(zsdr, 'request') and "
-                   b"not hasattr(zsdr, 'usb_to_c6') else 'J' + '8')\r\n")
+        sh.s.write((IMPORT_ZSDR + "; print('SD' + 'IO' if hasattr(m, 'request') and "
+                   "not hasattr(m, 'usb_to_c6') else 'J' + '8')\r\n").encode())
         if "SDIO" in sh.read(1.0):
             self.c6_link_flash(args, sn, sh)
             return
         # The P4 leaves USB as it hands J8 over: no answer to wait for.
-        sh.s.write(f"import zsdr; zsdr.usb_to_c6({args.c6_time})\r\n".encode())
+        sh.s.write(f"{IMPORT_ZSDR}; m.usb_to_c6({args.c6_time})\r\n".encode())
         time.sleep(0.5)
         try:
             sh.s.close()

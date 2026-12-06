@@ -69,7 +69,7 @@ what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
   `multiapp` image. The old `osmosdr_hs.llext` or `stream.llext` stays on the drive until you delete it;
   that is only tidying.
 - Release assets: only one front runner per board and chip is a loose file now (the sections at the
-  end list them), and the `zsdr-mcuboot-*` files are gone: every image's `mcuboot.bin` is in the
+  end list them), and the `esp-sdr-mcuboot-*` files are gone: every image's `mcuboot.bin` is in the
   board's zip with its offset in `flash_args`. The zip holds all of the board's images, with their
   `.map` files and RAM and ROM reports. The images that are not front runners (for example
   `osmosdr` on the XIAO ESP32S3, or `multiapp` on the ESP32-S31 CoreBoard) are in the zip only.
@@ -156,7 +156,7 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   offset and is not found: run the crystal calibration again after flashing, with `zsdr_usb cal-set -p <ppb>` from the tools tarball against `osmosdr` (see
   [crystal calibration](https://github.com/cyber-murmel/zsdr/blob/main/doc/radio/crystal-calibration.md)).
   There is no migration: until 1.0 calibration data is not kept across upgrades.
-- v0.4.0-rc1's `zsdr-multiapp-v0.4.0-rc1-esp32s31_function_coreboard.bin` wrote multiapp's FAT volume (the llext
+- v0.4.0-rc1's `esp-sdr-multiapp-v0.4.0-rc1-esp32s31_function_coreboard.bin` wrote multiapp's FAT volume (the llext
   apps) at 0x400000, inside the update slot, and not at 0x800000, where the partition is: multiapp did not find its apps.
   This is fixed in this release. If you flashed that file, flash this release's `multiapp` image.
   Written at 0x0, this release's `multiapp` image erases the crystal calibration: it is padded with 0xFF over

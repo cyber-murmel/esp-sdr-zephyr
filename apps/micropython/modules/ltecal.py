@@ -38,6 +38,7 @@ _MEAS = "<iiIhHhH"
 HDR_SIZE = struct.calcsize(_HDR)
 REC_SIZE = struct.calcsize(_REC) + POINTS * struct.calcsize(_PT)
 CAL_SIZE = HDR_SIZE + REC_SIZE
+# The file name predates the rename and stays, so that stored calibrations still load.
 FILE = "/FLASH:/esdr_cal.bin"
 # The stream rate the estimator takes, and a capture of 20 ms: four synchronization pairs.
 FS = 2000000

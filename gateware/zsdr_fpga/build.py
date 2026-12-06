@@ -58,6 +58,8 @@ def report(build_dir, name):
 
 
 def main(argv=None):
+    if "ESDR_FPGA_OUT" in os.environ:  # the name before the rename
+        raise SystemExit("ESDR_FPGA_OUT is set: the variable is called ZSDR_FPGA_OUT now. Rename it.")
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("variant", choices=sorted(VARIANTS))
     ap.add_argument("--out", type=pathlib.Path,

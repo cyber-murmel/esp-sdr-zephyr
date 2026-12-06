@@ -22,6 +22,7 @@
 
 LOG_MODULE_DECLARE(zsdr, CONFIG_ZSDR_LOG_LEVEL);
 
+/* The key predates the rename and stays, so that stored calibrations still load. */
 #define CAL_KEY     "esp_sdr/cal"
 #define CAL_VERSION 1U
 
@@ -53,6 +54,7 @@ static int cal_set(const char *name, size_t len, settings_read_cb read_cb, void 
 	return read_bytes < 0 ? (int)read_bytes : 0;
 }
 
+/* The subtree name is the key's: it predates the rename and stays. */
 SETTINGS_STATIC_HANDLER_DEFINE(zsdr, "esp_sdr", NULL, cal_set, NULL, NULL);
 
 int zsdr_cal_load(struct zsdr_cal_record *rec)

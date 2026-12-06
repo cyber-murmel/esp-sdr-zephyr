@@ -206,7 +206,7 @@ ieee154_dsp_copy_slot_any(bool vec, uint32_t *dst, const uint32_t *src)
 }
 
 /*
- * DAC words for samples [index, index + count_samples) of the frame (an zsdr_tx_dac_gen_t
+ * DAC words for samples [index, index + count_samples) of the frame (a zsdr_tx_dac_gen_t
  * body). Has to beat the DAC (40 MS/s) with room to spare.
  *
  * Whole slots that have a next chip run off a shift register of the chips: the next slot's

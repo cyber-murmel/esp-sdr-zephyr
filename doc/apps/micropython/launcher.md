@@ -35,7 +35,7 @@ An app is laid out as in the [badge.team hatchery](https://badge.team/docs/hatch
 | --- | --- |
 | `category` | the menu's section (`receive` and `transmit` come first) |
 | `"hidden": true` | keeps the app out of the menu |
-| `"needs"` | an `zsdr` function; without it in the board's module the app stays out of the menu |
+| `"needs"` | a `zsdr` function; without it in the board's module the app stays out of the menu |
 
 Bursts needs `trig_start`.
 

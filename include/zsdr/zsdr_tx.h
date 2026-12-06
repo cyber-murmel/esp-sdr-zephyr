@@ -162,7 +162,7 @@ int zsdr_tx_play(enum zsdr_rate rate, const uint32_t *words, size_t count);
 int zsdr_tx_play_for(enum zsdr_rate rate, const uint32_t *words, size_t count,
 			uint32_t duration_ms, uint32_t *bursts);
 
-/** What an zsdr_tx_sweep() run did. */
+/** What a zsdr_tx_sweep() run did. */
 struct zsdr_tx_sweep_stats {
 	/** DAC bursts played. */
 	uint32_t segments;

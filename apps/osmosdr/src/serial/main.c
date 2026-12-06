@@ -1605,7 +1605,7 @@ static const struct zsdr_req_caps req_caps = {
 		 (IS_ENABLED(CONFIG_ZSDR_PACED) ? BIT(ZSDR_MODE_TX) : 0U) |
 		 (IS_ENABLED(CONFIG_ZSDR_TRIG) ? BIT(ZSDR_MODE_TRIGGER) : 0U) |
 		 (IS_ENABLED(CONFIG_ZSDR_GAPLESS) ? BIT(ZSDR_MODE_GAPLESS) : 0U),
-	/* run_tx() played what was queued before taking an ZSDR_MODE_F_DRAIN request. */
+	/* run_tx() played what was queued before taking a ZSDR_MODE_F_DRAIN request. */
 	.mode_drain = true,
 	.formats = BIT(8) | BIT(16),
 };
