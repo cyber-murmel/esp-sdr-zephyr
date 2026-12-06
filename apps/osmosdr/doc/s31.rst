@@ -8,7 +8,7 @@ osmosdr on the ESP32-S31
 
 .. nav-start
 
-Previous: `osmosdr on the ESP32-P4 <p4.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
+Previous: `osmosdr on the ESP32-P4 <p4.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `chancap <../../chancap/README.rst>`__
 
 .. nav-end
 
@@ -289,6 +289,6 @@ See also
 
 .. nav-start
 
-Previous: `osmosdr on the ESP32-P4 <p4.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
+Previous: `osmosdr on the ESP32-P4 <p4.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `chancap <../../chancap/README.rst>`__
 
 .. nav-end

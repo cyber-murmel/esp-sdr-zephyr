@@ -8,7 +8,7 @@ osmosdr
 
 .. nav-start
 
-Previous: `vrt_49_2 on the ESP32-S3 <../vrt_49_2/doc/s3.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
+Previous: `vrt_49_2 measurements <../../doc/apps/vrt_49_2/measurements.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
 
 .. nav-end
 
@@ -247,6 +247,6 @@ See also
 
 .. nav-start
 
-Previous: `vrt_49_2 on the ESP32-S3 <../vrt_49_2/doc/s3.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
+Previous: `vrt_49_2 measurements <../../doc/apps/vrt_49_2/measurements.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `osmosdr reference <../../doc/apps/osmosdr/index.md>`__
 
 .. nav-end

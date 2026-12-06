@@ -1,18 +1,29 @@
 GNU Radio examples for the S31 VITA 49.2 stream
 ###############################################
 
-Receive the stream of the ESP32-S31 (``apps/vrt_49_2``: cs8, signed 8 bit complex items in network
-order, one unicast UDP stream subscribed by the host, up to 80 MB/s: 40 MS/s of these items, or 80 MS/s, where the
-board sends 4 bit items, one byte a sample, I in the high nibble and Q in the low one, which ``vrt_udp`` and
-``vrt_source.py`` unpack: the context's payload format, CIF0 bit 15, says which) in GNU Radio on the PC. The
-trailer's over-range indicator is never set at 80 MS/s (a value beyond the 4 bit window wraps to a small one of the
-other sign, it does not saturate): do not read its absence as headroom there. A run that does not start (the board
-gave up after refused starts) shows as a context packet with the Valid Data indicator of the state and event word
-enabled and clear, and no data: ``vrt_udp`` and ``vrt_source.py`` read it and say so (``../doc/receive.rst``).
-Run everything inside ``nix-shell -p gnuradio.pythonEnv`` (its ``python3`` has gnuradio, PyQt5 and
-numpy; GNU Radio 3.10.12 here). The flowgraphs are hand-written Python, not ``.grc``: they need a
-function-only block (pipe handling, frame skipping) that GRC would hide in an embedded Python block
-anyway, and a ``.grc`` could not be generated and checked here without a display.
+GNU Radio flowgraphs and a Python source block that receive the VITA 49.2 stream of the ESP32-S31 image on a host. Read it
+to watch the band, to feed GNU Radio, or to test without the board. Run each tool inside
+``nix-shell -p gnuradio.pythonEnv``.
+
+Stream and tools
+================
+
+The stream is the one of ``apps/vrt_49_2``: signed 8 bit complex items (cs8) in network order, one unicast UDP stream
+that the host subscribes to, up to 80 MB/s.
+
+- At 40 MS/s the items are 8 bit I and Q.
+- At 80 MS/s the board sends 4 bit items, one byte a sample, I in the high nibble and Q in the low one. ``vrt_udp`` and
+  ``vrt_source.py`` unpack them. The payload format of the context (CIF0 bit 15) says which items are on the wire.
+- The trailer's over-range indicator is never set at 80 MS/s: a value beyond the 4 bit window wraps to a small one of
+  the other sign, it does not saturate. Do not read its absence as headroom there.
+- A run that does not start (the board gave up after refused starts) shows as a context packet with the Valid Data
+  indicator of the state and event word enabled and clear, and no data. ``vrt_udp`` and ``vrt_source.py`` read it
+  and say so (`receive path <../doc/receive.rst>`__).
+
+Inside ``nix-shell -p gnuradio.pythonEnv`` the ``python3`` has gnuradio, PyQt5 and numpy (GNU Radio
+3.10.12 here). The flowgraphs are hand-written Python, not ``.grc``. They need a function-only block (pipe handling,
+frame skipping) that GRC would hide in an embedded Python block anyway, and a ``.grc`` could not be generated and
+checked here without a display.
 
 .. list-table::
    :header-rows: 1
@@ -176,3 +187,11 @@ fields) come from the board's definition; the self test checks the code against 
 to it. Verified live on the board (by the coordinator): ``vrt_source`` at 8 MS/s over IPv6 with the rate set. Not
 verified: the refusal and busy paths against the real board, the real ``vrt_udp`` in the pipe path, and what the
 Qt displays look like (they were only started under ``QT_QPA_PLATFORM=offscreen``).
+
+See also
+========
+
+- `App README <../README.rst>`__: the board side, build and measurements.
+- `Receive path <../doc/receive.rst>`__: the packet format these tools parse.
+- `Host tool and tests <../doc/receive-tools.rst>`__: ``vrt_udp``, which ``vrt_pipe.py`` starts.
+- `Receive at 80 MS/s <../../../doc/apps/vrt_49_2/receive-80.md>`__: the 4+4 bit items ``vrt_udp`` unpacks.

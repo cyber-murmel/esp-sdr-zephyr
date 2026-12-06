@@ -8,7 +8,7 @@ chancap
 
 .. nav-start
 
-Previous: `Shell on the UART <../../doc/apps/vrt_49_2/shell.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
+Previous: `osmosdr on the ESP32-S31 <../osmosdr/doc/s31.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
 
 .. nav-end
 
@@ -265,6 +265,6 @@ See also
 
 .. nav-start
 
-Previous: `Shell on the UART <../../doc/apps/vrt_49_2/shell.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
+Previous: `osmosdr on the ESP32-S31 <../osmosdr/doc/s31.rst>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `chancap reference <../../doc/apps/chancap/index.md>`__
 
 .. nav-end

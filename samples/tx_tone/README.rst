@@ -8,7 +8,7 @@ tx_tone
 
 .. nav-start
 
-Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `vrt_49_2 on the ESP32-S3 <../../apps/vrt_49_2/doc/s3.rst>`__
+Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ESP-SDR half duplex VITA 49.2 over Ethernet <../../apps/vrt_49_2/README.rst>`__
 
 .. nav-end
 
@@ -127,6 +127,6 @@ See also
 
 .. nav-start
 
-Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `vrt_49_2 on the ESP32-S3 <../../apps/vrt_49_2/doc/s3.rst>`__
+Previous: `Shell command details <../../doc/apps/rfprobe/commands.md>`__ · Up: `Apps <../../doc/apps/index.md>`__ · Next: `ESP-SDR half duplex VITA 49.2 over Ethernet <../../apps/vrt_49_2/README.rst>`__
 
 .. nav-end

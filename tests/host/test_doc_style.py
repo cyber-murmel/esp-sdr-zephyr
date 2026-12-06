@@ -13,7 +13,7 @@ pages per rule; --page PATH lists every hit of one page and its fragments.
 
 Marker: end a Markdown line with `<!-- hex-ok -->` (RST: a comment line `.. hex-ok` before the
 paragraph) when it names a hex count or protocol constant that is not an address (R2 skips it).
-Excluded from every rule: apps/vrt_49_2/, doc/apps/vrt_49_2/ and the generated register pages."""
+Excluded from every rule: the generated register pages."""
 
 import posixpath
 import re
@@ -26,7 +26,7 @@ import pytest
 from conftest import (MAIN_PATH_KINDS, MD_INCLUDE, REPO, classify, doc_sources, is_fragment, page_kind, page_of,
                       placeholder_target, rendered, rst_heading_map)
 
-EXCLUDED_PREFIXES = ("apps/vrt_49_2/", "doc/apps/vrt_49_2/")
+EXCLUDED_PREFIXES = ()
 EM_DASH = chr(0x2014)
 
 MAX_OPENER = 60

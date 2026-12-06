@@ -4,12 +4,18 @@
 The transmit path of apps/vrt_49_2 (former txstream_eth)
 ########################################################
 
-This is the README of the transmit-only app ``apps/txstream_eth``, which ``apps/vrt_49_2`` replaced on 2026-11-29, kept
-as the reference of the transmit path and of the ``tx`` shell commands, which are unchanged (``tx tone`` and ``tx init``
-go through the mode owner: see ``../README.rst``). The build, the variants and the one control port are in
-``../README.rst``. Names that changed: the old ``src/tx_net.c`` is ``../src/net.c`` (shared with the receive mode), the
-old ``CONFIG_APP_TXS_INJECT`` is ``CONFIG_APP_VRT_TX_INJECT``, the old control thread ``tx_ctl`` is ``vrt_ctl``, and the
-host tools are in ``../tools``. Measurements of the merged image are in ``../README.rst``.
+.. nav-start
+
+Previous: `The receive path of apps/vrt_49_2 (former stream_eth) <receive.rst>`__ · Up: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__ · Next: `The receive path of apps/vrt_49_2: host tool and tests <receive-tools.rst>`__
+
+.. nav-end
+
+The reference of the transmit path of the ESP32-S31 image and of the ``tx`` shell commands: the DAC stream, the
+memory layout, each command and a first test. Read it to drive or debug transmit. The build, the variants and the
+one control port are in the `README <../README.rst>`__ and `the control port <../../../doc/apps/vrt_49_2/internals.md#the-control-port-two-modes-one-subscriber>`__.
+
+Overview
+========
 
 The S31 DAC streamed by whole-group ownership flips on CPU 1, fed over UDP by ``vrt_tx``
 (``tools/vrt_tx.c``; control on port 4992, samples on port 4994, ``../src/net.c``, protocol in
@@ -22,14 +28,20 @@ position model, the flip schedule, the jitter cursor and the credits are the txs
 (``lib/esp_sdr/src/txs``, ``doc/dev/txs.md``). The main thread is the stream's control thread: it
 turns the chain on and off (on one thread, the library's lock needs it) and prints the report.
 
-Build (from the workspace root)::
+Build
+=====
+
+From the workspace root::
 
     west build -p -b esp32s31_function_coreboard/esp32s31/hpcore --sysbuild esp-sdr-zephyr/apps/vrt_49_2
     # the injector variant: add  -- -Dvrt_49_2_EXTRA_CONF_FILE=injector.conf
 
 The link runs ``scripts/tcm_groups.py --hdx`` itself (``../README.rst``).
 
-Memory: the image and the hot data are in the TCM (group 0 the image, group 3 the buffers; groups 1 and 2 are the
+Memory
+======
+
+The image and the hot data are in the TCM (group 0 the image, group 3 the buffers; groups 1 and 2 are the
 DAC banks). The 16 MB PSRAM is on, 250 MHz from the MPLL at 500 MHz, and holds the stacks of the threads with slack
 (main, the work queue, the log, the shell, network management and the receive thread of the stack, ``vrt_ctl``); in
 the transmit-only image the LP RAM held the control thread's state and counters (in the merged image they are in PSRAM). That freed group 3 for receive buffers: 43 of them, the stream
@@ -123,3 +135,31 @@ From GNU Radio or any SoapySDR app: the esdr module's ``vrt=<address>`` (``apps/
 this image with the same core as ``vrt_tx`` (device ``driver=esdr,vrt=<board address>``, RF off unless ``tx_rf=1``; the carrier is
 still ``tx init <MHz>`` here, and ``tx arm <minutes>`` is typed when the module says it waits for it). See
 ``apps/osmosdr/README.rst``, "Transmit over Ethernet", and ``doc/dev/txs.md``, "Soapy".
+
+Former app and renamed files
+============================
+
+This page was the README of the transmit-only app ``apps/txstream_eth``, which ``apps/vrt_49_2`` replaced on 2026-11-29.
+What changed:
+
+- The ``tx`` shell commands are unchanged: ``tx tone`` and ``tx init`` go through the mode owner (see `the mode owner <../../../doc/apps/vrt_49_2/internals.md#the-mode-owner>`__).
+- The old ``src/tx_net.c`` is ``../src/net.c`` (shared with the receive mode).
+- The old ``CONFIG_APP_TXS_INJECT`` is ``CONFIG_APP_VRT_TX_INJECT``.
+- The old control thread ``tx_ctl`` is ``vrt_ctl``.
+- The host tools are in ``../tools``.
+- The measurements of the merged image are in the `measurements <../../../doc/apps/vrt_49_2/measurements.md>`__.
+
+See also
+========
+
+- `App README <../README.rst>`__: build and variants; see also the `measurements <../../../doc/apps/vrt_49_2/measurements.md>`__.
+- `Receive path <receive.rst>`__: the packets and the send path of the receive mode.
+- `Host tool and tests <receive-tools.rst>`__: ``vrt_udp`` and the unit tests.
+- `Shell on the UART <../../../doc/apps/vrt_49_2/shell.md>`__: the ``vrt`` commands beside ``tx``.
+- `ESP32-S3 variant <s3.rst>`__: the XIAO ESP32S3 variant also streams VITA 49.2, over USB.
+
+.. nav-start
+
+Previous: `The receive path of apps/vrt_49_2 (former stream_eth) <receive.rst>`__ · Up: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__ · Next: `The receive path of apps/vrt_49_2: host tool and tests <receive-tools.rst>`__
+
+.. nav-end

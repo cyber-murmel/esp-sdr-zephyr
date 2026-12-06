@@ -95,6 +95,7 @@ KIND_TABLE = {
     "doc/apps/micropython/boards-s31.md": "howto",
     "doc/apps/multiapp/adding-an-app.md": "howto",
     "doc/apps/chancap/design-history.md": "log",
+    "doc/apps/vrt_49_2/measurements.md": "log",
     "doc/apps/ubertooth-internals-bugs.md": "log",
     "doc/dev/txs-board-findings.md": "log",
     "doc/dev/code-placement.md": "design",

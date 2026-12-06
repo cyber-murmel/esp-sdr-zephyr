@@ -4,7 +4,14 @@
 The receive path of apps/vrt_49_2: host tool and tests
 ######################################################
 
-This is a part of ``receive.rst`` (the receive path of apps/vrt_49_2, former stream_eth); the sibling files are ``receive.rst`` and ``transmit.rst``.
+.. nav-start
+
+Previous: `The transmit path of apps/vrt_49_2 (former txstream_eth) <transmit.rst>`__ · Up: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__ · Next: `Receive at 80 MS/s, 4+4 bit items <../../../doc/apps/vrt_49_2/receive-80.md>`__
+
+.. nav-end
+
+The host tool ``vrt_udp``, how to build the tools, and the tests of the receive path. Read it to capture the stream on a
+host or to see what was verified on the board. It is part of `the receive path <receive.rst>`__.
 
 Host tool
 *********
@@ -50,3 +57,17 @@ MS/s over IPv4 and IPv6, SMP. Not verified there: a second host on the same IP (
 tune, the poll-demand and underflow interrupt path (TX_FAST), RAM function placement, a DHCP lease
 change while streaming, the one-core build, an hour-long run. Zero-copy
 from the ring (diag16 slab detach) is not used.
+
+See also
+********
+
+- `Receive path <receive.rst>`__: the packets and the handshake the tool speaks.
+- `Transmit path <transmit.rst>`__: ``vrt_tx``, the transmit counterpart.
+- `App README <../README.rst>`__: build and images; the figures are in the `measurements <../../../doc/apps/vrt_49_2/measurements.md>`__.
+- `GNU Radio examples <../gnuradio/README.rst>`__: GNU Radio flowgraphs and the ``vrt_source`` block, some fed by ``vrt_udp`` through a pipe.
+
+.. nav-start
+
+Previous: `The transmit path of apps/vrt_49_2 (former txstream_eth) <transmit.rst>`__ · Up: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__ · Next: `Receive at 80 MS/s, 4+4 bit items <../../../doc/apps/vrt_49_2/receive-80.md>`__
+
+.. nav-end

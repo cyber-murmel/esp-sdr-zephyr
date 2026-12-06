@@ -8,7 +8,7 @@ vrt_49_2 on the ESP32-S3
 
 .. nav-start
 
-Previous: `tx_tone <../../../samples/tx_tone/README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
+Previous: `ESP-SDR half duplex VITA 49.2 over Ethernet <../README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
 
 .. nav-end
 
@@ -56,8 +56,8 @@ Hardware
 Host requirements
 =================
 
-- Access to the USB device (VID 0x2fe3) for DFU: `Apps <../../../doc/apps/index.md>`__ has
-  the udev rules.
+- Access to the USB device for DFU: `Building and flashing <../../../doc/apps/build-and-flash.md#usb-ids-and-host-access>`__ has
+  the udev rules and the USB vendor ID.
 - An IPv6 link-local address on the board's network interface.
 - UDP port 4991 open on it.
 
@@ -86,7 +86,7 @@ The app needs MCUboot (sysbuild) and the manual gain blob:
    west build --sysbuild -b xiao_esp32s3/esp32s3/procpu esp-sdr-zephyr/apps/vrt_49_2
    west flash
 
-Later updates: ``west dfu -s <usb serial>`` (see `Apps <../../../doc/apps/index.md>`__).
+Later updates: ``west dfu -s <usb serial>`` (see `Building and flashing <../../../doc/apps/build-and-flash.md>`__).
 
 Transmit needs ``CONFIG_APP_TX``, which needs PSRAM and ``librftest.a``
 (``CONFIG_ESP_SDR_TX``); without it the port serves the receiver's commands only.
@@ -125,8 +125,8 @@ return the settings:
      - 16, 12 or 8 bit items
 
 USB full speed limits the raw receive stream to 0.24 MS/s at 16 bit, 0.32 MS/s at 12 bit and
-0.48 MS/s at 8 bit (`Host transports <../../../doc/samples/transports.md>`__ has the link's
-capacity). Decimated streams are limited by the CIC on the capture CPU (about 30 % of the time
+0.48 MS/s at 8 bit. `Host transports <../../../doc/samples/transports.md>`__ has the link's
+capacity. Decimated streams are limited by the CIC on the capture CPU (about 30 % of the time
 covered at 200 kS/s).
 
 Transmitting
@@ -181,8 +181,13 @@ Shell
 The shell is on the CDC-ACM port (``/dev/ttyACM*``):
 
 - ``sdr status``: settings, transmit path state and counters.
-- ``sdr set <key> <value> ...``: ``freq <MHz>``, ``rxgain auto|<index>``, ``decim cic|fold``,
-  ``txgain <step>``; ``sdr set`` lists them.
+- ``sdr set <key> <value> ...``: ``sdr set`` alone lists the keys.
+
+  - ``freq <MHz>``
+  - ``rxgain auto|<index>``
+  - ``decim cic|fold``
+  - ``txgain <step>``
+
 - ``sdr tonetx``, ``sdr sweep``, ``sdr mem``.
 - ``net iface``, ``mcuboot``, ``kernel reboot cold``.
 
@@ -192,11 +197,13 @@ Output format
 Packets
 =======
 
-- **Signal data, receive**: stream ID 0x5D5D0001, timestamps (seconds since boot plus
-  picoseconds), a trailer with sample loss at each snapshot start and over-range.
+.. hex-ok
+
+- **Signal data, receive**: the receive stream ID 0x5D5D0001, timestamps (seconds since boot plus picoseconds), a trailer with
+  sample loss at each snapshot start and over-range.
 - **Context** (VITA 49.2, CIF1 compliance field): RF frequency, sample rate, bandwidth and
   payload format, at start, on change and once per second.
-- **Signal data, transmit**: stream ID 0x5D5D0101 (see `Transmitting`_).
+- **Signal data, transmit**: the transmit stream ID 0x5D5D0101 (see `Transmitting`_).
 - **Command**: to the receive or the transmit stream ID on UDP port 4992 (see `Receiving`_ and
   `Transmitting`_).
 
@@ -220,6 +227,8 @@ Sample output
 See also
 ********
 
+- `Back to the app README <../README.rst>`__: the ESP32-S31 receive and transmit images.
+- `Transmit path <transmit.rst>`__: the S31 counterpart.
 - `Samples in and out <../../../doc/samples/index.md>`__: the receive and transmit chain of this app.
 - `Host transports <../../../doc/samples/transports.md>`__: VITA 49.2 over CDC-NCM among the other
   links.
@@ -228,6 +237,6 @@ See also
 
 .. nav-start
 
-Previous: `tx_tone <../../../samples/tx_tone/README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `osmosdr <../../osmosdr/README.rst>`__
+Previous: `ESP-SDR half duplex VITA 49.2 over Ethernet <../README.rst>`__ · Up: `Apps <../../../doc/apps/index.md>`__ · Next: `vrt_49_2 reference <../../../doc/apps/vrt_49_2/index.md>`__
 
 .. nav-end

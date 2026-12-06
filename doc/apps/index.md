@@ -99,14 +99,15 @@ capture-internals
 rfprobe
 rfprobe/index
 tx_tone
+vrt_49_2
 vrt_49_2/s3
+vrt_49_2/index
 osmosdr
 osmosdr/index
 osmosdr/serial
 osmosdr/serial/index
 osmosdr/p4
 osmosdr/s31
-vrt_49_2/index
 chancap
 chancap/index
 lora
