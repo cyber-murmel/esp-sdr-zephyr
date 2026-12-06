@@ -23,15 +23,17 @@ GitHub's release downloads cannot be fetched from a page, so the documentation b
 
 ### Pick the image
 
-The page offers every image the release has: every app on every board its `sample.yaml` allows, as `default.nix` builds them.
+The page offers the release's front runners: one image per board and chip, the one most people want.
+The other images (every app on every board its `sample.yaml` allows) are in the board's zip.
+The zip has their ELF, map and RAM and ROM report files, and for the sysbuild images `mcuboot.bin` and `flash_args`.
 
-- Per board, `multiapp` comes first. Then comes the board's osmosdr image, unless that board's multiapp carries it already. The other apps follow.
-- The osmosdr image is `osmosdr` on the ESP32-S3, ESP32-S31 and ESP32-P4 boards, and `osmosdr-serial` on the others.
-- A multiapp marked bench only (below) is one of the other apps and carries nothing for this purpose.
-- A board with two chips (the WHY2025 badge, the ESP32-P4-Function-EV-Board) lists each chip's images apart.
+- The front runner is `multiapp` on the XIAO ESP32S3 and the Communicator, and `vrt_49_2` on the ESP32-S31 CoreBoard.
+- It is `micropython` on the VIEWE board, the WHY2025 badge's P4 and the MCH2022's ESP32, and `osmosdr` on the ESP32-P4-Function-EV-Board.
+- It is `osmosdr-serial` on the XIAO ESP32C6, the ESP32-C5 and the C6 of the WHY2025 badge and the EV board, and `lora` on the two LoRa boards.
+- A board with two chips (the WHY2025 badge, the ESP32-P4-Function-EV-Board) lists each chip's front runner apart, the P4's first and preselected.
 - The MCH2022 badge's RP2040 image is a `.uf2`, download only.
 
-An image marked **bench only** is signed with MCUboot's public development key, because the project's own key stays with the maintainer. The mark shows in the list and again beside the flash button. That is the ESP32-S31 CoreBoard's `multiapp`. Such an image is never recommended or preselected, and the release apps it carries are listed as images of their own. For a board that needs trust, build with your own key.
+An image marked **bench only** is signed with MCUboot's public development key, because the project's own key stays with the maintainer. The mark shows in the list and again beside the flash button. No front runner of this release has it (the ESP32-S31 CoreBoard's `multiapp`, which does, is in its zip only). Such an image is never preselected. For a board that needs trust, build with your own key.
 
 :::{dropdown} Which images are signed with the development key
 - The CoreBoard's `multiapp` sysbuild signs with the project's own key (`lib/app_common/sysbuild/Kconfig.signing`), which stays with the maintainer. So the release builds it without `ESDR_SIGNING_KEY`, with MCUboot's development key, and anybody can sign an image that its MCUboot boots.
@@ -76,7 +78,7 @@ When nothing answers, the page's hints for the board say what to do by hand. The
 
 ### Repair a bootloader
 
-The release also has the MCUboot of the sysbuild images on its own, one file per board, and per variant where a board's images differ in their MCUboot ([Flash layout](../dev/flash-layout.md#release-bootloader-files)). The page does not write it. `esptool --chip <chip> write-flash <offset> <file>` repairs a bootloader, with the MCUboot of the image on the board (the slot layout is part of it).
+The MCUboot of each sysbuild image is in the board's zip as `<image>/mcuboot.bin`, with its offset in `<image>/flash_args` ([Flash layout](../dev/flash-layout.md#release-bootloader-files)). The page does not write it. `esptool --chip <chip> write-flash <offset> mcuboot.bin` repairs a bootloader, with the MCUboot of the image on the board (the slot layout is part of it).
 
 ## Further reading
 

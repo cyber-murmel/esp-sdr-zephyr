@@ -183,7 +183,7 @@ def test_only_the_front_runner_is_loose_and_the_zip_has_all(tmp_path, run_main):
     assert [i["name"] for i in every] == ["capture", "multiapp", "osmosdr"]
     assert every[1] == {"name": "multiapp", "chip": "esp32s3", "app": "multiapp",
                         "description": "Runs the other apps", "devKey": False,
-                        "path": f"{root}/multiapp"}
+                        "bootloader": True, "path": f"{root}/multiapp"}
 
 
 def test_a_board_without_a_front_runner_entry_stops(tmp_path, run_main, monkeypatch):
@@ -209,6 +209,24 @@ def test_every_front_runner_is_an_image_of_its_board():
             assert (board, name) in listed, (board, name)
 
 
+def test_every_board_of_the_apps_has_a_front_runner_entry():
+    boards = {i["board"] for i in images.list_images(REPO / "apps")}
+    assert boards == set(release.FRONT_RUNNERS), boards ^ set(release.FRONT_RUNNERS)
+
+
+def test_the_primary_mcu_is_rank_0_and_the_other_rank_1(tmp_path, run_main):
+    apps, result = tree(tmp_path, {"why2025_badge": ["osmosdr-serial", "micropython"],
+                                   "esp32p4_function_ev_board": ["osmosdr-serial", "osmosdr"]})
+    out = tmp_path / "out"
+    run_main(release, result, apps, "v1", out)
+    for board, p4, c6 in (("why2025_badge", "micropython", "osmosdr-serial"),
+                          ("esp32p4_function_ev_board", "osmosdr", "osmosdr-serial")):
+        got = entries(out, board)
+        assert (got[p4]["rank"], got[c6]["rank"]) == (0, 1)
+    assert entries(out, "why2025_badge")["osmosdr-serial"]["note"]
+    assert "J8" not in entries(out, "why2025_badge")["osmosdr-serial"]["flash"]
+
+
 def test_two_mcu_boards_have_a_front_runner_per_chip(tmp_path, run_main):
     apps, result = tree(tmp_path, {"why2025_badge": ["osmosdr-serial", "osmosdr", "micropython"],
                                    "mch2022_rp2040": ["mch2022_coproc"],
@@ -225,7 +243,7 @@ def test_two_mcu_boards_have_a_front_runner_per_chip(tmp_path, run_main):
     badge = entries(out, "why2025_badge")
     assert {n: e["chip"] for n, e in badge.items()} == {"micropython": "esp32p4",
                                                         "osmosdr-serial": "esp32c6"}
-    assert "J8" in badge["osmosdr-serial"]["flash"] and "usb_to_c6" in badge["osmosdr-serial"]["flash"]
+    assert "J8" in badge["osmosdr-serial"]["note"] and "usb_to_c6" in badge["osmosdr-serial"]["note"]
     assert badge["micropython"]["flash"].startswith("esptool --chip esp32p4 write-flash 0x0 ")
     ev = entries(out, "esp32p4_function_ev_board")
     assert "c6_bootstrap" in ev["osmosdr-serial"]["flash"]

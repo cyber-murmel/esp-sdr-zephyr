@@ -45,7 +45,7 @@ The P4's flash is 16 MB and the C6's 8 MB. The rows above were read on one badge
 
 ## Release bootloader files
 
-A release has the MCUboot of each sysbuild image apart, `esp-sdr-mcuboot-<tag>-<board>.bin`, and, where a board's images differ in their MCUboot, per variant `esp-sdr-mcuboot-<app>-<tag>-<board>.bin`. Its offset is the image's `bootloader` entry in `firmware.json` and in the release notes. `esptool --chip <chip> write-flash <offset> <file>` repairs a bootloader with the MCUboot of the image on the board.
+A release has no loose MCUboot file. Each sysbuild image's `mcuboot.bin` is in its board's zip, `<image>/mcuboot.bin`, and its offset is the `mcuboot.bin` line of `<image>/flash_args`; the release notes list the images that have one. `esptool --chip <chip> write-flash <offset> mcuboot.bin` repairs a bootloader with the MCUboot of the image on the board.
 
 ## Taught in
 

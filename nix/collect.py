@@ -36,7 +36,10 @@ def size_reports(build_dir, app, out):
     coloured tree, kept as <app>.<ram|rom>_report.txt, and writes <ram|rom>.json to the build directory."""
     for kind in ("ram", "rom"):
         run = subprocess.run(["cmake", "--build", str(build_dir), "--target", f"{kind}_report"],
-                             check=True, capture_output=True, text=True)
+                             capture_output=True, text=True)
+        if run.returncode:
+            sys.stderr.write(run.stdout + run.stderr)
+            sys.exit(f"{build_dir}: {kind}_report failed ({run.returncode})")
         (out / f"{app}.{kind}_report.txt").write_text(ANSI.sub("", run.stdout))
         shutil.copy(build_dir / f"{kind}.json", out / f"{app}.{kind}.json")
 

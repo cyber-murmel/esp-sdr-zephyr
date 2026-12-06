@@ -1,4 +1,5 @@
-Every app for every board it runs on, built with Nix. Flash them from Chrome or Edge with the
+Every app for every board it runs on, built with Nix. The loose files are one front runner per
+board and chip; the rest is in the board's zip. Flash a front runner from Chrome or Edge with the
 [web flasher](https://zsdr.computer-in.love/flasher/), or with esptool:
 
 - `esp-sdr-<app>-@TAG@-<board>.bin`: the board's front runner, one app's whole flash image
@@ -16,7 +17,7 @@ Every app for every board it runs on, built with Nix. Flash them from Chrome or 
   boots, or to bring a board that was updated over USB DFU (`west dfu` writes the app's slot
   only) to this release's bootloader. It must be the MCUboot of the image on the board: the slot
   layout and the public key are part of it.
-- `firmware.json`: the list of images, as the web flasher reads it.
+- `firmware.json`: the list of front runners, as the web flasher reads it.
 - `esp-sdr-tools-@TAG@-x86_64-linux.tar.gz`: the host tools for a Linux PC without Nix (glibc 2.38
   or newer, as Ubuntu 24.04): the C programs `esdr_usb`, `vrt_udp`, `vrt_tx`, `udp_tx` and the
   simulators, with libusb linked in, and the Python tools as files in their `apps/<app>/tools` and
@@ -141,8 +142,8 @@ Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
   `udp_tx` for `rxbench` stays in the tools tarball.
 - `multiapp` is **bench only**: its MCUboot is built with MCUboot's public development key, not
   the project's own signing key, which stays with the maintainer. Anybody can sign an image that
-  this bootloader boots. The web flasher marks it and never preselects it; the apps it carries
-  are also listed as images of their own. For a board that others can reach, build
+  this bootloader boots. It is in the board's zip only (the CoreBoard's front runner is `vrt_49_2`), and the web flasher
+  would mark it and never preselect it; the apps it carries are also images of their own. For a board that others can reach, build
   `apps/multiapp` with your own key (`ESDR_SIGNING_KEY`, see
   [multiapp](https://zsdr.computer-in.love/apps/multiapp.html)).
 - Every other image of this board, and of the VIEWE board, boots through MCUboot too and is signed with the

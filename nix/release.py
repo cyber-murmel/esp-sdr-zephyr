@@ -16,13 +16,16 @@ publishes only these, so a new board or a missing image stops here. Per board, O
   offset in flash_args), configs and multiapp's llext files.
 - firmware-<board>.json: one entry per front runner for the web flasher (doc/_extra/flasher) and
   the release notes (nix/release_notes.py): board, chip, app, name, description, file, size,
-  sha256, "flash" (how to install it, as text), rank 0, inMultiapp false and "devKey". "devKey"
+  sha256, "flash" (the command, or what to do instead), "note" (a hint to show beside it, or null), rank
+  (0 for the board's primary MCU, the first in FRONT_RUNNERS, 1 for the others: the flasher
+  preselects rank 0 and calls both recommended), inMultiapp false and "devKey". "devKey"
   is set for an image whose app opts into the project's own signing key (nix/images.py) and is
   built here without that key, so MCUboot's public development key signs it: anybody can sign
   what its bootloader boots, so it is marked for the bench only. An app that does not opt in
   (apps/vrt_49_2: the development key by decision) is signed with the same key and is not marked.
-- images-<board>.json: every image of the board (name, chip, app, description, devKey, the
-  zip's directory of it), for the release notes. Not an asset.
+- images-<board>.json: every image of the board (name, chip, app, description, devKey,
+  whether it has an mcuboot.bin as "bootloader", the zip's directory of it), for the release notes.
+  Not an asset.
 """
 
 import hashlib
@@ -63,10 +66,14 @@ def flash_text(board, img, file):
                 f"-DC6_IMAGE=<{img['name']}/{img['app']}.bin from the board's zip (the app image, not "
                 "merged.bin)> and flash that to the P4; "
                 "it installs the C6 image through esp-hosted-mcu over SDIO.")
-    text = f"esptool --chip {chip} write-flash 0x0 {file}"
-    if board == "why2025_badge" and chip == "esp32c6":
-        text += ("  (connect to USB-C port J8 after running esdr.usb_to_c6() in the P4's MicroPython)")
-    return text
+    return f"esptool --chip {chip} write-flash 0x0 {file}"
+
+
+def note_text(board, img):
+    """What to know before the command, as prose (the command stays alone to paste), or None."""
+    if board == "why2025_badge" and img["chip"] == "esp32c6":
+        return "Connect to USB-C port J8 after running esdr.usb_to_c6() in the P4's MicroPython."
+    return None
 
 
 def sha256(path):
@@ -105,7 +112,7 @@ def release_board(board_dir, images, tag, out):
         sys.exit(f"{board}: front runner {', '.join(missing)} was not built")
 
     entries = []
-    for name in FRONT_RUNNERS[board]:
+    for place, name in enumerate(FRONT_RUNNERS[board]):
         img, src = by_name[name], board_dir / name
         if img["chip"] == "rp2040":
             image, ext = next(src.glob("*.uf2")), "uf2"
@@ -123,7 +130,9 @@ def release_board(board_dir, images, tag, out):
             "size": asset.stat().st_size,
             "sha256": sha256(asset),
             "flash": flash_text(board, img, asset.name),
-            "rank": 0,
+            "note": note_text(board, img),
+            # The first of a board is its primary MCU: the flasher preselects rank 0.
+            "rank": min(place, 1),
             "inMultiapp": False,
             "devKey": img["devKey"],
         })
@@ -134,6 +143,7 @@ def release_board(board_dir, images, tag, out):
     (out / f"firmware-{board}.json").write_text(json.dumps(entries, indent=1) + "\n")
     every = [{"name": name, "chip": by_name[name]["chip"], "app": by_name[name]["app"],
               "description": by_name[name]["description"], "devKey": by_name[name]["devKey"],
+              "bootloader": (board_dir / name / "mcuboot.bin").exists(),
               "path": f"{zip_root}/{name}"} for name in built]
     (out / f"images-{board}.json").write_text(json.dumps(every, indent=1) + "\n")
     return entries
