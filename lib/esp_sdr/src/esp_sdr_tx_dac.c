@@ -499,10 +499,12 @@ static bool loop_start(uint64_t out)
 	uint64_t due_cycles;
 	int64_t due_in_cycles;
 	unsigned int key;
-	uint32_t zeros;
+	uint32_t zero_filled, zeros;
 
 	out_base = out;
-	zeros = MIN(fill_block(bank, 0, LOOP_STEP + LOOP_TAIL), LOOP_STEP);
+	/* Outside MIN(): it evaluates its arguments twice, which filled the bank a second time. */
+	zero_filled = fill_block(bank, 0, LOOP_STEP + LOOP_TAIL);
+	zeros = MIN(zero_filled, LOOP_STEP);
 	played_out -= zeros;
 	/* Real time on the 64-bit clock, to this core's CCOUNT for the spin. */
 	due_cycles = sess_t0 + out * cyc_per_sample;
