@@ -89,6 +89,8 @@ XIAO ESP32S3
    west flash -d build/multiapp            # first install
    west dfu --storage -d build/multiapp    # the apps' files: the FAT volume
 
+- The loader boots into ``osmosdr`` (``CONFIG_MULTIAPP_AUTOSTART`` in the board's configuration
+  file); ``multiapp run micropython`` starts MicroPython's launcher.
 - Later, ``west dfu -d build/multiapp`` updates the image and ``west dfu --storage`` the volume.
 - A new image needs its volume too (`Apps as files <../../doc/apps/multiapp/hot-swap-and-files.md>`__).
 - ``west dfu --esptool [--storage]`` writes MCUboot, the image and optionally the volume with

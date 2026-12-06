@@ -274,8 +274,7 @@ async function readFor(port, ms) {
 // An esp-sdr app's shell (USB CDC-ACM) restarts the S3 into the ROM's download mode on the
 // USB-Serial-JTAG on "download", as BOOT held during a reset does. Firmware from before that
 // command gets "usj", which only hands the port to the USB-Serial-JTAG while the app runs on (a
-// reset then brings the app back). Where MicroPython runs (multiapp's autostart on the XIAO and
-// the Communicator) the port is its REPL, whose esdr.shell() runs the shell's commands: as west
+// reset then brings the app back). Where MicroPython runs (multiapp's autostart on the Communicator) the port is its REPL, whose esdr.shell() runs the shell's commands: as west
 // dfu does, Ctrl-C stops the running Python app and a ">>>" tells the REPL from the shell.
 // The apps of the other chips have neither command: false when the app answers "not found" to both.
 async function handOver(port) {

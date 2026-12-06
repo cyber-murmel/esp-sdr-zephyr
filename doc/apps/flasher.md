@@ -64,7 +64,7 @@ The ROM bootloader takes the image. The page finds out what answers on the picke
 
 For step 1 the page sends Ctrl-C.
 
-- A `>>>` means MicroPython (multiapp's autostart on the XIAO ESP32S3 and the Communicator). It gets `esdr.shell("download")`.
+- A `>>>` means MicroPython (multiapp's autostart on the Communicator, or after `multiapp run micropython` on the XIAO ESP32S3). It gets `esdr.shell("download")`.
 - Otherwise the shell gets `download`. The shell and the REPL are told apart as `west dfu` tells them.
 - Both restart the S3 into the ROM's download mode on the USB-Serial-JTAG ([Handing the port over](build-and-flash.md#handing-the-port-over)). The chip comes up as a new port.
 - An image without the command gets `usj` instead.
