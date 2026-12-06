@@ -43,12 +43,12 @@ static int store(void *ctx, uint16_t slot, const struct znp_nv_key *key, const v
 	mt_put_u16(&rec[3], key->sub);
 	memcpy(&rec[KEY_BYTES], data, len);
 
-	int r = nvs_write(&fs, slot + 1U, rec, KEY_BYTES + len);
+	int written = nvs_write(&fs, slot + 1U, rec, KEY_BYTES + len);
 
-	return r < 0 ? r : 0;
+	return written < 0 ? written : 0;
 }
 
-int nv_store_init(struct znp_nv *nv)
+int nv_store_init(struct znp_nv *znp_nv)
 {
 	struct flash_pages_info page;
 	int ret, restored = 0;
@@ -71,19 +71,19 @@ int nv_store_init(struct znp_nv *nv)
 	}
 
 	for (int slot = 0; slot < CONFIG_ZNP_NV_ITEMS; slot++) {
-		ssize_t n = nvs_read(&fs, slot + 1, rec, sizeof(rec));
+		ssize_t read_bytes = nvs_read(&fs, slot + 1, rec, sizeof(rec));
 
-		if (n <= KEY_BYTES) {
+		if (read_bytes <= KEY_BYTES) {
 			continue;
 		}
 		struct znp_nv_key key = {
 			.sys = rec[0], .item = mt_get_u16(&rec[1]), .sub = mt_get_u16(&rec[3])};
 
-		if (znp_nv_restore(nv, slot, key, &rec[KEY_BYTES], n - KEY_BYTES) == 0) {
+		if (znp_nv_restore(znp_nv, slot, key, &rec[KEY_BYTES], read_bytes - KEY_BYTES) == 0) {
 			restored++;
 		}
 	}
 	LOG_INF("NV store: %d items restored", restored);
-	nv->be = (struct znp_nv_backend){.store = store};
+	znp_nv->be = (struct znp_nv_backend){.store = store};
 	return 0;
 }

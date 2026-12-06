@@ -60,25 +60,25 @@ struct regmap {
 	bool address_next;
 };
 
-void regmap_init(struct regmap *m);
+void regmap_init(struct regmap *regmap);
 bool regmap_read_only(uint8_t reg);
 
 /* A write transfer started: its first byte is an address. */
-void regmap_write_start(struct regmap *m);
-void regmap_write_byte(struct regmap *m, uint8_t val);
+void regmap_write_start(struct regmap *regmap);
+void regmap_write_byte(struct regmap *regmap, uint8_t val);
 /* The byte at the address, which moves on. @p cleared: this read cleared the interrupt bits. */
-uint8_t regmap_read_byte(struct regmap *m, bool *cleared);
+uint8_t regmap_read_byte(struct regmap *regmap, bool *cleared);
 
 /*
  * The next register written since the last call, from @p from up, its mark taken; -1 if none.
  * Ascending, as the stock firmware applies them.
  */
-int regmap_next_modified(struct regmap *m, unsigned int from);
+int regmap_next_modified(struct regmap *regmap, unsigned int from);
 
 /*
  * A new value for an input register (REG_INPUT1 or REG_INPUT2): the changed bits accumulate in
  * its interrupt register; true if any bit outside @p ignore changed. Interrupt safe.
  */
-bool regmap_update_input(struct regmap *m, uint8_t reg, uint8_t value, uint8_t ignore);
+bool regmap_update_input(struct regmap *regmap, uint8_t reg, uint8_t value, uint8_t ignore);
 
 #endif /* REGMAP_H_ */

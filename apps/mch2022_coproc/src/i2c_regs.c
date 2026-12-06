@@ -83,9 +83,9 @@ static void apply_register(uint8_t reg, uint8_t value)
 		gpio_regs_apply(map.regs[REG_GPIO_DIR], map.regs[REG_GPIO_OUT]);
 		break;
 	case REG_WS2812_TRIGGER: {
-		uint8_t n = MIN(map.regs[REG_WS2812_LENGTH], 10U);
+		uint8_t led_count = MIN(map.regs[REG_WS2812_LENGTH], 10U);
 
-		for (uint8_t k = 0; k < n; k++) {
+		for (uint8_t k = 0; k < led_count; k++) {
 			ws2812_put(sys_get_le32(&map.regs[REG_WS2812_LED0 + 4U * k]));
 		}
 		break;

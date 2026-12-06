@@ -85,105 +85,105 @@ struct vendor_if {
 	int port;
 };
 
-static uint8_t ep_in(struct vendor_if *v)
+static uint8_t ep_in(struct vendor_if *vendor)
 {
-	return v->ep_in_desc->bEndpointAddress;
+	return vendor->ep_in_desc->bEndpointAddress;
 }
 
-static uint8_t ep_out(struct vendor_if *v)
+static uint8_t ep_out(struct vendor_if *vendor)
 {
-	return v->ep_out_desc->bEndpointAddress;
+	return vendor->ep_out_desc->bEndpointAddress;
 }
 
-int vendor_in_flight(struct vendor_if *v)
+int vendor_in_flight(struct vendor_if *vendor)
 {
-	return (int)atomic_get(&v->in_flight);
+	return (int)atomic_get(&vendor->in_flight);
 }
 
-bool vendor_enabled(struct vendor_if *v)
+bool vendor_enabled(struct vendor_if *vendor)
 {
-	return atomic_get(&v->enabled) != 0;
+	return atomic_get(&vendor->enabled) != 0;
 }
 
-struct net_buf *vendor_in_get(struct vendor_if *v, size_t *room)
+struct net_buf *vendor_in_get(struct vendor_if *vendor, size_t *room)
 {
 	struct net_buf *buf;
-	struct udc_buf_info *bi;
+	struct udc_buf_info *buf_info;
 
-	if (!vendor_enabled(v) || atomic_get(&v->in_flight) >= v->in_max) {
+	if (!vendor_enabled(vendor) || atomic_get(&vendor->in_flight) >= vendor->in_max) {
 		return NULL;
 	}
-	buf = net_buf_alloc(v->in_pool, K_NO_WAIT);
+	buf = net_buf_alloc(vendor->in_pool, K_NO_WAIT);
 	if (buf == NULL) {
 		return NULL;
 	}
-	bi = udc_get_buf_info(buf);
-	memset(bi, 0, sizeof(*bi));
-	bi->ep = ep_in(v);
+	buf_info = udc_get_buf_info(buf);
+	memset(buf_info, 0, sizeof(*buf_info));
+	buf_info->ep = ep_in(vendor);
 	*room = net_buf_tailroom(buf);
 	return buf;
 }
 
-void vendor_in_put(struct vendor_if *v, struct net_buf *buf, bool more)
+void vendor_in_put(struct vendor_if *vendor, struct net_buf *buf, bool more)
 {
 	/* A whole number of packets does not end the host's read: unless more follows at once. */
 	if (!more && buf->len % BULK_MPS == 0U) {
 		udc_ep_buf_set_zlp(buf);
 	}
-	atomic_inc(&v->in_flight);
-	if (usbd_ep_enqueue(v->c_data, buf) != 0) {
-		atomic_dec(&v->in_flight);
+	atomic_inc(&vendor->in_flight);
+	if (usbd_ep_enqueue(vendor->c_data, buf) != 0) {
+		atomic_dec(&vendor->in_flight);
 		net_buf_unref(buf);
 	}
 }
 
-static void out_arm(struct vendor_if *v)
+static void out_arm(struct vendor_if *vendor)
 {
-	while (vendor_enabled(v) && atomic_get(&v->out_flight) < v->out_max) {
-		struct net_buf *buf = net_buf_alloc(v->out_pool, K_NO_WAIT);
-		struct udc_buf_info *bi;
+	while (vendor_enabled(vendor) && atomic_get(&vendor->out_flight) < vendor->out_max) {
+		struct net_buf *buf = net_buf_alloc(vendor->out_pool, K_NO_WAIT);
+		struct udc_buf_info *buf_info;
 
 		if (buf == NULL) {
 			return;
 		}
-		bi = udc_get_buf_info(buf);
-		memset(bi, 0, sizeof(*bi));
-		bi->ep = ep_out(v);
-		atomic_inc(&v->out_flight);
-		if (usbd_ep_enqueue(v->c_data, buf) != 0) {
-			atomic_dec(&v->out_flight);
+		buf_info = udc_get_buf_info(buf);
+		memset(buf_info, 0, sizeof(*buf_info));
+		buf_info->ep = ep_out(vendor);
+		atomic_inc(&vendor->out_flight);
+		if (usbd_ep_enqueue(vendor->c_data, buf) != 0) {
+			atomic_dec(&vendor->out_flight);
 			net_buf_unref(buf);
 			return;
 		}
 	}
 }
 
-struct net_buf *vendor_out_get(struct vendor_if *v)
+struct net_buf *vendor_out_get(struct vendor_if *vendor)
 {
-	return k_fifo_get(&v->out_done, K_NO_WAIT);
+	return k_fifo_get(&vendor->out_done, K_NO_WAIT);
 }
 
-void vendor_out_done(struct vendor_if *v, struct net_buf *buf)
+void vendor_out_done(struct vendor_if *vendor, struct net_buf *buf)
 {
 	net_buf_unref(buf);
-	out_arm(v);
+	out_arm(vendor);
 }
 
 static int vendor_request(struct usbd_class_data *const c_data, struct net_buf *buf, int err)
 {
-	struct vendor_if *v = usbd_class_get_private(c_data);
-	struct udc_buf_info *bi = udc_get_buf_info(buf);
+	struct vendor_if *vendor = usbd_class_get_private(c_data);
+	struct udc_buf_info *buf_info = udc_get_buf_info(buf);
 
-	if (bi->ep == ep_in(v)) {
-		atomic_dec(&v->in_flight);
+	if (buf_info->ep == ep_in(vendor)) {
+		atomic_dec(&vendor->in_flight);
 		net_buf_unref(buf);
 	} else {
-		atomic_dec(&v->out_flight);
+		atomic_dec(&vendor->out_flight);
 		if (err == 0 && buf->len > 0U) {
-			k_fifo_put(&v->out_done, buf);
+			k_fifo_put(&vendor->out_done, buf);
 		} else {
 			net_buf_unref(buf);
-			out_arm(v);
+			out_arm(vendor);
 		}
 	}
 	bridge_wake();
@@ -192,20 +192,20 @@ static int vendor_request(struct usbd_class_data *const c_data, struct net_buf *
 
 static void vendor_enable(struct usbd_class_data *const c_data)
 {
-	struct vendor_if *v = usbd_class_get_private(c_data);
+	struct vendor_if *vendor = usbd_class_get_private(c_data);
 
-	atomic_set(&v->enabled, 1);
-	out_arm(v);
+	atomic_set(&vendor->enabled, 1);
+	out_arm(vendor);
 	bridge_wake();
 }
 
 static void vendor_disable(struct usbd_class_data *const c_data)
 {
-	struct vendor_if *v = usbd_class_get_private(c_data);
+	struct vendor_if *vendor = usbd_class_get_private(c_data);
 	struct net_buf *buf;
 
-	atomic_set(&v->enabled, 0);
-	while ((buf = k_fifo_get(&v->out_done, K_NO_WAIT)) != NULL) {
+	atomic_set(&vendor->enabled, 0);
+	while ((buf = k_fifo_get(&vendor->out_done, K_NO_WAIT)) != NULL) {
 		net_buf_unref(buf);
 	}
 }
@@ -219,32 +219,32 @@ static void vendor_update(struct usbd_class_data *const c_data, uint8_t iface, u
 
 static const void *vendor_get_desc(struct usbd_class_data *const c_data, const enum usbd_speed speed)
 {
-	struct vendor_if *v = usbd_class_get_private(c_data);
+	struct vendor_if *vendor = usbd_class_get_private(c_data);
 
 	ARG_UNUSED(speed);
-	return v->fs;
+	return vendor->fs;
 }
 
 static int vendor_init(struct usbd_class_data *const c_data)
 {
-	struct vendor_if *v = usbd_class_get_private(c_data);
+	struct vendor_if *vendor = usbd_class_get_private(c_data);
 	struct usbd_context *ctx = usbd_class_get_ctx(c_data);
 
-	v->c_data = c_data;
-	if (v->str_if->iInterface == 0U && usbd_add_descriptor(ctx, v->str) == 0) {
-		v->str_if->iInterface = usbd_str_desc_get_idx(v->str);
+	vendor->c_data = c_data;
+	if (vendor->str_if->iInterface == 0U && usbd_add_descriptor(ctx, vendor->str) == 0) {
+		vendor->str_if->iInterface = usbd_str_desc_get_idx(vendor->str);
 	}
-	if (v->cdc != NULL) {
-		v->cdc->un.bControlInterface = v->cdc->if0.bInterfaceNumber;
-		v->cdc->un.bSubordinateInterface0 = v->cdc->if1.bInterfaceNumber;
-		v->cdc->cm.bDataInterface = v->cdc->if1.bInterfaceNumber;
+	if (vendor->cdc != NULL) {
+		vendor->cdc->un.bControlInterface = vendor->cdc->if0.bInterfaceNumber;
+		vendor->cdc->un.bSubordinateInterface0 = vendor->cdc->if1.bInterfaceNumber;
+		vendor->cdc->cm.bDataInterface = vendor->cdc->if1.bInterfaceNumber;
 	}
 	return 0;
 }
 
 /* ---- the CDC ports ---- */
 
-static void cdc_line_changed(struct vendor_if *v)
+static void cdc_line_changed(struct vendor_if *vendor)
 {
 	static const uint8_t stop[] = {UART_CFG_STOP_BITS_1, UART_CFG_STOP_BITS_1_5,
 				       UART_CFG_STOP_BITS_2};
@@ -252,16 +252,18 @@ static void cdc_line_changed(struct vendor_if *v)
 					 UART_CFG_PARITY_EVEN, UART_CFG_PARITY_MARK,
 					 UART_CFG_PARITY_SPACE};
 	struct uart_config cfg = {
-		.baudrate = sys_le32_to_cpu(v->line.dwDTERate),
-		.parity = v->line.bParityType < ARRAY_SIZE(parity) ? parity[v->line.bParityType]
-								   : UART_CFG_PARITY_NONE,
-		.stop_bits = v->line.bCharFormat < ARRAY_SIZE(stop) ? stop[v->line.bCharFormat]
-								    : UART_CFG_STOP_BITS_1,
+		.baudrate = sys_le32_to_cpu(vendor->line.dwDTERate),
+		.parity = vendor->line.bParityType < ARRAY_SIZE(parity)
+				  ? parity[vendor->line.bParityType]
+				  : UART_CFG_PARITY_NONE,
+		.stop_bits = vendor->line.bCharFormat < ARRAY_SIZE(stop)
+				     ? stop[vendor->line.bCharFormat]
+				     : UART_CFG_STOP_BITS_1,
 		.flow_ctrl = UART_CFG_FLOW_CTRL_NONE,
 	};
 
 	/* 16 bits and whatever else: 8, as the stock firmware. */
-	switch (v->line.bDataBits) {
+	switch (vendor->line.bDataBits) {
 	case 5:
 		cfg.data_bits = UART_CFG_DATA_BITS_5;
 		break;
@@ -275,23 +277,23 @@ static void cdc_line_changed(struct vendor_if *v)
 		cfg.data_bits = UART_CFG_DATA_BITS_8;
 		break;
 	}
-	bridge_cdc_line(v->port, &cfg);
+	bridge_cdc_line(vendor->port, &cfg);
 }
 
-static int cdc_to_dev(struct vendor_if *v, const struct usb_setup_packet *setup,
+static int cdc_to_dev(struct vendor_if *vendor, const struct usb_setup_packet *setup,
 		      const struct net_buf *buf)
 {
 	switch (setup->bRequest) {
 	case SET_LINE_CODING:
-		if (buf == NULL || buf->len != sizeof(v->line)) {
+		if (buf == NULL || buf->len != sizeof(vendor->line)) {
 			return -EINVAL;
 		}
-		memcpy(&v->line, buf->data, sizeof(v->line));
-		cdc_line_changed(v);
+		memcpy(&vendor->line, buf->data, sizeof(vendor->line));
+		cdc_line_changed(vendor);
 		return 0;
 	case SET_CONTROL_LINE_STATE:
 		/* In the request's own handling, in order: a reset is a quick sequence of these. */
-		if (v->port == PORT_ESP32) {
+		if (vendor->port == PORT_ESP32) {
 			esp32_line_state((setup->wValue & SET_CONTROL_LINE_STATE_DTR) != 0U,
 					 (setup->wValue & SET_CONTROL_LINE_STATE_RTS) != 0U);
 		}
@@ -301,26 +303,26 @@ static int cdc_to_dev(struct vendor_if *v, const struct usb_setup_packet *setup,
 	}
 }
 
-static struct net_buf *cdc_to_host(struct vendor_if *v, const struct usb_setup_packet *setup)
+static struct net_buf *cdc_to_host(struct vendor_if *vendor, const struct usb_setup_packet *setup)
 {
 	struct net_buf *buf;
-	uint16_t len = MIN(setup->wLength, sizeof(v->line));
+	uint16_t len = MIN(setup->wLength, sizeof(vendor->line));
 
 	if (setup->bRequest != GET_LINE_CODING) {
 		return NULL;
 	}
-	buf = usbd_ep_ctrl_data_in_alloc(usbd_class_get_ctx(v->c_data), len);
+	buf = usbd_ep_ctrl_data_in_alloc(usbd_class_get_ctx(vendor->c_data), len);
 	if (buf != NULL) {
-		net_buf_add_mem(buf, &v->line, len);
+		net_buf_add_mem(buf, &vendor->line, len);
 	}
 	return buf;
 }
 
 /* ---- the stock class requests ---- */
 
-static int webusb_to_dev(struct vendor_if *v, const struct usb_setup_packet *setup)
+static int webusb_to_dev(struct vendor_if *vendor, const struct usb_setup_packet *setup)
 {
-	const int port = v->port;
+	const int port = vendor->port;
 
 	switch (setup->bRequest) {
 	case WEBUSB_SET_STATE:
@@ -347,15 +349,15 @@ static int webusb_to_dev(struct vendor_if *v, const struct usb_setup_packet *set
 	}
 }
 
-static struct net_buf *webusb_to_host(struct vendor_if *v, const struct usb_setup_packet *setup)
+static struct net_buf *webusb_to_host(struct vendor_if *vendor, const struct usb_setup_packet *setup)
 {
-	struct usbd_context *ctx = usbd_class_get_ctx(v->c_data);
+	struct usbd_context *ctx = usbd_class_get_ctx(vendor->c_data);
 	uint8_t val;
 	struct net_buf *buf;
 
 	switch (setup->bRequest) {
 	case WEBUSB_GET_MODE:
-		if (v->port != PORT_ESP32) {
+		if (vendor->port != PORT_ESP32) {
 			return NULL;
 		}
 		val = regs_webusb_mode_get();
@@ -430,9 +432,22 @@ static int link_to_dev(const struct usb_setup_packet *setup, const struct net_bu
 	}
 }
 
-static struct net_buf *link_to_host(struct vendor_if *v, const struct usb_setup_packet *setup)
+/* A control IN reply of @p data_bytes, cut to what the host's @p max_bytes asked for. */
+static struct net_buf *control_reply(struct usbd_context *ctx, const void *data,
+				     size_t data_bytes, size_t max_bytes)
 {
-	struct usbd_context *ctx = usbd_class_get_ctx(v->c_data);
+	const size_t reply_bytes = MIN(max_bytes, data_bytes);
+	struct net_buf *buf = usbd_ep_ctrl_data_in_alloc(ctx, reply_bytes);
+
+	if (buf != NULL) {
+		net_buf_add_mem(buf, data, reply_bytes);
+	}
+	return buf;
+}
+
+static struct net_buf *link_to_host(struct vendor_if *vendor, const struct usb_setup_packet *setup)
+{
+	struct usbd_context *ctx = usbd_class_get_ctx(vendor->c_data);
 	struct net_buf *buf;
 	const uint16_t max = setup->wLength;
 
@@ -451,35 +466,23 @@ static struct net_buf *link_to_host(struct vendor_if *v, const struct usb_setup_
 			.link_open = bridge_link_is_open() ? 1U : 0U,
 		};
 
-		buf = usbd_ep_ctrl_data_in_alloc(ctx, MIN(max, sizeof(info)));
-		if (buf != NULL) {
-			net_buf_add_mem(buf, &info, MIN(max, sizeof(info)));
-		}
-		return buf;
+		return control_reply(ctx, &info, sizeof(info), max);
 	}
 	case COPROC_REQ_GET_STATS:
-		buf = usbd_ep_ctrl_data_in_alloc(ctx, MIN(max, sizeof(coproc_stats)));
-		if (buf != NULL) {
-			net_buf_add_mem(buf, &coproc_stats, MIN(max, sizeof(coproc_stats)));
-		}
-		return buf;
+		return control_reply(ctx, &coproc_stats, sizeof(coproc_stats), max);
 	case COPROC_REQ_GET_BAUD: {
-		uint8_t le[4];
+		uint8_t baud_le[4];
 
-		sys_put_le32(bridge_baud(setup->wValue), le);
-		buf = usbd_ep_ctrl_data_in_alloc(ctx, MIN(max, sizeof(le)));
-		if (buf != NULL) {
-			net_buf_add_mem(buf, le, MIN(max, sizeof(le)));
-		}
-		return buf;
+		sys_put_le32(bridge_baud(setup->wValue), baud_le);
+		return control_reply(ctx, baud_le, sizeof(baud_le), max);
 	}
 	case COPROC_REQ_GET_LOG: {
 		uint8_t chunk[256];
-		size_t n = fwlog_read(chunk, MIN(max, sizeof(chunk)));
+		size_t log_bytes = fwlog_read(chunk, MIN(max, sizeof(chunk)));
 
-		buf = usbd_ep_ctrl_data_in_alloc(ctx, MAX(n, 1U));
+		buf = usbd_ep_ctrl_data_in_alloc(ctx, MAX(log_bytes, 1U));
 		if (buf != NULL) {
-			net_buf_add_mem(buf, chunk, n);
+			net_buf_add_mem(buf, chunk, log_bytes);
 		}
 		return buf;
 	}
@@ -492,19 +495,19 @@ static int vendor_control_to_dev(struct usbd_class_data *const c_data,
 				 const struct usb_setup_packet *const setup,
 				 const struct net_buf *const buf)
 {
-	struct vendor_if *v = usbd_class_get_private(c_data);
+	struct vendor_if *vendor = usbd_class_get_private(c_data);
 
 	/* First with no buffer: take the data stage. Then again, with its data. */
 	if (setup->wLength != 0U && buf == NULL) {
 		return 0;
 	}
-	switch (v->kind) {
+	switch (vendor->kind) {
 	case KIND_CDC:
 		return setup->RequestType.type == USB_REQTYPE_TYPE_CLASS
-			       ? cdc_to_dev(v, setup, buf) : -ENOTSUP;
+			       ? cdc_to_dev(vendor, setup, buf) : -ENOTSUP;
 	case KIND_WEBUSB:
 		return setup->RequestType.type == USB_REQTYPE_TYPE_CLASS
-			       ? webusb_to_dev(v, setup) : -ENOTSUP;
+			       ? webusb_to_dev(vendor, setup) : -ENOTSUP;
 	default:
 		return setup->RequestType.type == USB_REQTYPE_TYPE_VENDOR
 			       ? link_to_dev(setup, buf) : -ENOTSUP;
@@ -515,17 +518,17 @@ static int vendor_control_to_dev(struct usbd_class_data *const c_data,
 static struct net_buf *vendor_control_to_host(struct usbd_class_data *const c_data,
 					      const struct usb_setup_packet *const setup)
 {
-	struct vendor_if *v = usbd_class_get_private(c_data);
+	struct vendor_if *vendor = usbd_class_get_private(c_data);
 
-	switch (v->kind) {
+	switch (vendor->kind) {
 	case KIND_CDC:
-		return setup->RequestType.type == USB_REQTYPE_TYPE_CLASS ? cdc_to_host(v, setup)
+		return setup->RequestType.type == USB_REQTYPE_TYPE_CLASS ? cdc_to_host(vendor, setup)
 									 : NULL;
 	case KIND_WEBUSB:
-		return setup->RequestType.type == USB_REQTYPE_TYPE_CLASS ? webusb_to_host(v, setup)
+		return setup->RequestType.type == USB_REQTYPE_TYPE_CLASS ? webusb_to_host(vendor, setup)
 									 : NULL;
 	default:
-		return setup->RequestType.type == USB_REQTYPE_TYPE_VENDOR ? link_to_host(v, setup)
+		return setup->RequestType.type == USB_REQTYPE_TYPE_VENDOR ? link_to_host(vendor, setup)
 									  : NULL;
 	}
 }

@@ -25,10 +25,10 @@ K_THREAD_STACK_DEFINE(mac_stack, 4096);
 static void ext_addr(uint8_t out[8])
 {
 	uint8_t mac[8] = {0};
-	ssize_t n = hwinfo_get_device_id(mac, sizeof(mac));
+	ssize_t id_bytes = hwinfo_get_device_id(mac, sizeof(mac));
 	uint8_t eui[8];
 
-	if (n >= 6) {
+	if (id_bytes >= 6) {
 		eui[0] = mac[0];
 		eui[1] = mac[1];
 		eui[2] = mac[2];

@@ -59,38 +59,38 @@ enum net_verdict ieee802154_handle_ack(struct net_if *iface, struct net_pkt *pkt
 	return NET_OK;
 }
 
-static int c6_set_channel(void *ctx, uint8_t ch)
+static int c6_set_channel(void *ctx, uint8_t channel)
 {
 	ARG_UNUSED(ctx);
-	return api->set_channel(radio, ch);
+	return api->set_channel(radio, channel);
 }
 
 static int c6_set_ids(void *ctx, uint16_t pan, uint16_t short_addr, const uint8_t ext[8])
 {
-	struct ieee802154_filter f;
+	struct ieee802154_filter filter;
 	uint8_t ieee[8];
-	int r;
+	int result;
 
 	ARG_UNUSED(ctx);
 	memcpy(ieee, ext, sizeof(ieee));
-	f.pan_id = pan;
-	r = api->filter(radio, true, IEEE802154_FILTER_TYPE_PAN_ID, &f);
-	f.short_addr = short_addr;
-	r |= api->filter(radio, true, IEEE802154_FILTER_TYPE_SHORT_ADDR, &f);
-	f.ieee_addr = ieee;
-	r |= api->filter(radio, true, IEEE802154_FILTER_TYPE_IEEE_ADDR, &f);
-	return r != 0 ? -EIO : 0;
+	filter.pan_id = pan;
+	result = api->filter(radio, true, IEEE802154_FILTER_TYPE_PAN_ID, &filter);
+	filter.short_addr = short_addr;
+	result |= api->filter(radio, true, IEEE802154_FILTER_TYPE_SHORT_ADDR, &filter);
+	filter.ieee_addr = ieee;
+	result |= api->filter(radio, true, IEEE802154_FILTER_TYPE_IEEE_ADDR, &filter);
+	return result != 0 ? -EIO : 0;
 }
 
 static int c6_set_mode(void *ctx, bool coordinator, bool promiscuous)
 {
 	struct ieee802154_config cfg = {.promiscuous = promiscuous};
-	int r;
+	int result;
 
 	ARG_UNUSED(ctx);
-	r = api->configure(radio, IEEE802154_CONFIG_PROMISCUOUS, &cfg);
-	r |= esp_ieee802154_set_coordinator(coordinator);
-	return r != 0 ? -EIO : 0;
+	result = api->configure(radio, IEEE802154_CONFIG_PROMISCUOUS, &cfg);
+	result |= esp_ieee802154_set_coordinator(coordinator);
+	return result != 0 ? -EIO : 0;
 }
 
 static int c6_set_txpower(void *ctx, int8_t dbm)
@@ -105,11 +105,11 @@ static int c6_start(void *ctx)
 	return api->start(radio);
 }
 
-static int c6_tx(void *ctx, const uint8_t *f, size_t n, bool csma)
+static int c6_tx(void *ctx, const uint8_t *frame, size_t length_bytes, bool csma)
 {
 	struct net_pkt *pkt;
 	struct net_buf *buf;
-	int r;
+	int result;
 
 	ARG_UNUSED(ctx);
 	/* Drivers take the frame as one buffer; the packet is only a handle for this one. */
@@ -117,16 +117,16 @@ static int c6_tx(void *ctx, const uint8_t *f, size_t n, bool csma)
 	if (buf == NULL) {
 		return -ENOMEM;
 	}
-	net_buf_add_mem(buf, f, n);
+	net_buf_add_mem(buf, frame, length_bytes);
 	pkt = net_pkt_alloc(K_MSEC(100));
 	if (pkt == NULL) {
 		net_buf_unref(buf);
 		return -ENOMEM;
 	}
-	r = api->tx(radio, csma ? IEEE802154_TX_MODE_CSMA_CA : IEEE802154_TX_MODE_DIRECT, pkt, buf);
+	result = api->tx(radio, csma ? IEEE802154_TX_MODE_CSMA_CA : IEEE802154_TX_MODE_DIRECT, pkt, buf);
 	net_pkt_unref(pkt);
 	net_buf_unref(buf);
-	return r;
+	return result;
 }
 
 /* Runs on the system workqueue; in raw mode @p dev is NULL. */
@@ -137,17 +137,17 @@ static void ed_cb(const struct device *dev, int16_t max_ed)
 	k_sem_give(&ed_done);
 }
 
-static int c6_ed(void *ctx, uint16_t ms, int8_t *dbm)
+static int c6_ed(void *ctx, uint16_t duration_ms, int8_t *dbm)
 {
-	int r;
+	int result;
 
 	ARG_UNUSED(ctx);
 	k_sem_reset(&ed_done);
-	r = api->ed_scan(radio, ms, ed_cb);
-	if (r != 0) {
-		return r;
+	result = api->ed_scan(radio, duration_ms, ed_cb);
+	if (result != 0) {
+		return result;
 	}
-	if (k_sem_take(&ed_done, K_MSEC(ms + ED_SLACK_MS)) != 0) {
+	if (k_sem_take(&ed_done, K_MSEC(duration_ms + ED_SLACK_MS)) != 0) {
 		return -ETIMEDOUT;
 	}
 	*dbm = (int8_t)ed_result;

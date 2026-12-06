@@ -6,47 +6,48 @@
 
 #include "reset_detect.h"
 
-void reset_detect_init(struct reset_detect *d, uint8_t mode)
+void reset_detect_init(struct reset_detect *detector, uint8_t mode)
 {
-	*d = (struct reset_detect){.mode = mode};
+	*detector = (struct reset_detect){.mode = mode};
 }
 
-void reset_detect_clear(struct reset_detect *d)
+void reset_detect_clear(struct reset_detect *detector)
 {
-	d->download_state = 0;
-	d->app_state = 0;
+	detector->download_state = 0;
+	detector->app_state = 0;
 }
 
-enum reset_action reset_detect_stock(struct reset_detect *d, bool dtr, bool rts, bool reset_active)
+enum reset_action reset_detect_stock(struct reset_detect *detector, bool dtr, bool rts,
+				     bool reset_active)
 {
-	const bool dtr2 = dtr || d->prev_dtr;
-	const bool rts2 = rts || d->prev_rts;
+	const bool dtr2 = dtr || detector->prev_dtr;
+	const bool rts2 = rts || detector->prev_rts;
 	enum reset_action action = RESET_ACTION_NONE;
 
 	if (!reset_active) {
-		if (d->download_state == 0U && dtr2 && rts2) {
-			d->download_state = 1;
+		if (detector->download_state == 0U && dtr2 && rts2) {
+			detector->download_state = 1;
 		}
-		if (d->download_state == 1U && dtr2 && !rts2) {
-			d->download_state = 2;
+		if (detector->download_state == 1U && dtr2 && !rts2) {
+			detector->download_state = 2;
 		}
-		if (d->download_state == 2U && !dtr2 && rts2) {
-			d->download_state = 3;
+		if (detector->download_state == 2U && !dtr2 && rts2) {
+			detector->download_state = 3;
 		}
-		if (d->download_state == 3U && dtr2 && rts2) {
+		if (detector->download_state == 3U && dtr2 && rts2) {
 			action = RESET_ACTION_DOWNLOAD;
 		}
-		if (d->app_state == 0U && !dtr2 && rts2) {
-			d->app_state = 1;
+		if (detector->app_state == 0U && !dtr2 && rts2) {
+			detector->app_state = 1;
 		}
-		if (d->app_state == 1U && !dtr2 && !rts2) {
+		if (detector->app_state == 1U && !dtr2 && !rts2) {
 			action = RESET_ACTION_APP;
 		}
 	}
-	d->prev_dtr = dtr;
-	d->prev_rts = rts;
+	detector->prev_dtr = dtr;
+	detector->prev_rts = rts;
 	if (action != RESET_ACTION_NONE) {
-		reset_detect_clear(d);
+		reset_detect_clear(detector);
 	}
 	return action;
 }

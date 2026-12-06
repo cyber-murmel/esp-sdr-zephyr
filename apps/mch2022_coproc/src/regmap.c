@@ -44,65 +44,65 @@ bool regmap_read_only(uint8_t reg)
 	}
 }
 
-void regmap_init(struct regmap *m)
+void regmap_init(struct regmap *regmap)
 {
-	memset(m, 0, sizeof(*m));
-	m->regs[REG_FW_VER] = REGMAP_FW_VERSION;
-	m->regs[COPROC_REG_ID] = COPROC_ID;
-	m->regs[COPROC_REG_API_MAJOR] = COPROC_API_MAJOR;
-	m->regs[COPROC_REG_API_MINOR] = COPROC_API_MINOR;
+	memset(regmap, 0, sizeof(*regmap));
+	regmap->regs[REG_FW_VER] = REGMAP_FW_VERSION;
+	regmap->regs[COPROC_REG_ID] = COPROC_ID;
+	regmap->regs[COPROC_REG_API_MAJOR] = COPROC_API_MAJOR;
+	regmap->regs[COPROC_REG_API_MINOR] = COPROC_API_MINOR;
 }
 
-void regmap_write_start(struct regmap *m)
+void regmap_write_start(struct regmap *regmap)
 {
-	m->address_next = true;
+	regmap->address_next = true;
 }
 
-void regmap_write_byte(struct regmap *m, uint8_t val)
+void regmap_write_byte(struct regmap *regmap, uint8_t val)
 {
-	if (m->address_next) {
-		m->ptr = val;
-		m->address_next = false;
+	if (regmap->address_next) {
+		regmap->ptr = val;
+		regmap->address_next = false;
 		return;
 	}
-	if (!regmap_read_only(m->ptr)) {
-		m->regs[m->ptr] = val;
-		atomic_set_bit(m->modified, m->ptr);
+	if (!regmap_read_only(regmap->ptr)) {
+		regmap->regs[regmap->ptr] = val;
+		atomic_set_bit(regmap->modified, regmap->ptr);
 	}
-	m->ptr++;
+	regmap->ptr++;
 }
 
-uint8_t regmap_read_byte(struct regmap *m, bool *cleared)
+uint8_t regmap_read_byte(struct regmap *regmap, bool *cleared)
 {
-	uint8_t val = m->regs[m->ptr];
+	uint8_t val = regmap->regs[regmap->ptr];
 
-	*cleared = m->ptr == REG_INTERRUPT2;
+	*cleared = regmap->ptr == REG_INTERRUPT2;
 	if (*cleared) {
-		m->regs[REG_INTERRUPT1] = 0;
-		m->regs[REG_INTERRUPT2] = 0;
+		regmap->regs[REG_INTERRUPT1] = 0;
+		regmap->regs[REG_INTERRUPT2] = 0;
 	}
-	m->ptr++;
+	regmap->ptr++;
 	return val;
 }
 
-int regmap_next_modified(struct regmap *m, unsigned int from)
+int regmap_next_modified(struct regmap *regmap, unsigned int from)
 {
-	for (unsigned int reg = from; reg < ARRAY_SIZE(m->regs); reg++) {
-		if (atomic_test_and_clear_bit(m->modified, reg)) {
+	for (unsigned int reg = from; reg < ARRAY_SIZE(regmap->regs); reg++) {
+		if (atomic_test_and_clear_bit(regmap->modified, reg)) {
 			return (int)reg;
 		}
 	}
 	return -1;
 }
 
-bool regmap_update_input(struct regmap *m, uint8_t reg, uint8_t value, uint8_t ignore)
+bool regmap_update_input(struct regmap *regmap, uint8_t reg, uint8_t value, uint8_t ignore)
 {
 	const uint8_t irq_reg = reg == REG_INPUT1 ? REG_INTERRUPT1 : REG_INTERRUPT2;
 	unsigned int key = irq_lock();
-	uint8_t changed = (m->regs[reg] ^ value) & ~ignore;
+	uint8_t changed = (regmap->regs[reg] ^ value) & ~ignore;
 
-	m->regs[irq_reg] |= changed;
-	m->regs[reg] = value;
+	regmap->regs[irq_reg] |= changed;
+	regmap->regs[reg] = value;
 	irq_unlock(key);
 	return changed != 0U;
 }

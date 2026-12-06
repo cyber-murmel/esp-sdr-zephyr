@@ -73,41 +73,41 @@ static struct vrt_cc_stats stats;
 static struct vrt_packet pkt ESP_SDR_DATA_F(SCRATCH, pkt, NOINIT);
 static uint32_t body[SAMPLES_PER_PACKET] ESP_SDR_DATA_F(SCRATCH, body, NOINIT);
 
-static void pair_time(uint64_t pair, struct vrt_fields *f)
+static void pair_time(uint64_t pair, struct vrt_fields *fields)
 {
-	f->integer_seconds_timestamp = (uint32_t)(pair / ESP_SDR_RING_RATE_HZ);
-	f->fractional_seconds_timestamp = (pair % ESP_SDR_RING_RATE_HZ) * PS_PER_PAIR;
+	fields->integer_seconds_timestamp = (uint32_t)(pair / ESP_SDR_RING_RATE_HZ);
+	fields->fractional_seconds_timestamp = (pair % ESP_SDR_RING_RATE_HZ) * PS_PER_PAIR;
 }
 
-static void init_header(struct vrt_packet *p, enum vrt_packet_type type, unsigned int ch,
+static void init_header(struct vrt_packet *packet, enum vrt_packet_type type, unsigned int channel,
 			uint8_t count)
 {
-	vrt_init_packet(p);
-	p->header.packet_type = type;
-	p->header.packet_count = count & 0xfU;
-	p->header.tsi = VRT_TSI_OTHER;
-	p->header.tsf = VRT_TSF_REAL_TIME;
-	p->fields.stream_id = CONFIG_APP_STREAM_ID_BASE + ch;
+	vrt_init_packet(packet);
+	packet->header.packet_type = type;
+	packet->header.packet_count = count & 0xfU;
+	packet->header.tsi = VRT_TSI_OTHER;
+	packet->header.tsf = VRT_TSF_REAL_TIME;
+	packet->fields.stream_id = CONFIG_APP_STREAM_ID_BASE + channel;
 }
 
 /* ---- blocks ---- */
 
 static void submit_cur_locked(void)
 {
-	struct block *b = cur;
+	struct block *block = cur;
 
-	if (b == NULL || b->len == 0U) {
+	if (block == NULL || block->len == 0U) {
 		return;
 	}
 	cur = NULL;
-	if (usb_cc_submit_in(b->data, b->len) != 0) {
+	if (usb_cc_submit_in(block->data, block->len) != 0) {
 		stats.errors++;
-		b->len = 0;
-		(void)k_msgq_put(&free_q, &b, K_NO_WAIT);
+		block->len = 0;
+		(void)k_msgq_put(&free_q, &block, K_NO_WAIT);
 		return;
 	}
 	stats.blocks++;
-	stats.bytes += b->len;
+	stats.bytes += block->len;
 }
 
 static void flush_fn(struct k_work *work)
@@ -136,60 +136,60 @@ static uint8_t *block_room(size_t bytes)
 
 void usb_cc_in_done(uint8_t *data, size_t len, int err)
 {
-	struct block *b = CONTAINER_OF(data, struct block, data[0]);
+	struct block *block = CONTAINER_OF(data, struct block, data[0]);
 
 	ARG_UNUSED(len);
 	if (err != 0 && err != -ECONNABORTED) {
 		stats.errors++;
 	}
-	b->len = 0;
-	(void)k_msgq_put(&free_q, &b, K_NO_WAIT);
+	block->len = 0;
+	(void)k_msgq_put(&free_q, &block, K_NO_WAIT);
 }
 
-void usb_cc_link(bool up)
+void usb_cc_link(bool link_up)
 {
-	if (!up) {
+	if (!link_up) {
 		usb_cc_cancel();
 	}
-	for (unsigned int c = 0; c < CHANNELS; c++) {
-		stream[c].seen = false;
+	for (unsigned int channel = 0; channel < CHANNELS; channel++) {
+		stream[channel].seen = false;
 	}
 }
 
 /* Write the packet into the block; false if no block was free. */
-static bool emit(struct vrt_packet *p)
+static bool emit(struct vrt_packet *packet)
 {
-	int32_t words = vrt_words_packet(p);
-	uint8_t *at;
-	int32_t rv;
+	int32_t words = vrt_words_packet(packet);
+	uint8_t *destination;
+	int32_t words_written;
 
 	if (words < 0) {
 		stats.errors++;
 		return true;
 	}
-	p->header.packet_size = (uint16_t)words;
-	at = block_room((size_t)words * 4U);
-	if (at == NULL) {
+	packet->header.packet_size = (uint16_t)words;
+	destination = block_room((size_t)words * 4U);
+	if (destination == NULL) {
 		return false;
 	}
-	rv = vrt_write_packet(p, at, words, true);
-	if (rv < 0) {
-		LOG_ERR("vrt write: %s", vrt_string_error(rv));
+	words_written = vrt_write_packet(packet, destination, words, true);
+	if (words_written < 0) {
+		LOG_ERR("vrt write: %s", vrt_string_error(words_written));
 		stats.errors++;
 		return true;
 	}
-	vrt_to_big_endian((uint32_t *)at, rv);
-	cur->len += (size_t)rv * 4U;
+	vrt_to_big_endian((uint32_t *)destination, words_written);
+	cur->len += (size_t)words_written * 4U;
 	return true;
 }
 
 static bool send_context(const struct esp_sdr_chancap *cap, bool changed)
 {
 	struct esp_sdr_chancap_cfg *cfg = &cc_settings()->cfg;
-	unsigned int ch = cap->channel;
+	unsigned int channel = cap->channel;
 	struct vrt_data_packet_payload_format *fmt = &pkt.if_context.data_packet_payload_format;
 
-	init_header(&pkt, VRT_PT_IF_CONTEXT, ch, stream[ch].context_count++);
+	init_header(&pkt, VRT_PT_IF_CONTEXT, channel, stream[channel].context_count++);
 	pkt.header.nd0 = true;
 	pkt.if_context.has.v49_spec_compliance = true;
 	pkt.if_context.v49_spec_compliance = VRT_V49_2;
@@ -197,7 +197,7 @@ static bool send_context(const struct esp_sdr_chancap *cap, bool changed)
 	pkt.if_context.context_field_change_indicator = changed;
 	pkt.if_context.has.rf_reference_frequency = true;
 	pkt.if_context.rf_reference_frequency =
-		(double)cfg->first_freq_hz + (double)ch * (double)cfg->spacing_hz;
+		(double)cfg->first_freq_hz + (double)channel * (double)cfg->spacing_hz;
 	pkt.if_context.has.sample_rate = true;
 	pkt.if_context.sample_rate = (double)cap->sample_rate;
 	pkt.if_context.has.bandwidth = true;
@@ -217,63 +217,78 @@ static bool send_context(const struct esp_sdr_chancap *cap, bool changed)
 		return false;
 	}
 	stats.context++;
-	stream[ch].context_ms = k_uptime_get();
-	stream[ch].seen = true;
+	stream[channel].context_ms = k_uptime_get();
+	stream[channel].seen = true;
 	return true;
+}
+
+/* Packs @p count samples from @p offset on as link efficient 16 bit words; true if one clipped. */
+static bool pack_samples(const struct esp_sdr_chancap *cap, size_t offset, size_t count)
+{
+	bool clipped = false;
+
+	for (size_t j = 0; j < count; j++) {
+		int16_t i = cap->iq[2U * (offset + j)], q = cap->iq[2U * (offset + j) + 1U];
+
+		clipped |= i == INT16_MAX || i == INT16_MIN || q == INT16_MAX || q == INT16_MIN;
+		/* Link efficient 16 bit: I in the upper half word. */
+		body[j] = ((uint32_t)(uint16_t)i << 16) | (uint16_t)q;
+	}
+	return clipped;
+}
+
+static bool send_data_packet(const struct esp_sdr_chancap *cap, size_t offset)
+{
+	unsigned int channel = cap->channel;
+	uint64_t pairs_per_sample = ESP_SDR_RING_RATE_HZ / cap->sample_rate;
+	size_t count = MIN((size_t)SAMPLES_PER_PACKET, cap->n - offset);
+	bool last = offset + count >= cap->n;
+	bool clipped = pack_samples(cap, offset, count);
+
+	init_header(&pkt, VRT_PT_IF_DATA_WITH_STREAM_ID, channel, stream[channel].data_count++);
+	pair_time(cap->index + offset * pairs_per_sample, &pkt.fields);
+	pkt.header.has.trailer = true;
+	pkt.body = body;
+	pkt.words_body = (int32_t)count;
+	pkt.trailer.has.valid_data = true;
+	pkt.trailer.valid_data = true;
+	pkt.trailer.has.over_range = true;
+	pkt.trailer.over_range = clipped;
+	pkt.trailer.has.detected_signal = true;
+	pkt.trailer.detected_signal = !cap->chunk;
+	pkt.trailer.has.sample_loss = true;
+	pkt.trailer.sample_loss = offset == 0U;
+	pkt.trailer.has.user_defined8 = true;
+	pkt.trailer.user_defined8 = last;
+	pkt.trailer.has.user_defined9 = true;
+	pkt.trailer.user_defined9 = cap->truncated;
+	pkt.trailer.has.user_defined10 = true;
+	pkt.trailer.user_defined10 = cap->chunk;
+	return emit(&pkt);
 }
 
 void vrt_cc_capture(void *user, const struct esp_sdr_chancap *cap)
 {
-	unsigned int ch = cap->channel;
-	uint64_t pairs_per_sample = ESP_SDR_RING_RATE_HZ / cap->sample_rate;
-	bool ok;
+	unsigned int channel = cap->channel;
+	bool all_emitted;
 
 	ARG_UNUSED(user);
-	if (ch >= CHANNELS || !usb_cc_enabled()) {
+	if (channel >= CHANNELS || !usb_cc_enabled()) {
 		esp_sdr_chancap_release(cap);
 		return;
 	}
 	k_mutex_lock(&cur_lock, K_FOREVER);
 	stats.captures++;
-	ok = send_context(cap, !stream[ch].seen ||
-				     k_uptime_get() - stream[ch].context_ms >= CONTEXT_PERIOD_MS);
-	for (size_t off = 0; ok && off < cap->n; off += SAMPLES_PER_PACKET) {
-		size_t n = MIN((size_t)SAMPLES_PER_PACKET, cap->n - off);
-		bool last = off + n >= cap->n, clipped = false;
-
-		for (size_t j = 0; j < n; j++) {
-			int16_t i = cap->iq[2U * (off + j)], q = cap->iq[2U * (off + j) + 1U];
-
-			clipped |= i == INT16_MAX || i == INT16_MIN || q == INT16_MAX ||
-				   q == INT16_MIN;
-			/* Link efficient 16 bit: I in the upper half word. */
-			body[j] = ((uint32_t)(uint16_t)i << 16) | (uint16_t)q;
-		}
-		init_header(&pkt, VRT_PT_IF_DATA_WITH_STREAM_ID, ch, stream[ch].data_count++);
-		pair_time(cap->index + off * pairs_per_sample, &pkt.fields);
-		pkt.header.has.trailer = true;
-		pkt.body = body;
-		pkt.words_body = (int32_t)n;
-		pkt.trailer.has.valid_data = true;
-		pkt.trailer.valid_data = true;
-		pkt.trailer.has.over_range = true;
-		pkt.trailer.over_range = clipped;
-		pkt.trailer.has.detected_signal = true;
-		pkt.trailer.detected_signal = !cap->chunk;
-		pkt.trailer.has.sample_loss = true;
-		pkt.trailer.sample_loss = off == 0U;
-		pkt.trailer.has.user_defined8 = true;
-		pkt.trailer.user_defined8 = last;
-		pkt.trailer.has.user_defined9 = true;
-		pkt.trailer.user_defined9 = cap->truncated;
-		pkt.trailer.has.user_defined10 = true;
-		pkt.trailer.user_defined10 = cap->chunk;
-		ok = emit(&pkt);
-		if (ok) {
+	all_emitted = send_context(cap, !stream[channel].seen ||
+					     k_uptime_get() - stream[channel].context_ms >=
+						     CONTEXT_PERIOD_MS);
+	for (size_t offset = 0; all_emitted && offset < cap->n; offset += SAMPLES_PER_PACKET) {
+		all_emitted = send_data_packet(cap, offset);
+		if (all_emitted) {
 			stats.packets++;
 		}
 	}
-	if (!ok) {
+	if (!all_emitted) {
 		stats.dropped++;
 	}
 	/*
@@ -288,16 +303,16 @@ int vrt_cc_init(void)
 {
 	k_work_init_delayable(&flush_work, flush_fn);
 	for (unsigned int k = 0; k < CONFIG_APP_USB_BLOCKS; k++) {
-		struct block *b = &blocks[k];
+		struct block *block = &blocks[k];
 
-		b->len = 0;
-		(void)k_msgq_put(&free_q, &b, K_NO_WAIT);
+		block->len = 0;
+		(void)k_msgq_put(&free_q, &block, K_NO_WAIT);
 	}
 	return 0;
 }
 
-void vrt_cc_get_stats(struct vrt_cc_stats *st)
+void vrt_cc_get_stats(struct vrt_cc_stats *out)
 {
-	*st = stats;
-	st->blocks_free = k_msgq_num_used_get(&free_q);
+	*out = stats;
+	out->blocks_free = k_msgq_num_used_get(&free_q);
 }

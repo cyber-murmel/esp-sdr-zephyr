@@ -93,33 +93,35 @@ static struct port {
 	struct k_mutex tx_lock;
 } ports[PORT_FAST + 1];
 
-static uint64_t rx_produced(struct port *p)
+static uint64_t rx_produced(struct port *state)
 {
 	unsigned int key = irq_lock();
-	uint64_t n = p->rx_stopped ? p->rx_end
-				   : p->rx_base + (RX_COUNT - dma_hw->ch[p->rx_ch].transfer_count);
+	uint64_t produced_bytes = state->rx_stopped
+					  ? state->rx_end
+					  : state->rx_base +
+						    (RX_COUNT - dma_hw->ch[state->rx_ch].transfer_count);
 
 	irq_unlock(key);
-	return n;
+	return produced_bytes;
 }
 
 size_t uart_rx_peek(int port, const uint8_t **data)
 {
-	struct port *p = &ports[port];
-	uint64_t produced = rx_produced(p);
-	uint64_t pending = produced - p->rx_done;
+	struct port *state = &ports[port];
+	uint64_t produced = rx_produced(state);
+	uint64_t pending = produced - state->rx_done;
 	uint32_t off;
 
 	/* A margin: the channel may be writing there. */
-	if (pending > p->rx_size - 64U) {
-		uint64_t keep = p->rx_size / 2U;
+	if (pending > state->rx_size - 64U) {
+		uint64_t keep = state->rx_size / 2U;
 
 		if (port == PORT_FAST) {
 			coproc_stats.fast_overrun += (uint32_t)(pending - keep);
 		} else {
 			coproc_stats.ring_overrun[port] += (uint32_t)(pending - keep);
 		}
-		p->rx_done = produced - keep;
+		state->rx_done = produced - keep;
 		pending = keep;
 	}
 	if (port == PORT_FAST) {
@@ -127,73 +129,73 @@ size_t uart_rx_peek(int port, const uint8_t **data)
 	} else {
 		coproc_stats.uart_rx[port] = produced;
 	}
-	off = (uint32_t)p->rx_done & (p->rx_size - 1U);
-	*data = &p->rx[off];
-	return (size_t)MIN(pending, (uint64_t)(p->rx_size - off));
+	off = (uint32_t)state->rx_done & (state->rx_size - 1U);
+	*data = &state->rx[off];
+	return (size_t)MIN(pending, (uint64_t)(state->rx_size - off));
 }
 
-void uart_rx_consume(int port, size_t n)
+void uart_rx_consume(int port, size_t bytes)
 {
-	ports[port].rx_done += n;
+	ports[port].rx_done += bytes;
 }
 
 size_t uart_rx_pending(int port)
 {
-	struct port *p = &ports[port];
+	struct port *state = &ports[port];
 
-	return (size_t)(rx_produced(p) - p->rx_done);
+	return (size_t)(rx_produced(state) - state->rx_done);
 }
 
 /* With the lock held or from the interrupt: the channel on the next piece, if it is free. */
-static void tx_start(struct port *p)
+static void tx_start(struct port *state)
 {
 	unsigned int key = irq_lock();
 
-	if (p->tx_piece == 0U && p->tx_head != p->tx_tail) {
-		uint32_t off = p->tx_tail % TX_BYTES;
-		uint32_t n = MIN(p->tx_head - p->tx_tail, TX_BYTES - off);
+	if (state->tx_piece == 0U && state->tx_head != state->tx_tail) {
+		uint32_t off = state->tx_tail % TX_BYTES;
+		uint32_t piece_bytes = MIN(state->tx_head - state->tx_tail, TX_BYTES - off);
 
-		p->tx_piece = n;
-		dma_channel_transfer_from_buffer_now(p->tx_ch, &p->tx[off], n);
+		state->tx_piece = piece_bytes;
+		dma_channel_transfer_from_buffer_now(state->tx_ch, &state->tx[off], piece_bytes);
 	}
 	irq_unlock(key);
 }
 
 size_t uart_tx_room(int port)
 {
-	struct port *p = &ports[port];
+	struct port *state = &ports[port];
 
-	return TX_BYTES - (p->tx_head - p->tx_tail);
+	return TX_BYTES - (state->tx_head - state->tx_tail);
 }
 
-size_t uart_tx_write(int port, const uint8_t *data, size_t n)
+size_t uart_tx_write(int port, const uint8_t *data, size_t length_bytes)
 {
-	struct port *p = &ports[port];
+	struct port *state = &ports[port];
 	size_t done = 0;
 
-	k_mutex_lock(&p->tx_lock, K_FOREVER);
-	while (done < n) {
-		uint32_t room = TX_BYTES - (p->tx_head - p->tx_tail);
-		uint32_t off = p->tx_head % TX_BYTES;
-		uint32_t len = MIN(MIN((uint32_t)(n - done), room), TX_BYTES - off);
+	k_mutex_lock(&state->tx_lock, K_FOREVER);
+	while (done < length_bytes) {
+		uint32_t room = TX_BYTES - (state->tx_head - state->tx_tail);
+		uint32_t off = state->tx_head % TX_BYTES;
+		uint32_t len = MIN(MIN((uint32_t)(length_bytes - done), room), TX_BYTES - off);
 
 		if (len == 0U) {
 			break;
 		}
-		memcpy(&p->tx[off], data + done, len);
-		p->tx_head += len;
+		memcpy(&state->tx[off], data + done, len);
+		state->tx_head += len;
 		done += len;
 	}
-	k_mutex_unlock(&p->tx_lock);
-	tx_start(p);
+	k_mutex_unlock(&state->tx_lock);
+	tx_start(state);
 	return done;
 }
 
 bool uart_tx_drained(int port)
 {
-	struct port *p = &ports[port];
+	struct port *state = &ports[port];
 
-	return p->tx_head == p->tx_tail && (p->hw->fr & UART_UARTFR_BUSY_BITS) == 0U;
+	return state->tx_head == state->tx_tail && (state->hw->fr & UART_UARTFR_BUSY_BITS) == 0U;
 }
 
 int uart_set_line(int port, const struct uart_config *cfg)
@@ -203,13 +205,13 @@ int uart_set_line(int port, const struct uart_config *cfg)
 
 void uart_poll_errors(int port)
 {
-	uart_hw_t *hw = ports[port].hw;
-	uint32_t rsr = hw->rsr;
+	uart_hw_t *uart_hw = ports[port].hw;
+	uint32_t rsr = uart_hw->rsr;
 
 	if (rsr == 0U) {
 		return;
 	}
-	hw->rsr = 0U;
+	uart_hw->rsr = 0U;
 	if ((rsr & UART_UARTRSR_OE_BITS) != 0U) {
 		coproc_stats.uart_overrun[port]++;
 	}
@@ -220,63 +222,63 @@ void uart_poll_errors(int port)
 
 static void dma_isr(const void *arg)
 {
-	uint32_t st = dma_hw->ints0;
+	uint32_t irq_status = dma_hw->ints0;
 
 	ARG_UNUSED(arg);
-	dma_hw->ints0 = st;
+	dma_hw->ints0 = irq_status;
 	for (int k = 0; k < ARRAY_SIZE(ports); k++) {
-		struct port *p = &ports[k];
+		struct port *state = &ports[k];
 
-		if (p->rx != NULL && (st & BIT(p->rx_ch)) != 0U) {
+		if (state->rx != NULL && (irq_status & BIT(state->rx_ch)) != 0U) {
 			/* After hours at any rate. The FIFO holds what comes meanwhile. */
-			p->rx_base += RX_COUNT;
-			dma_channel_set_trans_count(p->rx_ch, RX_COUNT, true);
+			state->rx_base += RX_COUNT;
+			dma_channel_set_trans_count(state->rx_ch, RX_COUNT, true);
 		}
-		if (k < PORT_COUNT && (st & BIT(p->tx_ch)) != 0U) {
-			coproc_stats.uart_tx[k] += p->tx_piece;
-			p->tx_tail += p->tx_piece;
-			p->tx_piece = 0;
-			tx_start(p);
+		if (k < PORT_COUNT && (irq_status & BIT(state->tx_ch)) != 0U) {
+			coproc_stats.uart_tx[k] += state->tx_piece;
+			state->tx_tail += state->tx_piece;
+			state->tx_piece = 0;
+			tx_start(state);
 			bridge_wake();
 		}
 	}
 }
 
-static int port_init(int k, const struct device *dev, uart_hw_t *hw, uint8_t *rx, uint32_t rx_bits,
-		     unsigned int dreq_rx, unsigned int dreq_tx)
+static int port_init(int k, const struct device *dev, uart_hw_t *uart_hw, uint8_t *rx_buffer,
+		     uint32_t rx_bits, unsigned int dreq_rx, unsigned int dreq_tx)
 {
-	struct port *p = &ports[k];
-	dma_channel_config c;
+	struct port *state = &ports[k];
+	dma_channel_config dma_config;
 
 	if (!device_is_ready(dev)) {
 		return -ENODEV;
 	}
-	p->dev = dev;
-	p->hw = hw;
-	p->rx = rx;
-	p->rx_size = BIT(rx_bits);
-	k_mutex_init(&p->tx_lock);
-	p->rx_ch = dma_claim_unused_channel(true);
-	p->tx_ch = dma_claim_unused_channel(true);
+	state->dev = dev;
+	state->hw = uart_hw;
+	state->rx = rx_buffer;
+	state->rx_size = BIT(rx_bits);
+	k_mutex_init(&state->tx_lock);
+	state->rx_ch = dma_claim_unused_channel(true);
+	state->tx_ch = dma_claim_unused_channel(true);
 
-	c = dma_channel_get_default_config(p->rx_ch);
-	channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
-	channel_config_set_read_increment(&c, false);
-	channel_config_set_write_increment(&c, true);
-	channel_config_set_ring(&c, true, rx_bits);
-	channel_config_set_dreq(&c, dreq_rx);
-	dma_channel_configure(p->rx_ch, &c, rx, &hw->dr, RX_COUNT, true);
+	dma_config = dma_channel_get_default_config(state->rx_ch);
+	channel_config_set_transfer_data_size(&dma_config, DMA_SIZE_8);
+	channel_config_set_read_increment(&dma_config, false);
+	channel_config_set_write_increment(&dma_config, true);
+	channel_config_set_ring(&dma_config, true, rx_bits);
+	channel_config_set_dreq(&dma_config, dreq_rx);
+	dma_channel_configure(state->rx_ch, &dma_config, rx_buffer, &uart_hw->dr, RX_COUNT, true);
 
-	c = dma_channel_get_default_config(p->tx_ch);
-	channel_config_set_transfer_data_size(&c, DMA_SIZE_8);
-	channel_config_set_read_increment(&c, true);
-	channel_config_set_write_increment(&c, false);
-	channel_config_set_dreq(&c, dreq_tx);
-	dma_channel_configure(p->tx_ch, &c, &hw->dr, p->tx, 0, false);
+	dma_config = dma_channel_get_default_config(state->tx_ch);
+	channel_config_set_transfer_data_size(&dma_config, DMA_SIZE_8);
+	channel_config_set_read_increment(&dma_config, true);
+	channel_config_set_write_increment(&dma_config, false);
+	channel_config_set_dreq(&dma_config, dreq_tx);
+	dma_channel_configure(state->tx_ch, &dma_config, &uart_hw->dr, state->tx, 0, false);
 
-	dma_channel_set_irq0_enabled(p->rx_ch, true);
-	dma_channel_set_irq0_enabled(p->tx_ch, true);
-	hw->dmacr = UART_UARTDMACR_RXDMAE_BITS | UART_UARTDMACR_TXDMAE_BITS;
+	dma_channel_set_irq0_enabled(state->rx_ch, true);
+	dma_channel_set_irq0_enabled(state->tx_ch, true);
+	uart_hw->dmacr = UART_UARTDMACR_RXDMAE_BITS | UART_UARTDMACR_TXDMAE_BITS;
 	return 0;
 }
 
@@ -284,47 +286,47 @@ int fast_rx_start(uint32_t baud)
 {
 	static uint offset;
 	static bool loaded;
-	struct port *p = &ports[PORT_FAST];
-	pio_sm_config c = pio_get_default_sm_config();
-	dma_channel_config d;
+	struct port *state = &ports[PORT_FAST];
+	pio_sm_config pio_config = pio_get_default_sm_config();
+	dma_channel_config dma_config;
 
 	if (baud == 0U || baud > clock_get_hz(clk_sys) / FAST_OVERSAMPLE) {
 		return -EINVAL;
 	}
 	if (!loaded) {
 		offset = pio_add_program(FAST_PIO, RPI_PICO_PIO_GET_PROGRAM(fast_rx));
-		p->rx_ch = dma_claim_unused_channel(true);
-		p->rx = rx_fast;
-		p->rx_size = BIT(RX_BITS_FAST);
+		state->rx_ch = dma_claim_unused_channel(true);
+		state->rx = rx_fast;
+		state->rx_size = BIT(RX_BITS_FAST);
 		loaded = true;
 	}
 	fast_rx_stop();
 	/* Whatever was in the ring belonged to an earlier run. */
-	p->rx_base = 0;
-	p->rx_done = 0;
+	state->rx_base = 0;
+	state->rx_done = 0;
 
-	sm_config_set_in_pins(&c, FAST_RX);
-	sm_config_set_jmp_pin(&c, FAST_RX);
-	sm_config_set_in_shift(&c, true, false, 0);
-	sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
-	sm_config_set_clkdiv(&c, (float)clock_get_hz(clk_sys) / ((float)baud * FAST_OVERSAMPLE));
-	sm_config_set_wrap(&c, offset + RPI_PICO_PIO_GET_WRAP_TARGET(fast_rx),
+	sm_config_set_in_pins(&pio_config, FAST_RX);
+	sm_config_set_jmp_pin(&pio_config, FAST_RX);
+	sm_config_set_in_shift(&pio_config, true, false, 0);
+	sm_config_set_fifo_join(&pio_config, PIO_FIFO_JOIN_RX);
+	sm_config_set_clkdiv(&pio_config, (float)clock_get_hz(clk_sys) / ((float)baud * FAST_OVERSAMPLE));
+	sm_config_set_wrap(&pio_config, offset + RPI_PICO_PIO_GET_WRAP_TARGET(fast_rx),
 			   offset + RPI_PICO_PIO_GET_WRAP(fast_rx));
 	pio_gpio_init(FAST_PIO, FAST_RX);
 	pio_sm_set_consecutive_pindirs(FAST_PIO, FAST_SM, FAST_RX, 1, false);
-	pio_sm_init(FAST_PIO, FAST_SM, offset, &c);
+	pio_sm_init(FAST_PIO, FAST_SM, offset, &pio_config);
 
-	d = dma_channel_get_default_config(p->rx_ch);
-	channel_config_set_transfer_data_size(&d, DMA_SIZE_8);
-	channel_config_set_read_increment(&d, false);
-	channel_config_set_write_increment(&d, true);
-	channel_config_set_ring(&d, true, RX_BITS_FAST);
-	channel_config_set_dreq(&d, pio_get_dreq(FAST_PIO, FAST_SM, false));
+	dma_config = dma_channel_get_default_config(state->rx_ch);
+	channel_config_set_transfer_data_size(&dma_config, DMA_SIZE_8);
+	channel_config_set_read_increment(&dma_config, false);
+	channel_config_set_write_increment(&dma_config, true);
+	channel_config_set_ring(&dma_config, true, RX_BITS_FAST);
+	channel_config_set_dreq(&dma_config, pio_get_dreq(FAST_PIO, FAST_SM, false));
 	/* The byte is in the FIFO word's top: the shift register goes right. */
-	dma_channel_set_irq0_enabled(p->rx_ch, true);
-	dma_channel_configure(p->rx_ch, &d, p->rx, (const uint8_t *)&FAST_PIO->rxf[FAST_SM] + 3,
+	dma_channel_set_irq0_enabled(state->rx_ch, true);
+	dma_channel_configure(state->rx_ch, &dma_config, state->rx, (const uint8_t *)&FAST_PIO->rxf[FAST_SM] + 3,
 			      RX_COUNT, true);
-	p->rx_stopped = false;
+	state->rx_stopped = false;
 	pio_sm_set_enabled(FAST_PIO, FAST_SM, true);
 
 	gpio_set_function(FAST_READY, GPIO_FUNC_SIO);
@@ -335,22 +337,22 @@ int fast_rx_start(uint32_t baud)
 
 void fast_rx_stop(void)
 {
-	struct port *p = &ports[PORT_FAST];
+	struct port *state = &ports[PORT_FAST];
 
-	if (p->rx == NULL) {
+	if (state->rx == NULL) {
 		return;
 	}
 	pio_sm_set_enabled(FAST_PIO, FAST_SM, false);
 	/* The bridge may be halfway through reading the ring. */
-	p->rx_end = rx_produced(p);
-	p->rx_stopped = true;
+	state->rx_end = rx_produced(state);
+	state->rx_stopped = true;
 	/*
 	 * An abort may raise the channel's end interrupt, whose handler would start it again,
 	 * and the abort would wait for it to stop for ever: its interrupt off first.
 	 */
-	dma_channel_set_irq0_enabled(p->rx_ch, false);
-	dma_channel_abort(p->rx_ch);
-	dma_hw->ints0 = BIT(p->rx_ch);
+	dma_channel_set_irq0_enabled(state->rx_ch, false);
+	dma_channel_abort(state->rx_ch);
+	dma_hw->ints0 = BIT(state->rx_ch);
 	/* Back to the UART, whose settings stayed. */
 	gpio_set_function(FAST_RX, GPIO_FUNC_UART);
 	gpio_set_function(FAST_READY, GPIO_FUNC_UART);

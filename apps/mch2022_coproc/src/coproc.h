@@ -29,9 +29,9 @@ extern struct coproc_stats coproc_stats;
 int uart_dma_init(void);
 /* The received bytes that lie together; 0 if none. Overruns are counted and skipped here. */
 size_t uart_rx_peek(int port, const uint8_t **data);
-void uart_rx_consume(int port, size_t n);
+void uart_rx_consume(int port, size_t bytes);
 /* As many of @p n bytes as fit; they go out by DMA. Any thread. */
-size_t uart_tx_write(int port, const uint8_t *data, size_t n);
+size_t uart_tx_write(int port, const uint8_t *data, size_t length_bytes);
 size_t uart_tx_room(int port);
 /* Nothing queued, and the UART has sent its last bit. */
 bool uart_tx_drained(int port);
@@ -60,7 +60,7 @@ bool bridge_cdc_owns_esp32(void);
 void bridge_webusb_status(int port, uint16_t status);
 void bridge_webusb_baud(int port, uint32_t baud);
 /* The FPGA's UART looped back, as the ESP32's self test asks. */
-void bridge_loopback(bool on);
+void bridge_loopback(bool enable);
 /* Interface 6. */
 void bridge_link_open(bool open);
 bool bridge_link_is_open(void);
@@ -71,7 +71,7 @@ int bridge_fastlink(uint32_t baud);
 void bridge_set_test(uint8_t mode);
 uint8_t bridge_get_test(void);
 /* USB configured or not. */
-void bridge_usb_up(bool up);
+void bridge_usb_up(bool is_up);
 
 /* ---- USB functions (usb_vendor.c): bulk pipes ---- */
 
@@ -84,15 +84,15 @@ extern struct vendor_if *const vendor_link;
 #define VENDOR_CLASSES 5
 extern const char *const vendor_class_names[VENDOR_CLASSES];
 
-bool vendor_enabled(struct vendor_if *v);
-int vendor_in_flight(struct vendor_if *v);
+bool vendor_enabled(struct vendor_if *vendor);
+int vendor_in_flight(struct vendor_if *vendor);
 /* A buffer to fill, or NULL if all are out; its room in *room. */
-struct net_buf *vendor_in_get(struct vendor_if *v, size_t *room);
+struct net_buf *vendor_in_get(struct vendor_if *vendor, size_t *room);
 /* It goes out; @p more: more follows at once, so a whole number of packets needs no end mark. */
-void vendor_in_put(struct vendor_if *v, struct net_buf *buf, bool more);
+void vendor_in_put(struct vendor_if *vendor, struct net_buf *buf, bool more);
 /* The next buffer the host sent, or NULL; back with vendor_out_done(). */
-struct net_buf *vendor_out_get(struct vendor_if *v);
-void vendor_out_done(struct vendor_if *v, struct net_buf *buf);
+struct net_buf *vendor_out_get(struct vendor_if *vendor);
+void vendor_out_done(struct vendor_if *vendor, struct net_buf *buf);
 
 /* ---- USB (usb_dev.c) ---- */
 

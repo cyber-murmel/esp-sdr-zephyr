@@ -24,6 +24,32 @@ static K_SEM_DEFINE(rx_sem, 0, 1);
 static struct znp *znp;
 static uint32_t rx_dropped, tx_dropped;
 
+static void uart_drain_rx_fifo(const struct device *dev)
+{
+	uint8_t buf[USB_PACKET];
+	int read_bytes = uart_fifo_read(dev, buf, sizeof(buf));
+
+	if (read_bytes <= 0) {
+		return;
+	}
+	if ((uint32_t)ring_buf_put(&rx_rb, buf, read_bytes) != (uint32_t)read_bytes) {
+		rx_dropped++;
+	}
+	k_sem_give(&rx_sem);
+}
+
+static void uart_feed_tx_fifo(const struct device *dev)
+{
+	uint8_t buf[USB_PACKET];
+	uint32_t pending_bytes = ring_buf_peek(&tx_rb, buf, sizeof(buf));
+
+	if (pending_bytes == 0U) {
+		uart_irq_tx_disable(dev);
+		return;
+	}
+	ring_buf_consume(&tx_rb, uart_fifo_fill(dev, buf, pending_bytes));
+}
+
 static void uart_isr(const struct device *dev, void *user)
 {
 	ARG_UNUSED(user);
@@ -31,26 +57,10 @@ static void uart_isr(const struct device *dev, void *user)
 	uart_irq_update(dev);
 	while (uart_irq_is_pending(dev)) {
 		if (uart_irq_rx_ready(dev)) {
-			uint8_t buf[USB_PACKET];
-			int n = uart_fifo_read(dev, buf, sizeof(buf));
-
-			if (n > 0) {
-				if ((uint32_t)ring_buf_put(&rx_rb, buf, n) != (uint32_t)n) {
-					rx_dropped++;
-				}
-				k_sem_give(&rx_sem);
-			}
+			uart_drain_rx_fifo(dev);
 		}
 		if (uart_irq_tx_ready(dev)) {
-			uint8_t buf[USB_PACKET];
-			uint32_t n = ring_buf_peek(&tx_rb, buf, sizeof(buf));
-
-			if (n == 0U) {
-				uart_irq_tx_disable(dev);
-				continue;
-			}
-			n = uart_fifo_fill(dev, buf, n);
-			ring_buf_consume(&tx_rb, n);
+			uart_feed_tx_fifo(dev);
 		}
 	}
 }
@@ -68,18 +78,18 @@ void transport_tx(void *user, const uint8_t *buf, size_t len)
 	uart_irq_tx_enable(uart);
 }
 
-static void rx_thread(void *a, void *b, void *c)
+static void rx_thread(void *p1, void *p2, void *p3)
 {
 	uint8_t buf[USB_PACKET];
-	uint32_t n;
+	uint32_t read_bytes;
 
 	for (;;) {
 		if (k_sem_take(&rx_sem, K_MSEC(CONFIG_ZSTACK_IDLE_MS)) != 0) {
 			znp_rx_idle(znp);
 			continue;
 		}
-		while ((n = ring_buf_get(&rx_rb, buf, sizeof(buf))) > 0U) {
-			znp_rx(znp, buf, n);
+		while ((read_bytes = ring_buf_get(&rx_rb, buf, sizeof(buf))) > 0U) {
+			znp_rx(znp, buf, read_bytes);
 		}
 	}
 }
@@ -87,9 +97,9 @@ static void rx_thread(void *a, void *b, void *c)
 K_THREAD_STACK_DEFINE(rx_stack, 3072);
 static struct k_thread rx_thread_data;
 
-void transport_start(struct znp *z)
+void transport_start(struct znp *znp_stack)
 {
-	znp = z;
+	znp = znp_stack;
 	if (!device_is_ready(uart)) {
 		LOG_ERR("host link %s not ready", uart->name);
 		return;

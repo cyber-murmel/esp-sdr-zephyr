@@ -51,11 +51,23 @@ static const uint8_t image[1];
 static const struct device *const console[] = {
 	DT_FOREACH_PROP_ELEM(USER_NODE, c6_console_uarts, CONSOLE_UART)};
 
-static void console_fn(void *p1, void *p2, void *p3)
+/* Feeds one received byte of console @p index into its line buffer, logs the line at its end. */
+static void console_collect_byte(size_t index, unsigned char byte)
 {
 	static char line[ARRAY_SIZE(console)][128];
-	static size_t len[ARRAY_SIZE(console)];
+	static size_t line_length[ARRAY_SIZE(console)];
 
+	if (byte == '\n' || line_length[index] == sizeof(line[index]) - 1U) {
+		line[index][line_length[index]] = '\0';
+		LOG_INF("C6 (%s): %s", console[index]->name, line[index]);
+		line_length[index] = 0;
+	} else if (byte != '\r') {
+		line[index][line_length[index]++] = (char)byte;
+	}
+}
+
+static void console_fn(void *p1, void *p2, void *p3)
+{
 	ARG_UNUSED(p1);
 	ARG_UNUSED(p2);
 	ARG_UNUSED(p3);
@@ -63,17 +75,11 @@ static void console_fn(void *p1, void *p2, void *p3)
 		bool idle = true;
 
 		for (size_t i = 0; i < ARRAY_SIZE(console); i++) {
-			unsigned char c;
+			unsigned char byte;
 
-			while (uart_poll_in(console[i], &c) == 0) {
+			while (uart_poll_in(console[i], &byte) == 0) {
 				idle = false;
-				if (c == '\n' || len[i] == sizeof(line[i]) - 1U) {
-					line[i][len[i]] = '\0';
-					LOG_INF("C6 (%s): %s", console[i]->name, line[i]);
-					len[i] = 0;
-				} else if (c != '\r') {
-					line[i][len[i]++] = (char)c;
-				}
+				console_collect_byte(i, byte);
 			}
 		}
 		if (idle) {

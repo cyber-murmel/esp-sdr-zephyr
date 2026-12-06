@@ -81,16 +81,16 @@ static bool download_allowed(void)
 
 static void circuit_lines(bool dtr, bool rts)
 {
-	struct reset_lines l = reset_detect_circuit(dtr, rts);
+	struct reset_lines lines = reset_detect_circuit(dtr, rts);
 
-	if (l.io0_low && download_allowed()) {
+	if (lines.io0_low && download_allowed()) {
 		(void)k_work_cancel_delayable(&io0_release_work);
 		(void)gpio_pin_set_dt(&io0, 1);
-	} else if (!l.io0_low) {
+	} else if (!lines.io0_low) {
 		/* Later: EN may be about to rise. */
 		(void)k_work_reschedule(&io0_release_work, K_MSEC(IO0_HOLD_MS));
 	}
-	if (l.en_low) {
+	if (lines.en_low) {
 		if (!circuit_en_low) {
 			coproc_stats.esp32_resets++;
 		}

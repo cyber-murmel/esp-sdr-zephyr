@@ -49,11 +49,11 @@ static const uint8_t adc_reg[] = {REG_ADC_VUSB, REG_ADC_VBAT, REG_TEMP};
 /* Bit 5 of INPUT1 is CDONE, bit 7 SELECT; the pins above fill the others from bit 0. */
 #define INPUT1_SELECT BIT(7)
 
-static uint8_t read_pins(const struct gpio_dt_spec *pins, size_t n)
+static uint8_t read_pins(const struct gpio_dt_spec *pins, size_t pin_count)
 {
 	uint8_t val = 0;
 
-	for (size_t k = 0; k < n; k++) {
+	for (size_t k = 0; k < pin_count; k++) {
 		if (gpio_pin_get_dt(&pins[k]) > 0) {
 			val |= BIT(k);
 		}
@@ -63,34 +63,34 @@ static uint8_t read_pins(const struct gpio_dt_spec *pins, size_t n)
 
 static void input_fn(struct k_work *work)
 {
-	struct k_work_delayable *dw = k_work_delayable_from_work(work);
-	uint8_t v1 = read_pins(input1, ARRAY_SIZE(input1));
-	uint8_t in = 0;
+	struct k_work_delayable *delayable = k_work_delayable_from_work(work);
+	uint8_t input1_bits = read_pins(input1, ARRAY_SIZE(input1));
+	uint8_t sao_in_bits = 0;
 
 	if (select_pressed()) {
-		v1 |= INPUT1_SELECT;
+		input1_bits |= INPUT1_SELECT;
 	}
 	if (!fpga_cdone()) {
-		v1 |= REG_INPUT1_NOT_CDONE;
+		input1_bits |= REG_INPUT1_NOT_CDONE;
 	}
 	/* CDONE raises no interrupt in the stock firmware either: it reads it apart. */
-	regs_input(REG_INPUT1, v1, REG_INPUT1_NOT_CDONE);
+	regs_input(REG_INPUT1, input1_bits, REG_INPUT1_NOT_CDONE);
 	regs_input(REG_INPUT2, read_pins(input2, ARRAY_SIZE(input2)), 0);
 
 	ARRAY_FOR_EACH(sao, k) {
 		if (gpio_pin_get_dt(&sao[k]) > 0) {
-			in |= BIT(k);
+			sao_in_bits |= BIT(k);
 		}
 	}
-	regs_set(REG_GPIO_IN, in);
-	(void)k_work_reschedule(dw, K_MSEC(INPUT_MS));
+	regs_set(REG_GPIO_IN, sao_in_bits);
+	(void)k_work_reschedule(delayable, K_MSEC(INPUT_MS));
 }
 static K_WORK_DELAYABLE_DEFINE(input_work, input_fn);
 
 static void adc_fn(struct k_work *work)
 {
 	static unsigned int next;
-	struct k_work_delayable *dw = k_work_delayable_from_work(work);
+	struct k_work_delayable *delayable = k_work_delayable_from_work(work);
 	int16_t raw = 0;
 	struct adc_sequence seq = {
 		.buffer = &raw,
@@ -103,7 +103,7 @@ static void adc_fn(struct k_work *work)
 		regs_set(adc_reg[next] + 1, (uint8_t)((uint16_t)raw >> 8));
 	}
 	next = (next + 1U) % ARRAY_SIZE(adc_ch);
-	(void)k_work_reschedule(dw, K_MSEC(ADC_MS));
+	(void)k_work_reschedule(delayable, K_MSEC(ADC_MS));
 }
 static K_WORK_DELAYABLE_DEFINE(adc_work, adc_fn);
 

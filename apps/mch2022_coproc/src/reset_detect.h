@@ -31,17 +31,17 @@ struct reset_lines {
 	bool en_low, io0_low;
 };
 
-void reset_detect_init(struct reset_detect *d, uint8_t mode);
+void reset_detect_init(struct reset_detect *detector, uint8_t mode);
 
 /* The detectors start over: a reset just happened. Keeps the lines' last state. */
-void reset_detect_clear(struct reset_detect *d);
+void reset_detect_clear(struct reset_detect *detector);
 
 /*
  * COPROC_RESET_STOCK: a new state of the lines, as the stock firmware reads it: each line ORed
  * with its last state, so that two changes close together still pass through a state where both
  * are up. Ignored (the last state kept) while @p reset_active.
  */
-enum reset_action reset_detect_stock(struct reset_detect *d, bool dtr, bool rts, bool reset_active);
+enum reset_action reset_detect_stock(struct reset_detect *detector, bool dtr, bool rts, bool reset_active);
 
 /*
  * COPROC_RESET_CIRCUIT: the usual two transistors from DTR and RTS to EN and IO0: RTS alone holds

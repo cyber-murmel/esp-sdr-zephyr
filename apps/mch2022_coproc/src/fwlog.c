@@ -18,35 +18,35 @@
 static uint8_t ring[LOG_BYTES];
 static uint32_t head, tail;
 
-static int log_out(int c)
+static int log_out(int character)
 {
 	unsigned int key = irq_lock();
 
-	ring[head++ % LOG_BYTES] = (uint8_t)c;
+	ring[head++ % LOG_BYTES] = (uint8_t)character;
 	if (head - tail > LOG_BYTES) {
 		tail = head - LOG_BYTES;
 	}
 	irq_unlock(key);
-	return c;
+	return character;
 }
 
 size_t fwlog_read(uint8_t *out, size_t max)
 {
-	size_t n = 0;
+	size_t read_bytes = 0;
 
-	while (n < max) {
+	while (read_bytes < max) {
 		unsigned int key = irq_lock();
 		bool empty = head == tail;
 
 		if (!empty) {
-			out[n++] = ring[tail++ % LOG_BYTES];
+			out[read_bytes++] = ring[tail++ % LOG_BYTES];
 		}
 		irq_unlock(key);
 		if (empty) {
 			break;
 		}
 	}
-	return n;
+	return read_bytes;
 }
 
 static int fwlog_init(void)

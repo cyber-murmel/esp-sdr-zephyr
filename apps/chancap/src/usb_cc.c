@@ -74,7 +74,7 @@ bool usb_cc_enabled(void)
 int usb_cc_submit_in(uint8_t *data, size_t len)
 {
 	struct net_buf *buf;
-	struct udc_buf_info *bi;
+	struct udc_buf_info *buf_info;
 	int err;
 
 	if (!usb_cc_enabled()) {
@@ -84,11 +84,11 @@ int usb_cc_submit_in(uint8_t *data, size_t len)
 	if (buf == NULL) {
 		return -ENOMEM;
 	}
-	bi = udc_get_buf_info(buf);
-	memset(bi, 0, sizeof(*bi));
-	bi->ep = cc_desc.in_ep.bEndpointAddress;
+	buf_info = udc_get_buf_info(buf);
+	memset(buf_info, 0, sizeof(*buf_info));
+	buf_info->ep = cc_desc.in_ep.bEndpointAddress;
 	/* A whole number of 64-byte packets: end it with a zero-length packet. */
-	bi->zlp = (len % 64U) == 0U;
+	buf_info->zlp = (len % 64U) == 0U;
 	err = usbd_ep_enqueue(cc_c_data, buf);
 	if (err != 0) {
 		net_buf_unref(buf);
@@ -106,14 +106,14 @@ void usb_cc_cancel(void)
 
 static int cc_request(struct usbd_class_data *const c_data, struct net_buf *buf, int err)
 {
-	struct udc_buf_info *bi = udc_get_buf_info(buf);
+	struct udc_buf_info *buf_info = udc_get_buf_info(buf);
 	uint8_t *data = buf->__buf;
 	size_t len = buf->len;
-	uint8_t ep = bi->ep;
+	uint8_t endpoint_address = buf_info->ep;
 
 	ARG_UNUSED(c_data);
 	net_buf_unref(buf);
-	if (ep == cc_desc.in_ep.bEndpointAddress) {
+	if (endpoint_address == cc_desc.in_ep.bEndpointAddress) {
 		usb_cc_in_done(data, len, err);
 	}
 	return 0;

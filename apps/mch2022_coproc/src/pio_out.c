@@ -121,29 +121,29 @@ int pio_out_init(void)
 {
 	uint burst = pio_add_program(IR_PIO, RPI_PICO_PIO_GET_PROGRAM(nec_burst));
 	uint ctrl = pio_add_program(IR_PIO, RPI_PICO_PIO_GET_PROGRAM(nec_control));
-	const float hz = (float)clock_get_hz(clk_sys);
-	pio_sm_config c;
+	const float sys_clock_hz = (float)clock_get_hz(clk_sys);
+	pio_sm_config sm_config;
 
 	ws2812_offset = pio_add_program(WS2812_PIO, RPI_PICO_PIO_GET_PROGRAM(ws2812));
 
 	/* The 38.222 kHz carrier, 4 instructions a cycle, 21 cycles to a burst. */
-	c = pio_get_default_sm_config();
-	sm_config_set_wrap(&c, burst + RPI_PICO_PIO_GET_WRAP_TARGET(nec_burst),
+	sm_config = pio_get_default_sm_config();
+	sm_config_set_wrap(&sm_config, burst + RPI_PICO_PIO_GET_WRAP_TARGET(nec_burst),
 			   burst + RPI_PICO_PIO_GET_WRAP(nec_burst));
-	sm_config_set_set_pins(&c, IR_PIN, 1);
-	sm_config_set_clkdiv(&c, hz / (38222.0f * 4.0f));
+	sm_config_set_set_pins(&sm_config, IR_PIN, 1);
+	sm_config_set_clkdiv(&sm_config, sys_clock_hz / (38222.0f * 4.0f));
 	pio_gpio_init(IR_PIO, IR_PIN);
 	pio_sm_set_consecutive_pindirs(IR_PIO, IR_BURST_SM, IR_PIN, 1, true);
-	pio_sm_init(IR_PIO, IR_BURST_SM, burst, &c);
+	pio_sm_init(IR_PIO, IR_BURST_SM, burst, &sm_config);
 	pio_sm_set_enabled(IR_PIO, IR_BURST_SM, true);
 
 	/* Two ticks per burst of 562.5 us. */
-	c = pio_get_default_sm_config();
-	sm_config_set_wrap(&c, ctrl + RPI_PICO_PIO_GET_WRAP_TARGET(nec_control),
+	sm_config = pio_get_default_sm_config();
+	sm_config_set_wrap(&sm_config, ctrl + RPI_PICO_PIO_GET_WRAP_TARGET(nec_control),
 			   ctrl + RPI_PICO_PIO_GET_WRAP(nec_control));
-	sm_config_set_out_shift(&c, true, false, 32);
-	sm_config_set_clkdiv(&c, hz / (2.0f / 562.5e-6f));
-	pio_sm_init(IR_PIO, IR_CTRL_SM, ctrl, &c);
+	sm_config_set_out_shift(&sm_config, true, false, 32);
+	sm_config_set_clkdiv(&sm_config, sys_clock_hz / (2.0f / 562.5e-6f));
+	pio_sm_init(IR_PIO, IR_CTRL_SM, ctrl, &sm_config);
 	pio_sm_set_enabled(IR_PIO, IR_CTRL_SM, true);
 	return 0;
 }
