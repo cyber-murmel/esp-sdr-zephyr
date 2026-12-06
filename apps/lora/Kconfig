@@ -73,6 +73,38 @@ config APP_LORA_RX
 	  Runs lib/lora on the ring's stage: the ring on CPU 1, the PHY thread on CPU 0, frames
 	  queued for the shell. Off on the T3-S3 (2 MiB quad PSRAM), on for the XIAO ESP32S3.
 
+config APP_LORA_TX
+	bool "S3 LoRa transmitter: `slora tx`"
+	depends on SOC_SERIES_ESP32S3 && ESP_SPIRAM && ESP_SDR_RFTEST
+	select ESP_SDR_TX
+	select ESP_SDR_LORA
+	help
+	  Renders LoRa frames with lib/lora's waveform generator into the esp-sdr gapless ring (5 MS/s,
+	  PSRAM) and sends them from the XIAO's U.FL port: one transmission per frame, the radio back
+	  to receive between frames. The T3-S3 has no RF path to use for it (off there). The ring and
+	  the pre-rendered frame take PSRAM, so the capture buffer shrinks on the 8 MiB boards
+	  (boards/*.conf).
+
+config APP_LORA_TX_GAIN_MAX
+	int "S3 transmitter: largest TX power step it may use"
+	depends on APP_LORA_TX
+	default 0
+	range 0 17
+	help
+	  Safety limit: `slora tx` refuses any step above it, sets the step before every frame and
+	  reads it back. 0 is the weakest step of the vendor's ladder (the only one to use on the
+	  bench without a dummy load or attenuator).
+
+config APP_LORA_TX_PRERENDER_KB
+	int "S3 transmitter: PSRAM for a frame rendered before it is sent, KiB"
+	depends on APP_LORA_TX
+	default 256
+	range 0 2048
+	help
+	  A frame that fits (4 bytes a sample at 5 MS/s: 256 KiB are 13 ms) is rendered before the
+	  radio comes on, so no renderer speed can make it late; longer frames are rendered at the
+	  pace of the ring. 0 renders all frames live.
+
 config APP_LORA_RX_INT_KB
 	int "Live receiver: internal RAM pool, KiB"
 	default 25

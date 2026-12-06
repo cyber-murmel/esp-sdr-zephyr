@@ -23,8 +23,8 @@ Overview
 - A XIAO ESP32S3 has no SX1280. It is the receiver of the bench.
 - An ESP32-S3-DevKitC N16R8 builds the same receiver.
 - On the XIAO a live soft LoRa receiver decodes frames from the ring's output (`Live receive`_).
-- The S3 never transmits here: ``CONFIG_ESP_SDR_TX`` stays off and nothing calls a transmit
-  function.
+- The S3 transmits only where ``CONFIG_APP_LORA_TX`` is on (DevKitC; not the XIAO or the T3-S3), and
+  only at TX gain step 0 (`S3 transmitter`_).
 - The SX1280 sends only when a shell command says so.
 - Its power is fixed by ``CONFIG_APP_SX_POWER_DBM`` (default -18 dBm); no shell argument sets it.
 - The board's devicetree clamps the power to 3 dBm, the external PA's rated input.
@@ -106,6 +106,8 @@ Shell
      - heap and PSRAM use, reset cause and last crash
    * - ``slora rx start <sf> <bw> [cr] [--fs 2|4] [--gain q8|auto] [--cfo hz] [--sync 0x12] [--inv 0|1] [--fe 0|1] [--dec 0|2]``
      - live soft LoRa receiver (``CONFIG_APP_LORA_RX``, XIAO only); ``slora rx stop`` ends it
+   * - ``slora tx cfg|opt|show|send|sendn|bench``
+     - the S3 transmits LoRa frames (``CONFIG_APP_LORA_TX``, `S3 transmitter`_)
    * - ``slora stats``, ``slora frames [n]``, ``slora trace [on|off|clear|n]``
      - counters; print and drop up to n queued frames; event trace (off by default)
 
@@ -115,6 +117,31 @@ Shell
 - A ``cap`` or ``level`` brings the PHY up on first use; nothing transmits at boot.
 - The shell takes lines of up to 255 characters. The host tool sends one short line at a time and
   checks the echo.
+
+S3 transmitter
+==============
+
+``CONFIG_APP_LORA_TX`` (DevKitC) renders frames with ``lib/lora`` into the gapless ring at
+5 MS/s; the channel sits 1 to 2 MHz above the LO (floor(MHz) - 1).
+
+- ``slora tx cfg <MHz> <sf> <bw 203|406|812|1625> <cr>`` sets channel, SF, bandwidth, coding rate
+  (defaults 2475 MHz, SF7, 812, 4/5). It refuses channels outside 2400 to 2483.5 MHz and a band
+  that reaches 0.45 of 5 MS/s: BW 1625 needs the channel less than 0.43 MHz above a whole MHz.
+- ``slora tx opt <gain> <inv 0|1> <cfo_hz> <sync> <amp>``: gain step, mirrored spectrum (0 is
+  rising chirps with I + jQ turning CCW, above the LO), carrier offset, sync word byte (default
+  0x12), peak of the DAC words (1 to 511, default 100). ``amp`` times 64 is the int16 peak the
+  generator renders; the DAC keeps the top 10 bits.
+- ``slora tx show`` prints all settings, with LO, IF, rate and the gain limit.
+- ``slora tx send <hex>`` (up to 120 bytes) sends one frame; ``slora tx sendn <n> <len> <gap_ms>``
+  sends ``n`` (up to 1000) frames, byte 0 the sequence number, the rest ``k``. Each prints
+  ``TX <seq> ok samples=<k> late=<u> drop=<d> pre=<0|1>`` (``late``: blocks the ring ran dry or the
+  DAC restarted; ``pre=1``: rendered before the radio came on); ``sendn`` ends with ``TXN``.
+- ``slora tx bench`` prints cycles per sample of one second of rendering (no RF). ``tx`` refuses while ``slora rx`` runs; ``slora rx start`` while a frame goes out.
+
+Safety: ``CONFIG_APP_LORA_TX_GAIN_MAX`` (default 0, the weakest step) is a hard limit. ``opt``
+and every frame refuse a higher step; each frame sets the step, reads it back and again once the
+stream runs. Each frame is one transmission (zeros, frame, zeros, stop): between frames the S3
+receives again, its LO restored. Use a dummy load or an attenuator on the bench.
 
 Capture
 =======

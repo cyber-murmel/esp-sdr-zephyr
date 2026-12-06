@@ -21,8 +21,7 @@ capture buffer, 4 MS/s `s16` by default); the XIAO takes the same `.conf` settin
 (`ESP_SDR_RING_WINDOW`, return 0) or is refused (`-EBUSY`) ends the capture with
 `-ECANCELED` or `-EBUSY` and a message; neither is retried.
 
-The S3 never transmits here: `CONFIG_ESP_SDR_TX` stays off and nothing calls a transmit
-function. The SX1280 sends only when a shell command says so, at the power fixed by
+The S3 transmits only with `CONFIG_APP_LORA_TX` (DevKitC, see [S3 transmit](#s3-transmit)); the T3-S3 keeps `CONFIG_ESP_SDR_TX` off and nothing there calls a transmit function. The SX1280 sends only when a shell command says so, at the power fixed by
 `CONFIG_APP_SX_POWER_DBM` (default -18 dBm, no shell argument sets it; the board's devicetree
 clamps to 3 dBm, the external PA's rated input).
 
@@ -89,6 +88,17 @@ and first gap's sample index (0xffffffff: none), u32 at 28 and 32; CRC-32 (zlib)
 bytes 0 to 39, u32 at 36 and 40.
 
 Data: I/Q pairs. `s16` is in the ring's box4 counts (full scale 8192).
+
+## S3 transmit
+
+`apps/lora/src/s3tx.c` (`CONFIG_APP_LORA_TX`, selects `ESP_SDR_TX`, `ESP_SDR_LORA`) feeds `lora_tx_render()` (`lib/lora/lora_tx.c`) into the gapless ring:
+
+- Rate 5 MS/s (40 MS/s over 8, linearly interpolated by the DAC). LO = floor(channel MHz) - 1, IF = channel - LO in [1, 2) MHz, so the carrier leak of the LO is outside the channel; `lora_tx_init()` refuses `|IF + cfo| + BW/2 >= 0.45 fs` (BW 1625 needs the channel under 0.43 MHz above a whole MHz).
+- Amplitude: `slora tx opt ... <amp>` is the peak of the DAC words (of 511, default 100 as in `samples/tx_tone`). The generator renders `amp * 64` as int16, and the DAC takes `int16 >> 6`.
+- Per frame: gain step set and read back (at most `APP_LORA_TX_GAIN_MAX`, default 0), `esp_sdr_tx_start()` (LO offset 0), zeros of the prebuffer plus a chunk (`ESP_SDR_TX_DAC_PREBUF_MS` 2 ms: the player waits for it), the frame, 1 ms of zeros, wait until the ring is empty plus 3 ms, `esp_sdr_tx_stop()`, receiver LO and gain restored (`rx_set`).
+- The renderer runs in the shell's thread at priority 6 (the DAC's fillers are 5, the leader on CPU 1), so no stack in the full internal RAM. It keeps at most half the ring queued. Frames of up to `APP_LORA_TX_PRERENDER_KB` (256 KiB, 65536 samples, 13 ms) are rendered before the radio comes on. `slora tx bench` prints the renderer's cycles per sample against the 48 cycle budget of one CPU.
+- `late` is the DAC's under-runs, restarts and late fills at the end of the frame's last write (the zeros after it are not counted); `drop` the input samples it dropped.
+- Memory: the generator state (5.2 kB), a 512 sample chunk and the pre-rendered frame are in the PSRAM, the ring is 64k samples (256 KiB). Image sizes without and with TX (bytes): DevKitC dram0 128976 to 138896, iram0 83576 to 85148, flash 285636 to 353732, ext_dram 6400 KB to 6983 KB. The XIAO keeps TX off: the DAC's stacks and staging buffer (about 7 KiB) would need the internal RAM its receiver fills (`APP_LORA_RX_DRAM_KB` 10 would drop to 2). The T3-S3 does not get TX either.
 
 ## Live receive
 

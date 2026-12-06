@@ -4,7 +4,8 @@
  * The SX1280 as a reference 2.4 GHz LoRa transmitter, recorded by the S3's own Wi-Fi receiver:
  * the esp-sdr gapless ring at 4 MS/s (ring on CPU 1, staged in SRAM bank 2) and a copy of the
  * stage into a PSRAM buffer on CPU 0, which the host fetches over the CDC-ACM shell
- * (tools/lora_cap.py). The S3 never transmits: nothing here enables the esp-sdr transmit path.
+ * (tools/lora_cap.py). The S3 transmits only with CONFIG_APP_LORA_TX (s3tx.c, `slora tx`, at the
+ * weakest power step by default); without it nothing here enables the esp-sdr transmit path.
  */
 
 #include <errno.h>
@@ -46,6 +47,7 @@
 #include "app_crash.h"
 #include "app_shell.h"
 #include "app_usb.h"
+#include "s3tx.h"
 
 #define U(x) ((unsigned int)(x))
 
@@ -80,6 +82,10 @@
 #define LIVE_PSRAM_KB                                                                              \
 	(IS_ENABLED(CONFIG_APP_LORA_RX) ?                                                           \
 		 CONFIG_APP_LORA_RX_PSRAM_KB + CONFIG_APP_LORA_FRAMES * 280 / 1024 + 1 : 0)
+/* PSRAM of the transmitter: the gapless ring (4 bytes a sample) and the pre-rendered frame. */
+#define TX_PSRAM_KB                                                                                \
+	COND_CODE_1(CONFIG_APP_LORA_TX,                                                            \
+		    (CONFIG_ESP_SDR_TX_DAC_RING_SAMPLES / 256 + CONFIG_APP_LORA_TX_PRERENDER_KB), (0))
 #define DRAIN_CHUNK   2048U
 #define LEVEL_BURSTS  16U
 #define RING_RESTARTS 16U
@@ -89,7 +95,7 @@
 /* Static data in PSRAM plus its heap must fit the PSRAM (2 MiB quad, 8 MiB octal), with room for
  * the library's own.
  */
-BUILD_ASSERT(CONFIG_APP_CAP_KB + LIVE_PSRAM_KB + CONFIG_ESP_SPIRAM_HEAP_SIZE / 1024 <=
+BUILD_ASSERT(CONFIG_APP_CAP_KB + LIVE_PSRAM_KB + TX_PSRAM_KB + CONFIG_ESP_SPIRAM_HEAP_SIZE / 1024 <=
 		     CONFIG_ESP_SPIRAM_SIZE / 1024 - 16,
 	     "capture buffer and PSRAM heap do not fit the PSRAM");
 /* `level` captures into it, 4 bytes a sample. */
@@ -270,7 +276,7 @@ static void tx_fn(void *p1, void *p2, void *p3)
 /* ---- Parsing and formatting ---- */
 
 /* A frequency in MHz, "2425" or "2425.5" (up to three decimals), as kHz. */
-static int parse_khz(const struct shell *sh, const char *text, uint32_t *khz)
+int parse_khz(const struct shell *sh, const char *text, uint32_t *khz)
 {
 	uint32_t whole = 0, frac = 0, scale = 100;
 	const char *cursor = text;
@@ -621,6 +627,24 @@ static int rx_up(const struct shell *sh)
 	rx.up = true;
 	return rx_set(sh, rx.centre_khz, rx.gain);
 }
+
+#if IS_ENABLED(CONFIG_APP_LORA_TX)
+int lora_app_radio_up(const struct shell *sh)
+{
+	return rx_up(sh);
+}
+
+/* A transmission retunes the shared LO: the receiver's centre and gain back. */
+int lora_app_radio_restore(const struct shell *sh)
+{
+	return rx.up ? rx_set(sh, rx.centre_khz, rx.gain) : 0;
+}
+
+bool lora_app_rx_running(void)
+{
+	return live_on();
+}
+#endif
 
 /* slora tune <MHz> [gain|auto] */
 static int cmd_tune(const struct shell *sh, size_t argc, char **argv)
@@ -2706,6 +2730,10 @@ static int cmd_rx_start(const struct shell *sh, size_t argc, char **argv)
 		shell_error(sh, "the receiver runs or has not been collected: slora rx stop");
 		return -EBUSY;
 	}
+	if (lora_s3tx_busy()) {
+		shell_error(sh, "the transmitter runs: wait for slora tx to end");
+		return -EBUSY;
+	}
 	ret = rx_parse_args(sh, argc, argv, &opts);
 	if (ret != 0) {
 		return ret;
@@ -3860,6 +3888,9 @@ SHELL_STATIC_SUBCMD_SET_CREATE(
 #endif
 	SHELL_CMD_ARG(trace, NULL, "[on|off|clear|n]: event trace of the receiver", cmd_trace, 1, 1),
 	SHELL_CMD_ARG(frames, NULL, "[n]: print and drop received frames", cmd_frames, 1, 1),
+#endif
+#if IS_ENABLED(CONFIG_APP_LORA_TX)
+	SHELL_CMD(tx, &lora_s3tx_cmds, "S3 LoRa transmitter: cfg, opt, show, send, sendn, bench", NULL),
 #endif
 	SHELL_CMD(show, NULL, "SX1280 and receiver settings", cmd_show),
 	SHELL_CMD(mem, NULL, "Heap and PSRAM use", cmd_mem),
