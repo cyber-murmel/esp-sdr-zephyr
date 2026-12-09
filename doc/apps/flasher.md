@@ -68,7 +68,7 @@ Any other host is refused, and owner, repository and tag may only have letters, 
 - For an image from a GitHub release the page also checks the image header against the chip (magic byte and chip id) before it writes. Names from before the chip was part of the name get their chip from the board.
 - For a repository other than this project the page warns: flash the images only if you trust that repository. Nothing but the checksum ties them to the release page.
 - The esp-sdr app handover only runs for a port with the esp-sdr USB vendor ID. For other boards the page tries the port as it is. Then it resets the chip with RTS and DTR (or the USB-Serial-JTAG).
-- The hint for a board the page does not know says to hold BOOT while plugging the board in.
+- The hint for a board the page does not know says to put it into download mode with its buttons first.
 
 ### Release format
 
@@ -109,10 +109,14 @@ Run it after the release is created, and on `release` events for releases made b
 
 ### The board does not enter download mode
 
-The ROM bootloader takes the image. The page finds out what answers on the picked port and gets the board there by itself, in this order:
+The ROM bootloader takes the image. Every board hint starts with the safe way: put the board into download mode with its buttons, then pick the port. That is BOOT held while pressing reset, or while plugging the board in.
+
+A reset by the page is not safe on every board. On the ESP32-S31 CoreBoard the USB-Serial-JTAG's reset makes the chip leave the bus and come back as a new port, which Web Serial cannot follow. Its UART bridge, J3, did not flash in a test either. Its USB-Serial-JTAG, J1, did, with the buttons.
+
+Without the buttons the page finds out what answers on the picked port and gets the board there by itself, in this order:
 
 1. An esp-sdr app answers (USB vendor 2fe3). The apps own the S3's USB port, where no reset reaches the bootloader, so the page asks the app.
-2. One short attempt without a reset, for a bootloader that waits already (BOOT held while plugging in or while pressing reset).
+2. One short attempt without a reset, on every port, for a bootloader that waits already. The only exception is the port that an older app lends with `usj`: the app still runs there.
 3. esptool's reset into download mode. It uses the USB-Serial-JTAG's sequence on chips that have one, else RTS and DTR on the UART bridge. Opening the port may reset the chip out of download mode before step 2, and this step brings it back.
 
 For step 1 the page sends Ctrl-C.
@@ -122,7 +126,7 @@ For step 1 the page sends Ctrl-C.
 - Both restart the S3 into the ROM's download mode on the USB-Serial-JTAG ([Handing the port over](build-and-flash.md#handing-the-port-over)). The chip comes up as a new port.
 - An image without the command gets `usj` instead.
 - The page goes on with the new port when the browser may use it already. The first time, it asks for one more pick.
-- Only the S3's apps do this. For an image of another chip an esp-sdr app's port is refused, with a note. The note names the port the board's hint gives (the ESP32-S31 flashes through its UART bridge, not through J4).
+- Only the S3's apps do this. For an image of another chip an esp-sdr app's port is refused, with a note. The note names the port the board's hint gives (the ESP32-S31 flashes through its USB-Serial-JTAG J1, not through J4).
 - An app that answers neither command or does not leave its port is refused too.
 
 When nothing answers, the page's hints for the board say what to do by hand. The boards' own ways are in [Badges](build-and-flash.md#badges).
