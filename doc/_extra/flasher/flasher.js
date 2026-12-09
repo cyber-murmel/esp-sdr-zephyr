@@ -45,7 +45,8 @@ const CHIPS = {
 // USB-Serial-JTAG when asked (shell "download", or that through esdr.shell() from MicroPython);
 // the app ports of the other chips do not flash, and the page says so. Any other port must be in
 // download mode already: the hints say how to get it there with the board's buttons.
-const byHand = (how) => `<p>Put the board into download mode first: ${how}. Then pick its port.</p>`;
+const byHand = (how) => `<p>When the page's reset does not get the board into download mode, ` +
+  `do it by hand: ${how}. Then pick its port.</p>`;
 const BOOT_RST = byHand("hold BOOT, press and release RST, then release BOOT");
 const BOOT_PLUG = byHand("hold BOOT while plugging the board in (or hold BOOT and press RESET)");
 // For a board the page does not know (another project's).
@@ -81,7 +82,6 @@ const BOARDS = {
   why2025_badge: {
     chip: "esp32p4",
     name: "WHY2025 badge (ESP32-P4 and ESP32-C6)",
-    reset: true,
     hint: "<p>The page resets the chip into download mode through the port.</p>",
     chips: {
       esp32p4: "<p>Connect to the P4's USB port.</p>",
@@ -103,10 +103,7 @@ const BOARDS = {
   esp32s31_function_coreboard: {
     chip: "esp32s31",
     name: "ESP32-S31 Function CoreBoard",
-    hint: BOOT_RST + "<p>Pick USB-C port J1, the chip's USB-Serial-JTAG. The apps' own USB port " +
-      "is the USB-A socket J4 " +
-      "(high speed): it does not flash, and neither does the RJ45 the Ethernet apps send samples " +
-      "over.</p>",
+    hint: BOOT_RST + "<p>Pick USB-C port J1, the chip's USB-Serial-JTAG.</p>",
   },
   ues31s043h800v480c_u: {
     chip: "esp32s31",
@@ -116,7 +113,6 @@ const BOARDS = {
   mch2022: {
     chip: "esp32",
     name: "MCH2022 badge (ESP32)",
-    reset: true,
     hint: "<p>The RP2040 bridges the ESP32's UART to USB and resets it into download mode from " +
       "RTS and DTR, as esptool expects.</p>",
   },
@@ -217,8 +213,8 @@ function selectBoard(board) {
   const info = Object.hasOwn(BOARDS, board) ? BOARDS[board] : {};
   const hint = $("hint");
   hint.innerHTML = info.hint ?? GENERIC;
-  // Off unless the board needs it: a reset makes some boards leave the bus as a new port.
-  $("reset").checked = info.reset === true;
+  // On unless a board opts out with reset: false.
+  $("reset").checked = info.reset !== false;
   for (const [chip, text] of Object.entries(info.chips ?? {})) {
     hint.append(el("h3", {}, CHIPS[chip]), el("div", { html: text }));
   }
@@ -591,8 +587,9 @@ async function waitForUsj(before, ms) {
 // esptool-js on the port in the ROM bootloader. Without "Reset the board into download mode" there
 // is no reset: the board is in download mode already (the buttons, or an app's "download"). A
 // reset by the page makes some boards leave the bus and come back as a new port (the S31's
-// USB-Serial-JTAG), which Web Serial cannot follow; the badges whose chips have no buttons (MCH2022,
-// WHY2025) need it, so it is on for them: esptool's RTS and DTR or USB-Serial-JTAG sequence.
+// USB-Serial-JTAG), which Web Serial cannot follow, but it is convenient and the only way on the
+// badges whose chips have no buttons (MCH2022, WHY2025), so it is on by default: esptool's RTS and
+// DTR or USB-Serial-JTAG sequence.
 async function connect({ ESPLoader, Transport }, port) {
   const transport = new Transport(port, false);
   const loader = new ESPLoader({
@@ -613,7 +610,8 @@ async function connect({ ESPLoader, Transport }, port) {
       // Closed already.
     }
     throw new Error(`${e?.message ?? e}. Is the board in download mode? Use its buttons (the ` +
-      "board's hint)" + (reset ? "" : ", or tick \"Reset the board into download mode\"") +
+      "board's hint)" + (reset ? ", untick \"Reset the board into download mode\"" :
+      ", or tick \"Reset the board into download mode\"") +
       ", and try again.");
   }
 }
