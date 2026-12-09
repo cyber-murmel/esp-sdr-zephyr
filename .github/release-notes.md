@@ -2,11 +2,11 @@ Every app for every board it runs on, built with Nix. The loose files are one fr
 board and chip; the rest is in the board's zip. Flash a front runner from Chrome or Edge with the
 [web flasher](https://zsdr.computer-in.love/flasher/), or with esptool:
 
-- `esp-sdr-<app>-@TAG@-<board>.bin`: the board's front runner, one app's whole flash image
+- `esp-sdr-<app>-@TAG@-<board>-<chip>.bin`: the board's front runner, one app's whole flash image
   (bootloader or MCUboot, the app, multiapp's FAT volume), written at 0x0:
-  `esptool --chip <chip> write-flash 0x0 esp-sdr-<app>-@TAG@-<board>.bin`. A board has one per
+  `esptool --chip <chip> write-flash 0x0 esp-sdr-<app>-@TAG@-<board>-<chip>.bin`. A board has one per
   chip (the WHY2025 badge and the ESP32-P4-Function-EV-Board have an ESP32-P4 and an ESP32-C6;
-  the MCH2022 badge's RP2040 gets a `.uf2` instead). The sections at the end give each board's
+  the MCH2022 badge's RP2040 gets a `-rp2040.uf2` instead). The sections at the end give each board's
   command.
 - `esp-sdr-@TAG@-<board>.zip`: every image built for the board, one directory each: the ELF
   files, the linker's `.map` files, the RAM and ROM reports (`<app>.ram_report.txt`,
@@ -30,7 +30,7 @@ board and chip; the rest is in the board's zip. Flash a front runner from Chrome
 The boards and their commands are at the end. The rest of these notes is for the Seeed XIAO ESP32S3
 (8 MB flash) and an x86_64 Linux PC:
 
-- `esp-sdr-multiapp-@TAG@-xiao_esp32s3.bin`: multiapp, with MCUboot and every app on its FAT
+- `esp-sdr-multiapp-@TAG@-xiao_esp32s3-esp32s3.bin`: multiapp, with MCUboot and every app on its FAT
   volume. It starts `osmosdr` at every boot.
 - `@PLUGIN@`: the SoapySDR module for the board's osmosdr app (`driver=esdr`), built on
   Ubuntu 24.04 for SoapySDR ABI @ABI@ and libusb 1.0. Elsewhere, build it from
@@ -89,7 +89,7 @@ what is bench apps or a code sample is built from `tests/bench/` or `samples/`.
    plugging it in, or run `download` on the shell of a running esp-sdr app,
    `esdr.shell("download")` in its MicroPython REPL):
    ```
-   esptool --chip esp32s3 write-flash 0x0 esp-sdr-multiapp-@TAG@-xiao_esp32s3.bin
+   esptool --chip esp32s3 write-flash 0x0 esp-sdr-multiapp-@TAG@-xiao_esp32s3-esp32s3.bin
    ```
 2. Load the plugin: SoapySDR loads the modules in the directories `SOAPY_SDR_PLUGIN_PATH` names.
    ```
@@ -111,7 +111,7 @@ The other apps: `multiapp list` and `multiapp run <name>` on the board's USB she
 
 Flash through the UART bridge's USB-C port (a CP2102N, which esptool and the web flasher reset
 into download mode over RTS and DTR; hold BOOT while pressing RST when nothing answers):
-`esptool --chip esp32s31 write-flash 0x0 esp-sdr-vrt_49_2-@TAG@-esp32s31_function_coreboard.bin` (the front runner;
+`esptool --chip esp32s31 write-flash 0x0 esp-sdr-vrt_49_2-@TAG@-esp32s31_function_coreboard-esp32s31.bin` (the front runner;
 the other images are in the zip as `<image>/merged.bin`).
 Its apps use the USB-A socket J4 (high speed) or the RJ45 for data.
 

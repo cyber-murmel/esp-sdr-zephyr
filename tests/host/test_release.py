@@ -5,6 +5,7 @@ import json
 import os
 import re
 import zipfile
+from pathlib import Path
 
 import pytest
 
@@ -150,8 +151,8 @@ def test_only_the_front_runner_is_loose_and_the_zip_has_all(tmp_path, run_main):
     out = tmp_path / "out"
     run_main(release, result, apps, "v1.2.3", out)
 
-    assert loose(out) == ["esp-sdr-multiapp-v1.2.3-xiao_esp32s3.bin",
-                          "esp-sdr-vrt_49_2-v1.2.3-esp32s31_function_coreboard.bin"]
+    assert loose(out) == ["esp-sdr-multiapp-v1.2.3-xiao_esp32s3-esp32s3.bin",
+                          "esp-sdr-vrt_49_2-v1.2.3-esp32s31_function_coreboard-esp32s31.bin"]
     assert not list(out.glob("esp-sdr-mcuboot-*"))
     assert sorted(p.name for p in out.glob("*.json")) == [
         "firmware-esp32s31_function_coreboard.json", "firmware-xiao_esp32s3.json",
@@ -162,7 +163,7 @@ def test_only_the_front_runner_is_loose_and_the_zip_has_all(tmp_path, run_main):
     e = got["multiapp"]
     assert (e["rank"], e["inMultiapp"], e["devKey"]) == (0, False, False)
     assert e["description"] == "Runs the other apps"
-    assert e["file"] == "esp-sdr-multiapp-v1.2.3-xiao_esp32s3.bin"
+    assert e["file"] == "esp-sdr-multiapp-v1.2.3-xiao_esp32s3-esp32s3.bin"
     assert (out / e["file"]).read_bytes() == b"multiapp"
     assert e["size"] == 8 and len(e["sha256"]) == 64
     assert e["flash"] == f"esptool --chip esp32s3 write-flash 0x0 {e['file']}"
@@ -235,11 +236,11 @@ def test_two_mcu_boards_have_a_front_runner_per_chip(tmp_path, run_main):
     run_main(release, result, apps, "v1.2.3", out)
 
     assert loose(out) == [
-        "esp-sdr-mch2022_coproc-v1.2.3-mch2022_rp2040.uf2",
-        "esp-sdr-micropython-v1.2.3-why2025_badge.bin",
-        "esp-sdr-osmosdr-serial-v1.2.3-esp32p4_function_ev_board.bin",
-        "esp-sdr-osmosdr-serial-v1.2.3-why2025_badge.bin",
-        "esp-sdr-osmosdr-v1.2.3-esp32p4_function_ev_board.bin"]
+        "esp-sdr-mch2022_coproc-v1.2.3-mch2022_rp2040-rp2040.uf2",
+        "esp-sdr-micropython-v1.2.3-why2025_badge-esp32p4.bin",
+        "esp-sdr-osmosdr-serial-v1.2.3-esp32p4_function_ev_board-esp32c6.bin",
+        "esp-sdr-osmosdr-serial-v1.2.3-why2025_badge-esp32c6.bin",
+        "esp-sdr-osmosdr-v1.2.3-esp32p4_function_ev_board-esp32p4.bin"]
     badge = entries(out, "why2025_badge")
     assert {n: e["chip"] for n, e in badge.items()} == {"micropython": "esp32p4",
                                                         "osmosdr-serial": "esp32c6"}
@@ -497,3 +498,27 @@ def test_the_s31_defaults_are_for_the_s31_boards_only():
     own = code(APPS / "micropython/sysbuild.cmake")
     assert own.index('MATCHES "esp32p4")') < own.index('MATCHES "esp32s31")') < own.index("else()")
     assert "mcuboot_s31.conf" not in own.split('MATCHES "esp32s31")')[0]
+
+
+def test_front_runner_names_parse_back(tmp_path, run_main):
+    apps, result = tree(tmp_path, {"why2025_badge": ["osmosdr-serial", "osmosdr", "micropython"],
+                                   "mch2022_rp2040": ["mch2022_coproc"],
+                                   "xiao_esp32s3": ["multiapp", "osmosdr"]})
+    out = tmp_path / "out"
+    run_main(release, result, apps, "v1.2.3-rc1", out)
+    seen = 0
+    for board in ("why2025_badge", "mch2022_rp2040", "xiao_esp32s3"):
+        for e in entries(out, board).values():
+            ext = "uf2" if e["chip"] == "rp2040" else "bin"
+            assert release.parse_asset_name(e["file"]) == {
+                "name": "esp-sdr-" + e["name"], "tag": "v1.2.3-rc1", "board": board, "chip": e["chip"], "ext": ext}
+            seen += 1
+    assert seen >= 4
+
+
+NAMES = json.loads((Path(__file__).parent / "asset_names.json").read_text())
+
+
+@pytest.mark.parametrize("case", NAMES, ids=[c["file"] for c in NAMES])
+def test_parse_asset_name_table(case):
+    assert release.parse_asset_name(case["file"]) == case["expect"]

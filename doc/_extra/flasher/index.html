@@ -4,22 +4,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ESP-SDR web flasher</title>
-<meta name="description" content="Flash the latest esp-sdr-zephyr release onto a board from the browser">
+<title>Web flasher for ESP32 releases on GitHub</title>
+<meta name="description" content="Flash an ESP32 release from GitHub onto a board from the browser">
 <link rel="stylesheet" href="flasher.css">
 <script type="module" src="flasher.js"></script>
 </head>
 <body>
 <header>
-  <h1>ESP-SDR web flasher</h1>
+  <h1>Web flasher for ESP32 releases on GitHub</h1>
   <p class="lead">
-    Writes an image of the latest
-    <a href="https://github.com/cyber-murmel/esp-sdr-zephyr/releases/latest">esp-sdr-zephyr release</a>
-    onto a board over USB, from Chrome, Edge or Opera on a desktop.
+    Writes an image of a
+    <a id="release-link" href="https://github.com/cyber-murmel/esp-sdr-zephyr/releases/latest">GitHub release</a>
+    onto a board over USB (this project's latest release unless you name another), from Chrome, Edge or Opera on a desktop.
     <a href="../apps/flasher.html">How it works</a> ·
     <a href="../index.html">Documentation</a>
   </p>
   <p id="release" class="muted"></p>
+  <form id="release-form" method="get">
+    <label>Another release
+      <input id="release-input" name="release" type="text" size="48" spellcheck="false"
+        placeholder="https://github.com/owner/repo/releases/tag/v1.0.0 or owner/repo@v1.0.0">
+    </label>
+    <button type="submit">Load</button>
+  </form>
 </header>
 
 <main>
@@ -28,9 +35,9 @@
     below and write it with
     <code>esptool --chip &lt;chip&gt; write-flash 0x0 &lt;file&gt;</code>.
   </p>
+  <p id="foreign" class="notice warning" role="alert" hidden></p>
   <p id="missing" class="notice" hidden>
-    The latest release has no images for this flasher yet: take them from the
-    <a href="https://github.com/cyber-murmel/esp-sdr-zephyr/releases">releases</a>.
+    The latest release has no images for this flasher yet: take them from the releases.
   </p>
 
   <section id="step-board" hidden>
@@ -46,6 +53,15 @@
 
   <section id="step-flash" hidden>
     <h2><span class="step">3</span> Flash</h2>
+    <div id="drop" hidden>
+      <p><span id="drop-why"></span>Download <a id="drop-link" href="#"></a> from the release,
+        then choose it here or drop it on the box. The page flashes it only if its SHA-256 is the
+        one the release lists.</p>
+      <div id="drop-zone" class="dropzone">
+        <input type="file" id="drop-file" accept=".bin" aria-label="Image file">
+        or drop the file here
+      </div>
+    </div>
     <p id="devkey" class="notice warning" role="alert" hidden></p>
     <div class="options">
       <label><input type="checkbox" id="erase"> Erase the whole flash first</label>

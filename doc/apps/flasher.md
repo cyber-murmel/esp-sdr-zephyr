@@ -4,7 +4,7 @@
 Previous: [Building and flashing](build-and-flash.md) · Up: [Apps](index.md) · Next: [capture](../../samples/capture/README.rst)
 <!-- nav-end -->
 
-The [web flasher](https://zsdr.computer-in.love/flasher/) writes an image of the latest release onto a board from the browser, over Web Serial. It needs Chrome, Edge or Opera on a desktop. Elsewhere, download the image and use esptool.
+The [web flasher](https://zsdr.computer-in.love/flasher/) writes an image of the latest release (or of another GitHub release, see [Flashing another release](#flashing-another-release)) onto a board from the browser, over Web Serial. It needs Chrome, Edge or Opera on a desktop. Elsewhere, download the image and use esptool.
 
 ## Goal
 
@@ -13,10 +13,12 @@ A board runs a released image, with no build on your side.
 ## Before you start
 
 - Use Chrome, Edge or Opera on a desktop, and plug the board in over USB.
-- The images come from the latest release.
+- The images come from the latest release of this project by default, or from the release given with `?release=`.
 
 :::{dropdown} How the page gets its images
-GitHub's release downloads cannot be fetched from a page, so the documentation build (`.github/workflows/docs.yml`) copies the images and `firmware.json` into the site, at `flasher/firmware/`. `release.yml` deploys the documentation again after each release. The page is `doc/_extra/flasher/`, and esptool-js comes from jsDelivr at a pinned version. `nix/release.py` turns the images into release assets.
+The page reads two things from GitHub, and they come from different places because of CORS. The releases API (`api.github.com/repos/<owner>/<repo>/releases/...`) sends CORS headers, so the page reads the list of assets and each one's SHA-256 (`digest`) from it. The asset downloads (`github.com/.../releases/download/...`) do not, so the page cannot read their bytes. `raw.githubusercontent.com` does, so CI copies the images of the recent releases to the branch `flasher-images` (`flasher-images.yml`), and the page takes the bytes from there and checks them against the API's SHA-256.
+
+The default page (no `?release=`) needs neither: the documentation build (`.github/workflows/docs.yml`) copies the latest release's images and `firmware.json` into the site, at `flasher/firmware/`, and `release.yml` deploys the documentation again after each release. The page is `doc/_extra/flasher/`, and esptool-js comes from jsDelivr at a pinned version. `nix/release.py` turns the images into release assets.
 :::
 
 ## Steps
@@ -49,9 +51,58 @@ Each image is a whole flash image: the bootloader or MCUboot, the app and multia
 - "Erase the whole flash first" also clears what the image does not cover, such as settings.
 - At the end the page resets the board through RTS (or the USB-Serial-JTAG). Press reset where that does not reach the chip.
 
+### Flashing another release
+
+`?release=` after the page's address names the release, and the form at the top of the page sets it. It takes:
+
+- a release page, `https://github.com/<owner>/<repo>/releases/tag/<tag>`,
+- `https://github.com/<owner>/<repo>/releases/latest` or `.../releases`, both the latest release,
+- the shorthand `<owner>/<repo>@<tag>`, or `<owner>/<repo>` for the latest release.
+
+Any other host is refused, and owner, repository and tag may only have letters, digits, `.`, `_` and `-`. This works for pre-releases and older tags, and for any repository whose releases follow the [release format](#release-format).
+
+- The page lists the release's assets that have a name of that format, with the SHA-256 the API gives. An asset without one (very old releases) is download only: no checksum, no flashing.
+- The API allows 60 requests an hour per address. When it is used up the page says so and when it resets.
+- Without a copy on the `flasher-images` branch, or with one that differs from the checksum, the page switches to file drop. The release may be older than the branch keeps, or the repository may not run the workflow.
+- File drop shows a download link, a file chooser and a drop zone. A file you give it is flashed only if its SHA-256 is the release's. Otherwise it is refused.
+- For an image from a GitHub release the page also checks the image header against the chip (magic byte and chip id) before it writes. Names from before the chip was part of the name get their chip from the board.
+- For a repository other than this project the page warns: flash the images only if you trust that repository. Nothing but the checksum ties them to the release page.
+- The esp-sdr app handover only runs for a port with the esp-sdr USB vendor ID. For other boards the page tries the port as it is. Then it resets the chip with RTS and DTR (or the USB-Serial-JTAG).
+- The hint for a board the page does not know says to hold BOOT while plugging the board in.
+
+### Release format
+
+A repository is flashable with this page when its releases follow these rules.
+
+1. Flash images are release assets named `<name>-<tag>-<board>-<chip>.bin`, or `.uf2` for the RP2040 (download only). Other assets are ignored. For example `esp-sdr-osmosdr-serial-v0.4.0-why2025_badge-esp32c6.bin`.
+   - Each one is a whole image, written at 0x0.
+   - `<chip>` is one of: esp32, esp32s2, esp32s3, esp32c2, esp32c3, esp32c5, esp32c6, esp32c61, esp32h2, esp32p4, esp32s31, rp2040.
+   - `<board>` has no dash. It is lower case letters, digits and underscores.
+   - `<tag>` is the release's tag: `v` and a semantic version, optionally with a suffix such as `-rc1`.
+   - `<name>` may contain dashes.
+2. Optional: `firmware.json`, `{"tag": ..., "images": [{"file", "name", "description", "rank", "devKey", "inMultiapp"}]}`. It gives descriptions, and which image is recommended (rank 0 or 1). Without it the first image per board and chip is recommended. The display name is `<name>` with the prefix that all the release's images share removed (`esp-sdr-`, or `myproj-`).
+3. Optional, needed to flash straight from the page: the branch `flasher-images`, which holds `<tag>/<file>` for each image and `<tag>/firmware.json`. Without it the page offers file drop.
+
+CI keeps the branch. A repository adopts the format with one call of the reusable workflow, which rebuilds the branch from its recent releases (`keep` of them, 8 by default) as a single commit:
+
+```yaml
+jobs:
+  flasher-images:
+    permissions:
+      contents: write
+    uses: cyber-murmel/esp-sdr-zephyr/.github/workflows/flasher-images.yml@main
+    with:
+      keep: 8
+```
+
+The reusable workflow uses the concurrency group `flasher-images`, so the caller must not use a group of that name. Assets whose name has an unknown chip are skipped: the page does not list them.
+
+Run it after the release is created, and on `release` events for releases made by hand.
+
 ## Check
 
-- The page checks the file's SHA-256 against `firmware.json`, the chip against the image's, and the written flash against the file's MD5.
+- The page checks the file's SHA-256 against `firmware.json` on the default page and against the releases API's digest with `?release=`.
+- It checks the chip against the image's, and the written flash against the file's MD5.
 - The ESP32-S31 `multiapp` image erases the crystal calibration in any case. It is padded with 0xFF over the calibration locations ([Flash layout](../dev/flash-layout.md#esp32-s31)). Run the calibration again.
 
 ## Troubleshooting

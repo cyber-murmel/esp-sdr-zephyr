@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Keeps the orphan branch `flasher-images` in step with the repository's releases: the images
+# of the newest releases (every *.bin and *.uf2 and firmware.json), as <tag>/<file>.
+#
+# Why: the web flasher (doc/_extra/flasher) runs in the browser and has to fetch the images.
+# raw.githubusercontent.com answers with Access-Control-Allow-Origin: *, the release downloads
+# do not, so a page cannot read them. The flasher reads <tag>/<file> from this branch and checks
+# the sha256 that the releases API reports for the release asset, so the branch needs no trust.
+#
+# The branch is rebuilt as one parentless commit and force pushed only when its tree differs
+# from the remote's, so history does not grow. release.yml starts this workflow after a release
+# (a release made with the workflow token starts no workflows itself); a hand-made release
+# (published, edited, deleted) starts it through the release event. For release events GitHub runs
+# the workflow file as it is at the tag's commit, so a release whose tag predates this workflow
+# starts no sync: run it with workflow_dispatch to cover those.
+
+name: Flasher images
+
+on:
+  workflow_call:
+    inputs:
+      keep:
+        description: Number of newest releases to keep
+        type: number
+        default: 8
+  workflow_dispatch:
+    inputs:
+      keep:
+        description: Number of newest releases to keep
+        type: number
+        default: 8
+  release:
+    types: [published, edited, deleted]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: flasher-images
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Sync
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KEEP: ${{ inputs.keep || 8 }}
+      BRANCH: flasher-images
+    steps:
+      - name: Download the images of the newest releases
+        shell: bash
+        run: |
+          set -eu
+          mkdir out
+          gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit "$KEEP" \
+            --json tagName --jq '.[].tagName' > tags.txt
+          while read -r tag; do
+            mkdir -p "out/$tag"
+            # A release without firmware.json or without images has no match: not an error here.
+            # Any other failure (network, 5xx, rate limit) must fail the job, or the force push
+            # would drop that release from the branch.
+            if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir "out/$tag" \
+                --pattern '*.bin' --pattern '*.uf2' --pattern firmware.json 2> err.txt; then
+              cat err.txt >&2
+              grep -q 'no assets match the file pattern' err.txt || exit 1
+            fi
+            # The gateware bitstreams and the bootloaders are .bin files too, and no flash images.
+            rm -f "out/$tag"/esp-sdr-gateware-* "out/$tag"/esp-sdr-mcuboot-*
+            # GitHub refuses a push with a file over 100 MB: skip such a file, not every push.
+            while IFS= read -r -d '' big; do
+              echo "::warning::$big is over 100 MB and is not copied to the branch"
+              rm -f "$big"
+            done < <(find "out/$tag" -type f -size +100M -print0)
+            rmdir "out/$tag" 2>/dev/null || true
+          done < tags.txt
+          du -sh out
+
+      - name: Push the branch when its content changed
+        run: |
+          set -eu
+          cd out
+          git init -q -b "$BRANCH" .
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git commit -q --allow-empty -m "Images of the newest $KEEP releases"
+          new=$(git rev-parse 'HEAD^{tree}')
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          old=none
+          if git fetch -q --depth 1 "$url" "refs/heads/$BRANCH" 2>/dev/null; then
+            old=$(git rev-parse 'FETCH_HEAD^{tree}')
+          fi
+          if [ "$new" = "$old" ]; then
+            echo "$BRANCH is up to date ($new)"
+          else
+            git push --force "$url" "HEAD:refs/heads/$BRANCH"
+          fi

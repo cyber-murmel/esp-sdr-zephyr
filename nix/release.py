@@ -9,8 +9,9 @@ them, for one board (firmwareByBoard.<board>) or several. Every board needs an e
 FRONT_RUNNERS (one image per chip), and every image it names has to be built: the release
 publishes only these, so a new board or a missing image stops here. Per board, OUT_DIR gets:
 
-- esp-sdr-<name>-<tag>-<board>.bin per front runner: the image's merged.bin, written at 0x0 with
-  esptool or the web flasher; for the RP2040 esp-sdr-<name>-<tag>-<board>.uf2 instead.
+- esp-sdr-<name>-<tag>-<board>-<chip>.bin per front runner: the image's merged.bin, written at 0x0
+  with esptool or the web flasher; for the RP2040 esp-sdr-<name>-<tag>-<board>-rp2040.uf2 instead.
+  The chip is the last field so that a file name alone says what to write it to (parse_asset_name).
 - esp-sdr-<tag>-<board>.zip: everything collect.py wrote for all of the board's images: ELF
   files, map files, RAM and ROM reports, the signed USB DFU images, MCUboot (mcuboot.bin, its
   offset in flash_args), configs and multiapp's llext files.
@@ -31,6 +32,7 @@ publishes only these, so a new board or a missing image stops here. Per board, O
 import hashlib
 import json
 import os
+import re
 import sys
 import zipfile
 from pathlib import Path
@@ -54,6 +56,37 @@ FRONT_RUNNERS = {
     "t3_s3_sx1280pa": ("lora",),
     "esp32s3_devkitc": ("lora",),
 }
+
+
+CHIPS = ("esp32", "esp32s2", "esp32s3", "esp32c2", "esp32c3", "esp32c5", "esp32c6", "esp32c61",
+         "esp32h2", "esp32p4", "esp32s31", "rp2040")
+_TAG = re.compile(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?")
+
+
+def parse_asset_name(name):
+    """dict(name, tag, board, chip, ext) of a loose image file name, or None for any other file.
+
+    Parsed from the right: the last field is the chip, the one before the board (no dashes), the
+    last -vX.Y.Z[-pre] before that the tag, and what is left of it the name (may hold dashes).
+    The extension is bin, or uf2 for the rp2040 only."""
+    stem, dot, ext = name.rpartition(".")
+    if not dot or ext not in ("bin", "uf2"):
+        return None
+    head, _, chip = stem.rpartition("-")
+    if chip not in CHIPS or (ext == "uf2") != (chip == "rp2040"):
+        return None
+    head, _, board = head.rpartition("-")
+    if not re.fullmatch(r"[a-z0-9_]+", board):
+        return None
+    for found in range(len(head) - 1, -1, -1):
+        if head[found] == "-" and _TAG.fullmatch(head[found + 1:]):
+            break
+    else:
+        return None
+    base = head[:found]
+    if not base:
+        return None
+    return {"name": base, "tag": head[found + 1:], "board": board, "chip": chip, "ext": ext}
 
 
 def flash_text(board, img, file):
@@ -118,7 +151,7 @@ def release_board(board_dir, images, tag, out):
             image, ext = next(src.glob("*.uf2")), "uf2"
         else:
             image, ext = src / "merged.bin", "bin"
-        asset = out / f"esp-sdr-{name}-{tag}-{board}.{ext}"
+        asset = out / f"esp-sdr-{name}-{tag}-{board}-{img['chip']}.{ext}"
         asset.write_bytes(image.read_bytes())
         entries.append({
             "board": board,

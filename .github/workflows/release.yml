@@ -161,7 +161,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-      # Deploys the documentation (docs.yml) with the new images.
+      # Deploys the documentation (docs.yml) and updates the flasher's images (flasher-images.yml).
       actions: write
     env:
       TAG: ${{ needs.check.outputs.tag }}
@@ -253,3 +253,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run docs.yml --ref main --repo "$GITHUB_REPOSITORY"
+
+      # The web flasher reads the images from the branch flasher-images (CORS: release downloads
+      # cannot be fetched from a page). For every release, pre-releases too.
+      - name: Update the flasher's image branch
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run flasher-images.yml --ref main --repo "$GITHUB_REPOSITORY"

@@ -157,3 +157,8 @@ summary { cursor: pointer; color: var(--muted); }
   .image .meta { grid-column: 2; }
   .image .desc { grid-column: 2; }
 }
+
+#release-form { margin: 0.5em 0; }
+#release-form input { max-width: 100%; }
+.dropzone { border: 2px dashed #888; border-radius: 6px; padding: 1em; margin: 0.5em 0; }
+.dropzone.over { border-color: #2a7; background: rgba(40, 160, 110, 0.1); }

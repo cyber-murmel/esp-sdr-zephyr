@@ -1,0 +1,58 @@
+[
+ {
+  "file": "esp-sdr-fpga_demo-radio-v0.4.0-rc1-mch2022-esp32.bin",
+  "expect": {
+   "name": "esp-sdr-fpga_demo-radio",
+   "tag": "v0.4.0-rc1",
+   "board": "mch2022",
+   "chip": "esp32",
+   "ext": "bin"
+  }
+ },
+ {
+  "file": "esp-sdr-osmosdr-serial-v0.4.0-why2025_badge-esp32c6.bin",
+  "expect": {
+   "name": "esp-sdr-osmosdr-serial",
+   "tag": "v0.4.0",
+   "board": "why2025_badge",
+   "chip": "esp32c6",
+   "ext": "bin"
+  }
+ },
+ {
+  "file": "esp-sdr-mch2022_coproc-v1.2.3-mch2022_rp2040-rp2040.uf2",
+  "expect": {
+   "name": "esp-sdr-mch2022_coproc",
+   "tag": "v1.2.3",
+   "board": "mch2022_rp2040",
+   "chip": "rp2040",
+   "ext": "uf2"
+  }
+ },
+ {
+  "file": "myproj-app-v1.0.0-devkit-esp32c3.bin",
+  "expect": {
+   "name": "myproj-app",
+   "tag": "v1.0.0",
+   "board": "devkit",
+   "chip": "esp32c3",
+   "ext": "bin"
+  }
+ },
+ {
+  "file": "esp-sdr-gateware-v0.3.1-mch2022-top.bin",
+  "expect": null
+ },
+ {
+  "file": "esp-sdr-v0.3.1-xiao_esp32s3.zip",
+  "expect": null
+ },
+ {
+  "file": "esp-sdr-multiapp-v0.3.1-xiao_esp32s3.bin",
+  "expect": null
+ },
+ {
+  "file": "x-v1.0.0-mch2022_rp2040-rp2040.bin",
+  "expect": null
+ }
+]
