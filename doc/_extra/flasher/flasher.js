@@ -422,13 +422,16 @@ class GitHubSource {
 
     const images = [];
     for (const a of release.assets ?? []) {
-      const p = parseAssetName(a.name) ?? parseLegacyName(a.name, BOARDS);
+      const named = parseAssetName(a.name);
+      const p = named ?? parseLegacyName(a.name, BOARDS);
       if (!p) continue;
       const digest = /^sha256:([0-9a-f]{64})$/.exec(a.digest ?? "");
       images.push({
         file: a.name, name: p.name, board: p.board, chip: p.chip, size: a.size,
         sha256: digest ? digest[1] : null, url: a.browser_download_url,
         description: "", rank: 2, devKey: false, inMultiapp: false,
+        // A name without a chip got the board's main chip: a guess, which firmware.json can correct.
+        chipGuessed: !named,
       });
     }
     images.sort((a, b) => a.name.localeCompare(b.name) || a.file.localeCompare(b.file));
@@ -463,6 +466,8 @@ class GitHubSource {
         for (const key of ["description", "rank", "devKey", "inMultiapp", "name"]) {
           if (m[key] !== undefined) img[key] = m[key];
         }
+        // A board with two chips (the WHY2025 badge) has images for both under one board name.
+        if (img.chipGuessed && Object.hasOwn(CHIPS, m.chip ?? "")) img.chip = m.chip;
       }
     } else {
       const cut = commonPrefix(images.map((i) => i.name)).length;

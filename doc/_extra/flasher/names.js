@@ -95,13 +95,17 @@ const IMAGE_IDS = {
   esp32p4: 18, esp32c61: 20, esp32c5: 23, esp32s31: 32,
 };
 
+// Where the second stage bootloader sits in flash (esptool's BOOTLOADER_FLASH_OFFSET); 0 if absent.
+const BOOTLOADER_OFFSET = { esp32: 0x1000, esp32s2: 0x1000, esp32p4: 0x2000, esp32c5: 0x2000, esp32s31: 0x2000 };
+
 // null when data starts with an ESP image header (magic 0xE9, chip id u16 LE at offset 12) of the
-// chip, else the reason. The ESP32 and S2 have their bootloader at 0x1000, so a whole flash image
-// of those has the header there, behind 0xFF padding.
+// chip, else the reason. On chips whose bootloader is not at 0x0 a whole flash image has the header
+// at the bootloader offset, behind 0xFF padding.
 export function checkImageHeader(data, chip) {
   const want = IMAGE_IDS[chip];
   if (want === undefined) return null; // Not an ESP chip with a known id: nothing to compare.
-  const base = data[0] !== 0xe9 && (chip === "esp32" || chip === "esp32s2") && data[0x1000] === 0xe9 ? 0x1000 : 0;
+  // A merged image written at 0x0 starts with 0xFF padding up to the chip's bootloader offset.
+  const base = data[0] !== 0xe9 && data[BOOTLOADER_OFFSET[chip] ?? 0] === 0xe9 ? BOOTLOADER_OFFSET[chip] ?? 0 : 0;
   if (data.length < base + 14 || data[base] !== 0xe9) return "not an ESP image (no 0xE9 magic byte)";
   const id = data[base + 12] | (data[base + 13] << 8);
   if (id !== want) return `the image header is for chip id ${id}, not for the ${chip} (id ${want})`;

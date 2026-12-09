@@ -85,6 +85,10 @@ console.log(JSON.stringify({
   s3: n.checkImageHeader(img(9), "esp32s3"),
   wrongChip: n.checkImageHeader(img(5), "esp32s3"),
   esp32At1000: n.checkImageHeader(img(0, 0x1000), "esp32"),
+  p4At2000: n.checkImageHeader(img(18, 0x2000), "esp32p4"),
+  c5At2000: n.checkImageHeader(img(23, 0x2000), "esp32c5"),
+  s31At2000: n.checkImageHeader(img(32, 0x2000), "esp32s31"),
+  s3At2000: n.checkImageHeader(img(9, 0x2000), "esp32s3"),
   noMagic: n.checkImageHeader(new Uint8Array(64), "esp32s3"),
 }));
 """
@@ -92,6 +96,11 @@ console.log(JSON.stringify({
     assert got["s3"] is None
     assert got["wrongChip"] and "chip id 5" in got["wrongChip"]
     assert got["esp32At1000"] is None
+    # P4, C5 and S31 merged images have 0xFF up to the bootloader at 0x2000 (v0.4.0-rc4 images).
+    assert got["p4At2000"] is None
+    assert got["c5At2000"] is None
+    assert got["s31At2000"] is None
+    assert got["s3At2000"] and "0xE9" in got["s3At2000"]
     assert got["noMagic"] and "0xE9" in got["noMagic"]
 
 
