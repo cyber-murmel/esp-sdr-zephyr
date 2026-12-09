@@ -67,7 +67,7 @@ Any other host is refused, and owner, repository and tag may only have letters, 
 - File drop shows a download link, a file chooser and a drop zone. A file you give it is flashed only if its SHA-256 is the release's. Otherwise it is refused.
 - For an image from a GitHub release the page also checks the image header against the chip (magic byte and chip id) before it writes. Names from before the chip was part of the name get their chip from the board.
 - For a repository other than this project the page warns: flash the images only if you trust that repository. Nothing but the checksum ties them to the release page.
-- The esp-sdr app handover only runs for a port with the esp-sdr USB vendor ID. For other boards the page tries the port as it is. Then it resets the chip with RTS and DTR (or the USB-Serial-JTAG).
+- The esp-sdr app handover only runs for a port with the esp-sdr USB vendor ID. Other boards must be in download mode already: the page never resets a board into it.
 - The hint for a board the page does not know says to put it into download mode with its buttons first.
 
 ### Release format
@@ -109,27 +109,20 @@ Run it after the release is created, and on `release` events for releases made b
 
 ### The board does not enter download mode
 
-The ROM bootloader takes the image. Every board hint starts with the safe way: put the board into download mode with its buttons, then pick the port. That is BOOT held while pressing reset, or while plugging the board in.
+The ROM bootloader takes the image. The page never resets the board into download mode itself. A reset by the page makes some boards leave the bus and come back as a new port, which Web Serial cannot follow. Every board hint says how to get there with the board's buttons, then pick the port. That is BOOT held while pressing reset, or while plugging the board in.
 
-A reset by the page is not safe on every board. On the ESP32-S31 CoreBoard the USB-Serial-JTAG's reset makes the chip leave the bus and come back as a new port, which Web Serial cannot follow. Its UART bridge, J3, did not flash in a test either. Its USB-Serial-JTAG, J1, did, with the buttons.
+The one exception is an esp-sdr app on the ESP32-S3 (USB vendor 2fe3). The apps own the S3's USB port, where the buttons' download mode is a different port, so the page can ask the app instead.
 
-Without the buttons the page finds out what answers on the picked port and gets the board there by itself, in this order:
-
-1. An esp-sdr app answers (USB vendor 2fe3). The apps own the S3's USB port, where no reset reaches the bootloader, so the page asks the app.
-2. One short attempt without a reset, on every port, for a bootloader that waits already. The only exception is the port that an older app lends with `usj`: the app still runs there.
-3. esptool's reset into download mode. It uses the USB-Serial-JTAG's sequence on chips that have one, else RTS and DTR on the UART bridge. Opening the port may reset the chip out of download mode before step 2, and this step brings it back.
-
-For step 1 the page sends Ctrl-C.
+For that the page sends Ctrl-C.
 
 - A `>>>` means MicroPython (multiapp's autostart on the Communicator, or after `multiapp run micropython` on the XIAO ESP32S3). It gets `esdr.shell("download")`.
 - Otherwise the shell gets `download`. The shell and the REPL are told apart as `west dfu` tells them.
 - Both restart the S3 into the ROM's download mode on the USB-Serial-JTAG ([Handing the port over](build-and-flash.md#handing-the-port-over)). The chip comes up as a new port.
-- An image without the command gets `usj` instead.
 - The page goes on with the new port when the browser may use it already. The first time, it asks for one more pick.
 - Only the S3's apps do this. For an image of another chip an esp-sdr app's port is refused, with a note. The note names the port the board's hint gives (the ESP32-S31 flashes through its USB-Serial-JTAG J1, not through J4).
-- An app that answers neither command or does not leave its port is refused too.
+- An app without the command (an older image) or one that does not leave its port is refused too: use the buttons.
 
-When nothing answers, the page's hints for the board say what to do by hand. The boards' own ways are in [Badges](build-and-flash.md#badges).
+When the bootloader does not answer, the page's hints for the board say what to do by hand. The boards' own ways are in [Badges](build-and-flash.md#badges).
 
 ### Repair a bootloader
 

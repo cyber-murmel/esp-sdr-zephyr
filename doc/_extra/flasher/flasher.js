@@ -40,23 +40,16 @@ const CHIPS = {
   rp2040: "RP2040",
 };
 
-// How the page reaches the ROM bootloader, on its own: an S3 esp-sdr app's port (USB vendor 2fe3)
-// restarts into the ROM's download mode on the USB-Serial-JTAG (shell "download", or that through
-// esdr.shell() from MicroPython; "usj" on older firmware); the app ports of the other chips do not
-// flash, and the page says so; any other port is first tried as it is,
-// for a board already in download mode, then reset by esptool (RTS and DTR, or the USB-Serial-JTAG's own sequence). The hints say what
-// to do when none of that reaches the chip.
-// The hints start with download mode by hand: a reset by the page makes some boards leave the bus
-// and come back as a new port (the S31's USB-Serial-JTAG), which Web Serial cannot follow.
+// How the page reaches the ROM bootloader: it never resets the board into download mode itself.
+// An S3 esp-sdr app's port (USB vendor 2fe3) restarts into the ROM's download mode on the
+// USB-Serial-JTAG when asked (shell "download", or that through esdr.shell() from MicroPython);
+// the app ports of the other chips do not flash, and the page says so. Any other port must be in
+// download mode already: the hints say how to get it there with the board's buttons.
 const byHand = (how) => `<p>Put the board into download mode first: ${how}. Then pick its port.</p>`;
 const BOOT_RST = byHand("hold BOOT, press and release RST, then release BOOT");
 const BOOT_PLUG = byHand("hold BOOT while plugging the board in (or hold BOOT and press RESET)");
-// What the page does when the board is not in download mode yet.
-const AUTO = "<p>Without that, the page tries to get the board there itself (an esp-sdr app, " +
-  "MicroPython or a reset through the port). That works on most boards; when it fails, use the " +
-  "buttons.</p>";
 // For a board the page does not know (another project's).
-const GENERIC = byHand("hold BOOT and press RESET, or hold BOOT while plugging the board in") + AUTO;
+const GENERIC = byHand("hold BOOT and press RESET, or hold BOOT while plugging the board in");
 
 // Display names and hints (doc/apps/build-and-flash.md, Building and flashing; doc/dev/chips.md), per chip
 // where a board has two. "chip" is the board's primary chip: the chip of an old asset name that has none.
@@ -64,7 +57,7 @@ const BOARDS = {
   xiao_esp32s3: {
     chip: "esp32s3",
     name: "Seeed XIAO ESP32S3",
-    hint: BOOT_PLUG + AUTO + "<p>A running esp-sdr app restarts into download mode, which comes " +
+    hint: BOOT_PLUG + "<p>Or pick the port of a running esp-sdr app: it restarts into download mode, which comes " +
       "up as a new port (\"USB JTAG/serial debug unit\"): the first time, the browser asks for it " +
       "once more.</p>",
   },
@@ -78,17 +71,17 @@ const BOARDS = {
   xiao_esp32c6: {
     chip: "esp32c6",
     name: "Seeed XIAO ESP32C6",
-    hint: BOOT_PLUG + AUTO,
+    hint: BOOT_PLUG,
   },
   waveshare_esp32c5_zero: {
     chip: "esp32c5",
     name: "Waveshare ESP32-C5-Zero",
-    hint: BOOT_PLUG + AUTO,
+    hint: BOOT_PLUG,
   },
   why2025_badge: {
     chip: "esp32p4",
     name: "WHY2025 badge (ESP32-P4 and ESP32-C6)",
-    hint: "<p>The page gets the chip into download mode through the port.</p>",
+    hint: "<p>Put the chip into download mode first, then pick its port.</p>",
     chips: {
       esp32p4: "<p>Connect to the P4's USB port.</p>",
       esp32c6: "<p>The C6 reaches USB-C port J8 only while the P4 drives its GPIO2 high: run " +
@@ -101,7 +94,7 @@ const BOARDS = {
     name: "ESP32-P4-Function-EV-Board",
     hint: "",
     chips: {
-      esp32p4: BOOT_RST + "<p>Connect to the board's USB-UART port.</p>" + AUTO,
+      esp32p4: BOOT_RST + "<p>Connect to the board's USB-UART port.</p>",
       esp32c6: "<p>The on-board ESP32-C6 has no USB port of its own: <code>c6_bootstrap</code> on " +
         "the P4 installs C6 images. Download them from here.</p>",
     },
@@ -109,21 +102,21 @@ const BOARDS = {
   esp32s31_function_coreboard: {
     chip: "esp32s31",
     name: "ESP32-S31 Function CoreBoard",
-    hint: BOOT_RST + "<p>Pick USB-C port J1, the chip's USB-Serial-JTAG. The UART bridge's " +
-      "port J3 (a CP2102N) did not flash in a test. The apps' own USB port is the USB-A socket J4 " +
+    hint: BOOT_RST + "<p>Pick USB-C port J1, the chip's USB-Serial-JTAG. The apps' own USB port " +
+      "is the USB-A socket J4 " +
       "(high speed): it does not flash, and neither does the RJ45 the Ethernet apps send samples " +
       "over.</p>",
   },
   ues31s043h800v480c_u: {
     chip: "esp32s31",
     name: "VIEWE UES31S043H800V480C-U (ESP32-S31, 4.3\" display)",
-    hint: BOOT_RST + "<p>The USB-C socket is a CH340C.</p>" + AUTO,
+    hint: BOOT_RST + "<p>The USB-C socket is a CH340C.</p>",
   },
   mch2022: {
     chip: "esp32",
     name: "MCH2022 badge (ESP32)",
-    hint: "<p>The RP2040 bridges the ESP32's UART to USB and resets it into download mode from " +
-      "RTS and DTR, as esptool expects.</p>",
+    hint: "<p>The RP2040 bridges the ESP32's UART to USB. Put the ESP32 into download mode " +
+      "first, then pick the port.</p>",
   },
   mch2022_rp2040: {
     chip: "rp2040",
@@ -537,14 +530,11 @@ async function readFor(port, ms) {
 }
 
 // An esp-sdr app's shell (USB CDC-ACM) restarts the S3 into the ROM's download mode on the
-// USB-Serial-JTAG on "download", as BOOT held during a reset does. Firmware from before that
-// command gets "usj", which only hands the port to the USB-Serial-JTAG while the app runs on (a
-// reset then brings the app back). Where MicroPython runs (multiapp's autostart on the Communicator) the port is its REPL, whose esdr.shell() runs the shell's commands: as west
+// USB-Serial-JTAG on "download", as BOOT held during a reset does. Where MicroPython runs (multiapp's autostart on the Communicator) the port is its REPL, whose esdr.shell() runs the shell's commands: as west
 // dfu does, Ctrl-C stops the running Python app and a ">>>" tells the REPL from the shell.
-// The apps of the other chips have neither command: null when the app answers "not found" to both,
-// else the command that was taken ("download" or "usj").
+// False when the app answers "not found" (older firmware, the apps of the other chips).
 async function handOver(port) {
-  let taken = "download";
+  let taken = true;
   await port.open({ baudRate: 115200 });
   try {
     await port.setSignals({ dataTerminalReady: true });
@@ -556,13 +546,7 @@ async function handOver(port) {
     log(repl ? "MicroPython REPL: esdr.shell(\"download\")" : "shell: download");
     await command(repl, "download");
     const reply = await readFor(port, 800);
-    if (/not found/i.test(reply)) {
-      log("No download command (older firmware): usj");
-      await command(repl, "usj");
-      taken = "usj";
-      // An S3 that takes it leaves the bus before it can answer.
-      if (/not found/i.test(await readFor(port, 800))) taken = null;
-    }
+    if (/not found/i.test(reply)) taken = false;
     writer.releaseLock();
     await sleep(500);
   } catch {
@@ -600,52 +584,30 @@ async function waitForUsj(before, ms) {
   return left ? null : "stayed";
 }
 
-// esptool-js on the port in the ROM bootloader: first as it is, with one short attempt, for a
-// board already in download mode (the buttons, or an app's "download"); then with esptool's reset
-// into download mode, RTS and DTR or the USB-Serial-JTAG's sequence. The first attempt matters
-// most: a reset of the USB-Serial-JTAG makes some chips (the S31) leave the bus and come back as a
-// new port, which Web Serial cannot follow.
-async function connect({ ESPLoader, Transport }, port, { appRuns = false } = {}) {
-  const terminal = { clean() {}, writeLine: log, write: (s) => log(s) };
-  const attempt = async (mode, attempts) => {
-    const transport = new Transport(port, false);
-    const loader = new ESPLoader({
-      transport,
-      baudrate: Number($("baud").value),
-      romBaudrate: 115200,
-      terminal,
-    });
-    if (attempts) {
-      // main() takes no attempt count: one try is enough to see a waiting bootloader.
-      const detect = loader.detectChip.bind(loader);
-      loader.detectChip = (mode) => detect(mode, attempts);
-    }
+// esptool-js on the port in the ROM bootloader, without any reset: the board is in download mode
+// already (the buttons, or an app's "download"). A reset by the page makes some boards leave the
+// bus and come back as a new port (the S31's USB-Serial-JTAG), which Web Serial cannot follow.
+async function connect({ ESPLoader, Transport }, port) {
+  const transport = new Transport(port, false);
+  const loader = new ESPLoader({
+    transport,
+    baudrate: Number($("baud").value),
+    romBaudrate: 115200,
+    terminal: { clean() {}, writeLine: log, write: (s) => log(s) },
+  });
+  status("Connecting to the bootloader...");
+  try {
+    await loader.main("no_reset");
+    return { transport, loader };
+  } catch (e) {
     try {
-      await loader.main(mode);
-      return { transport, loader };
-    } catch (e) {
-      try {
-        await transport.disconnect();
-      } catch {
-        // Closed already.
-      }
-      throw e;
+      await transport.disconnect();
+    } catch {
+      // Closed already.
     }
-  };
-
-  // After "usj" the app still runs and only lent the USB-Serial-JTAG: a plain open and close of it
-  // may restart the chip into that app, which takes the port away. Only its own reset helps there.
-  if (!appRuns) {
-    status("Connecting: is the bootloader waiting already?");
-    try {
-      return await attempt("no_reset", 1);
-    } catch (e) {
-      log(`No bootloader without a reset (${e?.message ?? e}): resetting into download mode.`);
-    }
+    throw new Error(`${e?.message ?? e}. Is the board in download mode? Use its buttons (the ` +
+      "board's hint) and try again.");
   }
-  status("Connecting: resetting into download mode. If this fails, put the board into download " +
-    "mode with its buttons (the board's hint) and try again.");
-  return attempt("default_reset");
 }
 
 async function flash() {
@@ -669,10 +631,9 @@ async function flash() {
   const progress = $("progress");
   progress.hidden = true;
   let transport;
-  let handedOver = null;
   try {
     if (port.getInfo().usbVendorId === ESP_SDR_VID) {
-      // Only the S3 apps restart into download mode on the USB-Serial-JTAG ("download", "usj"). The
+      // Only the S3 apps restart into download mode on the USB-Serial-JTAG ("download"). The
       // other chips' app ports (the S31's osmosdr on J4) do not flash: their boards have a UART
       // bridge or a boot button, which the board's hint says.
       if (img.chip !== "esp32s3") {
@@ -683,11 +644,10 @@ async function flash() {
       }
       status("An esp-sdr app has the port: asking it to restart into download mode...");
       const before = (await navigator.serial.getPorts()).filter(isUsj);
-      handedOver = await handOver(port);
-      if (!handedOver) {
-        status("This app has no download or usj command. Put the board into download mode by " +
+      if (!await handOver(port)) {
+        status("This app has no download command. Put the board into download mode by " +
           "hand (the board's hint) and pick the port that appears.", "err");
-        log("The app answered \"not found\" to download and to usj.");
+        log("The app answered \"not found\" to download.");
         return;
       }
       status("Waiting for the USB-Serial-JTAG...");
@@ -719,7 +679,7 @@ async function flash() {
 
     const esptool = await import(ESPTOOL_JS);
     let loader;
-    ({ transport, loader } = await connect(esptool, port, { appRuns: handedOver === "usj" }));
+    ({ transport, loader } = await connect(esptool, port));
     const found = loader.chip.CHIP_NAME;
     if (found !== CHIPS[img.chip]) {
       throw new Error(`this is an ${found}, the image is for the ${CHIPS[img.chip]}`);
