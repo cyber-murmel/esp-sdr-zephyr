@@ -49,6 +49,7 @@ Each image is a whole flash image: the bootloader or MCUboot, the app and multia
 
 - MCUboot images carry the padded, confirmed app, so it is not on trial ([Test boot and revert](build-and-flash.md#test-boot-and-revert)).
 - "Erase the whole flash first" also clears what the image does not cover, such as settings.
+- "Reset the board into download mode" lets the page reset the chip there, with RTS and DTR or the USB-Serial-JTAG's sequence. It is on for the MCH2022 and WHY2025 badges, whose chips have no boot button, and off for every other board.
 - At the end the page resets the board through RTS (or the USB-Serial-JTAG). Press reset where that does not reach the chip.
 
 ### Flashing another release
@@ -67,7 +68,7 @@ Any other host is refused, and owner, repository and tag may only have letters, 
 - File drop shows a download link, a file chooser and a drop zone. A file you give it is flashed only if its SHA-256 is the release's. Otherwise it is refused.
 - For an image from a GitHub release the page also checks the image header against the chip (magic byte and chip id) before it writes. Names from before the chip was part of the name get their chip from the board.
 - For a repository other than this project the page warns: flash the images only if you trust that repository. Nothing but the checksum ties them to the release page.
-- The esp-sdr app handover only runs for a port with the esp-sdr USB vendor ID. Other boards must be in download mode already: the page never resets a board into it.
+- The esp-sdr app handover only runs for a port with the esp-sdr USB vendor ID. Other boards must be in download mode already, unless "Reset the board into download mode" is ticked.
 - The hint for a board the page does not know says to put it into download mode with its buttons first.
 
 ### Release format
@@ -109,7 +110,7 @@ Run it after the release is created, and on `release` events for releases made b
 
 ### The board does not enter download mode
 
-The ROM bootloader takes the image. The page never resets the board into download mode itself. A reset by the page makes some boards leave the bus and come back as a new port, which Web Serial cannot follow. Every board hint says how to get there with the board's buttons, then pick the port. That is BOOT held while pressing reset, or while plugging the board in.
+The ROM bootloader takes the image. By default the page does not reset the board into download mode itself. A reset by the page makes some boards leave the bus and come back as a new port, which Web Serial cannot follow. Every board hint says how to get there with the board's buttons, then pick the port. That is BOOT held while pressing reset, or while plugging the board in. A board without buttons may get there with "Reset the board into download mode" ticked.
 
 The one exception is an esp-sdr app on the ESP32-S3 (USB vendor 2fe3). The apps own the S3's USB port, where the buttons' download mode is a different port, so the page can ask the app instead.
 

@@ -81,7 +81,8 @@ const BOARDS = {
   why2025_badge: {
     chip: "esp32p4",
     name: "WHY2025 badge (ESP32-P4 and ESP32-C6)",
-    hint: "<p>Put the chip into download mode first, then pick its port.</p>",
+    reset: true,
+    hint: "<p>The page resets the chip into download mode through the port.</p>",
     chips: {
       esp32p4: "<p>Connect to the P4's USB port.</p>",
       esp32c6: "<p>The C6 reaches USB-C port J8 only while the P4 drives its GPIO2 high: run " +
@@ -115,8 +116,9 @@ const BOARDS = {
   mch2022: {
     chip: "esp32",
     name: "MCH2022 badge (ESP32)",
-    hint: "<p>The RP2040 bridges the ESP32's UART to USB. Put the ESP32 into download mode " +
-      "first, then pick the port.</p>",
+    reset: true,
+    hint: "<p>The RP2040 bridges the ESP32's UART to USB and resets it into download mode from " +
+      "RTS and DTR, as esptool expects.</p>",
   },
   mch2022_rp2040: {
     chip: "rp2040",
@@ -215,6 +217,8 @@ function selectBoard(board) {
   const info = Object.hasOwn(BOARDS, board) ? BOARDS[board] : {};
   const hint = $("hint");
   hint.innerHTML = info.hint ?? GENERIC;
+  // Off unless the board needs it: a reset makes some boards leave the bus as a new port.
+  $("reset").checked = info.reset === true;
   for (const [chip, text] of Object.entries(info.chips ?? {})) {
     hint.append(el("h3", {}, CHIPS[chip]), el("div", { html: text }));
   }
@@ -584,9 +588,11 @@ async function waitForUsj(before, ms) {
   return left ? null : "stayed";
 }
 
-// esptool-js on the port in the ROM bootloader, without any reset: the board is in download mode
-// already (the buttons, or an app's "download"). A reset by the page makes some boards leave the
-// bus and come back as a new port (the S31's USB-Serial-JTAG), which Web Serial cannot follow.
+// esptool-js on the port in the ROM bootloader. Without "Reset the board into download mode" there
+// is no reset: the board is in download mode already (the buttons, or an app's "download"). A
+// reset by the page makes some boards leave the bus and come back as a new port (the S31's
+// USB-Serial-JTAG), which Web Serial cannot follow; the badges whose chips have no buttons (MCH2022,
+// WHY2025) need it, so it is on for them: esptool's RTS and DTR or USB-Serial-JTAG sequence.
 async function connect({ ESPLoader, Transport }, port) {
   const transport = new Transport(port, false);
   const loader = new ESPLoader({
@@ -595,9 +601,10 @@ async function connect({ ESPLoader, Transport }, port) {
     romBaudrate: 115200,
     terminal: { clean() {}, writeLine: log, write: (s) => log(s) },
   });
-  status("Connecting to the bootloader...");
+  const reset = $("reset").checked;
+  status(reset ? "Connecting: resetting into download mode..." : "Connecting to the bootloader...");
   try {
-    await loader.main("no_reset");
+    await loader.main(reset ? "default_reset" : "no_reset");
     return { transport, loader };
   } catch (e) {
     try {
@@ -606,7 +613,8 @@ async function connect({ ESPLoader, Transport }, port) {
       // Closed already.
     }
     throw new Error(`${e?.message ?? e}. Is the board in download mode? Use its buttons (the ` +
-      "board's hint) and try again.");
+      "board's hint)" + (reset ? "" : ", or tick \"Reset the board into download mode\"") +
+      ", and try again.");
   }
 }
 

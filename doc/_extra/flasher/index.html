@@ -65,6 +65,7 @@
     <p id="devkey" class="notice warning" role="alert" hidden></p>
     <div class="options">
       <label><input type="checkbox" id="erase"> Erase the whole flash first</label>
+      <label title="RTS and DTR, or the USB-Serial-JTAG's reset. Some boards leave the bus and come back as a new port, which the page cannot follow."><input type="checkbox" id="reset"> Reset the board into download mode</label>
       <label>Baud rate
         <select id="baud">
           <option>115200</option>
