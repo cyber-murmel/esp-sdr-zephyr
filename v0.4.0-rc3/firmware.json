@@ -1,0 +1,819 @@
+{
+  "tag": "v0.4.0-rc3",
+  "images": [
+    {
+      "board": "communicator_badge",
+      "chip": "esp32s3",
+      "app": "multiapp",
+      "name": "multiapp",
+      "description": "One firmware that runs the other apps as loadable extensions (doc/apps/multiapp-internals.md): capture, rfprobe, wpan, vrt_49_2, osmosdr and link, loaded from files on a FAT volume, with built-in copies",
+      "file": "esp-sdr-multiapp-v0.4.0-rc3-communicator_badge.bin",
+      "size": 6561792,
+      "sha256": "99b52b4d7d53e0ad23941d04007b6123e21f2db0b049d206219670ec2e5eae1d",
+      "rank": 0,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-multiapp-v0.4.0-rc3-communicator_badge.bin",
+        "offset": "0x0",
+        "sha256": "caaf7c2eee2e951ace27626cabd85d6934359227e05f9d249316a5d26f0fabd8"
+      }
+    },
+    {
+      "board": "communicator_badge",
+      "chip": "esp32s3",
+      "app": "chancap",
+      "name": "chancap",
+      "description": "Channelized burst capture: one VITA 49.2 stream per channel of a uniform grid over a vendor bulk endpoint, one capture per packet",
+      "file": "esp-sdr-chancap-v0.4.0-rc3-communicator_badge.bin",
+      "size": 6225920,
+      "sha256": "b896758aaeeab377d7fa71571ad8b3720d8706445372b888def0900bb56ced00",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-communicator_badge.bin",
+        "offset": "0x0",
+        "sha256": "a152586e80e17ad6260b7a69d70b84f400c5bafb5ced07fa83740cb1322ca3f9"
+      }
+    },
+    {
+      "board": "communicator_badge",
+      "chip": "esp32s3",
+      "app": "link",
+      "name": "link",
+      "description": "QAM link at the native 80 MS/s with Reed-Solomon coding, a CSMA/CA MAC and an iperf style throughput test on the USB shell",
+      "file": "esp-sdr-link-v0.4.0-rc3-communicator_badge.bin",
+      "size": 6225920,
+      "sha256": "4585fc5f11cd26365b073739db2d78c05cd38cffe902faae4cfaba450090787d",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-communicator_badge.bin",
+        "offset": "0x0",
+        "sha256": "a152586e80e17ad6260b7a69d70b84f400c5bafb5ced07fa83740cb1322ca3f9"
+      }
+    },
+    {
+      "board": "communicator_badge",
+      "chip": "esp32s3",
+      "app": "micropython",
+      "name": "micropython",
+      "description": "MicroPython as the main program: on the XIAO ESP32S3 and the Communicator with the display, REPL on the USB CDC-ACM port; headless on the ESP32-C5-Zero, the bench's coordinator, REPL on USB-Serial-JTAG; on the WHY2025 badge's ESP32-P4 (the radio its ESP32-C6, REPL on CDC-ACM), the MCH2022 badge's ESP32 and the VIEWE board's ESP32-S31 (REPL on the console UART)",
+      "file": "esp-sdr-micropython-v0.4.0-rc3-communicator_badge.bin",
+      "size": 1966080,
+      "sha256": "eb0777838d6d19e869dfbd9e4ef4d83020ac84909cecc7f40babc2f05081367a",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-micropython-v0.4.0-rc3-communicator_badge.bin",
+        "offset": "0x0",
+        "sha256": "300b3c16bfc0ca670d615148bdd0699d10b4c64fe8f7fa69e9506e966b03a409"
+      }
+    },
+    {
+      "board": "communicator_badge",
+      "chip": "esp32s3",
+      "app": "osmosdr",
+      "name": "osmosdr",
+      "description": "USB SDR after HackRF's model: gapless decimated receive and transmit over vendor bulk endpoints, for osmosdr / GNU Radio hosts",
+      "file": "esp-sdr-osmosdr-v0.4.0-rc3-communicator_badge.bin",
+      "size": 6225920,
+      "sha256": "97f2da56cd57ecdb6ad18760c59067d1300cf17d2d9291fa2f66438a964a1c14",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-communicator_badge.bin",
+        "offset": "0x0",
+        "sha256": "a152586e80e17ad6260b7a69d70b84f400c5bafb5ced07fa83740cb1322ca3f9"
+      }
+    },
+    {
+      "board": "communicator_badge",
+      "chip": "esp32s3",
+      "app": "ubertooth",
+      "name": "ubertooth",
+      "description": "Ubertooth One device firmware on the ESP32-S3 SDR: the USB protocol of the upstream host tools (ubertooth-util, -specan, -btle, ...)",
+      "file": "esp-sdr-ubertooth-v0.4.0-rc3-communicator_badge.bin",
+      "size": 6225920,
+      "sha256": "d61c60d63d997788ab6590ec0cfa3e658b83d3f20444f5bd0fe6d63e932be6b8",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-communicator_badge.bin",
+        "offset": "0x0",
+        "sha256": "a152586e80e17ad6260b7a69d70b84f400c5bafb5ced07fa83740cb1322ca3f9"
+      }
+    },
+    {
+      "board": "communicator_badge",
+      "chip": "esp32s3",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2",
+      "description": "Burst I/Q capture on both cores, VITA 49.2 packets as UDP over IPv6 on a USB CDC-NCM link, USB DFU through MCUboot, Zephyr shell on USB CDC-ACM",
+      "file": "esp-sdr-vrt_49_2-v0.4.0-rc3-communicator_badge.bin",
+      "size": 6225920,
+      "sha256": "5e54552a75d02aa0047434aee138d420f724688b79ca6125b7b1fab8da1c7be3",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-communicator_badge.bin",
+        "offset": "0x0",
+        "sha256": "a152586e80e17ad6260b7a69d70b84f400c5bafb5ced07fa83740cb1322ca3f9"
+      }
+    },
+    {
+      "board": "esp32p4_function_ev_board",
+      "chip": "esp32c6",
+      "app": "osmosdr",
+      "name": "osmosdr-serial",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-v0.4.0-rc3-esp32p4_function_ev_board.bin",
+      "size": 220832,
+      "sha256": "34ac414e4702465352b2c8ab96f21fedb64245e7cf7cfd60e1ac542bd863ca8a",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "esp32p4_function_ev_board",
+      "chip": "esp32p4",
+      "app": "osmosdr",
+      "name": "osmosdr",
+      "description": "An ESP32-P4 (WHY2025 badge, ESP32-P4-Function-EV-Board) as a USB high-speed osmosdr device, its ESP32-C6 radio (the serial variant over SDIO) behind it",
+      "file": "esp-sdr-osmosdr-v0.4.0-rc3-esp32p4_function_ev_board.bin",
+      "size": 288368,
+      "sha256": "e027c5513372a0972776b9ae42470662967fbd562863a3baf7d4ffb281f11135",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "esp32p4_function_ev_board",
+      "chip": "esp32p4",
+      "app": "c6_bootstrap",
+      "name": "c6_bootstrap",
+      "description": "The ESP32-P4-Function-EV-Board's ESP32-P4 installs an ESP32-C6 image through the C6's esp-hosted-mcu firmware (its OTA requests over SDIO)",
+      "file": "esp-sdr-c6_bootstrap-v0.4.0-rc3-esp32p4_function_ev_board.bin",
+      "size": 245680,
+      "sha256": "56ef785425a5652bda1c5821c2419eb99964dcf25ae51ba2a1a604aa9bef3557",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "esp32p4_function_ev_board",
+      "chip": "esp32p4",
+      "app": "micropython",
+      "name": "micropython",
+      "description": "MicroPython as the main program: on the XIAO ESP32S3 and the Communicator with the display, REPL on the USB CDC-ACM port; headless on the ESP32-C5-Zero, the bench's coordinator, REPL on USB-Serial-JTAG; on the WHY2025 badge's ESP32-P4 (the radio its ESP32-C6, REPL on CDC-ACM), the MCH2022 badge's ESP32 and the VIEWE board's ESP32-S31 (REPL on the console UART)",
+      "file": "esp-sdr-micropython-v0.4.0-rc3-esp32p4_function_ev_board.bin",
+      "size": 828880,
+      "sha256": "2de99cc3cdd8d7b039d22b17a7dfac7484126ea27ea7b9c2cb815999a64c5496",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "esp32p4_function_ev_board",
+      "chip": "esp32p4",
+      "app": "pcap",
+      "name": "pcap",
+      "description": "An ESP32-P4 (WHY2025 badge, ESP32-P4-Function-EV-Board) demodulates and decodes the bursts its ESP32-C6 radio receives (Bluetooth LE, IEEE 802.15.4, any other as a burst record with its metadata) and streams them as pcapng over USB for Wireshark",
+      "file": "esp-sdr-pcap-v0.4.0-rc3-esp32p4_function_ev_board.bin",
+      "size": 4063232,
+      "sha256": "a690d6a0211af7bb3e74937a9fc57e3aedcabf1d0b0f7df45b6a5221f1f99b51",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32p4_function_ev_board.bin",
+        "offset": "0x2000",
+        "sha256": "d4ca4dafe38d57748d3edc5d19bf02c212a881ea3cad9adde4b3927199c1ffda"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "osmosdr",
+      "name": "osmosdr",
+      "description": "An ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless ring through the diagnostic bus, up to 20 MS/s",
+      "file": "esp-sdr-osmosdr-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 416400,
+      "sha256": "fdcb788f11ecf312325bd5a9e7b269256347efbe12e1b73491aaa948fbbbb4fe",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "multiapp",
+      "name": "multiapp",
+      "description": "One firmware that runs the other apps as loadable extensions (doc/apps/multiapp-internals.md): capture, rfprobe, wpan, vrt_49_2, osmosdr and link, loaded from files on a FAT volume, with built-in copies",
+      "file": "esp-sdr-multiapp-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 9625600,
+      "sha256": "dee0863f9c672b441cc7b876b2562b38e752e101ecf649c39155bab2e1fc5e73",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": true,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "osmosdr",
+      "name": "osmosdr-loadlog",
+      "description": "An ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless ring through the diagnostic bus, up to 20 MS/s",
+      "file": "esp-sdr-osmosdr-loadlog-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 416400,
+      "sha256": "6d8869630dc6e5b678be427e82b4adf6e9cd6ed1902367e031ec525bb0458053",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "osmosdr",
+      "name": "osmosdr-selftest",
+      "description": "An ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless ring through the diagnostic bus, up to 20 MS/s",
+      "file": "esp-sdr-osmosdr-selftest-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 414864,
+      "sha256": "0b6d8af47d040a03c4dae5121aa5ab6e8434ce28b4e630d49d4bed3370ace4cd",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2",
+      "description": "The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q from the diag16 ring to a host (receive, up to 40 MS/s, or 80 MS/s with 4+4 bit items) and the DAC streamed by whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber",
+      "file": "esp-sdr-vrt_49_2-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 574608,
+      "sha256": "081301797386014c2d7b8e6d6707147269580d7b55fb2ebc00b6b0bb187946ff",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2-injector",
+      "description": "The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q from the diag16 ring to a host (receive, up to 40 MS/s, or 80 MS/s with 4+4 bit items) and the DAC streamed by whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber",
+      "file": "esp-sdr-vrt_49_2-injector-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 575376,
+      "sha256": "db10c2448328f17b4d54b995c7e6f8b31d894af0970f352c40e6b273172b1e47",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2-no_rx80",
+      "description": "The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q from the diag16 ring to a host (receive, up to 40 MS/s, or 80 MS/s with 4+4 bit items) and the DAC streamed by whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber",
+      "file": "esp-sdr-vrt_49_2-no_rx80-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 571664,
+      "sha256": "fef3b9bfb2f1ac10abc3990463ac85fd40d5629b81981b9c411e28f35939d209",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2-no_verify",
+      "description": "The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q from the diag16 ring to a host (receive, up to 40 MS/s, or 80 MS/s with 4+4 bit items) and the DAC streamed by whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber",
+      "file": "esp-sdr-vrt_49_2-no_verify-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 573328,
+      "sha256": "8e4c28a0902af169c72d3f5fb1d0ce1d09c21bc514b6f4935db0fcb5b574c137",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2-onecore",
+      "description": "The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q from the diag16 ring to a host (receive, up to 40 MS/s, or 80 MS/s with 4+4 bit items) and the DAC streamed by whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber",
+      "file": "esp-sdr-vrt_49_2-onecore-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 557968,
+      "sha256": "f98e975752d1ade9e3661773131d96966ae53c437ee246e7c505a1dc01c62f75",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "esp32s31_function_coreboard",
+      "chip": "esp32s31",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2-product",
+      "description": "The ESP32-S31-Function-CoreBoard-1 as one half duplex VITA 49.2 radio on its gigabit Ethernet: gapless I/Q from the diag16 ring to a host (receive, up to 40 MS/s, or 80 MS/s with 4+4 bit items) and the DAC streamed by whole-group ownership flips from the host (transmit, 20 or 40 MS/s), one at a time, on one control port (UDP 4992) with one subscriber",
+      "file": "esp-sdr-vrt_49_2-product-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+      "size": 571408,
+      "sha256": "dea3da7ec706112d487609bcea67b736e4f1d767ca65a0f34656b0a03487466f",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-v0.4.0-rc3-esp32s31_function_coreboard.bin",
+        "offset": "0x2000",
+        "sha256": "26f2e7c3f79d9cd1d0ab7645e80172d227c45bc8776b0be5b41f41a98fe7d593"
+      }
+    },
+    {
+      "board": "mch2022",
+      "chip": "esp32",
+      "app": "osmosdr",
+      "name": "osmosdr-serial",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-v0.4.0-rc3-mch2022.bin",
+      "size": 720896,
+      "sha256": "2dae326b7f37362d01f71e3ca06743592bf7e148204a326fa4b73cdd4b6cf6d7",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "mch2022",
+      "chip": "esp32",
+      "app": "micropython",
+      "name": "micropython",
+      "description": "MicroPython as the main program: on the XIAO ESP32S3 and the Communicator with the display, REPL on the USB CDC-ACM port; headless on the ESP32-C5-Zero, the bench's coordinator, REPL on USB-Serial-JTAG; on the WHY2025 badge's ESP32-P4 (the radio its ESP32-C6, REPL on CDC-ACM), the MCH2022 badge's ESP32 and the VIEWE board's ESP32-S31 (REPL on the console UART)",
+      "file": "esp-sdr-micropython-v0.4.0-rc3-mch2022.bin",
+      "size": 1769472,
+      "sha256": "5ac601d2c197824bec071ee90e91d42f2b59133551a94f40e46f6d43a93f936f",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "mch2022_rp2040",
+      "chip": "rp2040",
+      "app": "mch2022_coproc",
+      "name": "mch2022_coproc",
+      "description": "Firmware for the RP2040 of the MCH2022 badge: all the stock firmware does (USB to the ESP32 and the FPGA, their reset lines, the I2C coprocessor), with the UARTs on DMA and a bulk interface for a faster link",
+      "file": "esp-sdr-mch2022_coproc-v0.4.0-rc3-mch2022_rp2040.uf2",
+      "size": 203264,
+      "sha256": "024c69ca75d0927835b93562b94079a49fa1699db32ef170cd92d20aa6153a06",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "ues31s043h800v480c_u",
+      "chip": "esp32s31",
+      "app": "osmosdr",
+      "name": "osmosdr",
+      "description": "An ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless ring through the diagnostic bus, up to 20 MS/s",
+      "file": "esp-sdr-osmosdr-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+      "size": 416400,
+      "sha256": "7da7c252783061ddc7776cc4e735e4b2d8fc182a2d6ea614c08faf15802c24b5",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-osmosdr-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+        "offset": "0x2000",
+        "sha256": "7009a1e6cfc3d066819154955051b6bcd8551c8f45789c1eb6a35e5133344877"
+      }
+    },
+    {
+      "board": "ues31s043h800v480c_u",
+      "chip": "esp32s31",
+      "app": "micropython",
+      "name": "micropython",
+      "description": "MicroPython as the main program: on the XIAO ESP32S3 and the Communicator with the display, REPL on the USB CDC-ACM port; headless on the ESP32-C5-Zero, the bench's coordinator, REPL on USB-Serial-JTAG; on the WHY2025 badge's ESP32-P4 (the radio its ESP32-C6, REPL on CDC-ACM), the MCH2022 badge's ESP32 and the VIEWE board's ESP32-S31 (REPL on the console UART)",
+      "file": "esp-sdr-micropython-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+      "size": 4063232,
+      "sha256": "cdc71919ed1bfbef7376764e453c33a9b7abe48e4042c6a5942e9b48dace2ebb",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-micropython-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+        "offset": "0x2000",
+        "sha256": "c6332a1fb28cd57de530156e81ea929a0a071462653874f51226169f0c60a283"
+      }
+    },
+    {
+      "board": "ues31s043h800v480c_u",
+      "chip": "esp32s31",
+      "app": "osmosdr",
+      "name": "osmosdr-loadlog",
+      "description": "An ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless ring through the diagnostic bus, up to 20 MS/s",
+      "file": "esp-sdr-osmosdr-loadlog-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+      "size": 416400,
+      "sha256": "757a4aa9cc724f1ffc73a892691232344066970d410ee4971c85574e15a61fbe",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-osmosdr-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+        "offset": "0x2000",
+        "sha256": "7009a1e6cfc3d066819154955051b6bcd8551c8f45789c1eb6a35e5133344877"
+      }
+    },
+    {
+      "board": "ues31s043h800v480c_u",
+      "chip": "esp32s31",
+      "app": "osmosdr",
+      "name": "osmosdr-selftest",
+      "description": "An ESP32-S31 as a USB high-speed osmosdr device, its radio on the same chip: the gapless ring through the diagnostic bus, up to 20 MS/s",
+      "file": "esp-sdr-osmosdr-selftest-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+      "size": 414864,
+      "sha256": "80a7b723c28d23e48abea0d7fcfb4e00d1a12372dd35124f168dd0a0319401ab",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-osmosdr-v0.4.0-rc3-ues31s043h800v480c_u.bin",
+        "offset": "0x2000",
+        "sha256": "7009a1e6cfc3d066819154955051b6bcd8551c8f45789c1eb6a35e5133344877"
+      }
+    },
+    {
+      "board": "waveshare_esp32c5_zero",
+      "chip": "esp32c5",
+      "app": "osmosdr",
+      "name": "osmosdr-serial",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-v0.4.0-rc3-waveshare_esp32c5_zero.bin",
+      "size": 667776,
+      "sha256": "c33e1786078bf0e283efecafef38482f61f3f19ebb0a86c1d506905312e4a15b",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "waveshare_esp32c5_zero",
+      "chip": "esp32c5",
+      "app": "micropython",
+      "name": "micropython",
+      "description": "MicroPython as the main program: on the XIAO ESP32S3 and the Communicator with the display, REPL on the USB CDC-ACM port; headless on the ESP32-C5-Zero, the bench's coordinator, REPL on USB-Serial-JTAG; on the WHY2025 badge's ESP32-P4 (the radio its ESP32-C6, REPL on CDC-ACM), the MCH2022 badge's ESP32 and the VIEWE board's ESP32-S31 (REPL on the console UART)",
+      "file": "esp-sdr-micropython-v0.4.0-rc3-waveshare_esp32c5_zero.bin",
+      "size": 1005312,
+      "sha256": "4ccc9236e65cf6bacb8675a1cea064dcb20d606881425d240640218f95e5c09f",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "waveshare_esp32c5_zero",
+      "chip": "esp32c5",
+      "app": "osmosdr",
+      "name": "osmosdr-serial-diag",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-diag-v0.4.0-rc3-waveshare_esp32c5_zero.bin",
+      "size": 671360,
+      "sha256": "3f6d67279e784363fbf04ef41fcc3e14cb2adf0db301c8972343b863a4114d2c",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "why2025_badge",
+      "chip": "esp32c6",
+      "app": "osmosdr",
+      "name": "osmosdr-serial",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-v0.4.0-rc3-why2025_badge.bin",
+      "size": 272208,
+      "sha256": "da7d08ecb32c3ace6bb322c8e207dcb1bdecd418503a0b0100128b01773b18cb",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "why2025_badge",
+      "chip": "esp32c6",
+      "app": "osmosdr",
+      "name": "osmosdr-serial-c6apps",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-c6apps-v0.4.0-rc3-why2025_badge.bin",
+      "size": 4598628,
+      "sha256": "1ab18c8e24122d202b0c9b54685304c3b3f1231d1ada4f7ce3d5244986aa3d62",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-osmosdr-serial-c6apps-v0.4.0-rc3-why2025_badge.bin",
+        "offset": "0x0",
+        "sha256": "af878f2696b1d3cfc3284b72ce77aefad75c0550f113669ff9cfc2f93d9181e3"
+      }
+    },
+    {
+      "board": "why2025_badge",
+      "chip": "esp32c6",
+      "app": "osmosdr",
+      "name": "osmosdr-serial-uart_link",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-uart_link-v0.4.0-rc3-why2025_badge.bin",
+      "size": 666144,
+      "sha256": "098d3a2d27772145ab244f84ba90b0c47396f48334c76404497b8184cbc74363",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "why2025_badge",
+      "chip": "esp32c6",
+      "app": "zstack",
+      "name": "zstack",
+      "description": "A Zigbee coordinator that speaks the Z-Stack 3.x ZNP serial protocol, for zigbee2mqtt and zigpy-znp",
+      "file": "esp-sdr-zstack-v0.4.0-rc3-why2025_badge.bin",
+      "size": 292624,
+      "sha256": "e3d0e6e6a71a45a4548b27358b21b45c7d68b570448c46e4e16f95b66eca831d",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "why2025_badge",
+      "chip": "esp32p4",
+      "app": "osmosdr",
+      "name": "osmosdr",
+      "description": "An ESP32-P4 (WHY2025 badge, ESP32-P4-Function-EV-Board) as a USB high-speed osmosdr device, its ESP32-C6 radio (the serial variant over SDIO) behind it",
+      "file": "esp-sdr-osmosdr-v0.4.0-rc3-why2025_badge.bin",
+      "size": 554432,
+      "sha256": "ef9726ae58167b8e81b6d09cf370e5e9ad9f0db19ffc2b82288f7d8e04b816d3",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "why2025_badge",
+      "chip": "esp32p4",
+      "app": "micropython",
+      "name": "micropython",
+      "description": "MicroPython as the main program: on the XIAO ESP32S3 and the Communicator with the display, REPL on the USB CDC-ACM port; headless on the ESP32-C5-Zero, the bench's coordinator, REPL on USB-Serial-JTAG; on the WHY2025 badge's ESP32-P4 (the radio its ESP32-C6, REPL on CDC-ACM), the MCH2022 badge's ESP32 and the VIEWE board's ESP32-S31 (REPL on the console UART)",
+      "file": "esp-sdr-micropython-v0.4.0-rc3-why2025_badge.bin",
+      "size": 1697648,
+      "sha256": "3f9d1b319fa02f2337ad179fbff3d42a70b3202ced9bf2ac1e0f2212284e62ab",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "why2025_badge",
+      "chip": "esp32p4",
+      "app": "pcap",
+      "name": "pcap",
+      "description": "An ESP32-P4 (WHY2025 badge, ESP32-P4-Function-EV-Board) demodulates and decodes the bursts its ESP32-C6 radio receives (Bluetooth LE, IEEE 802.15.4, any other as a burst record with its metadata) and streams them as pcapng over USB for Wireshark",
+      "file": "esp-sdr-pcap-v0.4.0-rc3-why2025_badge.bin",
+      "size": 4063232,
+      "sha256": "ddbe3190d02a74606a0061c1c0478857410b962af68c79e284698eaef04a6654",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-pcap-v0.4.0-rc3-why2025_badge.bin",
+        "offset": "0x2000",
+        "sha256": "b59202ef2ce52639547be72e22c44414a22608417487c9a714bab8c8d0d7b508"
+      }
+    },
+    {
+      "board": "xiao_esp32c6",
+      "chip": "esp32c6",
+      "app": "osmosdr",
+      "name": "osmosdr-serial",
+      "description": "The osmosdr protocol over a serial link (USB-Serial-JTAG, a UART, SDIO): continuous CPU-paced receive and transmit on the ESP32-C6, for the SoapySDR plugin's serial backend or a P4 host",
+      "file": "esp-sdr-osmosdr-serial-v0.4.0-rc3-xiao_esp32c6.bin",
+      "size": 666208,
+      "sha256": "21c86ee78d246ba64060c38c75a2b5c18b4c840fba45b68dff6cbd5100b6ad53",
+      "rank": 1,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "xiao_esp32c6",
+      "chip": "esp32c6",
+      "app": "zstack",
+      "name": "zstack",
+      "description": "A Zigbee coordinator that speaks the Z-Stack 3.x ZNP serial protocol, for zigbee2mqtt and zigpy-znp",
+      "file": "esp-sdr-zstack-v0.4.0-rc3-xiao_esp32c6.bin",
+      "size": 292272,
+      "sha256": "123f5eda793574c937db5bb39b4d08a30ee5fb7e88ab3d92f69120a016fb5a32",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": null
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "multiapp",
+      "name": "multiapp",
+      "description": "One firmware that runs the other apps as loadable extensions (doc/apps/multiapp-internals.md): capture, rfprobe, wpan, vrt_49_2, osmosdr and link, loaded from files on a FAT volume, with built-in copies",
+      "file": "esp-sdr-multiapp-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 6569984,
+      "sha256": "a54f4d1d1f60cde446d0e30e11877a751a645a10176bbb53a3d9ff305eace5ed",
+      "rank": 0,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-multiapp-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "593a889a9373ed8491c412824db893007c41781bbfbbeadd42f33c9dc15e4d71"
+      }
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "chancap",
+      "name": "chancap",
+      "description": "Channelized burst capture: one VITA 49.2 stream per channel of a uniform grid over a vendor bulk endpoint, one capture per packet",
+      "file": "esp-sdr-chancap-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 1507328,
+      "sha256": "2836bd90babdb22a08641b4ae8d3e6d828774557c280346a0a4da418ab784b9d",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "34a03c0430e86106eddcd73a2ce62cbeb0c6411c9c3dc1088e42ab42595ffaad"
+      }
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "link",
+      "name": "link",
+      "description": "QAM link at the native 80 MS/s with Reed-Solomon coding, a CSMA/CA MAC and an iperf style throughput test on the USB shell",
+      "file": "esp-sdr-link-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 1507328,
+      "sha256": "a0f39cfa03fc0ccf244b44576d0ec477d8db3e7db8e34724cd145d78dff8c576",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "34a03c0430e86106eddcd73a2ce62cbeb0c6411c9c3dc1088e42ab42595ffaad"
+      }
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "micropython",
+      "name": "micropython",
+      "description": "MicroPython as the main program: on the XIAO ESP32S3 and the Communicator with the display, REPL on the USB CDC-ACM port; headless on the ESP32-C5-Zero, the bench's coordinator, REPL on USB-Serial-JTAG; on the WHY2025 badge's ESP32-P4 (the radio its ESP32-C6, REPL on CDC-ACM), the MCH2022 badge's ESP32 and the VIEWE board's ESP32-S31 (REPL on the console UART)",
+      "file": "esp-sdr-micropython-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 1966080,
+      "sha256": "b6ff351a25980a168381e7c93ee8ccc2ccf574179e06de16f37cc112f0f2cf0b",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-micropython-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "15cbe3b246ef1794a1c8ee670bcbc03f3608da322b1c761bac740bd5bd54e97b"
+      }
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "osmosdr",
+      "name": "osmosdr",
+      "description": "USB SDR after HackRF's model: gapless decimated receive and transmit over vendor bulk endpoints, for osmosdr / GNU Radio hosts",
+      "file": "esp-sdr-osmosdr-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 1507328,
+      "sha256": "c1c5e339c33ecaafa8d668abc9f49a9edcba4bf85a73d508aaeaa4ea8c4d4aa7",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "34a03c0430e86106eddcd73a2ce62cbeb0c6411c9c3dc1088e42ab42595ffaad"
+      }
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "ubertooth",
+      "name": "ubertooth",
+      "description": "Ubertooth One device firmware on the ESP32-S3 SDR: the USB protocol of the upstream host tools (ubertooth-util, -specan, -btle, ...)",
+      "file": "esp-sdr-ubertooth-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 1507328,
+      "sha256": "db956c7721557bb7f652fe6558834a244d71076e9181461684a684d790041d13",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "34a03c0430e86106eddcd73a2ce62cbeb0c6411c9c3dc1088e42ab42595ffaad"
+      }
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "ubertooth",
+      "name": "ubertooth-prof",
+      "description": "Ubertooth One device firmware on the ESP32-S3 SDR: the USB protocol of the upstream host tools (ubertooth-util, -specan, -btle, ...)",
+      "file": "esp-sdr-ubertooth-prof-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 1507328,
+      "sha256": "9e06b50bc005f9c9809e25ddedbaeb5d9b361fb0b150d3324d4421d3f5de7b21",
+      "rank": 2,
+      "inMultiapp": false,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "34a03c0430e86106eddcd73a2ce62cbeb0c6411c9c3dc1088e42ab42595ffaad"
+      }
+    },
+    {
+      "board": "xiao_esp32s3",
+      "chip": "esp32s3",
+      "app": "vrt_49_2",
+      "name": "vrt_49_2",
+      "description": "Burst I/Q capture on both cores, VITA 49.2 packets as UDP over IPv6 on a USB CDC-NCM link, USB DFU through MCUboot, Zephyr shell on USB CDC-ACM",
+      "file": "esp-sdr-vrt_49_2-v0.4.0-rc3-xiao_esp32s3.bin",
+      "size": 1507328,
+      "sha256": "240ef224f63e43e464d6a3a5c8b42d03a35e27b626e7419c2b8462c969da16ce",
+      "rank": 2,
+      "inMultiapp": true,
+      "devKey": false,
+      "bootloader": {
+        "file": "esp-sdr-mcuboot-chancap-v0.4.0-rc3-xiao_esp32s3.bin",
+        "offset": "0x0",
+        "sha256": "34a03c0430e86106eddcd73a2ce62cbeb0c6411c9c3dc1088e42ab42595ffaad"
+      }
+    }
+  ]
+}
